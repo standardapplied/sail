@@ -35,7 +35,7 @@ import Testing
         let session = await started()
         let feed = AgentsFeed(session: session, page: .one(DemoAgents.Known.chief)) { AgentsStanding(admin: false, writes: false) }
         feed.start()
-        await Self.until(session) { session.store.routineRuns?.read.value != nil && session.store.routines?.value != nil }
+        await Self.until(session) { session.store.routineRuns[DemoAgents.Known.chief]?.read.value != nil && session.store.routines?.value != nil }
         feed.redraw()
         guard case let .listed(rows, more)? = feed.agent?.runs else { Issue.record("no runs"); return }
         #expect(rows.count == AgentsFeed.firstRuns && more)
@@ -51,6 +51,49 @@ import Testing
         await Self.until(session) { session.store.companyAgents?.list != nil }
         feed.redraw()
         #expect(feed.panel.banner?.resumes == true && !feed.panel.pausesAll)
+    }
+
+    /// A change of threads that leaves every working agent's desk as it was (another thread's turn step) draws nothing; the kinds the
+    /// page does not draw from are not heard.
+    @Test func anUnrelatedThreadChangeDrawsNothing() async {
+        let session = await started()
+        let feed = AgentsFeed(session: session, page: .all) { AgentsStanding(admin: true, writes: true) }
+        feed.start()
+        await Self.until(session) { session.store.routines?.value != nil && session.store.companyAgents?.list != nil }
+        let builds = feed.builds
+        session.store.onChange(.threads)
+        session.store.onChange([.spoken, .messages, .terminals, .inbox])
+        #expect(feed.builds == builds)
+        session.store.onChange(.agents)
+        #expect(feed.builds == builds + 1)
+    }
+
+    @Test func aSignInWhoseCapabilitiesCouldNotBeReadOffersNothingAndSaysWhy() async {
+        let session = await started()
+        let feed = AgentsFeed(session: session, page: .one(DemoAgents.Known.chief)) { .unread("The server is out of reach.") }
+        feed.start()
+        await Self.until(session) { session.store.routines?.value != nil && session.store.companyAgents?.list != nil }
+        feed.redraw()
+        #expect(feed.agent?.acts == [] && feed.agent?.primary == nil)
+        #expect(feed.agent?.standingUnread == "Sail can’t check what you may change. The server is out of reach.")
+    }
+
+    /// A person changed in the company (a role, perhaps the person's): their sign-in is read again and the page drawn with it.
+    @Test func aPersonChangedReadsTheStandingAgain() async {
+        let session = await started()
+        var admin = false
+        var reread = 0
+        let feed = AgentsFeed(session: session, page: .all, standing: { AgentsStanding(admin: admin, writes: true) }, refreshStanding: {
+            reread += 1
+            admin = true
+        })
+        feed.start()
+        await Self.until(session) { session.store.companyAgents?.list != nil }
+        feed.redraw()
+        #expect(!feed.panel.pausesAll)
+        session.store.onChange(.people)
+        while reread == 0 || !feed.panel.pausesAll { await Task.yield() }
+        #expect(reread == 1 && feed.panel.pausesAll)
     }
 
     @Test func standingIsTheSignInsCapabilities() {

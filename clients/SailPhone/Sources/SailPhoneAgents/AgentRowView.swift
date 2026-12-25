@@ -36,6 +36,8 @@ struct AgentRowView: View {
     let row: AgentsPanelModel.Row
     let still: StillShown
     let act: (AgentsPanelModel.Row) -> Void
+    /// Lets go of the server's refusal said under it.
+    let dismiss: () -> Void
     let open: () -> Void
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -55,9 +57,7 @@ struct AgentRowView: View {
                         .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
-                if let refusal = row.refusal {
-                    Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-                }
+                if let refusal = row.refusal { RefusalLine(words: refusal, dismiss: dismiss) }
                 if case let .signIn(harness, _)? = row.offer { SignInLine(harness: harness) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,6 +79,7 @@ struct AgentRowView: View {
         .accessibilityAddTraits(row.opens ? .isButton : [])
         .accessibilityAction { if row.opens { open() } }
         .accessibilityActions {
+            if row.refusal != nil { Button(AgentWords.dismiss, action: dismiss) }
             if case .resume? = row.offer, !row.busy { Button(AgentWords.resume) { act(row) } }
             if case let .signIn(harness, named)? = row.offer, let signIns {
                 Button(SignInWords.spoken(named, standing: signIns.standing(of: harness, in: nil))) {

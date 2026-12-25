@@ -65,12 +65,27 @@ public struct PhoneComposition {
         }
         destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
-        AgentsPhone.install(into: &destinations, standing: { [weak app] in AgentsStanding(try? app?.flow.standing?.whoami.get()) }, launch: launch.agents)
+        AgentsPhone.install(
+            into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
+        )
         self.app = app
         self.terminals = terminals
         signIns = SignInDoors(app: app, terminals: terminals)
         self.launch = launch.signIn
         screens = LiveScreens(app: app, destinations: destinations)
+    }
+}
+
+extension PhoneComposition {
+    /// What the person may do on the agents' pages, as their sign-in's `whoami` says it, read each time a page draws (so a sign-in read
+    /// again is followed); where it could not be read, nothing is offered and the refusal's words say why.
+    @MainActor
+    static func standing(_ app: PhoneApp?) -> AgentsStanding {
+        guard let app, let standing = app.flow.standing else { return AgentsStanding(nil) }
+        switch standing.whoami {
+        case let .success(whoami): return AgentsStanding(whoami)
+        case let .failure(refusal): return .unread(refusal.lines(on: app.device).joined(separator: " "))
+        }
     }
 }
 

@@ -8,7 +8,9 @@ import SwiftUI
 
 /// The Agents page, pushed from the drawer (``AgentsPanelModel``): one quiet line over the list while every agent is held, with
 /// Resume all for an admin; then the groups, each under its head with its count, its rows lazily, a group of many its first rows and
-/// Show all; then the coding agents and their sign-ins; at the foot, for an admin, Pause all agents. Its first read draws skeleton rows
+/// Show all; then the coding agents and their sign-ins; at the foot, for an admin, Pause all agents, busy while it is on its way and,
+/// where it did not take, the server's words under it until let go or asked again. There is no pull to refresh: the stream keeps the
+/// page live, the page reads everything again when the stream comes back after a break, and a read that failed offers Try again. Its first read draws skeleton rows
 /// after the design's delay, a failure the server's words with Try again, a company with no agents one short line. A row keeps its
 /// place as the stream moves it: rows are keyed by the agent, so a run that starts moves its row into Working where it lands, with the
 /// design's row motion (a fade under Reduce Motion), and nothing else on the page moves.
@@ -20,8 +22,12 @@ struct AgentsScreen: View {
     @Environment(\.phoneShell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    init(session: PhoneSession, standing: @escaping @MainActor () -> AgentsStanding) {
-        _held = State(initialValue: HeldAgentsFeed { AgentsFeed(session: session, page: .all, standing: standing) })
+    /// The launch holds every agent once the page shows.
+    @State private var pausesAll: Bool
+
+    init(session: PhoneSession, reading: AgentsReading, pausesAll: Bool = false) {
+        _held = State(initialValue: HeldAgentsFeed { AgentsFeed(session: session, page: .all, standing: reading.standing, refreshStanding: reading.refresh) })
+        _pausesAll = State(initialValue: pausesAll)
     }
 
     private var feed: AgentsFeed {
@@ -30,7 +36,7 @@ struct AgentsScreen: View {
 
     var body: some View {
         let panel = feed.panel
-        ScrollView {
+        ScrollViewReader { reader in ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let banner = panel.banner { AgentsBanner(banner: banner) { feed.holdAll(false) } }
                 switch panel.state {
@@ -43,16 +49,25 @@ struct AgentsScreen: View {
             .padding(.bottom, Look.Space.xxl)
             .animation(Self.rowMotion(reduced: reduced), value: panel.sections)
         }
+        .onChange(of: panel.pauseAll?.refusal != nil && panel.state == .listed) { _, refused in
+            if refused { reader.scrollTo(Self.pauseAllAnchor, anchor: .bottom) }
+        }
+        }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(AgentWords.title)
-        .refreshable { feed.tryAgain() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(AgentWords.pauseAllSaid)
         }
-        .task { feed.start() }
+        .task {
+            feed.start()
+            if pausesAll {
+                pausesAll = false
+                feed.holdAll(true)
+            }
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Look.Timing.ages))
@@ -65,6 +80,10 @@ struct AgentsScreen: View {
     }
 
     @ViewBuilder private func sections(_ panel: AgentsPanelModel) -> some View {
+        if let words = panel.standingUnread { AgentsNote(words: words) }
+        if let words = panel.routinesUnread {
+            AgentsNote(words: AgentWords.routinesUnread + " " + words, retry: { feed.tryAgain() })
+        }
         if panel.companyEmpty {
             VStack(alignment: .leading, spacing: Look.Space.xs) {
                 Text(AgentWords.empty).sailText(.label).foregroundStyle(Color(look.text))
@@ -78,7 +97,7 @@ struct AgentsScreen: View {
         ForEach(panel.sections) { section in
             AgentsHead(title: section.group.title, count: section.count)
             ForEach(section.rows) { row in
-                AgentRowView(row: row, still: still, act: act) {
+                AgentRowView(row: row, still: still, act: act, dismiss: { feed.letGoRefusal(row.id) }) {
                     if row.opens { shell?.push(.agent(row.id)) }
                 }
                 .transition(.opacity)
@@ -88,13 +107,22 @@ struct AgentsScreen: View {
             }
         }
         if panel.pausesAll {
-            Button(AgentWords.pauseAll) { asksPauseAll = true }
-                .buttonStyle(RowButtonStyle(look: look))
-                .padding(.horizontal, Look.Space.xl)
-                .padding(.top, Look.Space.xl)
-                .accessibilityIdentifier("agents-pause-all")
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                RowButton(AgentWords.pauseAll, busy: panel.pauseAll?.busy == true) { asksPauseAll = true }
+                    .accessibilityIdentifier("agents-pause-all")
+                if let refusal = panel.pauseAll?.refusal {
+                    RefusalLine(words: AgentWords.pauseAllFailed + " " + refusal) { feed.letGoHold() }
+                        .accessibilityIdentifier("agents-pause-all-refusal")
+                }
+            }
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.top, Look.Space.xl)
+            .id(Self.pauseAllAnchor)
         }
     }
+
+    /// Where Pause all agents stands, which the page scrolls to when it did not take, so its words are seen.
+    static let pauseAllAnchor = "agents-pause-all"
 
     /// A row inserted or removed (a run that starts moves its agent into Working): a fade over `fast` on the mechanical curve,
     /// linear where motion is reduced; nothing slides.
@@ -207,6 +235,49 @@ private struct AgentsBanner: View {
         .padding(.top, Look.Space.s)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("agents-paused-banner")
+    }
+}
+
+/// A quiet line over the list: why something is not said or offered, with Try again where asking again may help.
+private struct AgentsNote: View {
+    let words: String
+    var retry: (() -> Void)?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.xs) {
+            Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            if let retry { RowButton(AgentWords.tryAgain, action: retry) }
+        }
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agents-note")
+    }
+}
+
+/// The server's refusal of what the person asked, in its words and the error ink, with a quiet close that lets it go.
+struct RefusalLine: View {
+    let words: String
+    let dismiss: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Look.Space.xs) {
+            Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: dismiss) {
+                Image(systemName: Symbol.close.rawValue)
+                    .sailSymbol(.xs, weight: .semibold)
+                    .foregroundStyle(Color(look.textTertiary))
+                    .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .tip(AgentWords.dismiss)
+            .accessibilityLabel(AgentWords.dismiss)
+        }
     }
 }
 

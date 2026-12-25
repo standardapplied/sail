@@ -11,26 +11,46 @@ public struct AgentsFacts: Equatable, Sendable {
     public var agents: CompanyAgents?
     /// Why the agents' list could not be read, where nothing of it is held.
     public var agentsFailed: SailError?
-    /// The company's routines (owners, rules, last runs, spend); nil while they are not read, or could not be.
-    public var routines: [Routine]?
-    public var me: Me?
+    /// The company's routines (owners, rules, last runs, spend); nil while they are not read, or could not be. Indexed by id as set.
+    public var routines: [Routine]? {
+        didSet { routineIndex = Dictionary((routines ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
+    }
+
+    /// Why the routines could not be read: who owns each agent, what wakes it and what it spent are then not said.
+    public var routinesFailed: SailError?
+    /// The person and their channels, the channels' names indexed as set.
+    public var me: Me? {
+        didSet { channelNames = Dictionary((me?.channels ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }) }
+    }
+
     /// The person may change the company (`admin` among their capabilities).
     public var admin = false
     /// The person may write at all (a viewer may not).
     public var writes = true
+    /// Why what the person may do could not be read (their sign-in's capabilities): no act is offered, and this says why.
+    public var standingUnread: String?
     /// The desk threads held, by their id: a working agent's line says what its desk is doing.
     public var desks: [String: ChannelThread] = [:]
+    /// The names of the people held (a channel's members), by id: whose sign-in an agent waits on.
+    public var names: [String: String] = [:]
+    /// Each routine's first schedule as its row says it, by routine, where the one who draws worked it out already (it keeps them
+    /// until the routines change); worked out here otherwise.
+    public var schedules: [String: String] = [:]
     /// Where the person's write to each company agent stands, by its routine.
     public var outcomes: [String: (kind: AgentWrite.Kind, outcome: CommandOutcome)] = [:]
     public var companyHold: CompanyHold?
     public var now = Date()
     public var calendar = Calendar.current
     public var locale = Locale.current
+    public private(set) var routineIndex: [String: Routine] = [:]
+    public private(set) var channelNames: [String: String] = [:]
 
     public init() {}
 
     public static func == (one: Self, other: Self) -> Bool {
         one.agents == other.agents && one.agentsFailed == other.agentsFailed && one.routines == other.routines && one.me == other.me
+            && one.routinesFailed == other.routinesFailed && one.standingUnread == other.standingUnread && one.names == other.names
+            && one.schedules == other.schedules
             && one.admin == other.admin && one.writes == other.writes && one.desks == other.desks && one.companyHold == other.companyHold
             && one.now == other.now && one.calendar == other.calendar && one.locale == other.locale
             && one.outcomes.mapValues { "\($0.kind)\($0.outcome)" } == other.outcomes.mapValues { "\($0.kind)\($0.outcome)" }
@@ -38,23 +58,59 @@ public struct AgentsFacts: Equatable, Sendable {
 
     /// The routine of company agent `id`, where the routines are read.
     func routine(_ id: String) -> Routine? {
-        routines?.first { $0.id == id }
+        routineIndex[id]
     }
 
     /// Whether the person may pause, resume or run company agent `agent`: they write, and they are an admin or its owner (WIRE.md
     /// 4p: owner or admin). Its owner is the routines' to say: until they are read, only an admin may.
     func mayChange(_ agent: CompanyRoutineAgent) -> Bool {
-        guard writes else { return false }
+        guard writes, standingUnread == nil else { return false }
         return admin || (me?.person.id).map { routine(agent.id)?.ownerID == $0 } == true
     }
 
     func channelName(_ id: String) -> String? {
-        me?.channels.first { $0.id == id }?.name
+        channelNames[id]
     }
 
     /// What a harness is called: its name in the agents' list, else the app's.
     func harnessName(_ harness: String) -> String {
         agents?.agents.first { $0.harness == harness }?.name ?? EnvironmentWords.agent(harness)
+    }
+
+    /// Every agent of the company is held.
+    var companyHeld: Bool {
+        me?.server.agentsPaused == true
+    }
+
+    /// Why a run by hand of `agent` would be cancelled or refused, said where Run now would stand: the company held (the server
+    /// cancels it), its channel's agents paused, or a run of it open (`409`); nil where it may run.
+    func runNowBlocked(_ agent: CompanyRoutineAgent) -> String? {
+        if companyHeld { return AgentWords.companyHeld }
+        if me?.channels.first(where: { $0.id == agent.channelID })?.agentsPaused == true {
+            return AgentWords.channelHeld(channelName(agent.channelID))
+        }
+        return agent.status == .known(.working) ? AgentWords.running : nil
+    }
+
+    /// Of a company agent whose own runs wait on another person's sign-in (`needs_sign_in_by` not the person): "Ada needs to sign in to
+    /// Claude Code"; nil otherwise.
+    func waitsOn(_ agent: CompanyRoutineAgent) -> String? {
+        guard let owner = agent.needsSignInBy, owner != me?.person.id, let harness = agent.harness else { return nil }
+        return AgentWords.needsSignIn(names[owner], to: harnessName(harness))
+    }
+
+    /// Its first schedule as a row says it: kept, or worked out.
+    func schedule(_ routine: Routine) -> String? {
+        schedules[routine.id] ?? Self.said(ScheduleWords.firstSchedule(of: routine, calendar: calendar))
+    }
+
+    /// A line as one string: its words, or its cron with its zone.
+    public static func said(_ line: ScheduleWords.Line?) -> String? {
+        switch line {
+        case let .words(words)?: words
+        case let .cron(cron, zone, _)?: [cron, zone].compactMap(\.self).joined(separator: " ")
+        case nil: nil
+        }
     }
 }
 
@@ -151,6 +207,18 @@ public struct AgentsPanelModel: Equatable, Sendable {
         }
     }
 
+    /// Pause all agents, an admin's, while it is on its way or after it did not take: the server's words, kept until let go or asked
+    /// again.
+    public struct PauseAll: Equatable, Sendable {
+        public let busy: Bool
+        public let refusal: String?
+
+        public init(busy: Bool, refusal: String?) {
+            self.busy = busy
+            self.refusal = refusal
+        }
+    }
+
     /// The rows a group shows before Show all.
     public static let cap = 8
 
@@ -161,6 +229,12 @@ public struct AgentsPanelModel: Equatable, Sendable {
     public let pausesAll: Bool
     /// The company has no agents of its own, though coding agents are offered: said in one line over them.
     public let companyEmpty: Bool
+    /// Pause all agents on its way, or what the server said of it where it did not take; nil otherwise.
+    public let pauseAll: PauseAll?
+    /// Why the routines (owners, schedules, spend) could not be read, said with Try again; nil where they were.
+    public let routinesUnread: String?
+    /// Why what the person may do could not be read; nil where it was.
+    public let standingUnread: String?
 
     /// The page drawn from `facts`, the groups the person chose to see whole in `whole`.
     public init(_ facts: AgentsFacts, whole: Set<Group> = []) {
@@ -168,8 +242,12 @@ public struct AgentsPanelModel: Equatable, Sendable {
         let held = facts.me?.server.agentsPaused == true
         let hold = facts.companyHold
         let words = hold?.failed.map { ChatWords.refusal($0) ?? $0.description }
-        banner = held ? Banner(resumes: facts.admin && facts.writes, busy: hold != nil && hold?.failed == nil && hold?.paused == false, refusal: hold?.paused == false ? words : nil) : nil
-        pausesAll = !held && facts.admin && facts.writes
+        let offers = facts.admin && facts.writes && facts.standingUnread == nil
+        banner = held ? Banner(resumes: offers, busy: hold != nil && hold?.failed == nil && hold?.paused == false, refusal: hold?.paused == false ? words : nil) : nil
+        pausesAll = !held && offers
+        pauseAll = hold?.paused == true && !held ? PauseAll(busy: hold?.failed == nil, refusal: words) : nil
+        routinesUnread = facts.agents == nil ? nil : facts.routinesFailed?.description
+        standingUnread = facts.standingUnread
         guard let agents = facts.agents else {
             state = facts.agentsFailed.map { .failed($0.description, mayTryAgain: $0.mayTryAgain) } ?? .reading
             sections = []
@@ -195,7 +273,9 @@ public struct AgentsPanelModel: Equatable, Sendable {
         one.name.localizedStandardCompare(other.name) == .orderedAscending
     }
 
-    /// Where company agent `agent` stands and its row.
+    /// Where company agent `agent` stands and its row. Its section follows only what the server says of it (paused, working, its next
+    /// run, whose sign-in it waits on), never the clock: a run that falls due stays in Scheduled, "Due now", until the server says it
+    /// works, so no row moves on a redraw for the time alone.
     static func row(_ agent: CompanyRoutineAgent, facts: AgentsFacts) -> (Group, Row) {
         let routine = facts.routine(agent.id)
         let may = facts.mayChange(agent)
@@ -206,14 +286,14 @@ public struct AgentsPanelModel: Equatable, Sendable {
         let harness = agent.harness.map(facts.harnessName)
         let face = AgentFace.company(AgentWords.initials(of: agent.name))
         let paused = agent.status == .known(.paused) || !agent.enabled
-        let signIn = agent.needsSignInBy != nil && agent.needsSignInBy == facts.me?.person.id && facts.writes ? agent.harness : nil
-        let next = agent.nextRunAt.flatMap { $0 > facts.now ? $0 : nil }
+        let mine = agent.needsSignInBy != nil && agent.needsSignInBy == facts.me?.person.id && facts.writes
+        let waitsOn = facts.waitsOn(agent)
         let group: Group
         var detail: String?, trailing: String?, mark: Mark?, offer: Offer?
-        if let signIn, let harness, !paused {
+        if mine, let runsOn = agent.harness, let harness, !paused {
             group = .needsYou
             detail = AgentWords.needsYourSignIn(harness)
-            offer = .signIn(harness: signIn, named: harness)
+            offer = .signIn(harness: runsOn, named: harness)
         } else if paused {
             group = why != nil && may && (agent.consecutiveFailures ?? 0) > 0 ? .needsYou : .paused
             detail = why ?? AgentWords.paused
@@ -222,17 +302,26 @@ public struct AgentsPanelModel: Equatable, Sendable {
             group = .working
             detail = working(agent, facts: facts)
             trailing = routine?.lastRun.flatMap { [.known(.running), .known(.queued)].contains($0.status) ? Ago.short(facts.now.timeIntervalSince($0.at)) : nil }
-        } else if let next {
+        } else if let next = agent.nextRunAt {
             group = .scheduled
-            detail = routine.flatMap { firstSchedule(of: $0, facts: facts) } ?? AgentWords.nextRun(next, now: facts.now, calendar: facts.calendar)
-            trailing = AgentWords.ahead(next, now: facts.now)
+            if facts.companyHeld {
+                detail = AgentWords.heldWithCompany
+            } else {
+                detail = routine.flatMap(facts.schedule) ?? AgentWords.nextRun(next, now: facts.now, calendar: facts.calendar)
+                trailing = next > facts.now ? AgentWords.ahead(next, now: facts.now) : AgentWords.due
+            }
             mark = routine?.lastRun.map { Mark(glyph: AgentWords.glyph($0.status), said: "Last run " + AgentWords.run($0.status).lowercased()) }
         } else {
             group = .idle
             detail = agent.description.flatMap { $0.isEmpty ? nil : oneLine($0) } ?? AgentWords.mentioned
             trailing = (routine?.lastRun?.at ?? agent.lastRunAt).map { Ago.short(facts.now.timeIntervalSince($0)) }
         }
-        let said = ([agent.name, "agent", detail, mark?.said, trailing.map { group == .scheduled ? "next run " + $0 : $0 }, refusal] as [String?])
+        if let waitsOn, group != .needsYou {
+            detail = waitsOn
+            mark = Mark(glyph: .failed, said: waitsOn)
+        }
+        let spokenTrailing = trailing.map { group == .scheduled && $0 != AgentWords.due ? "next run " + $0 : $0 }
+        let said = ([agent.name, "agent", detail, mark?.said == detail ? nil : mark?.said, spokenTrailing, refusal] as [String?])
             .compactMap(\.self).joined(separator: ", ")
         return (group, Row(id: agent.id, name: agent.name, face: face, detail: detail, trailing: trailing, mark: mark, offer: offer, busy: busy, refusal: refusal, opens: true, said: said))
     }
@@ -256,15 +345,6 @@ public struct AgentsPanelModel: Equatable, Sendable {
             return "In " + title
         }
         return facts.channelName(agent.channelID).map { "In # " + $0 } ?? AgentWords.working
-    }
-
-    /// Its first schedule in words, where it has one a person can say plainly.
-    static func firstSchedule(of routine: Routine, facts: AgentsFacts) -> String? {
-        let names = Dictionary((facts.me?.channels ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        for line in ScheduleWords.lines(of: routine, channels: names, calendar: facts.calendar) {
-            if case let .words(words) = line, words != AgentWords.mentioned { return words }
-        }
-        return nil
     }
 
     static func oneLine(_ text: String) -> String {

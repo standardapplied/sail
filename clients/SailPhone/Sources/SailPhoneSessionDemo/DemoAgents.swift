@@ -12,6 +12,8 @@ import SailAPI
 public struct DemoAgents: DemoScript {
     public enum Mode: String, Sendable {
         case busy, idle, paused, member, empty, failed, loading, many
+        /// `busy`, the server refusing to hold every agent.
+        case pauseFails = "pause-fails"
     }
 
     let mode: Mode
@@ -25,7 +27,7 @@ public struct DemoAgents: DemoScript {
     /// The demo's agents, by id.
     public enum Known {
         public static let release = agent(1), chief = agent(2), deal = agent(3), engLead = agent(4), court = agent(5)
-        public static let scout = agent(6), sweeper = agent(7), pricing = agent(8)
+        public static let scout = agent(6), sweeper = agent(7), pricing = agent(8), outreach = agent(9), close = agent(10)
 
         static func agent(_ index: Int) -> String {
             "00000000-0000-7000-8000-" + String(format: "%012d", 1200 + index)
@@ -50,6 +52,8 @@ public struct DemoAgents: DemoScript {
             return try? held(goldens)
         case (.put, let route) where route.count == 3 && route[1] == "routines", (.post, let route) where route.count == 3 && route[1] == "routines":
             return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": "1"], body: Data(#"{"schema_version":1}"#.utf8))
+        case (.patch, ["v1", "server"]) where mode == .pauseFails:
+            return Self.refused(503, code: "unavailable", "The server could not save that just now. Try again in a moment.")
         case (.patch, ["v1", "server"]):
             return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": "1"], body: Data(#"{"id":"demo","schema_version":1}"#.utf8))
         default:
@@ -79,6 +83,8 @@ public struct DemoAgents: DemoScript {
         var why: String?
         var failures: Int?
         var waitsOnMe = false
+        /// Another person, its owner, must sign in for its own runs.
+        var waitsOnOwner = false
         var cron: String?
         var lastRun: (ChannelThread.Desk.Run.Status, TimeInterval)?
         var spent: Int?
@@ -102,7 +108,11 @@ public struct DemoAgents: DemoScript {
                  status: idle ? .idle : .paused, enabled: idle, cron: "0 7 * * *", lastRun: (.noop, -2 * 86_400)),
             Spec(id: Known.scout, name: "Research Scout", about: "Answers research questions when mentioned.", harness: nil, lastRun: (.completed, -3 * 86_400), spent: 0, budget: 500),
             Spec(id: Known.sweeper, name: "Inbox Sweeper", about: "Triages the shared inbox every two hours.", harness: nil,
-                 next: 40 * 60, cron: "0 */2 * * *", lastRun: (.failed, -80 * 60), spent: 342, budget: 2000),
+                 next: idle ? 40 * 60 : -3 * 60, cron: "0 */2 * * *", lastRun: (.failed, -123 * 60), spent: 342, budget: 2000),
+            Spec(id: Known.outreach, name: "Outreach Writer", about: "Drafts the weekly customer update.", harness: "claude-code",
+                 next: 26 * 3600, waitsOnOwner: !idle, cron: "0 9 * * 1", lastRun: (.completed, -6 * 86_400)),
+            Spec(id: Known.close, name: "Month-end Close", about: "Reconciles the books on the first of the month.", harness: nil,
+                 next: 6 * 86_400, cron: "0 9 1 * *", lastRun: (.completed, -24 * 86_400), spent: 0, budget: 1000),
             Spec(id: Known.pricing, name: "Pricing Analyst", about: "Builds the pricing models the sales team asks for.", harness: nil,
                  status: idle ? .idle : .working, lastRun: (idle ? .completed : .running, idle ? -4 * 86_400 : -720), spent: 1180, budget: 5000),
         ]
@@ -124,7 +134,7 @@ public struct DemoAgents: DemoScript {
                 status: .known(spec.status), lastRunAt: spec.lastRun.map { now.addingTimeInterval($0.1) }, threadID: spec.desk,
                 nextRunAt: spec.enabled ? spec.next.map(now.addingTimeInterval) : nil, pausedReason: spec.why, consecutiveFailures: spec.failures,
                 signedIn: spec.harness.map { _ in !spec.waitsOnMe }, authSource: spec.harness != nil && !spec.waitsOnMe ? .known(.subscription) : nil,
-                needsSignInBy: spec.waitsOnMe ? DemoThreads.me : nil
+                needsSignInBy: spec.waitsOnMe ? DemoThreads.me : spec.waitsOnOwner ? DemoThreads.bob : nil
             )
         }
     }
@@ -142,7 +152,7 @@ public struct DemoAgents: DemoScript {
             ] : nil
             return Routine(
                 id: spec.id, name: spec.name, channelID: DemoCompany.recordedChannel, trigger: .known(spec.cron == nil ? .manual : .schedule), schedule: spec.cron,
-                timezone: "Europe/London", enabled: spec.enabled, ownerID: owner, description: spec.about,
+                timezone: "Europe/London", enabled: spec.enabled, ownerID: spec.waitsOnOwner ? DemoThreads.bob : owner, description: spec.about,
                 threadMode: .known(spec.desk == nil ? .newThread : .reuseThread), threadID: spec.desk, triggers: triggers,
                 lastRun: spec.lastRun.map { ChannelThread.Desk.Run(status: .known($0.0), at: now.addingTimeInterval($0.1)) },
                 nextRunAt: spec.enabled ? spec.next.map(now.addingTimeInterval) : nil, dailyBudgetCents: spec.budget, dailySpentCents: spec.spent

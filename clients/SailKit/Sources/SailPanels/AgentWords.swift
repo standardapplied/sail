@@ -19,6 +19,31 @@ public enum AgentWords {
     public static let noRuns = "No runs yet"
     public static let mentioned = "When mentioned in a thread"
     public static let signedIn = "Signed in", signedOut = "Signed out"
+    public static let companyHeld = "Company agents are paused", running = "Already running"
+    public static let heldWithCompany = "Paused with the company", due = "Due now"
+    public static let finishing = "Its run is finishing"
+    public static let spendDay = "Since 00:00 UTC"
+    public static let routinesUnread = "Sail can’t read who owns them or what wakes them."
+    public static let routineUnread = "Sail can’t read its owner, schedule or spend."
+    public static let standingUnread = "Sail can’t check what you may change."
+    public static let viewAgent = "View agent", pauseAllFailed = "Pause all agents did not take."
+
+    /// Why Run now is not offered while a channel's agents are paused: "Agents in # app are paused".
+    public static func channelHeld(_ channel: String?) -> String {
+        channel.map { "Agents in # \($0) are paused" } ?? "Agents in its channel are paused"
+    }
+
+    /// Of a company agent whose owner must sign in for its own runs: "Ada needs to sign in to Claude Code"; "Its owner needs to sign in
+    /// to Claude Code" where the person's name is not held. The People sheet's words.
+    public static func needsSignIn(_ person: String?, to harness: String) -> String {
+        (person ?? "Its owner") + " needs to sign in to " + harness
+    }
+
+    /// Of the person signed out of the harness a company agent runs on, so it cannot run in their threads (WIRE.md 4zj, P4):
+    /// "Sign in to Claude Code to use it in your threads".
+    public static func signInToUse(_ harness: String) -> String {
+        "Sign in to \(harness) to use it in your threads"
+    }
     public static let waitingOn = "Waiting for the server"
     public static let reading = "Reading the agents"
 
@@ -121,6 +146,8 @@ public enum AgentWords {
         case companyKey
         case yourSubscription(String)
         case yourKey(String)
+        /// The person's own sign-in, of which the server says no source (signed out, or not known).
+        case yourSignIn(String)
         case owners(String)
     }
 
@@ -132,6 +159,7 @@ public enum AgentWords {
         case .companyKey: "It runs on the company’s API key" + today + "."
         case let .yourSubscription(harness): "It runs on your \(harness) subscription."
         case let .yourKey(harness): "It runs on your \(harness) API key" + today + "."
+        case let .yourSignIn(harness): "It runs on your \(harness) sign-in."
         case let .owners(harness): "It runs on its owner’s \(harness) sign-in."
         }
         let writes = desk ? "It posts in its desk thread." : channel.map { "It starts a new thread in # \($0)." } ?? "It starts a new thread."

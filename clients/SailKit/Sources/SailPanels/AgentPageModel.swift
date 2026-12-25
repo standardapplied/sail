@@ -71,6 +71,19 @@ public struct AgentPageModel: Equatable, Sendable {
     public let refusal: String?
     /// What a run by hand costs and where it writes, for Run now's question.
     public let runNowSaid: String
+    /// Why Run now is not offered though the person may run it (the company held, its channel's agents paused, a run open), said
+    /// quietly where it would stand; nil where it is offered or the person may not.
+    public let runNowBlocked: String?
+    /// Whose sign-in its own runs wait on, where it is another's: "Ada needs to sign in to Claude Code".
+    public let waitsOn: String?
+    /// The person is signed out of the harness it runs on, so it cannot run in their threads (WIRE.md 4zj): Sign in.
+    public let signInToUse: Act?
+    /// The day its spend is counted over: the server's UTC day.
+    public let spendNote: String?
+    /// Why its owner, schedule and spend are not said (the routines could not be read), with Try again.
+    public let routinesUnread: String?
+    /// Why what the person may change could not be read, where no act is offered for that.
+    public let standingUnread: String?
 
     /// The page of company agent `id`, from `facts` and its `runs` as held (`nil` until asked).
     public init(_ id: String, facts: AgentsFacts, runs held: RunsShown?) {
@@ -83,6 +96,7 @@ public struct AgentPageModel: Equatable, Sendable {
             state = facts.agents == nil ? facts.agentsFailed.map { .failed($0.description, mayTryAgain: $0.mayTryAgain) } ?? .reading : .gone
             (kind, standing, description, signIn, now, schedule, nextRun, spend, working) = ("", "", nil, nil, [], [], nil, nil, false)
             (runs, primary, acts, busy, refusal, runNowSaid) = (.reading, nil, [], nil, nil, "")
+            (runNowBlocked, waitsOn, signInToUse, spendNote, routinesUnread, standingUnread) = (nil, nil, nil, nil, nil, nil)
             return
         }
         state = .shown
@@ -90,41 +104,53 @@ public struct AgentPageModel: Equatable, Sendable {
         kind = AgentWords.kind(runtime: agent.runtimeKind, harness: harness)
         description = agent.description.flatMap { $0.isEmpty ? nil : $0 }
         let paused = agent.status == .known(.paused) || !agent.enabled
-        let next = agent.nextRunAt.flatMap { $0 > facts.now ? $0 : nil }
+        let next = agent.nextRunAt
         let why = AgentWords.paused(reason: agent.pausedReason, failures: agent.consecutiveFailures)
+        let finishing = paused && [.known(.running), .known(.queued)].contains(routine?.lastRun?.status)
         standing = if paused {
-            [AgentWords.paused, why].compactMap(\.self).joined(separator: " · ")
+            [AgentWords.paused, finishing ? AgentWords.finishing : why].compactMap(\.self).joined(separator: " · ")
         } else if agent.status == .known(.working) {
             AgentWords.working
+        } else if facts.companyHeld {
+            AgentWords.heldWithCompany
         } else if let next {
-            AgentWords.nextRun(next, now: facts.now, calendar: facts.calendar)
+            next > facts.now ? AgentWords.nextRun(next, now: facts.now, calendar: facts.calendar) : AgentWords.due
         } else {
             AgentWords.idle
         }
         let mine = agent.needsSignInBy != nil && agent.needsSignInBy == facts.me?.person.id
-        signIn = mine && facts.writes ? agent.harness.map { Act.signIn(harness: $0, named: harness ?? $0) } : nil
+        let writes = facts.writes && facts.standingUnread == nil
+        signIn = mine && writes ? agent.harness.map { Act.signIn(harness: $0, named: harness ?? $0) } : nil
+        waitsOn = facts.waitsOn(agent)
+        signInToUse = !mine && writes && agent.signedIn == false ? agent.harness.map { Act.signIn(harness: $0, named: harness ?? $0) } : nil
         now = Self.now(agent, facts: facts)
         working = agent.status == .known(.working) && !paused
-        let names = Dictionary((facts.me?.channels ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        schedule = routine.map { ScheduleWords.lines(of: $0, channels: names, calendar: facts.calendar) } ?? []
-        // The head says the next run where it says nothing else; the schedule says it only while the head says it works.
-        nextRun = working ? next.map { AgentWords.nextRun($0, now: facts.now, calendar: facts.calendar) } : nil
+        schedule = routine.map { ScheduleWords.lines(of: $0, channels: facts.channelNames, calendar: facts.calendar) } ?? []
+        nextRun = working ? next.flatMap { $0 > facts.now ? AgentWords.nextRun($0, now: facts.now, calendar: facts.calendar) : nil } : nil
         runs = Self.runs(held, of: id, facts: facts)
         spend = routine.flatMap { routine in
             let budget = routine.dailyBudgetCents.flatMap { $0 > 0 ? $0 : nil }
             return routine.dailySpentCents == nil && budget == nil ? nil : AgentWords.spend(routine.dailySpentCents, of: budget, locale: facts.locale)
         }
+        spendNote = spend == nil ? nil : AgentWords.spendDay
+        routinesUnread = facts.routinesFailed == nil ? nil : AgentWords.routineUnread
+        standingUnread = facts.standingUnread
         let may = facts.mayChange(agent)
-        // Its desk is a row of its own under the acts (Now, or Desk thread), so it is not offered twice.
+        let blocked = may && !paused ? facts.runNowBlocked(agent) : nil
+        runNowBlocked = blocked
         primary = may && paused ? .resume : nil
-        acts = may && !paused ? [.runNow, .pause] : []
+        acts = may && !paused ? (blocked == nil ? [.runNow, .pause] : [.pause]) : []
         let write = facts.outcomes[id]
         busy = write?.outcome == .underWay ? write?.kind : nil
         refusal = write.flatMap { AgentsPanelModel.words($0.outcome) }
         let pays: AgentWords.Pays = if agent.runtimeKind == "helios" {
             .companyKey
-        } else if routine?.ownerID == facts.me?.person.id, routine != nil {
-            agent.authSource == .known(.apiKey) ? .yourKey(harness ?? "") : .yourSubscription(harness ?? "")
+        } else if let routine, routine.ownerID == facts.me?.person.id {
+            switch agent.authSource {
+            case .known(.apiKey)?: .yourKey(harness ?? "")
+            case .known(.subscription)?: .yourSubscription(harness ?? "")
+            case .unknown?, nil: .yourSignIn(harness ?? "")
+            }
         } else {
             .owners(harness ?? "coding agent")
         }

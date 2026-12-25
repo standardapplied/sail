@@ -292,7 +292,7 @@ enum PeopleWords {
         ([name, kind] + lines.compactMap(\.self)).joined(separator: ", ")
     }
 
-    static let person = "person", agent = "agent", opensDesk = "Opens its desk", viewsAgent = "Opens the agent"
+    static let person = "person", agent = "agent", opensDesk = "Opens its desk", viewAgent = "View agent"
 
     /// Of a company agent whose owner must sign in for its own runs: "Ada needs to sign in to Claude Code"; "Its owner needs to sign in
     /// to Claude Code" where the person is not one the sheet names.

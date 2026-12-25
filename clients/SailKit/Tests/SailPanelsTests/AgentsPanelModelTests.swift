@@ -21,7 +21,7 @@ import Testing
     }
 
     /// The recorded agents (Chief of Staff, Deal Chief, Helios Scout; Claude Code and Codex) as `change` leaves each company agent.
-    private func facts(me person: String? = nil, admin: Bool = false, _ change: @escaping (inout [String: Any]) -> Void = { _ in }) throws -> AgentsFacts {
+    private func facts(me person: String? = nil, admin: Bool = false, held: Bool = false, _ change: @escaping (inout [String: Any]) -> Void = { _ in }) throws -> AgentsFacts {
         var facts = AgentsFacts()
         facts.agents = try Self.read(.companyAgents, "company-agents-harness-auth") { body in
             body["company_agents"] = (body["company_agents"] as? [[String: Any]] ?? []).map { agent in
@@ -32,6 +32,9 @@ import Testing
         }
         facts.me = try Self.read(.me, "me-server-paused-and-spend") { body in
             if let person { body["person"] = ["id": person, "name": "Sam"] }
+            var server = body["server"] as? [String: Any] ?? [:]
+            server["agents_paused"] = held ? true : nil
+            body["server"] = server
         }
         facts.admin = admin
         facts.now = try Self.instant.parse("2026-11-30T06:00:00.000Z")
@@ -86,12 +89,13 @@ import Testing
     }
 
     @Test func aHeldCompanySaysSoOnceWithResumeAllForAnAdminAlone() throws {
-        #expect(AgentsPanelModel(try facts(me: ada)).banner == AgentsPanelModel.Banner(resumes: false, busy: false, refusal: nil))
-        #expect(AgentsPanelModel(try facts(me: ada, admin: true)).banner?.resumes == true)
-        var viewer = try facts(me: ada, admin: true)
+        #expect(AgentsPanelModel(try facts(me: ada, held: true)).banner == AgentsPanelModel.Banner(resumes: false, busy: false, refusal: nil))
+        #expect(AgentsPanelModel(try facts(me: ada, admin: true, held: true)).banner?.resumes == true)
+        var viewer = try facts(me: ada, admin: true, held: true)
         viewer.writes = false
         #expect(AgentsPanelModel(viewer).banner?.resumes == false)
-        #expect(!AgentsPanelModel(try facts(me: ada, admin: true)).pausesAll, "held already, nothing to hold")
+        #expect(!AgentsPanelModel(try facts(me: ada, admin: true, held: true)).pausesAll, "held already, nothing to hold")
+        #expect(AgentsPanelModel(try facts(me: ada)).banner == nil)
     }
 
     @Test func aCompanyOfHundredsShowsAGroupsFirstRowsAndShowAll() throws {
@@ -145,23 +149,70 @@ import Testing
         #expect(page.runNowSaid == "It runs on your Claude Code API key, $3.42 spent today. It starts a new thread.")
 
         var member = facts
-        member.me = try Self.read(.me, "me-server-paused-and-spend") { $0["person"] = ["id": "fde_someone_else", "name": "Bo"] }
+        member.me = try Self.read(.me, "me") { $0["person"] = ["id": "fde_someone_else", "name": "Bo"] }
         #expect(AgentPageModel(chief, facts: member, runs: nil).acts.isEmpty, "a member who is not its owner takes no act")
         #expect(AgentPageModel("gone", facts: facts, runs: nil).state == .gone)
     }
 
-    @Test func aCronIsSaidPlainlyOrShownAsItIs() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .current
-        calendar.locale = Locale(identifier: "en_GB")
-        #expect(ScheduleWords.schedule("30 8 * * 1-5", zone: "Europe/London", calendar: calendar) == .words("Weekdays at 08:30"))
-        #expect(ScheduleWords.schedule("0 9 * * *", zone: "Europe/London", calendar: calendar) == .words("Every day at 09:00"))
-        #expect(ScheduleWords.schedule("0 9 * * 1,4", zone: "Europe/London", calendar: calendar) == .words("Mondays and Thursdays at 09:00"))
-        #expect(ScheduleWords.schedule("0 10 * * 0,6", zone: "Europe/London", calendar: calendar) == .words("Weekends at 10:00"))
-        #expect(ScheduleWords.schedule("*/15 * * * *", zone: "UTC", calendar: calendar) == .words("Every 15 minutes"))
-        #expect(ScheduleWords.schedule("0 */2 * * *", zone: "UTC", calendar: calendar) == .words("Every 2 hours"))
-        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "UTC", calendar: calendar) == .words("Weekdays at 08:00 UTC"))
-        #expect(ScheduleWords.schedule("0 8 1 * *", zone: "UTC", calendar: calendar) == .cron("0 8 1 * *", zone: "UTC"))
+    @Test func aScheduledAgentStaysScheduledWhenItsRunFallsDueAndSaysSo() throws {
+        var facts = try facts(me: sam)
+        let before = AgentsPanelModel(facts)
+        facts.now = facts.now.addingTimeInterval(4 * 3600)
+        let due = AgentsPanelModel(facts)
+        #expect(due.sections.map(\.group) == before.sections.map(\.group), "no row moves for the time alone")
+        let chief = try #require(due.sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Chief of Staff" })
+        #expect(chief.trailing == "Due now")
+        let held = AgentsPanelModel(try self.facts(me: sam, held: true))
+        let waiting = try #require(held.sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Chief of Staff" })
+        #expect(waiting.detail == "Paused with the company" && waiting.trailing == nil)
+    }
+
+    @Test func anAgentWaitingOnAnothersSignInSaysWhoseAndStaysInItsSection() throws {
+        var facts = try facts(me: sam)
+        let unnamed = AgentsPanelModel(facts)
+        let deal = try #require(unnamed.sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Deal Chief" })
+        #expect(deal.detail == "Its owner needs to sign in to Claude Code" && deal.mark?.glyph == .failed && deal.offer == nil)
+        facts.names = [ada: "Ada"]
+        let named = try #require(AgentsPanelModel(facts).sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Deal Chief" })
+        #expect(named.detail == "Ada needs to sign in to Claude Code")
+        #expect(AgentsPanelModel(facts).sections.first { $0.group == .needsYou } == nil, "only one who can fix it is needed")
+    }
+
+    @Test func runNowIsNotOfferedWhereTheServerWouldCancelOrRefuseIt() throws {
+        var facts = try facts(me: sam, admin: true)
+        let open = AgentPageModel(chief, facts: facts, runs: nil)
+        #expect(open.acts == [.runNow, .pause] && open.runNowBlocked == nil)
+        let held = AgentPageModel(chief, facts: try self.facts(me: sam, admin: true, held: true), runs: nil)
+        #expect(held.acts == [.pause] && held.runNowBlocked == "Company agents are paused")
+        let working = AgentPageModel(chief, facts: try self.facts(me: sam, admin: true) { agent in
+            if agent["name"] as? String == "Chief of Staff" { agent["status"] = "working" }
+        }, runs: nil)
+        #expect(working.acts == [.pause] && working.runNowBlocked == "Already running")
+        facts.me = try Self.read(.me, "me") { body in
+            body["channels"] = [["id": "00000000-0000-7000-8000-000000000129", "name": "ops", "agents_paused": true, "unread": false]]
+        }
+        let channel = AgentPageModel(chief, facts: facts, runs: nil)
+        #expect(channel.runNowBlocked == "Agents in # ops are paused" && channel.acts == [.pause])
+    }
+
+    @Test func aPauseAllThatDidNotTakeSaysSoWhereItsButtonIs() throws {
+        var facts = try facts(me: sam, admin: true)
+        facts.companyHold = CompanyHold(paused: true, failed: nil)
+        #expect(AgentsPanelModel(facts).pauseAll == AgentsPanelModel.PauseAll(busy: true, refusal: nil))
+        #expect(AgentsPanelModel(facts).banner == nil, "the banner shows only what the server confirmed")
+        facts.companyHold = CompanyHold(paused: true, failed: .unreachable("The server is out of reach."))
+        #expect(AgentsPanelModel(facts).pauseAll?.refusal != nil && AgentsPanelModel(facts).pauseAll?.busy == false)
+    }
+
+    @Test func aFailedRoutinesReadIsSaidAndActsFallBackToAnAdminsOwn() throws {
+        var facts = try facts(me: sam)
+        facts.routinesFailed = .unreachable("lost")
+        let page = AgentPageModel(chief, facts: facts, runs: nil)
+        #expect(page.routinesUnread == "Sail can’t read its owner, schedule or spend." && page.acts.isEmpty)
+        #expect(AgentsPanelModel(facts).routinesUnread == SailError.unreachable("lost").description)
+        facts.standingUnread = "Sail can’t check what you may change."
+        facts.admin = true
+        #expect(AgentPageModel(chief, facts: facts, runs: nil).acts.isEmpty, "what the person may do unread, nothing is offered")
     }
 
     @Test func moneyIsSaidInTheLocalesWay() {

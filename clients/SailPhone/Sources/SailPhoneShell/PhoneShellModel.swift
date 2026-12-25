@@ -284,6 +284,12 @@ public final class PhoneShellModel {
         setPath([first] + pushed, of: tab)
     }
 
+    /// Whether the side column's row of `destination` stands chosen: a tab's root while that tab is shown; the Agents page while it is
+    /// the first page of Home, with an agent's page over it or not.
+    public func isListed(_ destination: PhoneDestination) -> Bool {
+        destination == .agents ? tab == .home && firstPage == .agents : tab.root == destination
+    }
+
     /// What decides whether a regular width keeps the side column beside the page: Home's first page, else the tab's list.
     public var pinning: PhoneDestination {
         tab == .home ? firstPage ?? .home : tab.root

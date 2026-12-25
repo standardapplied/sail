@@ -69,16 +69,39 @@ extension SessionStore {
     /// a burst of events is two reads at most, never one an event.
     func agentsChanged() {
         guard asks, companyAgents != nil else { return }
-        if agentsReading { agentsStale = true } else { readAgents() }
+        if agentsReading { agentsStale = agentsStale || !agentsPage.agentsWaiting } else { readAgents() }
+    }
+
+    /// Whoever holds the list asks it read again now (the Agents page's Try again, or the stream back after a break): read through
+    /// the holds there are, never adding one; a failure shown is read as if first; one read at a time.
+    func readHeldAgents() {
+        guard asks, !agentHolders.isEmpty else { return }
+        if companyAgents == nil || companyAgents?.list == nil {
+            companyAgents = .reading
+            onChange(.agents)
+        }
+        if agentsReading { agentsStale = agentsStale || !agentsPage.agentsWaiting } else { readAgents() }
     }
 
     /// The agents' list read; its answer held while a screen still shows it, a failure only where nothing was read before, which a
-    /// read again that fails keeps shown.
+    /// read again that fails keeps shown. While the Agents page holds it, no two reads go closer than ``agentsFloor``: a company of
+    /// hundreds of agents, each run of which says the routines changed, costs a read every two seconds at most.
     private func readAgents() {
         agentsAsked += 1
         let asked = agentsAsked
         (agentsReading, agentsStale) = (true, false)
         spawn { [self] in
+            if agentsPage.token != nil {
+                let wait = (agentsPage.agentsSentAt.map { $0 + Self.agentsFloor } ?? .zero) - uptime()
+                if wait > .zero {
+                    agentsPage.agentsWaiting = true
+                    let slept = (try? await sleep(wait)) != nil
+                    agentsPage.agentsWaiting = false
+                    guard slept else { return }
+                }
+                guard !Task.isCancelled, asked == agentsAsked else { return }
+                agentsPage.agentsSentAt = uptime()
+            }
             let read: AgentsRead?
             do throws(SailError) {
                 read = .read(try await client.read(.companyAgents).response)
@@ -91,6 +114,7 @@ extension SessionStore {
             guard let read, let held = companyAgents else { return }
             if read.list != nil || held.list == nil {
                 companyAgents = read
+                forgetStaleRefusals()
                 onChange(.agents)
             }
             if agentsStale { readAgents() }

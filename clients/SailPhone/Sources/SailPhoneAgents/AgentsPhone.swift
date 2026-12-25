@@ -6,10 +6,19 @@ import SwiftUI
 public struct AgentsLaunch: Equatable, Sendable {
     /// An agent's page opens with Run now's question up.
     public var asksRunNow: Bool
+    /// The Agents page holds every agent as it shows, as Pause all agents confirmed does.
+    public var pausesAll: Bool
 
-    public init(asksRunNow: Bool = false) {
+    public init(asksRunNow: Bool = false, pausesAll: Bool = false) {
         self.asksRunNow = asksRunNow
+        self.pausesAll = pausesAll
     }
+}
+
+/// How the agents' pages read what the person may do: now, and again when it may have changed.
+struct AgentsReading {
+    let standing: @MainActor () -> AgentsStanding
+    let refresh: @MainActor () async -> Void
 }
 
 /// What the agents feature hands the app: the closures of ``LiveScreens/Destinations`` for the Agents page and an agent's page, which
@@ -17,11 +26,13 @@ public struct AgentsLaunch: Equatable, Sendable {
 public enum AgentsPhone {
     @MainActor
     public static func install(
-        into destinations: inout LiveScreens.Destinations, standing: @escaping @MainActor () -> AgentsStanding, launch: AgentsLaunch = AgentsLaunch()
+        into destinations: inout LiveScreens.Destinations, standing: @escaping @MainActor () -> AgentsStanding,
+        refreshStanding: @escaping @MainActor () async -> Void = {}, launch: AgentsLaunch = AgentsLaunch()
     ) {
-        destinations.agents = { context in AnyView(AgentsScreen(session: context.session, standing: standing)) }
+        let reading = AgentsReading(standing: standing, refresh: refreshStanding)
+        destinations.agents = { context in AnyView(AgentsScreen(session: context.session, reading: reading, pausesAll: launch.pausesAll)) }
         destinations.agent = { id, context in
-            AnyView(AgentScreen(session: context.session, agent: id, standing: standing, asksRunNow: launch.asksRunNow))
+            AnyView(AgentScreen(session: context.session, agent: id, reading: reading, asksRunNow: launch.asksRunNow))
         }
     }
 }

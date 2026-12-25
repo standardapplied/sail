@@ -130,6 +130,27 @@ struct PeopleSheet: View {
     }
 }
 
+/// View agent, at the end of a company agent's row: a quiet info glyph in a finger's 44 pt, opening the agent's own page; the row's tap
+/// still opens its thread, as the owner ruled.
+struct ViewAgentButton: View {
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: Symbol.info.rawValue)
+                .sailSymbol(.s)
+                .foregroundStyle(Color(look.textTertiary))
+                .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tip(PeopleWords.viewAgent)
+        .accessibilityLabel(PeopleWords.viewAgent)
+        .accessibilityIdentifier("members-view-agent")
+    }
+}
+
 /// A page the sheet's foot pushes: from a channel, Add people to it; from a thread, Add agents to the thread, and apart from it Add
 /// people to the thread's channel, named, so the two are never taken for one another.
 struct AddPeoplePage: Hashable {
@@ -242,7 +263,7 @@ private struct PeopleSheetList: View {
     /// out of offers Sign in, the same way. To VoiceOver one sentence, its desk the row's action and Resume a named one.
     private func agentRow(_ agent: PeopleRoster.Agent, now: Date) -> some View {
         let company = agent.face.isCompanyAgent
-        let desk = company ? nil : agent.opens(from: here)
+        let desk = agent.opens(from: here)
         let outcome = resumes[agent.id]
         let busy = outcome == .underWay
         let refusal: String? = switch outcome {
@@ -251,8 +272,7 @@ private struct PeopleSheetList: View {
         }
         let said = agent.said(now: now)
         let signIn = agent.signsIn.flatMap { harness in signIns.map { (harness: harness, doors: $0) } }
-        let opens: Opens? = company ? .agent(agent.id) : desk.map(Opens.desk)
-        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: opens != nil && !agent.resumable) {
+        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable && !company) {
             RowRefusal(words: refusal)
             if let harness = agent.signsIn { SignInLine(harness: harness) }
         } offer: {
@@ -262,16 +282,18 @@ private struct PeopleSheetList: View {
             } else if let harness = agent.signsIn {
                 SignInButton(harness: harness, named: agent.signsInNamed ?? agent.name, still: still, opened: letGo)
             }
+            if company { ViewAgentButton { view(agent.id) } }
         }
-        .onTapGesture { go(opens) }
+        .onTapGesture { if let desk { open(desk) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PeopleWords.spoken(
             name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal, signIn.flatMap { Self.said($0.doors.standing(of: $0.harness, in: nil)) }]
         ))
-        .accessibilityAddTraits(opens == nil ? [] : .isButton)
-        .accessibilityHint(company ? PeopleWords.viewsAgent : desk == nil ? "" : PeopleWords.opensDesk)
-        .accessibilityAction { go(opens) }
+        .accessibilityAddTraits(desk == nil ? [] : .isButton)
+        .accessibilityHint(desk == nil ? "" : PeopleWords.opensDesk)
+        .accessibilityAction { if let desk { open(desk) } }
         .accessibilityActions {
+            if company { Button(PeopleWords.viewAgent) { view(agent.id) } }
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
             if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness, in: nil) != .asking {
                 Button(SignInWords.spoken(agent.signsInNamed ?? agent.name, standing: signIn.doors.standing(of: signIn.harness, in: nil))) {
@@ -280,20 +302,6 @@ private struct PeopleSheetList: View {
             }
         }
         .accessibilityIdentifier("members-agent-\(agent.id)")
-    }
-
-    /// Where a tap on an agent's row leads: a company agent's own page, or a harness's desk thread.
-    private enum Opens {
-        case agent(String)
-        case desk(String)
-    }
-
-    private func go(_ opens: Opens?) {
-        switch opens {
-        case let .agent(id)?: view(id)
-        case let .desk(thread)?: open(thread)
-        case nil: break
-        }
     }
 
     /// What VoiceOver hears of a sign-in on the row: that it is on its way or open, or why it did not open.

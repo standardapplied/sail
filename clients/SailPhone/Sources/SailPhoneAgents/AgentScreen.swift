@@ -19,8 +19,8 @@ struct AgentScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    init(session: PhoneSession, agent: String, standing: @escaping @MainActor () -> AgentsStanding, asksRunNow: Bool = false) {
-        _held = State(initialValue: HeldAgentsFeed { AgentsFeed(session: session, page: .one(agent), standing: standing) })
+    init(session: PhoneSession, agent: String, reading: AgentsReading, asksRunNow: Bool = false) {
+        _held = State(initialValue: HeldAgentsFeed { AgentsFeed(session: session, page: .one(agent), standing: reading.standing, refreshStanding: reading.refresh) })
         _asksRunNow = State(initialValue: asksRunNow)
     }
 
@@ -45,7 +45,6 @@ struct AgentScreen: View {
             .padding(.bottom, Look.Space.xxl)
         }
         .background(Color(look.surface).ignoresSafeArea())
-        // The head names it in the page; the bar keeps its name for VoiceOver and Back's menu alone, so it is not said twice.
         .navigationTitle(page?.name.isEmpty == false ? page?.name ?? "" : "Agent")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
@@ -78,7 +77,30 @@ struct AgentScreen: View {
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.m)
         }
-        AgentActs(page: page, act: act)
+        if let waitsOn = page.waitsOn { AgentLine(words: waitsOn, glyph: .failed) }
+        if case let .signIn(harness, named)? = page.signInToUse {
+            HStack(spacing: Look.Space.m) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(AgentWords.signInToUse(named)).sailText(.small).foregroundStyle(Color(look.textSecondary))
+                    SignInLine(harness: harness)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                SignInButton(harness: harness, named: named, still: still)
+            }
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.top, Look.Space.m)
+        }
+        if let words = page.standingUnread { AgentLine(words: words) }
+        if let words = page.routinesUnread {
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary))
+                RowButton(AgentWords.tryAgain) { feed.tryAgain() }
+            }
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.top, Look.Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        AgentActs(page: page, act: act) { feed.letGoRefusal(page.id) }
         if !page.now.isEmpty {
             AgentsHead(title: page.working ? AgentWords.now : AgentWords.desk, count: nil)
             ForEach(Array(page.now.enumerated()), id: \.offset) { _, line in
@@ -96,8 +118,11 @@ struct AgentScreen: View {
                 .monospacedDigit()
                 .foregroundStyle(Color(look.text))
                 .padding(.horizontal, Look.Space.xl)
-                .padding(.vertical, Look.Space.xs)
+                .padding(.top, Look.Space.xs)
                 .accessibilityIdentifier("agent-spend")
+            if let note = page.spendNote {
+                Text(note).sailText(.small).foregroundStyle(Color(look.textTertiary)).padding(.horizontal, Look.Space.xl)
+            }
         }
         AgentsHead(title: AgentWords.runs, count: nil)
         runs(page.runs)
@@ -194,10 +219,11 @@ private struct AgentHead: View {
 private struct AgentActs: View {
     let page: AgentPageModel
     let act: (AgentPageModel.Act) -> Void
+    let dismiss: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
-        if page.primary != nil || !page.acts.isEmpty || page.refusal != nil {
+        if page.primary != nil || !page.acts.isEmpty || page.refusal != nil || page.runNowBlocked != nil {
             VStack(alignment: .leading, spacing: Look.Space.s) {
                 if let primary = page.primary {
                     Button { act(primary) } label: {
@@ -214,9 +240,12 @@ private struct AgentActs: View {
                     HStack(spacing: Look.Space.s) { quiet }
                     VStack(alignment: .leading, spacing: Look.Space.s) { quiet }
                 }
+                if let blocked = page.runNowBlocked {
+                    Text(blocked).sailText(.small).foregroundStyle(Color(look.textTertiary))
+                        .accessibilityIdentifier("agent-run-now-blocked")
+                }
                 if let refusal = page.refusal {
-                    Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("agent-refusal")
+                    RefusalLine(words: refusal, dismiss: dismiss).accessibilityIdentifier("agent-refusal")
                 }
             }
             .padding(.horizontal, Look.Space.xl)
@@ -256,6 +285,24 @@ private struct AgentActs: View {
         case .openDesk: "desk"
         case .signIn: "sign-in"
         }
+    }
+}
+
+/// A quiet line of the page under its head: what it waits on, or why something is not offered; a glyph before it where one says it.
+private struct AgentLine: View {
+    let words: String
+    var glyph: StatusGlyph?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: Look.Space.s) {
+            if let glyph { StatusGlyphView(glyph: glyph, side: StatusGlyph.least) }
+            Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -308,10 +355,11 @@ private struct ScheduleLines: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 switch line {
                 case let .words(words): Text(words).sailText(.body).foregroundStyle(Color(look.text))
-                case let .cron(cron, zone):
+                case let .cron(cron, zone, off):
                     HStack(spacing: Look.Space.s) {
                         Text(cron).sailMono(.code).foregroundStyle(Color(look.text))
                         if let zone { Text(zone).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
+                        if off { Text("· off").sailText(.small).foregroundStyle(Color(look.textSecondary)) }
                     }
                 }
             }

@@ -64,12 +64,13 @@ import SailTouchChat
 ///                                 demo server refuses in the recorded words; ... a code sent that the harness refused, the sign-in
 ///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way.
 ///                                 With -fake only: off the recorded wire it asks nothing, so no code is ever typed or sent
-///     -fake-agents busy|idle|paused|member|empty|failed|loading|many
+///     -fake-agents busy|idle|paused|member|empty|failed|loading|many|pause-fails
 ///                                 the demo's company agents (``DemoAgents``): one of each state; all at rest; every agent held; seen
 ///                                 by a member who owns none; none; the list refused; never answered; 300 of them (default busy)
 ///     -place agents, -place agent:NAME   the Agents page, or one agent's page over it: release, chief, deal, eng, court, scout,
-///                                 sweeper or pricing (``DemoAgents/Known``)
+///                                 sweeper, pricing, outreach or close (``DemoAgents/Known``)
 ///     -agent-run-now              an agent's page opens with Run now's question up
+///     -agents-pause-all           the Agents page holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -160,6 +161,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-guided": guide(arguments.next())
             case "-fake-agents": agents = arguments.next().flatMap(DemoAgents.Mode.init(rawValue:)) ?? .busy
             case "-agent-run-now": app.agents.asksRunNow = true
+            case "-agents-pause-all": app.agents.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -226,6 +228,7 @@ public struct DemoLaunch: Equatable, Sendable {
         let known = [
             "release": DemoAgents.Known.release, "chief": DemoAgents.Known.chief, "deal": DemoAgents.Known.deal, "eng": DemoAgents.Known.engLead,
             "court": DemoAgents.Known.court, "scout": DemoAgents.Known.scout, "sweeper": DemoAgents.Known.sweeper, "pricing": DemoAgents.Known.pricing,
+            "outreach": DemoAgents.Known.outreach, "close": DemoAgents.Known.close,
         ]
         return .agent(known[name] ?? name)
     }

@@ -314,7 +314,9 @@ extension SessionStore {
             return .me
         case "terminal.sessions.changed": return .terminals
         case "foundations.changed":
-            return switch try change.object(FoundationChange.self).kind {
+            let told = try change.object(FoundationChange.self)
+            if told.kind == .known(.routine) { routineTold(told.id) }
+            return switch told.kind {
             case .known(.routine): .routines
             case .known(.skill): .skills
             case .known(.integration): .integrations
