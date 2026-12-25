@@ -25,7 +25,7 @@ extension SessionStore {
 
     /// `thread`'s row in a list of threads: a channel's, or a thread's sub-threads, where it also carries its agent's mark and,
     /// marked done, says so by its glyph while nothing else is under way.
-    func row(of thread: ChannelThread, now: Date) -> ThreadRowFacts {
+    public func row(of thread: ChannelThread, now: Date) -> ThreadRowFacts {
         let named = { [self] (member: String) in name(of: member, in: thread.channelID) ?? Self.someone }
         let state = state(of: thread, named: named), child = thread.parentThreadID != nil
         let listed = TwoLineRow.thread(thread, author: named(thread.last.author), words: preview(thread.last.text, in: thread.channelID), state: state, now: now)
@@ -46,11 +46,17 @@ extension SessionStore {
         case .needsYou:
             guard let ask = thread.ask else { return .needsYou(by: nil) }
             let only = thread.agents.map { $0.count == 1 ? $0.first : nil } ?? thread.agent
-            let by = ask.by.flatMap(named) ?? only.flatMap { named($0.id) }
+            let by = ask.by.flatMap { named($0) ?? Self.harness($0) } ?? only.flatMap { named($0.id) ?? Self.harness($0.id) }
             return .needsYou(by: by, asks: ask.to == me?.person.id ? ask.summary : nil)
-        case .working: return .working(by: thread.turn.flatMap { named($0.agent) }, doing: thread.turn?.doing)
+        case .working: return .working(by: thread.turn.flatMap { named($0.agent) ?? Self.harness($0.agent) }, doing: thread.turn?.doing)
         case .quiet, .waiting, .paused, .done: return nil
         }
+    }
+
+    /// A harness by the name a person reads, where the members held do not name it (a channel whose members are not read, as Home
+    /// lists threads at work across every channel); nil for an agent of another kind, which only its channel names.
+    static func harness(_ id: String) -> String? {
+        Member.Harness(rawValue: id).map { _ in EnvironmentWords.agent(id) }
     }
 
     /// The glyph a sub-thread leads with: its state's or its task's, as any thread's (``Status/init(_:stage:)``); else, marked

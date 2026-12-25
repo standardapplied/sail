@@ -1,0 +1,136 @@
+import SailAPI
+import SailPhoneSession
+import SailPhoneShell
+import SailSession
+import SailTouchLook
+import SwiftUI
+
+/// Home, the first tab: what needs the person, what is at work and where they were, across every channel, then their channels; one
+/// calm scroll under a quiet Search field (``HomeFacts``). A row opens its thread over Home, pushed on the shell's path; Show all
+/// under Needs you goes to the Inbox, which answers, and under Working opens every thread at work. The shell gives it the bar (the
+/// menu button); New thread is at its trailing side. The stream keeps it live, so it has no pull to refresh.
+struct HomeScreen: View {
+    let shell: PhoneShellModel
+    let session: PhoneSession
+    /// The list starts at its end, where the one who composes the app asks for it.
+    var atEnd = false
+    @State private var feed: HomeFeed?
+    @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let facts = feed?.facts ?? .loading
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HomeSearchField { shell.push(.search) }
+                content(facts)
+            }
+            .padding(.bottom, Look.Space.xxl)
+            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: facts.order)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(atEnd ? .bottom : .top)
+        .background(Color(look.surface).ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { shell.select(.newThread(channel: nil)) } label: { BarSymbol.newThread.image }
+                    .tip("New thread")
+                    .accessibilityIdentifier("home-new-thread")
+            }
+        }
+        .task(id: ObjectIdentifier(session)) { begin() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Look.Timing.ages))
+                feed?.draw()
+            }
+        }
+        .onChange(of: shell.recents) { _, _ in feed?.draw() }
+        .accessibilityIdentifier("home")
+    }
+
+    /// The screen's feed for this session: kept while the session is the same, made anew for another.
+    private func begin() {
+        if let feed, feed.serves(session) { return feed.start() }
+        feed?.stop()
+        let made = HomeFeed(session: session, recents: { [shell] in shell.recents })
+        feed = made
+        made.start()
+    }
+
+    @ViewBuilder
+    private func content(_ facts: HomeFacts) -> some View {
+        switch facts.phase {
+        case .loading:
+            HomeSkeleton()
+        case let .failed(why, again):
+            HomeMessage(title: HomeWords.cannotLoad, words: why, action: again ? Said.tryAgain : nil) { feed?.retry(.me) }
+        case .noChannels:
+            HomeMessage(title: HomeWords.noChannels, words: HomeWords.noChannelsBody, action: nil) {}
+        case .ready:
+            sections(facts)
+        }
+    }
+
+    @ViewBuilder
+    private func sections(_ facts: HomeFacts) -> some View {
+        needsYou(facts.needsYou)
+        part(facts.working, title: HomeWords.working, scope: .running) { shell.push(.working) }
+        if !facts.recent.isEmpty {
+            ChannelGroupHead(title: HomeWords.recent, count: nil).equatable()
+            ForEach(facts.recent) { row($0, in: HomeWords.recent) }
+        }
+        ChannelGroupHead(title: HomeWords.channels, count: nil).equatable()
+        ForEach(facts.channels) { channel in
+            Button { shell.push(.channel(channel.id)) } label: { HomeChannelRow(line: channel).equatable() }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home-channel-" + channel.name)
+        }
+    }
+
+    /// Needs you, or the one quiet line that says nothing does.
+    @ViewBuilder
+    private func needsYou(_ part: HomeFacts.Part) -> some View {
+        if part.isEmpty {
+            HomeQuietLine(words: HomeWords.nothingNeedsYou)
+        } else {
+            self.part(part, title: HomeWords.needsYou, scope: .needing) { shell.select(.inbox) }
+        }
+    }
+
+    /// A section read across channels: skeleton rows while it is read; its head, why it could not be read and Try again; or its head,
+    /// its rows and Show all. Empty, it is absent.
+    @ViewBuilder
+    private func part(_ part: HomeFacts.Part, title: String, scope: SessionStore.Scope, showAll: @escaping () -> Void) -> some View {
+        switch part.state {
+        case .reading:
+            HomeSkeleton(rows: 2, sections: 1)
+        case let .failed(why, again):
+            ChannelGroupHead(title: title, count: nil).equatable()
+            HomeFailedRow(words: why, action: again ? Said.tryAgain : nil) { feed?.retry(scope) }
+        case .read where part.rows.isEmpty:
+            EmptyView()
+        case .read:
+            ChannelGroupHead(title: title, count: part.count).equatable()
+            ForEach(part.rows) { row($0, in: title) }
+            if part.more { HomeShowAllRow(words: HomeWords.showAll(part.count), action: showAll) }
+        }
+    }
+
+    /// A thread's row in `section`: its identity is the section's and the thread's, so a thread that moves to another section (its
+    /// turn opened, its ask answered) is a row of that section, never the one it was drawn as in the other.
+    private func row(_ line: ChannelThreadLine, in section: String) -> some View {
+        Button { shell.push(.thread(line.id)) } label: { ThreadListRow(line: line).equatable() }
+            .buttonStyle(.plain)
+            .id(section + "\u{1F}" + line.id)
+            .accessibilityIdentifier("home-thread-" + line.id)
+    }
+}
+
+extension HomeFacts {
+    /// The rows in the order drawn, by id, so a row that moves between sections or comes and goes moves calmly and one that changes
+    /// in place does not animate at all.
+    var order: [String] {
+        needsYou.rows.map(\.id) + ["|"] + working.rows.map(\.id) + ["|"] + recent.map(\.id) + ["|"] + channels.map(\.id)
+    }
+}

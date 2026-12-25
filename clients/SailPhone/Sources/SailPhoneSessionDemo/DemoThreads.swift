@@ -136,6 +136,7 @@ public struct DemoThreads: Sendable {
         let path = request.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         let parts = path[0].split(separator: "/").map(String.init)
         let query = path.count > 1 ? path[1] : ""
+        if request.method == .get, parts == ["v1", "running"] { return try? ok(running(query: query)) }
         guard parts.count >= 3, parts[0] == "v1" else { return nil }
         do {
             switch (request.method, parts[1], parts.count) {
@@ -222,6 +223,22 @@ public struct DemoThreads: Sendable {
         let from = query.split(separator: "&").first { $0.hasPrefix("before=") }.flatMap { Int($0.dropFirst("before=".count)) } ?? 0
         let page = Array(threads.dropFirst(from).prefix(pageSize))
         return ThreadPage(threads: page, next: from + pageSize < threads.count ? String(from + pageSize) : nil)
+    }
+
+    /// A page of the threads at work across every channel (`GET /v1/running`, WIRE.md 4x): each whose agent's turn is open, the newest
+    /// activity first, paged as a channel's threads are.
+    private func running(query: String) -> ThreadPage {
+        Self.page(all.filter { $0.turn != nil }, query: query)
+    }
+
+    /// `threads` the newest activity first, then by id, and the page of them after `before` in `query` (an offset, as the demo's
+    /// tokens are), 50 a page.
+    static func page(_ threads: [ChannelThread], query: String) -> ThreadPage {
+        let sorted = threads.sorted { ($0.activity ?? 0, $1.id) > ($1.activity ?? 0, $0.id) }
+        let pageSize = 50
+        let from = query.split(separator: "&").first { $0.hasPrefix("before=") }.flatMap { Int($0.dropFirst("before=".count)) } ?? 0
+        let page = Array(sorted.dropFirst(from).prefix(pageSize))
+        return ThreadPage(threads: page, next: from + pageSize < sorted.count ? String(from + pageSize) : nil)
     }
 
     private func thread(_ id: String) -> ChannelThread? {

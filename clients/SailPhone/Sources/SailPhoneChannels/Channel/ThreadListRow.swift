@@ -12,6 +12,7 @@ struct ThreadListRow: View, Equatable {
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+    @ScaledMetric(relativeTo: .caption) private var channelTag = ChannelRowMeasure.channelTag
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
@@ -25,11 +26,15 @@ struct ThreadListRow: View, Equatable {
                 trailing
             }
             if let detail = line.detail {
-                Text(detail)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    .padding(.leading, slot + Look.Space.m)
+                HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
+                    Text(detail)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let channel = line.channel { tag(channel) }
+                }
+                .padding(.leading, slot + Look.Space.m)
             }
         }
         .padding(.horizontal, Look.Space.xl)
@@ -41,7 +46,28 @@ struct ThreadListRow: View, Equatable {
         .accessibilityLabel(line.said)
     }
 
+    /// Its sub-threads and its time, never cut short; on a list of many channels, before them its channel where the row has no line
+    /// under its title to stand at the end of, cut short before the title gives way.
     private var trailing: some View {
+        HStack(spacing: Look.Space.s) {
+            if let channel = line.channel, line.detail == nil { tag(channel) }
+            if line.facts.children > 0 || !line.facts.row.time.isEmpty { cluster }
+        }
+        .layoutPriority(line.channel == nil ? 1 : 0)
+    }
+
+    /// The channel a row is in, on a list of many channels: quiet, at most ``ChannelRowMeasure/channelTag`` wide.
+    private func tag(_ channel: String) -> some View {
+        Text(ChannelRow.sign + " " + channel)
+            .sailText(.micro)
+            .foregroundStyle(Color(look.textTertiary))
+            .lineLimit(1)
+            .frame(maxWidth: channelTag, alignment: .trailing)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Its sub-threads and its time.
+    private var cluster: some View {
         HStack(spacing: Look.Space.s) {
             if line.facts.children > 0 {
                 HStack(spacing: Look.Space.xs / 2) {
@@ -49,7 +75,7 @@ struct ThreadListRow: View, Equatable {
                     Text("\(line.facts.children)").sailText(.micro)
                 }
             }
-            Text(line.facts.row.time).sailText(.micro)
+            if !line.facts.row.time.isEmpty { Text(line.facts.row.time).sailText(.micro) }
         }
         .foregroundStyle(Color(look.textSecondary))
         .fixedSize()
@@ -65,4 +91,7 @@ struct ThreadListRow: View, Equatable {
 enum ChannelRowMeasure {
     static let markSlot = StatusGlyph.side + Look.Space.xs
     static let between = 2.0
+    /// The widest a thread's channel stands at its row's end on a list of many channels (Home), at the default type size: a name
+    /// longer is cut short.
+    static let channelTag = 96.0
 }

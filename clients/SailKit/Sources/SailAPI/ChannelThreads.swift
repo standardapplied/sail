@@ -463,6 +463,13 @@ extension Endpoint where Response == ThreadPage {
         Self(.get, Route.threads(channel: id), query: [("filter", "active"), ("before", before), ("limit", limit.map(String.init))])
     }
 
+    /// A page of the threads at work for the caller in every channel they see (WIRE.md section 4x, "Paged `GET /v1/running`"): an
+    /// agent's turn open, or a computer of their own starting or running; the newest activity first, then by id, or those after the
+    /// page that gave `before`.
+    public static func running(before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, ["v1", "running"], query: [("before", before), ("limit", limit.map(String.init))])
+    }
+
     /// A page of thread `id`'s sub-threads the caller may see: the newest made, or those after the page that gave `before`.
     public static func children(thread id: String, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.children(thread: id), query: [("before", before), ("limit", limit.map(String.init))])

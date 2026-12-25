@@ -4,7 +4,7 @@ import SailPhoneShell
 import SwiftUI
 
 /// What the channels feature hands the app: the closures of ``LiveScreens/Destinations`` for Home, a channel, a thread, a sub-thread,
-/// a new thread and the side column's channels section. The Inbox's and Terminals' are other features'; the app sets them on the value this returns.
+/// a new thread, Search, every thread at work and the side column's channels section. The Inbox's and Terminals' are other features'; the app sets them on the value this returns.
 ///
 ///     var destinations = ChannelsPhone.destinations(shell: app.shell)
 ///     destinations.inbox = { ... }
@@ -26,6 +26,8 @@ public enum ChannelsPhone {
                 withTransaction(still) { shell.replace(.newThread(channel: channel), with: .thread(id)) }
             })
         }
+        destinations.search = { context in AnyView(SearchScreen(session: context.session)) }
+        destinations.working = { context in AnyView(WorkingScreen(session: context.session)) }
         destinations.channels = { shell, context in AnyView(ChannelsSection(shell: shell, session: context.session)) }
         return destinations
     }

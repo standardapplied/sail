@@ -71,56 +71,74 @@ extension SessionStore {
     /// which the read does not show yet (the class's rule), and which is held only where the page ends at or after it. A read of the
     /// first page or of a next one that failed before says nothing once it is held.
     func hold(_ page: InboxPage, of list: InboxList, at: Cursor) {
-        guard var inbox, inbox.list == list else { return }
+        guard let inbox, inbox.list == list else { return }
         (failed[.inbox(list)], failed[.inboxPage(list)]) = (nil, nil)
-        let placed = inbox.items.filter { answered(.item($0.id), after: at) }
-        inbox.items = []
-        inbox.ends(with: page)
-        for item in placed { inbox.place(item) }
-        for item in page.items where !answered(.item(item.id), after: at) { inbox.place(item) }
-        inbox.at = at
-        self.inbox = inbox
+        self.inbox = reading(page, into: inbox, at: at)
         count(page.inboxOpen, needsYou: page.inboxNeedsYou, at: at)
     }
 
     /// An `inbox.added`, `inbox.changed` or `inbox.removed`, told to the person alone (WIRE.md section 4h): the count of open items it
     /// carries, and, in the open inbox, the item in its place, let go when that is past the boundary or its state is the other list's
     /// (an item marked done leaves the active list by its `inbox.changed`, and joins the done list), or taken out. An item the inbox
-    /// does not hold that an event places within the pages read is held from the event alone, which carries it whole.
+    /// does not hold that an event places within the pages read is held from the event alone, which carries it whole. What needs
+    /// the person, as Home holds it (``needing``), takes the event alike.
     func apply(inbox change: Change) throws(SailError) -> Changed {
         if change.type == "inbox.removed" {
             let gone = try change.object(InboxItem.Gone.self)
             count(gone.inboxOpen, needsYou: gone.inboxNeedsYou, at: change.id)
-            guard var inbox else { return .inbox }
-            if fresh(&inbox.at, change.id, .item(gone.id)) { inbox.remove(gone.id) }
-            self.inbox = inbox
+            inbox = Self.applying(removal: gone.id, at: change.id, to: inbox, fresh: { fresh(&$0, $1, $2) })
+            needing = Self.applying(removal: gone.id, at: change.id, to: needing, fresh: { fresh(&$0, $1, $2) })
         } else {
             let told = try change.object(InboxItem.Counted.self)
             count(told.inboxOpen, needsYou: told.inboxNeedsYou, at: change.id)
-            guard var inbox else { return .inbox }
-            if fresh(&inbox.at, change.id, .item(told.item.id)) { inbox.place(told.item) }
-            self.inbox = inbox
+            inbox = Self.applying(told.item, at: change.id, to: inbox, fresh: { fresh(&$0, $1, $2) })
+            needing = Self.applying(told.item, at: change.id, to: needing, fresh: { fresh(&$0, $1, $2) })
         }
         return .inbox
+    }
+
+    /// `held` with the item `id` taken out by an event at `cursor` that is news to it.
+    private static func applying(
+        removal id: String, at cursor: Cursor, to held: Inbox?, fresh: (inout Cursor?, Cursor, Placed) -> Bool
+    ) -> Inbox? {
+        guard var inbox = held else { return nil }
+        if fresh(&inbox.at, cursor, .item(id)) { inbox.remove(id) }
+        return inbox
+    }
+
+    /// `held` with `item` placed by an event at `cursor` that is news to it.
+    private static func applying(_ item: InboxItem, at cursor: Cursor, to held: Inbox?, fresh: (inout Cursor?, Cursor, Placed) -> Bool) -> Inbox? {
+        guard var inbox = held else { return nil }
+        if fresh(&inbox.at, cursor, .item(item.id)) { inbox.place(item) }
+        return inbox
     }
 
     /// The item a write's answer at `at` tells as it now is, placed in the open inbox as a command's answer is (the class's rule): one
     /// of the other list's state taken out of this one. One of this list it lets go, past the pages read, keeps no floor, as a piece
     /// the answer did not reach keeps none: a next page read before the answer does not list it, and its own event, applied again to
-    /// that page, places it.
+    /// that page, places it. What needs the person, as Home holds it (``needing``), takes the answer alike, and the floor stays while
+    /// either holds the item.
     func place(_ item: InboxItem, at: Cursor) {
-        guard var inbox else { return }
-        if fresh(&inbox.at, at, .item(item.id), answer: true) {
-            inbox.place(item)
-            if inbox.belongs(item), !inbox.items.contains(where: { $0.id == item.id }) { answeredAt[.item(item.id)] = nil }
+        let floor = answeredAt[.item(item.id)]
+        var told = false, kept = false
+        for piece in [\SessionStore.inbox, \SessionStore.needing] {
+            guard var held = self[keyPath: piece] else { continue }
+            answeredAt[.item(item.id)] = floor
+            if fresh(&held.at, at, .item(item.id), answer: true) {
+                held.place(item)
+                told = true
+                kept = kept || !held.belongs(item) || held.items.contains { $0.id == item.id }
+            }
+            self[keyPath: piece] = held
         }
-        self.inbox = inbox
+        if told { answeredAt[.item(item.id)] = kept ? at : nil }
     }
 
     /// The item `id` taken out of the open inbox at no cursor, for a `:done` refused as not in the inbox, which says it is gone but not
     /// since when, and whose `inbox.removed` the stream tells.
     func takeOut(_ id: String) {
         inbox?.remove(id)
+        needing?.remove(id)
     }
 
     /// The person's counts as an answer or an event at `at` tells it, unless one told later is held: each count is true at

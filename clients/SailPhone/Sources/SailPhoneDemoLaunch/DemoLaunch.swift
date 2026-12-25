@@ -27,7 +27,7 @@ import SailTouchChat
 ///                                 enroll-confirming, enroll-refused, enroll-cancelled, enroll-already-held, change, connecting (``DemoWelcome``)
 ///     -place NAME                 opens at home, inbox, terminals, terminal:ID (a terminal's screen, by its row's id or its session's
 ///                                 name), account, channel:NAME, thread:ID, thread:ID/SUB (a sub-thread over its thread), newthread
-///                                 or newthread:CHANNEL
+///                                 or newthread:CHANNEL, search (Search over Home), working (every thread at work, over Home)
 ///     -fake-inbox full|empty|failed   what the demo's inbox holds: every kind of item, none, or a server that cannot read it
 ///     -chat-lines N               the demo holds a thread of N lines (-place thread:00000000-0000-7000-8000-000000000999)
 ///     -fake-stream                an agent says words in the first thread's open turn, as it streams
@@ -36,6 +36,8 @@ import SailTouchChat
 ///     -desk-folded                that desk at rest folding six quiet checks before its wake and two since
 ///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
 ///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
+///     -home busy|quiet|loading|failed|long   Home's reads across channels as ``HomeScript`` plays them: the demo's own, nothing
+///                                 needing the person or at work, never answered, refused by the server, or 120 at work with long titles
 ///     -drawer                     opens with the drawer out (a compact width)
 ///     -inbox-tab open|snoozed|done   the Inbox's list chosen
 ///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
@@ -95,6 +97,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var titles: [String: String] = [:]
     /// `-guided`: how the demo server answers a sign-in it drives.
     public var guided: GuidedSignInScript?
+    /// `-home`: how the demo plays Home's reads across channels.
+    public var home = HomeScript.Mode.busy
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -117,6 +121,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-drawer": app.phone.drawer = true
             case "-fake-recents": recents = true
             case "-home-scrolled": app.channels.homeScrolled = true
+            case "-home": home = arguments.next().flatMap(HomeScript.Mode.init(rawValue:)) ?? .busy
             case "-fake-inbox": inbox = arguments.next().flatMap(DemoInbox.Mode.init(rawValue:)) ?? .full
             case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
             case "-fake-stream": streamsWords = true
@@ -155,6 +160,7 @@ public struct DemoLaunch: Equatable, Sendable {
             }
         }
         if fake, recents { app.phone.recents = DemoRecents.places }
+        if home == .quiet { inbox = .empty }
         if !fake { (app.signIn, guided) = (nil, nil) }
     }
 
@@ -199,6 +205,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "terminals": .destination(.terminals)
         case "account": .destination(.account)
         case "newthread": .newThread(inChannelNamed: nil)
+        case "search": .destination(.search)
+        case "working": .destination(.working)
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
@@ -225,7 +233,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [HomeScript(mode: home), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

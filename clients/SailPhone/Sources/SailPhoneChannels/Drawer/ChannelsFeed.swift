@@ -108,7 +108,7 @@ public final class ChannelsFeed {
         switch destination {
         case let .channel(id): (id, nil)
         case let .thread(id), let .subthread(id): (store.held(thread: id)?.channelID, id)
-        case .home, .inbox, .terminals, .terminal, .account, .newThread: (nil, nil)
+        case .home, .inbox, .terminals, .terminal, .account, .newThread, .search, .working: (nil, nil)
         }
     }
 

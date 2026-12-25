@@ -119,6 +119,28 @@ extension SessionStore {
             default: break
             }
         }
+        if needing != nil {
+            let opening = opens[.needing]
+            switch await again(asked, { [self] () async throws(SailError) in try await readInbox(.active) }) {
+            case let .success((page, at))? where unchanged(.needing, since: opening): hold(needing: page, at: at)
+            case let .failure(error)? where fails(.needing, since: opening):
+                failed[.needing] = error
+                needing?.at = nil
+            case nil: return
+            default: break
+            }
+        }
+        if runningThreads != nil {
+            let opening = opens[.running]
+            switch await again(asked, { [self] () async throws(SailError) in try await readRunning() }) {
+            case let .success((page, at))? where unchanged(.running, since: opening): hold(running: page, at: at)
+            case let .failure(error)? where fails(.running, since: opening):
+                (failed[.running], failed[.runningPage]) = (error, nil)
+                runningThreads?.at = nil
+            case nil: return
+            default: break
+            }
+        }
         onChange(.held)
     }
 
@@ -130,6 +152,8 @@ extension SessionStore {
         case let .board(scope): board?.scope == scope
         case let .environment(id): environment?.channel == id
         case let .inbox(list): inbox?.list == list
+        case .needing: needing != nil
+        case .running: runningThreads != nil
         default: false
         }
         return open && opens[scope] == opening
@@ -147,6 +171,8 @@ extension SessionStore {
         case .board: board?.at == nil
         case .environment: environment?.at == nil
         case .inbox: inbox?.at == nil
+        case .needing: needing?.at == nil
+        case .running: runningThreads?.at == nil
         default: true
         }
     }
@@ -272,7 +298,10 @@ extension SessionStore {
         case "channel.added", "channel.changed":
             let channel = try change.object(Channel.self)
             let joined: Changed = change.type == "channel.added" && me?.channels.contains(where: { $0.id == channel.id }) == false ? .agents : []
-            if !joined.isEmpty { readEveryChannelAgain(joined: change.id) }
+            if !joined.isEmpty {
+                readEveryChannelAgain(joined: change.id)
+                readRunningAgain(joined: change.id)
+            }
             read(threadsOf: channel, at: change.id)
             guard fresh(&meAt, change.id) else { return (channel.readUpTo == nil ? Changed() : .threads).union(joined) }
             let behind = answeredAt[.me(channel.id)].map { change.id <= $0 } == true
@@ -355,6 +384,7 @@ extension SessionStore {
         if let open = thread, open.channelID == id { letGo(thread: open.id, because: .threadGone) }
         if board?.scope == .channel(id) { letGoBoard() }
         if environment?.channel == id { letGoEnvironment() }
+        runningThreads?.remove(channel: id)
     }
 
     func place(_ channel: Channel) {
@@ -405,6 +435,7 @@ extension SessionStore {
             place(held.marked(unread))
         }
         placeCard(thread, at: cursor, answer: answer)
+        placeRunning(thread, at: cursor, answer: answer)
     }
 
     /// Whether `thread`, as an event tells it, now asks something of the person in a list a screen sorts by that
@@ -422,6 +453,7 @@ extension SessionStore {
         recent[thread.id] = nil
         if openThread == thread.id, fresh(&threadAt, cursor) { letGo(thread: thread.id, because: .threadGone) }
         removeCard(thread.id, in: thread.channelID, at: cursor)
+        removeRunning(thread.id, at: cursor)
         if let channel = thread.channel {
             if fresh(&meAt, cursor, .me(channel.id)), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }
         } else if let at = meAt, cursor > at, me?.channels.first(where: { $0.id == thread.channelID })?.unread == true {

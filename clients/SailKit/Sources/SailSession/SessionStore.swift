@@ -124,14 +124,17 @@ public final class SessionStore {
         public static let routines = Self(rawValue: 2048), skills = Self(rawValue: 4096), integrations = Self(rawValue: 8192)
         public static let runners = Self(rawValue: 16384), people = Self(rawValue: 32768), agents = Self(rawValue: 65536)
         public static let children = Self(rawValue: 131_072)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children]
+        /// The threads at work across the person's channels (``runningThreads``).
+        public static let running = Self(rawValue: 262_144)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
     /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
     /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`),
-    /// each of the list it reads. A thread's sub-threads are asked by the thread (`children`), their next page as a channel's is.
+    /// each of the list it reads, and the threads at work across channels (`running` and `runningPage`). What needs the person, as
+    /// Home lists it, is asked as `needing`: the active inbox's first page, read for itself. A thread's sub-threads are asked by the thread (`children`), their next page as a channel's is.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
@@ -146,6 +149,9 @@ public final class SessionStore {
         case card(String)
         case computer(String)
         case environment(String)
+        case needing
+        case running
+        case runningPage
 
         var changed: Changed {
             switch self {
@@ -159,6 +165,8 @@ public final class SessionStore {
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
             case .environment: .environment
+            case .needing: .inbox
+            case .running, .runningPage: .running
             }
         }
     }
@@ -176,6 +184,8 @@ public final class SessionStore {
     enum Placed: Hashable {
         case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String), environment(String)
         case child(String)
+        /// A thread among those at work across channels.
+        case running(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -222,6 +232,12 @@ public final class SessionStore {
     public internal(set) var inbox: Inbox? {
         didSet { letGoSettled() }
     }
+
+    /// What needs the person across every channel, as Home lists it: the active inbox's first page, held for itself whatever list
+    /// the Inbox shows, and kept true by the same events (``watchNeeding()``).
+    public internal(set) var needing: Inbox?
+    /// The threads at work across every channel the person sees, as Home lists them (``watchRunning()``).
+    public internal(set) var runningThreads: RunningThreads?
 
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
@@ -446,6 +462,7 @@ public final class SessionStore {
         focusing.closed()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
+        (needing, runningThreads) = (nil, nil)
         inboxAnswered = [:]
         (channelWrites, threadDoneWrites, threadRenames) = ([:], [:], [:])
         queueWrites = [:]
@@ -551,6 +568,9 @@ public final class SessionStore {
         case let .inbox(list): openInbox(list)
         case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
+        case .needing: watchNeeding()
+        case .running: watchRunning()
+        case .runningPage: moreRunning()
         case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }

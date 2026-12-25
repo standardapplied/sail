@@ -2,17 +2,26 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// A group's head on a channel's page: its name in the small style at full weight and, where it counts, how many threads it holds,
-/// in quiet ink, a section's air above it. A header to VoiceOver.
+/// A group's head on a channel's page and on Home: its name in the small style at full weight and, where it counts, how many threads
+/// it holds, in quiet ink, a section's air above it. A header to VoiceOver.
 struct ChannelGroupHead: View, Equatable {
-    let group: ChannelLayout.Group
-    let count: Int?
+    let title: String
+    let count: String?
     @Environment(\.look) private var look
+
+    init(title: String, count: String?) {
+        self.title = title
+        self.count = count
+    }
+
+    init(group: ChannelLayout.Group, count: Int?) {
+        self.init(title: group.title, count: count.map(String.init))
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-            Text(group.title).sailText(.small.weighted(.semibold))
-            if let count { Text("\(count)").sailText(.small.weighted(.medium)) }
+            Text(title).sailText(.small.weighted(.semibold))
+            if let count { Text(count).sailText(.small.weighted(.medium)).monospacedDigit() }
         }
         .foregroundStyle(Color(look.textSecondary))
         .padding(.horizontal, Look.Space.xl)
@@ -20,12 +29,12 @@ struct ChannelGroupHead: View, Equatable {
         .padding(.bottom, Look.Space.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count.map { "\(group.title), \($0)" } ?? group.title)
+        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         .accessibilityAddTraits(.isHeader)
     }
 
     nonisolated static func == (lhs: ChannelGroupHead, rhs: ChannelGroupHead) -> Bool {
-        lhs.group == rhs.group && lhs.count == rhs.count
+        lhs.title == rhs.title && lhs.count == rhs.count
     }
 }
 

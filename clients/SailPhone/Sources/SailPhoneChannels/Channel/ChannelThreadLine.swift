@@ -12,11 +12,14 @@ struct ChannelThreadLine: Equatable, Identifiable {
     let group: ChannelLayout.Group?
     /// Where a desk's routine stands, in words (``RoutineWords``); nil for any other thread, and where nothing of it is known.
     let routine: String?
+    /// The channel it is in, where a list of many channels names it (Home); nil on its own channel's page.
+    let channel: String?
 
-    init(_ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil) {
+    init(_ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil, channel: String? = nil) {
         self.facts = facts
         self.group = group
         self.routine = routine
+        self.channel = channel
     }
 
     var id: String {
@@ -68,6 +71,7 @@ struct ChannelThreadLine: Equatable, Identifiable {
     /// sub-threads and its time.
     var said: String {
         let state = [facts.row.status?.said, pinned ? "Pinned" : nil, facts.row.new ? "Unread" : nil].compactMap(\.self).joined(separator: ", ")
-        return [state, title, detail ?? "", children ?? "", facts.row.time].filter { !$0.isEmpty }.joined(separator: ", ")
+        let place = channel.map { "in " + $0 } ?? ""
+        return [state, title, detail ?? "", children ?? "", place, facts.row.time].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
