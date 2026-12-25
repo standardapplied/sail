@@ -259,7 +259,9 @@ extension SessionStore {
                 if reading > 0 { kept.append(change) }
                 turnsMoved = false
                 let changed = try apply(change)
-                if !changed.isDisjoint(with: [.agents, .routines]) {
+                if change.type == "agent_auth.changed" {
+                    agentsChangedNow()
+                } else if !changed.isDisjoint(with: [.agents, .routines]) {
                     agentsChanged()
                     agentsPageChanged()
                 }
