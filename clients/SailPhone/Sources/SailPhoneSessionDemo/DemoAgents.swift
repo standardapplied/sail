@@ -96,7 +96,8 @@ public struct DemoAgents: DemoScript {
         let desk = DemoThreads.Known.chiefOfStaff
         return [
             Spec(id: Known.release, name: "Release Captain", about: "Cuts the weekly release and writes its notes.", harness: "claude-code",
-                 status: idle ? .idle : .working, desk: DemoThreads.Known.release, cron: "0 16 * * 5", lastRun: (idle ? .completed : .running, idle ? -86_400 : -240)),
+                 status: idle ? .idle : .working, desk: DemoThreads.Known.release, waitsOnOwner: !idle, cron: "0 16 * * 5",
+                 lastRun: (idle ? .completed : .running, idle ? -86_400 : -240)),
             Spec(id: Known.chief, name: "Chief of Staff", about: "Weekday morning brief: open tasks, approvals, active threads.", harness: "claude-code",
                  next: 2 * 3600 + 600, desk: desk, cron: "30 8 * * 1-5", lastRun: (.completed, -22 * 3600)),
             Spec(id: Known.deal, name: "Deal Desk", about: "Watches renewals and drafts the follow-ups.", harness: "claude-code",
@@ -104,8 +105,8 @@ public struct DemoAgents: DemoScript {
             Spec(id: Known.engLead, name: "Eng Lead", about: "Watches CI and release pipelines.", harness: "claude-code",
                  status: idle ? .idle : .paused, enabled: idle, why: idle ? nil : "It could not reach GitHub.", failures: idle ? nil : 3, cron: "0 9 * * 1-5",
                  lastRun: (.failed, -5 * 3600)),
-            Spec(id: Known.court, name: "Court Watch", about: "Checks the court dockets for the open matters.", harness: nil,
-                 status: idle ? .idle : .paused, enabled: idle, cron: "0 7 * * *", lastRun: (.noop, -2 * 86_400)),
+            Spec(id: Known.court, name: "Court Watch", about: "Checks the court dockets for the open matters.", harness: "codex",
+                 status: idle ? .idle : .paused, enabled: idle, waitsOnOwner: !idle, cron: "0 7 * * *", lastRun: (.noop, -2 * 86_400)),
             Spec(id: Known.scout, name: "Research Scout", about: "Answers research questions when mentioned.", harness: nil, lastRun: (.completed, -3 * 86_400), spent: 0, budget: 500),
             Spec(id: Known.sweeper, name: "Inbox Sweeper", about: "Triages the shared inbox every two hours.", harness: nil,
                  next: idle ? 40 * 60 : -3 * 60, cron: "0 */2 * * *", lastRun: (.failed, -123 * 60), spent: 342, budget: 2000),

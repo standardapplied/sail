@@ -272,7 +272,7 @@ private struct PeopleSheetList: View {
         }
         let said = agent.said(now: now)
         let signIn = agent.signsIn.flatMap { harness in signIns.map { (harness: harness, doors: $0) } }
-        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable && !company) {
+        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable) {
             RowRefusal(words: refusal)
             if let harness = agent.signsIn { SignInLine(harness: harness) }
         } offer: {

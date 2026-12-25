@@ -33,9 +33,14 @@ public enum ScheduleWords {
         return .days(days, hour: hours, minute: at)
     }
 
-    /// `cron` read in `zone` as `calendar` (whose zone is the person's) says a time; `off` where its rule is turned off.
+    /// `cron` read in `zone` as `calendar` (whose zone is the person's) says a time; `off` where its rule is turned off. A zone is read
+    /// as the server reads it (an IANA name, `Z`, `+05:30`, `UTC+05:00`, `GMT-3`); one this cannot read leaves the cron as it is, with the
+    /// zone as the server holds it. A minute past the hour is said with its zone where the person's clock and the zone's are not whole
+    /// hours apart (Kolkata's :30 is London's :00).
     public static func schedule(_ cron: String, zone: String?, calendar: Calendar, off: Bool = false) -> Line {
-        let named = zone.flatMap(TimeZone.init(identifier:))
+        let read = zone.map(timeZone)
+        if let zone, read == .some(nil) { return .cron(cron, zone: zone, off: off) }
+        let named = read ?? nil
         let shown = named.flatMap { $0.identifier == calendar.timeZone.identifier ? nil : $0 }
         guard let meaning = meaning(cron) else { return .cron(cron, zone: shown.map(zoneName), off: off) }
         let suffix = shown.map { " " + zoneName($0) } ?? ""
@@ -43,10 +48,40 @@ public enum ScheduleWords {
         case let .minutes(every): every == 1 ? "Every minute" : "Every \(every) minutes"
         case let .hours(every, minute):
             (every == 1 ? "Every hour" : "Every \(every) hours") + (minute == 0 ? "" : ", at \(minute) past")
+                + (minute != 0 && shown.map { halfApart($0, calendar.timeZone) } == true ? "," + suffix : "")
         case let .days(days, hour, minute):
             "\(said(days)) at \(time(hour: hour, minute: minute, zone: named ?? calendar.timeZone, calendar: calendar))\(suffix)"
         }
         return .words(off ? words + " · off" : words)
+    }
+
+    /// A zone as the server's `ZoneId.of` takes it: an IANA name; `Z`; an offset `+05:30`, `-0330`, `+5`, alone or after `UTC`, `GMT`
+    /// or `UT`. Nil for one this cannot read.
+    static func timeZone(_ zone: String) -> TimeZone? {
+        if let named = TimeZone(identifier: zone), !zone.hasPrefix("+"), !zone.hasPrefix("-") { return named }
+        var rest = Substring(zone)
+        for prefix in ["UTC", "GMT", "UT"] where rest.hasPrefix(prefix) {
+            rest = rest.dropFirst(prefix.count)
+            break
+        }
+        if rest.isEmpty || rest == "Z" { return TimeZone(secondsFromGMT: 0) }
+        guard let sign = rest.first, sign == "+" || sign == "-" else { return nil }
+        let digits = rest.dropFirst()
+        let parts = digits.split(separator: ":", omittingEmptySubsequences: false)
+        let (hours, minutes): (Int?, Int?) = switch (parts.count, digits.count) {
+        case (2, _): (Int(parts[0]), Int(parts[1]))
+        case (1, 1 ... 2): (Int(digits), 0)
+        case (1, 4): (Int(digits.prefix(2)), Int(digits.suffix(2)))
+        default: (nil, nil)
+        }
+        guard let hours, let minutes, (0 ... 18).contains(hours), (0 ..< 60).contains(minutes) else { return nil }
+        let seconds = (hours * 3600 + minutes * 60) * (sign == "-" ? -1 : 1)
+        return TimeZone(secondsFromGMT: seconds)
+    }
+
+    /// Whether two zones' clocks now stand a part of an hour apart, so a minute past the hour in one is another minute in the other.
+    private static func halfApart(_ one: TimeZone, _ other: TimeZone) -> Bool {
+        (one.secondsFromGMT() - other.secondsFromGMT()) % 3600 != 0
     }
 
     /// The lines of what wakes `routine`, in order: its own schedule, then each rule (a rule turned off said so), then a mention,
@@ -137,7 +172,7 @@ public enum ScheduleWords {
     /// sign POSIX inverts) by its true offset from UTC, "UTC−5"; any other by its city, "London time".
     static func zoneName(_ zone: TimeZone) -> String {
         if zone.secondsFromGMT() == 0, ["UTC", "GMT", "Etc/UTC", "Etc/GMT", "Etc/UCT", "Etc/Zulu"].contains(zone.identifier) { return "UTC" }
-        if zone.identifier.hasPrefix("Etc/") { return offset(zone.secondsFromGMT()) }
+        if zone.identifier.hasPrefix("Etc/") || zone.identifier.hasPrefix("GMT") { return offset(zone.secondsFromGMT()) }
         guard zone.identifier.contains("/"), let city = zone.identifier.split(separator: "/").last else { return zone.identifier }
         return city.replacingOccurrences(of: "_", with: " ") + " time"
     }
@@ -158,5 +193,34 @@ public enum ScheduleWords {
         let day = zoned.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: hour, minute: minute)) ?? Date(timeIntervalSince1970: 0)
         let style = Date.FormatStyle(locale: calendar.locale ?? .current, calendar: zoned, timeZone: zone)
         return day.formatted(style.hour().minute())
+    }
+}
+
+/// Each routine's first schedule as its row says it, worked out once and kept until the routines, the person's zone or their locale
+/// change: a list of hundreds of agents redrawn for an event works out no words.
+public struct ScheduleBook: Sendable {
+    private var key: Key?
+    private var kept: [String: String] = [:]
+    /// How many times the words were worked out, which a test reads.
+    public private(set) var workedOut = 0
+
+    private struct Key: Equatable, Sendable {
+        let routines: [Routine]?
+        let zone: String
+        let locale: String
+    }
+
+    public init() {}
+
+    public mutating func words(for routines: [Routine]?, calendar: Calendar) -> [String: String] {
+        let now = Key(routines: routines, zone: calendar.timeZone.identifier, locale: (calendar.locale ?? .current).identifier)
+        guard now != key else { return kept }
+        workedOut += 1
+        kept = [:]
+        for routine in routines ?? [] {
+            if let said = AgentsFacts.said(ScheduleWords.firstSchedule(of: routine, calendar: calendar)) { kept[routine.id] = said }
+        }
+        key = now
+        return kept
     }
 }

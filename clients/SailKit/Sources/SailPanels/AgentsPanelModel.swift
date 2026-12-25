@@ -159,6 +159,11 @@ public struct AgentsPanelModel: Equatable, Sendable {
     public struct Mark: Equatable, Sendable {
         public let glyph: StatusGlyph
         public let said: String
+
+        public init(glyph: StatusGlyph, said: String) {
+            self.glyph = glyph
+            self.said = said
+        }
     }
 
     public struct Row: Equatable, Identifiable, Sendable {
@@ -275,7 +280,8 @@ public struct AgentsPanelModel: Equatable, Sendable {
 
     /// Where company agent `agent` stands and its row. Its section follows only what the server says of it (paused, working, its next
     /// run, whose sign-in it waits on), never the clock: a run that falls due stays in Scheduled, "Due now", until the server says it
-    /// works, so no row moves on a redraw for the time alone.
+    /// works, so no row moves on a redraw for the time alone. Where another person must sign in for its runs, the row keeps its own
+    /// line and shows the failed mark at its end, the sentence said to VoiceOver and on the agent's page.
     static func row(_ agent: CompanyRoutineAgent, facts: AgentsFacts) -> (Group, Row) {
         let routine = facts.routine(agent.id)
         let may = facts.mayChange(agent)
@@ -316,12 +322,9 @@ public struct AgentsPanelModel: Equatable, Sendable {
             detail = agent.description.flatMap { $0.isEmpty ? nil : oneLine($0) } ?? AgentWords.mentioned
             trailing = (routine?.lastRun?.at ?? agent.lastRunAt).map { Ago.short(facts.now.timeIntervalSince($0)) }
         }
-        if let waitsOn, group != .needsYou {
-            detail = waitsOn
-            mark = Mark(glyph: .failed, said: waitsOn)
-        }
+        if let waitsOn, group != .needsYou { mark = Mark(glyph: .failed, said: waitsOn) }
         let spokenTrailing = trailing.map { group == .scheduled && $0 != AgentWords.due ? "next run " + $0 : $0 }
-        let said = ([agent.name, "agent", detail, mark?.said == detail ? nil : mark?.said, spokenTrailing, refusal] as [String?])
+        let said = ([agent.name, "agent", detail, mark?.said, spokenTrailing, refusal] as [String?])
             .compactMap(\.self).joined(separator: ", ")
         return (group, Row(id: agent.id, name: agent.name, face: face, detail: detail, trailing: trailing, mark: mark, offer: offer, busy: busy, refusal: refusal, opens: true, said: said))
     }

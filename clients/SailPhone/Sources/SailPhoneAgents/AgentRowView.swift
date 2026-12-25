@@ -93,8 +93,11 @@ struct AgentRowView: View {
     @ViewBuilder private var trailing: some View {
         switch row.offer {
         case .resume?:
-            RowButton(AgentWords.resume, busy: row.busy) { act(row) }
-                .accessibilityIdentifier("agent-resume-\(row.id)")
+            HStack(spacing: Look.Space.s) {
+                if let mark = row.mark { StatusGlyphView(glyph: mark.glyph, side: StatusGlyph.least) }
+                RowButton(AgentWords.resume, busy: row.busy) { act(row) }
+                    .accessibilityIdentifier("agent-resume-\(row.id)")
+            }
         case let .signIn(harness, named)?:
             SignInButton(harness: harness, named: named, still: still)
         case nil:

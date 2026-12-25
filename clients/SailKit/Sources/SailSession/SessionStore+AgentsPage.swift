@@ -23,7 +23,8 @@ public struct RunsShown: Equatable, Sendable {
     public let routine: String
     public internal(set) var limit: Int
     public internal(set) var read: PageRead<[RoutineRun]>
-    var holders = 1
+    /// The pages that hold them, by the token each was given.
+    var holders: Set<Int> = []
     var reads = Floored()
     /// Which holding of them it is: a read asked for one let go is never taken for the next's.
     var made = 0
@@ -51,7 +52,7 @@ public struct AgentWrite: Equatable, Sendable {
     public let kind: Kind
     public internal(set) var failed: SailError?
     public internal(set) var mayBeTaken = false
-    /// The agents' reads asked when it was answered: the first read asked after these says what it made.
+    /// How many agents' reads had gone when it was answered: the first that goes after says what it made.
     var answeredAfter: Int?
     /// Where the agent stood when it failed: once the agents' list says it stands otherwise, the refusal (a run open, say) no longer
     /// holds and goes.
@@ -124,10 +125,14 @@ struct Floored: Equatable {
 /// the agents' list went.
 struct AgentsPageHold: Equatable {
     var token: Int?
-    /// How many pages show it now: the Agents page and each agent's page; it is let go once none does.
-    var holders = 0
+    /// The pages that show it now, the Agents page and each agent's page, by the token each was given; it is let go once none does.
+    var holders: Set<Int> = []
+    /// How many tokens were given, to pages and to holdings of runs.
+    var tokens = 0
     var routines = Floored()
+    /// When the last read of the agents' list went, and how many went: a write answered is settled by the first read that goes after.
     var agentsSentAt: Duration?
+    var agentsSent = 0
     /// The agents' read asked waits out the floor: what is heard meanwhile it will read, so it asks no more.
     var agentsWaiting = false
     /// How many holdings of runs were made.
@@ -144,35 +149,55 @@ extension SessionStore {
     /// The Agents page, or an agent's page, shows: the agents' list is read and held as a thread screen holds it
     /// (``watchCompanyAgents()``), under the page's own hold, and the company's routines are read beside it (their owners, rules, last
     /// runs and spend), both read again while one shows as the stream says the agents or the routines changed, no closer than
-    /// ``agentsFloor``; each page that shows holds them until it ``hideAgents()``. Nothing unless the store ``asks``; a second page
-    /// reads nothing twice.
-    public func showAgents() {
-        guard asks else { return }
-        agentsPage.holders += 1
+    /// ``agentsFloor``; each page that shows holds them until it gives back the token this returns (``hideAgents(_:)``). Nothing, and
+    /// no token, unless the store ``asks``; a second page reads nothing twice.
+    @discardableResult
+    public func showAgents() -> Int? {
+        guard asks else { return nil }
+        agentsPage.tokens += 1
+        agentsPage.holders.insert(agentsPage.tokens)
         if agentsPage.token == nil { agentsPage.token = watchCompanyAgents() }
         if routines == nil || routines?.failure != nil {
             routines = .reading
             onChange(.agents)
             readRoutines()
         }
+        return agentsPage.tokens
     }
 
-    /// A page that showed them is gone: once none does, the page's hold of the agents' list ends (the list goes unless another screen
-    /// holds it), the routines and runs are let go, and so is every write that failed or was answered (one on its way still ends by
-    /// its own answer).
-    public func hideAgents() {
-        agentsPage.holders = max(0, agentsPage.holders - 1)
-        guard agentsPage.holders == 0 else { return }
-        if let token = agentsPage.token { unwatchCompanyAgents(token) }
+    /// The page that was given `token` is gone (a page that was given none held nothing, and gives back nothing): once none shows, the
+    /// page's hold of the agents' list ends (the list goes unless another screen holds it), the routines and runs are let go, a pull
+    /// waiting for a read is let go, and so is every write that failed or was answered (one on its way still ends by its own answer).
+    public func hideAgents(_ token: Int?) {
+        guard let token, agentsPage.holders.remove(token) != nil, agentsPage.holders.isEmpty else { return }
+        if let watch = agentsPage.token { unwatchCompanyAgents(watch) }
         agentsPage.token = nil
         agentsPage.routines.letGo()
         (routines, routineRuns) = (nil, [:])
         agentWrites = agentWrites.filter { $0.value.failed == nil && $0.value.answeredAfter == nil }
         if companyHold?.failed != nil { companyHold = nil }
+        refreshed(sent: .max)
     }
 
-    /// The Agents page is shown again after a break, or the person asked (Try again): everything it shows is read again through the
-    /// holds there are, one read of each, kept shown meanwhile.
+    /// The person pulled to refresh: everything shown is read again (``readAgentsAgain()``), and this returns once the agents' list's
+    /// read that went after the pull lands, or the page goes. The floor bounds how often a pull reads.
+    public func refreshAgents() async {
+        guard agentsPage.token != nil, asks else { return }
+        let after = agentsPage.agentsSent
+        readAgentsAgain()
+        if agentsReading, !agentsPage.agentsWaiting { agentsStale = true }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in agentsRefreshes.append((after, done)) }
+    }
+
+    /// The agents' read that was the `sent`-th to go landed: each pull that waits for a read sent after it asked is done.
+    func refreshed(sent: Int) {
+        let done = agentsRefreshes.filter { sent > $0.after }
+        agentsRefreshes.removeAll { sent > $0.after }
+        for refresh in done { refresh.done.resume() }
+    }
+
+    /// The Agents page is shown again after a break, or the person asked (Try again, a pull): everything it shows is read again
+    /// through the holds there are, one read of each (one already on its way is that read), kept shown meanwhile.
     public func readAgentsAgain() {
         guard agentsPage.token != nil else { return }
         readHeldAgents()
@@ -180,27 +205,31 @@ extension SessionStore {
             routines = .reading
             onChange(.agents)
         }
-        readRoutines()
-        for routine in routineRuns.keys { readRuns(of: routine) }
+        if !agentsPage.routines.reading { readRoutines() }
+        for (routine, held) in routineRuns where !held.reads.reading { readRuns(of: routine) }
     }
 
     /// The runs of company agent `routine` held for one more page that shows them, its `limit` newest (to ``mostRuns``), read now
-    /// unless held already, and again as the stream says that routine changed. Each page that shows them holds them until it
-    /// ``hideRuns(of:)``; the agent's page under another keeps its own.
-    public func showRuns(of routine: String, limit: Int) {
-        guard asks else { return }
+    /// unless held already, and again as the stream says that routine changed. Each page that shows them holds them until it gives back
+    /// the token this returns (``hideRuns(of:token:)``); the agent's page under another keeps its own. None unless the store ``asks``.
+    @discardableResult
+    public func showRuns(of routine: String, limit: Int) -> Int? {
+        guard asks else { return nil }
+        agentsPage.tokens += 1
+        let token = agentsPage.tokens
         if var held = routineRuns[routine] {
-            held.holders += 1
+            held.holders.insert(token)
             routineRuns[routine] = held
             if held.read.failure != nil { readRunsAgain(of: routine) }
-            return
+            return token
         }
         var shown = RunsShown(routine: routine, limit: Self.limited(limit), read: .reading)
-        agentsPage.runsMade += 1
-        shown.made = agentsPage.runsMade
+        shown.holders = [token]
+        shown.made = token
         routineRuns[routine] = shown
         onChange(.agents)
         readRuns(of: routine)
+        return token
     }
 
     /// The page of company agent `routine` asks for its `limit` newest runs: read again with as many, the ones held shown meanwhile.
@@ -222,11 +251,11 @@ extension SessionStore {
         readRuns(of: routine)
     }
 
-    /// A page of company agent `routine` is gone: its runs are let go with the last that held them.
-    public func hideRuns(of routine: String) {
-        guard var held = routineRuns[routine] else { return }
-        held.holders -= 1
-        routineRuns[routine] = held.holders > 0 ? held : nil
+    /// The page of company agent `routine` that was given `token` is gone: its runs are let go with the last that held them; a token not
+    /// given for them gives back nothing.
+    public func hideRuns(of routine: String, token: Int?) {
+        guard let token, var held = routineRuns[routine], held.holders.remove(token) != nil else { return }
+        routineRuns[routine] = held.holders.isEmpty ? nil : held
     }
 
     /// The runs of `routine` where they are still the holding `made`.
@@ -341,9 +370,9 @@ extension SessionStore {
         onChange(.agents)
     }
 
-    /// An agents' list read numbered `number` landed: every write answered before it was asked has made what it made.
-    func settleAgentWrites(read number: Int) {
-        let settled = agentWrites.filter { $0.value.answeredAfter.map { number > $0 } == true }.keys
+    /// The `sent`-th agents' read to go landed: every write answered before it went has made what it made, and the list says so.
+    func settleAgentWrites(sent: Int) {
+        let settled = agentWrites.filter { $0.value.answeredAfter.map { sent > $0 } == true }.keys
         guard !settled.isEmpty else { return }
         for routine in settled { agentWrites[routine] = nil }
         onChange(.agents)
@@ -392,7 +421,7 @@ extension SessionStore {
             do throws(SailError) {
                 try await send()
                 guard agentWrites[routine]?.kind == kind else { return }
-                agentWrites[routine]?.answeredAfter = agentsAsked
+                agentWrites[routine]?.answeredAfter = agentsPage.agentsSent
                 if companyAgents == nil { agentWrites[routine] = nil } else { agentsChanged() }
             } catch {
                 guard !Task.isCancelled, !ends(error), agentWrites[routine]?.kind == kind else { return }

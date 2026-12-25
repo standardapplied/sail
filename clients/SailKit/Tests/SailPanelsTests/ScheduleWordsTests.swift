@@ -105,6 +105,64 @@ import Testing
         #expect(ScheduleWords.schedule("0 8 1 * *", zone: "Etc/GMT+5", calendar: Self.london) == .cron("0 8 1 * *", zone: "UTC−5", off: false))
     }
 
+    /// A minute past the hour in a zone a part of an hour from the person's is said with its zone; on the hour, or in a zone whole
+    /// hours away, it needs none.
+    @Test func aMinutePastTheHourNamesItsZoneWhereTheClocksAreNotWholeHoursApart() {
+        #expect(ScheduleWords.schedule("30 * * * *", zone: "Asia/Kolkata", calendar: Self.london) == .words("Every hour, at 30 past, Kolkata time"))
+        #expect(ScheduleWords.schedule("15 * * * *", zone: "Asia/Kathmandu", calendar: Self.london) == .words("Every hour, at 15 past, Kathmandu time"))
+        #expect(ScheduleWords.schedule("30 */2 * * *", zone: "Australia/Adelaide", calendar: Self.london) == .words("Every 2 hours, at 30 past, Adelaide time"))
+        #expect(ScheduleWords.schedule("30 * * * *", zone: "America/St_Johns", calendar: Self.london) == .words("Every hour, at 30 past, St Johns time"))
+        #expect(ScheduleWords.schedule("30 * * * *", zone: "America/New_York", calendar: Self.london) == .words("Every hour, at 30 past"))
+        #expect(ScheduleWords.schedule("0 * * * *", zone: "Asia/Kolkata", calendar: Self.london) == .words("Every hour"))
+        #expect(ScheduleWords.schedule("*/15 * * * *", zone: "Asia/Kolkata", calendar: Self.london) == .words("Every 15 minutes"))
+    }
+
+    /// Where the words of a minute past the hour name no zone, that minute is the minute the person's own clock shows at each of the
+    /// next 20 fire times (worked out as instants in the cron's zone, read on a London clock).
+    @Test func aMinuteSaidWithNoZoneIsTheMinuteThePersonsClockShows() throws {
+        let start = try Date.ISO8601FormatStyle().parse("2026-12-24T00:00:00Z")
+        for zone in ["Asia/Kolkata", "Asia/Kathmandu", "Australia/Adelaide", "America/St_Johns", "America/New_York", "Asia/Tokyo", "UTC"] {
+            for minute in [15, 30, 45] {
+                guard case let .words(words) = ScheduleWords.schedule("\(minute) * * * *", zone: zone, calendar: Self.london), !words.contains("time") else { continue }
+                var cron = Calendar(identifier: .gregorian)
+                cron.timeZone = try #require(TimeZone(identifier: zone))
+                let first = try #require(cron.nextDate(after: start, matching: DateComponents(minute: minute), matchingPolicy: .strict))
+                for hour in 0 ..< 20 {
+                    let fire = first.addingTimeInterval(Double(hour) * 3600)
+                    #expect(Self.london.component(.minute, from: fire) == minute, "\(minute) * * * * in \(zone) said \(words)")
+                }
+            }
+        }
+    }
+
+    /// The zones the server takes (`ZoneId.of`) are read as it reads them; one this cannot read leaves the cron as it is, with the zone
+    /// as the server holds it.
+    @Test func aZoneIsReadAsTheServerReadsItOrShownAsItIs() {
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "Z", calendar: Self.london) == .words("Weekdays at 08:00 UTC"))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "+05:30", calendar: Self.london) == .words("Weekdays at 08:00 UTC+5:30"))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "UTC+05:00", calendar: Self.london) == .words("Weekdays at 08:00 UTC+5"))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "GMT-03:00", calendar: Self.london) == .words("Weekdays at 08:00 UTC−3"))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "-0330", calendar: Self.london) == .words("Weekdays at 08:00 UTC−3:30"))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "Mars/Olympus", calendar: Self.london) == .cron("0 8 * * 1-5", zone: "Mars/Olympus", off: false))
+        #expect(ScheduleWords.schedule("0 8 * * 1-5", zone: "+25:00", calendar: Self.london) == .cron("0 8 * * 1-5", zone: "+25:00", off: false))
+    }
+
+    /// The words kept for a row are worked out again when the person's zone or locale changes, not only the routines.
+    @Test func theWordsKeptAreWorkedOutAgainForAnotherZoneOrLocale() throws {
+        let routine = Routine(id: "r", name: "R", channelID: "c", trigger: .known(.schedule), schedule: "0 8 * * 1-5", timezone: "Europe/London", enabled: true)
+        var book = ScheduleBook()
+        #expect(book.words(for: [routine], calendar: Self.london)["r"] == "Weekdays at 08:00")
+        _ = book.words(for: [routine], calendar: Self.london)
+        #expect(book.workedOut == 1)
+        var tokyo = Self.london
+        tokyo.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        #expect(book.words(for: [routine], calendar: tokyo)["r"] == "Weekdays at 08:00 London time")
+        var american = Self.london
+        american.locale = Locale(identifier: "en_US")
+        #expect(book.words(for: [routine], calendar: american)["r"]?.hasSuffix("AM") == true, "the American clock")
+        #expect(book.workedOut == 3)
+    }
+
     /// A row's schedule is the first that is on and is a schedule: never a rule turned off, an event or a webhook.
     @Test func aRowsScheduleIsTheFirstScheduleThatIsOn() throws {
         let made = Date(timeIntervalSince1970: 0)

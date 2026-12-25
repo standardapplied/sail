@@ -92,8 +92,29 @@ import Testing
         feed.redraw()
         #expect(!feed.panel.pausesAll)
         session.store.onChange(.people)
-        while reread == 0 || !feed.panel.pausesAll { await Task.yield() }
-        #expect(reread == 1 && feed.panel.pausesAll)
+        #expect(await Self.eventually { reread == 1 && feed.panel.pausesAll })
+    }
+
+    /// Try again checks what the person may do again too: a sign-in whose capabilities could not be read has a way back.
+    @Test func tryAgainChecksTheStandingAgain() async {
+        let session = await started()
+        var reread = 0
+        let feed = AgentsFeed(session: session, page: .all, standing: { AgentsStanding(admin: false, writes: true) }, refreshStanding: { reread += 1 })
+        feed.start()
+        feed.tryAgain()
+        #expect(await Self.eventually { reread == 1 })
+    }
+
+    /// A pull ends once its read lands, and the page gone leaves no hold of the agents' list behind.
+    @Test func aPullEndsWhenItsReadLandsAndLeavesNoHold() async {
+        let session = await started()
+        var feed: AgentsFeed? = AgentsFeed(session: session, page: .all) { AgentsStanding(admin: true, writes: true) }
+        feed?.start()
+        await Self.until(session) { session.store.companyAgents?.list != nil }
+        await feed?.refresh()
+        #expect(session.store.companyAgents?.list != nil)
+        feed = nil
+        #expect(session.store.companyAgents == nil, "gone, the page held nothing more after its pull")
     }
 
     @Test func standingIsTheSignInsCapabilities() {
@@ -101,6 +122,15 @@ import Testing
         #expect(AgentsStanding(admin) == AgentsStanding(admin: true, writes: true))
         #expect(AgentsStanding(Whoami(role: .known(.viewer), capabilities: [.known(.read)])) == AgentsStanding(admin: false, writes: false))
         #expect(AgentsStanding(nil) == AgentsStanding(admin: false, writes: false))
+    }
+
+    /// Waits, yielding, until `condition` holds: counted in turns of 10 ms, not on the wall clock, as the other suites' waits are.
+    static func eventually(_ seconds: Double = 10, _ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0 ..< Int(seconds * 100) {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
     }
 
     /// Waits, with no clock, until `holds` after a change the session tells; the suite's time limit bounds it.

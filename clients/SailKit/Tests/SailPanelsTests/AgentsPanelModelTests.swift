@@ -171,10 +171,17 @@ import Testing
         var facts = try facts(me: sam)
         let unnamed = AgentsPanelModel(facts)
         let deal = try #require(unnamed.sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Deal Chief" })
-        #expect(deal.detail == "Its owner needs to sign in to Claude Code" && deal.mark?.glyph == .failed && deal.offer == nil)
+        #expect(deal.detail == "Next run at 09:00", "the row keeps its own line")
+        #expect(deal.mark == AgentsPanelModel.Mark(glyph: .failed, said: "Its owner needs to sign in to Claude Code") && deal.offer == nil)
+        #expect(deal.said.contains("Its owner needs to sign in to Claude Code"))
         facts.names = [ada: "Ada"]
         let named = try #require(AgentsPanelModel(facts).sections.first { $0.group == .scheduled }?.rows.first { $0.name == "Deal Chief" })
-        #expect(named.detail == "Ada needs to sign in to Claude Code")
+        #expect(named.mark?.said == "Ada needs to sign in to Claude Code")
+        let working = try #require(AgentsPanelModel(try self.facts(me: sam) { agent in
+            if agent["name"] as? String == "Deal Chief" { agent["status"] = "working" }
+        }).sections.first { $0.group == .working }?.rows.first)
+        #expect(working.detail == "Working")
+        #expect(working.mark?.glyph == .failed, "a working row keeps its line and shows the need at its end")
         #expect(AgentsPanelModel(facts).sections.first { $0.group == .needsYou } == nil, "only one who can fix it is needed")
     }
 

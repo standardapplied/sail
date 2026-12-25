@@ -48,6 +48,10 @@ struct AgentScreen: View {
         .navigationTitle(page?.name.isEmpty == false ? page?.name ?? "" : "Agent")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .refreshable { await feed.refresh() }
+        .onChange(of: page?.acts.contains(.runNow) == true) { _, offered in
+            if !offered { asksRunNow = false }
+        }
         .sheet(isPresented: $asksRunNow) {
             if let page { RunNowSheet(name: page.name, said: page.runNowSaid) { feed.runNow(page.id) } }
         }

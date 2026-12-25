@@ -9,8 +9,8 @@ import SwiftUI
 /// The Agents page, pushed from the drawer (``AgentsPanelModel``): one quiet line over the list while every agent is held, with
 /// Resume all for an admin; then the groups, each under its head with its count, its rows lazily, a group of many its first rows and
 /// Show all; then the coding agents and their sign-ins; at the foot, for an admin, Pause all agents, busy while it is on its way and,
-/// where it did not take, the server's words under it until let go or asked again. There is no pull to refresh: the stream keeps the
-/// page live, the page reads everything again when the stream comes back after a break, and a read that failed offers Try again. Its first read draws skeleton rows
+/// where it did not take, the server's words under it until let go or asked again. A pull reads everything again through the page's
+/// own hold and ends when the agents' read that went after it lands; the floor bounds how often. Its first read draws skeleton rows
 /// after the design's delay, a failure the server's words with Try again, a company with no agents one short line. A row keeps its
 /// place as the stream moves it: rows are keyed by the agent, so a run that starts moves its row into Working where it lands, with the
 /// design's row motion (a fade under Reduce Motion), and nothing else on the page moves.
@@ -55,6 +55,7 @@ struct AgentsScreen: View {
         }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(AgentWords.title)
+        .refreshable { await feed.refresh() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
             Button("Cancel", role: .cancel) {}

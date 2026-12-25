@@ -230,6 +230,7 @@ extension SessionStore {
                     agentsChanged()
                     agentsPageChanged()
                 }
+                if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { routineTold(told.id) }
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break
@@ -314,9 +315,7 @@ extension SessionStore {
             return .me
         case "terminal.sessions.changed": return .terminals
         case "foundations.changed":
-            let told = try change.object(FoundationChange.self)
-            if told.kind == .known(.routine) { routineTold(told.id) }
-            return switch told.kind {
+            return switch try change.object(FoundationChange.self).kind {
             case .known(.routine): .routines
             case .known(.skill): .skills
             case .known(.integration): .integrations

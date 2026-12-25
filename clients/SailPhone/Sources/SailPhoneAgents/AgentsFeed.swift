@@ -60,12 +60,14 @@ final class AgentsFeed {
     @ObservationIgnored private let refreshStanding: @MainActor () async -> Void
     @ObservationIgnored private var subscription: Subscription?
     @ObservationIgnored private var wasLive = true
+    /// The tokens of the holds this page took, which it alone gives back.
+    @ObservationIgnored private var holds: (agents: Int?, runs: Int?) = (nil, nil)
     /// How many times the model was drawn again from the store, which a test reads.
     @ObservationIgnored private(set) var builds = 0
     /// The desks last drawn, by thread: a change of threads that leaves them as they were draws nothing.
     @ObservationIgnored private var drawnDesks: [String: ChannelThread] = [:]
-    /// Each routine's first schedule in words, worked out for the routines it was worked out from.
-    @ObservationIgnored private var schedules: (of: [Routine]?, words: [String: String]) = (nil, [:])
+    /// Each routine's first schedule in words, kept until what they are worked out from changes.
+    @ObservationIgnored private var schedules = ScheduleBook()
 
     static let kinds: SessionStore.Changed = [.agents, .me, .threads, .connection, .people]
     static let firstRuns = 20, moreRuns = 30
@@ -89,8 +91,8 @@ final class AgentsFeed {
     func start() {
         guard subscription == nil else { return }
         subscription = session.subscribe(to: Self.kinds) { [weak self] changed in self?.heard(changed) }
-        store.showAgents()
-        if case let .one(id) = page { store.showRuns(of: id, limit: runs) }
+        holds.agents = store.showAgents()
+        if case let .one(id) = page { holds.runs = store.showRuns(of: id, limit: runs) }
         redraw()
     }
 
@@ -98,14 +100,17 @@ final class AgentsFeed {
     isolated deinit {
         guard let subscription else { return }
         subscription.cancel()
-        if case let .one(id) = page { store.hideRuns(of: id) }
-        store.hideAgents()
+        if case let .one(id) = page { store.hideRuns(of: id, token: holds.runs) }
+        store.hideAgents(holds.agents)
     }
 
     private func heard(_ changed: SessionStore.Changed) {
         if changed.contains(.connection) {
             let live = store.connection == .live
-            if live, !wasLive { store.readAgentsAgain() }
+            if live, !wasLive {
+                store.readAgentsAgain()
+                rereadStanding()
+            }
             wasLive = live
         }
         if changed.contains(.people) { rereadStanding() }
@@ -155,7 +160,7 @@ final class AgentsFeed {
             guard let owner = agent.needsSignInBy, owner != store.me?.person.id else { continue }
             if let name = store.members[agent.channelID]?.first(where: { $0.id == owner })?.name { facts.names[owner] = name }
         }
-        facts.schedules = schedules(for: facts.routines, calendar: facts.calendar)
+        facts.schedules = schedules.words(for: facts.routines, calendar: facts.calendar)
         for routine in store.agentWrites.keys {
             if let outcome = store.outcome(ofAgent: routine) { facts.outcomes[routine] = outcome }
         }
@@ -172,17 +177,6 @@ final class AgentsFeed {
         return desks
     }
 
-    /// Each routine's first schedule in words, worked out again only when the routines changed.
-    private func schedules(for routines: [Routine]?, calendar: Calendar) -> [String: String] {
-        guard routines != schedules.of else { return schedules.words }
-        var words: [String: String] = [:]
-        for routine in routines ?? [] {
-            if let said = AgentsFacts.said(ScheduleWords.firstSchedule(of: routine, calendar: calendar)) { words[routine.id] = said }
-        }
-        schedules = (routines, words)
-        return words
-    }
-
     // MARK: Acts
 
     func showWhole(_ group: AgentsPanelModel.Group) {
@@ -190,9 +184,16 @@ final class AgentsFeed {
         redraw()
     }
 
-    /// Try again: everything the page shows read again through its own hold, once.
+    /// Try again: everything the page shows read again through its own hold, once, and what the person may do checked again.
     func tryAgain() {
         store.readAgentsAgain()
+        rereadStanding()
+    }
+
+    /// A pull to refresh: Try again, done once the agents' read that went after it lands (the spinner stands for that read).
+    func refresh() async {
+        rereadStanding()
+        await store.refreshAgents()
     }
 
     func letGoRefusal(_ id: String) {
