@@ -11,7 +11,7 @@ public struct SearchScreen: View {
     @State private var query = ""
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var height = Look.Size.controlLarge
+    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
 
     public init(session: PhoneSession) {
         self.session = session
@@ -47,9 +47,9 @@ public struct SearchScreen: View {
         }
         .padding(.horizontal, Look.Space.m)
         .frame(minHeight: height)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.panel))
+        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
         .padding(.horizontal, Look.Space.l)
-        .padding(.vertical, (Look.Size.bar - Look.Size.controlLarge) / 2)
+        .padding(.vertical, Look.Space.xs)
     }
 
     private var hint: some View {

@@ -30,13 +30,17 @@ public struct RunningThreads: Equatable, Sendable {
 
     /// The threads held, in the server's order.
     public internal(set) var threads: [ChannelThread] = []
-    /// The token of the page after those held, as the server gave it; none after the last.
-    var next: String?
+    /// The token of the page after those held, as the server gave it; none after the last. A screen that reads the next page as
+    /// the person reaches its end keys that read by it.
+    public internal(set) var next: String?
     /// The place of the last thread of the last page read, while a page is left after it.
     var boundary: Place?
     var at: Cursor?
     /// The newest cursor at which the person joined a channel: a read from below it misses that channel's threads at work.
     var joinedAt: Cursor?
+    /// Threads an event told are at work that stood past the pages read, so were let go: a message that moves one of them up is read
+    /// alone to place it. Let go with the next read of the first page, which lists or places each.
+    var beyond: Set<String> = []
 
     public init() {}
 
@@ -66,16 +70,23 @@ public struct RunningThreads: Equatable, Sendable {
     /// `thread` as told now: in its place while it is at work for `person` and within the pages read; else let go.
     mutating func place(_ thread: ChannelThread, for person: String?) {
         threads.removeAll { $0.id == thread.id }
+        beyond.remove(thread.id)
         let place = Place(thread)
-        guard Self.atWork(thread, for: person), holds(place) else { return }
+        guard Self.atWork(thread, for: person) else { return }
+        guard holds(place) else {
+            beyond.insert(thread.id)
+            return
+        }
         threads.insert(thread, at: threads.firstIndex { place.precedes(Place($0)) } ?? threads.count)
     }
 
     mutating func remove(_ id: String) {
         threads.removeAll { $0.id == id }
+        beyond.remove(id)
     }
 
-    /// Every thread of `channel` let go: the person no longer sees it.
+    /// Every thread of `channel` let go: the person no longer sees it. What was known past the pages read of it goes on its own
+    /// thread's read, refused.
     mutating func remove(channel: String) {
         threads.removeAll { $0.channelID == channel }
     }

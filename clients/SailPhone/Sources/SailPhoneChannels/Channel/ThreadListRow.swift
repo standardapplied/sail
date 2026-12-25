@@ -5,7 +5,8 @@ import SwiftUI
 /// A thread's row on a channel's page (``ChannelThreadLine``): its mark in a slot the width of the design's 20 pt glyph box, a row's gap,
 /// its title at full weight where it is unread or needs the person, its sub-threads and its time at the end; and under the title, its
 /// one line where it has one. A row of one line stands a bar high; one of two, a little more. No hairline: the groups breathe instead.
-/// The whole row is one element to VoiceOver and to a finger. At the accessibility sizes the title wraps rather than being cut short.
+/// The whole row is one element to VoiceOver and to a finger. At the accessibility sizes the title and its line wrap rather than
+/// being cut short, and the channel, sub-threads and time stand on a line of their own under them, so neither gives way to them.
 /// Equatable: a list of them draws again only the rows that changed.
 struct ThreadListRow: View, Equatable {
     let line: ChannelThreadLine
@@ -15,24 +16,32 @@ struct ThreadListRow: View, Equatable {
     @ScaledMetric(relativeTo: .caption) private var channelTag = ChannelRowMeasure.channelTag
 
     var body: some View {
+        let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
             HStack(alignment: .center, spacing: Look.Space.m) {
                 ThreadMarkView(mark: line.mark).frame(width: slot, height: slot)
                 Text(line.title)
                     .sailText(line.strong ? .body.weighted(.semibold) : .body)
                     .foregroundStyle(Color(look.text))
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                trailing
+                if !stacked { trailing }
             }
             if let detail = line.detail {
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
                     Text(detail)
                         .sailText(.small)
                         .foregroundStyle(Color(look.textSecondary))
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .lineLimit(stacked ? 3 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if !stacked, let channel = line.channel { tag(channel) }
+                }
+                .padding(.leading, slot + Look.Space.m)
+            }
+            if stacked, line.channel != nil || line.facts.children > 0 || !line.facts.row.time.isEmpty {
+                HStack(spacing: Look.Space.s) {
                     if let channel = line.channel { tag(channel) }
+                    cluster
                 }
                 .padding(.leading, slot + Look.Space.m)
             }
@@ -56,14 +65,15 @@ struct ThreadListRow: View, Equatable {
         .layoutPriority(line.channel == nil ? 1 : 0)
     }
 
-    /// The channel a row is in, on a list of many channels: quiet, at most ``ChannelRowMeasure/channelTag`` wide.
+    /// The channel a row is in, on a list of many channels: quiet, at its own width up to ``ChannelRowMeasure/channelTag``, so what
+    /// stands beside it takes every point it leaves.
     private func tag(_ channel: String) -> some View {
         Text(ChannelRow.sign + " " + channel)
             .sailText(.micro)
             .foregroundStyle(Color(look.textTertiary))
             .lineLimit(1)
             .frame(maxWidth: channelTag, alignment: .trailing)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
     }
 
     /// Its sub-threads and its time.

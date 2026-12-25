@@ -14,6 +14,10 @@ extension SessionStore {
         }
         onChange(.inbox)
         guard inbox?.at == nil else { return }
+        if list == .active, let held = needing, held.at != nil {
+            inbox = held
+            return
+        }
         opens[.inbox(list), default: 0] += 1
         fetch(.inbox(list), { [self] () async throws(SailError) in try await readInbox(list) }, still: { [self] in inbox?.list == list && inbox?.at == nil }) {
             [self] page, at in

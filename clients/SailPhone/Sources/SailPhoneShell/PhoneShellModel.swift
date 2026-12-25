@@ -26,6 +26,8 @@ public final class PhoneShellModel {
     public private(set) var serverAddress: String?
     /// The places last opened, newest first.
     public var recents: [Recent] { kept.items }
+    /// How many times a place asked the Inbox to show its open list (Home's Show all under Needs you): the Inbox chooses it each time.
+    public private(set) var inboxOpenListAsked = 0
 
     // One stored path for each tab, so a page pushed in one tab is seen only by what reads that tab's path.
     private var homePath: [PhoneDestination] = []
@@ -171,6 +173,12 @@ public final class PhoneShellModel {
         case .terminal: show(.terminals, over: [destination])
         case .account: break
         }
+    }
+
+    /// The Inbox, on its open list whatever list it showed last: where Home's Needs you continues.
+    public func showInboxOpenList() {
+        inboxOpenListAsked += 1
+        select(.inbox)
     }
 
     /// The person chose a tab: it is shown; the tab already shown comes back to its root, as the system does for a tap on its icon.

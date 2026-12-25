@@ -150,8 +150,12 @@ public final class SessionStore {
         case computer(String)
         case environment(String)
         case needing
+        case needingPage
         case running
         case runningPage
+        /// A thread read alone for its place among those at work: a computer of the person's started on it, or a message moved a
+        /// thread known to be at work past the pages read (``SessionStore/readRunning(row:)``).
+        case runningRow(String)
 
         var changed: Changed {
             switch self {
@@ -165,8 +169,8 @@ public final class SessionStore {
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
             case .environment: .environment
-            case .needing: .inbox
-            case .running, .runningPage: .running
+            case .needing, .needingPage: .inbox
+            case .running, .runningPage, .runningRow: .running
             }
         }
     }
@@ -238,6 +242,11 @@ public final class SessionStore {
     public internal(set) var needing: Inbox?
     /// The threads at work across every channel the person sees, as Home lists them (``watchRunning()``).
     public internal(set) var runningThreads: RunningThreads?
+    /// The cursor the person's count of what is at work (`me.running`) is true at: a `counts.changed`, or the read of the person.
+    var runningAt: Cursor?
+    /// The threads the store learned are gone for the person since launch: taken away by an event, held in a channel they left, or
+    /// refused when read. A place kept on the device (Home's Recent) that names one is not shown.
+    public internal(set) var forgotten: Set<String> = []
 
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
@@ -569,9 +578,10 @@ public final class SessionStore {
         case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
         case .needing: watchNeeding()
+        case .needingPage: moreNeeding()
         case .running: watchRunning()
         case .runningPage: moreRunning()
-        case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
+        case .channel, .mark, .row, .cards, .card, .inboxPage, .computer, .runningRow: break
         }
     }
 
@@ -678,6 +688,9 @@ public final class SessionStore {
     func moveOn() {
         generation += 1
         inboxOpenAt = nil
+        runningAt = nil
+        board?.joinedAt = nil
+        runningThreads?.joinedAt = nil
         kept = []
         answeredAt = [:]
         asking = []
@@ -813,8 +826,11 @@ public final class SessionStore {
         let counted = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxOpen : nil
         let countedNeedsYou = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxNeedsYou : nil
         let countedBadge = inboxOpenAt.map { $0 > at } == true ? self.me?.badgeCount : nil
-        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
+        let told = runningAt.map { $0 > at } == true ? self.me : nil
+        var held = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
             .counting(counted ?? me.inboxOpen, needsYou: countedNeedsYou ?? me.inboxNeedsYou, badge: countedBadge ?? me.badgeCount)
+        if let told, let running = told.running { held = held.running(running, tasksOpen: told.tasksOpen ?? held.tasksOpen ?? 0) } else { runningAt = at }
+        self.me = held
         if counted == nil { inboxOpenAt = at }
     }
 

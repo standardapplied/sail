@@ -14,12 +14,16 @@ struct ChannelThreadLine: Equatable, Identifiable {
     let routine: String?
     /// The channel it is in, where a list of many channels names it (Home); nil on its own channel's page.
     let channel: String?
+    /// The line it stands on where it would have none, so a list of many channels keeps one rhythm of two lines (Home's Recent): a
+    /// thread's newest line, or the channel of a thread the store does not hold.
+    let otherwise: String?
 
-    init(_ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil, channel: String? = nil) {
+    init(_ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil, channel: String? = nil, otherwise: String? = nil) {
         self.facts = facts
         self.group = group
         self.routine = routine
         self.channel = channel
+        self.otherwise = otherwise
     }
 
     var id: String {
@@ -46,6 +50,11 @@ struct ChannelThreadLine: Equatable, Identifiable {
     }
 
     var detail: String? {
+        own ?? otherwise
+    }
+
+    /// Its own line, as its channel's page says it.
+    private var own: String? {
         switch facts.lead {
         case let .needsYou(by, words?)?, let .working(by, words?)?: return by.map { "\($0) · \(words)" } ?? words
         case let .needsYou(by, nil)?: return by.map { "\($0) is waiting on you" } ?? "Waiting on you"

@@ -114,7 +114,7 @@ extension SessionStore {
         }
         board.at = at
         self.board = board
-        if let joined = board.joinedAt, at < joined { readEveryChannelAgain(joined: joined) }
+        if let joined = board.joinedAt, at < joined { readEveryChannelAgain(joined: joined) } else { self.board?.joinedAt = nil }
     }
 
     /// The people a `task.changed` names, carried in its task beside its fields (WIRE.md 4n).

@@ -2,12 +2,12 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The quiet field at the top of Home: the magnifier and "Search" in the tertiary ink on the well, a field's corners, a bar high to the
-/// finger. It is a button: Search opens over Home with its field focused.
+/// The quiet field at the top of Home: the magnifier and "Search" in the body's size and the tertiary ink on the well, as tall as the
+/// app's other fields on the phone (a bar, 44) with a box's corners. It is a button: Search opens over Home with its field focused.
 struct HomeSearchField: View {
     let open: () -> Void
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var height = Look.Size.controlLarge
+    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
 
     var body: some View {
         Button(action: open) {
@@ -19,9 +19,9 @@ struct HomeSearchField: View {
             .foregroundStyle(Color(look.textTertiary))
             .padding(.horizontal, Look.Space.m)
             .frame(minHeight: height)
-            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.panel))
+            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
             .padding(.horizontal, Look.Space.l)
-            .padding(.vertical, (Look.Size.bar - Look.Size.controlLarge) / 2)
+            .padding(.vertical, Look.Space.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

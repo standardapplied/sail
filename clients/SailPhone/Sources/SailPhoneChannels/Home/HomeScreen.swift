@@ -8,7 +8,8 @@ import SwiftUI
 /// Home, the first tab: what needs the person, what is at work and where they were, across every channel, then their channels; one
 /// calm scroll under a quiet Search field (``HomeFacts``). A row opens its thread over Home, pushed on the shell's path; Show all
 /// under Needs you goes to the Inbox, which answers, and under Working opens every thread at work. The shell gives it the bar (the
-/// menu button); New thread is at its trailing side. The stream keeps it live, so it has no pull to refresh.
+/// menu button); New thread is at its trailing side. The stream keeps it live, so it has no pull to refresh. Its feed listens only while
+/// Home is on screen, and holds the rows where they are while the person scrolls.
 struct HomeScreen: View {
     let shell: PhoneShellModel
     let session: PhoneSession
@@ -30,6 +31,7 @@ struct HomeScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(atEnd ? .bottom : .top)
+        .onScrollPhaseChange { _, phase in feed?.hold(phase != .idle) }
         .background(Color(look.surface).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -39,6 +41,7 @@ struct HomeScreen: View {
             }
         }
         .task(id: ObjectIdentifier(session)) { begin() }
+        .onChange(of: onScreen) { _, shown in feed?.show(shown) }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Look.Timing.ages))
@@ -49,13 +52,18 @@ struct HomeScreen: View {
         .accessibilityIdentifier("home")
     }
 
-    /// The screen's feed for this session: kept while the session is the same, made anew for another.
+    /// Whether Home is what the person sees: its tab shown, nothing pushed over it, nothing presented over the app.
+    private var onScreen: Bool {
+        shell.tab == .home && shell.path(of: .home).isEmpty && shell.presented == nil
+    }
+
+    /// The screen's feed for this session: kept while the session is the same, made anew for another; listening while Home shows.
     private func begin() {
-        if let feed, feed.serves(session) { return feed.start() }
+        if let feed, feed.serves(session) { return feed.show(onScreen) }
         feed?.stop()
         let made = HomeFeed(session: session, recents: { [shell] in shell.recents })
         feed = made
-        made.start()
+        made.show(onScreen)
     }
 
     @ViewBuilder
@@ -75,7 +83,7 @@ struct HomeScreen: View {
     @ViewBuilder
     private func sections(_ facts: HomeFacts) -> some View {
         needsYou(facts.needsYou)
-        part(facts.working, title: HomeWords.working, scope: .running) { shell.push(.working) }
+        part(facts.working, title: HomeWords.working) { shell.push(.working) }
         if !facts.recent.isEmpty {
             ChannelGroupHead(title: HomeWords.recent, count: nil).equatable()
             ForEach(facts.recent) { row($0, in: HomeWords.recent) }
@@ -94,20 +102,20 @@ struct HomeScreen: View {
         if part.isEmpty {
             HomeQuietLine(words: HomeWords.nothingNeedsYou)
         } else {
-            self.part(part, title: HomeWords.needsYou, scope: .needing) { shell.select(.inbox) }
+            self.part(part, title: HomeWords.needsYou) { shell.showInboxOpenList() }
         }
     }
 
     /// A section read across channels: skeleton rows while it is read; its head, why it could not be read and Try again; or its head,
     /// its rows and Show all. Empty, it is absent.
     @ViewBuilder
-    private func part(_ part: HomeFacts.Part, title: String, scope: SessionStore.Scope, showAll: @escaping () -> Void) -> some View {
+    private func part(_ part: HomeFacts.Part, title: String, showAll: @escaping () -> Void) -> some View {
         switch part.state {
         case .reading:
             HomeSkeleton(rows: 2, sections: 1)
         case let .failed(why, again):
             ChannelGroupHead(title: title, count: nil).equatable()
-            HomeFailedRow(words: why, action: again ? Said.tryAgain : nil) { feed?.retry(scope) }
+            HomeFailedRow(words: why, action: again ? Said.tryAgain : nil) { if let retry = part.retry { feed?.retry(retry) } }
         case .read where part.rows.isEmpty:
             EmptyView()
         case .read:

@@ -37,6 +37,50 @@ private func changed(_ thread: [String: Any], at event: Int) throws -> [UInt8] {
     }
 }
 
+/// The recorded thread at work, its turn ended and a computer of the person's in `state` on it.
+private func computing(_ id: String, activity: Int, state: String) throws -> [String: Any] {
+    var thread = try atWork(id, activity: activity, turn: false)
+    (thread["owner"], thread["computer"]) = (me, ["kind": "workspace", "state": state])
+    return thread
+}
+
+/// The person the bench signs in.
+private let me = "fde_00000000000000000000000000000002"
+/// The channel the recorded threads at work are in.
+private let workChannel = "00000000-0000-7000-8000-000000000091"
+
+/// A `message.added` in thread `id` at `event`, moving its activity there.
+private func message(in id: String, at event: Int) throws -> [UInt8] {
+    try Wire.frame("message-added", id: event) { frame in
+        var object = frame["object"] as? [String: Any] ?? [:]
+        (object["thread_id"], object["event"], object["seq"], object["id"]) = (id, event, 2, "\(id).2")
+        (frame["object"], frame["thread_id"], frame["channel_id"]) = (object, id, workChannel)
+    }
+}
+
+/// A `channel.removed` of `channel` at `event`.
+private func removed(channel: String, at event: Int) throws -> [UInt8] {
+    try Wire.frame("channel-removed", id: event) { frame in
+        var object = frame["object"] as? [String: Any] ?? [:]
+        object["id"] = channel
+        (frame["object"], frame["channel_id"]) = (object, channel)
+    }
+}
+
+/// A `computer.changed` of thread `id` in `state` at `event`.
+private func computer(_ id: String, _ state: String, at event: Int) throws -> [UInt8] {
+    try Wire.frame("computer-changed-\(state)", id: event) { frame in
+        (frame["thread_id"], frame["channel_id"]) = (id, workChannel)
+    }
+}
+
+/// The answer to a read of one thread at `seq`, as `thread` says it.
+private func one(_ thread: [String: Any], seq: Int) throws -> HTTPResponse {
+    try Wire.answer("thread", seq: seq) { body in
+        for (key, value) in thread { body[key] = value }
+    }
+}
+
 @MainActor
 private func held(_ bench: Bench) -> [String] {
     bench.store.runningThreads?.threads.map(\.id) ?? []
@@ -121,5 +165,145 @@ private func held(_ bench: Bench) -> [String] {
         try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item3, at: 2)], open: 1, seq: 10))
         await bench.until { bench.store.needing?.isRead == true }
         #expect(bench.store.needing?.items.map(\.id) == [item3] && bench.store.inbox?.list == .done)
+    }
+
+    // MARK: Events during a read, joins, messages, counts and computers
+
+    /// A channel the person leaves while the first read is on its way: the event is applied again to the read's answer, which lists
+    /// the channel's threads, so none of them stays.
+    @Test func aChannelLeftWhileTheFirstReadIsOnItsWayTakesItsThreadsWithIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        let reading = try await bench.asked(first)
+        stream.write(try removed(channel: workChannel, at: 21))
+        await bench.until { bench.store.cursor == Cursor(21) }
+        reading.answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
+        await bench.until { bench.store.runningThreads?.isRead == true && bench.store.reading == 0 }
+        #expect(held(bench) == [])
+    }
+
+    @Test func aChannelLeftWhileANextPageIsOnItsWayTakesThatPagesThreadsWithIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], next: "UA", seq: 20))
+        await bench.until { held(bench) == [busy] }
+        bench.store.moreRunning()
+        let page = try await bench.asked("GET /v1/running?before=UA&limit=50")
+        stream.write(try removed(channel: workChannel, at: 22))
+        await bench.until { held(bench) == [] }
+        page.answer(try runningPage([try atWork(late, activity: 4)], seq: 21))
+        await bench.until { bench.store.reading == 0 }
+        #expect(held(bench) == [] && bench.store.runningThreads?.more == false)
+    }
+
+    /// A join read again from below it asks once more and is then done; a server in the place of the first, whose cursors start
+    /// lower, asks no more than one read.
+    @Test func aJoinIsDoneOnceReadAboveAndAnotherServersLowerCursorsAskNoMore() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
+        await bench.until { held(bench) == [busy] }
+        stream.write(try Wire.frame("channel-added", id: 30) { frame in
+            var object = frame["object"] as? [String: Any] ?? [:]
+            object["id"] = workChannel
+            (frame["object"], frame["channel_id"]) = (object, workChannel)
+        })
+        let again = try await bench.asked(first)
+        #expect(held(bench) == [busy], "what is held stays shown while it is read again")
+        again.answer(try runningPage([try atWork(busy, activity: 12)], seq: 25))
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try atWork(other, activity: 9)], seq: 31))
+        await bench.until { held(bench) == [busy, other] && bench.store.reading == 0 }
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        stream.write(Wire.hello(server: "another"))
+        bench.clock.advance(by: try #require(await bench.clock.sleeps.next()))
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 4))
+        try await bench.asked(first).answer(try runningPage([try atWork(late, activity: 2)], seq: 4))
+        await bench.until { held(bench) == [late] && bench.store.reading == 0 }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    /// A message moves a thread held to its place by the server's order; one known to be at work past the pages read that a message
+    /// moves above them is read alone and joins.
+    @Test func aMessageReordersAndBringsUpAThreadKnownPastThePages() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try atWork(other, activity: 9)], next: "UA", seq: 20))
+        await bench.until { held(bench) == [busy, other] }
+        stream.write(try message(in: other, at: 30))
+        await bench.until { held(bench) == [other, busy] }
+        stream.write(try changed(try atWork(late, activity: 3), at: 31))
+        await bench.until { bench.store.cursor == Cursor(31) }
+        #expect(held(bench) == [other, busy] && bench.store.runningThreads?.beyond == [late])
+        stream.write(try message(in: late, at: 40))
+        try await bench.asked("GET /v1/threads/\(late)").answer(try one(try atWork(late, activity: 40), seq: 40))
+        await bench.until { held(bench) == [late, other, busy] }
+        stream.write(try Wire.frame("thread-removed", id: 41) { frame in
+            (frame["object"], frame["thread_id"], frame["channel_id"]) = (try? atWork(late, activity: 40), late, workChannel)
+        })
+        await bench.until { held(bench) == [other, busy] }
+    }
+
+    /// The server's count of what is at work is held, and one that differs from every thread held reads the first page again.
+    @Test func theCountOfWhatIsAtWorkIsHeldAndADifferenceReadsTheListAgain() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
+        await bench.until { held(bench) == [busy] }
+        stream.write(try Wire.frame("counts-changed", id: 21) { $0["object"] = ["running": 2, "tasks_open": 1] })
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try atWork(other, activity: 9)], seq: 21))
+        await bench.until { held(bench) == [busy, other] }
+        #expect(bench.store.me?.running == 2 && bench.store.me?.tasksOpen == 1)
+        stream.write(try Wire.frame("counts-changed", id: 22) { $0["object"] = ["running": 2, "tasks_open": 1] })
+        await bench.until { bench.store.cursor == Cursor(22) && bench.store.reading == 0 }
+        #expect(bench.desk.asked.count == 0, "a count that agrees asks nothing")
+    }
+
+    /// A computer of the person's starting on a thread not held reads it alone to place it; stopping, with no turn, lets it go.
+    @Test func aComputerStartingOrStoppingIsPlaced() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
+        await bench.until { held(bench) == [busy] }
+        stream.write(try computer(late, "starting", at: 21))
+        try await bench.asked("GET /v1/threads/\(late)").answer(try one(try computing(late, activity: 5, state: "starting"), seq: 21))
+        await bench.until { held(bench) == [busy, late] }
+        stream.write(try computer(late, "stopped", at: 22))
+        await bench.until { held(bench) == [busy] }
+    }
+
+    /// The Inbox opened on its active list after Home takes what Home holds; a reconnect reads the active list once for both.
+    @Test func theActiveListIsReadOnceForHomeAndTheInbox() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchNeeding()
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 1, seq: 10))
+        await bench.until { bench.store.needing?.isRead == true }
+        bench.store.openInbox()
+        #expect(items(bench) == [item1] && bench.desk.asked.count == 0)
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item2, at: 2)], open: 1, seq: 30))
+        await bench.until { bench.store.needing?.items.map(\.id) == [item2] && items(bench) == [item2] }
+        let next = try #require(await bench.desk.opened.next())
+        next.write(Wire.hello(), Wire.live(cursor: 30))
+        await bench.until { bench.store.connection == .live && bench.store.reading == 0 }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    @Test func whatNeedsThePersonPagesOn() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.watchNeeding()
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item3, at: 3)], next: "Ng", open: 2, seq: 10))
+        await bench.until { bench.store.needing?.more == true }
+        bench.store.moreNeeding()
+        try await bench.asked("GET /v1/inbox?before=Ng&limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 2, seq: 11))
+        await bench.until { bench.store.needing?.items.map(\.id) == [item3, item1] && bench.store.needing?.more == false }
     }
 }

@@ -107,10 +107,16 @@ extension SessionStore {
             default: break
             }
         }
+        var needingRead = false
         if let list = inbox?.list {
-            let opening = opens[.inbox(list)]
+            let opening = opens[.inbox(list)], needingOpening = opens[.needing]
             switch await again(asked, { [self] () async throws(SailError) in try await readInbox(list) }) {
-            case let .success((page, at))? where unchanged(.inbox(list), since: opening): hold(page, of: list, at: at)
+            case let .success((page, at))? where unchanged(.inbox(list), since: opening):
+                hold(page, of: list, at: at)
+                if list == .active, needing != nil, unchanged(.needing, since: needingOpening) {
+                    hold(needing: page, at: at)
+                    needingRead = true
+                }
             case .failure(.refused)? where unchanged(.inbox(list), since: opening): letGoInbox()
             case let .failure(error)? where fails(.inbox(list), since: opening):
                 (failed[.inbox(list)], failed[.inboxPage(list)]) = (error, nil)
@@ -119,12 +125,12 @@ extension SessionStore {
             default: break
             }
         }
-        if needing != nil {
+        if needing != nil, !needingRead {
             let opening = opens[.needing]
             switch await again(asked, { [self] () async throws(SailError) in try await readInbox(.active) }) {
             case let .success((page, at))? where unchanged(.needing, since: opening): hold(needing: page, at: at)
             case let .failure(error)? where fails(.needing, since: opening):
-                failed[.needing] = error
+                (failed[.needing], failed[.needingPage]) = (error, nil)
                 needing?.at = nil
             case nil: return
             default: break
@@ -310,7 +316,10 @@ extension SessionStore {
         case "channel.removed":
             let held = board
             if let id = change.channelID, board?.scope == .everyChannel, board?.at.map({ change.id > $0 }) ?? true { board?.remove(channel: id) }
-            guard let id = change.channelID, fresh(&meAt, change.id) else { return board == held ? [] : .board }
+            let running = runningThreads
+            if let id = change.channelID { removeRunning(channel: id, at: change.id) }
+            let moved: Changed = (board == held ? Changed() : .board).union(runningThreads == running ? Changed() : .running)
+            guard let id = change.channelID, fresh(&meAt, change.id) else { return moved }
             forget(channel: id)
             return Changed.held.union(.agents)
         case "thread.added", "thread.changed", "thread.read":
@@ -330,6 +339,7 @@ extension SessionStore {
             return .threads
         case "task.changed", "task.removed": return try apply(task: change)
         case "computer.changed": return try apply(computer: change)
+        case "counts.changed": return try apply(counts: change)
         case "environment.changed": return try apply(environment: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
         case "badge.changed": return try apply(badge: change)
@@ -384,7 +394,7 @@ extension SessionStore {
         if let open = thread, open.channelID == id { letGo(thread: open.id, because: .threadGone) }
         if board?.scope == .channel(id) { letGoBoard() }
         if environment?.channel == id { letGoEnvironment() }
-        runningThreads?.remove(channel: id)
+        forgotten.formUnion(held)
     }
 
     func place(_ channel: Channel) {
@@ -451,6 +461,7 @@ extension SessionStore {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
         remove(child: thread, at: cursor)
         recent[thread.id] = nil
+        forgotten.insert(thread.id)
         if openThread == thread.id, fresh(&threadAt, cursor) { letGo(thread: thread.id, because: .threadGone) }
         removeCard(thread.id, in: thread.channelID, at: cursor)
         removeRunning(thread.id, at: cursor)
@@ -546,6 +557,7 @@ extension SessionStore {
         }
         guard added, let channel else { return }
         moveCard(by: message, in: channel, at: cursor, answer: answer)
+        moveRunning(by: message, in: channel, at: cursor, answer: answer)
         if let parent = parents[message.threadID] {
             move(childBy: message, of: parent, in: channel, at: cursor, answer: answer)
         } else if fresh(&listsAt[channel], cursor, answer: answer), let list = threads[channel] {

@@ -21,6 +21,43 @@ struct HomeTests {
         HomeFeed(session: session, recents: { recents })
     }
 
+    /// How many requests the server was asked once nothing more is asked for 30 turns in a row, counted in turns of 10 ms.
+    static func settled(_ server: DemoServer) async -> Int {
+        var (count, still) = (await server.asked.count, 0)
+        for _ in 0 ..< 1_000 where still < 30 {
+            try? await Task.sleep(for: .milliseconds(10))
+            let now = await server.asked.count
+            (count, still) = (now, now == count ? still + 1 : 0)
+        }
+        return count
+    }
+
+    /// `thread` as the server encodes it.
+    static func encoded(_ value: some Encodable) throws -> [String: Any] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(date))
+        }
+        return try JSONSerialization.jsonObject(with: encoder.encode(value)) as? [String: Any] ?? [:]
+    }
+
+    /// A `thread.changed` of `thread` at `event`, as the stream sends it.
+    static func changed(_ thread: ChannelThread, at event: Int) throws -> [UInt8] {
+        DemoServer.sse("change", id: event, ["schema_version": 1, "type": "thread.changed", "channel_id": thread.channelID, "thread_id": thread.id, "object": try encoded(thread)])
+    }
+
+    /// `thread` with its turn as given.
+    static func turned(_ thread: ChannelThread, _ turn: ChannelThread.Turn?) -> ChannelThread {
+        ChannelThread(
+            id: thread.id, clientID: thread.clientID, channelID: thread.channelID, title: thread.title, visibility: thread.visibility, owner: thread.owner,
+            participants: thread.participants, last: thread.last, activity: thread.activity, lastReadSeq: thread.lastReadSeq, computer: thread.computer,
+            createdAt: thread.createdAt, direct: thread.direct, agent: thread.agent, agents: thread.agents, channel: thread.channel, turn: turn, ask: thread.ask,
+            task: thread.task, done: thread.done, queue: thread.queue, parentThreadID: thread.parentThreadID, spawnDepth: thread.spawnDepth,
+            childrenCount: thread.childrenCount, childrenRunning: thread.childrenRunning, routine: thread.routine, latestArtifact: thread.latestArtifact
+        )
+    }
+
     @Test func homeReadsWhatNeedsThePersonAndWhatIsAtWorkOnceAcrossEveryChannel() async {
         let (session, server) = await session()
         let home = feed(session)
@@ -31,12 +68,12 @@ struct HomeTests {
         #expect(asked.filter { $0.hasPrefix("GET /v1/inbox") }.count == 1)
         #expect(!asked.contains { $0.contains("/threads?") }, "no channel's threads are read for Home")
         #expect(home.facts.phase == .ready && !home.facts.channels.isEmpty)
-        // A second showing paints from the store and asks nothing.
+        let settled = await Self.settled(server)
         home.stop()
         let again = feed(session)
         again.start()
         #expect(again.facts.needsYou.state == .read && again.facts.working.state == .read)
-        #expect(await server.asked.count == asked.count)
+        #expect(await Self.settled(server) == settled)
         session.stop()
     }
 
@@ -76,7 +113,6 @@ struct HomeTests {
             if case .failed = home.facts.working.state, case .failed = home.facts.needsYou.state { return true }
             return false
         })
-        // The failure's own draw asks nothing again: it waits for the person.
         await Support.settle { home.drawn }
         let asked = await server.asked.filter { $0.route.hasPrefix("GET /v1/running") }.count
         #expect(asked == 1)
@@ -104,5 +140,133 @@ struct HomeTests {
 
     @Test func countsPastNinetyNineAreSaidShort() {
         #expect(HomeFacts.counted(7) == "7" && HomeFacts.counted(99) == "99" && HomeFacts.counted(100) == "99+" && HomeFacts.counted(50, more: true) == "50+")
+    }
+
+    /// With 120 at work and 50 held, the 50 held ending reads on: Working never says it is empty while pages are left.
+    @Test func workingReadsOnWhenWhatIsHeldEndsAndNeverEmptiesWhilePagesAreLeft() async throws {
+        let (session, server) = await session(.long)
+        let home = feed(session)
+        home.start()
+        #expect(await Support.eventually { home.facts.working.state == .read })
+        let held = session.store.runningThreads?.threads ?? []
+        #expect(held.count == 50)
+        for (index, thread) in held.enumerated() { await server.emit(try Self.changed(Self.turned(thread, nil), at: 100_000 + index)) }
+        var emptied = false
+        let refilled = await Support.eventually {
+            emptied = emptied || home.facts.working.isEmpty
+            return home.facts.working.rows.count == HomeFacts.shown && !home.facts.working.rows.contains { row in held.contains { $0.id == row.id } }
+        }
+        #expect(refilled && !emptied)
+        session.stop()
+    }
+
+    /// One agent's step changing redraws one row: the facts are told once, and every other row is as it was.
+    @Test func aStepChangingChangesOneRow() async throws {
+        let (session, server) = await session()
+        let home = feed(session)
+        home.start()
+        #expect(await Support.eventually { home.facts.working.state == .read && home.facts.needsYou.state == .read })
+        _ = await Self.settled(server)
+        let before = home.facts, told = home.shown
+        let ship = try #require(session.store.runningThreads?.threads.first { $0.id == Support.ship })
+        let turn = try #require(ship.turn)
+        let step = ChannelThread.Turn(turnID: turn.turnID, agent: turn.agent, since: turn.since, doing: "Writing the summary", words: turn.words, nextIndex: turn.nextIndex)
+        await server.emit(try Self.changed(Self.turned(ship, step), at: 100_000))
+        #expect(await Support.eventually { home.shown > told })
+        let after = home.facts
+        #expect(home.shown == told + 1)
+        let rows = { (facts: HomeFacts) in facts.needsYou.rows + facts.working.rows + facts.recent }
+        let changed = zip(rows(before), rows(after)).filter { $0 != $1 }
+        #expect(rows(before).map(\.id) == rows(after).map(\.id) && changed.count == 1 && changed.first?.1.detail == "Claude Code · Writing the summary")
+        #expect(before.channels == after.channels)
+        session.stop()
+    }
+
+    /// Off screen, Home listens to nothing: a change draws nothing until it shows again.
+    @Test func homeOffScreenWorksOutNothing() async throws {
+        let (session, server) = await session()
+        let home = feed(session)
+        home.show(true)
+        #expect(await Support.eventually { home.facts.working.state == .read })
+        home.show(false)
+        let drawn = home.drawn
+        let disk = try #require(session.store.runningThreads?.threads.first { $0.id == DemoThreads.id(731) })
+        await server.emit(try Self.changed(Self.turned(disk, nil), at: 100_000))
+        #expect(await Support.eventually { session.store.runningThreads?.threads.contains { $0.id == disk.id } == false })
+        #expect(home.drawn == drawn)
+        home.show(true)
+        #expect(home.drawn == drawn + 1 && !home.facts.working.rows.contains { $0.id == disk.id })
+        session.stop()
+    }
+
+    /// A place of Recent the store learns is gone (taken away by an event) is not shown.
+    @Test func aRecentThreadTakenAwayIsNotShown() async throws {
+        let (session, server) = await session()
+        let spec = DemoThreads.Known.designSpec
+        let home = feed(session, recents: [Recent(kind: .thread, place: spec, title: "Update the design spec", subtitle: "# design")])
+        home.start()
+        #expect(await Support.eventually { home.facts.recent.map(\.id) == [spec] })
+        let read = try await server.send(HTTPRequest(method: .get, path: "/v1/threads/\(spec)"))
+        var thread = try #require(try JSONSerialization.jsonObject(with: read.body) as? [String: Any])
+        thread["schema_version"] = nil
+        await server.emit(DemoServer.sse("change", id: 100_000, ["schema_version": 1, "type": "thread.removed", "channel_id": thread["channel_id"] ?? "", "thread_id": spec, "object": thread]))
+        #expect(await Support.eventually { home.facts.recent.isEmpty })
+        session.stop()
+    }
+
+    /// With more needing the person than a page holds, answering the handful held reads on: Needs you never says nothing does while
+    /// the server has more.
+    @Test func needsYouReadsOnWhenWhatIsHeldIsAnswered() async throws {
+        let server = DemoServer(goldens: Support.goldens, scripts: [PagedNeeds(goldens: Support.goldens)])
+        let (session, _) = await Support.session(flaky: Flaky(server))
+        let home = feed(session)
+        home.start()
+        #expect(await Support.eventually { home.facts.needsYou.rows.count == HomeFacts.shown })
+        #expect(home.facts.needsYou.more)
+        for (index, need) in PagedNeeds.first.enumerated() {
+            await server.emit(DemoServer.sse("change", id: 100_000 + index, [
+                "schema_version": 1, "type": "inbox.removed", "channel_id": PagedNeeds.channel, "thread_id": need.thread,
+                "object": ["id": need.item, "inbox_open": 5 - index, "inbox_needs_you": 5 - index],
+            ]))
+        }
+        var quiet = false
+        let refilled = await Support.eventually {
+            quiet = quiet || home.facts.needsYou.isEmpty
+            return home.facts.needsYou.rows.map(\.id) == [PagedNeeds.second.thread]
+        }
+        #expect(refilled && !quiet)
+        session.stop()
+    }
+
+    @Test func showAllUnderNeedsYouAsksForTheInboxsOpenList() async throws {
+        let (session, _) = await session()
+        let me = try #require(session.store.me)
+        let shell = PhoneShellModel(phase: .signedIn(me))
+        shell.showInboxOpenList()
+        #expect(shell.tab == .inbox && shell.inboxOpenListAsked == 1)
+        session.stop()
+    }
+}
+
+/// The demo's inbox in two pages, five asks then one, for Needs you reading on.
+struct PagedNeeds: DemoScript {
+    static let channel = "00000000-0000-7000-8000-000000000001"
+    static let first = (0 ..< 5).map { (item: DemoThreads.id(441 + $0), thread: DemoThreads.id(801 + $0)) }
+    static let second = (item: DemoThreads.id(446), thread: DemoThreads.id(806))
+    let goldens: DemoGoldens
+
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        guard request.method == .get, request.path.hasPrefix("/v1/inbox"), !request.path.contains("state=done") else { return nil }
+        let later = request.path.contains("before=")
+        guard let recorded = try? goldens.exchange("inbox", in: "wire").object(), let template = (recorded["items"] as? [[String: Any]])?.first else { return nil }
+        let items = (later ? [Self.second] : Self.first.reversed()).map { need -> [String: Any] in
+            var item = template
+            (item["id"], item["thread_id"], item["channel_id"], item["kind"], item["state"]) = (need.item, need.thread, Self.channel, "ask", "open")
+            return item
+        }
+        var page: [String: Any] = ["items": items, "inbox_open": 6, "inbox_needs_you": 6, "schema_version": 1]
+        if !later { page["next"] = "P2" }
+        guard let body = try? JSONSerialization.data(withJSONObject: page) else { return nil }
+        return HTTPResponse(status: 200, headers: ["seq": "1"], body: body)
     }
 }

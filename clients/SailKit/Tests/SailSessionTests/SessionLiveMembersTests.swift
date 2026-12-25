@@ -127,7 +127,7 @@ import Testing
         #expect(bench.desk.asked.count == 0, "a turn as held, another channel's, a thread's words: no read")
 
         bench.store.unwatchMembers(bench.store.membersWatcher)
-        stream.write(try turn("t.1", at: 8), try Wire.frame("counts-changed", in: "wire-next", id: 9))
+        stream.write(try turn("t.1", at: 8), try Wire.frame("counts-changed", id: 9))
         await bench.until { bench.store.cursor == Cursor(9) }
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.asked.count == 0 && bench.store.watchedMembers == nil, "not watched, nothing is read")
@@ -163,7 +163,7 @@ import Testing
 
     @Test func thePersonsCountsMovingReadsTheWatchedMembersAgain() async throws {
         let (bench, stream) = try await watched()
-        stream.write(try Wire.frame("counts-changed", in: "wire-next", id: 5))
+        stream.write(try Wire.frame("counts-changed", id: 5))
         #expect(await floorWaited(bench))
         bench.clock.advance(by: SessionStore.membersFloor)
         _ = try await bench.asked(membersLine)

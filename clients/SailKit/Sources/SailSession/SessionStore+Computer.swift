@@ -213,6 +213,9 @@ extension SessionStore {
             self.board = board
             changed.insert(.board)
         }
+        let running = runningThreads
+        computeRunning(told, of: id, at: change.id)
+        if runningThreads != running { changed.insert(.running) }
         return changed
     }
 
