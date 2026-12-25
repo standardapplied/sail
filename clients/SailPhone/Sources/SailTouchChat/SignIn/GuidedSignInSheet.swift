@@ -1,4 +1,5 @@
 import SailDesign
+import SailPanels
 import SailTouchLook
 import SwiftUI
 import UIKit

@@ -104,6 +104,9 @@ package final class ThreadPane: NSView {
     var store: SessionStore? {
         didSet {
             guard store !== oldValue else { return }
+            if let held = agentsHeld { oldValue?.unwatchCompanyAgents(held) }
+            agentsHeld = nil
+            signIns.endAll()
             closeKeptOfAnother()
             screen = nil
             endComputer()
@@ -200,6 +203,17 @@ package final class ThreadPane: NSView {
     private var unkeptDraft: String?
     /// Link's sheet while it asks.
     private var linking: LinkSheet?
+    /// The sign-ins a note that the person's sign-in of an agent ended offers, on their sheet over the window.
+    private(set) lazy var signIns = AgentSignInSheets(
+        client: { [weak self] in
+            guard let self, store?.asks == true else { return nil }
+            return machine?.signedIn()?.client
+        },
+        listed: { [weak self] harness in self?.store?.companyAgents?.list?.agents.first { $0.harness == harness } },
+        window: { [weak self] in self?.window }, look: look, mono: MonoFaces(mono), serif: SerifFaces(titleFont)
+    )
+    /// The store's agents' list held while a note may offer Sign in (``ThreadScreen/asksSignIn``): the hold's token.
+    private var agentsHeld: Int?
 
     /// Each draft's words, as Markdown.
     package var drafts: [String: String] {
@@ -290,6 +304,8 @@ package final class ThreadPane: NSView {
         conversation.onInspect = { [weak self] id in self?.onThread(id) }
         conversation.onTakeOver = { [weak self] id in self?.onTakeOver(id) }
         conversation.onTop = { [weak self] in self?.store?.older() }
+        conversation.offer = { [weak self] harness in self?.signIns.offer(harness) }
+        conversation.onSignIn = { [weak self] harness in self?.signIns.signIn(to: harness, thread: self?.screen?.id) }
         conversation.onMoved = { [weak self] in self?.markRead() }
         say(.choose)
     }
@@ -369,7 +385,10 @@ package final class ThreadPane: NSView {
         if keysKept, KeyHolder.of(window?.firstResponder) is NSView { keysKept = false }
         takeWriter()
         closeKeptOfAnother()
-        if case .composing = showing { return composed() }
+        if case .composing = showing {
+            holdAgents(false)
+            return composed()
+        }
         if changed == .spoken, let store, case let .thread(id) = showing, store.openThread == id { return conversation.speak(store.speakingLine()) }
         draws.screens += 1
         guard let store, let screen = store.threadScreen(now: now()) else {
@@ -379,8 +398,10 @@ package final class ThreadPane: NSView {
         let fresh = showing != .thread(screen.id)
         if fresh { open(screen.id) }
         self.screen = screen
+        holdAgents(screen.asksSignIn)
+        if changed.contains(.agents) { signIns.heard(store.companyAgents?.list) }
         if fresh || !changed.isDisjoint(with: [.thread, .children, .board, .connection]) { drawHeader(screen) }
-        if fresh || !changed.isDisjoint(with: [.messages, .children, .connection]) {
+        if fresh || !changed.isDisjoint(with: [.messages, .children, .connection, .agents]) {
             conversation.show(screen.lines)
         } else if changed.contains(.spoken) {
             conversation.speak(store.speakingLine())
@@ -398,6 +419,17 @@ package final class ThreadPane: NSView {
         if let writesIn, fresh || writesIn == screen.id {
             self.writesIn = nil
             if writesIn == screen.id { _ = focusComposer() }
+        }
+    }
+
+    /// The agents' list held while the thread shown may offer Sign in under a note, which it does only while the person is signed out
+    /// still; let go after.
+    private func holdAgents(_ asks: Bool) {
+        guard let store else { return }
+        if asks, agentsHeld == nil { agentsHeld = store.watchCompanyAgents() }
+        if !asks, let held = agentsHeld {
+            store.unwatchCompanyAgents(held)
+            agentsHeld = nil
         }
     }
 
@@ -437,6 +469,7 @@ package final class ThreadPane: NSView {
         header?.removeFromSuperview()
         header = nil
         screen = nil
+        holdAgents(false)
         showKept()
         conversation.show([])
         showQueue([])
@@ -1756,6 +1789,7 @@ package final class ThreadPane: NSView {
     /// paints nothing that does not show.
     private func relook() {
         conversation.look = look
+        signIns.look = look
         loader.look = look
         queue.look = look
         computer?.terminal?.look = look

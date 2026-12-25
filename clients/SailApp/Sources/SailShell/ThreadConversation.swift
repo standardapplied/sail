@@ -36,6 +36,10 @@ package final class ThreadConversation: NSView {
     /// Inspect and Take over pressed on a sub-thread's row, with the sub-thread's id.
     var onInspect: @MainActor (String) -> Void = { _ in }
     var onTakeOver: @MainActor (String) -> Void = { _ in }
+    /// What a note that the person's sign-in of a harness ended offers under it, by the harness (``ThreadLine/signIn``), and its
+    /// button pressed, with the harness.
+    var offer: @MainActor (String) -> NoteOffer? = { _ in nil }
+    var onSignIn: @MainActor (String) -> Void = { _ in }
     /// Its top came into sight, scrolled to, or drawn with every line in sight (told once the draw's change is done, so a read it
     /// starts is not the one that drew it); what is in sight moved.
     var onTop: @MainActor () -> Void = {}
@@ -126,7 +130,8 @@ package final class ThreadConversation: NSView {
         let view: NSView
         switch line.facts {
         case let .message(facts):
-            let row = MessageRow(facts, comment: line.comment, names: line.names, look: look, mono: mono)
+            let row = MessageRow(facts, comment: line.comment, names: line.names, offer: line.signIn.flatMap(offer), look: look, mono: mono)
+            if let harness = line.signIn { row.onOffer = { [weak self] in self?.onSignIn(harness) } }
             if case let .message(id) = line.key { row.onSteps = { [weak self] in self?.onSteps(id) } }
             if case let .mine(clientID) = line.key { row.onTryAgain = { [weak self] in self?.onTryAgain(clientID) } }
             view = row

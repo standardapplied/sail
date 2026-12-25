@@ -1,5 +1,6 @@
 import Foundation
 import SailDesign
+import SailPanels
 import SailSession
 import SwiftUI
 import Testing

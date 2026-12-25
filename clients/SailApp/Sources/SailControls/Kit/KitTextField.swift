@@ -5,7 +5,9 @@ extension Kit {
     /// The one text field (DESIGN-SYSTEM.md section 5, TextField): a label above (`small` 500 `ink-2`, 6 over the box), the box, and
     /// a helper line under it, or in its place an error line (12 error icon and `danger` words) and the remedy under that in
     /// `ink-2`. The box (``FieldBox``) takes the edge of each state; an optional leading icon 14 in `ink-3` at the inset, and a
-    /// trailing clear while it holds the keys and text. Disabled dims the box alone; read-only shows the value on the well.
+    /// trailing clear while it holds the keys and text. Disabled dims the box alone; read-only shows the value on the well. `code`:
+    /// what is typed is set in the mono `code` face (a code pasted from a page), its placeholder still in the interface's, drawn under
+    /// the empty field, as a field's own prompt takes the field's face.
     public struct TextField: View {
         let label: String?
         @Binding var text: String
@@ -17,16 +19,18 @@ extension Kit {
         let icon: KitIcon?
         let secure: Bool
         let readOnly: Bool
+        let code: Bool
         let id: String?
         @FocusState private var focused: Bool
         @State private var hovering = false
         @Environment(\.look) private var look
         @Environment(\.isEnabled) private var enabled
         @Environment(\.kitShows) private var shows
+        @Environment(\.mono) private var mono
 
         public init(
             _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: String? = nil, remedy: String? = nil,
-            size: FieldSize = .regular, icon: KitIcon? = nil, secure: Bool = false, readOnly: Bool = false, id: String? = nil
+            size: FieldSize = .regular, icon: KitIcon? = nil, secure: Bool = false, readOnly: Bool = false, code: Bool = false, id: String? = nil
         ) {
             self.label = label
             _text = text
@@ -38,6 +42,7 @@ extension Kit {
             self.icon = icon
             self.secure = secure
             self.readOnly = readOnly
+            self.code = code
             self.id = id
         }
 
@@ -67,12 +72,16 @@ extension Kit {
             Group {
                 if secure {
                     SecureField(placeholder, text: $text, prompt: prompt)
+                } else if code {
+                    SwiftUI.TextField("", text: $text).background(alignment: .leading) {
+                        if text.isEmpty { prompt.lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                    }
                 } else {
                     SwiftUI.TextField(placeholder, text: $text, prompt: prompt)
                 }
             }
             .textFieldStyle(.plain)
-            .font(.interface(size.text))
+            .font(code ? mono.code : .interface(size.text))
             .foregroundStyle(Color(look.text))
             .tint(Color(look.text))
             .disabled(readOnly)
@@ -83,7 +92,7 @@ extension Kit {
         }
 
         private var prompt: Text {
-            Text(placeholder).foregroundStyle(Color(look.textTertiary))
+            Text(placeholder).font(.interface(size.text)).foregroundStyle(Color(look.textTertiary))
         }
 
         @ViewBuilder private var under: some View {

@@ -109,7 +109,7 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
     public internal(set) var opened = false
     /// The server's id of it, once its start is answered.
     var id: String?
-    var expiresAt: Date?
+    public internal(set) var expiresAt: Date?
     /// The start that made it: an answer to any other is not this flow's.
     var attempt: Int
     /// A read of it is on its way.
@@ -156,6 +156,8 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
 
 /// The words of a sign-in the server drives, each once.
 public enum GuidedSignInWords {
+    /// What offers one, under the note that the person's sign-in of a harness ended.
+    public static let signIn = "Sign in"
     public static let starting = "Getting your sign-in page"
     public static let paste = "Approve in your browser, then paste the code here."
     public static let device = "Enter this code on the page that opens."
@@ -180,7 +182,6 @@ public enum GuidedSignInWords {
 
     /// The sheet's head: "Sign in to Claude Code".
     public static func head(_ named: String) -> String {
-        SignInWords.terminal(named)
+        "Sign in to " + named
     }
-
 }

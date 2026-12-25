@@ -1,3 +1,4 @@
+import SailPanels
 import SailPhoneChannels
 import SailPhoneInbox
 import SailPhoneSession

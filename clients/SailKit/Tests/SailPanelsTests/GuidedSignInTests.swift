@@ -3,8 +3,7 @@ import Observation
 import SailAPI
 import SailKitTestSupport
 import Testing
-@testable import SailPhoneTerminals
-@testable import SailTouchChat
+@testable import SailPanels
 
 /// A sign-in the server drives (WIRE.md 4zk), as the app holds it apart from its sheet: started, its code pasted and refused in the
 /// server's words with the field kept, sent and done; a code entered on the page and asked about only while its sheet shows and the
@@ -386,7 +385,7 @@ import Testing
         signIns.type("validcode#validstate", in: "claude-code")
         signIns.submit("claude-code")
         _ = await server.until { $0.sent.count == 3 }
-        _ = await Wait.until { ended(signIns) != nil }
+        _ = await Support.until { ended(signIns) != nil }
         await server.release()
         await signIns.settle()
         #expect(ended(signIns) == GuidedSignInWords.gone, "still over")
@@ -470,175 +469,5 @@ import Testing
         await signIns.settle()
         #expect(signIns.flows.isEmpty && signIns.shown == nil)
         #expect(await server.sent.last == "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)")
-    }
-
-    // MARK: The one door
-
-    /// A row reads only whether a sign-in is held: typing a code, a read on its way and its answer redraw none.
-    @Test func typingACodeOrAskingAboutItRedrawsNoRow() async throws {
-        let (bench, _) = await Bench.make([])
-        let server = try GuidedServer()
-        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
-        try await server.answer(.get, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-status"))
-        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
-        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
-        let doors = SignInDoors(terminals: bench.hub, guided: model(server)) { _ in .known(.deviceCode) }
-        let guided = try #require(doors.guided)
-        guided.start("claude-code", named: "Claude Code", thread: nil, host: .app)
-        guided.start("codex", named: "Codex CLI", thread: nil, host: .app)
-        await guided.settle()
-        let redrawn = Redrawn()
-        withObservationTracking {
-            _ = doors.standing(of: "codex", in: nil)
-            _ = doors.standing(of: "claude-code", in: nil)
-        } onChange: { redrawn.told() }
-        guided.type("abc", in: "claude-code")
-        guided.tick()
-        await guided.settle()
-        #expect(redrawn.count == 0)
-        guided.leave("codex")
-        #expect(redrawn.count == 1, "let go: the row redraws")
-        await guided.settle()
-    }
-
-    @Test func onlyAHarnessTheServerDrivesIsSignedInToOnASheet() async throws {
-        let (bench, _) = await Bench.make([])
-        let server = try GuidedServer()
-        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
-        let flows: [String: Open<CompanyAgent.SignInFlow>] = [
-            "claude-code": .known(.pasteCode), "codex": .known(.deviceCode), "agy": .known(.terminal), "future": .unknown("qr_code"),
-        ]
-        let doors = SignInDoors(terminals: bench.hub, guided: model(server)) { flows[$0] }
-        #expect(doors.guides("claude-code") && doors.guides("codex"))
-        #expect(!doors.guides("agy") && !doors.guides("future") && !doors.guides("unlisted"))
-
-        doors.signIn(to: "claude-code", named: "Claude Code", thread: nil, host: .app, still: { true }) {}
-        #expect(doors.guided?.shown?.harness == "claude-code" && bench.links.signIns.isEmpty, "a sheet, never a terminal")
-        #expect(doors.standing(of: "claude-code", in: nil) == .open)
-        for harness in ["agy", "future", "unlisted"] {
-            doors.signIn(to: harness, named: harness, thread: nil, host: .app, still: { true }) {}
-            #expect(await Wait.until { bench.links.signIns.last?.harness == harness }, "a terminal for \(harness)")
-        }
-        #expect(doors.guided?.flow(of: "agy") == nil && doors.guided?.flow(of: "future") == nil)
-        await doors.guided?.settle()
-    }
-}
-
-/// Counts the times what a row read was told it changed.
-@MainActor
-final class Redrawn {
-    private(set) var count = 0
-
-    nonisolated func told() {
-        MainActor.assumeIsolated { count += 1 }
-    }
-}
-
-/// The server as a test plays it for sign-ins: each request, by its method and path, answered in order with what the test queued,
-/// a recorded golden at its status (or another status; `wire/`, else `wire-next/`, where the reattach's refusals stay), a failure, or a golden held until the test lets it go. It keeps what was
-/// asked; a code sent is kept apart and its route named "POST code", so nothing that prints the routes prints it.
-actor GuidedServer: Transport {
-    enum Reply: Sendable {
-        case golden(String, status: Int? = nil)
-        case held(String, status: Int? = nil)
-        case status(Int)
-        case fail(SailError)
-        /// A refusal as the server words it, at `status`: one it sends that no golden records.
-        case refusal(Int, String, String)
-        /// Claude Code's recorded flow, over in `state` (`failed`, `expired`) with `error`, as a read of it says.
-        case over(String, String)
-        /// Claude Code's recorded start with its page at another address.
-        case page(String)
-    }
-
-    private var replies: [String: [Reply]] = [:]
-    private(set) var sent: [String] = []
-    private(set) var codes: [String] = []
-    private(set) var reads = 0
-    private var held: [CheckedContinuation<Void, Never>] = []
-
-    init() throws {}
-
-    var waiting: Int {
-        held.count
-    }
-
-    func answer(_ method: HTTPMethod, _ path: String, _ reply: Reply) throws {
-        replies["\(method.rawValue) \(path)", default: []].append(reply)
-    }
-
-    /// Whether what `condition` asks of the server holds within five seconds.
-    func until(_ condition: @Sendable (isolated GuidedServer) -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !condition(self) {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return true
-    }
-
-    func release() {
-        for wait in held { wait.resume() }
-        held = []
-    }
-
-    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        let route = "\(request.method.rawValue) \(request.path)"
-        if request.path.hasSuffix("/code") {
-            sent.append("POST code")
-            let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
-            codes.append(body?["code"] ?? "")
-        } else {
-            sent.append(route)
-        }
-        if request.method == .get { reads += 1 }
-        guard var queue = replies[route], !queue.isEmpty else { throw .unreachable("no answer queued") }
-        let reply = queue.removeFirst()
-        replies[route] = queue
-        switch reply {
-        case let .golden(name, status):
-            return try Self.response(name, status: status)
-        case let .held(name, status):
-            await withCheckedContinuation { (wait: CheckedContinuation<Void, Never>) in held.append(wait) }
-            return try Self.response(name, status: status)
-        case let .status(status):
-            return HTTPResponse(status: status, body: Data())
-        case let .fail(error):
-            throw error
-        case let .refusal(status, code, message):
-            let error: [String: Any] = ["code": code, "message": message, "field_errors": [] as [Any]]
-            return HTTPResponse(status: status, body: Self.json(["error": error, "schema_version": 1]))
-        case let .over(state, error):
-            return try Self.altered(status: 200) { body in
-                for key in ["url", "code_hint", "hint", "expires_at"] { body[key] = nil }
-                (body["state"], body["error"]) = (state, error)
-            }
-        case let .page(address):
-            return try Self.altered(status: 201) { body in body["url"] = address }
-        }
-    }
-
-    private static func json(_ object: [String: Any]) -> Data {
-        (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
-    }
-
-    private static func altered(status: Int, _ change: (inout [String: Any]) -> Void) throws(SailError) -> HTTPResponse {
-        let recorded = try response("agent-sign-in-start-claude", status: status)
-        guard var body = (try? JSONSerialization.jsonObject(with: recorded.body)) as? [String: Any] else { throw .unreachable("no body") }
-        change(&body)
-        return HTTPResponse(status: status, headers: recorded.headers, body: json(body))
-    }
-
-    func open(_: HTTPRequest) throws(SailError) -> HTTPStream {
-        throw .unreachable("no stream")
-    }
-
-    private static func response(_ name: String, status: Int?) throws(SailError) -> HTTPResponse {
-        do {
-            let exchange = try (try? Exchange(name, in: "wire")) ?? Exchange(name, in: "wire-next")
-            return HTTPResponse(status: status ?? exchange.status, headers: exchange.headers, body: exchange.body)
-        } catch {
-            throw .unreachable("no golden \(name)")
-        }
     }
 }

@@ -3,6 +3,19 @@ import Observation
 import SailAPI
 import SailChat
 
+/// Where a sign-in's sheet stands: over the app (a thread's note), or over a sheet that offered it (the phone's People and agents),
+/// which a sheet over the app could not stand on. Each host shows only the sheets asked from it.
+public struct SignInHost: Hashable, Sendable {
+    let name: String
+
+    public init(_ name: String) {
+        self.name = name
+    }
+
+    /// Over the app itself.
+    public static let app = SignInHost("app")
+}
+
 /// Where a sign-in's sheet is up: the harness it signs in to, over which host.
 public struct GuidedShown: Hashable, Sendable, Identifiable {
     public let harness: String
@@ -31,14 +44,15 @@ public struct GuidedSignInLaunch: Equatable, Sendable {
     }
 }
 
-/// The person's sign-ins that the server drives (WIRE.md 4zk): one per harness, each on a sheet over the place that asked, never a
-/// terminal. Starting one asks the server for its page (up to 20 s), then the sheet offers it: a code pasted from it back to the
-/// server (`paste_code`), or a code shown to enter on it while the server waits for the browser's approval (`device_code`, read
-/// again every ``pollEvery`` only while its sheet shows and the app is in front, and once as the app comes back). Done, its sheet goes
-/// by itself, and the rows say the person is signed in as the server's `agent_auth.changed` tells them; that word, heard while a sheet
-/// is up, closes it too. Going to the browser and back keeps it: it lives on the server, and is read again as the app comes back. The
-/// sheet put away (Cancel, a swipe, the place under it gone) cancels it there and forgets it; an answer that lands after that changes
-/// nothing shown, and a flow it started is cancelled too. Signing out forgets every one.
+/// The person's sign-ins that the server drives (WIRE.md 4zk), the one model the phone's sheet and the Mac's draw: one per harness, each
+/// on a sheet over the place that asked, never a terminal. Starting one asks the server for its page (up to 20 s), then the sheet
+/// offers it: a code pasted from it back to the server (`paste_code`), or a code shown to enter on it while the server waits for the
+/// browser's approval (`device_code`, read again every ``pollEvery`` only while its sheet shows and the app is in front, and once as
+/// the app comes back). Done, its sheet goes by itself, and the rows say the person is signed in as the server's `agent_auth.changed`
+/// tells them; that word, heard while a sheet is up, closes it too. Going to the browser and back keeps it: it lives on the server,
+/// and is read again as the app comes back. The sheet put away (Cancel, a swipe, the place under it gone) cancels it there and
+/// forgets it; an answer that lands after that changes nothing shown, and a flow it started is cancelled too. Signing out forgets
+/// every one.
 ///
 /// What rows read (``holds(_:)``, ``shown``) is apart from what the sheet alone reads (``flows``: the code typed, a read on its way),
 /// so typing a code or asking about the approval redraws no row. Its page, its codes and its id are credentials (``GuidedFlow``):

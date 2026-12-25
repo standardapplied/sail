@@ -6,7 +6,8 @@ import SailLook
 /// is sent, kept and refused, one author's messages grouped, a note and an answer, where the unread
 /// begins, an agent speaking (under its own message too), its folded work shut and open and its
 /// line under the pointer and pressed, overflow, narrow, right to left, where an agent's Markdown
-/// is not yet mirrored.
+/// is not yet mirrored; the note that the person's sign-in of an agent ended, with Sign in under it, under the pointer, narrow and
+/// right to left, and with the line said where the agent signs in from a terminal.
 @MainActor
 extension GalleryEntry {
     static let messageRow = GalleryEntry(name: "message-row", title: "Conversation rows", columns: 2, specimens: messageRows)
@@ -37,11 +38,13 @@ extension GalleryEntry {
 
     static func messageRows(look: Look, mono: LabelFont) -> [Specimen] {
         func rows(
-            _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], pose: Pose = Pose(),
+            _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], offer: NoteOffer? = nil, pose: Pose = Pose(),
             put: @escaping @MainActor ([MessageRow]) -> Void = { _ in }
         ) -> Specimen {
-            conversation(label, facts, comment: comment, names: names, look: look, mono: mono, pose: pose, put: put)
+            conversation(label, facts, comment: comment, names: names, offer: offer, look: look, mono: mono, pose: pose, put: put)
         }
+        let signedOut = MessageFacts.line("Claude Code is not signed in in Ada’s workspace. Ada signs in there in a terminal, and the next message here starts it.")
+        let signIn = NoteOffer.button("Sign in", spoken: "Sign in to Claude Code")
         let failed = MessageFacts.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .failed("Not sent: the connection dropped."), grouped: false)
         let narrow = Pose(width: columnNarrow), mirrored = Pose(rightToLeft: true)
         return [
@@ -64,6 +67,11 @@ extension GalleryEntry {
             rows("mine, refused, Try again under the pointer", [failed]) { $0.first?.again.map { Hover.put(over: $0, true) } },
             rows("a note", [.line("The turn was cut: Sail restarted.")]),
             rows("an answer", [.line("Ada allowed it.")]),
+            rows("a note that the person's sign-in ended, with Sign in", [signedOut], offer: signIn),
+            rows("Sign in under the pointer", [signedOut], offer: signIn) { $0.first?.offered.map { Hover.put(over: $0, true) } },
+            rows("an agent that signs in from a terminal", [signedOut], offer: .line("Codex signs in from a terminal.")),
+            rows("narrow, with Sign in", [signedOut], offer: signIn, pose: narrow),
+            rows("right to left, with Sign in", [signedOut], offer: signIn, pose: mirrored),
             rows("where the unread begins", [.said(by: grace, at: "10:42", text: "Read already.", grouped: false), .new, .said(by: claude, at: "10:44", text: "Not read yet.", grouped: false)]),
             rows("an agent speaking", [.speaking(by: "Claude, for Ada", text: "The upload test fails when the **second** chunk lands", grouped: false)]),
             rows("an agent speaking under its own message", [
@@ -95,11 +103,11 @@ extension GalleryEntry {
     /// `facts` as rows one under the other, `width` wide where the pose gives none, each its own
     /// distance under the one before; laid out again once they stand in their reading direction.
     static func conversation(
-        _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], look: Look, mono: LabelFont, pose: Pose,
+        _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], offer: NoteOffer? = nil, look: Look, mono: LabelFont, pose: Pose,
         put: @escaping @MainActor ([MessageRow]) -> Void
     ) -> Specimen {
         let width = pose.width ?? columnWide, column = Flipped()
-        let rows = facts.map { MessageRow($0, comment: comment, names: names, look: look, mono: mono) }
+        let rows = facts.map { MessageRow($0, comment: comment, names: names, offer: offer, look: look, mono: mono) }
         rows.forEach(column.addSubview)
         let height = stack(rows, width: width)
         column.frame = NSRect(x: 0, y: 0, width: width, height: height)

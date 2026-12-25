@@ -1,4 +1,5 @@
 import SailDesign
+import SailPanels
 import SailTouchLook
 import SwiftUI
 
@@ -48,19 +49,6 @@ public extension AgentSignIns {
     }
 }
 
-/// Where a sign-in's sheet stands: over the app (a thread's note), or over a sheet that offered it (People and agents), which a sheet
-/// over the app could not stand on. Each host shows only the sheets asked from it.
-public struct SignInHost: Hashable, Sendable {
-    let name: String
-
-    public init(_ name: String) {
-        self.name = name
-    }
-
-    /// Over the app itself.
-    public static let app = SignInHost("app")
-}
-
 public extension EnvironmentValues {
     /// The app's sign-ins to harnesses, where a screen may offer one; nil where it is shown alone.
     @Entry var agentSignIns: (any AgentSignIns)?
@@ -78,11 +66,11 @@ public final class StillShown {
 
 /// The words of a sign-in to a harness, each once.
 public enum SignInWords {
-    public static let signIn = "Sign in", tryAgain = "Try again", open = "Open", signingIn = "Signing in"
+    public static let signIn = GuidedSignInWords.signIn, tryAgain = "Try again", open = "Open", signingIn = "Signing in"
 
     /// What its terminal is called: "Sign in to Claude Code".
     public static func terminal(_ named: String) -> String {
-        "Sign in to " + named
+        GuidedSignInWords.head(named)
     }
 
     /// What its button says where it stands.

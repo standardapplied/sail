@@ -12,7 +12,7 @@ import SwiftUI
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
 /// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and its Computers,
-/// in both looks; Home right to left; and the rail close up. The AppKit
+/// in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -357,6 +357,7 @@ enum Shots {
     static func run(into folder: URL) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try kit(into: folder)
+        try await signIn(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))

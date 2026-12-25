@@ -2,6 +2,7 @@ import Foundation
 import SailAPI
 import SailSession
 import SailDesign
+import SailPanels
 import SwiftUI
 import Testing
 import UIKit

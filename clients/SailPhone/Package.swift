@@ -72,7 +72,7 @@ let package = Package(
         ),
         .target(
             name: "SailTouchChat",
-            dependencies: ["SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailSession")],
+            dependencies: ["SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .target(
@@ -95,7 +95,7 @@ let package = Package(
         ),
         .target(
             name: "SailPhoneComposition",
-            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailPhoneInbox", "SailPhoneTerminals", "SailTouchChat"],
+            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailPhoneInbox", "SailPhoneTerminals", "SailTouchChat", kit("SailPanels")],
             swiftSettings: strict
         ),
         .executableTarget(name: "SailPhone", dependencies: ["SailPhoneComposition", "SailPhoneSession"], swiftSettings: strict),
@@ -123,7 +123,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailTouchChatTests",
-            dependencies: ["SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailSession")],
+            dependencies: ["SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .testTarget(

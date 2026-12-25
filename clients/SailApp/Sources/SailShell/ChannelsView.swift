@@ -543,7 +543,7 @@ public final class ChannelsView: NSView {
         if !opened, !changed.isDisjoint(with: [.me, .threads, .children, .connection]) { drawPanels() }
         if changed.contains(.thread) { channelsPanel.show(open: chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
-        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .children, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil {
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .children, .board, .connection, .agents]) || changed.subtracting(.computers).isEmpty && pane.starting != nil {
             pane.changed(changed)
         } else if !changed.isDisjoint(with: [.me, .threads]) {
             pane.channelChanged()

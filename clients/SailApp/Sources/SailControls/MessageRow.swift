@@ -22,7 +22,8 @@ import SailLook
 /// - an agent's folded work: one line that opens in place (``FoldLine``) saying how long it worked
 ///   and how many steps it took, its chevron turning down while it is open and its steps' lines
 ///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
-/// - a quiet line in words in the small style;
+/// - a quiet line in words in the small style, and under it what a note offers (``NoteOffer``) where it offers something: a
+///   button at its leading edge, which gives `onOffer`, or a second quiet line;
 /// - where the unread begins: a hairline, then New in the eyebrow style in ink.
 /// A comment, a person's message the thread's agents were not given, says so in a quiet tag after its author's name
 /// (``MessageRowMeasure/tag``); a mention in a message's words is `@` and its member's name in the medium weight. VoiceOver reads
@@ -41,16 +42,24 @@ package final class MessageRow: Fitted {
     package private(set) var steps: [StepLine] = []
     /// The author's avatar, where the row has an author's line.
     package private(set) var avatar: Initial?
+    /// What a note offers under its words: its button, or its line.
+    package private(set) var offered: SailButton?
+    package private(set) var offeredLine: MessageText?
     package var onTryAgain: @MainActor () -> Void = {}
     package var onSteps: @MainActor () -> Void = {}
+    package var onOffer: @MainActor () -> Void = {}
     /// Whether it is a comment, said after its author's name.
     package let comment: Bool
+    /// What it offers under its words, a note alone.
+    package let offer: NoteOffer?
     private let ink: ChatInk
 
-    /// `comment`: a person's message the thread's agents were not given. `names`: the members its words name by id.
-    package init(_ facts: MessageFacts, comment: Bool = false, names: [String: String] = [:], look: Look, mono: LabelFont) {
+    /// `comment`: a person's message the thread's agents were not given. `names`: the members its words name by id. `offer`: what a
+    /// quiet line offers under it.
+    package init(_ facts: MessageFacts, comment: Bool = false, names: [String: String] = [:], offer: NoteOffer? = nil, look: Look, mono: LabelFont) {
         self.facts = facts
         self.comment = comment
+        if case .line = facts { self.offer = offer } else { self.offer = nil }
         ink = ChatInk(look: look, mono: mono, names: names)
         super.init(frame: .zero)
         make()
@@ -59,7 +68,7 @@ package final class MessageRow: Fitted {
                 authored.name, side: MessageRowMeasure.avatar, font: .interface(TextStyle.small.weighted(.medium)), mark: \.avatarInitials, letters: 2, look: look
             )
         }
-        for view in [words, mine, reason, again, working, fold, avatar].compactMap(\.self) + steps {
+        for view in [words, mine, reason, again, working, fold, avatar, offered, offeredLine].compactMap(\.self) + steps {
             addSubview(view)
         }
         say()
@@ -80,8 +89,23 @@ package final class MessageRow: Fitted {
             if facts.grouped { working?.tip = ThreadState.working.said }
         case let .mine(_, _, text, sending, _): makeMine(text, sending)
         case let .steps(folded): makeSteps(folded)
-        case .line: words = MessageText(NSAttributedString(), look: ink.look)
+        case .line:
+            words = MessageText(NSAttributedString(), look: ink.look)
+            makeOffer()
         case .new: break
+        }
+    }
+
+    private func makeOffer() {
+        switch offer {
+        case let .button(title, spoken)?:
+            let button = SailButton(title, kind: .secondary, size: MessageRowMeasure.again, look: ink.look, target: nil, action: nil)
+            button.target = self
+            button.action = #selector(pressedOffer(_:))
+            button.setAccessibilityLabel(spoken)
+            offered = button
+        case .line?: offeredLine = MessageText(NSAttributedString(), look: ink.look)
+        case nil: break
         }
     }
 
@@ -126,7 +150,9 @@ package final class MessageRow: Fitted {
             let blocks = BlockStack(MessageBlocks(text).blocks, ink: ink.aligned(alignment))
             words = blocks
             addSubview(blocks)
-        case let .line(text): (words as? MessageText)?.show(TextSetting.interface(MessageRowMeasure.line).said(text, ink.look.textSecondary, alignment: alignment))
+        case let .line(text):
+            (words as? MessageText)?.show(TextSetting.interface(MessageRowMeasure.line).said(text, ink.look.textSecondary, alignment: alignment))
+            if case let .line(said)? = offer { offeredLine?.show(TextSetting.interface(MessageRowMeasure.line).said(said, ink.look.textTertiary, alignment: alignment)) }
         case let .mine(_, _, text, sending, _):
             mine?.say(text, alignment: alignment)
             reason?.show(TextSetting.interface(MessageRowMeasure.line).said(sending.why ?? "", Tint(ink.look.error), alignment: alignment))
@@ -136,6 +162,10 @@ package final class MessageRow: Fitted {
 
     @objc private func tryAgain() {
         onTryAgain()
+    }
+
+    @objc private func pressedOffer(_: Any?) {
+        onOffer()
     }
 
     /// Its author's line: the name and the time, none where it is grouped or no message.
@@ -217,7 +247,8 @@ package final class MessageRow: Fitted {
         setFrameSize(NSSize(width: width, height: frame.height))
         avatar?.frame = reading(NSRect(x: 0, y: 0, width: MessageRowMeasure.avatar, height: MessageRowMeasure.avatar))
         let height = switch facts {
-        case .said, .speaking, .line: fitWords(width)
+        case .said, .speaking: fitWords(width)
+        case .line: fitOffer(width, under: fitWords(width))
         case .mine: fitMine(width)
         case .steps: fitSteps(width)
         case .new: TextStyle.eyebrow.lineHeight
@@ -243,6 +274,20 @@ package final class MessageRow: Fitted {
         words?.frame = reading(NSRect(x: lead + pad, y: wordsTop + pad, width: room, height: tall))
         well = welled ? NSRect(x: lead, y: wordsTop, width: box, height: tall + 2 * pad) : nil
         return wordsTop + tall + 2 * pad
+    }
+
+    /// What a note offers, under its words from their leading edge, `top` its words' end: a button, or a line; where it ends.
+    private func fitOffer(_ width: Double, under top: Double) -> Double {
+        let start = top + MessageRowMeasure.failedGap, room = max(1, width)
+        if let offered {
+            let size = offered.intrinsicContentSize
+            offered.frame = offered.frame(forAlignmentRect: reading(NSRect(x: 0, y: start, width: Double(size.width), height: Double(size.height))))
+            return start + Double(size.height)
+        }
+        guard let offeredLine else { return top }
+        let tall = offeredLine.fit(room)
+        offeredLine.frame = reading(NSRect(x: 0, y: start, width: room, height: tall))
+        return start + tall
     }
 
     /// The room an agent's grouped words keep at their trailing end for the working mark: its
@@ -336,4 +381,11 @@ package final class MessageRow: Fitted {
         let top = (tall - points) / 2
         Draw.line(word, x: Double(reading(NSRect(x: run + MessageRowMeasure.newGap, y: 0, width: wide, height: 0)).minX), baseline: TextLine.baseline(top: top, points: points, lineHeight: points))
     }
+}
+
+/// What a quiet line of a thread offers under its words (the note that the person's sign-in of an agent ended): a button, by its title
+/// and what VoiceOver says of it, or a second quiet line where there is nothing to press.
+package enum NoteOffer: Equatable, Sendable {
+    case button(String, spoken: String)
+    case line(String)
 }

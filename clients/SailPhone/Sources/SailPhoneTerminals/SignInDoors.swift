@@ -1,5 +1,6 @@
 import Observation
 import SailAPI
+import SailPanels
 import SailPhoneSession
 import SailSession
 import SailTouchChat

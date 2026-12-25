@@ -55,20 +55,24 @@ public struct MonoFaces: Sendable {
     }
 }
 
-/// The bundled serif's one style a SwiftUI view sets: the design's `display`, a document's and an empty state's title.
+/// The bundled serif's styles a SwiftUI view sets: the design's `display`, a document's and an empty state's title, and its
+/// `heading`, a sheet's title as the AppKit sheets set it.
 public struct SerifFaces: Sendable {
     public let display: Font
+    public let heading: Font
 
     /// The face of `titles`, the app's bundled Newsreader Medium.
     public init(_ titles: TitleFont) {
         display = Font(titles.font(.display))
+        heading = Font(titles.font(.heading))
     }
 
     /// The system's serif, where the bundled one is not read.
-    public static let system = SerifFaces(display: Font(NSFont.systemSerif(.display) as CTFont))
+    public static let system = SerifFaces(display: Font(NSFont.systemSerif(.display) as CTFont), heading: Font(NSFont.systemSerif(.heading) as CTFont))
 
-    private init(display: Font) {
+    private init(display: Font, heading: Font) {
         self.display = display
+        self.heading = heading
     }
 }
 
