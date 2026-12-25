@@ -1,0 +1,40 @@
+{
+  "request": {
+    "body": {
+      "enabled": false
+    },
+    "method": "PUT",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000146"
+  },
+  "response": {
+    "body": {
+      "agent": "claude-code",
+      "approval_policy": "ask_outbound",
+      "budget_cents": 250,
+      "channel_id": "00000000-0000-7000-8000-000000000145",
+      "created_at": "2026-11-27T09:00:00.000Z",
+      "created_by": "fde_00000000000000000000000000000001",
+      "description": "Daily operations check.",
+      "enabled": false,
+      "has_webhook_secret": false,
+      "id": "00000000-0000-7000-8000-000000000146",
+      "last_run_at": "2026-11-27T09:00:15.000Z",
+      "name": "Ops Brief",
+      "owner_id": "fde_00000000000000000000000000000001",
+      "paused_at": "2026-11-27T09:00:15.000Z",
+      "paused_by": "fde_00000000000000000000000000000001",
+      "prompt": "Summarize open ops work.",
+      "schedule_cron": "0 9 * * 1-5",
+      "schema_version": 1,
+      "slug": "ops-brief",
+      "thread_mode": "new_thread",
+      "timezone": "UTC",
+      "trigger_kind": "schedule",
+      "updated_at": "2026-11-27T09:00:15.000Z"
+    },
+    "headers": {
+      "seq": "19"
+    },
+    "status": 200
+  }
+}

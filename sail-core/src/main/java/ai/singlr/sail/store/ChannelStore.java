@@ -109,7 +109,8 @@ public final class ChannelStore {
       String nextRunAt,
       int workingThreads,
       String lastActiveAt,
-      String ownerId) {}
+      String ownerId,
+      String ownerName) {}
 
   public record CompanyAgent(
       String id, String name, String harness, boolean asksFirst, List<String> channels) {}

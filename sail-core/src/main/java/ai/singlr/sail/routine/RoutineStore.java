@@ -50,7 +50,7 @@ public final class RoutineStore {
 
   private static final String ROUTINE_COLS = RoutineSupport.ROUTINE_COLS;
 
-  private static final String RUN_COLS =
+  static final String RUN_COLS =
       """
       id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
       started_at, ended_at, billing_source""";
@@ -200,6 +200,8 @@ public final class RoutineStore {
                   ? RoutineDeskThread.createInTx(
                       db, spec.channelId(), ownerId, agent, id, slug, name, now)
                   : null;
+          var pausedAt = spec.enabled() ? null : now;
+          var pausedBy = spec.enabled() ? null : personId;
           db.execute(
               """
               INSERT INTO routines (
@@ -207,9 +209,11 @@ public final class RoutineStore {
                   webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
                   thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
                   created_by, created_at, updated_at, precheck_command, silent_on_noop,
-                  runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents)
+                  runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents,
+                  paused_at, paused_by)
               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                      ?16, ?17, ?18, NULL, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)""",
+                      ?16, ?17, ?18, NULL, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
+                      ?28, ?29)""",
               id,
               slug,
               name,
@@ -236,7 +240,9 @@ public final class RoutineStore {
               model,
               cloakMode.wire(),
               instructionsMd,
-              dailyBudgetCents);
+              dailyBudgetCents,
+              pausedAt,
+              pausedBy);
           var inserted =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -373,6 +379,9 @@ public final class RoutineStore {
               RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
           var consecutiveFailures = reEnabled ? 0 : current.consecutiveFailures();
           var pausedReason = reEnabled ? null : current.pausedReason();
+          var newlyPaused = !enabled && current.enabled();
+          var pausedAt = reEnabled ? null : (newlyPaused ? now : current.pausedAt());
+          var pausedBy = reEnabled ? null : (newlyPaused ? personId : current.pausedBy());
           var nextThreadId = current.threadId();
           var detachedOldThreadId = (String) null;
           if (threadMode == ThreadMode.NEW_THREAD && current.threadId() != null) {
@@ -396,7 +405,8 @@ public final class RoutineStore {
                   precheck_command = ?18, silent_on_noop = ?19,
                   consecutive_failures = ?20, paused_reason = ?21,
                   runtime_kind = ?22, model = ?23, cloak_mode = ?24,
-                  instructions_md = ?25, daily_budget_cents = ?26
+                  instructions_md = ?25, daily_budget_cents = ?26,
+                  paused_at = ?27, paused_by = ?28
               WHERE id = ?1""",
               current.id(),
               name,
@@ -423,7 +433,9 @@ public final class RoutineStore {
               model,
               cloakMode.wire(),
               instructionsMd,
-              dailyBudgetCents);
+              dailyBudgetCents,
+              pausedAt,
+              pausedBy);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -499,23 +511,9 @@ public final class RoutineStore {
 
   /** Lists recent runs of a routine visible to {@code personId}. */
   public List<RoutineRun> listRunsForPerson(String personId, String idOrSlug, int limit) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
-    var bounded = Math.max(1, Math.min(limit, RoutineSupport.MAX_RUNS_LIMIT));
-    return db.read(
-        () -> {
-          var routine =
-              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
-                  .orElseThrow(MessagingNotFoundException::routine);
-          return db.query(
-              "SELECT "
-                  + RUN_COLS
-                  + " FROM routine_runs WHERE routine_id = ?1"
-                  + " ORDER BY started_at DESC, id DESC LIMIT ?2",
-              RoutineSupport::mapRun,
-              routine.id(),
-              bounded);
-        });
+    return RoutineSummaries.listRunsPageForPerson(db, personId, idOrSlug, null, limit)
+        .value()
+        .runs();
   }
 
   /** Constant-time verification of {@code providedSecret} against the routine's stored SHA-256. */
@@ -921,7 +919,8 @@ public final class RoutineStore {
               endedAt,
               effectiveBilling);
           db.execute(
-              "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL WHERE id = ?1",
+              "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL,"
+                  + " paused_at = NULL, paused_by = NULL WHERE id = ?1 AND enabled = 1",
               current.routineId());
           RoutineDeskThread.announceRunUpdateInTx(db, current.routineId(), endedAt);
           return Optional.empty();
@@ -945,7 +944,9 @@ public final class RoutineStore {
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
           if (current.enabled()
               && current.consecutiveFailures() == 0
-              && current.pausedReason() == null) {
+              && current.pausedReason() == null
+              && current.pausedAt() == null
+              && current.pausedBy() == null) {
             return new Positioned<>(current, StreamLog.position(db));
           }
           var nextRunAt =
@@ -957,7 +958,8 @@ public final class RoutineStore {
                   now);
           db.execute(
               "UPDATE routines SET enabled = 1, consecutive_failures = 0, paused_reason = NULL,"
-                  + " next_run_at = ?2, updated_at = ?3 WHERE id = ?1",
+                  + " paused_at = NULL, paused_by = NULL, next_run_at = ?2, updated_at = ?3"
+                  + " WHERE id = ?1",
               current.id(),
               nextRunAt,
               now);
@@ -1017,7 +1019,9 @@ public final class RoutineStore {
           var channelId =
               db.queryOne(
                   "SELECT channel_id FROM routines"
-                      + " WHERE id = ?1 AND (consecutive_failures > 0 OR paused_reason IS NOT NULL)",
+                      + " WHERE id = ?1 AND enabled = 1"
+                      + "   AND (consecutive_failures > 0 OR paused_reason IS NOT NULL"
+                      + "     OR paused_at IS NOT NULL OR paused_by IS NOT NULL)",
                   row -> row.text(0),
                   routineId);
           if (channelId.isEmpty()) {
@@ -1026,7 +1030,8 @@ public final class RoutineStore {
           var now = clock.instant();
           db.execute(
               "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL,"
-                  + " updated_at = ?2 WHERE id = ?1",
+                  + " paused_at = NULL, paused_by = NULL, updated_at = ?2"
+                  + " WHERE id = ?1 AND enabled = 1",
               routineId,
               now);
           StreamLog.foundationChanged(
@@ -1070,17 +1075,21 @@ public final class RoutineStore {
                       ? current.pausedReason()
                       : (nextFailures >= autoPauseThreshold ? cleanReason : null));
           var nextRunAt = shouldAutoPause ? null : current.nextRunAt();
+          var nextPausedAt = shouldAutoPause ? now : current.pausedAt();
+          var nextPausedBy = shouldAutoPause ? null : current.pausedBy();
           db.execute(
               "UPDATE routines"
                   + " SET consecutive_failures = ?2, enabled = ?3, paused_reason = ?4,"
-                  + "     next_run_at = ?5, updated_at = ?6"
+                  + "     next_run_at = ?5, updated_at = ?6, paused_at = ?7, paused_by = ?8"
                   + " WHERE id = ?1",
               routineId,
               nextFailures,
               nextEnabled,
               nextPausedReason,
               nextRunAt,
-              now);
+              now,
+              nextPausedAt,
+              nextPausedBy);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",

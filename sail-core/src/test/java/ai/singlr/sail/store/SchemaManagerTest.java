@@ -276,7 +276,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -430,7 +430,8 @@ class SchemaManagerTest {
             Map.entry(1045, "8032012f1c42ac471ea84eee4f3dcef5489b380038d9f63df07cd41ad83b188b"),
             Map.entry(1046, "a6c6956b2862b6cbce2efdce22cfaeda6b1c410f38dbeb32109d0f0ed921d394"),
             Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2"),
-            Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151")),
+            Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151"),
+            Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1803,6 +1804,17 @@ class SchemaManagerTest {
             row -> row.text(0));
     assertTrue(
         indexes.contains("idx_inbox_items_thread"), "idx_inbox_items_thread present: " + indexes);
+  }
+
+  @Test
+  void migration1049AddsRoutinePauseAttribution() {
+    stageReleaseThrough(1048);
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    var cols = columns(db, "routines");
+    assertTrue(cols.contains("paused_at"), "routines.paused_at present: " + cols);
+    assertTrue(cols.contains("paused_by"), "routines.paused_by present: " + cols);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

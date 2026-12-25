@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000146/runs?before=cm91dGluZS1ydW5zLjAuMTc5NTc3MDAwMDAwMC4wMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAxNTA&limit=1"
+  },
+  "response": {
+    "body": {
+      "next": "cm91dGluZS1ydW5zLjAuMTc5NTc2OTk0MDAwMC4wMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAxNDk",
+      "runs": [
+        {
+          "billing_source": "subscription",
+          "ended_at": "2026-11-27T08:59:10.000Z",
+          "id": "00000000-0000-7000-8000-000000000149",
+          "routine_id": "00000000-0000-7000-8000-000000000146",
+          "started_at": "2026-11-27T08:59:00.000Z",
+          "status": "noop",
+          "summary": "Nothing changed.",
+          "trigger_source": "manual"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "16"
+    },
+    "status": 200
+  }
+}

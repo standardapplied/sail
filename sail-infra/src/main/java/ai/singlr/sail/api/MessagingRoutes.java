@@ -60,6 +60,7 @@ final class MessagingRoutes {
         route(DELETE, "/v1/server/logo", Gate.PEOPLE, server::deleteServerLogo),
         route(GET, "/v1/people", membership, company::people),
         route(GET, "/v1/company/agents", membership, company::agents),
+        route(GET, "/v1/company/agents/{id}", membership, company::agent),
         route(POST, "/v1/agents/{harness}:sign-in-ticket", Gate.TERMINAL, computer::signInTicket),
         route(POST, "/v1/agents/{harness}/sign-in", writes, guidedSignIn::start),
         route(GET, "/v1/agents/{harness}/sign-in/{id}", membership, guidedSignIn::status),

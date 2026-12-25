@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/company/agents/00000000-0000-7000-8000-000000000146"
+  },
+  "response": {
+    "body": {
+      "auth_source": "api_key",
+      "channel_id": "00000000-0000-7000-8000-000000000145",
+      "description": "Daily operations check.",
+      "enabled": true,
+      "harness": "claude-code",
+      "id": "00000000-0000-7000-8000-000000000146",
+      "name": "Ops Brief",
+      "next_run_at": "2026-11-30T09:00:00.000Z",
+      "owner_auth_source": "api_key",
+      "run": {
+        "doing": "Checking CI pipelines",
+        "started_at": "2026-11-27T09:00:00.000Z",
+        "thread_id": "00000000-0000-7000-8000-000000000151",
+        "thread_title": "Ops Brief — morning sweep"
+      },
+      "runtime_kind": "harness",
+      "schema_version": 1,
+      "signed_in": true,
+      "slug": "ops-brief",
+      "status": "working"
+    },
+    "headers": {
+      "seq": "16"
+    },
+    "status": 200
+  }
+}

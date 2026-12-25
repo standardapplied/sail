@@ -137,6 +137,7 @@ final class ChannelAgents {
                         null,
                         workingThreads.getOrDefault(agent, 0),
                         null,
+                        null,
                         null));
     var companyAgents =
         VisibleCompanyAgents.members(db, personId, channelId, workingThreads).stream();

@@ -9,6 +9,7 @@ import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.store.AgentAuthStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
@@ -107,16 +108,36 @@ final class CompanyEndpoints {
       body.put(
           "company_agents",
           snapshot.companyAgents().stream()
-              .map(
-                  routine ->
-                      routine.toWire(
-                          routine.harness() == null
-                              ? null
-                              : resolved.callerStatus(routine.harness()),
-                          resolved.needsSignInBy(personId, routine.ownerId(), routine.harness())))
+              .map(routine -> encodeAgent(personId, routine, resolved))
               .toList());
     }
     return MessagingViews.positioned(body, positioned.seq());
+  }
+
+  ApiResponse agent(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var positioned =
+        VisibleCompanyAgents.findVisibleDetail(db, streamLog, personId, params.get("id"));
+    var routine = positioned.value().orElseThrow(MessagingNotFoundException::routine);
+    var callerHarnesses = new LinkedHashSet<String>();
+    var ownerHarnesses = new HashMap<String, Set<String>>();
+    if (routine.harness() != null) {
+      callerHarnesses.add(routine.harness());
+      addOwnerHarness(ownerHarnesses, personId, routine.ownerId(), routine.harness());
+    }
+    var resolved =
+        callerHarnesses.isEmpty()
+            ? ResolvedAuth.EMPTY
+            : resolveAuth(personId, callerHarnesses, ownerHarnesses);
+    return MessagingViews.positioned(encodeAgent(personId, routine, resolved), positioned.seq());
+  }
+
+  private static Map<String, Object> encodeAgent(
+      String personId, VisibleCompanyAgents.Detail routine, ResolvedAuth resolved) {
+    return routine.toWire(
+        routine.harness() == null ? null : resolved.callerStatus(routine.harness()),
+        resolved.ownerStatus(personId, routine.ownerId(), routine.harness()),
+        resolved.needsSignInBy(personId, routine.ownerId(), routine.harness()));
   }
 
   ApiResponse members(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -145,7 +166,8 @@ final class CompanyEndpoints {
                     VisibleCompanyAgents.Detail.putHarnessAuth(
                         map,
                         resolved.callerStatus(member.harness()),
-                        resolved.needsSignInBy(personId, member.ownerId(), member.harness()));
+                        resolved.needsSignInBy(personId, member.ownerId(), member.harness()),
+                        member.ownerName());
                   }
                   return map;
                 })
@@ -195,13 +217,17 @@ final class CompanyEndpoints {
       return caller.getOrDefault(harness, AgentAuthStore.Status.unknown());
     }
 
-    String needsSignInBy(String callerId, String ownerId, String harness) {
+    AgentAuthStore.Status ownerStatus(String callerId, String ownerId, String harness) {
       if (harness == null || ownerId == null) {
         return null;
       }
       var ownerMap = ownerId.equals(callerId) ? caller : owners.getOrDefault(ownerId, Map.of());
-      var status = ownerMap.getOrDefault(harness, AgentAuthStore.Status.unknown());
-      return Boolean.FALSE.equals(status.signedIn()) ? ownerId : null;
+      return ownerMap.getOrDefault(harness, AgentAuthStore.Status.unknown());
+    }
+
+    String needsSignInBy(String callerId, String ownerId, String harness) {
+      var status = ownerStatus(callerId, ownerId, harness);
+      return status != null && Boolean.FALSE.equals(status.signedIn()) ? ownerId : null;
     }
   }
 }

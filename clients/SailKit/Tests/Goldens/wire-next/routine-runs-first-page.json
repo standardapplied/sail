@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000146/runs?limit=1"
+  },
+  "response": {
+    "body": {
+      "next": "cm91dGluZS1ydW5zLjAuMTc5NTc3MDAwMDAwMC4wMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAxNTA",
+      "runs": [
+        {
+          "cost_cents": 0,
+          "id": "00000000-0000-7000-8000-000000000150",
+          "routine_id": "00000000-0000-7000-8000-000000000146",
+          "started_at": "2026-11-27T09:00:00.000Z",
+          "status": "running",
+          "thread_id": "00000000-0000-7000-8000-000000000151",
+          "trigger_source": "schedule"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "16"
+    },
+    "status": 200
+  }
+}

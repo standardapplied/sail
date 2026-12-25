@@ -1064,6 +1064,36 @@ class MessagingRouterTest {
     asked.add("DELETE /v1/server/logo");
     positioned(asked, "GET", "/v1/people", "/v1/people", ada, null);
     positioned(asked, "GET", "/v1/company/agents", "/v1/company/agents", ada, null);
+    var seededForAgentGet =
+        new ai.singlr.sail.routine.RoutineStore(fixture.stores().db(), fixture.stores().clock())
+            .create(
+                ada.id(),
+                new ai.singlr.sail.routine.RoutineTypes.CreateSpec(
+                    "cursor-check-agent",
+                    "Cursor Check Agent",
+                    "",
+                    true,
+                    ai.singlr.sail.routine.RoutineTypes.TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    channel.substring("/v1/channels/".length()),
+                    ada.id(),
+                    "claude-code",
+                    "Check cursor.",
+                    ai.singlr.sail.routine.RoutineTypes.ThreadMode.NEW_THREAD,
+                    100L,
+                    ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy.AUTO),
+                false)
+            .value()
+            .routine()
+            .id();
+    positioned(
+        asked,
+        "GET",
+        "/v1/company/agents/{id}",
+        "/v1/company/agents/" + seededForAgentGet,
+        ada,
+        null);
     positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
     positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
     positioned(asked, "GET", "/v1/search", "/v1/search?q=app", ada, null);

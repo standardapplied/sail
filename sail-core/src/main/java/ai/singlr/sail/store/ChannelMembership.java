@@ -75,6 +75,7 @@ final class ChannelMembership {
                         null,
                         0,
                         lastActiveAt,
+                        null,
                         null);
                   },
                   channelId);
@@ -91,7 +92,8 @@ final class ChannelMembership {
       boolean left,
       String harness) {
     return new ChannelStore.Member(
-        channelId, kind, id, name, handle, left, harness, null, null, 0, null, null, 0, null, null);
+        channelId, kind, id, name, handle, left, harness, null, null, 0, null, null, 0, null, null,
+        null);
   }
 
   static Created<ChannelStore.Member> admit(
@@ -294,9 +296,11 @@ final class ChannelMembership {
                   + " (SELECT id FROM threads WHERE channel_id = ?1)",
               channelId);
           db.execute(
-              "UPDATE routines SET enabled = 0, next_run_at = NULL"
+              "UPDATE routines SET enabled = 0, next_run_at = NULL, paused_at = ?2, paused_by = ?3"
                   + " WHERE channel_id = ?1 AND enabled = 1",
-              channelId);
+              channelId,
+              now,
+              personId);
           var removedChannel =
               MessagingObjects.channelObject(
                   new ChannelStore.Channel(

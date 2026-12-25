@@ -21,6 +21,7 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -41,6 +42,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   static final int MAX_WEBHOOK_BYTES = 64 * 1024;
   private static final int DEFAULT_RUNS_LIMIT = 50;
   private static final java.util.Set<String> GRANT_DELETE_QUERY = java.util.Set.of("channel_id");
+  private static final java.util.Set<String> RUNS_QUERY = java.util.Set.of("before", "limit");
 
   @FunctionalInterface
   private interface Endpoint {
@@ -109,6 +111,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
                 Gate.MEMBERSHIP_WRITES,
                 this::deleteTrigger),
             new Route<>("PUT", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::update),
+            new Route<>("GET", "/v1/routines/{id}", Gate.MEMBERSHIP, this::get),
             new Route<>("DELETE", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::delete),
             new Route<>(
                 "POST",
@@ -175,10 +178,21 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   }
 
   private ApiResponse list(HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(
+        ApiExchange.query(exchange.getRequestURI()), java.util.Set.of());
     var positioned =
         RoutineSummaries.listForPerson(db, MessagingEndpoints.personId(fdes), clock.instant());
     return MessagingViews.at(
         RoutinesViews.listSummaryResponse(positioned.value()), positioned.seq());
+  }
+
+  private ApiResponse get(HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(
+        ApiExchange.query(exchange.getRequestURI()), java.util.Set.of());
+    var positioned =
+        RoutineSummaries.findForPerson(
+            db, MessagingEndpoints.personId(fdes), params.get("id"), clock.instant());
+    return MessagingViews.at(RoutinesViews.summaryResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse create(HttpExchange exchange, Map<String, String> params) throws IOException {
@@ -208,18 +222,28 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
             .orElseThrow(
                 () -> new MessagingConflictException("Routine already has an active run."));
     var threadId = runner.execute(claimed, null);
-    var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
-    return RoutinesViews.runResponse(refreshed, threadId);
+    var snapshot =
+        db.read(
+            () ->
+                new ai.singlr.sail.store.Positioned<>(
+                    routines.findRunById(claimed.run().id()).orElse(claimed.run()),
+                    StreamLog.position(db)));
+    return MessagingViews.at(RoutinesViews.runResponse(snapshot.value(), threadId), snapshot.seq());
   }
 
   private ApiResponse runs(HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, RUNS_QUERY);
     var limit = MessagingRequest.limit(query);
-    return RoutinesViews.runsResponse(
-        routines.listRunsForPerson(
+    var before = query.get("before");
+    var positioned =
+        RoutineSummaries.listRunsPageForPerson(
+            db,
             MessagingEndpoints.personId(fdes),
             params.get("id"),
-            limit == null ? DEFAULT_RUNS_LIMIT : limit));
+            before,
+            limit == null ? DEFAULT_RUNS_LIMIT : limit);
+    return MessagingViews.at(RoutinesViews.runsResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse resume(HttpExchange exchange, Map<String, String> params) {
