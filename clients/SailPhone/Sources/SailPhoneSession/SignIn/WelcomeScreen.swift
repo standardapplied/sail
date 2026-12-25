@@ -194,11 +194,7 @@ public struct WelcomeScreen: View {
     /// spinner and "-ing" word while a step is under way.
     private var primary: some View {
         Button { model.primary() } label: {
-            HStack(spacing: Look.Space.s) {
-                if model.isBusy { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
-                Text(welcome.busyWord ?? (model.holdsPasskey ? Welcome.signInLink : welcome.primary)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
+            BusyLabel(model.holdsPasskey ? Welcome.signInLink : welcome.primary, busy: model.isBusy, saying: welcome.busyWord).frame(maxWidth: .infinity)
         }
         .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .disabled(!model.canContinue && !model.isBusy)

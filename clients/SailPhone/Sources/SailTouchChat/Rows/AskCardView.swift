@@ -176,14 +176,10 @@ public struct AskCardView: View {
         return Button {
             send(action.decision)
         } label: {
-            HStack(spacing: Look.Space.s) {
-                if sending { ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onInverse) : look.text)) }
-                Text(action.title).lineLimit(1).fixedSize()
-            }
-            .frame(maxWidth: .infinity)
+            BusyLabel(action.title, busy: sending).frame(maxWidth: .infinity)
         }
         .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
-        .disabled(!ready && !sending)
+        .disabled(!ready)
         .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
 

@@ -80,11 +80,7 @@ struct LaunchScreen: View {
                 triedAt = session.watch([.me])
                 session.store.reconnectNow()
             } label: {
-                HStack(spacing: Look.Space.s) {
-                    if busy { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
-                    Text(Self.tryAgain).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
+                BusyLabel(Self.tryAgain, busy: busy).frame(maxWidth: .infinity)
             }
             .buttonStyle(CardButtonStyle(kind: .primary, look: look))
             .allowsHitTesting(!busy)

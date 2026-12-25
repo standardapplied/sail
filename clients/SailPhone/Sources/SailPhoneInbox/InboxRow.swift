@@ -108,12 +108,7 @@ private struct AskActs: View {
 
     private func button(_ action: InboxAskAction) -> some View {
         Button { settle(action.does) } label: {
-            HStack(spacing: Look.Space.s) {
-                if ask.sending == action {
-                    ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onInverse) : look.text))
-                }
-                Text(action.title).lineLimit(1).fixedSize()
-            }
+            BusyLabel(action.title, busy: ask.sending == action)
         }
         .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
         .disabled(!ask.open)

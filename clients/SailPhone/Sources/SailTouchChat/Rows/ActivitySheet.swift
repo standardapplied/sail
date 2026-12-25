@@ -156,7 +156,7 @@ public struct ActivitySheetActions {
 public enum ActivitySheetWords {
     public static let title = "In this thread"
     public static let now = "Now", next = "Next", children = "Sub-threads", computer = "Computer"
-    public static let stop = "Stop", removeFromQueue = "Remove from queue"
+    public static let stop = "Stop", stopping = "Stopping", removeFromQueue = "Remove from queue"
     /// The sheet once everything it said has ended while it is up.
     public static let quiet = "Nothing is happening in this thread now."
 
@@ -294,18 +294,22 @@ private struct Elapsed: View {
     }
 }
 
-/// An outlined button of the sheet, a control's height inside a 44 pt target: Stop, Run now.
+/// An outlined button of the sheet, a control's height inside a 44 pt target: Stop, Run now; busy, with `busyWords`, while what it
+/// sent is on its way.
 private struct SheetButton: View {
     let words: String
+    var busy = false
+    var busyWords: String?
     let action: () -> Void
     @Environment(\.look) private var look
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            Text(words)
+            BusyLabel(words, busy: busy, saying: busyWords)
                 .sailText(.small.weighted(.semibold))
                 .foregroundStyle(Color(enabled ? look.text : look.textTertiary))
+                .tint(Color(look.textSecondary))
                 .padding(.horizontal, Look.Space.m)
                 .frame(minHeight: Look.Size.controlRegular)
                 .overlay(Capsule().stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
@@ -357,7 +361,7 @@ private struct NowRow: View {
                 Elapsed(since: working.since, words: ActivitySheetWords.working(for:))
             } trail: {
                 if working.stops {
-                    SheetButton(words: ActivitySheetWords.stop, action: stop)
+                    SheetButton(words: ActivitySheetWords.stop, busy: working.stopping, busyWords: ActivitySheetWords.stopping, action: stop)
                         .disabled(working.stopping)
                         .accessibilityLabel("Stop \(working.agent)")
                         .accessibilityIdentifier("thread-activity-stop")
