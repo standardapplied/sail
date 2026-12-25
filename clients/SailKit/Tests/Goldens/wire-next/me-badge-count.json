@@ -21,7 +21,8 @@
       "inbox_open": 1,
       "person": {
         "id": "fde_00000000000000000000000000000001",
-        "name": "Ada Lovelace"
+        "name": "Ada Lovelace",
+        "role": "member"
       },
       "running": 0,
       "running_turns": 0,

@@ -468,6 +468,11 @@ class StreamLogTest {
               StreamLog.EventType.ARTIFACT_PUBLISHED,
               Map.of("id", "00000000-0000-7000-8000-000000000002", "kind", "doc"),
               DateTimeUtils.now());
+          log.append(
+              StreamLog.Audience.company(),
+              StreamLog.EventType.ARTIFACT_DELETED,
+              Map.of("id", "00000000-0000-7000-8000-000000000002", "scope", "company"),
+              DateTimeUtils.now());
         });
     log.appendBadgeChanged(ada, 2L, 1L, 1L, DateTimeUtils.now());
 

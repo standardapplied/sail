@@ -32,6 +32,9 @@ final class MessagingViews {
     var person = new LinkedHashMap<String, Object>();
     person.put("id", value.person().id());
     person.put("name", value.person().name());
+    if (value.person().role() != null && !value.person().role().isBlank()) {
+      person.put("role", value.person().role());
+    }
     var body = new LinkedHashMap<String, Object>();
     body.put("person", person);
     body.put(

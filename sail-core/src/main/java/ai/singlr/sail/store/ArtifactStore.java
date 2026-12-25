@@ -22,9 +22,10 @@ import java.util.Optional;
 
 /**
  * Durable, visibility-enforced Artifacts Library backed by content-addressed {@link BlobStore}
- * storage, FTS5 search ({@code artifacts_fts}), and live {@link
- * StreamLog.EventType#ARTIFACT_PUBLISHED} events. Holds a {@link BlobStore.Scope} across blob
- * ingest and row insert so concurrent blob GC can never collect an in-flight artifact.
+ * storage, FTS5 search ({@code artifacts_fts}), atomic {@code artifact_published} thread notes, and
+ * live {@link StreamLog.EventType#ARTIFACT_PUBLISHED} / {@link
+ * StreamLog.EventType#ARTIFACT_DELETED} events. Holds a {@link BlobStore.Scope} across blob ingest
+ * and row insert so concurrent blob GC can never collect an in-flight artifact.
  */
 public final class ArtifactStore {
 
@@ -191,7 +192,8 @@ public final class ArtifactStore {
       return db.transaction(
           () -> {
             var resolved =
-                resolveScopeAndAudience(scope, req.channelId(), req.threadId(), req.ownerId());
+                ArtifactEvents.resolveScopeAndAudience(
+                    db, scope, req.channelId(), req.threadId(), req.ownerId());
             var now = clock.instant();
             var nowMs = now.toEpochMilli();
             var id = Ids.newId().toString();
@@ -239,17 +241,7 @@ public final class ArtifactStore {
                     req.meta() == null ? Map.of() : Map.copyOf(req.meta()),
                     now,
                     now);
-            long seq;
-            if (resolved.audience() != null) {
-              seq =
-                  streamLog.append(
-                      resolved.audience(),
-                      StreamLog.EventType.ARTIFACT_PUBLISHED,
-                      artifact.toWire(),
-                      now);
-            } else {
-              seq = streamLog.position();
-            }
+            var seq = ArtifactEvents.emitPublished(db, streamLog, artifact, resolved, now);
             return new Positioned<>(artifact, seq);
           });
     }
@@ -408,7 +400,8 @@ public final class ArtifactStore {
                   .orElseThrow(() -> MessagingNotFoundException.artifact());
           requireCanModify(personId, existing, isAdmin);
           db.execute("DELETE FROM artifacts WHERE id = ?1", artifactId);
-          return new Positioned<>(true, streamLog.position());
+          var seq = ArtifactEvents.emitDeleted(db, streamLog, existing, clock.instant());
+          return new Positioned<>(true, seq);
         });
   }
 
@@ -420,60 +413,6 @@ public final class ArtifactStore {
       return;
     }
     throw new MessagingRefusedException("Only the artifact owner or an admin may modify it.");
-  }
-
-  private record ResolvedScope(String channelId, String threadId, StreamLog.Audience audience) {}
-
-  private ResolvedScope resolveScopeAndAudience(
-      ArtifactKinds.Scope scope, String rawChannelId, String rawThreadId, String ownerId) {
-    if (scope == ArtifactKinds.Scope.THREAD) {
-      if (Strings.isBlank(rawThreadId)) {
-        throw new IllegalArgumentException("thread_id is required for thread-scoped artifacts.");
-      }
-      var tid = rawThreadId.strip();
-      var threadAudience =
-          db.queryOne(
-                  MessagingAccess.THREAD_AUDIENCE_SQL,
-                  row -> {
-                    var chId = row.text(0);
-                    var vis =
-                        ThreadStore.Visibility.of(row.text(1))
-                            .orElse(ThreadStore.Visibility.CHANNEL);
-                    List<String> restricted = null;
-                    if (vis == ThreadStore.Visibility.RESTRICTED) {
-                      restricted =
-                          db.query(
-                              "SELECT member_id FROM thread_participants WHERE thread_id = ?1",
-                              r -> r.text(0),
-                              tid);
-                    }
-                    return new ResolvedScope(
-                        chId, tid, StreamLog.Audience.thread(chId, tid, restricted));
-                  },
-                  tid)
-              .orElseThrow(() -> MessagingNotFoundException.thread());
-      return threadAudience;
-    }
-    var optionalThreadId = Strings.isBlank(rawThreadId) ? null : rawThreadId.strip();
-    var optionalChannelId = Strings.isBlank(rawChannelId) ? null : rawChannelId.strip();
-    if (scope == ArtifactKinds.Scope.CHANNEL) {
-      if (optionalChannelId == null) {
-        throw new IllegalArgumentException("channel_id is required for channel-scoped artifacts.");
-      }
-      var exists =
-          db.queryOne("SELECT 1 FROM channels WHERE id = ?1", r -> r.integer(0), optionalChannelId)
-              .isPresent();
-      if (!exists) {
-        throw MessagingNotFoundException.channel();
-      }
-      return new ResolvedScope(
-          optionalChannelId, optionalThreadId, StreamLog.Audience.channel(optionalChannelId));
-    }
-    if (scope == ArtifactKinds.Scope.PERSON) {
-      return new ResolvedScope(
-          optionalChannelId, optionalThreadId, StreamLog.Audience.personOnly(ownerId));
-    }
-    return new ResolvedScope(optionalChannelId, optionalThreadId, StreamLog.Audience.company());
   }
 
   private static String normalizeTitle(String rawTitle, String fallbackFilename) {

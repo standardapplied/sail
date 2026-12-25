@@ -48,6 +48,12 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     /// On the note of a routine's wake: the quiet checks between the routine's previous loud run and this wake, absent where there
     /// were none (WIRE.md section 4zh, O1).
     public let quietBefore: ChannelThread.Desk.QuietBefore?
+    /// On the note of an artifact's publication (``ArtifactPublished/reason``): the artifact's id, title, kind and size in bytes;
+    /// nil on any other message.
+    public let artifactID: String?
+    public let artifactTitle: String?
+    public let artifactKind: Open<Artifact.Kind>?
+    public let artifactSizeBytes: Int?
     /// The things its words refer to (WIRE.md section 4zg): files, artifacts, threads and skills, in the order sent; absent when none.
     public let refs: [MessageRef]?
 
@@ -56,7 +62,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
         answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil,
-        signedOut: SignedOut? = nil, refs: [MessageRef]? = nil
+        signedOut: SignedOut? = nil, refs: [MessageRef]? = nil, artifactPublished: ArtifactPublished? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -76,7 +82,10 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.answer = answer
         self.directed = directed
         self.event = event
-        reason = spawned.map { _ in Spawned.reason } ?? woke.map { _ in Woke.reason } ?? signedOut.map { _ in SignedOut.reason }
+        reason = spawned.map { _ in Spawned.reason }
+            ?? woke.map { _ in Woke.reason }
+            ?? signedOut.map { _ in SignedOut.reason }
+            ?? artifactPublished.map { _ in ArtifactPublished.reason }
         agent = signedOut?.agent
         forPerson = signedOut?.forPerson
         childThreadID = spawned?.thread
@@ -85,7 +94,38 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         triggerKind = woke?.trigger
         triggerLabel = woke?.label
         quietBefore = woke?.quietBefore
+        artifactID = artifactPublished?.id
+        artifactTitle = artifactPublished?.title
+        artifactKind = artifactPublished?.kind
+        artifactSizeBytes = artifactPublished?.sizeBytes
         self.refs = refs
+    }
+
+    /// The artifact a `note` says was published into this thread (`reason: "artifact_published"`, WIRE.md section 4zn, R1);
+    /// nil for any other message.
+    public var artifactPublished: ArtifactPublished? {
+        guard kind == .known(.note), reason == ArtifactPublished.reason, let artifactID, !artifactID.isEmpty else { return nil }
+        return ArtifactPublished(
+            id: artifactID, title: artifactTitle ?? "", kind: artifactKind ?? .known(.file), sizeBytes: artifactSizeBytes ?? 0
+        )
+    }
+
+    /// An artifact published in a thread, as its note names it (`reason: "artifact_published"`): its id, title, kind and byte size.
+    public struct ArtifactPublished: Equatable, Sendable {
+        /// What the note's `reason` says.
+        public static let reason = "artifact_published"
+
+        public let id: String
+        public let title: String
+        public let kind: Open<Artifact.Kind>
+        public let sizeBytes: Int
+
+        public init(id: String, title: String, kind: Open<Artifact.Kind>, sizeBytes: Int) {
+            self.id = id
+            self.title = title
+            self.kind = kind
+            self.sizeBytes = sizeBytes
+        }
     }
 
     /// What woke the routine whose run this `note` opens (`reason: "routine_woke"`, WIRE.md section 4v, K3f); nil for any other message.
@@ -264,6 +304,10 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         case triggerKind = "trigger_kind"
         case triggerLabel = "trigger_label"
         case quietBefore = "quiet_before"
+        case artifactID = "artifact_id"
+        case artifactTitle = "artifact_title"
+        case artifactKind = "artifact_kind"
+        case artifactSizeBytes = "artifact_size_bytes"
         case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"

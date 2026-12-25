@@ -68,7 +68,11 @@ public final class ChannelStore {
     }
   }
 
-  public record Person(String id, String name, String handle) {}
+  public record Person(String id, String name, String handle, String role) {
+    public Person(String id, String name, String handle) {
+      this(id, name, handle, "member");
+    }
+  }
 
   public record Channel(
       String id,
@@ -220,7 +224,7 @@ public final class ChannelStore {
   }
 
   static final String ACTIVE_PERSON_SQL =
-      "SELECT id, handle, display_name FROM fdes WHERE id = ?1 AND status = 'active'";
+      "SELECT id, handle, display_name, role FROM fdes WHERE id = ?1 AND status = 'active'";
 
   static final String ME_CHANNELS_SQL = ChannelMe.ME_CHANNELS_SQL;
 
@@ -668,7 +672,7 @@ public final class ChannelStore {
   }
 
   static Person mapPerson(Sqlite.Row row) {
-    return new Person(row.text(0), nameOf(row.text(2), row.text(1)), row.text(1));
+    return new Person(row.text(0), nameOf(row.text(2), row.text(1)), row.text(1), row.text(3));
   }
 
   /** What a person is called: their display name, or their handle when they have none. */

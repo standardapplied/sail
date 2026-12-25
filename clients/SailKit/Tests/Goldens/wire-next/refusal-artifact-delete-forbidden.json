@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/artifacts/00000000-0000-7000-8000-000000000144"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the artifact owner or an admin may modify it."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

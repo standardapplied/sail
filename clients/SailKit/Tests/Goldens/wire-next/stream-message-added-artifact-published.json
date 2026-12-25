@@ -1,0 +1,26 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000140",
+    "object": {
+      "artifact_id": "00000000-0000-7000-8000-000000000143",
+      "artifact_kind": "doc",
+      "artifact_size_bytes": 31,
+      "artifact_title": "Q1 executive summary",
+      "at": "2026-11-27T09:00:00.000Z",
+      "author": "fde_00000000000000000000000000000001",
+      "client_id": "00000000-0000-7000-8000-000000000142",
+      "event": 9,
+      "id": "00000000-0000-7000-8000-000000000141.2",
+      "kind": "note",
+      "reason": "artifact_published",
+      "seq": 2,
+      "text": "Published artifact: Q1 executive summary",
+      "thread_id": "00000000-0000-7000-8000-000000000141"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000141",
+    "type": "message.added"
+  },
+  "event": "change",
+  "id": 9
+}

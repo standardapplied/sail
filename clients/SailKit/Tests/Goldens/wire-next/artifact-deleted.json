@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/artifacts/00000000-0000-7000-8000-000000000144"
+  },
+  "response": {
+    "headers": {
+      "seq": "13"
+    },
+    "status": 204
+  }
+}
