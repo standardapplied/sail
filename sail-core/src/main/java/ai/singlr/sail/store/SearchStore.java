@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.harness.Harnesses;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,7 +17,8 @@ import java.util.Optional;
 
 /**
  * Visibility-filtered full-text search across external-content FTS5 tables ({@code messages_fts},
- * {@code threads_fts}) and active people ({@code fdes}) backing {@code GET /v1/search} (K5g).
+ * {@code threads_fts}, {@code artifacts_fts}) and active people ({@code fdes}) backing {@code GET
+ * /v1/search} (K5g, T1–T5).
  */
 public final class SearchStore {
 
@@ -29,7 +32,8 @@ public final class SearchStore {
     ALL("all"),
     MESSAGES("messages"),
     THREADS("threads"),
-    PEOPLE("people");
+    PEOPLE("people"),
+    ARTIFACTS("artifacts");
 
     private final String wire;
 
@@ -51,9 +55,12 @@ public final class SearchStore {
           .orElseThrow(
               () ->
                   new IllegalArgumentException(
-                      "scope must be one of: all, messages, threads, people."));
+                      "scope must be one of: all, messages, threads, people, artifacts."));
     }
   }
+
+  /** UTF-16 code-unit range inside a hit's {@code snippet} matching a query word (T5). */
+  public record MatchRange(int start, int length) {}
 
   public record MessageHit(
       String id,
@@ -63,9 +70,16 @@ public final class SearchStore {
       String threadTitle,
       long seq,
       String authorId,
+      String authorName,
+      String authorKind,
       String text,
       String snippet,
-      Instant at) {}
+      List<MatchRange> matches,
+      Instant at) {
+    public MessageHit {
+      matches = List.copyOf(matches);
+    }
+  }
 
   public record ThreadHit(
       String id,
@@ -73,23 +87,60 @@ public final class SearchStore {
       String channelName,
       String title,
       String snippet,
+      List<MatchRange> matches,
       long activity,
       Instant lastAt,
-      ThreadStore.Visibility visibility) {}
+      ThreadStore.Visibility visibility) {
+    public ThreadHit {
+      matches = List.copyOf(matches);
+    }
+  }
 
   public record PersonHit(String id, String handle, String name) {}
+
+  public record ArtifactHit(
+      String id,
+      String title,
+      ArtifactKinds.Kind kind,
+      String mimeType,
+      String filename,
+      String contentHash,
+      long sizeBytes,
+      ArtifactKinds.Scope scope,
+      String channelId,
+      String channelName,
+      String threadId,
+      String ownerId,
+      String createdBy,
+      String workspacePath,
+      String sourceUrl,
+      Instant createdAt,
+      Instant updatedAt,
+      String snippet,
+      List<MatchRange> matches) {
+    public ArtifactHit {
+      matches = List.copyOf(matches);
+    }
+  }
+
+  /** Whether more hits exist past {@code limit} for each entity kind (T3). */
+  public record More(boolean messages, boolean threads, boolean people, boolean artifacts) {}
 
   public record Result(
       String query,
       List<MessageHit> messages,
       List<ThreadHit> threads,
       List<PersonHit> people,
+      List<ArtifactHit> artifacts,
+      More more,
       Optional<String> next) {
 
     public Result {
       messages = List.copyOf(messages);
       threads = List.copyOf(threads);
       people = List.copyOf(people);
+      artifacts = List.copyOf(artifacts);
+      Objects.requireNonNull(more, "more");
     }
   }
 
@@ -127,20 +178,25 @@ public final class SearchStore {
     }
     SearchQuery.MessageCursor msgCursor = null;
     SearchQuery.ThreadCursor threadCursor = null;
+    SearchQuery.ArtifactCursor artifactCursor = null;
     if (beforeToken != null) {
       if (scope == Scope.MESSAGES) {
         msgCursor = SearchQuery.decodeMessageCursor(beforeToken);
       } else if (scope == Scope.THREADS) {
         threadCursor = SearchQuery.decodeThreadCursor(beforeToken);
+      } else if (scope == Scope.ARTIFACTS) {
+        artifactCursor = SearchQuery.decodeArtifactCursor(beforeToken);
       } else {
         throw new IllegalArgumentException(
-            "before cursor is supported only with scope=messages or scope=threads.");
+            "before cursor is supported only with scope=messages, scope=threads, or"
+                + " scope=artifacts.");
       }
     }
     var tokens = SearchQuery.extractTokens(query);
     var ftsQuery = SearchQuery.toFtsQuery(tokens);
     var finalMsgCursor = msgCursor;
     var finalThreadCursor = threadCursor;
+    var finalArtifactCursor = artifactCursor;
     return db.read(
         () -> {
           if (channelId != null) {
@@ -150,15 +206,20 @@ public final class SearchStore {
           var messages = List.<MessageHit>of();
           var threads = List.<ThreadHit>of();
           var people = List.<PersonHit>of();
+          var artifacts = List.<ArtifactHit>of();
+          var moreMessages = false;
+          var moreThreads = false;
+          var morePeople = false;
+          var moreArtifacts = false;
           var next = Optional.<String>empty();
 
           if ((scope == Scope.ALL || scope == Scope.MESSAGES) && ftsQuery != null) {
             var ranked =
                 queryMessages(db, ftsQuery, tokens, personId, channelId, finalMsgCursor, limit + 1);
-            var hasMore = ranked.size() > limit;
-            var page = hasMore ? ranked.subList(0, limit) : ranked;
+            moreMessages = ranked.size() > limit;
+            var page = moreMessages ? ranked.subList(0, limit) : ranked;
             messages = page.stream().map(RankedMessage::hit).toList();
-            if (hasMore && scope == Scope.MESSAGES) {
+            if (moreMessages && scope == Scope.MESSAGES) {
               var last = page.getLast();
               next =
                   Optional.of(
@@ -175,10 +236,10 @@ public final class SearchStore {
             var ranked =
                 queryThreads(
                     db, ftsQuery, tokens, personId, channelId, finalThreadCursor, limit + 1);
-            var hasMore = ranked.size() > limit;
-            var page = hasMore ? ranked.subList(0, limit) : ranked;
+            moreThreads = ranked.size() > limit;
+            var page = moreThreads ? ranked.subList(0, limit) : ranked;
             threads = page.stream().map(RankedThread::hit).toList();
-            if (hasMore && scope == Scope.THREADS) {
+            if (moreThreads && scope == Scope.THREADS) {
               var last = page.getLast();
               next =
                   Optional.of(
@@ -189,10 +250,31 @@ public final class SearchStore {
           }
 
           if (scope == Scope.ALL || scope == Scope.PEOPLE) {
-            people = queryPeople(db, query, channelId, limit);
+            var fetched = queryPeople(db, query, channelId, limit + 1);
+            morePeople = fetched.size() > limit;
+            people = morePeople ? fetched.subList(0, limit) : fetched;
           }
 
-          return new Positioned<>(new Result(query, messages, threads, people, next), position);
+          if ((scope == Scope.ALL || scope == Scope.ARTIFACTS) && ftsQuery != null) {
+            var ranked =
+                SearchArtifacts.query(
+                    db, ftsQuery, tokens, personId, channelId, finalArtifactCursor, limit + 1);
+            moreArtifacts = ranked.size() > limit;
+            var page = moreArtifacts ? ranked.subList(0, limit) : ranked;
+            artifacts = page.stream().map(SearchArtifacts.RankedArtifact::hit).toList();
+            if (moreArtifacts && scope == Scope.ARTIFACTS) {
+              var last = page.getLast();
+              next =
+                  Optional.of(
+                      SearchQuery.encodeArtifactCursor(
+                          new SearchQuery.ArtifactCursor(
+                              last.rankKey(), last.updatedAtMillis(), last.hit().id())));
+            }
+          }
+
+          var more = new More(moreMessages, moreThreads, morePeople, moreArtifacts);
+          return new Positioned<>(
+              new Result(query, messages, threads, people, artifacts, more, next), position);
         });
   }
 
@@ -213,7 +295,9 @@ public final class SearchStore {
                 + " WHERE messages_fts MATCH ?1"
                 + ")"
                 + " SELECT m.thread_id, t.channel_id, c.name, t.title, m.seq, m.author_id,"
-                + "        m.text, m.at, hits.rank_key"
+                + "        m.text, m.at, hits.rank_key,"
+                + "        f.id, f.display_name, f.handle,"
+                + "        r.id, r.name, r.slug"
                 + " FROM hits"
                 + " JOIN messages_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
                 + " JOIN messages m ON m.thread_id = fm.thread_id AND m.seq = fm.seq"
@@ -221,6 +305,8 @@ public final class SearchStore {
                 + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
                 + " JOIN channel_members cm"
                 + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2 AND cm.left_at IS NULL"
+                + " LEFT JOIN fdes f ON f.id = m.author_id"
+                + " LEFT JOIN routines r ON r.id = m.author_id"
                 + " WHERE "
                 + MessagingAccess.visible("?2"));
     var params = new ArrayList<Object>();
@@ -263,8 +349,24 @@ public final class SearchStore {
         row -> {
           var threadId = row.text(0);
           var seq = row.integer(4);
+          var authorId = row.text(5);
           var text = row.text(6);
           var atMillis = row.integer(7);
+          var snippet = SearchQuery.snippet(text, tokens);
+          String authorName;
+          String authorKind;
+          if (row.text(9) != null) {
+            authorKind = "person";
+            var display = row.text(10);
+            authorName = Strings.isBlank(display) ? row.text(11) : display.strip();
+          } else if (row.text(12) != null) {
+            authorKind = "company_agent";
+            var name = row.text(13);
+            authorName = Strings.isBlank(name) ? row.text(14) : name.strip();
+          } else {
+            authorKind = "agent";
+            authorName = Harnesses.displayName(authorId);
+          }
           var hit =
               new MessageHit(
                   new MessageId(threadId, seq).format(),
@@ -273,9 +375,12 @@ public final class SearchStore {
                   row.text(2),
                   row.text(3),
                   seq,
-                  row.text(5),
+                  authorId,
+                  authorName,
+                  authorKind,
                   text,
-                  SearchQuery.snippet(text, tokens),
+                  snippet,
+                  SearchQuery.matchRanges(snippet, tokens),
                   Instant.ofEpochMilli(atMillis));
           return new RankedMessage(hit, row.integer(8), atMillis);
         },
@@ -341,13 +446,15 @@ public final class SearchStore {
         sql.toString(),
         row -> {
           var title = row.text(3);
+          var snippet = SearchQuery.snippet(title, tokens);
           var hit =
               new ThreadHit(
                   row.text(0),
                   row.text(1),
                   row.text(2),
                   title,
-                  SearchQuery.snippet(title, tokens),
+                  snippet,
+                  SearchQuery.matchRanges(snippet, tokens),
                   row.integer(4),
                   row.instant(5),
                   ThreadStore.Visibility.of(row.text(6)).orElseThrow());
@@ -362,7 +469,7 @@ public final class SearchStore {
     var prefix = escaped + "%";
     if (channelId != null) {
       return db.query(
-          "SELECT f.id, f.handle, COALESCE(NULLIF(f.display_name, ''), f.handle)"
+          "SELECT f.id, f.handle, COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)"
               + " FROM fdes f"
               + " JOIN channel_members cm"
               + "   ON cm.channel_id = ?1 AND cm.member_id = f.id AND cm.left_at IS NULL"
@@ -379,7 +486,7 @@ public final class SearchStore {
           limit);
     }
     return db.query(
-        "SELECT f.id, f.handle, COALESCE(NULLIF(f.display_name, ''), f.handle)"
+        "SELECT f.id, f.handle, COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)"
             + " FROM fdes f"
             + " WHERE f.status = 'active'"
             + "   AND (LOWER(f.handle) LIKE ?1 ESCAPE '\\'"

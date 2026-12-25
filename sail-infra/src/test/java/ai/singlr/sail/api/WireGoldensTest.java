@@ -255,6 +255,7 @@ class WireGoldensTest {
       ArtifactsWireGoldens.record(turnDir.resolve("artifacts-r"), recorder, ADA_ID, BOB_ID);
       CompanyAgentsSWireGoldens.record(
           turnDir.resolve("company-agents-s"), recorder, ADA_ID, BOB_ID);
+      SearchTWireGoldens.record(turnDir.resolve("search-t"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

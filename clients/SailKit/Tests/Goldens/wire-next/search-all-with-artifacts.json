@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/search?q=Northwind&limit=1"
+  },
+  "response": {
+    "body": {
+      "artifacts": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000155",
+          "channel_name": "acme",
+          "content_hash": "3519cc11274790a04b9b647d2b9480b3f9958f5a530e355c771a20a0ead2f4c9",
+          "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000156/content",
+          "created_at": "2026-11-27T09:00:01.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "filename": "northwind-q4-model.xlsx",
+          "id": "00000000-0000-7000-8000-000000000156",
+          "kind": "sheet",
+          "matches": [
+            {
+              "length": 9,
+              "start": 0
+            }
+          ],
+          "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "scope": "channel",
+          "size_bytes": 19,
+          "snippet": "Northwind Q4 board model",
+          "source_url": "https://drive.google.com/file/d/northwind-q4-model",
+          "title": "Northwind Q4 board model",
+          "updated_at": "2026-11-27T09:00:01.000Z"
+        }
+      ],
+      "messages": [
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "author_kind": "person",
+          "author_name": "Sam",
+          "channel_id": "00000000-0000-7000-8000-000000000155",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000158.1",
+          "matches": [
+            {
+              "length": 9,
+              "start": 10
+            }
+          ],
+          "seq": 1,
+          "snippet": "Published Northwind Q4 executive pack for review.",
+          "text": "Published Northwind Q4 executive pack for review.",
+          "thread_id": "00000000-0000-7000-8000-000000000158",
+          "thread_title": "Northwind Q4 deliverables"
+        }
+      ],
+      "more": {
+        "artifacts": true,
+        "messages": false,
+        "people": false,
+        "threads": false
+      },
+      "people": [],
+      "query": "Northwind",
+      "schema_version": 1,
+      "threads": [
+        {
+          "activity": 9,
+          "channel_id": "00000000-0000-7000-8000-000000000155",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000158",
+          "last_at": "2026-11-27T09:00:00.000Z",
+          "matches": [
+            {
+              "length": 9,
+              "start": 0
+            }
+          ],
+          "snippet": "Northwind Q4 deliverables",
+          "title": "Northwind Q4 deliverables",
+          "visibility": "channel"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

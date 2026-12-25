@@ -257,6 +257,158 @@ class SearchAndScaleStoreTest {
       var snippet = SearchQuery.snippet(longText, List.of("NorthwindTargetWord"));
       assertTrue(snippet.contains("NorthwindTargetWord"));
       assertTrue(snippet.startsWith("…") && snippet.endsWith("…"));
+
+      // T5: SearchHighlights exact UTF-16 match ranges (diacritics, combining marks, longest
+      // prefix, underscore splitting, surrogate pairs, diacritic snippet centering).
+      var decomposed = "Cafe\u0301 cre\u0300me";
+      var decomposedRanges = SearchQuery.matchRanges(decomposed, List.of("cafe", "CREME"));
+      assertEquals(
+          List.of("Cafe\u0301", "cre\u0300me"),
+          decomposedRanges.stream()
+              .map(r -> decomposed.substring(r.start(), r.start() + r.length()))
+              .toList());
+      var longestRanges = SearchQuery.matchRanges("Northwind", List.of("no", "northw"));
+      assertEquals(List.of(new SearchStore.MatchRange(0, 6)), longestRanges);
+      var underscoreRanges =
+          SearchQuery.matchRanges("deploy_northwind renorthwind", List.of("deploy_north"));
+      assertEquals(
+          List.of(new SearchStore.MatchRange(0, 6), new SearchStore.MatchRange(7, 5)),
+          underscoreRanges);
+      var longDiacritic = "x ".repeat(120) + "CaféTargetWord " + "y ".repeat(120);
+      assertTrue(SearchQuery.snippet(longDiacritic, List.of("cafe")).contains("CaféTargetWord"));
+
+      // MAJOR-1 regressions: NFD decomposed queries stay intact (not split at combining marks),
+      // while single-char + underscore ("a_"), "__", and 1-base-letter + mark ("e\u0301") never
+      // bypass MIN_QUERY_CHARS.
+      assertEquals(null, SearchStore.toFtsQuery("a_"));
+      assertEquals(null, SearchStore.toFtsQuery("__"));
+      assertEquals(null, SearchStore.toFtsQuery("e\u0301"));
+      var nfdThread =
+          threads
+              .createThread(
+                  ada,
+                  ops,
+                  "th-nfd",
+                  "Résumé review",
+                  "Updated résumé draft for Q4.",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value()
+              .id();
+      var nfdRes =
+          SearchStore.search(
+                  db, log, bob, "re\u0301sume\u0301", SearchStore.Scope.ALL, ops, 10, null)
+              .value();
+      assertEquals(
+          List.of(nfdThread), nfdRes.threads().stream().map(SearchStore.ThreadHit::id).toList());
+      assertEquals(1, nfdRes.messages().size());
+      assertEquals(
+          List.of("résumé"),
+          nfdRes.messages().getFirst().matches().stream()
+              .map(
+                  r ->
+                      nfdRes
+                          .messages()
+                          .getFirst()
+                          .snippet()
+                          .substring(r.start(), r.start() + r.length()))
+              .toList());
+
+      // MINOR-3: Directly exercise SearchArtifacts in sail-core (company + person + thread).
+      var artifacts = new ArtifactStore(db, new BlobStore(db), log, () -> NOW);
+      artifacts.publish(
+          new ArtifactStore.PublishRequest(
+              "Résumé handbook",
+              ArtifactKinds.Kind.DOC,
+              "text/markdown",
+              "resume.md",
+              ArtifactKinds.Scope.THREAD,
+              ops,
+              nfdThread,
+              ada,
+              ada,
+              "docs/resume.md",
+              null,
+              Map.of()),
+          new java.io.ByteArrayInputStream(
+              "doc".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+      var artRes =
+          SearchStore.search(
+                  db, log, bob, "re\u0301sume\u0301", SearchStore.Scope.ARTIFACTS, ops, 10, null)
+              .value();
+      assertEquals(1, artRes.artifacts().size());
+      assertEquals(ops, artRes.artifacts().getFirst().channelId());
+      assertEquals("ops", artRes.artifacts().getFirst().channelName());
+      assertEquals(nfdThread, artRes.artifacts().getFirst().threadId());
+
+      // T2: s3 artifact cursor strict round-trip and tamper rejection.
+      var artId = "00000000-0000-7000-8000-0000000000aa";
+      var encodedArt =
+          SearchQuery.encodeArtifactCursor(
+              new SearchQuery.ArtifactCursor(-123456L, 1700000L, artId));
+      var decodedArt = SearchQuery.decodeArtifactCursor(encodedArt);
+      assertEquals(-123456L, decodedArt.rankKey());
+      assertEquals(1700000L, decodedArt.updatedAtMillis());
+      assertEquals(artId, decodedArt.artifactId());
+      assertThrows(
+          IllegalArgumentException.class, () -> SearchQuery.decodeArtifactCursor("not-valid"));
+      assertThrows(
+          IllegalArgumentException.class, () -> SearchQuery.decodeArtifactCursor(encodedArt + "A"));
+
+      // EXPLAIN QUERY PLAN: author LEFT JOINs and artifact visibility subqueries use indexed PK
+      // lookups (zero table scans on fdes, routines, artifacts, channels, channel_members,
+      // threads).
+      var msgPlan =
+          String.join(
+              "\n",
+              db.query(
+                  "EXPLAIN QUERY PLAN WITH hits AS ("
+                      + " SELECT rowid AS fts_rowid,"
+                      + " CAST(ROUND(bm25(messages_fts) * 1000000) AS INTEGER) AS rank_key"
+                      + " FROM messages_fts WHERE messages_fts MATCH ?1)"
+                      + " SELECT m.thread_id, f.id, r.id FROM hits"
+                      + " JOIN messages_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
+                      + " JOIN messages m ON m.thread_id = fm.thread_id AND m.seq = fm.seq"
+                      + " JOIN threads t ON t.id = m.thread_id"
+                      + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+                      + " JOIN channel_members cm"
+                      + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2"
+                      + "  AND cm.left_at IS NULL"
+                      + " LEFT JOIN fdes f ON f.id = m.author_id"
+                      + " LEFT JOIN routines r ON r.id = m.author_id"
+                      + " WHERE "
+                      + MessagingAccess.visible("?2")
+                      + " ORDER BY hits.rank_key ASC, m.at DESC, m.thread_id DESC, m.seq DESC"
+                      + " LIMIT 21",
+                  row -> row.text(3),
+                  "\"northwind\"*",
+                  bob));
+      assertFalse(msgPlan.contains("SCAN f "), msgPlan);
+      assertFalse(msgPlan.contains("SCAN r "), msgPlan);
+      assertFalse(msgPlan.contains("SCAN m "), msgPlan);
+      assertFalse(msgPlan.contains("AUTOMATIC"), msgPlan);
+
+      var artPlan =
+          String.join(
+              "\n",
+              db.query(
+                  "EXPLAIN QUERY PLAN "
+                      + SearchArtifacts.BASE_QUERY_SQL
+                      + " ORDER BY hits.rank_key ASC, a.updated_at DESC, a.id DESC LIMIT 21",
+                  row -> row.text(3),
+                  "\"northwind\"*",
+                  bob));
+      assertFalse(artPlan.contains("SCAN a "), artPlan);
+      assertFalse(artPlan.contains("SCAN fm"), artPlan);
+      assertFalse(artPlan.contains("SCAN c "), artPlan);
+      assertFalse(artPlan.contains("SCAN acm"), artPlan);
+      assertFalse(artPlan.contains("SCAN cm"), artPlan);
+      assertFalse(artPlan.contains("SCAN cc"), artPlan);
+      assertFalse(artPlan.contains("SCAN t "), artPlan);
+      assertFalse(artPlan.contains("SCAN tc"), artPlan);
+      assertFalse(artPlan.contains("SCAN tm"), artPlan);
+      assertFalse(artPlan.contains("SCAN p "), artPlan);
+      assertFalse(artPlan.contains("AUTOMATIC"), artPlan);
     }
   }
 

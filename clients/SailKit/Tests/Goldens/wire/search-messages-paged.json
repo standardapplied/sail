@@ -5,13 +5,22 @@
   },
   "response": {
     "body": {
+      "artifacts": [],
       "messages": [
         {
           "at": "2026-11-27T09:00:00.000Z",
           "author": "fde_00000000000000000000000000000001",
+          "author_kind": "person",
+          "author_name": "Sam",
           "channel_id": "00000000-0000-7000-8000-000000000091",
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000092.1",
+          "matches": [
+            {
+              "length": 9,
+              "start": 9
+            }
+          ],
           "seq": 1,
           "snippet": "Drafting Northwind pricing clause for review.",
           "text": "Drafting Northwind pricing clause for review.",
@@ -19,6 +28,12 @@
           "thread_title": "Northwind Q4 renewal"
         }
       ],
+      "more": {
+        "artifacts": false,
+        "messages": true,
+        "people": false,
+        "threads": false
+      },
       "next": "czEuLTEuMTc5NTc3MDAwMDAwMC4wMDAwMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwOTIuMQ",
       "people": [],
       "query": "Northwind",

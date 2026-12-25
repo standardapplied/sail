@@ -1,23 +1,45 @@
 import Foundation
 
-/// What `GET /v1/search` finds for the caller (WIRE.md section 4x, K5g): messages, threads and people, each only where the caller may
-/// see it (an active member of a channel not archived, a restricted thread only to its participants), ranked by the server. Its
-/// snippets are plain text cut by the server to about 160 characters around the first match, with `…` where cut; they carry no
-/// markers, so a client marks the matches itself. `next` is the cursor of the next page, given only for a scope that pages
-/// (``SearchScope/pages``) and only while more are left.
+/// What `GET /v1/search` finds for the caller (WIRE.md section 4x K5g, section 4zp T1–T5): messages, threads, people and artifacts,
+/// each only where the caller may see it (an active member of a channel not archived, a restricted thread only to its participants),
+/// ranked by the server. Its snippets are plain text cut by the server to about 160 characters around the first match, with `…` where
+/// cut; hits carry optional UTF-16 `matches` ranges into `snippet`. `more` tells per kind whether more hits exist past `limit`. `next`
+/// is the cursor of the next page, given only for a scope that pages (``SearchScope/pages``) and only while more are left.
 public struct SearchResults: Codable, Equatable, Sendable {
+    /// Whether more hits exist past `limit` for each kind.
+    public struct More: Codable, Equatable, Sendable {
+        public let messages: Bool
+        public let threads: Bool
+        public let people: Bool
+        public let artifacts: Bool
+
+        public init(messages: Bool = false, threads: Bool = false, people: Bool = false, artifacts: Bool = false) {
+            self.messages = messages
+            self.threads = threads
+            self.people = people
+            self.artifacts = artifacts
+        }
+    }
+
     /// The query as the server read it, trimmed.
     public let query: String
     public let messages: [SearchMessage]
     public let threads: [SearchThread]
     public let people: [SearchPerson]
+    public let artifacts: [SearchArtifact]
+    public let more: More?
     public let next: String?
 
-    public init(query: String, messages: [SearchMessage] = [], threads: [SearchThread] = [], people: [SearchPerson] = [], next: String? = nil) {
+    public init(
+        query: String, messages: [SearchMessage] = [], threads: [SearchThread] = [], people: [SearchPerson] = [],
+        artifacts: [SearchArtifact] = [], more: More? = nil, next: String? = nil
+    ) {
         self.query = query
         self.messages = messages
         self.threads = threads
         self.people = people
+        self.artifacts = artifacts
+        self.more = more
         self.next = next
     }
 
@@ -27,16 +49,29 @@ public struct SearchResults: Codable, Equatable, Sendable {
         messages = try values.decodeIfPresent([SearchMessage].self, forKey: .messages) ?? []
         threads = try values.decodeIfPresent([SearchThread].self, forKey: .threads) ?? []
         people = try values.decodeIfPresent([SearchPerson].self, forKey: .people) ?? []
+        artifacts = try values.decodeIfPresent([SearchArtifact].self, forKey: .artifacts) ?? []
+        more = try values.decodeIfPresent(More.self, forKey: .more)
         next = try values.decodeIfPresent(String.self, forKey: .next)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case query, messages, threads, people, next
+        case query, messages, threads, people, artifacts, more, next
     }
 }
 
-/// A message that matched: where it is (its thread, by title, and its channel, by name), who wrote it (an id the client names), its
-/// whole text and the server's snippet of it, and when.
+/// A UTF-16 code-unit range inside a search hit's `snippet` matching a query word (WIRE.md section 4zp, T5).
+public struct SearchMatch: Codable, Equatable, Sendable {
+    public let start: Int
+    public let length: Int
+
+    public init(start: Int, length: Int) {
+        self.start = start
+        self.length = length
+    }
+}
+
+/// A message that matched: where it is (its thread, by title, and its channel, by name), who wrote it (id, display name and kind),
+/// its whole text and the server's snippet of it (with optional match offsets), and when.
 public struct SearchMessage: Codable, Equatable, Sendable, Identifiable {
     /// `<thread_id>.<seq>`.
     public let id: String
@@ -47,12 +82,16 @@ public struct SearchMessage: Codable, Equatable, Sendable, Identifiable {
     public let threadTitle: String?
     public let seq: Int
     public let author: String
+    public let authorName: String?
+    public let authorKind: Open<Member.Kind>?
     public let text: String
     public let snippet: String
+    public let matches: [SearchMatch]?
     public let at: Date
 
     public init(
-        id: String, threadID: String, channelID: String, channelName: String, threadTitle: String?, seq: Int, author: String, text: String, snippet: String, at: Date
+        id: String, threadID: String, channelID: String, channelName: String, threadTitle: String?, seq: Int, author: String, text: String, snippet: String, at: Date,
+        authorName: String? = nil, authorKind: Open<Member.Kind>? = nil, matches: [SearchMatch]? = nil
     ) {
         self.id = id
         self.threadID = threadID
@@ -61,50 +100,126 @@ public struct SearchMessage: Codable, Equatable, Sendable, Identifiable {
         self.threadTitle = threadTitle
         self.seq = seq
         self.author = author
+        self.authorName = authorName
+        self.authorKind = authorKind
         self.text = text
         self.snippet = snippet
+        self.matches = matches
         self.at = at
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, text, snippet, at
+        case id, seq, author, text, snippet, matches, at
         case threadID = "thread_id"
         case channelID = "channel_id"
         case channelName = "channel_name"
         case threadTitle = "thread_title"
+        case authorName = "author_name"
+        case authorKind = "author_kind"
     }
 }
 
-/// A thread whose title matched: its channel by name, the server's snippet of its title, and when it last moved.
+/// A thread whose title matched: its channel by name, the server's snippet of its title (with optional match offsets), and when it last moved.
 public struct SearchThread: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let channelID: String
     public let channelName: String
     public let title: String
     public let snippet: String
+    public let matches: [SearchMatch]?
     public let activity: Int
     public let lastAt: Date?
     public let visibility: Open<ChannelThread.Visibility>?
 
     public init(
         id: String, channelID: String, channelName: String, title: String, snippet: String, activity: Int = 0, lastAt: Date? = nil,
-        visibility: Open<ChannelThread.Visibility>? = nil
+        visibility: Open<ChannelThread.Visibility>? = nil, matches: [SearchMatch]? = nil
     ) {
         self.id = id
         self.channelID = channelID
         self.channelName = channelName
         self.title = title
         self.snippet = snippet
+        self.matches = matches
         self.activity = activity
         self.lastAt = lastAt
         self.visibility = visibility
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, snippet, activity, visibility
+        case id, title, snippet, matches, activity, visibility
         case channelID = "channel_id"
         case channelName = "channel_name"
         case lastAt = "last_at"
+    }
+}
+
+/// An artifact whose title, filename or kind matched (WIRE.md section 4zp, T2): the artifact's metadata alongside its snippet and
+/// optional match offsets.
+public struct SearchArtifact: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let kind: Open<Artifact.Kind>
+    public let mimeType: String
+    public let filename: String
+    public let contentHash: String
+    public let sizeBytes: Int
+    public let scope: Open<Artifact.Scope>
+    public let channelID: String?
+    public let channelName: String?
+    public let threadID: String?
+    public let ownerID: String
+    public let createdBy: String
+    public let workspacePath: String?
+    public let sourceURL: String?
+    public let contentURL: String?
+    public let snippet: String
+    public let matches: [SearchMatch]?
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public init(
+        id: String, title: String, kind: Open<Artifact.Kind>, mimeType: String, filename: String, contentHash: String, sizeBytes: Int, scope: Open<Artifact.Scope>,
+        channelID: String? = nil, channelName: String? = nil, threadID: String? = nil, ownerID: String, createdBy: String, workspacePath: String? = nil,
+        sourceURL: String? = nil, contentURL: String? = nil, snippet: String, matches: [SearchMatch]? = nil, createdAt: Date, updatedAt: Date
+    ) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.mimeType = mimeType
+        self.filename = filename
+        self.contentHash = contentHash
+        self.sizeBytes = sizeBytes
+        self.scope = scope
+        self.channelID = channelID
+        self.channelName = channelName
+        self.threadID = threadID
+        self.ownerID = ownerID
+        self.createdBy = createdBy
+        self.workspacePath = workspacePath
+        self.sourceURL = sourceURL
+        self.contentURL = contentURL
+        self.snippet = snippet
+        self.matches = matches
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, kind, filename, scope, snippet, matches
+        case mimeType = "mime_type"
+        case contentHash = "content_hash"
+        case sizeBytes = "size_bytes"
+        case channelID = "channel_id"
+        case channelName = "channel_name"
+        case threadID = "thread_id"
+        case ownerID = "owner_id"
+        case createdBy = "created_by"
+        case workspacePath = "workspace_path"
+        case sourceURL = "source_url"
+        case contentURL = "content_url"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
     }
 }
 
@@ -122,13 +237,13 @@ public struct SearchPerson: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// What a search looks through: everything (a first page of each, unpaged), or one kind, which messages and threads page.
+/// What a search looks through: everything (a first page of each, unpaged), or one kind, which messages, threads and artifacts page.
 public enum SearchScope: String, CaseIterable, Sendable {
-    case all, messages, threads, people
+    case all, messages, threads, people, artifacts
 
-    /// Whether the server takes a `before` cursor with it: messages and threads alone; it refuses one with any other.
+    /// Whether the server takes a `before` cursor with it: messages, threads and artifacts; it refuses one with any other.
     public var pages: Bool {
-        self == .messages || self == .threads
+        self == .messages || self == .threads || self == .artifacts
     }
 }
 
