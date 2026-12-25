@@ -78,6 +78,14 @@ import SailTouchChat
 ///                                 sweeper, pricing, outreach or close (``DemoAgents/Known``)
 ///     -agent-run-now              an agent's page opens with Run now's question up
 ///     -agents-pause-all           the Agents page holds every agent as it shows (with -fake-agents pause-fails, refused)
+///     -search TEXT                Search opens with TEXT typed and asked (with -place search, or -search-open)
+///     -search-next TEXT           ... then, once TEXT is found, these words typed: a frame of a search read over what the last found
+///     -search-scope SCOPE         Search opens on threads, messages, people or artifacts
+///     -search-recents             Search lists searches the person made before
+///     -search-open                a channel's page (-place channel:NAME) opens its search, narrowed to it
+///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
+///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
+///                                 answering the first search and never a later one
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -119,6 +127,8 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
     public var artifacts = DemoArtifacts.Mode.kinds
     public var artifactBytes = DemoArtifacts.Bytes.arrive
+    /// `-fake-search`: how the demo server searches.
+    public var search = DemoSearch.Mode.found
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -178,6 +188,12 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-agents": agents = arguments.next().flatMap(DemoAgents.Mode.init(rawValue:)) ?? .busy
             case "-agent-run-now": app.agents.asksRunNow = true
             case "-agents-pause-all": app.agents.pausesAll = true
+            case "-search": app.channels.search = arguments.next()
+            case "-search-next": app.channels.searchNext = arguments.next()
+            case "-search-scope": app.channels.searchScope = arguments.next()
+            case "-search-recents": app.channels.searchRecents = Self.searches
+            case "-search-open": app.channels.searchOpens = true
+            case "-fake-search": search = arguments.next().flatMap(DemoSearch.Mode.init(rawValue:)) ?? .found
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -212,6 +228,9 @@ public struct DemoLaunch: Equatable, Sendable {
         }
     }
 
+    /// The searches `-search-recents` lists as made before, newest first.
+    static let searches = ["northwind renewal", "release notes", "Ada", "disk alerts", "pricing page"]
+
     /// The words `-rename-refused` saves.
     static let refusedTitle = "Ship the terminal header today"
 
@@ -229,7 +248,7 @@ public struct DemoLaunch: Equatable, Sendable {
         case "terminals": .destination(.terminals)
         case "account": .destination(.account)
         case "newthread": .newThread(inChannelNamed: nil)
-        case "search": .destination(.search)
+        case "search": .destination(.search(channel: nil))
         case "working": .destination(.working)
         case "agents": .destination(.agents)
         case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
@@ -278,7 +297,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

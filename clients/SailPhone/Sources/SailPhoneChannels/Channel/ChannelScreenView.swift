@@ -72,6 +72,8 @@ public struct ChannelScreenView: View {
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
     private let peopleAdding: Bool
+    /// The page opens its search as it first shows: the launch asked for it.
+    @State private var searchOpens = false
 
     public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
         self.init(session: session, channel: channel, launch: ChannelsLaunch(earlierOpen: earlierOpen))
@@ -84,6 +86,7 @@ public struct ChannelScreenView: View {
         _people = State(initialValue: launch.members)
         peopleLarge = launch.membersLarge
         peopleAdding = launch.membersAdding
+        _searchOpens = State(initialValue: launch.searchOpens)
     }
 
     public var body: some View {
@@ -102,6 +105,12 @@ public struct ChannelScreenView: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
+                Button { shell?.push(.search(channel: channel.id)) } label: { BarSymbol.search.image }
+                    .tip("Search in # " + channel.name)
+                    .accessibilityLabel("Search in " + channel.name)
+                    .accessibilityIdentifier("channel-search")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { shell?.push(.newThread(channel: channel.id)) } label: { BarSymbol.newThread.image }
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
@@ -112,6 +121,11 @@ public struct ChannelScreenView: View {
                 people = false
                 shell?.push(.thread(id))
             }
+        }
+        .onAppear {
+            guard searchOpens else { return }
+            searchOpens = false
+            shell?.push(.search(channel: channel.id))
         }
         .turnsWithTheDay($day)
         .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }

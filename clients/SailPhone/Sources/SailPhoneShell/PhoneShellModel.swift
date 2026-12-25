@@ -26,6 +26,8 @@ public final class PhoneShellModel {
     public private(set) var serverAddress: String?
     /// The places last opened, newest first.
     public var recents: [Recent] { kept.items }
+    /// What the person searched for last, newest first (``SearchRecents``).
+    public var searches: [String] { searched.items }
     /// How many times a place asked the Inbox to show its open list (Home's Show all under Needs you): the Inbox chooses it each time.
     public private(set) var inboxOpenListAsked = 0
 
@@ -40,6 +42,7 @@ public final class PhoneShellModel {
     /// The tab a regular width gave way from (Home with nothing opened has no page there), so a compact width gets it back.
     @ObservationIgnored private var settledFrom: PhoneTab?
     private var kept = Recents()
+    private var searched = SearchRecents()
 
     /// A shell signed out or, given `phase`, signed in and at `selection`. What is kept for a person (the places last opened, the tab
     /// shown) is kept in `defaults`, none where it is nil.
@@ -147,6 +150,7 @@ public final class PhoneShellModel {
         leftScope = forgetting ? nil : scope
         scope = nil
         kept = Recents()
+        searched = SearchRecents()
     }
 
     // MARK: Going somewhere
@@ -335,6 +339,7 @@ public final class PhoneShellModel {
         self.scope = scope
         guard let scope, let defaults else { return }
         kept = Recents.read(scope: scope, from: defaults)
+        searched = SearchRecents.read(scope: scope, from: defaults)
         tab = defaults.string(forKey: Self.tabKey(scope: scope)).flatMap(PhoneTab.init(rawValue:)) ?? .home
     }
 
@@ -344,9 +349,22 @@ public final class PhoneShellModel {
         if let scope, let defaults { kept.write(scope: scope, to: defaults) }
     }
 
-    /// Takes what was kept for `scope` off the device: its Recent and its tab.
+    /// `query` was searched for: it is the newest of the searches kept.
+    public func remember(search query: String) {
+        searched.remember(query)
+        if let scope, let defaults { searched.write(scope: scope, to: defaults) }
+    }
+
+    /// The person cleared the searches kept.
+    public func forgetSearches() {
+        searched = SearchRecents()
+        if let scope, let defaults { defaults.removeObject(forKey: SearchRecents.key(scope: scope)) }
+    }
+
+    /// Takes what was kept for `scope` off the device: its Recent, its searches and its tab.
     private static func forget(scope: String, in defaults: UserDefaults) {
         defaults.removeObject(forKey: Recents.key(scope: scope))
+        defaults.removeObject(forKey: SearchRecents.key(scope: scope))
         defaults.removeObject(forKey: tabKey(scope: scope))
     }
 
@@ -362,7 +380,7 @@ public final class PhoneShellModel {
     private func exists(_ destination: PhoneDestination) -> Bool {
         guard let me else { return false }
         switch destination {
-        case let .channel(id), let .newThread(channel: id?): return me.channels.contains { $0.id == id }
+        case let .channel(id), let .newThread(channel: id?), let .search(channel: id?): return me.channels.contains { $0.id == id }
         default: return true
         }
     }

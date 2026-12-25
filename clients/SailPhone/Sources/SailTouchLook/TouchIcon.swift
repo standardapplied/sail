@@ -80,13 +80,15 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case hideKeyboard = "keyboard.chevron.compact.down"
     /// Share, on an artifact's page.
     case share = "square.and.arrow.up"
+    /// Search, on a channel's page: its search, narrowed to it.
+    case search = "magnifyingglass"
 
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
         case .back: .tall
         case .share: .upright
-        case .newThread, .more: .square
+        case .newThread, .more, .search: .square
         }
     }
 

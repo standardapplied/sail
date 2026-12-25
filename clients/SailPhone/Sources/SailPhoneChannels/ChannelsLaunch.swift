@@ -22,6 +22,15 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var rename: Rename?
     /// An artifact's page opens with the confirmation to share it up, where its file is one the app refuses to open.
     public var artifactShare = false
+    /// Search opens with these words typed and asked; then, once they are found, these next words typed.
+    public var search: String?
+    public var searchNext: String?
+    /// Search opens on this scope (`threads`, `messages`, `people`, `artifacts`).
+    public var searchScope: String?
+    /// Searches the person made before, newest first, kept as Search opens.
+    public var searchRecents: [String] = []
+    /// A channel's page opens its search, narrowed to it, as it shows.
+    public var searchOpens = false
 
     public enum Activity: Equatable, Sendable {
         case medium, large

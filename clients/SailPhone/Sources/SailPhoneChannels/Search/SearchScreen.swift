@@ -1,71 +1,300 @@
+import SailAPI
 import SailDesign
+import SailPanels
 import SailPhoneSession
+import SailPhoneShell
+import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Search, pushed over Home from its field: the field at the top, focused as the page comes, and under it the one hint of what it
-/// finds. The search itself (`GET /v1/search`, WIRE.md section 4x) is its own slice; this page is where it lands, and Home only pushes
-/// it (``PhoneDestination/search``).
+/// Search, pushed over Home from its field, or over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za): the
+/// field at the top, focused as the page comes; the scopes under it; then, before two characters are typed, the searches the person
+/// made before (kept on the device, ``PhoneShellModel/searches``), and once they are, what the server found, as they type. All shows
+/// a few of each kind and Show all for more, which chooses that kind's scope, a page at a time.
+///
+/// What it holds and asks is its ``SearchModel``'s, which asks with care (one read at a time, after a pause in typing, never twice
+/// for the same query). While a new query is read, what the last one found stays and the field's lens turns to the busy ring, so the
+/// page never flashes to empty. A first search with nothing to show yet draws skeleton rows past the design's 150 ms. Nothing found,
+/// a failure and a refusal are said in a line, the server's words for the last two.
+///
+/// A thread or a message opens its thread, pushed; an artifact its preview. A person has nothing to open on the phone yet: their row
+/// offers Copy handle. What it found is a snapshot: a row does not follow its thread; the thread opened is read fresh, and says so
+/// where it is no longer the person's to see.
 public struct SearchScreen: View {
     let session: PhoneSession
-    @State private var query = ""
+    let channel: String?
+    let launch: ChannelsLaunch
+    @State private var model: SearchModel
+    @State private var text = ""
+    @State private var launched = false
+    @State private var linesCache = SearchLinesCache()
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
+    @Environment(\.phoneShell) private var shell
 
-    public init(session: PhoneSession) {
+    /// The search of `session`, narrowed to channel `channel` where one is given (its id).
+    public init(session: PhoneSession, channel: String? = nil, launch: ChannelsLaunch = ChannelsLaunch()) {
         self.session = session
+        self.channel = channel
+        self.launch = launch
+        let store = session.store
+        _model = State(initialValue: SearchModel(channel: channel, reach: { [weak store] in store?.searcher }))
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            field
-            Spacer(minLength: 0)
-            hint
-            Spacer(minLength: 0)
-            Spacer(minLength: 0)
+            SearchField(
+                text: $text, reading: model.reading, channel: channelName, focused: $focused, submit: submit,
+                everywhere: { model.everywhere() }
+            )
+            if model.tooLong {
+                Text(SearchWords.tooLong)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .padding(.horizontal, Look.Space.xl)
+                    .padding(.bottom, Look.Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("search-too-long")
+            }
+            SearchScopes(chosen: model.scope) { model.choose($0) }
+                .padding(.bottom, Look.Space.xs)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(SearchWords.title)
-        .onAppear { focused = true }
+        .onChange(of: text) { _, typed in model.type(typed) }
+        .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
+        .onAppear(perform: arrive)
         .accessibilityIdentifier("search-screen")
     }
 
-    private var field: some View {
-        HStack(spacing: Look.Space.s) {
-            Image(systemName: Symbol.lens.rawValue)
-                .sailSymbol(.s, weight: .medium)
-                .foregroundStyle(Color(look.textTertiary))
-                .accessibilityHidden(true)
-            TextField(SearchWords.prompt, text: $query)
-                .sailText(.body)
-                .foregroundStyle(Color(look.text))
-                .focused($focused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("search-field")
-        }
-        .padding(.horizontal, Look.Space.m)
-        .frame(minHeight: height)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-        .padding(.horizontal, Look.Space.l)
-        .padding(.vertical, Look.Space.xs)
+    /// The channel the search is narrowed to, by name, while it is.
+    private var channelName: String? {
+        model.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
     }
 
-    private var hint: some View {
-        VStack(spacing: Look.Space.s) {
-            Text(SearchWords.hintTitle).sailTitle(.heading).foregroundStyle(Color(look.text))
-            Text(SearchWords.hint).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
+    /// The first arrival focuses the field; coming Back from what a result opened leaves the keyboard down and the list where it was.
+    private func arrive() {
+        guard !launched else { return }
+        launched = true
+        focused = true
+        for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
+        if let scope = launch.searchScope.flatMap(SearchModel.Scope.init(rawValue:)) { model.choose(scope) }
+        if let query = launch.search {
+            text = query
+            model.type(query)
+            model.submit()
         }
-        .padding(.horizontal, Look.Space.xxl)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The launch's second query, typed once the first has landed: a frame of a search read over what the last one found.
+    private func typeNext(after key: SearchModel.Key?) {
+        guard let next = launch.searchNext, key?.query == launch.search, text != next else { return }
+        text = next
+    }
+
+    private func submit() {
+        model.submit()
+        remember()
+    }
+
+    /// The query is kept as one of the person's searches: on Return, and as they open something it found.
+    private func remember() {
+        if model.asks { shell?.remember(search: model.query) }
+    }
+
+    // MARK: What the page shows
+
+    @ViewBuilder
+    private var content: some View {
+        if !model.asks || (model.tooLong && model.shown == nil) {
+            before
+        } else if let failure = model.failure {
+            failed(failure)
+        } else if let shown = model.shown {
+            found(shown)
+        } else {
+            TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.searching)
+                .padding(.horizontal, Look.Space.xl)
+                .padding(.top, Look.Space.s)
+        }
+    }
+
+    /// Before two characters: the searches made before, or the one hint of what it finds.
+    @ViewBuilder
+    private var before: some View {
+        let searches = shell?.searches ?? []
+        if searches.isEmpty {
+            HomeMessage(title: SearchWords.hintTitle, words: SearchWords.hint, action: nil) {}
+                .accessibilityElement(children: .combine)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    SearchRecentHead { shell?.forgetSearches() }
+                    ForEach(searches, id: \.self) { query in
+                        SearchRecentRow(query: query) {
+                            text = query
+                            model.type(query)
+                            submit()
+                        }
+                    }
+                }
+                .padding(.bottom, Look.Space.xxl)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    /// A failure in the server's words: Try again where asking again may mend it; a refusal of the query or of the channel, the way
+    /// out of it instead.
+    private func failed(_ failure: SailError) -> some View {
+        let refused = failure.refusesTheAsk
+        let narrowed = model.channel != nil && failure.refusal == .known(.notFound)
+        let action = narrowed ? SearchWords.everywhere : (failure.mayTryAgain && !refused ? Said.tryAgain : nil)
+        return HomeMessage(title: refused || narrowed ? SearchWords.refused : SearchWords.cannotSearch, words: failure.description, action: action) {
+            if narrowed { model.everywhere() } else { model.retry() }
+        }
+        .accessibilityIdentifier("search-failed")
+    }
+
+    @ViewBuilder
+    private func found(_ shown: SearchModel.Results) -> some View {
+        if shown.isEmpty {
+            nothing(shown.key)
+        } else {
+            let drawn = lines(of: shown)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if shown.key.scope == .all { all(drawn, shown) } else { scoped(drawn, shown) }
+                }
+                .padding(.bottom, Look.Space.xxl)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .id(shown.key)
+        }
+    }
+
+    /// Nothing found: the query in quotes and, where the search was narrowed, what it looked through and the way to look everywhere.
+    private func nothing(_ key: SearchModel.Key) -> some View {
+        let name = key.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
+        let narrowed = SearchWords.narrowed(scope: key.scope, channel: name)
+        return HomeMessage(
+            title: SearchWords.none(Shown(key.query).text), words: narrowed ?? "", action: narrowed == nil ? nil : (key.channel != nil ? SearchWords.everywhere : SearchWords.allKinds)
+        ) {
+            if key.channel != nil { model.everywhere() } else { model.choose(.all) }
+        }
+        .accessibilityIdentifier("search-none")
+    }
+
+    /// All: each kind with something found, a few rows, its count where all of it is read, and Show all where there is more.
+    @ViewBuilder
+    private func all(_ lines: SearchLines, _ shown: SearchModel.Results) -> some View {
+        section(.threads, shown) { ForEach(lines.threads.prefix(Self.few)) { thread($0) } }
+        section(.messages, shown) { ForEach(lines.messages.prefix(Self.few)) { message($0) } }
+        section(.people, shown) { ForEach(lines.people.prefix(Self.few)) { person($0) } }
+    }
+
+    /// How many rows of each kind All shows.
+    static let few = SearchModel.allLimit - 1
+
+    @ViewBuilder
+    private func section(_ kind: SearchModel.Scope, _ shown: SearchModel.Results, @ViewBuilder rows: () -> some View) -> some View {
+        let count = shown.count(kind)
+        if count > 0 {
+            let whole = shown.whole(kind)
+            ChannelGroupHead(title: SearchWords.name(kind), count: shown.counted(kind)).equatable()
+            rows()
+            if !whole || count > Self.few {
+                HomeShowAllRow(words: SearchWords.showAll(kind)) { model.choose(kind) }
+                    .accessibilityIdentifier("search-show-all-" + kind.rawValue)
+            }
+        }
+    }
+
+    /// One scope: its rows, read on a page at a time as the end comes into sight.
+    @ViewBuilder
+    private func scoped(_ lines: SearchLines, _ shown: SearchModel.Results) -> some View {
+        let kind = shown.key.scope
+        ChannelGroupHead(title: SearchWords.name(kind), count: shown.counted(kind)).equatable()
+        switch kind {
+        case .threads: ForEach(lines.threads) { thread($0) }
+        case .messages: ForEach(lines.messages) { message($0) }
+        case .people: ForEach(lines.people) { person($0) }
+        case .artifacts: ForEach(lines.artifacts) { artifact($0) }
+        case .all: EmptyView()
+        }
+        if case .failed = model.paging {
+            HomeFailedRow(words: SearchWords.moreFailed, action: Said.tryAgain) { model.retry() }
+        } else if let next = shown.next, model.current {
+            TouchSkeletonRows([.page(glyph: true), .page(glyph: true)])
+                .padding(.horizontal, Look.Space.xl)
+                .task(id: next) { model.more() }
+        }
+    }
+
+    // MARK: Rows
+
+    private func thread(_ line: SearchLines.Thread) -> some View {
+        Button { open(.thread(line.id)) } label: { SearchThreadRow(line: line).equatable() }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("search-thread-" + line.id)
+    }
+
+    private func message(_ line: SearchLines.Message) -> some View {
+        Button { open(.thread(line.thread)) } label: { SearchMessageRow(line: line).equatable() }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("search-message-" + line.id)
+    }
+
+    private func person(_ line: SearchLines.Person) -> some View {
+        SearchPersonRow(line: line).equatable()
+            .contextMenu {
+                Button(SearchWords.copyHandle, systemImage: Symbol.person.rawValue) { UIPasteboard.general.string = line.handle.text }
+            }
+            .accessibilityIdentifier("search-person-" + line.id)
+    }
+
+    private func artifact(_ row: ArtifactRow) -> some View {
+        Button { open(.artifact(row.id)) } label: { ArtifactListRow(row: row).equatable() }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("search-artifact-" + row.id)
+    }
+
+    private func open(_ destination: PhoneDestination) {
+        remember()
+        shell?.push(destination)
+    }
+
+    /// The lines of `shown`, made once for each set of results (``SearchLinesCache``).
+    private func lines(of shown: SearchModel.Results) -> SearchLines {
+        let store = session.store
+        let now = Date()
+        return linesCache.lines(for: shown) { results in
+            SearchLines(
+                results, now: now, me: store.me.map { ($0.person.id, $0.person.name) }, member: member,
+                facts: { id in store.held(thread: id).map { store.row(of: $0, now: now) } }, artifact: { store.row(of: $0) }
+            )
+        }
+    }
+
+    /// Member `id` of channel `channel`, as the store holds the channel's members; nil where it holds none.
+    private func member(_ id: String, _ channel: String) -> Member? {
+        session.store.members[channel]?.first { $0.id == id }
     }
 }
 
-/// What Search says.
-enum SearchWords {
-    static let title = "Search"
-    static let prompt = "Search"
-    static let hintTitle = "Search your company"
-    static let hint = "Threads, messages and people in your channels."
+extension SailError {
+    /// The refusal's code, where it is the server's refusal.
+    var refusal: Open<ErrorCode>? {
+        if case let .refused(refused) = self { refused.code } else { nil }
+    }
+
+    /// Whether the server refused the query itself (too long, a character it does not take): asking again as it is cannot mend it.
+    var refusesTheAsk: Bool {
+        [.known(.invalidRequest), .known(.badRequest)].contains(refusal)
+    }
 }
