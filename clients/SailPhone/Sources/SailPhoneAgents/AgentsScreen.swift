@@ -18,6 +18,8 @@ struct AgentsScreen: View {
     @State private var held: HeldAgentsFeed
     @State private var asksPauseAll = false
     @State private var still = StillShown()
+    /// The skeleton of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -40,10 +42,10 @@ struct AgentsScreen: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let banner = panel.banner { AgentsBanner(banner: banner) { feed.holdAll(false) } }
                 switch panel.state {
-                case .reading: AgentsLoader()
-                case let .failed(words, again): AgentsFailed(words: words, again: again) { feed.tryAgain() }
-                case .empty: AgentsEmpty()
-                case .listed: sections(panel)
+                case .reading: AgentsLoader { arrived = true }
+                case let .failed(words, again): AgentsFailed(words: words, again: again) { feed.tryAgain() }.transition(TouchLoader.arrival(arrived))
+                case .empty: AgentsEmpty().transition(TouchLoader.arrival(arrived))
+                case .listed: Group { sections(panel) }.transition(TouchLoader.arrival(arrived))
                 }
             }
             .padding(.bottom, Look.Space.xxl)
@@ -109,7 +111,7 @@ struct AgentsScreen: View {
         }
         if panel.pausesAll {
             VStack(alignment: .leading, spacing: Look.Space.xs) {
-                RowButton(AgentWords.pauseAll, busy: panel.pauseAll?.busy == true) { asksPauseAll = true }
+                RowButton(AgentWords.pauseAll, busy: panel.pauseAll?.busy == true, saying: AgentWords.pausingAll) { asksPauseAll = true }
                     .accessibilityIdentifier("agents-pause-all")
                 if let refusal = panel.pauseAll?.refusal {
                     RefusalLine(words: AgentWords.pauseAllFailed + " " + refusal) { feed.letGoHold() }
@@ -220,7 +222,7 @@ private struct AgentsBanner: View {
                     .foregroundStyle(Color(look.text))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if banner.resumes {
-                    RowButton(AgentWords.resumeAll, busy: banner.busy, action: resume)
+                    RowButton(AgentWords.resumeAll, busy: banner.busy, saying: AgentWords.resumingAll, action: resume)
                         .accessibilityIdentifier("agents-resume-all")
                 }
             }
@@ -284,8 +286,10 @@ struct RefusalLine: View {
 
 /// The first read's wait: skeleton rows of the list's shape after the design's delay, the words of what it waits on after three seconds.
 private struct AgentsLoader: View {
+    let shown: () -> Void
+
     var body: some View {
-        TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: AgentWords.waitingOn, said: AgentWords.reading)
+        TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: AgentWords.waitingOn, said: AgentWords.reading, shown: shown)
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.xl)
     }

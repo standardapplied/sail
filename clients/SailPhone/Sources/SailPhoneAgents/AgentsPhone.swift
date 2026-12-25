@@ -1,3 +1,4 @@
+import SailPanels
 import SailPhoneSession
 import SailPhoneShell
 import SwiftUI
@@ -35,4 +36,10 @@ public enum AgentsPhone {
             AnyView(AgentScreen(session: context.session, agent: id, reading: reading, asksRunNow: launch.asksRunNow))
         }
     }
+}
+
+extension AgentWords {
+    /// What an act's button says while the person's write is on its way.
+    static let resuming = "Resuming", pausing = "Pausing", starting = "Starting"
+    static let pausingAll = "Pausing all agents", resumingAll = "Resuming all"
 }

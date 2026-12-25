@@ -16,6 +16,9 @@ struct AgentScreen: View {
     @State private var held: HeldAgentsFeed
     @State private var asksRunNow: Bool
     @State private var still = StillShown()
+    /// The skeleton of the page's first read showed, and of its runs: what takes each one's place fades in.
+    @State private var arrived = false
+    @State private var runsArrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -33,11 +36,11 @@ struct AgentScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 switch page?.state {
-                case .shown?: if let page { shown(page) }
-                case let .failed(words, again)?: AgentsFailed(words: words, again: again) { feed.tryAgain() }
-                case .gone?: gone
+                case .shown?: if let page { Group { shown(page) }.transition(TouchLoader.arrival(arrived)) }
+                case let .failed(words, again)?: AgentsFailed(words: words, again: again) { feed.tryAgain() }.transition(TouchLoader.arrival(arrived))
+                case .gone?: gone.transition(TouchLoader.arrival(arrived))
                 case .reading?, nil:
-                    TouchLoader(Array(repeating: .page(glyph: false), count: 4), waitsOn: AgentWords.waitingOn, said: AgentWords.reading)
+                    TouchLoader(Array(repeating: .page(glyph: false), count: 4), waitsOn: AgentWords.waitingOn, said: AgentWords.reading) { arrived = true }
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.xl)
                 }
@@ -135,7 +138,7 @@ struct AgentScreen: View {
     @ViewBuilder private func runs(_ runs: AgentPageModel.Runs) -> some View {
         switch runs {
         case .reading:
-            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: "Reading its runs")
+            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: "Reading its runs") { runsArrived = true }
                 .padding(.horizontal, Look.Space.xl)
         case let .failed(words, again):
             VStack(alignment: .leading, spacing: Look.Space.xs) {
@@ -149,6 +152,7 @@ struct AgentScreen: View {
             }
             ForEach(rows) { row in
                 RunRowView(row: row) { if let thread = row.thread { shell?.push(.thread(thread)) } }
+                    .transition(TouchLoader.arrival(runsArrived))
             }
             if more {
                 Button { feed.moreRuns() } label: {
@@ -231,10 +235,7 @@ private struct AgentActs: View {
             VStack(alignment: .leading, spacing: Look.Space.s) {
                 if let primary = page.primary {
                     Button { act(primary) } label: {
-                        HStack(spacing: Look.Space.s) {
-                            if page.busy == .resume { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
-                            Text(Self.words(primary)).frame(maxWidth: .infinity)
-                        }
+                        BusyLabel(Self.words(primary), busy: Self.busy(primary, page.busy), saying: Self.busyWords(primary)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(CardButtonStyle(kind: .primary, look: look))
                     .disabled(page.busy != nil)
@@ -259,7 +260,7 @@ private struct AgentActs: View {
 
     @ViewBuilder private var quiet: some View {
         ForEach(page.acts, id: \.self) { one in
-            RowButton(Self.words(one), busy: Self.busy(one, page.busy)) { act(one) }
+            RowButton(Self.words(one), busy: Self.busy(one, page.busy), saying: Self.busyWords(one)) { act(one) }
                 .accessibilityIdentifier("agent-act-\(Self.id(one))")
         }
     }
@@ -271,6 +272,16 @@ private struct AgentActs: View {
         case .pause: AgentWords.pause
         case .openDesk: AgentWords.openDesk
         case .signIn: AgentWords.signIn
+        }
+    }
+
+    /// What a button says while what it sent is on its way.
+    static func busyWords(_ act: AgentPageModel.Act) -> String? {
+        switch act {
+        case .resume: AgentWords.resuming
+        case .runNow: AgentWords.starting
+        case .pause: AgentWords.pausing
+        case .openDesk, .signIn: nil
         }
     }
 

@@ -95,7 +95,7 @@ struct AgentRowView: View {
         case .resume?:
             HStack(spacing: Look.Space.s) {
                 if let mark = row.mark { StatusGlyphView(glyph: mark.glyph, side: StatusGlyph.least) }
-                RowButton(AgentWords.resume, busy: row.busy) { act(row) }
+                RowButton(AgentWords.resume, busy: row.busy, saying: AgentWords.resuming) { act(row) }
                     .accessibilityIdentifier("agent-resume-\(row.id)")
             }
         case let .signIn(harness, named)?:
