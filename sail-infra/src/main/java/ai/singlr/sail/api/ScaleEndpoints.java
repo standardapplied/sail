@@ -13,6 +13,7 @@ import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -162,6 +163,8 @@ final class ScaleEndpoints {
     body.put("messages", result.messages().stream().map(ScaleEndpoints::searchMessage).toList());
     body.put("threads", result.threads().stream().map(ScaleEndpoints::searchThread).toList());
     body.put("people", result.people().stream().map(ScaleEndpoints::searchPerson).toList());
+    body.put("artifacts", result.artifacts().stream().map(ScaleEndpoints::searchArtifact).toList());
+    body.put("more", searchMore(result.more()));
     result.next().ifPresent(next -> body.put("next", next));
     return MessagingViews.positioned(body, positioned.seq());
   }
@@ -175,8 +178,11 @@ final class ScaleEndpoints {
     map.put("thread_title", hit.threadTitle());
     map.put("seq", hit.seq());
     map.put("author", hit.authorId());
+    map.put("author_name", hit.authorName());
+    map.put("author_kind", hit.authorKind());
     map.put("text", hit.text());
     map.put("snippet", hit.snippet());
+    putMatches(map, hit.matches());
     map.put("at", DateTimeUtils.format(hit.at()));
     return map;
   }
@@ -188,6 +194,7 @@ final class ScaleEndpoints {
     map.put("channel_name", hit.channelName());
     map.put("title", hit.title());
     map.put("snippet", hit.snippet());
+    putMatches(map, hit.matches());
     map.put("activity", hit.activity());
     map.put("last_at", DateTimeUtils.format(hit.lastAt()));
     map.put("visibility", hit.visibility().wire());
@@ -200,5 +207,65 @@ final class ScaleEndpoints {
     map.put("handle", hit.handle());
     map.put("name", hit.name());
     return map;
+  }
+
+  private static Map<String, Object> searchArtifact(SearchStore.ArtifactHit hit) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", hit.id());
+    map.put("title", hit.title());
+    map.put("kind", hit.kind().wire());
+    map.put("mime_type", hit.mimeType());
+    map.put("filename", hit.filename());
+    map.put("content_hash", hit.contentHash());
+    map.put("size_bytes", hit.sizeBytes());
+    map.put("scope", hit.scope().wire());
+    if (hit.channelId() != null) {
+      map.put("channel_id", hit.channelId());
+    }
+    if (hit.channelName() != null) {
+      map.put("channel_name", hit.channelName());
+    }
+    if (hit.threadId() != null) {
+      map.put("thread_id", hit.threadId());
+    }
+    map.put("owner_id", hit.ownerId());
+    map.put("created_by", hit.createdBy());
+    if (hit.workspacePath() != null) {
+      map.put("workspace_path", hit.workspacePath());
+    }
+    if (hit.sourceUrl() != null) {
+      map.put("source_url", hit.sourceUrl());
+    }
+    map.put("content_url", "/v1/artifacts/" + hit.id() + "/content");
+    map.put("snippet", hit.snippet());
+    putMatches(map, hit.matches());
+    map.put("created_at", DateTimeUtils.format(hit.createdAt()));
+    map.put("updated_at", DateTimeUtils.format(hit.updatedAt()));
+    return map;
+  }
+
+  private static Map<String, Object> searchMore(SearchStore.More more) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("messages", more.messages());
+    map.put("threads", more.threads());
+    map.put("people", more.people());
+    map.put("artifacts", more.artifacts());
+    return map;
+  }
+
+  private static void putMatches(Map<String, Object> map, List<SearchStore.MatchRange> matches) {
+    if (!matches.isEmpty()) {
+      map.put(
+          "matches",
+          matches.stream()
+              .map(
+                  range -> {
+                    var entry = new LinkedHashMap<String, Object>();
+                    entry.put("start", range.start());
+                    entry.put("length", range.length());
+                    return entry;
+                  })
+              .toList());
+    }
   }
 }

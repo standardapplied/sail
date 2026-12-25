@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts?q=Northwind"
+  },
+  "response": {
+    "body": {
+      "artifacts": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000155",
+          "content_hash": "3519cc11274790a04b9b647d2b9480b3f9958f5a530e355c771a20a0ead2f4c9",
+          "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000156/content",
+          "created_at": "2026-11-27T09:00:01.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "filename": "northwind-q4-model.xlsx",
+          "id": "00000000-0000-7000-8000-000000000156",
+          "kind": "sheet",
+          "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "scope": "channel",
+          "size_bytes": 19,
+          "source_url": "https://drive.google.com/file/d/northwind-q4-model",
+          "title": "Northwind Q4 board model",
+          "updated_at": "2026-11-27T09:00:01.000Z"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000155",
+          "content_hash": "c706b2f336de4d27c490550ce4faff79e2d7fe4745c40cb3400b86a5c45689f1",
+          "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000157/content",
+          "created_at": "2026-11-27T09:00:00.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "filename": "northwind-q4-summary.md",
+          "id": "00000000-0000-7000-8000-000000000157",
+          "kind": "doc",
+          "mime_type": "text/markdown",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "scope": "thread",
+          "size_bytes": 29,
+          "thread_id": "00000000-0000-7000-8000-000000000158",
+          "title": "Northwind Q4 executive summary",
+          "updated_at": "2026-11-27T09:00:00.000Z",
+          "workspace_path": "docs/northwind-q4-summary.md"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

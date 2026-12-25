@@ -5,13 +5,22 @@
   },
   "response": {
     "body": {
+      "artifacts": [],
       "messages": [
         {
           "at": "2026-11-27T09:00:00.000Z",
           "author": "fde_00000000000000000000000000000001",
+          "author_kind": "person",
+          "author_name": "Sam",
           "channel_id": "00000000-0000-7000-8000-000000000091",
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000092.1",
+          "matches": [
+            {
+              "length": 9,
+              "start": 9
+            }
+          ],
           "seq": 1,
           "snippet": "Drafting Northwind pricing clause for review.",
           "text": "Drafting Northwind pricing clause for review.",
@@ -21,9 +30,17 @@
         {
           "at": "2026-11-27T09:00:00.000Z",
           "author": "fde_00000000000000000000000000000001",
+          "author_kind": "person",
+          "author_name": "Sam",
           "channel_id": "00000000-0000-7000-8000-000000000091",
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000093.1",
+          "matches": [
+            {
+              "length": 9,
+              "start": 10
+            }
+          ],
           "seq": 1,
           "snippet": "Completed Northwind onboarding handoff.",
           "text": "Completed Northwind onboarding handoff.",
@@ -31,6 +48,12 @@
           "thread_title": "Northwind onboarding checklist"
         }
       ],
+      "more": {
+        "artifacts": false,
+        "messages": false,
+        "people": false,
+        "threads": false
+      },
       "people": [],
       "query": "Northwind",
       "schema_version": 1,
@@ -41,6 +64,12 @@
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000092",
           "last_at": "2026-11-27T09:00:00.000Z",
+          "matches": [
+            {
+              "length": 9,
+              "start": 0
+            }
+          ],
           "snippet": "Northwind Q4 renewal",
           "title": "Northwind Q4 renewal",
           "visibility": "channel"
@@ -51,6 +80,12 @@
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000093",
           "last_at": "2026-11-27T09:00:00.000Z",
+          "matches": [
+            {
+              "length": 9,
+              "start": 0
+            }
+          ],
           "snippet": "Northwind onboarding checklist",
           "title": "Northwind onboarding checklist",
           "visibility": "channel"

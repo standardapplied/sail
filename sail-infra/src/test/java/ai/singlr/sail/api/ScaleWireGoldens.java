@@ -423,8 +423,7 @@ final class ScaleWireGoldens {
     }
   }
 
-  private static void pinBase64Cursor(
-      WireGoldensTest.Recorder recorder, String token, List<String> uuids) {
+  static void pinBase64Cursor(WireGoldensTest.Recorder recorder, String token, List<String> uuids) {
     var decoded = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.US_ASCII);
     var canonical = decoded;
     for (var id : uuids) {
