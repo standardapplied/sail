@@ -173,6 +173,9 @@ import Testing
 
     // MARK: The app around the sheet
 
+    /// A moment before the recorded flows end (`expires_at` in the goldens), so the sheet's clock asks nothing of them in a test.
+    private static let beforeTheRecordedEnd = Date(timeIntervalSince1970: 1_795_000_000)
+
     /// The sheets over a window of their own, reaching `server` as the person, Codex signed in by a code entered on its page, told of
     /// the app by `center` and copying to `pasteboard`.
     private func sheets(_ server: GuidedServer, center: NotificationCenter, pasteboard: NSPasteboard, active: Bool = true) throws -> (AgentSignInSheets, NSWindow) {
@@ -180,7 +183,8 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         let codex = CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [], signedIn: false, signInFlow: .known(.deviceCode))
         let made = AgentSignInSheets(
-            client: { client }, listed: { $0 == "codex" ? codex : nil }, window: { window }, look: .light, mono: .system, serif: .system, center: center
+            client: { client }, listed: { $0 == "codex" ? codex : nil }, window: { window }, look: .light, mono: .system, serif: .system, center: center,
+            now: { Self.beforeTheRecordedEnd }
         )
         made.pasteboard = pasteboard
         made.open = { _ in }

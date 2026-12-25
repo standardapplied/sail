@@ -48,12 +48,12 @@ final class AgentSignInSheets {
 
     /// `client` is the API as the person signed in now, nil where the server is not asked; `listed` the agents' list's entry for a
     /// harness, as the store holds it; `window` the window its sheet stands on; `center` where the app says it came to the front,
-    /// left it, or quits.
+    /// left it, or quits; `now` the clock a flow's end is told by.
     init(
         client: @escaping @MainActor () -> SailClient?, listed: @escaping @MainActor (String) -> CompanyAgent?, window: @escaping @MainActor () -> NSWindow?,
-        look: Look, mono: MonoFaces, serif: SerifFaces, center: NotificationCenter = .default
+        look: Look, mono: MonoFaces, serif: SerifFaces, center: NotificationCenter = .default, now: @escaping @MainActor () -> Date = { Date() }
     ) {
-        guided = GuidedSignIns(client: client, signedIn: { listed($0)?.signedIn == true })
+        guided = GuidedSignIns(client: client, signedIn: { listed($0)?.signedIn == true }, now: now)
         flows = { listed($0)?.signInFlow }
         self.window = window
         self.look = look
