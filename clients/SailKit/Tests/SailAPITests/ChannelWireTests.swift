@@ -49,6 +49,7 @@ private let (renamed, renamedDesk) = ("00000000-0000-7000-8000-000000000121", "0
 /// The recorded sign-ins the server drives (WIRE.md 4zk): Claude Code's, Codex's, one whose code the harness refused, one expired.
 private let (guidedClaude, guidedCodex) = ("sflow_00000000000000000000000000000001", "sflow_00000000000000000000000000000003")
 private let (guidedRefused, guidedExpired) = ("sflow_00000000000000000000000000000002", "sflow_00000000000000000000000000000005")
+private let (guidedBusy, guidedSlow) = ("sflow_00000000000000000000000000000006", "sflow_00000000000000000000000000000007")
 /// The channel whose members carry their sign-in to a harness (4zj, P4), and the one whose default company agent is paused (P2).
 private let (harnessAuthed, pausedDefault) = ("00000000-0000-7000-8000-000000000129", "00000000-0000-7000-8000-000000000124")
 /// The channel and thread the channel menu's writes were recorded on (I20).
@@ -250,6 +251,12 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     }),
     "refusal-agent-sign-in-expired": (.conflict, {
         _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedExpired, code: try sent("refusal-agent-sign-in-expired", "code")))
+    }),
+    "refusal-agent-sign-in-code-busy": (.signInBusy, {
+        _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedBusy, code: try sent("refusal-agent-sign-in-code-busy", "code")))
+    }),
+    "refusal-agent-sign-in-code-timed-out": (.signInTimedOut, {
+        _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedSlow, code: try sent("refusal-agent-sign-in-code-timed-out", "code")))
     }),
 ]
 
