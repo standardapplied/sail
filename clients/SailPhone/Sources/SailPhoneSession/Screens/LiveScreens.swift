@@ -34,6 +34,10 @@ public struct LiveScreens: PhoneScreens {
         /// A thread's artifacts, by the thread's id; one artifact's preview, by its id.
         public var artifacts: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
         public var artifact: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifact($0), $1) }
+        /// The company's agents, from the drawer.
+        public var agents: @MainActor (Context) -> AnyView
+        /// One company agent's page, by its routine's id.
+        public var agent: @MainActor (String, Context) -> AnyView
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
         /// What a regular width shows beside a tab's list while none of its pages is open; nil, the shell's own line.
@@ -50,6 +54,8 @@ public struct LiveScreens: PhoneScreens {
             newThread: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.newThread(channel: $0), $1) },
             search: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.search, $0) },
             working: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.working, $0) },
+            agents: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.agents, $0) },
+            agent: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.agent($0), $1) },
             channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil },
             empty: @escaping @MainActor (PhoneTab) -> AnyView? = { _ in nil }
         ) {
@@ -63,6 +69,8 @@ public struct LiveScreens: PhoneScreens {
             self.newThread = newThread
             self.search = search
             self.working = working
+            self.agents = agents
+            self.agent = agent
             self.channels = channels
             self.empty = empty
         }
@@ -87,7 +95,7 @@ public struct LiveScreens: PhoneScreens {
         switch destination {
         case .account:
             AccountScreen(app: app)
-        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact:
+        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -104,6 +112,8 @@ public struct LiveScreens: PhoneScreens {
                 case .working: destinations.working(context)
                 case let .artifacts(thread): destinations.artifacts(thread, context)
                 case let .artifact(id): destinations.artifact(id, context)
+                case .agents: destinations.agents(context)
+                case let .agent(id): destinations.agent(id, context)
                 case .account: EmptyView()
                 }
             }

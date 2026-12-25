@@ -346,6 +346,20 @@ public final class SessionStore {
     var agentAddsShown: String?
     /// The person's resumes of paused company agents, by routine, until the server answers and the members held say it resumed.
     public internal(set) var routineResumes: [String: RoutineResume] = [:]
+    /// The company's routines, read whole while the Agents page shows (``showAgents()``), and read again as the stream says they changed.
+    public internal(set) var routines: PageRead<[Routine]>?
+    /// The recent runs of each company agent whose page shows, by routine (``showRuns(of:limit:)``): one an agent page held, let go
+    /// with its last page.
+    public internal(set) var routineRuns: [String: RunsShown] = [:]
+    /// The person's pauses, resumes and runs of company agents from the Agents page, by routine: one a routine at a time, held until the
+    /// agents' list read after its answer says what it made, or while it failed.
+    public internal(set) var agentWrites: [String: AgentWrite] = [:]
+    /// The person's hold or release of every agent of the company (an admin's), until the server answers it, or while it failed.
+    public internal(set) var companyHold: CompanyHold?
+    /// The Agents page's hold of the agents' list and its reads in flight.
+    var agentsPage = AgentsPageHold()
+    /// The pulls to refresh waiting for an agents' read that goes after them, by how many had gone when each asked.
+    var agentsRefreshes: [(after: Int, done: CheckedContinuation<Void, Never>)] = []
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
@@ -515,6 +529,8 @@ public final class SessionStore {
         (channelWrites, threadDoneWrites, threadRenames) = ([:], [:], [:])
         queueWrites = [:]
         (routineResumes, agentAdds) = ([:], [:])
+        (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, [:], [:], nil, AgentsPageHold())
+        refreshed(sent: .max)
         letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
         letGoDownloads()

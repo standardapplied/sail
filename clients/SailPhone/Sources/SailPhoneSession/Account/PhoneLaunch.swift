@@ -28,6 +28,8 @@ public struct PhoneLaunch: Equatable, Sendable {
         case newThread(inChannelNamed: String?)
         /// A page pushed over the place it is opened from: a thread's artifacts over the thread, say.
         case over(PhoneDestination, PhoneDestination)
+        /// A company agent's page, by its routine's id, pushed over the Agents page.
+        case agent(String)
     }
 
     public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = [], markHeld: Double? = nil) {

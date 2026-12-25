@@ -36,7 +36,7 @@ struct SideColumn<Channels: View>: View {
 
     private func destinationRow(_ destination: PhoneDestination) -> some View {
         SideRow(
-            destination.title, isSelected: model.tab.root == destination, identifier: "side-" + destination.title.lowercased(),
+            destination.title, isSelected: model.isListed(destination), identifier: "side-" + destination.title.lowercased(),
             action: { model.select(destination) },
             leading: { RowSymbol(name: destination.symbol.rawValue) },
             trailing: {

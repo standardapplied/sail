@@ -179,11 +179,19 @@ public struct Routines: Codable, Equatable, Sendable {
     }
 }
 
-/// A routine as Configure lists it: its name, its channel, what wakes it and whether it is on.
+/// A routine as Configure lists it: its name, its channel, what wakes it and whether it is on; and, as the Agents page says a company
+/// agent (WIRE.md 4r, 4w, 4zf N3), whose it is, where it keeps its desk, every rule that wakes it, how its last run ended, when it runs
+/// next, and what it may spend and spent of API keys today. Each of those the server leaves out where it is empty.
 public struct Routine: Codable, Equatable, Sendable, Identifiable {
     /// What wakes a routine.
     public enum Trigger: String, Sendable {
         case schedule, webhook, manual
+    }
+
+    /// Where its runs write: a new thread each, or the one desk thread it keeps.
+    public enum ThreadMode: String, Sendable {
+        case newThread = "new_thread"
+        case reuseThread = "reuse_thread"
     }
 
     public let id: String
@@ -194,8 +202,27 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
     public let schedule: String?
     public let timezone: String?
     public let enabled: Bool
+    /// The person it runs as, whose sign-in its own runs take, and who (with an admin) may change, pause, resume or run it.
+    public let ownerID: String?
+    public let description: String?
+    public let threadMode: Open<ThreadMode>?
+    /// Its desk thread, where it keeps one.
+    public let threadID: String?
+    /// Every rule that wakes it besides its own schedule, oldest first (WIRE.md 4w, K4a).
+    public let triggers: [RoutineTrigger]?
+    /// Its latest run, and when it ended or started (N3).
+    public let lastRun: ChannelThread.Desk.Run?
+    /// The earliest of its own and its schedule rules' next runs; none while it is off (N3).
+    public let nextRunAt: Date?
+    /// Its cap on a UTC day's API-key spend, in cents (0 or none: no cap), and what it spent of it today.
+    public let dailyBudgetCents: Int?
+    public let dailySpentCents: Int?
 
-    public init(id: String, name: String, channelID: String, trigger: Open<Trigger>, schedule: String? = nil, timezone: String? = nil, enabled: Bool) {
+    public init(
+        id: String, name: String, channelID: String, trigger: Open<Trigger>, schedule: String? = nil, timezone: String? = nil, enabled: Bool,
+        ownerID: String? = nil, description: String? = nil, threadMode: Open<ThreadMode>? = nil, threadID: String? = nil, triggers: [RoutineTrigger]? = nil,
+        lastRun: ChannelThread.Desk.Run? = nil, nextRunAt: Date? = nil, dailyBudgetCents: Int? = nil, dailySpentCents: Int? = nil
+    ) {
         self.id = id
         self.name = name
         self.channelID = channelID
@@ -203,14 +230,155 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
         self.schedule = schedule
         self.timezone = timezone
         self.enabled = enabled
+        self.ownerID = ownerID
+        self.description = description
+        self.threadMode = threadMode
+        self.threadID = threadID
+        self.triggers = triggers
+        self.lastRun = lastRun
+        self.nextRunAt = nextRunAt
+        self.dailyBudgetCents = dailyBudgetCents
+        self.dailySpentCents = dailySpentCents
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, timezone, enabled
+        case id, name, timezone, enabled, description, triggers
         case channelID = "channel_id"
         case trigger = "trigger_kind"
         case schedule = "schedule_cron"
+        case ownerID = "owner_id"
+        case threadMode = "thread_mode"
+        case threadID = "thread_id"
+        case lastRun = "last_run"
+        case nextRunAt = "next_run_at"
+        case dailyBudgetCents = "daily_budget_cents"
+        case dailySpentCents = "daily_spent_cents"
     }
+}
+
+/// One rule that wakes a routine (WIRE.md 4r, `routine_triggers`): a schedule, an event in a channel, a webhook, or a person's hand;
+/// whether it is on; and, of a schedule, its cron, its zone and its next run.
+public struct RoutineTrigger: Codable, Equatable, Sendable, Identifiable {
+    public enum Kind: String, Sendable {
+        case schedule, event, webhook, manual
+    }
+
+    /// The event that wakes it: a thread made, or a task moved.
+    public enum Event: String, Sendable {
+        case threadAdded = "thread.added"
+        case taskChanged = "task.changed"
+    }
+
+    public let id: String
+    public let routineID: String
+    public let kind: Open<Kind>
+    public let enabled: Bool
+    public let scheduleCron: String?
+    public let timezone: String?
+    public let nextRunAt: Date?
+    public let eventType: Open<Event>?
+    public let eventChannelID: String?
+    public let eventStage: String?
+    public let hasWebhookSecret: Bool?
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public init(
+        id: String, routineID: String, kind: Open<Kind>, enabled: Bool = true, scheduleCron: String? = nil, timezone: String? = nil, nextRunAt: Date? = nil,
+        eventType: Open<Event>? = nil, eventChannelID: String? = nil, eventStage: String? = nil, hasWebhookSecret: Bool? = nil, createdAt: Date, updatedAt: Date
+    ) {
+        self.id = id
+        self.routineID = routineID
+        self.kind = kind
+        self.enabled = enabled
+        self.scheduleCron = scheduleCron
+        self.timezone = timezone
+        self.nextRunAt = nextRunAt
+        self.eventType = eventType
+        self.eventChannelID = eventChannelID
+        self.eventStage = eventStage
+        self.hasWebhookSecret = hasWebhookSecret
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, enabled, timezone
+        case routineID = "routine_id"
+        case scheduleCron = "schedule_cron"
+        case nextRunAt = "next_run_at"
+        case eventType = "event_type"
+        case eventChannelID = "event_channel_id"
+        case eventStage = "event_stage"
+        case hasWebhookSecret = "has_webhook_secret"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+/// A routine's recent runs, newest first (`GET /v1/routines/{id}/runs?limit=N`, WIRE.md 4p, 4u, 4v): as many as asked, to 100; the
+/// server offers no page past them.
+public struct RoutineRuns: Codable, Equatable, Sendable {
+    public let runs: [RoutineRun]
+
+    public init(runs: [RoutineRun]) {
+        self.runs = runs
+    }
+}
+
+/// One run of a routine: what started it (`schedule`, `manual:<person>`, `mention:<thread>`, ...), the thread it ran in, where it
+/// stands, when it started and ended, what it said of itself, and what it cost where an API key paid (`cost_cents` is left out where
+/// a subscription did, WIRE.md 4u K2f).
+public struct RoutineRun: Codable, Equatable, Sendable, Identifiable {
+    public enum Billing: String, Sendable {
+        case subscription
+        case apiKey = "api_key"
+    }
+
+    public let id: String
+    public let routineID: String
+    public let triggerSource: String?
+    public let threadID: String?
+    public let status: Open<ChannelThread.Desk.Run.Status>
+    public let billingSource: Open<Billing>?
+    public let costCents: Int?
+    public let summary: String?
+    public let error: String?
+    public let startedAt: Date
+    public let endedAt: Date?
+
+    public init(
+        id: String, routineID: String, triggerSource: String? = nil, threadID: String? = nil, status: Open<ChannelThread.Desk.Run.Status>,
+        billingSource: Open<Billing>? = nil, costCents: Int? = nil, summary: String? = nil, error: String? = nil, startedAt: Date, endedAt: Date? = nil
+    ) {
+        self.id = id
+        self.routineID = routineID
+        self.triggerSource = triggerSource
+        self.threadID = threadID
+        self.status = status
+        self.billingSource = billingSource
+        self.costCents = costCents
+        self.summary = summary
+        self.error = error
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, status, summary, error
+        case routineID = "routine_id"
+        case triggerSource = "trigger_source"
+        case threadID = "thread_id"
+        case billingSource = "billing_source"
+        case costCents = "cost_cents"
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+    }
+}
+
+/// What `PUT /v1/routines/{id}` sends to turn a routine off: `enabled` alone.
+private struct RoutineEnabled: Encodable {
+    let enabled: Bool
 }
 
 /// The company's skills (`GET /v1/skills`, WIRE.md 4p).
@@ -361,6 +529,27 @@ extension Endpoint where Response == NoContent {
     /// admin alone may (`403`). The routine it answers is not read: what it changed reaches the app by the stream.
     public static func resume(routine id: String) -> Self {
         Self(.post, Route.routines + [id], action: "resume")
+    }
+}
+
+extension Endpoint where Response == RoutineRuns {
+    /// The `limit` newest runs of routine `id` the caller sees (1 to 100).
+    public static func runs(ofRoutine id: String, limit: Int) -> Self {
+        Self(.get, Route.routines + [id, "runs"], query: [("limit", String(limit))])
+    }
+}
+
+extension Endpoint where Response == NoContent {
+    /// Turns routine `id` off (`PUT /v1/routines/{id}` with `enabled: false`, WIRE.md 4p): it is a company agent paused, which
+    /// ``resume(routine:)`` turns on again. Its owner or an admin alone may (`403`). What it changed reaches the app by the stream.
+    public static func pause(routine id: String) throws(SailError) -> Self {
+        Self(.put, Route.routines + [id], body: try SailJSON.encode(RoutineEnabled(enabled: false)))
+    }
+
+    /// Runs routine `id` now, by hand (`POST /v1/routines/{id}:run`, WIRE.md 4p): its owner or an admin alone may (`403`), and not
+    /// while a run of it is open (`409`). The run it answers is not read: it reaches the app by the stream, as every run does.
+    public static func runNow(routine id: String) -> Self {
+        Self(.post, Route.routines + [id], action: "run")
     }
 }
 

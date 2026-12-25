@@ -40,6 +40,8 @@ public struct PlaceholderScreens: PhoneScreens {
         case .working: "Every thread at work."
         case .artifacts: "What the agents of this thread published."
         case .artifact: "One artifact, shown."
+        case .agents: "The company's agents and what they are doing."
+        case .agent: "One agent: what it does and when it runs."
         }
     }
 }

@@ -1,4 +1,6 @@
+import SailAPI
 import SailPanels
+import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneInbox
 import SailPhoneSession
@@ -13,17 +15,19 @@ public struct AppLaunch: Equatable, Sendable {
     public var channels: ChannelsLaunch
     public var inbox: InboxLaunch
     public var terminals: TerminalsLaunch
+    public var agents: AgentsLaunch
     /// A sign-in's sheet up over the app once someone is signed in, as its launch asks.
     public var signIn: GuidedSignInLaunch?
 
     public init(
         phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch(),
-        signIn: GuidedSignInLaunch? = nil
+        agents: AgentsLaunch = AgentsLaunch(), signIn: GuidedSignInLaunch? = nil
     ) {
         self.phone = phone
         self.channels = channels
         self.inbox = inbox
         self.terminals = terminals
+        self.agents = agents
         self.signIn = signIn
     }
 }
@@ -61,11 +65,27 @@ public struct PhoneComposition {
         }
         destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
+        AgentsPhone.install(
+            into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
+        )
         self.app = app
         self.terminals = terminals
         signIns = SignInDoors(app: app, terminals: terminals)
         self.launch = launch.signIn
         screens = LiveScreens(app: app, destinations: destinations)
+    }
+}
+
+extension PhoneComposition {
+    /// What the person may do on the agents' pages, as their sign-in's `whoami` says it, read each time a page draws (so a sign-in read
+    /// again is followed); where it could not be read, nothing is offered and the refusal's words say why.
+    @MainActor
+    static func standing(_ app: PhoneApp?) -> AgentsStanding {
+        guard let app, let standing = app.flow.standing else { return AgentsStanding(nil) }
+        switch standing.whoami {
+        case let .success(whoami): return AgentsStanding(whoami)
+        case let .failure(refusal): return .unread(refusal.lines(on: app.device).joined(separator: " "))
+        }
     }
 }
 

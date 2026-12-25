@@ -26,11 +26,16 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case artifacts(thread: String)
     /// One artifact's preview, by its id: pushed over the list or the conversation it was opened from.
     case artifact(String)
+    /// The company's agents, from the drawer: who works on what, who runs next, who is paused.
+    case agents
+    /// One company agent's page, by its routine's id, over the Agents page or a thread.
+    case agent(String)
 
     public var id: Self { self }
 
-    /// The destinations the regular width's side column lists above the channels, in order.
-    public static let listed: [PhoneDestination] = [.inbox, .terminals]
+    /// The destinations the regular width's side column lists above the channels, in order: the compact width's tabs, then the
+    /// company's agents, which the compact width reaches from its drawer.
+    public static let listed: [PhoneDestination] = [.inbox, .terminals, .agents]
 
     /// Whether its page is a list with what it opens beside it: such a page wants the width the side column would take.
     public var holdsItsOwnList: Bool {
@@ -60,6 +65,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .working: "Working"
         case .artifacts: "Artifacts"
         case .artifact: "Artifact"
+        case .agents: "Agents"
+        case .agent: "Agent"
         }
     }
 
@@ -75,6 +82,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .search: .lens
         case .working: .home
         case .artifacts, .artifact: .document
+        case .agents, .agent: .agent
         }
     }
 

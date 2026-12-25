@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailPanels
+import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneComposition
 import SailPhoneInbox
@@ -70,6 +71,13 @@ import SailTouchChat
 ///     -artifacts none|failed|many   the demo thread's artifacts: none, a server that cannot list them, or 110 read in pages
 ///     -artifact-bytes hang|gone   an artifact's bytes stop arriving part of the way, or are refused as gone
 ///     -artifact-share             an artifact the app refuses to open opens with the confirmation to share it up
+///     -fake-agents busy|idle|paused|member|empty|failed|loading|many|pause-fails
+///                                 the demo's company agents (``DemoAgents``): one of each state; all at rest; every agent held; seen
+///                                 by a member who owns none; none; the list refused; never answered; 300 of them (default busy)
+///     -place agents, -place agent:NAME   the Agents page, or one agent's page over it: release, chief, deal, eng, court, scout,
+///                                 sweeper, pricing, outreach or close (``DemoAgents/Known``)
+///     -agent-run-now              an agent's page opens with Run now's question up
+///     -agents-pause-all           the Agents page holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -104,6 +112,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var guided: GuidedSignInScript?
     /// `-home`: how the demo plays Home's reads across channels.
     public var home = HomeScript.Mode.busy
+    /// `-fake-agents`: the demo's company agents.
+    public var agents = DemoAgents.Mode.busy
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
@@ -165,6 +175,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-artifacts": artifacts = arguments.next().flatMap(DemoArtifacts.Mode.init(rawValue:)) ?? .kinds
             case "-artifact-share": app.channels.artifactShare = true
             case "-artifact-bytes": artifactBytes = arguments.next().flatMap(DemoArtifacts.Bytes.init(rawValue:)) ?? .arrive
+            case "-fake-agents": agents = arguments.next().flatMap(DemoAgents.Mode.init(rawValue:)) ?? .busy
+            case "-agent-run-now": app.agents.asksRunNow = true
+            case "-agents-pause-all": app.agents.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -218,6 +231,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "newthread": .newThread(inChannelNamed: nil)
         case "search": .destination(.search)
         case "working": .destination(.working)
+        case "agents": .destination(.agents)
+        case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
@@ -234,6 +249,16 @@ public struct DemoLaunch: Equatable, Sendable {
         let parts = ids.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         return .over(.thread(parts[0]), .artifact(parts[1]))
+    }
+
+    /// `agent:NAME`: the Agents page with that agent's page over it.
+    private static func agent(_ name: String) -> PhoneLaunch.Place? {
+        let known = [
+            "release": DemoAgents.Known.release, "chief": DemoAgents.Known.chief, "deal": DemoAgents.Known.deal, "eng": DemoAgents.Known.engLead,
+            "court": DemoAgents.Known.court, "scout": DemoAgents.Known.scout, "sweeper": DemoAgents.Known.sweeper, "pricing": DemoAgents.Known.pricing,
+            "outreach": DemoAgents.Known.outreach, "close": DemoAgents.Known.close,
+        ]
+        return .agent(known[name] ?? name)
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -253,7 +278,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [HomeScript(mode: home), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

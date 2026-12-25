@@ -1,10 +1,25 @@
+import SailAPI
 import SailDesign
 @testable import SailPhoneShell
 import Testing
 
 struct DestinationTests {
-    @Test func theSideColumnListsInboxThenTerminals() {
-        #expect(PhoneDestination.listed == [.inbox, .terminals])
+    @Test func theSideColumnListsInboxThenTerminalsThenAgents() {
+        #expect(PhoneDestination.listed == [.inbox, .terminals, .agents])
+    }
+
+    /// A regular width reaches the Agents page from its side column, which stands chosen while the page, or an agent's over it, shows.
+    @MainActor
+    @Test func theSideColumnsAgentsRowStandsChosenWhileThePageShows() {
+        let me = Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [], inboxOpen: 0)
+        let model = PhoneShellModel(phase: .signedIn(me))
+        #expect(!model.isListed(.agents))
+        model.select(.agents)
+        #expect(model.isListed(.agents) && !model.isListed(.inbox))
+        model.push(.agent("a"))
+        #expect(model.isListed(.agents))
+        model.select(.inbox)
+        #expect(!model.isListed(.agents) && model.isListed(.inbox))
     }
 
     @Test func eachDestinationHasAnSFSymbol() {

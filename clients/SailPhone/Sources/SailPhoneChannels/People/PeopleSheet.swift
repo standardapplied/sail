@@ -2,6 +2,7 @@ import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneSession
+import SailPhoneShell
 import SailSession
 import SailTouchChat
 import SailTouchLook
@@ -34,6 +35,7 @@ struct PeopleSheet: View {
     @State private var watch: Int?
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.phoneShell) private var shell
     /// Whether the sheet still shows, which a sign-in's late answer asks before it takes the person to its terminal.
     @State private var still = StillShown()
 
@@ -59,6 +61,10 @@ struct PeopleSheet: View {
                     roster: roster(store), agentsFailed: agentsFailed(store), resumes: resumes(store), here: here,
                     adds: AddPeoplePage.offered(channel: channel, named: channelName(store), thread: here), open: open,
                     resume: { routine in if let channel { store.resume(routine: routine, in: channel) } },
+                    view: { routine in
+                        dismiss()
+                        shell?.push(.agent(routine))
+                    },
                     retry: { store.readCompanyAgents() }, still: still, letGo: { dismiss() }
                 )
                 .toolbar(.hidden, for: .navigationBar)
@@ -124,6 +130,27 @@ struct PeopleSheet: View {
     }
 }
 
+/// View agent, at the end of a company agent's row: a quiet info glyph in a finger's 44 pt, opening the agent's own page; the row's tap
+/// still opens its thread, as the owner ruled.
+struct ViewAgentButton: View {
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: Symbol.info.rawValue)
+                .sailSymbol(.s)
+                .foregroundStyle(Color(look.textTertiary))
+                .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tip(PeopleWords.viewAgent)
+        .accessibilityLabel(PeopleWords.viewAgent)
+        .accessibilityIdentifier("members-view-agent")
+    }
+}
+
 /// A page the sheet's foot pushes: from a channel, Add people to it; from a thread, Add agents to the thread, and apart from it Add
 /// people to the thread's channel, named, so the two are never taken for one another.
 struct AddPeoplePage: Hashable {
@@ -156,6 +183,8 @@ private struct PeopleSheetList: View {
     let adds: [AddPeoplePage]
     let open: @MainActor (String) -> Void
     let resume: (String) -> Void
+    /// Opens a company agent's own page over the place the sheet is over, the sheet let go first.
+    let view: @MainActor (String) -> Void
     let retry: () -> Void
     /// Whether the sheet still shows, and how it is let go: a sign-in's terminal is opened in its place.
     let still: StillShown
@@ -233,6 +262,7 @@ private struct PeopleSheetList: View {
     /// Resume at its end, busy while it is on its way, the server's refusal said under it in its words; a harness the person is signed
     /// out of offers Sign in, the same way. To VoiceOver one sentence, its desk the row's action and Resume a named one.
     private func agentRow(_ agent: PeopleRoster.Agent, now: Date) -> some View {
+        let company = agent.face.isCompanyAgent
         let desk = agent.opens(from: here)
         let outcome = resumes[agent.id]
         let busy = outcome == .underWay
@@ -252,6 +282,7 @@ private struct PeopleSheetList: View {
             } else if let harness = agent.signsIn {
                 SignInButton(harness: harness, named: agent.signsInNamed ?? agent.name, still: still, opened: letGo)
             }
+            if company { ViewAgentButton { view(agent.id) } }
         }
         .onTapGesture { if let desk { open(desk) } }
         .accessibilityElement(children: .ignore)
@@ -262,6 +293,7 @@ private struct PeopleSheetList: View {
         .accessibilityHint(desk == nil ? "" : PeopleWords.opensDesk)
         .accessibilityAction { if let desk { open(desk) } }
         .accessibilityActions {
+            if company { Button(PeopleWords.viewAgent) { view(agent.id) } }
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
             if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness, in: nil) != .asking {
                 Button(SignInWords.spoken(agent.signsInNamed ?? agent.name, standing: signIn.doors.standing(of: signIn.harness, in: nil))) {

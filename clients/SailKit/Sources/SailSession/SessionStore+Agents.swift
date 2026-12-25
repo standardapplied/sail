@@ -62,23 +62,61 @@ extension SessionStore {
         companyAgents = nil
         agentsAsked += 1
         (agentsReading, agentsStale) = (false, false)
+        refreshed(sent: .max)
     }
 
     /// The stream said the agents or the company's routines (a company agent's run among them) changed: the list a screen shows is
-    /// read again, shown as it is meanwhile. One read at a time: what is heard while one is on its way asks one more after it, so
-    /// a burst of events is two reads at most, never one an event.
+    /// read again, shown as it is meanwhile, no sooner than ``agentsFloor`` after the last read went, whoever holds it. One read at a
+    /// time: what is heard while one is on its way asks one more after it, and what is heard while one waits out the floor it reads
+    /// itself; so a burst of events is two reads at most, never one an event.
     func agentsChanged() {
         guard asks, companyAgents != nil else { return }
-        if agentsReading { agentsStale = true } else { readAgents() }
+        again(floored: true)
+    }
+
+    /// Whoever holds the list asks it read again now (Try again, a pull, the stream back after a break): read through the holds there
+    /// are, never adding one, no sooner than the floor; a failure shown is read as if first. A read already on its way or waiting is
+    /// that read: asked twice, it reads once.
+    func readHeldAgents() {
+        guard asks, !agentHolders.isEmpty else { return }
+        if companyAgents == nil || companyAgents?.list == nil {
+            companyAgents = .reading
+            onChange(.agents)
+        }
+        if !agentsReading { readAgents(floored: true) }
+    }
+
+    /// A read again: one more after the one on its way, none beside one that waits out the floor (it goes later and reads what is heard
+    /// now), else one now.
+    private func again(floored: Bool) {
+        if agentsReading {
+            if !agentsPage.agentsWaiting { agentsStale = true }
+        } else {
+            readAgents(floored: floored)
+        }
     }
 
     /// The agents' list read; its answer held while a screen still shows it, a failure only where nothing was read before, which a
-    /// read again that fails keeps shown.
-    private func readAgents() {
+    /// read again that fails keeps shown. A read again (`floored`) goes no sooner than ``agentsFloor`` after the last went: a company of
+    /// hundreds of agents, each run of which says the routines changed, costs a read every two seconds at most; the first read, or one
+    /// after a failure shown, goes at once. Each read that goes is counted (``AgentsPageHold/agentsSent``): what it lands with is true
+    /// of everything answered before it went.
+    private func readAgents(floored: Bool = false) {
         agentsAsked += 1
         let asked = agentsAsked
         (agentsReading, agentsStale) = (true, false)
         spawn { [self] in
+            let wait = floored ? (agentsPage.agentsSentAt.map { $0 + Self.agentsFloor } ?? .zero) - uptime() : .zero
+            if wait > .zero {
+                agentsPage.agentsWaiting = true
+                let slept = (try? await sleep(wait)) != nil
+                agentsPage.agentsWaiting = false
+                guard slept else { return }
+            }
+            guard !Task.isCancelled, asked == agentsAsked else { return }
+            agentsPage.agentsSentAt = uptime()
+            agentsPage.agentsSent += 1
+            let sent = agentsPage.agentsSent
             let read: AgentsRead?
             do throws(SailError) {
                 read = .read(try await client.read(.companyAgents).response)
@@ -87,12 +125,14 @@ extension SessionStore {
             }
             guard !Task.isCancelled, asked == agentsAsked else { return }
             agentsReading = false
-            guard let read, let held = companyAgents else { return }
-            if read.list != nil || held.list == nil {
+            settleAgentWrites(sent: sent)
+            if let read, let held = companyAgents, read.list != nil || held.list == nil {
                 companyAgents = read
+                forgetStaleRefusals()
                 onChange(.agents)
             }
-            if agentsStale { readAgents() }
+            refreshed(sent: sent)
+            if agentsStale { readAgents(floored: true) }
         }
     }
 }

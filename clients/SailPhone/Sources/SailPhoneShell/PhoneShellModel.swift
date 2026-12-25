@@ -169,7 +169,7 @@ public final class PhoneShellModel {
         case .home, .inbox, .terminals:
             // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
             if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
-        case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact: show(.home, over: [destination])
+        case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
         case .account: break
         }
@@ -290,6 +290,12 @@ public final class PhoneShellModel {
     public func setPushedOverFirst(_ pushed: [PhoneDestination]) {
         guard let first = firstPage else { return }
         setPath([first] + pushed, of: tab)
+    }
+
+    /// Whether the side column's row of `destination` stands chosen: a tab's root while that tab is shown; the Agents page while it is
+    /// the first page of Home, with an agent's page over it or not.
+    public func isListed(_ destination: PhoneDestination) -> Bool {
+        destination == .agents ? tab == .home && firstPage == .agents : tab.root == destination
     }
 
     /// What decides whether a regular width keeps the side column beside the page: Home's first page, else the tab's list.

@@ -55,7 +55,9 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         let body = try await served("routines").send(.routines)
         #expect(body.routines.first == Routine(
             id: "00000000-0000-7000-8000-000000000055", name: "Chief of Staff", channelID: channel, trigger: .known(.schedule), schedule: "0 8 * * 1-5",
-            timezone: "UTC", enabled: true
+            timezone: "UTC", enabled: true, ownerID: "fde_00000000000000000000000000000001",
+            description: "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.", threadMode: .known(.newThread),
+            nextRunAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-12T08:00:00.000Z")
         ))
         #expect(body.routines.map(\.name) == ["Chief of Staff", "Morning Triage"])
         #expect(try await served("routines-empty").send(.routines).routines.isEmpty)

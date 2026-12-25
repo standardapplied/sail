@@ -44,6 +44,29 @@ import Testing
         #expect(bench.store.companyAgents?.list?.agents.map(\.id) == ["claude-code", "codex"])
     }
 
+    /// Waits until a read again waits out the floor (the stream's own waits sleep on the clock too).
+    private func floorWaited(_ bench: Bench) async {
+        while let length = await bench.clock.sleeps.next(), length != SessionStore.agentsFloor {}
+    }
+
+    /// Every holder's read again waits out the floor after the last read went: a burst read the moment the floor passes, once.
+    @Test func aReadAgainOfAnyHolderWaitsOutTheFloor() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.readCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
+        await bench.until { bench.store.companyAgents != .reading }
+        stream.write(try changed("agent", at: 11), try changed("routine", at: 12))
+        await bench.until { bench.store.cursor == Cursor(12) }
+        await floorWaited(bench)
+        #expect(bench.desk.asked.count == 0, "nothing goes before the floor")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 12))
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0, "two events heard while it waited: one read")
+    }
+
     /// A recorded `foundations.changed` of `kind` at `event`.
     private func changed(_ kind: String, at event: Int) throws -> [UInt8] {
         try Wire.frame("foundations-changed", id: event) { $0["object"] = ["kind": kind, "id": "f\(event)"] }
@@ -61,6 +84,7 @@ import Testing
         try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 10))
         await bench.until { bench.store.companyAgents != .reading }
         #expect(bench.desk.asked.count == 0, "not shown, the list is not read")
+        bench.clock.advance(by: SessionStore.agentsFloor)
         stream.write(try changed("agent", at: 11))
         stream.write(try changed("routine", at: 12))
         stream.write(try changed("agent", at: 13))
@@ -70,6 +94,9 @@ import Testing
         #expect(bench.store.companyAgents?.list?.companyAgents?.map(\.name) == ["Chief of Staff"], "shown as it was while read again")
         #expect(bench.desk.asked.count == 0, "one read at a time")
         again.answer(try Wire.answer("company-agents", seq: 13) { $0["company_agents"] = nil })
+        await bench.until { bench.store.companyAgents?.list?.companyAgents == nil }
+        await floorWaited(bench)
+        bench.clock.advance(by: SessionStore.agentsFloor)
         let last = try await bench.asked("GET /v1/company/agents")
         #expect(bench.store.companyAgents?.list?.companyAgents == nil)
         last.answer(try Wire.answer("company-agents", seq: 14))
@@ -77,6 +104,7 @@ import Testing
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.asked.count == 0, "the burst asked one more read, no more")
         bench.store.closeCompanyAgents()
+        bench.clock.advance(by: SessionStore.agentsFloor)
         stream.write(try changed("agent", at: 15))
         await bench.until { bench.store.cursor == Cursor(15) }
         #expect(bench.desk.asked.count == 0)
@@ -91,6 +119,7 @@ import Testing
         try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: 1))
         await bench.until { bench.store.companyAgents != .reading }
         #expect(bench.store.companyAgents?.list?.agents.first { $0.harness == "antigravity" }?.signedIn == false)
+        bench.clock.advance(by: SessionStore.agentsFloor)
         stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 11) { $0["object"] = ["harness": "antigravity", "signed_in": true, "auth_source": "subscription"] })
         try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: 11) { body in
             body["agents"] = (body["agents"] as? [[String: Any]] ?? []).map { agent in
@@ -100,6 +129,7 @@ import Testing
             }
         })
         await bench.until { bench.store.companyAgents?.list?.agents.first { $0.harness == "antigravity" }?.signedIn == true }
+        bench.clock.advance(by: SessionStore.agentsFloor)
         stream.write(try Wire.frame("agent-auth-changed-signed-out", in: "wire-next", id: 12))
         _ = try await bench.asked("GET /v1/company/agents")
         #expect(bench.store.cursor == Cursor(12))
@@ -129,6 +159,7 @@ import Testing
         bench.store.readCompanyAgents()
         try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
         await bench.until { bench.store.companyAgents != .reading }
+        bench.clock.advance(by: SessionStore.agentsFloor)
         stream.write(try changed("agent", at: 11))
         try await bench.asked("GET /v1/company/agents").reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.running == 1 }

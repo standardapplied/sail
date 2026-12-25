@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailDesign
+import SailPanels
 import SailSession
 
 /// Who is in a channel or a thread, as People and agents says it: the people, the person first and said to be them, then the others
@@ -21,6 +22,11 @@ struct PeopleRoster: Equatable {
         case person(String)
         case agent(String, harness: String?)
         case companyAgent(String)
+
+        /// Whether it draws one of the company's own agents, whose row opens that agent's page.
+        var isCompanyAgent: Bool {
+            if case .companyAgent = self { true } else { false }
+        }
     }
 
     struct Person: Equatable, Identifiable {
@@ -139,9 +145,7 @@ struct PeopleRoster: Equatable {
     /// A company agent's letters: the first letters of its name's capitalised words, two at most, "Chief of Staff" as "CS"; the first
     /// two letters of its name where no word is capitalised.
     static func initials(of name: String) -> String {
-        let words = name.split(whereSeparator: \.isWhitespace)
-        let capitals = words.compactMap(\.first).filter(\.isUppercase)
-        return capitals.isEmpty ? String(name.prefix(2)).uppercased() : String(capitals.prefix(2))
+        AgentWords.initials(of: name)
     }
 
     /// The desks among `threads` (a channel's, as held), by their routine's id: one pass, the newest first where two name one.
@@ -288,7 +292,7 @@ enum PeopleWords {
         ([name, kind] + lines.compactMap(\.self)).joined(separator: ", ")
     }
 
-    static let person = "person", agent = "agent", opensDesk = "Opens its desk"
+    static let person = "person", agent = "agent", opensDesk = "Opens its desk", viewAgent = "View agent"
 
     /// Of a company agent whose owner must sign in for its own runs: "Ada needs to sign in to Claude Code"; "Its owner needs to sign in
     /// to Claude Code" where the person is not one the sheet names.
