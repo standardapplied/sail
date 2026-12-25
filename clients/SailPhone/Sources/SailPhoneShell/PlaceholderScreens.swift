@@ -36,6 +36,8 @@ public struct PlaceholderScreens: PhoneScreens {
         case .thread, .subthread: "The conversation of this thread."
         case .terminal: "One terminal session."
         case .newThread: "The first message of a new thread."
+        case .agents: "The company's agents and what they are doing."
+        case .agent: "One agent: what it does and when it runs."
         }
     }
 }

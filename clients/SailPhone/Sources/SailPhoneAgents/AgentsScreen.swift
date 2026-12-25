@@ -1,0 +1,266 @@
+import SailDesign
+import SailPanels
+import SailPhoneSession
+import SailPhoneShell
+import SailTouchChat
+import SailTouchLook
+import SwiftUI
+
+/// The Agents page, pushed from the drawer (``AgentsPanelModel``): one quiet line over the list while every agent is held, with
+/// Resume all for an admin; then the groups, each under its head with its count, its rows lazily, a group of many its first rows and
+/// Show all; then the coding agents and their sign-ins; at the foot, for an admin, Pause all agents. Its first read draws skeleton rows
+/// after the design's delay, a failure the server's words with Try again, a company with no agents one short line. A row keeps its
+/// place as the stream moves it: rows are keyed by the agent, so a run that starts moves its row into Working where it lands, with the
+/// design's row motion (a fade under Reduce Motion), and nothing else on the page moves.
+struct AgentsScreen: View {
+    @State private var held: HeldAgentsFeed
+    @State private var asksPauseAll = false
+    @State private var still = StillShown()
+    @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    init(session: PhoneSession, standing: @escaping @MainActor () -> AgentsStanding) {
+        _held = State(initialValue: HeldAgentsFeed { AgentsFeed(session: session, page: .all, standing: standing) })
+    }
+
+    private var feed: AgentsFeed {
+        held.feed
+    }
+
+    var body: some View {
+        let panel = feed.panel
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let banner = panel.banner { AgentsBanner(banner: banner) { feed.holdAll(false) } }
+                switch panel.state {
+                case .reading: AgentsLoader()
+                case let .failed(words, again): AgentsFailed(words: words, again: again) { feed.tryAgain() }
+                case .empty: AgentsEmpty()
+                case .listed: sections(panel)
+                }
+            }
+            .padding(.bottom, Look.Space.xxl)
+            .animation(Self.rowMotion(reduced: reduced), value: panel.sections)
+        }
+        .background(Color(look.surface).ignoresSafeArea())
+        .barTitle(AgentWords.title)
+        .refreshable { feed.tryAgain() }
+        .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
+            Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(AgentWords.pauseAllSaid)
+        }
+        .task { feed.start() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Look.Timing.ages))
+                feed.redraw()
+            }
+        }
+        .onDisappear { still.shown = false }
+        .onAppear { still.shown = true }
+        .accessibilityIdentifier("agents-page")
+    }
+
+    @ViewBuilder private func sections(_ panel: AgentsPanelModel) -> some View {
+        if panel.companyEmpty {
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                Text(AgentWords.empty).sailText(.label).foregroundStyle(Color(look.text))
+                Text(AgentWords.emptySaid).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.top, Look.Space.l)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("agents-none")
+        }
+        ForEach(panel.sections) { section in
+            AgentsHead(title: section.group.title, count: section.count)
+            ForEach(section.rows) { row in
+                AgentRowView(row: row, still: still, act: act) {
+                    if row.opens { shell?.push(.agent(row.id)) }
+                }
+                .transition(.opacity)
+            }
+            if section.capped {
+                ShowAllRow(count: section.count) { feed.showWhole(section.group) }
+            }
+        }
+        if panel.pausesAll {
+            Button(AgentWords.pauseAll) { asksPauseAll = true }
+                .buttonStyle(RowButtonStyle(look: look))
+                .padding(.horizontal, Look.Space.xl)
+                .padding(.top, Look.Space.xl)
+                .accessibilityIdentifier("agents-pause-all")
+        }
+    }
+
+    /// A row inserted or removed (a run that starts moves its agent into Working): a fade over `fast` on the mechanical curve,
+    /// linear where motion is reduced; nothing slides.
+    static func rowMotion(reduced: Bool) -> Animation {
+        let curve = Look.Ease.mechanical
+        return reduced ? .linear(duration: Look.Timing.fade) : .timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: Look.Timing.fade)
+    }
+
+    private func act(_ row: AgentsPanelModel.Row) {
+        guard case let .resume(channel)? = row.offer else { return }
+        feed.resume(row.id, in: channel)
+    }
+}
+
+/// Holds the screen's feed so it is made once, when first read: a screen's `init` runs on every pass of its parent's body.
+@MainActor
+final class HeldAgentsFeed {
+    private var made: AgentsFeed?
+    private let make: @MainActor () -> AgentsFeed
+
+    init(_ make: @escaping @MainActor () -> AgentsFeed) {
+        self.make = make
+    }
+
+    var feed: AgentsFeed {
+        if let made { return made }
+        let feed = make()
+        made = feed
+        return feed
+    }
+}
+
+/// A group's head: its name in the small style at full weight and how many it holds, in the quiet ink, a section's air above it; a
+/// header to VoiceOver. The channel page's head, the same family.
+struct AgentsHead: View {
+    let title: String
+    let count: Int?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
+            Text(title).sailText(.small.weighted(.semibold))
+            if let count { Text(count.formatted()).sailText(.small.weighted(.medium)).monospacedDigit() }
+        }
+        .foregroundStyle(Color(look.textSecondary))
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.l)
+        .padding(.bottom, Look.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Show all, at a capped group's foot: the words and how many in all, quiet, the whole row the target.
+private struct ShowAllRow: View {
+    let count: Int
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Look.Space.s) {
+                Text(AgentWords.showAll).sailText(.body)
+                Text(count.formatted()).sailText(.small).monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color(look.textSecondary))
+            .padding(.leading, Look.Space.xl + AgentRowMeasure.face + AgentRowMeasure.faceGap)
+            .padding(.trailing, Look.Space.xl)
+            .frame(minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(AgentWords.showAll), \(AgentWords.agents(count))")
+        .accessibilityIdentifier("agents-show-all")
+    }
+}
+
+/// Every agent held: one quiet line in a well, the pause glyph and its words, and Resume all for an admin (busy while it is on its
+/// way); the server's refusal under it in its words.
+private struct AgentsBanner: View {
+    let banner: AgentsPanelModel.Banner
+    let resume: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.xs) {
+            HStack(spacing: Look.Space.m) {
+                StatusGlyphView(glyph: .paused)
+                Text(AgentWords.companyPaused)
+                    .sailText(.label)
+                    .foregroundStyle(Color(look.text))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if banner.resumes {
+                    RowButton(AgentWords.resumeAll, busy: banner.busy, action: resume)
+                        .accessibilityIdentifier("agents-resume-all")
+                }
+            }
+            if let refusal = banner.refusal {
+                Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.leading, Look.Space.m)
+        .padding(.trailing, Look.Space.s)
+        .padding(.vertical, Look.Space.xs)
+        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .padding(.horizontal, Look.Space.l)
+        .padding(.top, Look.Space.s)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("agents-paused-banner")
+    }
+}
+
+/// The first read's wait: skeleton rows of the list's shape after the design's delay, the words of what it waits on after three seconds.
+private struct AgentsLoader: View {
+    var body: some View {
+        TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: AgentWords.waitingOn, said: AgentWords.reading)
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.top, Look.Space.xl)
+    }
+}
+
+/// The agents could not be read: why, in the server's words, and Try again where it may help.
+struct AgentsFailed: View {
+    let words: String
+    let again: Bool
+    let retry: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.s) {
+            Text(AgentWords.unread).sailText(.label).foregroundStyle(Color(look.text))
+            Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            if again { RowButton(AgentWords.tryAgain, action: retry).accessibilityIdentifier("agents-try-again") }
+        }
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.xxl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A company with no agents and no coding agents offered: one short line, centred in the page's upper part, no setup to walk through.
+private struct AgentsEmpty: View {
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(spacing: Look.Space.s) {
+            Text(AgentWords.empty).sailTitle(.display).foregroundStyle(Color(look.text))
+            Text(AgentWords.emptySaid)
+                .sailText(.body)
+                .foregroundStyle(Color(look.textSecondary))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: EmptyMeasure.width)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Look.Space.xxl)
+        .padding(.top, Look.Space.xxl * 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("agents-empty")
+    }
+}
+
+enum EmptyMeasure {
+    /// An empty state's most width (DESIGN-SYSTEM.md section 5, EmptyState).
+    static let width = 320.0
+}

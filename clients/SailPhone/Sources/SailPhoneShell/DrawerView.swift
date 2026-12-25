@@ -3,8 +3,8 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The drawer of a compact width, who and where rather than what: the company at the top, Recent (the threads and terminals the person
-/// last opened, newest first), one line each, and the person floating on glass at the foot, who opens Settings. The list scrolls under
+/// The drawer of a compact width, who and where rather than what: the company at the top, its agents (one row, the Agents page),
+/// Recent (the threads and terminals the person last opened, newest first), one line each, and the person floating on glass at the foot, who opens Settings. The list scrolls under
 /// the head and the person, which the system's soft edge sets off. Choosing a place of Recent shows it in its tab with nothing over it.
 struct DrawerView: View {
     let model: PhoneShellModel
@@ -13,7 +13,13 @@ struct DrawerView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) { recent }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                DrawerPlace(title: PhoneDestination.agents.title, symbol: PhoneDestination.agents.symbol, identifier: "drawer-agents") {
+                    model.select(.agents)
+                }
+                .padding(.top, Look.Space.l)
+                recent
+            }
                 .padding(.horizontal, Look.Space.m)
                 .padding(.bottom, Look.Space.xxl)
         }
@@ -30,7 +36,7 @@ struct DrawerView: View {
             .sailText(.small.weighted(.semibold))
             .foregroundStyle(Color(look.textSecondary))
             .padding(.horizontal, Look.Space.m)
-            .padding(.top, Look.Space.xxl)
+            .padding(.top, Look.Space.xl)
             .padding(.bottom, Look.Space.l)
             .accessibilityAddTraits(.isHeader)
         if model.recents.isEmpty {
@@ -117,6 +123,40 @@ private struct DrawerRow: View {
         }
         .buttonStyle(SidePressStyle())
         .accessibilityLabel(line.said)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A place of the company's the drawer leads to, over Recent: its glyph in the secondary ink, its name in the body's ink; the whole
+/// row the target, as a Recent row is.
+private struct DrawerPlace: View {
+    let title: String
+    let symbol: Symbol
+    let identifier: String
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Look.Space.m) {
+                Image(systemName: symbol.rawValue)
+                    .sailSymbol(.l)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .frame(width: TouchIcon.tile)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .sailText(.body)
+                    .foregroundStyle(Color(look.text))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Look.Space.m)
+            .frame(minHeight: Look.Size.bar + Look.Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
+        }
+        .buttonStyle(SidePressStyle())
+        .accessibilityLabel(title)
         .accessibilityIdentifier(identifier)
     }
 }

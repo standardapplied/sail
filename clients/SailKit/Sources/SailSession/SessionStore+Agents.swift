@@ -87,6 +87,7 @@ extension SessionStore {
             }
             guard !Task.isCancelled, asked == agentsAsked else { return }
             agentsReading = false
+            settleAgentWrites(read: asked)
             guard let read, let held = companyAgents else { return }
             if read.list != nil || held.list == nil {
                 companyAgents = read

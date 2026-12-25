@@ -226,7 +226,10 @@ extension SessionStore {
                 if reading > 0 { kept.append(change) }
                 turnsMoved = false
                 let changed = try apply(change)
-                if !changed.isDisjoint(with: [.agents, .routines]) { agentsChanged() }
+                if !changed.isDisjoint(with: [.agents, .routines]) {
+                    agentsChanged()
+                    agentsPageChanged()
+                }
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break

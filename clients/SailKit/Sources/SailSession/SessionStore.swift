@@ -282,6 +282,17 @@ public final class SessionStore {
     var agentAddsShown: String?
     /// The person's resumes of paused company agents, by routine, until the server answers and the members held say it resumed.
     public internal(set) var routineResumes: [String: RoutineResume] = [:]
+    /// The company's routines, read whole while the Agents page shows (``showAgents()``), and read again as the stream says they changed.
+    public internal(set) var routines: PageRead<[Routine]>?
+    /// The recent runs of the one company agent whose page shows (``showRuns(of:limit:)``).
+    public internal(set) var routineRuns: RunsShown?
+    /// The person's pauses, resumes and runs of company agents from the Agents page, by routine: one a routine at a time, held until the
+    /// agents' list read after its answer says what it made, or while it failed.
+    public internal(set) var agentWrites: [String: AgentWrite] = [:]
+    /// The person's hold or release of every agent of the company (an admin's), until the server answers it, or while it failed.
+    public internal(set) var companyHold: CompanyHold?
+    /// The Agents page's hold of the agents' list and its reads in flight.
+    var agentsPage = AgentsPageHold()
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
@@ -450,6 +461,7 @@ public final class SessionStore {
         (channelWrites, threadDoneWrites, threadRenames) = ([:], [:], [:])
         queueWrites = [:]
         (routineResumes, agentAdds) = ([:], [:])
+        (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, nil, [:], nil, AgentsPageHold())
         letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
         set(.stopped)

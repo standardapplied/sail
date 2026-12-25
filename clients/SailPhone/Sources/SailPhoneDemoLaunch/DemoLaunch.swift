@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailPanels
+import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneComposition
 import SailPhoneInbox
@@ -63,6 +64,12 @@ import SailTouchChat
 ///                                 demo server refuses in the recorded words; ... a code sent that the harness refused, the sign-in
 ///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way.
 ///                                 With -fake only: off the recorded wire it asks nothing, so no code is ever typed or sent
+///     -fake-agents busy|idle|paused|member|empty|failed|loading|many
+///                                 the demo's company agents (``DemoAgents``): one of each state; all at rest; every agent held; seen
+///                                 by a member who owns none; none; the list refused; never answered; 300 of them (default busy)
+///     -place agents, -place agent:NAME   the Agents page, or one agent's page over it: release, chief, deal, eng, court, scout,
+///                                 sweeper or pricing (``DemoAgents/Known``)
+///     -agent-run-now              an agent's page opens with Run now's question up
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -95,6 +102,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var titles: [String: String] = [:]
     /// `-guided`: how the demo server answers a sign-in it drives.
     public var guided: GuidedSignInScript?
+    /// `-fake-agents`: the demo's company agents.
+    public var agents = DemoAgents.Mode.busy
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -149,6 +158,8 @@ public struct DemoLaunch: Equatable, Sendable {
                 app.channels.rename = .save(Self.refusedTitle)
                 refusesRenames = true
             case "-guided": guide(arguments.next())
+            case "-fake-agents": agents = arguments.next().flatMap(DemoAgents.Mode.init(rawValue:)) ?? .busy
+            case "-agent-run-now": app.agents.asksRunNow = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -199,6 +210,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "terminals": .destination(.terminals)
         case "account": .destination(.account)
         case "newthread": .newThread(inChannelNamed: nil)
+        case "agents": .destination(.agents)
+        case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
@@ -206,6 +219,15 @@ public struct DemoLaunch: Equatable, Sendable {
             else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
             else { nil }
         }
+    }
+
+    /// `agent:NAME`: the Agents page with that agent's page over it.
+    private static func agent(_ name: String) -> PhoneLaunch.Place? {
+        let known = [
+            "release": DemoAgents.Known.release, "chief": DemoAgents.Known.chief, "deal": DemoAgents.Known.deal, "eng": DemoAgents.Known.engLead,
+            "court": DemoAgents.Known.court, "scout": DemoAgents.Known.scout, "sweeper": DemoAgents.Known.sweeper, "pricing": DemoAgents.Known.pricing,
+        ]
+        return .agent(known[name] ?? name)
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -225,7 +247,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

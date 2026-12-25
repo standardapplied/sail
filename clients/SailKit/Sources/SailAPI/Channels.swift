@@ -45,11 +45,30 @@ public struct Me: Codable, Equatable, Sendable {
         public let name: String?
         /// The company's logo, where an admin set one: read with ``Endpoint/serverLogo``, a new `etag` for a new image.
         public let logo: Logo?
+        /// Every agent of the company is held by an admin (WIRE.md 4w, K4c): no turn, run or wake starts while it is. The server leaves
+        /// it out while they are not, so nil is not paused.
+        public let agentsPaused: Bool?
+        /// The company's cap on a UTC day's API-key spend of its routines, in cents (WIRE.md 4r); none where it sets none.
+        public let dailyBudgetCents: Int?
+        /// What its routines spent of API keys since 00:00 UTC today, in cents (WIRE.md 4w, K4a); none while it is nothing.
+        public let dailySpentCents: Int?
 
-        public init(id: String, name: String? = nil, logo: Logo? = nil) {
+        public init(
+            id: String, name: String? = nil, logo: Logo? = nil, agentsPaused: Bool? = nil, dailyBudgetCents: Int? = nil, dailySpentCents: Int? = nil
+        ) {
             self.id = id
             self.name = name
             self.logo = logo
+            self.agentsPaused = agentsPaused
+            self.dailyBudgetCents = dailyBudgetCents
+            self.dailySpentCents = dailySpentCents
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, logo
+            case agentsPaused = "agents_paused"
+            case dailyBudgetCents = "daily_budget_cents"
+            case dailySpentCents = "daily_spent_cents"
         }
 
         /// Where the company's logo is read and which image it is.

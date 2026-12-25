@@ -2,6 +2,7 @@ import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneSession
+import SailPhoneShell
 import SailSession
 import SailTouchChat
 import SailTouchLook
@@ -34,6 +35,7 @@ struct PeopleSheet: View {
     @State private var watch: Int?
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.phoneShell) private var shell
     /// Whether the sheet still shows, which a sign-in's late answer asks before it takes the person to its terminal.
     @State private var still = StillShown()
 
@@ -59,6 +61,10 @@ struct PeopleSheet: View {
                     roster: roster(store), agentsFailed: agentsFailed(store), resumes: resumes(store), here: here,
                     adds: AddPeoplePage.offered(channel: channel, named: channelName(store), thread: here), open: open,
                     resume: { routine in if let channel { store.resume(routine: routine, in: channel) } },
+                    view: { routine in
+                        dismiss()
+                        shell?.push(.agent(routine))
+                    },
                     retry: { store.readCompanyAgents() }, still: still, letGo: { dismiss() }
                 )
                 .toolbar(.hidden, for: .navigationBar)
@@ -156,6 +162,8 @@ private struct PeopleSheetList: View {
     let adds: [AddPeoplePage]
     let open: @MainActor (String) -> Void
     let resume: (String) -> Void
+    /// Opens a company agent's own page over the place the sheet is over, the sheet let go first.
+    let view: @MainActor (String) -> Void
     let retry: () -> Void
     /// Whether the sheet still shows, and how it is let go: a sign-in's terminal is opened in its place.
     let still: StillShown
@@ -233,7 +241,8 @@ private struct PeopleSheetList: View {
     /// Resume at its end, busy while it is on its way, the server's refusal said under it in its words; a harness the person is signed
     /// out of offers Sign in, the same way. To VoiceOver one sentence, its desk the row's action and Resume a named one.
     private func agentRow(_ agent: PeopleRoster.Agent, now: Date) -> some View {
-        let desk = agent.opens(from: here)
+        let company = agent.face.isCompanyAgent
+        let desk = company ? nil : agent.opens(from: here)
         let outcome = resumes[agent.id]
         let busy = outcome == .underWay
         let refusal: String? = switch outcome {
@@ -242,7 +251,8 @@ private struct PeopleSheetList: View {
         }
         let said = agent.said(now: now)
         let signIn = agent.signsIn.flatMap { harness in signIns.map { (harness: harness, doors: $0) } }
-        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable) {
+        let opens: Opens? = company ? .agent(agent.id) : desk.map(Opens.desk)
+        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: opens != nil && !agent.resumable) {
             RowRefusal(words: refusal)
             if let harness = agent.signsIn { SignInLine(harness: harness) }
         } offer: {
@@ -253,14 +263,14 @@ private struct PeopleSheetList: View {
                 SignInButton(harness: harness, named: agent.signsInNamed ?? agent.name, still: still, opened: letGo)
             }
         }
-        .onTapGesture { if let desk { open(desk) } }
+        .onTapGesture { go(opens) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PeopleWords.spoken(
             name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal, signIn.flatMap { Self.said($0.doors.standing(of: $0.harness, in: nil)) }]
         ))
-        .accessibilityAddTraits(desk == nil ? [] : .isButton)
-        .accessibilityHint(desk == nil ? "" : PeopleWords.opensDesk)
-        .accessibilityAction { if let desk { open(desk) } }
+        .accessibilityAddTraits(opens == nil ? [] : .isButton)
+        .accessibilityHint(company ? PeopleWords.viewsAgent : desk == nil ? "" : PeopleWords.opensDesk)
+        .accessibilityAction { go(opens) }
         .accessibilityActions {
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
             if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness, in: nil) != .asking {
@@ -270,6 +280,20 @@ private struct PeopleSheetList: View {
             }
         }
         .accessibilityIdentifier("members-agent-\(agent.id)")
+    }
+
+    /// Where a tap on an agent's row leads: a company agent's own page, or a harness's desk thread.
+    private enum Opens {
+        case agent(String)
+        case desk(String)
+    }
+
+    private func go(_ opens: Opens?) {
+        switch opens {
+        case let .agent(id)?: view(id)
+        case let .desk(thread)?: open(thread)
+        case nil: break
+        }
     }
 
     /// What VoiceOver hears of a sign-in on the row: that it is on its way or open, or why it did not open.

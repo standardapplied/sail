@@ -87,7 +87,7 @@ public enum RoutineWords {
 
     /// When `date` is, said after a verb: "at 08:30" on `now`'s day,
     /// "yesterday at 08:30", "tomorrow at 08:30", "on Monday at 08:30" within six days either side, else "on 28 Nov at 08:30".
-    static func when(_ date: Date, now: Date, calendar: Calendar) -> String {
+    public static func when(_ date: Date, now: Date, calendar: Calendar) -> String {
         let (day, clock) = Day.of(date, now: now, calendar: calendar)
         return switch day {
         case .same: "at \(clock)"

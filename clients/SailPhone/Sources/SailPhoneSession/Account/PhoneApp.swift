@@ -283,6 +283,9 @@ public final class PhoneApp: PushHost {
         case let .newThread(name)?:
             let channel = name.flatMap { name in me.channels.first { $0.name == name }?.id }
             shell.select(.newThread(channel: channel))
+        case let .agent(id)?:
+            shell.select(.agents)
+            shell.push(.agent(id))
         case nil: break
         }
         if launch.drawer { shell.openDrawer() }

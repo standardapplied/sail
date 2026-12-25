@@ -18,6 +18,10 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
     /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
     case newThread(channel: String?)
+    /// The company's agents, from the drawer: who works on what, who runs next, who is paused.
+    case agents
+    /// One company agent's page, by its routine's id, over the Agents page or a thread.
+    case agent(String)
 
     public var id: Self { self }
 
@@ -48,6 +52,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .thread, .subthread: "Thread"
         case .terminal: "Terminal"
         case .newThread: "New thread"
+        case .agents: "Agents"
+        case .agent: "Agent"
         }
     }
 
@@ -60,6 +66,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .channel, .thread, .subthread: .hash
         case .account: .person
         case .newThread: .compose
+        case .agents, .agent: .agent
         }
     }
 

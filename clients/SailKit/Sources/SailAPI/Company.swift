@@ -46,6 +46,27 @@ private struct ServerName: Encodable {
     }
 }
 
+/// What `PATCH /v1/server` sends of the company's agents (WIRE.md 4r, 4w): whether they are all held, and its cap on a day's API
+/// spend; each only where given.
+private struct ServerAgents: Encodable {
+    let agentsPaused: Bool?
+    let dailyBudgetCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case agentsPaused = "agents_paused"
+        case dailyBudgetCents = "daily_budget_cents"
+    }
+}
+
+extension Endpoint where Response == Me.Server {
+    /// Holds every agent of the company, or lets them go again (`agentsPaused`), and sets its cap on a UTC day's API spend in cents
+    /// (`dailyBudgetCents`, 0 for none): an admin's alone (`403`). Only what is given is sent. The server answers the server as it
+    /// now stands, and tells everyone by `server.changed`.
+    public static func changeServer(agentsPaused: Bool? = nil, dailyBudgetCents: Int? = nil) throws(SailError) -> Self {
+        Self(.patch, Route.server, body: try SailJSON.encode(ServerAgents(agentsPaused: agentsPaused, dailyBudgetCents: dailyBudgetCents)))
+    }
+}
+
 extension Endpoint where Response == Me.Server {
     /// Names the company `name` (an admin's alone): the server trims it and answers the server as it now stands.
     public static func nameServer(_ name: String?) throws(SailError) -> Self {
