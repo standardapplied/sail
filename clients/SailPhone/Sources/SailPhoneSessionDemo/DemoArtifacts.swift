@@ -58,6 +58,7 @@ public struct DemoArtifacts: DemoScript {
         case thread: return ok(threadRow())
         case thread + "/messages": return ok(MessagePage(messages: messages(), lastReadSeq: 3))
         case thread + "/artifacts": return list(query: query)
+        case "/v1/artifacts": return found(query: query)
         case let route where route.hasPrefix("/v1/artifacts/") && !route.hasSuffix("/content"):
             let id = String(route.dropFirst("/v1/artifacts/".count))
             guard let artifact = all.first(where: { $0.id == id }) else { return gone() }
@@ -177,6 +178,17 @@ public struct DemoArtifacts: DemoScript {
             let page = Array(sorted.dropFirst(from).prefix(50))
             return ok(ArtifactPage(artifacts: page, next: from + 50 < sorted.count ? String(from + 50) : nil))
         }
+    }
+
+    /// The artifacts whose title or file name hold every word of the query (`GET /v1/artifacts?q=`), newest change first, 20 a page.
+    private func found(query: String) -> HTTPResponse? {
+        let items = URLComponents(string: "https://demo/?" + query)?.queryItems ?? []
+        let words = (items.first { $0.name == "q" }?.value ?? "").lowercased().split(separator: " ").map(String.init)
+        let matching = all.filter { artifact in words.allSatisfy { (artifact.title + " " + artifact.filename).lowercased().contains($0) } }
+            .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        let from = items.first { $0.name == "cursor" }?.value.flatMap(Int.init) ?? 0
+        let limit = items.first { $0.name == "limit" }?.value.flatMap(Int.init) ?? 50
+        return ok(ArtifactPage(artifacts: Array(matching.dropFirst(from).prefix(limit)), next: from + limit < matching.count ? String(from + limit) : nil))
     }
 
     private func gone() -> HTTPResponse {

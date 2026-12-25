@@ -120,6 +120,8 @@ public struct TouchLoader: View {
 public struct TouchBusyMark: View {
     let instead: LineIcon?
     let side: Double
+    /// What stands in its place until it shows, where that is not one of the design's line icons (a field's symbol).
+    private var standIn: AnyView?
     @State private var late = false
     @State private var turned = false
     @Environment(\.look) private var look
@@ -128,6 +130,13 @@ public struct TouchBusyMark: View {
     public init(instead: LineIcon? = nil, side: Double = ButtonSize.mark) {
         self.instead = instead
         self.side = side
+    }
+
+    /// A mark of `side` standing as `instead` until it shows: a field's lens, say.
+    public init(side: Double, @ViewBuilder standingAs instead: () -> some View) {
+        self.instead = nil
+        self.side = side
+        standIn = AnyView(instead())
     }
 
     public var body: some View {
@@ -143,6 +152,8 @@ public struct TouchBusyMark: View {
                     .onAppear { turned = !reduced }
             } else if let instead {
                 LineIconView(icon: instead, size: side)
+            } else if let standIn {
+                standIn
             }
         }
         .frame(width: side, height: side)

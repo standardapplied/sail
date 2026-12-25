@@ -26,7 +26,7 @@ public enum ChannelsPhone {
                 withTransaction(still) { shell.replace(.newThread(channel: channel), with: .thread(id)) }
             })
         }
-        destinations.search = { context in AnyView(SearchScreen(session: context.session)) }
+        destinations.search = { channel, context in AnyView(SearchScreen(session: context.session, channel: channel, launch: launch)) }
         destinations.working = { context in AnyView(WorkingScreen(session: context.session)) }
         destinations.channels = { shell, context in AnyView(ChannelsSection(shell: shell, session: context.session)) }
         destinations.artifacts = { thread, context in AnyView(ArtifactsScreenView(session: context.session, thread: thread)) }

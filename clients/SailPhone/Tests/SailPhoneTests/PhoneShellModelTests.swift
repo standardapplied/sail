@@ -262,6 +262,33 @@ struct PhoneShellModelTests {
         #expect(store.data(forKey: Recents.key(scope: "s1.maya")) == nil && store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) == nil)
     }
 
+    @Test func searchesAreKeptForThePersonAtTheirServerNewestFirstAFewAndTakenOffAsTheySignOut() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        for index in 1 ... 10 { model.remember(search: "query \(index)") }
+        model.remember(search: "  QUERY 9 ")
+        model.remember(search: "   ")
+        #expect(model.searches == ["QUERY 9", "query 10", "query 8", "query 7", "query 6", "query 5", "query 4", "query 3"])
+        model.signedIn(me)
+        model.keep(scope: "s1.noah")
+        #expect(model.searches.isEmpty)
+        model.keep(scope: "s1.maya")
+        #expect(model.searches.first == "QUERY 9")
+        model.signOut()
+        #expect(model.searches.isEmpty && store.object(forKey: SearchRecents.key(scope: "s1.maya")) == nil)
+    }
+
+    @Test func clearingTheSearchesTakesThemOffTheDevice() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        model.remember(search: "northwind")
+        #expect(store.stringArray(forKey: SearchRecents.key(scope: "s1.maya")) == ["northwind"])
+        model.forgetSearches()
+        #expect(model.searches.isEmpty && store.object(forKey: SearchRecents.key(scope: "s1.maya")) == nil)
+    }
+
     @Test func signingOutResetsEverythingButWhatIsKeptForThePerson() {
         let model = PhoneShellModel(phase: .signedIn(me), defaults: defaults())
         model.keep(scope: "s.p")

@@ -77,6 +77,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "channel-threads-first-page": { try wrote(try await $0.send(.threads(channel: channel, limit: 1))) },
     "channel-threads-next-page": { try wrote(try await $0.send(.threads(channel: channel, before: "MjU", limit: 1))) },
     "running-paged": { try wrote(try await $0.send(.running(limit: 1))) },
+    "search-all": { try wrote(try await $0.send(.search("Northwind"))) },
+    "search-messages-paged": { try wrote(try await $0.send(.search("Northwind", scope: .messages, limit: 1))) },
     "thread": { try wrote(try await $0.send(.thread(thread))) },
     "thread-created": {
         try wrote(try await $0.send(.startThread(

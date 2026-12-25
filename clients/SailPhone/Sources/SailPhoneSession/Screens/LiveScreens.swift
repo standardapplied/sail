@@ -27,8 +27,8 @@ public struct LiveScreens: PhoneScreens {
         public var terminal: @MainActor (String, Context) -> AnyView
         /// A new thread, written in the channel named by its id, or in one the person picks first.
         public var newThread: @MainActor (String?, Context) -> AnyView
-        /// Search across the person's channels, pushed over Home.
-        public var search: @MainActor (Context) -> AnyView
+        /// Search across the person's channels, or in the one named by its id.
+        public var search: @MainActor (String?, Context) -> AnyView
         /// Every thread at work across the person's channels, pushed over Home.
         public var working: @MainActor (Context) -> AnyView
         /// A thread's artifacts, by the thread's id; one artifact's preview, by its id.
@@ -48,7 +48,7 @@ public struct LiveScreens: PhoneScreens {
             subthread: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.subthread($0), $1) },
             terminal: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.terminal($0), $1) },
             newThread: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.newThread(channel: $0), $1) },
-            search: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.search, $0) },
+            search: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.search(channel: $0), $1) },
             working: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.working, $0) },
             channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil },
             empty: @escaping @MainActor (PhoneTab) -> AnyView? = { _ in nil }
@@ -100,7 +100,7 @@ public struct LiveScreens: PhoneScreens {
                 case let .subthread(id): destinations.subthread(id, context)
                 case let .terminal(id): destinations.terminal(id, context)
                 case let .newThread(channel): destinations.newThread(channel, context)
-                case .search: destinations.search(context)
+                case let .search(channel): destinations.search(channel, context)
                 case .working: destinations.working(context)
                 case let .artifacts(thread): destinations.artifacts(thread, context)
                 case let .artifact(id): destinations.artifact(id, context)

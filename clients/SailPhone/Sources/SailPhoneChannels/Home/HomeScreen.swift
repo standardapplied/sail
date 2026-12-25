@@ -23,7 +23,7 @@ struct HomeScreen: View {
         let facts = feed?.facts ?? .loading
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HomeSearchField { shell.push(.search) }
+                HomeSearchField { shell.push(.search(channel: nil)) }
                 content(facts)
             }
             .padding(.bottom, Look.Space.xxl)

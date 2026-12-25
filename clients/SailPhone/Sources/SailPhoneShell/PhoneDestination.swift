@@ -18,8 +18,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
     /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
     case newThread(channel: String?)
-    /// Search across the person's channels, pushed over Home.
-    case search
+    /// Search across the person's channels, pushed over Home; or in one channel, by its id, pushed over that channel's page.
+    case search(channel: String?)
     /// Every thread at work across the person's channels, pushed over Home from its Working section.
     case working
     /// A thread's artifacts, by the thread's id: pushed over the thread from its More menu.
