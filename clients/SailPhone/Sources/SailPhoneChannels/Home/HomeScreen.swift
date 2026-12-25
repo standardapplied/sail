@@ -147,7 +147,13 @@ extension HomeFacts {
     }
 
     var shape: Shape {
-        let order = needsYou.rows.map(\.id) + ["|"] + working.rows.map(\.id) + ["|"] + recent.map(\.id) + ["|"] + channels.map(\.id)
+        var order: [String] = needsYou.rows.map(\.id)
+        order.append("|")
+        order.append(contentsOf: working.rows.map(\.id))
+        order.append("|")
+        order.append(contentsOf: recent.map(\.id))
+        order.append("|")
+        order.append(contentsOf: channels.map(\.id))
         return Shape(phase: phase, needsYou: needsYou.state, working: working.state, order: order)
     }
 }

@@ -10,11 +10,8 @@ import Testing
         let exchange = try Exchange("artifacts-search", in: "wire-next")
         let (page, seq) = try await SailClient(transport: RecordedServer([exchange]), token: "tok").read(.artifacts(matching: "Northwind"))
         #expect(seq > Cursor(0))
-        #expect(page.artifacts.count == 2)
-        #expect(page.artifacts[0].title == "Northwind Q4 board model")
-        #expect(page.artifacts[0].kind == .known(.sheet))
-        #expect(page.artifacts[1].title == "Northwind Q4 executive summary")
-        #expect(page.artifacts[1].kind == .known(.doc))
+        #expect(page.artifacts.map(\.title) == ["Northwind Q4 board model", "Northwind Q4 executive summary"])
+        #expect(page.artifacts.map(\.kind) == [.known(.sheet), .known(.doc)])
     }
 
     @Test func searchAllWithArtifactsCarriesAuthorInfoMoreFlagsAndExactMatchRanges() async throws {

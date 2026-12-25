@@ -51,17 +51,17 @@ private let mentionOfBob = InboxItem(
     @Test func homeAndInboxQEndpointsMatchRecordedGoldens() async throws {
         let needsYou = try Exchange("inbox-needs-you", in: "wire-next")
         let needsYouPage = try await SailClient(transport: RecordedServer([needsYou]), token: "tok").send(.inboxNeedsYou())
-        #expect(needsYouPage.inboxNeedsYou == 1 && needsYouPage.inboxOpen == 2 && needsYouPage.items.count == 1)
-        #expect(needsYouPage.items[0].id == "00000000-0000-7000-8000-000000000139" && needsYouPage.items[0].kind == .known(.mention))
+        #expect(needsYouPage.inboxNeedsYou == 1 && needsYouPage.inboxOpen == 2)
+        #expect(needsYouPage.items.map(\.id) == ["00000000-0000-7000-8000-000000000139"] && needsYouPage.items.first?.kind == .known(.mention))
 
         let runningTurns = try Exchange("running-turns-paged", in: "wire-next")
         let turnsPage = try await SailClient(transport: RecordedServer([runningTurns]), token: "tok").send(.runningTurns(limit: 1))
-        #expect(turnsPage.threads.count == 1 && turnsPage.threads[0].id == "00000000-0000-7000-8000-000000000137")
-        #expect(turnsPage.threads[0].turn?.agent == "claude-code" && turnsPage.next != nil)
+        #expect(turnsPage.threads.map(\.id) == ["00000000-0000-7000-8000-000000000137"])
+        #expect(turnsPage.threads.first?.turn?.agent == "claude-code" && turnsPage.next != nil)
 
         let allActive = try Exchange("threads-all-active", in: "wire-next")
         let activePage = try await SailClient(transport: RecordedServer([allActive]), token: "tok").send(.allThreads(filter: "active", limit: 1))
-        #expect(activePage.threads.count == 1 && activePage.threads[0].id == "00000000-0000-7000-8000-000000000137")
+        #expect(activePage.threads.map(\.id) == ["00000000-0000-7000-8000-000000000137"])
         #expect(activePage.next != nil)
     }
 

@@ -220,31 +220,41 @@ private final class Arrived: Sendable {
         let next = try Exchange("thread-artifacts-next-page", in: "wire-next")
         let got = try Exchange("artifact-get", in: "wire-next")
         let deleted = try Exchange("artifact-deleted", in: "wire-next")
-        let forbidden = try Exchange("refusal-artifact-delete-forbidden", in: "wire-next")
 
         let tid = "00000000-0000-7000-8000-000000000141"
         let aid = "00000000-0000-7000-8000-000000000144"
         let (page1, seq1) = try await SailClient(transport: RecordedServer([first]), token: "tok").read(.artifacts(thread: tid, limit: 1))
-        #expect(page1.artifacts.count == 1 && page1.artifacts[0].id == aid && page1.artifacts[0].kind == .known(.sheet))
+        #expect(page1.artifacts.count == 1)
+        let firstArtifact = try #require(page1.artifacts.first)
+        #expect(firstArtifact.id == aid && firstArtifact.kind == .known(.sheet))
         let cursor = try #require(page1.next)
         #expect(seq1 > Cursor(0))
 
         let (page2, _) = try await SailClient(transport: RecordedServer([next]), token: "tok").read(.artifacts(thread: tid, cursor: cursor, limit: 1))
-        #expect(page2.artifacts.count == 1 && page2.artifacts[0].kind == .known(.doc) && page2.next == nil)
+        #expect(page2.artifacts.map(\.kind) == [.known(.doc)] && page2.next == nil)
 
         let (single, _) = try await SailClient(transport: RecordedServer([got]), token: "tok").read(.artifact(aid))
-        #expect(single.artifact == page1.artifacts[0])
+        #expect(single.artifact == firstArtifact)
 
-        #expect(try await SailClient(transport: RecordedServer([deleted]), token: "tok").send(.deleteArtifact(aid)) == NoContent())
+        let gone = try await SailClient(transport: RecordedServer([deleted]), token: "tok").send(.deleteArtifact(aid))
+        #expect(gone == NoContent())
         #expect(deleted.headers["seq"] != nil)
+    }
 
+    @Test func deletingAnotherPersonsArtifactIsRefusedAsRecorded() async throws {
+        let forbidden = try Exchange("refusal-artifact-delete-forbidden", in: "wire-next")
+        let client = SailClient(transport: RecordedServer([forbidden]), token: "tok")
         do {
-            _ = try await SailClient(transport: RecordedServer([forbidden]), token: "tok").send(.deleteArtifact(aid))
-            Issue.record("non-owner delete must be refused")
+            _ = try await client.send(.deleteArtifact("00000000-0000-7000-8000-000000000144"))
+            Issue.record("a delete by someone who is not the owner was not refused")
         } catch let SailError.refused(refusal) {
             #expect(refusal.code == .known(.forbidden))
         }
+    }
 
+    @Test func recordedArtifactNotesAndEventsDecodeCleanly() throws {
+        let tid = "00000000-0000-7000-8000-000000000141"
+        let aid = "00000000-0000-7000-8000-000000000144"
         let noteFrame = try Goldens.object("wire-next/stream-message-added-artifact-published.json")
         let noteObject = try #require((noteFrame["data"] as? [String: Any])?["object"])
         let note = try SailJSON.decode(ChannelMessage.self, from: JSONSerialization.data(withJSONObject: noteObject), route: "stream")
