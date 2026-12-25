@@ -63,6 +63,10 @@ import SailTouchChat
 ///                                 demo server refuses in the recorded words; ... a code sent that the harness refused, the sign-in
 ///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way.
 ///                                 With -fake only: off the recorded wire it asks nothing, so no code is ever typed or sent
+///     -place artifacts:THREAD     a thread's artifacts over it; artifact:THREAD/ID one artifact's page over that thread (the demo's
+///                                 artifacts are of thread:00000000-0000-7000-8000-000000000720, ``DemoArtifacts``)
+///     -artifacts none|failed|many   the demo thread's artifacts: none, a server that cannot list them, or 110 read in pages
+///     -artifact-bytes hang|gone   an artifact's bytes stop arriving part of the way, or are refused as gone
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -97,6 +101,9 @@ public struct DemoLaunch: Equatable, Sendable {
     public var guided: GuidedSignInScript?
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
+    /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
+    public var artifacts = DemoArtifacts.Mode.kinds
+    public var artifactBytes = DemoArtifacts.Bytes.arrive
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -149,6 +156,8 @@ public struct DemoLaunch: Equatable, Sendable {
                 app.channels.rename = .save(Self.refusedTitle)
                 refusesRenames = true
             case "-guided": guide(arguments.next())
+            case "-artifacts": artifacts = arguments.next().flatMap(DemoArtifacts.Mode.init(rawValue:)) ?? .kinds
+            case "-artifact-bytes": artifactBytes = arguments.next().flatMap(DemoArtifacts.Bytes.init(rawValue:)) ?? .arrive
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -204,8 +213,17 @@ public struct DemoLaunch: Equatable, Sendable {
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
             else if name.hasPrefix("thread:") { thread(String(name.dropFirst("thread:".count))) }
             else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
+            else if name.hasPrefix("artifacts:") { .over(.thread(String(name.dropFirst("artifacts:".count))), .artifacts(thread: String(name.dropFirst("artifacts:".count)))) }
+            else if name.hasPrefix("artifact:") { artifact(String(name.dropFirst("artifact:".count))) }
             else { nil }
         }
+    }
+
+    /// `artifact:THREAD/ID`: an artifact's page over its thread.
+    private static func artifact(_ ids: String) -> PhoneLaunch.Place? {
+        let parts = ids.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        return .over(.thread(parts[0]), .artifact(parts[1]))
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -225,7 +243,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

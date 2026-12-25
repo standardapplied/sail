@@ -58,6 +58,7 @@ extension SessionStore {
         for id in threads.keys where !shown.contains(id) { letGo(channel: id) }
         recent = [:]
         readChildrenAgain()
+        readArtifactsAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
@@ -304,6 +305,7 @@ extension SessionStore {
         case "environment.changed": return try apply(environment: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
         case "badge.changed": return try apply(badge: change)
+        case "artifact.published": return try apply(artifact: change)
         case "server.changed":
             let server = try change.object(ServerChange.self).server
             guard fresh(&meAt, change.id) else { return [] }

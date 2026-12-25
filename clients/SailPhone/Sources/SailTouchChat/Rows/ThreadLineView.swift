@@ -55,6 +55,11 @@ public struct ThreadLineView: View, Equatable {
                     SignInNoteAction(harness: harness, thread: actions.thread, still: actions.shown)
                 }
             }
+        case let .message(facts) where !line.refs.isEmpty:
+            VStack(alignment: .leading, spacing: 0) {
+                MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
+                RefsBlock(refs: line.refs, open: actions.openRef)
+            }
         case let .message(facts):
             MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
         case let .ask(facts):

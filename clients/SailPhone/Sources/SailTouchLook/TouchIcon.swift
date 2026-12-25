@@ -18,6 +18,8 @@ public enum TouchIcon {
     /// A symbol in a bar half again as wide as it is tall (the keyboard and its hiding twin): drawn at these points so its width is
     /// ``barBox``. No step is this small; it serves only here.
     public static let barWide = 11.0
+    /// A symbol in a bar that is tall with a base under it (Share): the smallest step, at which its height is ``barBox``.
+    public static let barUpright = TouchFont.SymbolSize.xs
     /// The weight of a symbol in a bar: at ``bar`` its stroke is the design's line icons' beside it (about 1.6).
     public static let barWeight = TextWeight.medium
     /// The weight of a wide symbol, one heavier: a symbol's stroke follows its point size, and at ``barWide`` the bar's weight drew
@@ -46,6 +48,8 @@ public enum BarSymbolShape: CaseIterable, Sendable {
     case tall
     /// Half again as wide as tall: the keyboard.
     case wide
+    /// Tall with a base under it, the box filled top to bottom (Share): at the tall step it stood 21 tall.
+    case upright
 
     /// The points the symbol is drawn at.
     public var points: Double {
@@ -53,13 +57,14 @@ public enum BarSymbolShape: CaseIterable, Sendable {
         case .square: TouchIcon.bar.rawValue
         case .tall: TouchIcon.barTall.rawValue
         case .wide: TouchIcon.barWide
+        case .upright: TouchIcon.barUpright.rawValue
         }
     }
 
     /// The weight it is drawn at, which keeps its stroke the bar's.
     public var weight: TextWeight {
         switch self {
-        case .square, .tall: TouchIcon.barWeight
+        case .square, .tall, .upright: TouchIcon.barWeight
         case .wide: TouchIcon.barWideWeight
         }
     }
@@ -73,11 +78,14 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case more = "ellipsis"
     case keyboard
     case hideKeyboard = "keyboard.chevron.compact.down"
+    /// Share, on an artifact's page.
+    case share = "square.and.arrow.up"
 
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
         case .back: .tall
+        case .share: .upright
         case .newThread, .more: .square
         }
     }

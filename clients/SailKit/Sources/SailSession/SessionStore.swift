@@ -124,7 +124,11 @@ public final class SessionStore {
         public static let routines = Self(rawValue: 2048), skills = Self(rawValue: 4096), integrations = Self(rawValue: 8192)
         public static let runners = Self(rawValue: 16384), people = Self(rawValue: 32768), agents = Self(rawValue: 65536)
         public static let children = Self(rawValue: 131_072)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children]
+        /// The artifacts held of a thread, one read alone, and a delete of one (``artifacts``).
+        public static let artifacts = Self(rawValue: 262_144)
+        /// The bytes of an artifact a screen shows, as they arrive (``downloads``): apart, so their progress redraws that screen alone.
+        public static let downloads = Self(rawValue: 524_288)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .artifacts]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
@@ -146,6 +150,9 @@ public final class SessionStore {
         case card(String)
         case computer(String)
         case environment(String)
+        /// A thread's artifacts, their first page or the next; one artifact read alone, by its id.
+        case artifacts(String)
+        case artifact(String)
 
         var changed: Changed {
             switch self {
@@ -159,6 +166,7 @@ public final class SessionStore {
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
             case .environment: .environment
+            case .artifacts, .artifact: .artifacts
             }
         }
     }
@@ -199,6 +207,25 @@ public final class SessionStore {
     /// The threads whose sub-threads a screen lists under them (Home's side panel's threads shown open): each read again after a
     /// break while it is listed.
     public internal(set) var listedChildren: Set<String> = []
+    /// The artifacts held of each thread a screen listed them for, newest change first (``list(artifactsOf:)``), the cursor each is
+    /// held at and the cursor of its next page; none after the last.
+    public internal(set) var artifacts: [String: [Artifact]] = [:]
+    var artifactsAt: [String: Cursor] = [:]
+    var artifactsNext: [String: String] = [:]
+    /// The threads whose artifacts a screen lists, by how many screens do: each read again after a break while one does.
+    var artifactLists: [String: Int] = [:]
+    /// Artifacts read alone, by id, for a screen that shows one no list holds (a message's reference to it).
+    public internal(set) var artifactsRead: [String: Artifact] = [:]
+    /// The artifacts the person deleted, which no list held or read later than the delete shows again.
+    var artifactsDeleted: Set<String> = []
+    /// The person's deletes of artifacts on their way, or refused, by artifact.
+    public internal(set) var artifactDeletes: [String: ArtifactDelete] = [:]
+    /// The bytes of each artifact a screen shows (``fetch(artifact:)``), as they arrive and once written, and how many screens hold them.
+    public internal(set) var downloads: [String: ArtifactDownload] = [:]
+    var downloadHolders: [String: Int] = [:]
+    var downloadTasks: [String: Task<Void, Never>] = [:]
+    /// This store's folder of artifact bytes, under ``artifactRoot``: one folder a fetch inside it, the whole removed when it stops.
+    public let artifactFolder = SessionStore.artifactRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
     public internal(set) var openThread: String?
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
@@ -452,6 +479,7 @@ public final class SessionStore {
         (routineResumes, agentAdds) = ([:], [:])
         letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
+        letGoDownloads()
         set(.stopped)
     }
 
@@ -551,6 +579,9 @@ public final class SessionStore {
         case let .inbox(list): openInbox(list)
         case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
+        case let .artifacts(id) where artifactsAt[id] != nil: moreArtifacts(of: id)
+        case let .artifacts(id): readArtifacts(of: id)
+        case let .artifact(id): read(artifact: id)
         case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }

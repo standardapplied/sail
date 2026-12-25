@@ -18,6 +18,10 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
     /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
     case newThread(channel: String?)
+    /// A thread's artifacts, by the thread's id: pushed over the thread from its More menu.
+    case artifacts(thread: String)
+    /// One artifact's preview, by its id: pushed over the list or the conversation it was opened from.
+    case artifact(String)
 
     public var id: Self { self }
 
@@ -48,6 +52,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .thread, .subthread: "Thread"
         case .terminal: "Terminal"
         case .newThread: "New thread"
+        case .artifacts: "Artifacts"
+        case .artifact: "Artifact"
         }
     }
 
@@ -60,6 +66,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .channel, .thread, .subthread: .hash
         case .account: .person
         case .newThread: .compose
+        case .artifacts, .artifact: .document
         }
     }
 

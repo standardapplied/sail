@@ -200,7 +200,8 @@ final class ThreadModel {
     /// thread a sub-thread was started from, `push` opens a sub-thread.
     func chat(
         for screen: ThreadScreen, shown: StillShown = StillShown(), atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
-        editFirst: @escaping @MainActor (EditFirst) -> Void = { _ in }, parent: @escaping @MainActor () -> Void = {}, push: @escaping @MainActor (String) -> Void
+        editFirst: @escaping @MainActor (EditFirst) -> Void = { _ in }, parent: @escaping @MainActor () -> Void = {},
+        opens: @escaping @MainActor (ThreadRef.Opens) -> Void = { _ in }, push: @escaping @MainActor (String) -> Void
     ) -> ThreadChat {
         let store = store
         var actions = ChatActions()
@@ -219,6 +220,7 @@ final class ThreadModel {
         }
         actions.activity = activity
         actions.parent = parent
+        actions.openRef = opens
         actions.thread = id
         actions.shown = shown
         let working = screen.members?.agents.first { $0.state == .working }?.name

@@ -20,7 +20,7 @@ import SwiftUI
 /// It reads the store narrowly: the thread, its messages, its channel and its sub-threads redraw it; an agent's words
 /// (`spoken`, every 50 ms) redraw the one line that shows them and nothing else, and no other screen or the drawer.
 public struct ThreadScreenView: View {
-    private static let kinds: SessionStore.Changed = [.thread, .messages, .threads, .me, .children, .connection, .agents]
+    private static let kinds: SessionStore.Changed = [.thread, .messages, .threads, .me, .children, .connection, .agents, .artifacts]
 
     private struct Reading: Equatable {
         let atEnd: Bool
@@ -133,6 +133,7 @@ public struct ThreadScreenView: View {
                 still.shown = false
                 hold(agents: false)
             }
+            .artifactsReferred(by: live, in: thread, store: session.store)
             .onChange(of: model.wantsThread(onTop: onTop)) { _, wants in if wants { model.openThread() } }
             .onChange(of: model.wantsChannel(onTop: onTop), initial: true) { _, wants in if wants { model.openChannel() } }
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
@@ -147,7 +148,9 @@ public struct ThreadScreenView: View {
     private func content(_ screen: ThreadScreen?) -> some View {
         if let screen {
             ThreadChatView(
-                chat: model.chat(for: screen, shown: still, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent) { shell?.push(.subthread($0)) },
+                chat: model.chat(
+                    for: screen, shown: still, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent, opens: open
+                ) { shell?.push(.subthread($0)) },
                 autofocus: autofocus
             )
         } else {
@@ -166,6 +169,15 @@ public struct ThreadScreenView: View {
         if !asks, let token = agents {
             session.store.unwatchCompanyAgents(token)
             agents = nil
+        }
+    }
+
+    /// What a message's reference opens, pushed over this thread: an artifact's preview, or the thread it names.
+    private func open(_ opens: ThreadRef.Opens) {
+        switch opens {
+        case let .artifact(id): shell?.push(.artifact(id))
+        case let .thread(id) where id != thread: shell?.push(.thread(id))
+        case .thread, .nothing: break
         }
     }
 
@@ -216,6 +228,7 @@ public struct ThreadScreenView: View {
                     Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }
+                Button(ArtifactWords.title, systemImage: Symbol.document.rawValue) { shell?.push(.artifacts(thread: thread)) }
             } label: { BarSymbol.more.image }
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")

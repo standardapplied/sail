@@ -49,6 +49,17 @@ public enum Symbol: String, CaseIterable, Sendable {
     case environment = "shippingbox"
     case computer = "desktopcomputer"
     case subThreads = "arrow.triangle.branch"
+    /// An artifact by its kind (WIRE.md section 4za): a document is ``document``, a page ``globe``.
+    case docText = "doc.text"
+    case sheet = "tablecells"
+    case slides = "rectangle.on.rectangle"
+    case pdf = "doc.richtext"
+    case code = "chevron.left.forwardslash.chevron.right"
+    case image = "photo"
+    case data = "curlybraces"
+    case share = "square.and.arrow.up"
+    case link
+    case trash
 
     /// Points along the line, so it is mirrored right to left.
     public var mirrors: Bool {
