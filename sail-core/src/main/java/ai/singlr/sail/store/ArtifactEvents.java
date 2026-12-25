@@ -33,7 +33,9 @@ final class ArtifactEvents {
         throw new IllegalArgumentException("thread_id is required for thread-scoped artifacts.");
       }
       var tid = rawThreadId.strip();
-      var audience = threadAudience(db, tid).orElseThrow(MessagingNotFoundException::thread);
+      var audience =
+          threadAudienceForPublish(db, tid, ownerId)
+              .orElseThrow(MessagingNotFoundException::thread);
       return new ResolvedScope(audience.channelId(), tid, audience);
     }
     var optionalThreadId = Strings.isBlank(rawThreadId) ? null : rawThreadId.strip();
@@ -42,10 +44,17 @@ final class ArtifactEvents {
       if (optionalChannelId == null) {
         throw new IllegalArgumentException("channel_id is required for channel-scoped artifacts.");
       }
-      var exists =
-          db.queryOne("SELECT 1 FROM channels WHERE id = ?1", r -> r.integer(0), optionalChannelId)
+      var isMember =
+          db.queryOne(
+                  "SELECT 1 FROM channels c"
+                      + " JOIN channel_members cm"
+                      + "   ON cm.channel_id = c.id AND cm.member_id = ?2 AND cm.left_at IS NULL"
+                      + " WHERE c.id = ?1 AND c.archived_at IS NULL",
+                  r -> r.integer(0),
+                  optionalChannelId,
+                  ownerId)
               .isPresent();
-      if (!exists) {
+      if (!isMember) {
         throw MessagingNotFoundException.channel();
       }
       return new ResolvedScope(
@@ -64,7 +73,9 @@ final class ArtifactEvents {
       ArtifactStore.Artifact artifact,
       ResolvedScope resolved,
       Instant now) {
-    if (resolved.threadId() != null && artifact.scope() != ArtifactKinds.Scope.PERSON) {
+    if (resolved.threadId() != null
+        && artifact.scope() != ArtifactKinds.Scope.PERSON
+        && canPostPublishNote(db, resolved.threadId(), resolved.channelId(), artifact.ownerId())) {
       var detail = new LinkedHashMap<String, Object>();
       detail.put("reason", "artifact_published");
       detail.put("artifact_id", artifact.id());
@@ -86,6 +97,24 @@ final class ArtifactEvents {
           resolved.audience(), StreamLog.EventType.ARTIFACT_PUBLISHED, artifact.toWire(), now);
     }
     return streamLog.position();
+  }
+
+  private static boolean canPostPublishNote(
+      Sqlite db, String threadId, String requiredChannelId, String ownerId) {
+    return db.queryOne(
+            "SELECT 1 FROM threads t"
+                + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+                + " JOIN channel_members cm"
+                + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2 AND cm.left_at IS NULL"
+                + " WHERE t.id = ?1"
+                + "   AND (?3 IS NULL OR t.channel_id = ?3)"
+                + "   AND "
+                + MessagingAccess.visible("?2"),
+            r -> r.integer(0),
+            threadId,
+            ownerId,
+            requiredChannelId)
+        .isPresent();
   }
 
   static long emitDeleted(
@@ -116,28 +145,44 @@ final class ArtifactEvents {
       return StreamLog.Audience.channel(existing.channelId());
     }
     if (existing.scope() == ArtifactKinds.Scope.THREAD && existing.threadId() != null) {
-      return threadAudience(db, existing.threadId())
+      return threadAudienceForDelete(db, existing.threadId())
           .orElseGet(() -> StreamLog.Audience.personOnly(existing.ownerId()));
     }
     return StreamLog.Audience.personOnly(existing.ownerId());
   }
 
-  private static Optional<StreamLog.Audience> threadAudience(Sqlite db, String threadId) {
+  private static Optional<StreamLog.Audience> threadAudienceForPublish(
+      Sqlite db, String threadId, String ownerId) {
+    return db.queryOne(
+        "SELECT t.channel_id, t.visibility FROM threads t"
+            + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+            + " JOIN channel_members cm"
+            + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2 AND cm.left_at IS NULL"
+            + " WHERE t.id = ?1 AND "
+            + MessagingAccess.visible("?2"),
+        row -> buildThreadAudience(db, threadId, row.text(0), row.text(1)),
+        threadId,
+        ownerId);
+  }
+
+  private static Optional<StreamLog.Audience> threadAudienceForDelete(Sqlite db, String threadId) {
     return db.queryOne(
         MessagingAccess.THREAD_AUDIENCE_SQL,
-        row -> {
-          var chId = row.text(0);
-          var vis = ThreadStore.Visibility.of(row.text(1)).orElse(ThreadStore.Visibility.CHANNEL);
-          List<String> restricted = null;
-          if (vis == ThreadStore.Visibility.RESTRICTED) {
-            restricted =
-                db.query(
-                    "SELECT member_id FROM thread_participants WHERE thread_id = ?1",
-                    r -> r.text(0),
-                    threadId);
-          }
-          return StreamLog.Audience.thread(chId, threadId, restricted);
-        },
+        row -> buildThreadAudience(db, threadId, row.text(0), row.text(1)),
         threadId);
+  }
+
+  private static StreamLog.Audience buildThreadAudience(
+      Sqlite db, String threadId, String chId, String rawVisibility) {
+    var vis = ThreadStore.Visibility.of(rawVisibility).orElse(ThreadStore.Visibility.CHANNEL);
+    List<String> restricted = null;
+    if (vis == ThreadStore.Visibility.RESTRICTED) {
+      restricted =
+          db.query(
+              "SELECT member_id FROM thread_participants WHERE thread_id = ?1",
+              r -> r.text(0),
+              threadId);
+    }
+    return StreamLog.Audience.thread(chId, threadId, restricted);
   }
 }

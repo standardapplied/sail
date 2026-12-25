@@ -394,4 +394,557 @@ class ArtifactStoreAndBlobRangeTest {
     assertEquals(null, coDelObj.get("channel_id"), "company-scoped delete must omit channel_id");
     assertEquals(null, coDelObj.get("thread_id"), "company-scoped delete must omit thread_id");
   }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void artifactStoreEnforcesStrictVisibilityRedactionAndOriginOracleImmunity() {
+    var ada = fdes.add("ada", "Ada", "ada@acme.dev", "admin").id();
+    var bob = fdes.add("bob", "Bob", "bob@acme.dev", "member").id();
+    var carol = fdes.add("carol", "Carol", "carol@acme.dev", "member").id();
+
+    var ch = channels.createChannel(ada, "ch-sec", "sec-ops").value().id();
+    channels.addMember(ada, ch, bob);
+    var privateCh = channels.createChannel(ada, "ch-priv", "exec-only").value().id();
+    var archivedCh = channels.createChannel(ada, "ch-arc", "old-proj").value().id();
+    channels.addMember(ada, archivedCh, bob);
+
+    var pubThread =
+        threads
+            .createThread(
+                ada, ch, "th-pub", "Public", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    var resThread =
+        threads
+            .createThread(
+                ada,
+                ch,
+                "th-res",
+                "Restricted",
+                "shh",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value()
+            .id();
+    var arcThread =
+        threads
+            .createThread(
+                ada,
+                archivedCh,
+                "th-arc",
+                "Archived",
+                "old",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value()
+            .id();
+
+    // 1. Company artifact published from privateCh + resThread: visible to Bob, NEVER leaks
+    // channel_id/thread_id in publish return value, findVisible, list, toWire(), or
+    // artifact.published SSE; immune to channel_id and thread_id origin-probing by Bob!
+    events.clear();
+    var companyArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Company Policy",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "quartz-policy.md",
+                    ArtifactKinds.Scope.COMPANY,
+                    privateCh,
+                    resThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("policy".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    assertEquals(null, companyArt.channelId());
+    assertEquals(null, companyArt.threadId());
+    assertEquals(null, companyArt.toWire().get("channel_id"));
+    assertEquals(null, companyArt.toWire().get("thread_id"));
+    var companyPubEvent =
+        events.stream()
+            .filter(e -> e.type() == StreamLog.EventType.ARTIFACT_PUBLISHED)
+            .findFirst()
+            .orElseThrow();
+    var companyPubObj =
+        (Map<String, Object>)
+            ai.singlr.sail.config.YamlUtil.parseMap(companyPubEvent.payload()).get("object");
+    assertEquals(null, companyPubObj.get("channel_id"));
+    assertEquals(null, companyPubObj.get("thread_id"));
+    var bobFoundCompany = artifacts.requireVisible(bob, companyArt.id()).value();
+    assertEquals(null, bobFoundCompany.channelId());
+    assertEquals(null, bobFoundCompany.threadId());
+
+    // Bob cannot probe whether companyArt originated from privateCh or resThread!
+    assertTrue(
+        artifacts
+            .list(bob, new ArtifactStore.Filter(null, null, privateCh, null, null, null, 50, null))
+            .value()
+            .artifacts()
+            .isEmpty(),
+        "channel_id filter on unjoined channel must never leak company artifact origin");
+    assertTrue(
+        artifacts
+            .list(bob, new ArtifactStore.Filter(null, null, null, resThread, null, null, 50, null))
+            .value()
+            .artifacts()
+            .isEmpty(),
+        "thread_id filter on restricted thread must never leak company artifact origin");
+
+    // 2. Channel artifact published from resThread: omits thread_id in findVisible, list, toWire(),
+    // and artifact.published SSE; hidden from Bob once Bob leaves ch!
+    events.clear();
+    var chArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Channel Summary",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "quartz-channel.md",
+                    ArtifactKinds.Scope.CHANNEL,
+                    ch,
+                    resThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("summary".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    assertEquals(ch, chArt.toWire().get("channel_id"));
+    assertEquals(null, chArt.toWire().get("thread_id"));
+    var chPubObj =
+        (Map<String, Object>)
+            ai.singlr.sail.config.YamlUtil.parseMap(
+                    events.stream()
+                        .filter(e -> e.type() == StreamLog.EventType.ARTIFACT_PUBLISHED)
+                        .findFirst()
+                        .orElseThrow()
+                        .payload())
+                .get("object");
+    assertEquals(ch, chPubObj.get("channel_id"));
+    assertEquals(null, chPubObj.get("thread_id"));
+    assertTrue(
+        artifacts
+            .list(bob, new ArtifactStore.Filter(null, null, null, resThread, null, null, 50, null))
+            .value()
+            .artifacts()
+            .isEmpty(),
+        "thread_id filter on restricted thread must not leak channel artifact origin to non-participant");
+    // Ada IS in resThread so Ada's thread artifact list DOES include chArt (with thread_id
+    // redacted)
+    var adaResList =
+        artifacts
+            .list(ada, new ArtifactStore.Filter(null, null, null, resThread, null, null, 50, null))
+            .value()
+            .artifacts();
+    assertTrue(adaResList.stream().anyMatch(a -> a.id().equals(chArt.id())));
+
+    // 3. Thread artifact in pubThread & restricted thread:
+    var pubArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Public Deliverable",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "quartz-pub.md",
+                    ArtifactKinds.Scope.THREAD,
+                    ch,
+                    pubThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("pub".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    var resArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Restricted Deliverable",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "quartz-res.md",
+                    ArtifactKinds.Scope.THREAD,
+                    ch,
+                    resThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("res".getBytes(StandardCharsets.UTF_8)))
+            .value();
+
+    // 4. Personal artifact for Bob pointing to privateCh + resThread (unjoined) AND ch + pubThread
+    events.clear();
+    var bobUnjoinedPersonal =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Bob Unjoined Personal",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "bob-unjoined.md",
+                    ArtifactKinds.Scope.PERSON,
+                    privateCh,
+                    resThread,
+                    bob,
+                    bob,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("p1".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    assertEquals(null, bobUnjoinedPersonal.channelId());
+    assertEquals(null, bobUnjoinedPersonal.threadId());
+    assertEquals(null, bobUnjoinedPersonal.toWire().get("channel_id"));
+    assertEquals(null, bobUnjoinedPersonal.toWire().get("thread_id"));
+    var bobUnjoinedPubObj =
+        (Map<String, Object>)
+            ai.singlr.sail.config.YamlUtil.parseMap(
+                    events.stream()
+                        .filter(e -> e.type() == StreamLog.EventType.ARTIFACT_PUBLISHED)
+                        .findFirst()
+                        .orElseThrow()
+                        .payload())
+                .get("object");
+    assertEquals(null, bobUnjoinedPubObj.get("channel_id"));
+    assertEquals(null, bobUnjoinedPubObj.get("thread_id"));
+    var bobLoadedUnjoined = artifacts.requireVisible(bob, bobUnjoinedPersonal.id()).value();
+    assertEquals(null, bobLoadedUnjoined.channelId());
+    assertEquals(null, bobLoadedUnjoined.threadId());
+
+    var bobJoinedPersonal =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Bob Joined Personal",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "bob-joined.md",
+                    ArtifactKinds.Scope.PERSON,
+                    ch,
+                    pubThread,
+                    bob,
+                    bob,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("p2".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    assertEquals(ch, artifacts.requireVisible(bob, bobJoinedPersonal.id()).value().channelId());
+    assertEquals(
+        pubThread, artifacts.requireVisible(bob, bobJoinedPersonal.id()).value().threadId());
+
+    // 5. Bob leaves ch -> loses access to chArt & pubArt, and bobJoinedPersonal redacts
+    // channel_id & thread_id (including after updateSourceUrl!).
+    channels.removeMember(ada, ch, bob);
+    assertTrue(artifacts.findVisible(bob, chArt.id()).value().isEmpty());
+    assertTrue(artifacts.findVisible(bob, pubArt.id()).value().isEmpty());
+    assertTrue(
+        artifacts
+            .list(bob, new ArtifactStore.Filter(null, null, null, null, null, "Quartz", 50, null))
+            .value()
+            .artifacts()
+            .stream()
+            .noneMatch(a -> a.id().equals(chArt.id()) || a.id().equals(pubArt.id())));
+    var bobAfterLeavePersonal = artifacts.requireVisible(bob, bobJoinedPersonal.id()).value();
+    assertEquals(null, bobAfterLeavePersonal.channelId());
+    assertEquals(null, bobAfterLeavePersonal.threadId());
+    var updatedPersonal =
+        artifacts
+            .updateSourceUrl(
+                bob, bobJoinedPersonal.id(), "https://drive.google.com/file/d/p2", false)
+            .value();
+    assertEquals(null, updatedPersonal.channelId());
+    assertEquals(null, updatedPersonal.threadId());
+
+    // 6. Archived channel hides channel/thread artifacts AND rejects new channel/thread publishes!
+    var arcChArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Archived Channel Doc",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "arc-ch.md",
+                    ArtifactKinds.Scope.CHANNEL,
+                    archivedCh,
+                    null,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("arc1".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    var arcThArt =
+        artifacts
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Quartz Archived Thread Doc",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "arc-th.md",
+                    ArtifactKinds.Scope.THREAD,
+                    archivedCh,
+                    arcThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("arc2".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    channels.archiveChannel(ada, archivedCh);
+    assertTrue(artifacts.findVisible(ada, arcChArt.id()).value().isEmpty());
+    assertTrue(artifacts.findVisible(ada, arcThArt.id()).value().isEmpty());
+    assertTrue(artifacts.findVisible(bob, arcChArt.id()).value().isEmpty());
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            artifacts.publish(
+                new ArtifactStore.PublishRequest(
+                    "Late Archived",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "late.md",
+                    ArtifactKinds.Scope.CHANNEL,
+                    archivedCh,
+                    null,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8))));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            artifacts.publish(
+                new ArtifactStore.PublishRequest(
+                    "Late Archived Thread",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "late-th.md",
+                    ArtifactKinds.Scope.THREAD,
+                    archivedCh,
+                    arcThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8))));
+
+    // 7. Restricted thread owner who leaves the channel and later rejoins loses restricted-thread
+    // participation and must NOT bypass MessagingAccess.visible via t.owner_id!
+    channels.addMember(ada, ch, carol);
+    threads.addParticipant(ada, resThread, carol);
+    channels.removeMember(ada, ch, ada);
+    channels.addMember(carol, ch, ada);
+    assertTrue(
+        artifacts.findVisible(ada, resArt.id()).value().isEmpty(),
+        "owner who left and rejoined channel must not bypass MessagingAccess.visible");
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> artifacts.delete(ada, resArt.id(), true),
+        "owner/admin who lost restricted-thread participation cannot delete restricted artifact");
+    assertTrue(artifacts.findVisible(carol, resArt.id()).value().isPresent());
+
+    // 7b. MAJOR-2 regressions: TOCTOU publish refusal for non-members/non-participants, archived
+    // channel admin delete refusal, archived thread note guard on COMPANY publish, and PERSON
+    // artifact delete after leaving channel omits old channel_id/thread_id on artifact.deleted SSE!
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            artifacts.publish(
+                new ArtifactStore.PublishRequest(
+                    "Unauthorized Channel Upload",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "unauth-ch.md",
+                    ArtifactKinds.Scope.CHANNEL,
+                    privateCh,
+                    null,
+                    bob,
+                    bob,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8))));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            artifacts.publish(
+                new ArtifactStore.PublishRequest(
+                    "Unauthorized Restricted Thread Upload",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "unauth-th.md",
+                    ArtifactKinds.Scope.THREAD,
+                    ch,
+                    resThread,
+                    ada,
+                    ada,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8))));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> artifacts.delete(ada, arcChArt.id(), true),
+        "admin cannot delete archived channel artifact through visible delete");
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> artifacts.delete(ada, arcThArt.id(), true),
+        "admin cannot delete archived thread artifact through visible delete");
+
+    var archivedMsgsBefore =
+        db.queryOne(
+                "SELECT COUNT(*) FROM messages WHERE thread_id = ?1", r -> r.integer(0), arcThread)
+            .orElse(0L);
+    artifacts.publish(
+        new ArtifactStore.PublishRequest(
+            "Company From Archived Thread",
+            ArtifactKinds.Kind.DOC,
+            "text/markdown",
+            "co-arc.md",
+            ArtifactKinds.Scope.COMPANY,
+            null,
+            arcThread,
+            ada,
+            ada,
+            null,
+            null,
+            Map.of()),
+        new ByteArrayInputStream("co-arc".getBytes(StandardCharsets.UTF_8)));
+    var archivedMsgsAfter =
+        db.queryOne(
+                "SELECT COUNT(*) FROM messages WHERE thread_id = ?1", r -> r.integer(0), arcThread)
+            .orElse(0L);
+    assertEquals(
+        archivedMsgsBefore,
+        archivedMsgsAfter,
+        "company publish targeting an archived thread must never append a note to it");
+
+    events.clear();
+    artifacts.delete(bob, bobJoinedPersonal.id(), false);
+    var bobPersDelObj =
+        (Map<String, Object>)
+            ai.singlr.sail.config.YamlUtil.parseMap(
+                    events.stream()
+                        .filter(e -> e.type() == StreamLog.EventType.ARTIFACT_DELETED)
+                        .findFirst()
+                        .orElseThrow()
+                        .payload())
+                .get("object");
+    assertEquals(null, bobPersDelObj.get("channel_id"));
+    assertEquals(null, bobPersDelObj.get("thread_id"));
+
+    // 7c. MAJOR-1 regressions: ThreadQueue.latestArtifacts enforces ArtifactVisibility.clause +
+    // excludes company scope across restricted threads, left channels, and archived channels!
+    var queue = new ThreadQueue(db, streamLog);
+    assertEquals(
+        Map.of(resThread, "quartz-res.md"),
+        queue.latestArtifacts(carol, List.of(resThread, arcThread)),
+        "carol sees restricted thread deliverable, never archived thread");
+    assertEquals(
+        Map.of(),
+        queue.latestArtifacts(ada, List.of(resThread, arcThread)),
+        "ada who left/rejoined channel must not see restricted or archived latest_artifact");
+    assertEquals(
+        Map.of(),
+        queue.latestArtifacts(bob, List.of(pubThread, resThread, arcThread)),
+        "bob who left ch must not see pubThread, resThread, or arcThread latest_artifact");
+    // Company artifact published into a clean thread does NOT populate latest_artifact (no origin
+    // correlation).
+    var cleanThread =
+        threads
+            .createThread(
+                carol, ch, "th-clean", "Clean", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    artifacts.publish(
+        new ArtifactStore.PublishRequest(
+            "Company Only In Clean Thread",
+            ArtifactKinds.Kind.DOC,
+            "text/markdown",
+            "co-only.md",
+            ArtifactKinds.Scope.COMPANY,
+            ch,
+            cleanThread,
+            carol,
+            carol,
+            null,
+            null,
+            Map.of()),
+        new ByteArrayInputStream("co".getBytes(StandardCharsets.UTF_8)));
+    assertEquals(
+        Map.of(),
+        queue.latestArtifacts(carol, List.of(cleanThread)),
+        "company-scoped artifact must not correlate origin via latest_artifact");
+
+    // 8. EXPLAIN QUERY PLAN: ArtifactStore visibility, thread_id, channel_id, and FTS queries use
+    // indexed PK lookups!
+    var findPlan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN "
+                    + ArtifactStore.SELECT_VISIBLE_COLS
+                    + "WHERE a.id = ?2 AND"
+                    + ArtifactStore.VISIBILITY_CLAUSE,
+                row -> row.text(3),
+                carol,
+                resArt.id()));
+    assertFalse(findPlan.contains("SCAN "), findPlan);
+    assertFalse(findPlan.contains("AUTOMATIC"), findPlan);
+
+    var ftsPlan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN "
+                    + ArtifactStore.SELECT_VISIBLE_COLS
+                    + "JOIN artifacts_fts_map fm ON fm.artifact_id = a.id"
+                    + " JOIN artifacts_fts ON artifacts_fts.rowid = fm.fts_rowid"
+                    + " WHERE"
+                    + ArtifactStore.VISIBILITY_CLAUSE
+                    + " AND artifacts_fts MATCH ?2"
+                    + " ORDER BY a.updated_at DESC, a.id DESC LIMIT 21",
+                row -> row.text(3),
+                carol,
+                "\"quartz\"*"));
+    assertFalse(ftsPlan.contains("SCAN a "), ftsPlan);
+    assertFalse(ftsPlan.contains("SCAN cm"), ftsPlan);
+    assertFalse(ftsPlan.contains("SCAN cc"), ftsPlan);
+    assertFalse(ftsPlan.contains("SCAN t "), ftsPlan);
+    assertFalse(ftsPlan.contains("AUTOMATIC"), ftsPlan);
+
+    var threadListPlan =
+        String.join(
+            "\n",
+            db.query(
+                "EXPLAIN QUERY PLAN "
+                    + ArtifactStore.SELECT_VISIBLE_COLS
+                    + "WHERE"
+                    + ArtifactStore.VISIBILITY_CLAUSE
+                    + " AND a.thread_id = ?2 AND "
+                    + ArtifactVisibility.threadVisibleExists("?1")
+                    + " ORDER BY a.updated_at DESC, a.id DESC LIMIT 21",
+                row -> row.text(3),
+                carol,
+                resThread));
+    assertFalse(threadListPlan.contains("SCAN "), threadListPlan);
+    assertFalse(threadListPlan.contains("AUTOMATIC"), threadListPlan);
+  }
 }

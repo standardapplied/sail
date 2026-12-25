@@ -278,6 +278,29 @@ public final class SearchStore {
         });
   }
 
+  static final String MESSAGES_BASE_QUERY_SQL =
+      "WITH hits AS ("
+          + " SELECT rowid AS fts_rowid,"
+          + "        CAST(ROUND(bm25(messages_fts) * 1000000) AS INTEGER) AS rank_key"
+          + " FROM messages_fts"
+          + " WHERE messages_fts MATCH ?1"
+          + ")"
+          + " SELECT m.thread_id, t.channel_id, c.name, t.title, m.seq, m.author_id,"
+          + "        m.text, m.at, hits.rank_key,"
+          + "        f.id, f.display_name, f.handle,"
+          + "        r.id, r.name, r.slug"
+          + " FROM hits"
+          + " JOIN messages_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
+          + " JOIN messages m ON m.thread_id = fm.thread_id AND m.seq = fm.seq"
+          + " JOIN threads t ON t.id = m.thread_id"
+          + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+          + " JOIN channel_members cm"
+          + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2 AND cm.left_at IS NULL"
+          + " LEFT JOIN fdes f ON f.id = m.author_id"
+          + " LEFT JOIN routines r ON r.id = m.author_id"
+          + " WHERE "
+          + MessagingAccess.visible("?2");
+
   private static List<RankedMessage> queryMessages(
       Sqlite db,
       String ftsQuery,
@@ -286,29 +309,7 @@ public final class SearchStore {
       String channelId,
       SearchQuery.MessageCursor cursor,
       int limit) {
-    var sql =
-        new StringBuilder(
-            "WITH hits AS ("
-                + " SELECT rowid AS fts_rowid,"
-                + "        CAST(ROUND(bm25(messages_fts) * 1000000) AS INTEGER) AS rank_key"
-                + " FROM messages_fts"
-                + " WHERE messages_fts MATCH ?1"
-                + ")"
-                + " SELECT m.thread_id, t.channel_id, c.name, t.title, m.seq, m.author_id,"
-                + "        m.text, m.at, hits.rank_key,"
-                + "        f.id, f.display_name, f.handle,"
-                + "        r.id, r.name, r.slug"
-                + " FROM hits"
-                + " JOIN messages_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
-                + " JOIN messages m ON m.thread_id = fm.thread_id AND m.seq = fm.seq"
-                + " JOIN threads t ON t.id = m.thread_id"
-                + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
-                + " JOIN channel_members cm"
-                + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2 AND cm.left_at IS NULL"
-                + " LEFT JOIN fdes f ON f.id = m.author_id"
-                + " LEFT JOIN routines r ON r.id = m.author_id"
-                + " WHERE "
-                + MessagingAccess.visible("?2"));
+    var sql = new StringBuilder(MESSAGES_BASE_QUERY_SQL);
     var params = new ArrayList<Object>();
     params.add(ftsQuery);
     params.add(personId);

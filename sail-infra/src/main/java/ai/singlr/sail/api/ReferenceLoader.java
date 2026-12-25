@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.store.ArtifactKinds;
+import ai.singlr.sail.store.ArtifactVisibility;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
@@ -86,30 +87,12 @@ final class ReferenceLoader {
       LIMIT ?2""";
 
   private static final String VISIBLE_ARTIFACT_SQL =
-      """
-      SELECT a.id, a.title, a.kind, a.mime_type, a.filename, a.content_hash, a.size_bytes,
-             a.scope, a.channel_id, a.workspace_path
-      FROM artifacts a
-      JOIN fdes viewer ON viewer.id = ?2 AND viewer.status = 'active'
-      WHERE a.id = ?1
-        AND (a.scope = 'company'
-             OR (a.scope = 'person' AND a.owner_id = ?2)
-             OR (a.scope = 'channel' AND EXISTS (
-                 SELECT 1 FROM channel_members cm
-                 WHERE cm.channel_id = a.channel_id
-                   AND cm.member_id = ?2
-                   AND cm.left_at IS NULL))
-             OR (a.scope = 'thread' AND EXISTS (
-                 SELECT 1 FROM threads t
-                 JOIN channel_members cm
-                   ON cm.channel_id = t.channel_id
-                  AND cm.member_id = ?2
-                  AND cm.left_at IS NULL
-                 WHERE t.id = a.thread_id
-                   AND (a.channel_id IS NULL OR a.channel_id = t.channel_id)
-                   AND (t.visibility = 'channel' OR EXISTS (
-                       SELECT 1 FROM thread_participants tp
-                       WHERE tp.thread_id = t.id AND tp.member_id = ?2)))))""";
+      "SELECT a.id, a.title, a.kind, a.mime_type, a.filename, a.content_hash, a.size_bytes,"
+          + " a.scope, a.channel_id, a.workspace_path"
+          + " FROM artifacts a"
+          + " JOIN fdes viewer ON viewer.id = ?2 AND viewer.status = 'active'"
+          + " WHERE a.id = ?1 AND "
+          + ArtifactVisibility.clause("?2");
 
   private static final String PERSONAL_SKILL_BY_ID_SQL =
       "SELECT id, slug, name, description, content_md"

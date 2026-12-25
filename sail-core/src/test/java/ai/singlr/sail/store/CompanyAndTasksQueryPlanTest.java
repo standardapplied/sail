@@ -118,20 +118,7 @@ class CompanyAndTasksQueryPlanTest {
   void latestArtifactsAndRoutineLastRunPlansUseIndexedSeeksWithoutScans() {
     var artifactsPlan =
         explain(
-            "WITH targets(thread_id) AS (VALUES (?2), (?3))"
-                + " SELECT t.thread_id,"
-                + " (SELECT COALESCE(NULLIF(a.filename, ''), a.title)"
-                + "  FROM artifacts a"
-                + "  WHERE a.thread_id = t.thread_id"
-                + "    AND (a.scope = 'thread'"
-                + "         OR (a.scope = 'person' AND a.owner_id = ?1)"
-                + "         OR (a.scope = 'channel' AND EXISTS ("
-                + "             SELECT 1 FROM channel_members cm"
-                + "             WHERE cm.channel_id = a.channel_id AND cm.member_id = ?1"
-                + "               AND cm.left_at IS NULL))"
-                + "         OR a.scope = 'company')"
-                + "  ORDER BY a.updated_at DESC, a.id DESC LIMIT 1)"
-                + " FROM targets t",
+            ArtifactVisibility.latestByThreadSql("(?2), (?3)"),
             "fde_ada",
             "00000000-0000-7000-8000-000000000001",
             "00000000-0000-7000-8000-000000000002");

@@ -1445,6 +1445,187 @@ class ArtifactsAndOfficeStreamingApiTest {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void httpArtifactsRoutesEnforceLeftChannelArchivedChannelRedactionAndOriginOracleImmunity()
+      throws Exception {
+    var turns = new RecordingTurns();
+    turns.stores = stores;
+    var roles = new RoleRule(() -> "ada", stores.fdes());
+    var fakeBackend =
+        new DocumentBackend() {
+          @Override
+          public List<ListeningPort> listListeningPorts(String containerName) {
+            return List.of();
+          }
+
+          @Override
+          public List<WorkspaceFile> listWorkspaceFiles(
+              String containerName, int maxDepth, int maxFiles) {
+            return List.of();
+          }
+
+          @Override
+          public FileRead readCurrentFile(String containerName, String relativePath, int maxBytes) {
+            return new FileRead.Missing();
+          }
+
+          @Override
+          public FileRead readGitHeadFile(String containerName, String relativePath, int maxBytes) {
+            return new FileRead.Missing();
+          }
+
+          @Override
+          public FileRead readSnapshotFile(
+              String containerName, String snapshotName, String relativePath, int maxBytes) {
+            return new FileRead.Missing();
+          }
+
+          @Override
+          public Optional<String> gitHead(String containerName) {
+            return Optional.empty();
+          }
+        };
+    var portalsAndDocs =
+        PortalsAndDocs.of(
+            stores,
+            turns,
+            fakeBackend,
+            (c, p) -> {
+              throw new IOException("unused");
+            },
+            new ai.singlr.sail.engine.SnapshotManager(new ScriptedShellExecutor()),
+            roles,
+            PortalTokens.random(stores.clock()),
+            null);
+
+    var privateCh = stores.channels().createChannel(adaId, "c-priv-http", "exec").value().id();
+    var resThread =
+        stores
+            .threads()
+            .createThread(
+                adaId,
+                privateCh,
+                "t-priv-http",
+                "Secret",
+                "Secret",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value()
+            .id();
+    var artifactStore =
+        new ArtifactStore(db, new BlobStore(db), stores.streamLog(), stores.clock());
+    var chArt =
+        artifactStore
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Beryl Channel Doc",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "beryl-ch.md",
+                    ArtifactKinds.Scope.CHANNEL,
+                    channelId,
+                    threadId,
+                    adaId,
+                    adaId,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("channel-bytes".getBytes(StandardCharsets.UTF_8)))
+            .value();
+    var compArt =
+        artifactStore
+            .publish(
+                new ArtifactStore.PublishRequest(
+                    "Beryl Company Doc",
+                    ArtifactKinds.Kind.DOC,
+                    "text/markdown",
+                    "beryl-co.md",
+                    ArtifactKinds.Scope.COMPANY,
+                    privateCh,
+                    resThread,
+                    adaId,
+                    adaId,
+                    null,
+                    null,
+                    Map.of()),
+                new ByteArrayInputStream("company-bytes".getBytes(StandardCharsets.UTF_8)))
+            .value();
+
+    try (var server =
+            new SailApiServer(
+                "127.0.0.1",
+                0,
+                new TestOperations(),
+                TestAuth.tokens(db),
+                null,
+                null,
+                new RateLimitGate(),
+                SailApiServer.PrivateNetwork.NONE,
+                Optional.of(
+                    SailApiServer.Messaging.of(
+                        stores, turns, Environments.withoutEngine(stores), portalsAndDocs)));
+        var http = HttpClient.newHttpClient()) {
+      server.start();
+      var base = "http://127.0.0.1:" + server.port();
+
+      // Bob sees compArt on GET /v1/artifacts/{id} with private channel_id & thread_id redacted!
+      var bobComp =
+          http.send(
+              req(base + "/v1/artifacts/" + compArt.id(), bobToken).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, bobComp.statusCode());
+      var compWire = asMap(YamlUtil.parseMap(bobComp.body()).get("artifact"));
+      assertNull(compWire.get("channel_id"));
+      assertNull(compWire.get("thread_id"));
+
+      // Bob sees chArt with thread_id redacted, and CANNOT probe compArt's origin via channel_id or
+      // thread_id!
+      var bobCh =
+          http.send(
+              req(base + "/v1/artifacts/" + chArt.id(), bobToken).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, bobCh.statusCode());
+      assertNull(asMap(YamlUtil.parseMap(bobCh.body()).get("artifact")).get("thread_id"));
+
+      var probeCh =
+          http.send(
+              req(base + "/v1/artifacts?channel_id=" + privateCh, bobToken).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, probeCh.statusCode());
+      assertTrue(((List<?>) YamlUtil.parseMap(probeCh.body()).get("artifacts")).isEmpty());
+
+      var probeTh =
+          http.send(
+              req(base + "/v1/artifacts?thread_id=" + resThread, bobToken).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, probeTh.statusCode());
+      assertTrue(((List<?>) YamlUtil.parseMap(probeTh.body()).get("artifacts")).isEmpty());
+
+      // Bob leaves channelId -> loses GET /v1/artifacts?q=, GET /v1/artifacts/{id}, and /content!
+      stores.channels().removeMember(adaId, channelId, bobId);
+      assertEquals(
+          404,
+          http.send(
+                  req(base + "/v1/artifacts/" + chArt.id(), bobToken).GET().build(),
+                  HttpResponse.BodyHandlers.ofString())
+              .statusCode());
+      assertEquals(
+          404,
+          http.send(
+                  req(base + "/v1/artifacts/" + chArt.id() + "/content", bobToken).GET().build(),
+                  HttpResponse.BodyHandlers.ofString())
+              .statusCode());
+      var bobSearch =
+          http.send(
+              req(base + "/v1/artifacts?q=Beryl", bobToken).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, bobSearch.statusCode());
+      var hits = (List<Map<String, Object>>) YamlUtil.parseMap(bobSearch.body()).get("artifacts");
+      assertEquals(List.of(compArt.id()), hits.stream().map(h -> h.get("id")).toList());
+    }
+  }
+
   private record CliResult(int exitCode, String stdout) {}
 
   private static CliResult runCli(String... args) {

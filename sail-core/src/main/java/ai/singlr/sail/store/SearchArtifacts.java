@@ -17,42 +17,6 @@ final class SearchArtifacts {
 
   record RankedArtifact(SearchStore.ArtifactHit hit, long rankKey, long updatedAtMillis) {}
 
-  /**
-   * Strict artifact visibility matching {@link SearchStore}'s active-member and non-archived
-   * channel invariants:
-   *
-   * <ul>
-   *   <li>{@code company}: visible to every authenticated caller.
-   *   <li>{@code person}: visible only to {@code a.owner_id = ?2}.
-   *   <li>{@code channel}: visible only to active members ({@code left_at IS NULL}) of an
-   *       unarchived channel ({@code archived_at IS NULL}).
-   *   <li>{@code thread}: visible only to active members of the thread's unarchived channel who
-   *       satisfy {@link MessagingAccess#visible(String)}.
-   * </ul>
-   */
-  private static final String THREAD_VISIBLE_EXISTS =
-      "EXISTS ("
-          + " SELECT 1 FROM threads t"
-          + " JOIN channels tc ON tc.id = t.channel_id AND tc.archived_at IS NULL"
-          + " JOIN channel_members tm"
-          + "   ON tm.channel_id = t.channel_id AND tm.member_id = ?2 AND tm.left_at IS NULL"
-          + " WHERE t.id = a.thread_id AND "
-          + MessagingAccess.visible("?2")
-          + ")";
-
-  private static final String ARTIFACT_VISIBILITY_SQL =
-      "(a.scope = 'company'"
-          + " OR (a.scope = 'person' AND a.owner_id = ?2)"
-          + " OR (a.scope = 'channel' AND EXISTS ("
-          + "     SELECT 1 FROM channel_members cm"
-          + "     JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL"
-          + "     WHERE cm.channel_id = a.channel_id"
-          + "       AND cm.member_id = ?2"
-          + "       AND cm.left_at IS NULL))"
-          + " OR (a.scope = 'thread' AND "
-          + THREAD_VISIBLE_EXISTS
-          + "))";
-
   static final String BASE_QUERY_SQL =
       "WITH hits AS ("
           + " SELECT rowid AS fts_rowid,"
@@ -61,15 +25,9 @@ final class SearchArtifacts {
           + " WHERE artifacts_fts MATCH ?1"
           + ")"
           + " SELECT a.id, a.title, a.kind, a.mime_type, a.filename, a.content_hash,"
-          + "        a.size_bytes, a.scope, c.id, c.name,"
-          + "        CASE"
-          + "          WHEN a.scope = 'thread' THEN a.thread_id"
-          + "          WHEN a.scope = 'person' AND a.thread_id IS NOT NULL AND "
-          + THREAD_VISIBLE_EXISTS
-          + "            THEN a.thread_id"
-          + "          ELSE NULL"
-          + "        END,"
-          + "        a.owner_id, a.created_by, a.workspace_path, a.source_url,"
+          + "        a.size_bytes, a.scope, c.id, c.name, "
+          + ArtifactVisibility.visibleThreadIdExpr("?2")
+          + ", a.owner_id, a.created_by, a.workspace_path, a.source_url,"
           + "        a.created_at, a.updated_at, hits.rank_key"
           + " FROM hits"
           + " JOIN artifacts_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
@@ -78,7 +36,7 @@ final class SearchArtifacts {
           + "   ON acm.channel_id = a.channel_id AND acm.member_id = ?2 AND acm.left_at IS NULL"
           + " LEFT JOIN channels c ON c.id = acm.channel_id AND c.archived_at IS NULL"
           + " WHERE "
-          + ARTIFACT_VISIBILITY_SQL;
+          + ArtifactVisibility.clause("?2");
 
   private SearchArtifacts() {}
 
@@ -133,7 +91,7 @@ final class SearchArtifacts {
 
     // Scope-safe metadata redaction: COMPANY omits channel/thread; CHANNEL omits thread;
     // PERSON only exposes channel/thread when the caller still holds active visibility (gated in
-    // SQL via acm/c and THREAD_VISIBLE_EXISTS).
+    // SQL via acm/c and ArtifactVisibility.visibleThreadIdExpr("?2")).
     var visibleChannelId = scope == ArtifactKinds.Scope.COMPANY ? null : row.text(8);
     var visibleChannelName = visibleChannelId == null ? null : row.text(9);
     var visibleThreadId = row.text(10);
