@@ -27,7 +27,7 @@ struct HomeScreen: View {
                 content(facts)
             }
             .padding(.bottom, Look.Space.xxl)
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: facts.order)
+            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: facts.shape)
         }
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(atEnd ? .bottom : .top)
@@ -136,9 +136,18 @@ struct HomeScreen: View {
 }
 
 extension HomeFacts {
-    /// The rows in the order drawn, by id, so a row that moves between sections or comes and goes moves calmly and one that changes
-    /// in place does not animate at all.
-    var order: [String] {
-        needsYou.rows.map(\.id) + ["|"] + working.rows.map(\.id) + ["|"] + recent.map(\.id) + ["|"] + channels.map(\.id)
+    /// What Home eases on: where the page and each section read across channels stand, and the rows in the order drawn, by id. A
+    /// section's skeleton giving way to its rows, or to nothing where it was read empty, moves what is under it calmly, as does a row
+    /// that moves between sections or comes and goes; a row that changes in place does not animate at all.
+    struct Shape: Equatable {
+        let phase: Phase
+        let needsYou: Part.State
+        let working: Part.State
+        let order: [String]
+    }
+
+    var shape: Shape {
+        let order = needsYou.rows.map(\.id) + ["|"] + working.rows.map(\.id) + ["|"] + recent.map(\.id) + ["|"] + channels.map(\.id)
+        return Shape(phase: phase, needsYou: needsYou.state, working: working.state, order: order)
     }
 }

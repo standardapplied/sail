@@ -73,7 +73,9 @@ public struct NewThreadView: View {
         Watching(session, [.threads, .thread, .me, .connection, .people]) { _ in
             let phase = model.phase
             NewThreadLede(lede: model.lede)
-                .overlay(alignment: .bottom) { NewThreadStatus(phase: phase, note: model.note, again: { model.again() }, letGo: { model.letGo() }) }
+                .overlay(alignment: .bottom) {
+                    NewThreadStatus(phase: phase, note: model.note, again: { model.again() }, letGo: { model.letGo() }).easesSteps(on: phase)
+                }
                 .safeAreaInset(edge: .bottom, spacing: 0) { composer() }
                 // Asked again each time it turns true: the page comes on top, the thread is made, the store asks again after a break.
                 .onChange(of: model.wantsOpen(onTop: onTop), initial: true) { _, wants in if wants { model.openMade(onTop: onTop) } }
@@ -228,7 +230,7 @@ private struct NewThreadLede: View {
 }
 
 /// Over the composer: the start on its way; why the server did not take it, with Ask again and Discard and edit where it may have
-/// taken it after all; or what became of a start the page no longer holds.
+/// taken it after all; or what became of a start the page no longer holds. Each fades into the next.
 private struct NewThreadStatus: View {
     let phase: NewThreadModel.Phase
     let note: NewThreadModel.Note?
@@ -237,10 +239,14 @@ private struct NewThreadStatus: View {
     @Environment(\.look) private var look
 
     var body: some View {
+        Group { said }.transition(.opacity)
+    }
+
+    @ViewBuilder private var said: some View {
         switch phase {
         case .sending, .made:
             HStack(spacing: Look.Space.s) {
-                ProgressView()
+                ProgressView().controlSize(.mini).tint(Color(look.textSecondary))
                 Text(NewThreadWords.starting).sailText(.small).foregroundStyle(Color(look.textSecondary))
             }
             .frame(minHeight: Look.Size.bar)

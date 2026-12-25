@@ -139,6 +139,17 @@ struct HomeTests {
         session.stop()
     }
 
+    /// A section read empty takes its skeleton away with no row moving: Home eases on where each section stands, not on its rows
+    /// alone, so what is under it does not jump up.
+    @Test func aSectionReadEmptyChangesWhatHomeEasesOn() {
+        let reading = HomeFacts(phase: .ready, needsYou: .reading, working: .reading, recent: [], channels: [])
+        let empty = HomeFacts.Part(state: .read, rows: [], count: nil, more: false, retry: nil)
+        let read = HomeFacts(phase: .ready, needsYou: empty, working: empty, recent: [], channels: [])
+        #expect(reading.shape.order == read.shape.order)
+        #expect(reading.shape != read.shape)
+        #expect(HomeFacts.loading.shape != reading.shape)
+    }
+
     @Test func countsPastNinetyNineAreSaidShort() {
         #expect(HomeFacts.counted(7) == "7" && HomeFacts.counted(99) == "99" && HomeFacts.counted(100) == "99+" && HomeFacts.counted(50, more: true) == "50+")
     }
