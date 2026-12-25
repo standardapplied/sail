@@ -3,6 +3,7 @@
     "channel_id": "00000000-0000-7000-8000-000000000008",
     "object": {
       "at": "2026-11-27T09:00:12.000Z",
+      "by": "claude-code",
       "channel_id": "00000000-0000-7000-8000-000000000008",
       "id": "00000000-0000-7000-8000-000000000017",
       "inbox_needs_you": 1,
@@ -14,6 +15,7 @@
         "deny"
       ],
       "state": "open",
+      "summary": "Write current date into stamp.txt",
       "text": "Write current date into stamp.txt",
       "thread_id": "00000000-0000-7000-8000-000000000014",
       "thread_title": "Stamp release",
@@ -24,5 +26,5 @@
     "type": "inbox.added"
   },
   "event": "change",
-  "id": 29
+  "id": 34
 }

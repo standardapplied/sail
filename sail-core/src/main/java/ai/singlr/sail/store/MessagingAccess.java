@@ -352,7 +352,7 @@ public final class MessagingAccess {
         tail);
   }
 
-  private static String threadsQuery(
+  static String threadsQuery(
       String fromClause, String extraOuter, String extraInner, String where, String tail) {
     return """
         SELECT s.id, s.client_id, s.channel_id, s.title, s.visibility, s.owner_id,

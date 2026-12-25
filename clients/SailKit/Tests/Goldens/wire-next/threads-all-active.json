@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads?filter=active&limit=1"
+  },
+  "response": {
+    "body": {
+      "next": "dGhyZWFkcy4wLjE2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDEzNw",
+      "schema_version": 1,
+      "threads": [
+        {
+          "activity": 16,
+          "channel_id": "00000000-0000-7000-8000-000000000135",
+          "client_id": "q-t2",
+          "computer": {
+            "kind": "none",
+            "state": "none"
+          },
+          "created_at": "2026-11-27T09:00:00.000Z",
+          "direct": "owner",
+          "id": "00000000-0000-7000-8000-000000000137",
+          "last": {
+            "at": "2026-11-27T09:00:00.000Z",
+            "author": "fde_00000000000000000000000000000001",
+            "seq": 1,
+            "text": "Please review @ada"
+          },
+          "last_read_seq": 0,
+          "owner": "fde_00000000000000000000000000000001",
+          "participants": [
+            "fde_00000000000000000000000000000001"
+          ],
+          "title": "Q1 close review",
+          "visibility": "channel"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "24"
+    },
+    "status": 200
+  }
+}

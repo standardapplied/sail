@@ -124,7 +124,41 @@ public final class ChannelStore {
       long inboxOpen,
       long inboxNeedsYou,
       long tasksOpen,
-      long running) {
+      long running,
+      long runningTurns) {
+
+    public Me(
+        Person person,
+        String serverId,
+        String serverName,
+        String serverLogoEtag,
+        boolean serverCloakDefault,
+        boolean serverRlOptIn,
+        long serverDailyBudgetCents,
+        boolean serverAgentsPaused,
+        long serverDailySpentCents,
+        List<Channel> channels,
+        long inboxOpen,
+        long inboxNeedsYou,
+        long tasksOpen,
+        long running) {
+      this(
+          person,
+          serverId,
+          serverName,
+          serverLogoEtag,
+          serverCloakDefault,
+          serverRlOptIn,
+          serverDailyBudgetCents,
+          serverAgentsPaused,
+          serverDailySpentCents,
+          channels,
+          inboxOpen,
+          inboxNeedsYou,
+          tasksOpen,
+          running,
+          0L);
+    }
 
     public Me(
         Person person,
@@ -150,7 +184,8 @@ public final class ChannelStore {
           inboxOpen,
           inboxNeedsYou,
           tasksOpen,
-          running);
+          running,
+          0L);
     }
 
     public Me(
@@ -179,7 +214,8 @@ public final class ChannelStore {
           inboxOpen,
           inboxNeedsYou,
           tasksOpen,
-          running);
+          running,
+          0L);
     }
   }
 

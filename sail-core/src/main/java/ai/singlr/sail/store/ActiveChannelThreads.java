@@ -7,8 +7,10 @@ package ai.singlr.sail.store;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -63,6 +65,56 @@ public final class ActiveChannelThreads {
           + " WHERE u.ended_at IS NULL AND u.thread_id > ''"
           + "   AND t.channel_id = ?1 AND t.parent_thread_id IS NULL AND "
           + MessagingAccess.visible("?2");
+
+  static final String ALL_UNREAD_FIRST_SQL =
+      "SELECT t.id, t.activity"
+          + " FROM channel_members m"
+          + " JOIN channels c ON c.id = m.channel_id AND c.archived_at IS NULL"
+          + " JOIN threads t ON t.channel_id = m.channel_id AND t.activity > m.unread_above"
+          + " WHERE m.member_id = ?1 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.unread("?1", "m.read_through");
+
+  static final String ALL_UNREAD_BEFORE_SQL =
+      "SELECT t.id, t.activity"
+          + " FROM channel_members m"
+          + " JOIN channels c ON c.id = m.channel_id AND c.archived_at IS NULL"
+          + " JOIN threads t ON t.channel_id = m.channel_id"
+          + "   AND t.activity > m.unread_above AND t.activity <= ?2"
+          + " WHERE m.member_id = ?1 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL"
+          + "   AND (t.activity < ?2 OR t.id < ?3) AND "
+          + MessagingAccess.unread("?1", "m.read_through");
+
+  static final String ALL_OPEN_ASK_SQL =
+      "SELECT t.id, t.activity"
+          + " FROM channel_members m"
+          + " JOIN channels c ON c.id = m.channel_id AND c.archived_at IS NULL"
+          + " JOIN threads t ON t.channel_id = m.channel_id AND t.open_ask_to = m.member_id"
+          + " WHERE m.member_id = ?1 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.visible("?1");
+
+  static final String ALL_TASK_NEEDS_SQL =
+      "SELECT k.thread_id, t.activity"
+          + " FROM channel_members m"
+          + " JOIN channels c ON c.id = m.channel_id AND c.archived_at IS NULL"
+          + " JOIN thread_tasks k ON k.channel_id = m.channel_id AND k.needs = m.member_id"
+          + " JOIN threads t ON t.id = k.thread_id"
+          + " WHERE m.member_id = ?1 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND t.open_ask_to IS NULL AND "
+          + MessagingAccess.visible("?1");
+
+  static final String ALL_OPEN_TURN_SQL =
+      "SELECT u.thread_id, t.activity"
+          + " FROM thread_turns u"
+          + " CROSS JOIN threads t ON t.id = u.thread_id"
+          + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+          + " JOIN channel_members m"
+          + "   ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+          + " WHERE u.ended_at IS NULL AND u.thread_id > ''"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.visible("?1");
 
   private ActiveChannelThreads() {}
 
@@ -178,6 +230,147 @@ public final class ActiveChannelThreads {
                 PageToken.encodePosition(
                     PageToken.Scope.RUNNING,
                     new PageToken.Position(0L, page.getLast().activity(), page.getLast().id())))
+            : Optional.<String>empty();
+    return new Positioned<>(new ThreadStore.ThreadPage(List.copyOf(page), next), active.seq());
+  }
+
+  /**
+   * Lists cross-channel active or unread root threads for {@code personId} ({@code GET
+   * /v1/threads?filter=active|unread&before=&limit=}, Q1), ordered by {@code (activity DESC, id
+   * DESC)} and paged via {@link PageToken.Scope#THREADS}.
+   */
+  public static Positioned<ThreadStore.ThreadPage> allThreads(
+      Sqlite db,
+      StreamLog streamLog,
+      String personId,
+      boolean includeNeedsYouAndWorking,
+      String beforeToken,
+      Integer limit) {
+    Objects.requireNonNull(db, "db");
+    Objects.requireNonNull(streamLog, "streamLog");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var cursor =
+        beforeToken == null ? null : PageToken.decodePosition(PageToken.Scope.THREADS, beforeToken);
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var candidates = new LinkedHashMap<String, Long>();
+          collectActivity(
+              candidates,
+              cursor == null
+                  ? db.query(ALL_UNREAD_FIRST_SQL, ActiveChannelThreads::mapIdActivity, personId)
+                  : db.query(
+                      ALL_UNREAD_BEFORE_SQL,
+                      ActiveChannelThreads::mapIdActivity,
+                      personId,
+                      cursor.millis(),
+                      cursor.id()));
+          if (includeNeedsYouAndWorking) {
+            collectActivity(
+                candidates,
+                db.query(ALL_OPEN_ASK_SQL, ActiveChannelThreads::mapIdActivity, personId));
+            collectActivity(
+                candidates,
+                db.query(ALL_TASK_NEEDS_SQL, ActiveChannelThreads::mapIdActivity, personId));
+            collectActivity(
+                candidates,
+                db.query(ALL_OPEN_TURN_SQL, ActiveChannelThreads::mapIdActivity, personId));
+          }
+          if (candidates.isEmpty()) {
+            return new Positioned<>(
+                new ThreadStore.ThreadPage(List.of(), Optional.empty()), position);
+          }
+          var rankedIds =
+              candidates.entrySet().stream()
+                  .filter(
+                      e ->
+                          cursor == null
+                              || e.getValue() < cursor.millis()
+                              || (e.getValue() == cursor.millis()
+                                  && e.getKey().compareTo(cursor.id()) < 0))
+                  .sorted(
+                      Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
+                          .thenComparing(Map.Entry.comparingByKey(Comparator.reverseOrder())))
+                  .limit((long) pageLimit + 1)
+                  .map(Map.Entry::getKey)
+                  .toList();
+          if (rankedIds.isEmpty()) {
+            return new Positioned<>(
+                new ThreadStore.ThreadPage(List.of(), Optional.empty()), position);
+          }
+          var hasMore = rankedIds.size() > pageLimit;
+          var pageIds = hasMore ? rankedIds.subList(0, pageLimit) : rankedIds;
+          var page =
+              hydrate(db, personId, pageIds).stream()
+                  .sorted(
+                      Comparator.comparingLong(ThreadStore.Thread::activity)
+                          .reversed()
+                          .thenComparing(ThreadStore.Thread::id, Comparator.reverseOrder()))
+                  .toList();
+          var next =
+              hasMore
+                  ? Optional.of(
+                      PageToken.encodePosition(
+                          PageToken.Scope.THREADS,
+                          new PageToken.Position(
+                              0L, page.getLast().activity(), page.getLast().id())))
+                  : Optional.<String>empty();
+          return new Positioned<>(new ThreadStore.ThreadPage(List.copyOf(page), next), position);
+        });
+  }
+
+  private static Map.Entry<String, Long> mapIdActivity(Sqlite.Row row) {
+    return Map.entry(row.text(0), row.integer(1));
+  }
+
+  private static void collectActivity(
+      Map<String, Long> target, List<Map.Entry<String, Long>> rows) {
+    for (var entry : rows) {
+      target.putIfAbsent(entry.getKey(), entry.getValue());
+    }
+  }
+
+  /**
+   * Lists cursor-paged threads with an open agent turn ({@code GET /v1/running?filter=turns},
+   * Q2/Q4), ordered by {@code (turn.since DESC, id DESC)} so messages never reorder working threads
+   * across pages.
+   */
+  public static Positioned<ThreadStore.ThreadPage> runningTurnsPage(
+      ThreadStore threads, String personId, String beforeToken, Integer limit) {
+    Objects.requireNonNull(threads, "threads");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var cursor =
+        beforeToken == null
+            ? null
+            : PageToken.decodePosition(PageToken.Scope.RUNNING_TURNS, beforeToken);
+    var active = threads.runningTurns(personId);
+    var rows =
+        active.value().stream()
+            .filter(
+                t -> {
+                  if (cursor == null) {
+                    return true;
+                  }
+                  var since = t.turnSince() == null ? 0L : t.turnSince().toEpochMilli();
+                  return since < cursor.millis()
+                      || (since == cursor.millis() && t.id().compareTo(cursor.id()) < 0);
+                })
+            .toList();
+    var hasMore = rows.size() > pageLimit;
+    var page = hasMore ? rows.subList(0, pageLimit) : rows;
+    var next =
+        hasMore
+            ? Optional.of(
+                PageToken.encodePosition(
+                    PageToken.Scope.RUNNING_TURNS,
+                    new PageToken.Position(
+                        0L,
+                        page.getLast().turnSince() == null
+                            ? 0L
+                            : page.getLast().turnSince().toEpochMilli(),
+                        page.getLast().id())))
             : Optional.<String>empty();
     return new Positioned<>(new ThreadStore.ThreadPage(List.copyOf(page), next), active.seq());
   }

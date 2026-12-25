@@ -186,7 +186,16 @@ final class InboxItems {
   private static final String THREAD_AND_READ_COLUMNS =
       ", t.title, (t.activity > COALESCE(m.read_through, 0) AND "
           + MessagingAccess.unread("i.person_id", "COALESCE(m.read_through, 0)")
-          + "), i.detail";
+          + "), i.detail, msg.author_id, msg.detail";
+
+  /**
+   * PK lookup onto the ask/approval message so inbox items carry {@code by} and {@code summary}
+   * matching {@code thread.ask} (Q3) with zero scans or temp B-trees.
+   */
+  static final String MESSAGE_JOIN =
+      " LEFT JOIN messages msg"
+          + " ON msg.thread_id = i.thread_id AND msg.seq = i.message_seq"
+          + " AND i.kind IN ('ask', 'approval') ";
 
   /**
    * The columns an item is read by ({@link #map}), including {@code t.title} and per-person {@code
@@ -213,6 +222,17 @@ final class InboxItems {
       WHERE i.person_id = ?1 AND %s"""
           .formatted(MessagingAccess.visible("?1"));
 
+  /** Same visibility predicate as {@link #SEEN}, adding {@link #MESSAGE_JOIN} for item reads. */
+  static final String SEEN_ITEMS =
+      """
+      JOIN threads t ON t.id = i.thread_id
+      JOIN channel_members m
+        ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL
+      """
+          + MESSAGE_JOIN
+          + "WHERE i.person_id = ?1 AND "
+          + MessagingAccess.visible("?1");
+
   static final String OPEN_COUNT_SQL =
       "SELECT COUNT(*) FROM inbox_items i " + SEEN + " AND i.state != 'done' AND i.open = 1";
 
@@ -231,6 +251,7 @@ final class InboxItems {
           + selectColumns()
           + " FROM inbox_items i JOIN threads t ON t.id = i.thread_id "
           + MEMBER_JOIN
+          + MESSAGE_JOIN
           + " WHERE i.id = ?1";
 
   /**
@@ -725,6 +746,7 @@ final class InboxItems {
             + selectColumns()
             + " FROM inbox_items i JOIN threads t ON t.id = i.thread_id "
             + MEMBER_JOIN
+            + MESSAGE_JOIN
             + " WHERE i.id IN ("
             + placeholders
             + ")";
@@ -741,30 +763,7 @@ final class InboxItems {
   }
 
   static InboxItem map(Sqlite.Row row) {
-    var threadId = row.text(2);
-    var options = row.text(6);
-    var state = InboxItem.State.of(row.text(8)).orElseThrow();
-    var until = row.instant(9);
-    InboxItem.Snooze snoozed =
-        until != null
-            ? new InboxItem.Until(until)
-            : row.integer(10) != 0 ? new InboxItem.NextReply() : null;
-    var doneAt = row.isNull(11) ? null : row.instant(11);
-    return new InboxItem(
-        row.text(0),
-        InboxItem.Kind.of(row.text(1)).orElseThrow(),
-        threadId,
-        row.text(3),
-        row.isNull(4) ? null : new MessageId(threadId, row.integer(4)),
-        row.text(5),
-        options == null ? List.of() : List.of(options.split(",")),
-        row.instant(7),
-        state,
-        snoozed,
-        doneAt,
-        row.text(13),
-        row.integer(14) != 0,
-        row.text(15));
+    return InboxItem.fromRow(row);
   }
 
   private static String reviewer(Task task) {

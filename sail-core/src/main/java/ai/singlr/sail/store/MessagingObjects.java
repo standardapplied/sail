@@ -442,34 +442,7 @@ public final class MessagingObjects {
    * done_at} is present while it is done.
    */
   public static Map<String, Object> inboxObject(InboxItem item) {
-    var map = new LinkedHashMap<String, Object>();
-    map.put("id", item.id());
-    map.put("kind", item.kind().wire());
-    map.put("thread_id", item.threadId());
-    map.put("channel_id", item.channelId());
-    map.put("thread_title", item.threadTitle());
-    map.put("unread", item.unread());
-    if (item.message() != null) {
-      map.put("message", item.message().format());
-    }
-    map.put("text", item.text());
-    if (!item.options().isEmpty()) {
-      map.put("options", item.options());
-    }
-    map.put("at", DateTimeUtils.format(item.at()));
-    map.put("state", item.state().wire());
-    switch (item.snoozed()) {
-      case InboxItem.Until until -> map.put("snoozed_until", DateTimeUtils.format(until.at()));
-      case InboxItem.NextReply _ -> map.put("snoozed_until", "next_reply");
-      case null -> {}
-    }
-    if (item.doneAt() != null) {
-      map.put("done_at", DateTimeUtils.format(item.doneAt()));
-    }
-    if (item.detail() != null && !item.detail().isBlank()) {
-      map.putAll(YamlUtil.parseJsonLine(item.detail(), MessagingLimits.DETAIL_MAX));
-    }
-    return map;
+    return item.toWireMap();
   }
 
   /** What is told of an item gone from a person's inbox: its id. */

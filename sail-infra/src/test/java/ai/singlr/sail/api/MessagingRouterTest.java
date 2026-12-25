@@ -896,6 +896,7 @@ class MessagingRouterTest {
                 .get("id");
     var inThread = "/v1/threads/{thread}";
     positioned(asked, "GET", inChannel + "/threads", channel + "/threads", bob, null);
+    positioned(asked, "GET", "/v1/threads", "/v1/threads?filter=active", bob, null);
     positioned(asked, "GET", inThread, thread, bob, null);
     var post = Map.<String, Object>of("client_id", "m2", "text", "two", "when", "now");
     positioned(asked, "POST", inThread + "/messages", thread + "/messages", ada, post);

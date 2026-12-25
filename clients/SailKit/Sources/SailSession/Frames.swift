@@ -156,11 +156,11 @@ extension Me {
     /// The person on `server` as a `server.changed` tells it (WIRE.md 4n): its name and logo now.
     func serving(_ server: Server) -> Me { with(server: server) }
 
-    /// The person with the counts of what is at work for them and of their open tasks a `counts.changed` tells (WIRE.md 4x, K5e).
-    func running(_ running: Int, tasksOpen: Int) -> Me {
+    /// The person with the counts of what is at work for them and of their open tasks a `counts.changed` tells (WIRE.md 4x, K5e; 4zl, Q2).
+    func running(_ running: Int, tasksOpen: Int, runningTurns: Int? = nil) -> Me {
         Me(
-            person: person, server: server, channels: channels, inboxOpen: inboxOpen, tasksOpen: tasksOpen, running: running, inboxNeedsYou: inboxNeedsYou,
-            badgeCount: badgeCount
+            person: person, server: server, channels: channels, inboxOpen: inboxOpen, tasksOpen: tasksOpen, running: running,
+            inboxNeedsYou: inboxNeedsYou, badgeCount: badgeCount, runningTurns: runningTurns ?? self.runningTurns
         )
     }
 
@@ -168,7 +168,7 @@ extension Me {
         Me(
             person: person, server: server ?? self.server, channels: channels ?? self.channels, inboxOpen: inboxOpen ?? self.inboxOpen,
             tasksOpen: tasksOpen, running: running, inboxNeedsYou: inboxNeedsYou ?? self.inboxNeedsYou,
-            badgeCount: badgeCount ?? self.badgeCount
+            badgeCount: badgeCount ?? self.badgeCount, runningTurns: runningTurns
         )
     }
 }

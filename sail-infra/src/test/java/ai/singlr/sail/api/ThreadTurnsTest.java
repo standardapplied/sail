@@ -1254,8 +1254,7 @@ class ThreadTurnsTest {
             .findFirst()
             .orElseThrow();
     assertEquals(
-        "Claude Code is not signed in in Tom's workspace. Tom signs in there in a terminal, and the"
-            + " next message here starts it.",
+        "Claude Code is not signed in. Sign in, then send your next message.",
         signedOutNote.text());
   }
 

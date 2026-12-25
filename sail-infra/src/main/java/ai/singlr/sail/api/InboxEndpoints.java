@@ -18,7 +18,7 @@ import java.util.Set;
  */
 final class InboxEndpoints {
 
-  private static final Set<String> PAGE_QUERY = Set.of("before", "limit", "state");
+  private static final Set<String> PAGE_QUERY = Set.of("before", "limit", "state", "kind");
 
   private final InboxStore inbox;
 
@@ -31,18 +31,33 @@ final class InboxEndpoints {
     MessagingRequest.rejectUnknownQuery(query, PAGE_QUERY);
     return InboxViews.page(
         inbox.page(
-            personId, state(query), MessagingRequest.before(query), MessagingRequest.limit(query)));
+            personId,
+            filter(query),
+            MessagingRequest.before(query),
+            MessagingRequest.limit(query)));
   }
 
-  private static InboxStore.Filter state(Map<String, String> query) {
-    if (!query.containsKey("state")) {
-      return InboxStore.Filter.ACTIVE;
+  private static InboxStore.Filter filter(Map<String, String> query) {
+    var rawState = query.get("state");
+    var rawKind = query.get("kind");
+    if (rawKind != null && !"needs_you".equals(rawKind)) {
+      throw new IllegalArgumentException("kind must be \"needs_you\".");
     }
-    return switch (query.get("state")) {
-      case "active" -> InboxStore.Filter.ACTIVE;
-      case "done" -> InboxStore.Filter.DONE;
-      default -> throw new IllegalArgumentException("state must be \"active\" or \"done\".");
-    };
+    InboxStore.Filter state;
+    if (rawState == null || "active".equals(rawState)) {
+      state = InboxStore.Filter.ACTIVE;
+    } else if ("done".equals(rawState)) {
+      state = InboxStore.Filter.DONE;
+    } else {
+      throw new IllegalArgumentException("state must be \"active\" or \"done\".");
+    }
+    if ("needs_you".equals(rawKind)) {
+      if (state == InboxStore.Filter.DONE) {
+        throw new IllegalArgumentException("kind=needs_you only applies to open inbox items.");
+      }
+      return InboxStore.Filter.NEEDS_YOU;
+    }
+    return state;
   }
 
   ApiResponse snooze(String personId, HttpExchange exchange, Map<String, String> params)

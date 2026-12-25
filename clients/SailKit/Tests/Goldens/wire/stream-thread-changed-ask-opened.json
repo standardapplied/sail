@@ -2,7 +2,7 @@
   "data": {
     "channel_id": "00000000-0000-7000-8000-000000000008",
     "object": {
-      "activity": 27,
+      "activity": 32,
       "agent": {
         "direct": "owner",
         "direct_effective": "owner",
@@ -56,5 +56,5 @@
     "type": "thread.changed"
   },
   "event": "change",
-  "id": 28
+  "id": 33
 }

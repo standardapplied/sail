@@ -44,7 +44,25 @@ private let mentionOfBob = InboxItem(
         let approval = try #require(try await served("inbox-approval").send(.inbox()).items.first)
         #expect(approval.kind == .known(.approval) && approval.options == [.known(.allow), .known(.deny)])
         #expect(approval.message == "00000000-0000-7000-8000-000000000014.2" && approval.threadID == "00000000-0000-7000-8000-000000000014")
+        #expect(approval.by == "claude-code" && approval.summary == "Write current date into stamp.txt")
         #expect(waitsOnBob.options == nil && waitsOnBob.message == nil)
+    }
+
+    @Test func homeAndInboxQEndpointsMatchRecordedGoldens() async throws {
+        let needsYou = try Exchange("inbox-needs-you", in: "wire-next")
+        let needsYouPage = try await SailClient(transport: RecordedServer([needsYou]), token: "tok").send(.inboxNeedsYou())
+        #expect(needsYouPage.inboxNeedsYou == 1 && needsYouPage.inboxOpen == 2 && needsYouPage.items.count == 1)
+        #expect(needsYouPage.items[0].id == "00000000-0000-7000-8000-000000000139" && needsYouPage.items[0].kind == .known(.mention))
+
+        let runningTurns = try Exchange("running-turns-paged", in: "wire-next")
+        let turnsPage = try await SailClient(transport: RecordedServer([runningTurns]), token: "tok").send(.runningTurns(limit: 1))
+        #expect(turnsPage.threads.count == 1 && turnsPage.threads[0].id == "00000000-0000-7000-8000-000000000137")
+        #expect(turnsPage.threads[0].turn?.agent == "claude-code" && turnsPage.next != nil)
+
+        let allActive = try Exchange("threads-all-active", in: "wire-next")
+        let activePage = try await SailClient(transport: RecordedServer([allActive]), token: "tok").send(.allThreads(filter: "active", limit: 1))
+        #expect(activePage.threads.count == 1 && activePage.threads[0].id == "00000000-0000-7000-8000-000000000137")
+        #expect(activePage.next != nil)
     }
 
     @Test func aSnoozeIsUntilAnInstantOrTheNextReplyAndAnswersTheItemWithTheOpenCount() async throws {

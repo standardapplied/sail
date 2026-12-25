@@ -439,6 +439,28 @@ public final class ThreadStore {
 
   static final String RUNNING_THREADS_SQL = MessagingAccess.runningSeen();
 
+  static final String RUNNING_TURNS_THREADS_SQL =
+      MessagingAccess.threadsQuery(
+          """
+          FROM thread_turns u
+          CROSS JOIN threads t ON t.id = u.thread_id
+          JOIN channels c
+            ON c.id = t.channel_id AND c.archived_at IS NULL
+          JOIN channel_members m
+            ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+          LEFT JOIN thread_tasks k
+            ON k.thread_id = t.id
+          LEFT JOIN thread_computers h
+            ON h.thread_id = t.id
+          LEFT JOIN thread_reads r
+            ON r.thread_id = t.id AND r.person_id = ?2
+          """
+              + TemplateCurrent.OF_A_COMPUTER,
+          "",
+          "",
+          "u.ended_at IS NULL AND u.thread_id > ''",
+          "");
+
   /** Count of threads active for person {@code ?1}, matching {@link #running(String)}. */
   static final String RUNNING_COUNT_SQL =
       "SELECT COUNT(*) FROM "
@@ -448,6 +470,19 @@ public final class ThreadStore {
           + " JOIN channel_members m"
           + "   ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
           + " WHERE "
+          + MessagingAccess.visible("?1");
+
+  /**
+   * Count of visible threads with an open agent turn for person {@code ?1}, matching {@code GET
+   * /v1/running?filter=turns} (Q2).
+   */
+  static final String RUNNING_TURNS_COUNT_SQL =
+      "SELECT COUNT(*) FROM thread_turns u"
+          + " CROSS JOIN threads t ON t.id = u.thread_id"
+          + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
+          + " JOIN channel_members m"
+          + "   ON m.channel_id = t.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+          + " WHERE u.ended_at IS NULL AND u.thread_id > '' AND "
           + MessagingAccess.visible("?1");
 
   static final String UPDATE_THREAD_LAST_SQL =
@@ -601,6 +636,33 @@ public final class ThreadStore {
                         return byActivity != 0
                             ? byActivity
                             : left.thread().id().compareTo(right.thread().id());
+                      })
+                  .toList();
+          return new Positioned<>(sorted, position);
+        });
+  }
+
+  /**
+   * Visible threads across all non-archived channels with an open agent turn ({@code GET
+   * /v1/running?filter=turns}, Q2/Q4), ordered by {@code (turn.since DESC, id DESC)} so new
+   * messages cannot reorder working threads across page boundaries.
+   */
+  public Positioned<List<Thread>> runningTurns(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var rows = db.query(RUNNING_TURNS_THREADS_SQL, ThreadStore::mapThread, null, personId);
+          var sorted =
+              rows.stream()
+                  .sorted(
+                      (left, right) -> {
+                        var leftSince =
+                            left.turnSince() == null ? 0L : left.turnSince().toEpochMilli();
+                        var rightSince =
+                            right.turnSince() == null ? 0L : right.turnSince().toEpochMilli();
+                        var bySince = Long.compare(rightSince, leftSince);
+                        return bySince != 0 ? bySince : right.id().compareTo(left.id());
                       })
                   .toList();
           return new Positioned<>(sorted, position);

@@ -101,6 +101,8 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public let threadID: String
     public let channelID: String
     public let message: String?
+    public let by: String?
+    public let summary: String?
     public let text: String
     public let options: [Open<ChatDecision>]?
     public let at: Date
@@ -115,13 +117,16 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public init(
         id: String, kind: Open<InboxKind>, threadID: String, channelID: String, message: String? = nil, text: String,
         options: [Open<ChatDecision>]? = nil, at: Date, state: Open<State>, snoozedUntil: Until? = nil,
-        doneAt: Date? = nil, threadTitle: String? = nil, unread: Bool? = nil, approval: Approval? = nil, paused: Paused? = nil
+        doneAt: Date? = nil, threadTitle: String? = nil, unread: Bool? = nil, approval: Approval? = nil, paused: Paused? = nil,
+        by: String? = nil, summary: String? = nil
     ) {
         self.id = id
         self.kind = kind
         self.threadID = threadID
         self.channelID = channelID
         self.message = message
+        self.by = by
+        self.summary = summary
         self.text = text
         self.options = options
         self.at = at
@@ -135,7 +140,7 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, message, text, options, at, state, unread, approval
+        case id, kind, message, by, summary, text, options, at, state, unread, approval
         case threadID = "thread_id"
         case channelID = "channel_id"
         case snoozedUntil = "snoozed_until"
@@ -154,6 +159,8 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         threadID = try item.decode(String.self, forKey: .threadID)
         channelID = try item.decode(String.self, forKey: .channelID)
         message = try item.decodeIfPresent(String.self, forKey: .message)
+        by = try item.decodeIfPresent(String.self, forKey: .by)
+        summary = try item.decodeIfPresent(String.self, forKey: .summary)
         text = try item.decode(String.self, forKey: .text)
         options = try item.decodeIfPresent([Open<ChatDecision>].self, forKey: .options)
         at = try item.decode(Date.self, forKey: .at)
@@ -178,6 +185,8 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         try item.encode(threadID, forKey: .threadID)
         try item.encode(channelID, forKey: .channelID)
         try item.encodeIfPresent(message, forKey: .message)
+        try item.encodeIfPresent(by, forKey: .by)
+        try item.encodeIfPresent(summary, forKey: .summary)
         try item.encode(text, forKey: .text)
         try item.encodeIfPresent(options, forKey: .options)
         try item.encode(at, forKey: .at)
@@ -245,6 +254,11 @@ extension Endpoint where Response == InboxPage {
     /// A page of the caller's `list`: the first, or the one after the page whose `next` is `before`, a token passed back as it came.
     public static func inbox(_ list: InboxList = .active, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.inbox, query: [("state", list == .done ? "done" : nil), ("before", before), ("limit", limit.map(String.init))])
+    }
+
+    /// A page of the caller's open inbox items excluding task reviews (`GET /v1/inbox?kind=needs_you`, Q5).
+    public static func inboxNeedsYou(before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.inbox, query: [("kind", "needs_you"), ("before", before), ("limit", limit.map(String.init))])
     }
 }
 

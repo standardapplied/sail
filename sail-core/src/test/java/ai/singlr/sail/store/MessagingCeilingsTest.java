@@ -1781,6 +1781,25 @@ class MessagingCeilingsTest {
     assertFalse(summary.contains("USE TEMP B-TREE"), summary);
     assertFalse(summary.contains("AUTOMATIC"), summary);
     assertFalse(summary.contains("idx_threads_channel_activity"), summary);
+
+    // Q1/Q2/Q4/Q5: cross-channel threads, running turns, and inbox needs_you never scan or
+    // temp-sort
+    for (var plan :
+        List.of(
+            explain(ActiveChannelThreads.ALL_UNREAD_FIRST_SQL, ada),
+            explain(ActiveChannelThreads.ALL_UNREAD_BEFORE_SQL, ada, 1_000L, th.id()),
+            explain(ActiveChannelThreads.ALL_OPEN_ASK_SQL, ada),
+            explain(ActiveChannelThreads.ALL_TASK_NEEDS_SQL, ada),
+            explain(ActiveChannelThreads.ALL_OPEN_TURN_SQL, ada),
+            explain(ThreadStore.RUNNING_TURNS_THREADS_SQL, null, ada),
+            explain(ThreadStore.RUNNING_TURNS_COUNT_SQL, ada),
+            explain(InboxStore.NEEDS_YOU_FIRST_PAGE_SQL, ada, 51),
+            explain(InboxStore.NEEDS_YOU_BEFORE_PAGE_SQL, ada, 1_000L, "i-1", 51),
+            explain(InboxStore.NEEDS_YOU_FIRST_PAGE_CHANNEL_SQL, ada, ch.id(), 51))) {
+      assertFalse(plan.contains("SCAN"), plan);
+      assertFalse(plan.contains("USE TEMP B-TREE"), plan);
+      assertFalse(plan.contains("AUTOMATIC"), plan);
+    }
   }
 
   /** The plan of {@code sql}: never empty, so a check that it holds no scan is of a plan. */

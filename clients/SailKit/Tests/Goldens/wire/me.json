@@ -23,6 +23,7 @@
         "name": "Bob"
       },
       "running": 0,
+      "running_turns": 0,
       "schema_version": 1,
       "server": {
         "id": "00000000000000000000000000000001"

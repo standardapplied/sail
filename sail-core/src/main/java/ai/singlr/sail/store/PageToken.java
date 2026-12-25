@@ -57,9 +57,12 @@ public final class PageToken {
     BOARD("", 3L),
     INBOX("inbox.", 1L),
     INBOX_DONE("inbox-done.", 0L),
+    INBOX_NEEDS_YOU("inbox-needs-you.", 0L),
     TASKS("tasks.", 3L),
     CHILDREN("children.", 0L),
-    RUNNING("running.", 0L);
+    THREADS("threads.", 0L),
+    RUNNING("running.", 0L),
+    RUNNING_TURNS("running-turns.", 0L);
 
     private final String tag;
     private final long maxOrder;

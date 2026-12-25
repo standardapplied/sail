@@ -82,6 +82,34 @@ final class ScaleEndpoints {
         working);
   }
 
+  /**
+   * {@code GET /v1/threads?filter=active|unread&before=&limit=} (Q1): cross-channel active or
+   * unread root threads visible to the caller, paged by {@code (activity DESC, id DESC)}.
+   */
+  ApiResponse allThreads(String personId, HttpExchange exchange, Map<String, String> params) {
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, Set.of("filter", "before", "limit"));
+    var filter = query.get("filter");
+    boolean includeNeedsYouAndWorking =
+        switch (filter) {
+          case "active" -> true;
+          case "unread" -> false;
+          case null, default ->
+              throw new IllegalArgumentException("filter must be \"active\" or \"unread\".");
+        };
+    var positioned =
+        ActiveChannelThreads.allThreads(
+            stores.db(),
+            stores.streamLog(),
+            personId,
+            includeNeedsYouAndWorking,
+            MessagingRequest.before(query),
+            MessagingRequest.limit(query));
+    var response = MessagingViews.threads(positioned);
+    ThreadQueueEndpoints.enrichThreadList(stores, personId, positioned.value().threads(), response);
+    return response;
+  }
+
   ApiResponse search(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
     MessagingRequest.rejectUnknownQuery(
