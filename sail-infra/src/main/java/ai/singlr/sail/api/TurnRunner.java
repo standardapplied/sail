@@ -204,6 +204,21 @@ final class TurnRunner {
     return sessions;
   }
 
+  void endSessionsForHarness(String threadId, String harness) {
+    if (threadId == null || harness == null) {
+      return;
+    }
+    underLocks(
+        threadId,
+        () -> {
+          for (var open : seam.openSessions(threadId)) {
+            if (harness.equals(open.harness())) {
+              seam.end(open.id());
+            }
+          }
+        });
+  }
+
   void underLocks(String threadId, Runnable work) {
     synchronized (threadLock(threadId)) {
       computers.exclusive(threadId, work);

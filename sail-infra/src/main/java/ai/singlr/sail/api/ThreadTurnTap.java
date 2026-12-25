@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -37,6 +38,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
   private final Gathering.Delay wordsDelay;
   private final ThreadAsks asks;
   private final Executor executor;
+  private final BiConsumer<String, String> endSignedOutThenWake;
   private final ConcurrentHashMap<String, String> sessionAgents = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> words = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, TurnWords> byTurn = new ConcurrentHashMap<>();
@@ -48,7 +50,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
       Supplier<Instant> clock,
       Gathering.Delay wordsDelay,
       ThreadAsks asks,
-      Executor executor) {
+      Executor executor,
+      BiConsumer<String, String> endSignedOutThenWake) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.turnStore = Objects.requireNonNull(turnStore, "turnStore");
     this.wake = Objects.requireNonNull(wake, "wake");
@@ -56,6 +59,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
     this.wordsDelay = Objects.requireNonNull(wordsDelay, "wordsDelay");
     this.asks = Objects.requireNonNull(asks, "asks");
     this.executor = Objects.requireNonNull(executor, "executor");
+    this.endSignedOutThenWake =
+        Objects.requireNonNull(endSignedOutThenWake, "endSignedOutThenWake");
     this.sessionAgents.putAll(turnStore.asks().threadSessionAgents());
   }
 
@@ -190,7 +195,11 @@ final class ThreadTurnTap implements ChatLog.Tap {
                 asks.policy()
                     .onTurnClosed(done.threadId(), session, item, usage, done.wroteVisible());
               }
-              wake.accept(done.threadId());
+              if (done.signedOut()) {
+                endSignedOutThenWake.accept(session, done.threadId());
+              } else {
+                wake.accept(done.threadId());
+              }
             });
     if (closed.isEmpty()) {
       drop(session);

@@ -799,7 +799,7 @@ class TurnStoreTest {
                 committed::add)
             .orElseThrow();
 
-    assertEquals(new TurnStore.Closed(thread.id(), 1L), closed);
+    assertEquals(new TurnStore.Closed(thread.id(), 1L, true, true), closed);
     assertEquals(List.of(closed), committed);
 
     assertEquals(
@@ -837,6 +837,11 @@ class TurnStoreTest {
     assertEquals("Model errored.", msgs.get(4).text());
     assertEquals(
         "Claude Code is not signed in. Sign in, then send your next message.", msgs.get(5).text());
+    var signedOutDetail = ai.singlr.sail.config.YamlUtil.parseMap(msgs.get(5).detail());
+    assertEquals("agent_signed_out", signedOutDetail.get("reason"));
+    assertEquals("claude-code", signedOutDetail.get("agent"));
+    assertEquals(ada, signedOutDetail.get("for_person"));
+    assertTrue(committed.getFirst().signedOut());
     assertEquals(
         "custom-term is not signed in in Ada's workspace. Ada signs in there in a terminal,"
             + " and the next message here starts it.",

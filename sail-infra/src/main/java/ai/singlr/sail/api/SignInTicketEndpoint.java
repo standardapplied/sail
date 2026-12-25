@@ -80,6 +80,9 @@ final class SignInTicketEndpoint {
           personId, credential, handle, harness, threadId, requestedSession);
     }
     var target = turns.computers().prepareSignIn(personId, harness, threadId);
+    if (target.runnerId() == null) {
+      turns.ensureLocalSignInAuthMount(target.project() + "-" + target.workspace(), personId);
+    }
     return signInOnTarget(target, personId, credential, handle, harness);
   }
 
@@ -106,6 +109,9 @@ final class SignInTicketEndpoint {
       throw MessagingNotFoundException.session(requestedSession, "agent sign-in");
     }
     var target = turns.computers().prepareSignIn(personId, harness, null);
+    if (target.runnerId() == null) {
+      turns.ensureLocalSignInAuthMount(target.project() + "-" + target.workspace(), personId);
+    }
     return openSignIn(target, personId, credential, handle, harness);
   }
 

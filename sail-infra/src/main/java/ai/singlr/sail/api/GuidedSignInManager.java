@@ -43,6 +43,8 @@ final class GuidedSignInManager implements AutoCloseable {
   private static final int MAX_DELTA_CHARS = 16 * 1024;
   private static final String EXPIRED_MESSAGE =
       "This sign-in expired after 15 minutes. Start a new sign-in.";
+  private static final String CREDENTIALS_NOT_SAVED =
+      "Sign-in finished, but credentials were not saved. Please try again.";
 
   enum State {
     STARTING("starting"),
@@ -93,9 +95,29 @@ final class GuidedSignInManager implements AutoCloseable {
     record TimedOut(String message) implements SubmitOutcome {}
   }
 
+  /**
+   * Post-{@code exited(0)} verification and propagation hook (U1). Returns an empty optional when
+   * durable sign-in is confirmed, or a user-facing error message causing the flow to end {@link
+   * State#FAILED} instead of falsely reporting {@link State#COMPLETED}.
+   */
+  @FunctionalInterface
+  interface CompletionHook {
+    default Instant beforeStart(String personId, String harness) {
+      return null;
+    }
+
+    Optional<String> onCompleted(
+        String personId,
+        String harness,
+        String threadId,
+        ComputerDoors.SignInPlace target,
+        boolean interactive,
+        Instant previousCredentialsModifiedAt);
+  }
+
   private final GuidedSignInPty pty;
   private final InstantSource clock;
-  private final Runnable onCompleted;
+  private final CompletionHook onCompleted;
   private final Duration flowTtl;
   private final Duration retention;
   private final Duration startTimeout;
@@ -104,7 +126,7 @@ final class GuidedSignInManager implements AutoCloseable {
   private final ConcurrentHashMap<String, Flow> flows = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Object> startLocks = new ConcurrentHashMap<>();
 
-  GuidedSignInManager(GuidedSignInPty pty, InstantSource clock, Runnable onCompleted) {
+  GuidedSignInManager(GuidedSignInPty pty, InstantSource clock, CompletionHook onCompleted) {
     this(
         pty,
         clock,
@@ -120,6 +142,33 @@ final class GuidedSignInManager implements AutoCloseable {
       GuidedSignInPty pty,
       InstantSource clock,
       Runnable onCompleted,
+      Duration flowTtl,
+      Duration retention,
+      Duration startTimeout,
+      Duration submitTimeout,
+      int maxFlows) {
+    this(
+        pty,
+        clock,
+        (personId, harness, threadId, target, interactive, prevCredAt) -> {
+          try {
+            onCompleted.run();
+          } catch (RuntimeException ignored) {
+            var unused = ignored;
+          }
+          return Optional.empty();
+        },
+        flowTtl,
+        retention,
+        startTimeout,
+        submitTimeout,
+        maxFlows);
+  }
+
+  GuidedSignInManager(
+      GuidedSignInPty pty,
+      InstantSource clock,
+      CompletionHook onCompleted,
       Duration flowTtl,
       Duration retention,
       Duration startTimeout,
@@ -141,6 +190,16 @@ final class GuidedSignInManager implements AutoCloseable {
       String handle,
       Harness harness,
       ComputerDoors.SignInPlace target) {
+    return start(personId, credential, handle, harness, null, target);
+  }
+
+  Snapshot start(
+      String personId,
+      String credential,
+      String handle,
+      Harness harness,
+      String threadId,
+      ComputerDoors.SignInPlace target) {
     var key = personId + "\0" + harness.yamlName();
     var startLock = startLocks.computeIfAbsent(key, ignored -> new Object());
     synchronized (startLock) {
@@ -153,6 +212,7 @@ final class GuidedSignInManager implements AutoCloseable {
       }
       var id = "sflow_" + Secrets.hex(16);
       var sessionName = "signin-" + Secrets.hex(8);
+      var prevCredAt = onCompleted.beforeStart(personId, harness.yamlName());
       GuidedSignInPty.Session session;
       try {
         session = pty.open(target, credential, handle, sessionName, harness.yamlName());
@@ -160,7 +220,18 @@ final class GuidedSignInManager implements AutoCloseable {
         throw ApiException.of(ErrorCode.TERMINAL_UNAVAILABLE, failed);
       }
       var now = clock.instant();
-      var flow = new Flow(id, personId, harness, session, now.plus(flowTtl), onCompleted, clock);
+      var flow =
+          new Flow(
+              id,
+              personId,
+              harness,
+              threadId,
+              target,
+              prevCredAt,
+              session,
+              now.plus(flowTtl),
+              onCompleted,
+              clock);
       if (existingActive != null) {
         flows.remove(existingActive.id, existingActive);
         existingActive.cancel();
@@ -268,10 +339,13 @@ final class GuidedSignInManager implements AutoCloseable {
     private final String id;
     private final String personId;
     private final Harness harness;
+    private final String threadId;
+    private final ComputerDoors.SignInPlace target;
+    private final Instant previousCredentialsModifiedAt;
     private final SignIn signIn;
     private final GuidedSignInPty.Session session;
     private final Instant expiresAt;
-    private final Runnable onCompleted;
+    private final CompletionHook onCompleted;
     private final InstantSource clock;
 
     private final CharsetDecoder utf8 =
@@ -298,13 +372,19 @@ final class GuidedSignInManager implements AutoCloseable {
         String id,
         String personId,
         Harness harness,
+        String threadId,
+        ComputerDoors.SignInPlace target,
+        Instant previousCredentialsModifiedAt,
         GuidedSignInPty.Session session,
         Instant expiresAt,
-        Runnable onCompleted,
+        CompletionHook onCompleted,
         InstantSource clock) {
       this.id = id;
       this.personId = personId;
       this.harness = harness;
+      this.threadId = threadId;
+      this.target = target;
+      this.previousCredentialsModifiedAt = previousCredentialsModifiedAt;
       this.signIn = harness.signIn();
       this.session = session;
       this.expiresAt = expiresAt;
@@ -397,21 +477,37 @@ final class GuidedSignInManager implements AutoCloseable {
 
     private void onSessionEnded(String reason) {
       if ("exited(0)".equals(reason)) {
+        boolean interactive;
         synchronized (lock) {
           if (cancelled || state.terminal()) {
             lock.notifyAll();
             return;
           }
+          interactive = state != State.STARTING;
         }
+        Optional<String> failure;
         try {
-          onCompleted.run();
-        } catch (RuntimeException ignored) {
-          var unused = ignored;
+          failure =
+              onCompleted.onCompleted(
+                  personId,
+                  harness.yamlName(),
+                  threadId,
+                  target,
+                  interactive,
+                  previousCredentialsModifiedAt);
+        } catch (RuntimeException failed) {
+          ApiLog.unexpected("completing guided sign-in for " + harness.yamlName(), failed);
+          failure = Optional.of(CREDENTIALS_NOT_SAVED);
         }
         synchronized (lock) {
           if (!cancelled && !state.terminal()) {
-            state = State.COMPLETED;
-            error = null;
+            if (failure.isPresent()) {
+              state = State.FAILED;
+              error = failure.get();
+            } else {
+              state = State.COMPLETED;
+              error = null;
+            }
             endedAt = clock.instant();
             submitting = false;
           }

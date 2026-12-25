@@ -120,6 +120,26 @@ interface TurnPolicy {
     onTurnFailed(threadId, session, reason);
   }
 
+  /**
+   * Re-seeds the running container (local or remote) for {@code threadId} with its owner's latest
+   * persisted subscription credentials (U1).
+   */
+  default void seedThreadPersonAuth(String threadId) {}
+
+  /**
+   * Ensures {@code sail-person-auth} is attached and seeded on an already-running local container
+   * before launching a sign-in PTY (U1).
+   */
+  default void ensureLocalSignInAuthMount(String container, String personId) {}
+
+  /**
+   * Fallback local capture for a guided sign-in PTY that exited 0 without durable capture already
+   * reflected in {@link ai.singlr.sail.store.AgentAuthStore} (U1).
+   */
+  default boolean captureLocalSignInAuth(String container, String personId, String harness) {
+    return false;
+  }
+
   default void onTurnFailed(String threadId, String session, String reason) {
     onTurnFailed(threadId, reason);
   }

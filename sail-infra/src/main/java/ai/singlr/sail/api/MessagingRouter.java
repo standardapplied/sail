@@ -173,6 +173,26 @@ public final class MessagingRouter implements HttpHandler, RouteTable, AutoClose
       work.run();
     }
 
+    /**
+     * Ensures {@code sail-person-auth} is attached on a local sign-in container before sign-in
+     * starts (U1).
+     */
+    default void ensureLocalSignInAuthMount(String container, String personId) {}
+
+    /**
+     * Fallback local capture after guided sign-in exits 0 if durable capture has not landed yet
+     * (U1).
+     */
+    default boolean captureLocalSignInAuth(String container, String personId, String harness) {
+      return false;
+    }
+
+    /**
+     * Re-seeds the running container for {@code threadId} and bounces stale chat sessions for
+     * {@code harness} so the next turn starts signed in (U1).
+     */
+    default void onSignInCompletedForThread(String threadId, String harness) {}
+
     static Turns none(Stores stores) {
       return new NoTurns(stores);
     }
@@ -300,7 +320,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable, AutoClose
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.fallback = fallback;
-    this.guidedSignIn = GuidedSignInEndpoint.live(stores, terminal, remoteTerminal);
+    this.guidedSignIn = GuidedSignInEndpoint.live(stores, turns, terminal, remoteTerminal);
     this.routes =
         MessagingRoutes.table(
             endpoints, stores, turns, environments, terminal, remoteTerminal, guidedSignIn);

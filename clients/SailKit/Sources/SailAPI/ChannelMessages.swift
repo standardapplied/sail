@@ -40,6 +40,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let childAgent: String?
     /// The harness a `note` of a turn that closed on its sign-in having ended names (``SignedOut/reason``); nil on any other message.
     public let agent: String?
+    /// The person whose sign-in an `agent_signed_out` note was about (U3); nil on any other message or older servers.
+    public let forPerson: String?
     /// On the note of a routine's wake (``Woke/reason``): what woke it, and that trigger's own words; nil on any other message.
     public let triggerKind: Open<Woke.Trigger>?
     public let triggerLabel: String?
@@ -76,6 +78,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.event = event
         reason = spawned.map { _ in Spawned.reason } ?? woke.map { _ in Woke.reason } ?? signedOut.map { _ in SignedOut.reason }
         agent = signedOut?.agent
+        forPerson = signedOut?.forPerson
         childThreadID = spawned?.thread
         childTitle = spawned?.title
         childAgent = spawned?.agent
@@ -117,19 +120,21 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     /// thread's owner signs in to again; nil for any other message, and for such a note that names no harness.
     public var signedOut: SignedOut? {
         guard kind == .known(.note), reason == SignedOut.reason, let agent, !agent.isEmpty else { return nil }
-        return SignedOut(agent: agent)
+        return SignedOut(agent: agent, forPerson: forPerson)
     }
 
-    /// A turn that closed because the thread owner's sign-in of its harness ended, as its note names it: the harness. Who signs in is
-    /// the thread's owner, on whose sign-in its turns run; the note's `text` says it in words for a client that reads no more.
+    /// A turn that closed because the thread owner's sign-in of its harness ended, as its note names it: the harness and the person
+    /// whose sign-in was missing (`for_person`, U3).
     public struct SignedOut: Equatable, Sendable {
         /// What the note's `reason` says.
         public static let reason = "agent_signed_out"
 
         public let agent: String
+        public let forPerson: String?
 
-        public init(agent: String) {
+        public init(agent: String, forPerson: String? = nil) {
             self.agent = agent
+            self.forPerson = forPerson
         }
     }
 
@@ -252,6 +257,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent, refs
         case billingSource = "billing_source"
         case costCents = "cost_cents"
+        case forPerson = "for_person"
         case childThreadID = "child_thread_id"
         case childTitle = "child_title"
         case childAgent = "child_agent"

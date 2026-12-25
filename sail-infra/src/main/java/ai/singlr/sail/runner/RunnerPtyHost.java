@@ -47,6 +47,7 @@ import jdk.net.ExtendedSocketOptions;
  */
 public final class RunnerPtyHost implements AutoCloseable {
 
+  private static final System.Logger LOG = System.getLogger(RunnerPtyHost.class.getName());
   private static final long JOURNAL_CAPACITY = 4L * 1024 * 1024;
   private static final int BUFFER_BYTES = 16 * 1024;
   private static final int MAX_LIST_LIMIT = 200;
@@ -434,10 +435,19 @@ public final class RunnerPtyHost implements AutoCloseable {
                   Duration.ofSeconds(15))
               .get();
         }
-      } catch (Exception ignored) {
-        if (ignored instanceof InterruptedException) {
+      } catch (Exception failed) {
+        if (failed instanceof InterruptedException) {
           Thread.currentThread().interrupt();
         }
+        LOG.log(
+            System.Logger.Level.WARNING,
+            "Failed to capture remote sign-in auth for "
+                + origin.project()
+                + "/"
+                + origin.workspace()
+                + ": "
+                + failed.getMessage(),
+            failed);
       }
     }
 

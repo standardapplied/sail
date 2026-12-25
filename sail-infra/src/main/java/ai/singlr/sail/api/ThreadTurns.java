@@ -75,7 +75,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     this.asks = new ThreadAsks(stores, turnStore.asks(), seam);
     this.tap =
         new ThreadTurnTap(
-            stores, turnStore, this::wake, stores.clock()::instant, wordsDelay, asks, executor);
+            stores,
+            turnStore,
+            this::wake,
+            stores.clock()::instant,
+            wordsDelay,
+            asks,
+            executor,
+            this::endSignedOutThenWake);
     this.computers =
         new TurnComputers(
             stores,
@@ -100,6 +107,25 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   @Override
   public ComputerDoors computers() {
     return computers;
+  }
+
+  @Override
+  public void ensureLocalSignInAuthMount(String container, String personId) {
+    tap.policy().ensureLocalSignInAuthMount(container, personId);
+  }
+
+  @Override
+  public boolean captureLocalSignInAuth(String container, String personId, String harness) {
+    return tap.policy().captureLocalSignInAuth(container, personId, harness);
+  }
+
+  @Override
+  public void onSignInCompletedForThread(String threadId, String harness) {
+    if (threadId == null) {
+      return;
+    }
+    tap.policy().seedThreadPersonAuth(threadId);
+    runner.endSessionsForHarness(threadId, harness);
   }
 
   ThreadTurnTap tap() {
@@ -147,6 +173,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
   /** Schedules a turn start attempt for {@code threadId} on the executor. */
   public void wake(String threadId) {
     executor.execute(() -> runner.start(threadId));
+  }
+
+  private void endSignedOutThenWake(String session, String threadId) {
+    executor.execute(
+        () -> {
+          runner.underLocks(threadId, () -> runner.seam().end(session));
+          runner.start(threadId);
+        });
   }
 
   TurnRunner runner() {

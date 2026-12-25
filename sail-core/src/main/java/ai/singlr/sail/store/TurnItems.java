@@ -111,7 +111,13 @@ public final class TurnItems {
   }
 
   static Folded fold(
-      ChatStore.Items items, String session, long from, long to, String agent, String ownerName) {
+      ChatStore.Items items,
+      String session,
+      long from,
+      long to,
+      String agent,
+      String ownerName,
+      String ownerId) {
     var textItems = items.between(session, TEXT_KIND, from, to, MessagingLimits.TURN_ITEMS_MAX + 1);
     var more = textItems.size() > MessagingLimits.TURN_ITEMS_MAX;
     var joined = joinText(more ? textItems.subList(0, MessagingLimits.TURN_ITEMS_MAX) : textItems);
@@ -126,7 +132,7 @@ public final class TurnItems {
     var notes = new ArrayList<Note>(noticeItems.size());
     var signedOut = false;
     for (var notice : noticeItems) {
-      var note = noteOf(notice, agent, ownerName);
+      var note = noteOf(notice, agent, ownerName, ownerId);
       if (note != null) {
         notes.add(note);
       }
@@ -279,10 +285,13 @@ public final class TurnItems {
     return YamlUtil.dumpJson(detail);
   }
 
-  static String signedOutDetail(String agent) {
+  static String signedOutDetail(String agent, String ownerId) {
     var detail = new LinkedHashMap<String, Object>();
     detail.put("reason", "agent_signed_out");
     detail.put("agent", agent);
+    if (!Strings.isBlank(ownerId)) {
+      detail.put("for_person", ownerId);
+    }
     return YamlUtil.dumpJson(detail);
   }
 
@@ -313,9 +322,9 @@ public final class TurnItems {
     return new Joined(words.toString(), clipped);
   }
 
-  private static Note noteOf(ChatStore.Item item, String agent, String ownerName) {
+  private static Note noteOf(ChatStore.Item item, String agent, String ownerName, String ownerId) {
     if (SIGNED_OUT_KIND.equals(item.kind())) {
-      return new Note(signedOutSentence(agent, ownerName), signedOutDetail(agent));
+      return new Note(signedOutSentence(agent, ownerName), signedOutDetail(agent, ownerId));
     }
     var fields = YamlUtil.parseJsonLine(item.payload(), ChatStore.MAX_PAYLOAD_CHARS);
     var words = fields.get("words") instanceof String s ? s : null;

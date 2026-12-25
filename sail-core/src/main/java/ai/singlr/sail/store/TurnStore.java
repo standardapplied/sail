@@ -106,10 +106,14 @@ public final class TurnStore {
 
   public record Usage(Long tokensIn, Long tokensOut, Double costUsd, long durationMs) {}
 
-  public record Closed(String threadId, long turn, boolean wroteVisible) {
+  public record Closed(String threadId, long turn, boolean wroteVisible, boolean signedOut) {
+
+    public Closed(String threadId, long turn, boolean wroteVisible) {
+      this(threadId, turn, wroteVisible, false);
+    }
 
     public Closed(String threadId, long turn) {
-      this(threadId, turn, true);
+      this(threadId, turn, true, false);
     }
   }
 
@@ -823,7 +827,14 @@ public final class TurnStore {
         at);
     var from = open.firstItem() != null ? open.firstItem() : item;
     var folded =
-        TurnItems.fold(chats.items(), session, from, item, open.sessionHarness(), open.ownerName());
+        TurnItems.fold(
+            chats.items(),
+            session,
+            from,
+            item,
+            open.sessionHarness(),
+            open.ownerName(),
+            open.ownerId());
     var silentCheckOnly =
         Strings.isBlank(folded.text())
             && folded.notes().isEmpty()
@@ -874,7 +885,7 @@ public final class TurnStore {
         open.threadId(),
         open.turn());
     announceThreadChanged(db, streamLog, open.threadId(), at, true);
-    var result = new Closed(open.threadId(), open.turn(), wroteVisible);
+    var result = new Closed(open.threadId(), open.turn(), wroteVisible, folded.signedOut());
     if (afterCommit != null) {
       db.afterCommit(() -> afterCommit.accept(result));
     }
