@@ -88,7 +88,7 @@ struct AddAgentsView: View {
         case .unconfirmed?: PeopleWords.askAgain
         default: PeopleWords.add
         }
-        return RowButton(busy ? PeopleWords.adding : words, busy: busy) { store.addAgent(choice.id, to: thread) }
+        return RowButton(words, busy: busy, saying: PeopleWords.adding) { store.addAgent(choice.id, to: thread) }
             .accessibilityLabel(busy ? PeopleWords.adding + " " + choice.name : words + " " + choice.name)
     }
 }

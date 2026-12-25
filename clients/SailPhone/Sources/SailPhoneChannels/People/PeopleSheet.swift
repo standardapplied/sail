@@ -189,6 +189,8 @@ private struct PeopleSheetList: View {
     /// Whether the sheet still shows, and how it is let go: a sign-in's terminal is opened in its place.
     let still: StillShown
     let letGo: @MainActor () -> Void
+    /// The skeleton of the first read showed, so the roster that takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.agentSignIns) private var signIns
 
@@ -196,34 +198,9 @@ private struct PeopleSheetList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let roster {
-                    if !roster.people.isEmpty {
-                        SheetSectionHead(PeopleWords.people)
-                        TimelineView(.everyMinute) { timeline in
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(roster.people, id: \.id) { person in
-                                    let said = person.said(now: timeline.date)
-                                    PeopleRow(face: person.face, name: person.name, said: said)
-                                        .accessibilityElement(children: .ignore)
-                                        .accessibilityLabel(PeopleWords.spoken(name: person.name, kind: PeopleWords.person, lines: [said]))
-                                }
-                            }
-                        }
-                    }
-                    if !roster.agents.isEmpty || agentsFailed != nil {
-                        SheetSectionHead(PeopleWords.agents)
-                        TimelineView(.everyMinute) { timeline in
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(roster.agents, id: \.id) { agent in
-                                    agentRow(agent, now: timeline.date)
-                                }
-                            }
-                        }
-                        if let agentsFailed { failed(agentsFailed) }
-                    }
+                    Group { listed(roster) }.transition(TouchLoader.arrival(arrived))
                 } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: PeopleMeasure.rowHeight)
-                        .accessibilityLabel("Loading")
+                    TouchLoader(PeopleWords.skeleton, waitsOn: PeopleWords.waitingOn, said: PeopleWords.reading) { arrived = true }
                 }
                 ForEach(Array(adds.enumerated()), id: \.element) { index, page in addRow(page, first: index == 0) }
             }
@@ -234,6 +211,33 @@ private struct PeopleSheetList: View {
         .background(Color(look.surface))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PeopleWords.title)
+    }
+
+    @ViewBuilder private func listed(_ roster: PeopleRoster) -> some View {
+        if !roster.people.isEmpty {
+            SheetSectionHead(PeopleWords.people)
+            TimelineView(.everyMinute) { timeline in
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(roster.people, id: \.id) { person in
+                        let said = person.said(now: timeline.date)
+                        PeopleRow(face: person.face, name: person.name, said: said)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(PeopleWords.spoken(name: person.name, kind: PeopleWords.person, lines: [said]))
+                    }
+                }
+            }
+        }
+        if !roster.agents.isEmpty || agentsFailed != nil {
+            SheetSectionHead(PeopleWords.agents)
+            TimelineView(.everyMinute) { timeline in
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(roster.agents, id: \.id) { agent in
+                        agentRow(agent, now: timeline.date)
+                    }
+                }
+            }
+            if let agentsFailed { failed(agentsFailed) }
+        }
     }
 
     /// A row of the list's foot: a page of its own in the sheet; a hairline over the first.
@@ -277,7 +281,7 @@ private struct PeopleSheetList: View {
             if let harness = agent.signsIn { SignInLine(harness: harness) }
         } offer: {
             if agent.resumable {
-                RowButton(PeopleWords.resume, busy: busy) { resume(agent.id) }
+                RowButton(PeopleWords.resume, busy: busy, saying: PeopleWords.resuming) { resume(agent.id) }
                     .accessibilityIdentifier("members-resume")
             } else if let harness = agent.signsIn {
                 SignInButton(harness: harness, named: agent.signsInNamed ?? agent.name, still: still, opened: letGo)

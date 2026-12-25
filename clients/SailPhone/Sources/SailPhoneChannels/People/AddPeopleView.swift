@@ -16,6 +16,8 @@ struct AddPeopleView: View {
     /// Its title: Add people, or from a thread, Add to the channel.
     var title = PeopleWords.addPeople
     @State private var adding: [String: ClientID] = [:]
+    /// The skeleton of the read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
 
     private var store: SessionStore {
@@ -29,15 +31,17 @@ struct AddPeopleView: View {
                 switch store.addable(to: channel) {
                 case let .success(people)? where people.isEmpty:
                     Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary))
+                        .transition(TouchLoader.arrival(arrived))
                 case let .success(people)?:
-                    ForEach(people, id: \.id) { row($0) }
+                    ForEach(people, id: \.id) { row($0).transition(TouchLoader.arrival(arrived)) }
                 case let .failure(error)?:
                     VStack(alignment: .leading, spacing: Look.Space.xs) {
                         Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
                         if error.mayTryAgain { RowButton(Said.tryAgain) { store.readCandidates(of: channel) } }
                     }
+                    .transition(TouchLoader.arrival(arrived))
                 case nil:
-                    ProgressView().frame(maxWidth: .infinity, minHeight: PeopleMeasure.rowHeight).accessibilityLabel("Loading")
+                    TouchLoader(Array(PeopleWords.skeleton.dropFirst()), waitsOn: PeopleWords.waitingOn, said: PeopleWords.reading) { arrived = true }
                 }
             }
         }
@@ -57,12 +61,9 @@ struct AddPeopleView: View {
             RowRefusal(words: refusal)
         } offer: {
             switch state {
-            case .none:
-                RowButton(PeopleWords.add) { adding[person.id] = store.add(person.id, to: channel) }
-                    .accessibilityLabel("Add \(person.name)")
-            case .adding:
-                RowButton(PeopleWords.adding, busy: true) {}
-                    .accessibilityLabel(PeopleWords.adding + " " + person.name)
+            case .none, .adding:
+                RowButton(PeopleWords.add, busy: state == .adding, saying: PeopleWords.adding) { adding[person.id] = store.add(person.id, to: channel) }
+                    .accessibilityLabel((state == .adding ? PeopleWords.adding : PeopleWords.add) + " " + person.name)
             case .added:
                 Text("Added").sailText(.small).foregroundStyle(Color(look.textSecondary))
             case .refused:

@@ -240,7 +240,12 @@ enum PeopleWords {
         channel.map { "Add people to # " + $0 } ?? "Add people to the channel"
     }
     static let working = ThreadWords.working, next = ThreadWords.next, queued = ThreadWords.queued
-    static let signedOut = "Signed out", paused = "Paused", resume = "Resume", activeNow = "Active now"
+    static let signedOut = "Signed out", paused = "Paused", resume = "Resume", resuming = "Resuming", activeNow = "Active now"
+    /// What a list's skeleton says to VoiceOver while it is read, and under it once the read is slow.
+    static let reading = "Loading", waitingOn = "Waiting for the server"
+    /// The shape of a list of members while it is read: a section's head over rows of a face and two lines, as the rows that take
+    /// its place stand.
+    static let skeleton: [SkeletonRow] = [.subHead, .twoLine, .twoLine, .twoLine]
     /// How long a person is said to be active now after the server last saw them: it marks a person seen at most every 5 minutes
     /// (WIRE.md 4zh, O5: `PersonPresence.TOUCH_INTERVAL`) and truncates the time to the minute, losing up to 1 more; so one active
     /// all along may read up to 5:59 old.
