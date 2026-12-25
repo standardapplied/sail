@@ -32,14 +32,14 @@ extension Shots {
         static var paste: [String: Any] {
             [
                 "schema_version": 1, "id": "sflow_shots", "harness": "claude-code", "state": "awaiting_code", "url": "https://example.com/sign-in",
-                "code_required": true, "code_hint": "Paste the code from Claude, including the # in the middle.", "expires_at": "2099-01-01T00:00:00Z",
+                "code_required": true, "code_hint": "Paste the code from Claude, including the # in the middle.", "expires_at": "2099-01-01T00:00:00.000Z",
             ]
         }
 
         static var device: [String: Any] {
             [
                 "schema_version": 1, "id": "sflow_shots", "harness": "codex", "state": "awaiting_browser", "url": "https://example.com/device",
-                "user_code": "ABCD-EFGH", "code_required": false, "hint": "First turn it on in ChatGPT's security settings.", "expires_at": "2099-01-01T00:00:00Z",
+                "user_code": "ABCD-EFGH", "code_required": false, "hint": "First turn it on in ChatGPT's security settings.", "expires_at": "2099-01-01T00:00:00.000Z",
             ]
         }
 

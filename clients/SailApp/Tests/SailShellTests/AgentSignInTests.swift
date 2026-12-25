@@ -78,7 +78,7 @@ import Testing
 
     /// The recorded flow, ending long after the test: the sheet's clock reads nothing while it runs.
     static func later(_ body: inout [String: Any]) {
-        body["expires_at"] = "2099-01-01T00:00:00Z"
+        body["expires_at"] = "2099-01-01T00:00:00.000Z"
     }
 
     /// The person signed in to Claude Code since (`agent_auth.changed`): the list read again, saying so.
