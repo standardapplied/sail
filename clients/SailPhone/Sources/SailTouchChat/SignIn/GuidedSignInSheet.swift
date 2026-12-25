@@ -12,7 +12,8 @@ public extension View {
     }
 }
 
-/// A host of sign-in sheets: the one asked from it shows while the model says so; put away by a swipe, it is left (``GuidedSignIns/leave(_:)``).
+/// A host of sign-in sheets: the one asked from it shows while the model says so, in the look of the appearance in force (the app's
+/// root hosts it above where the look is set); put away by a swipe, it is left (``GuidedSignIns/leave(_:)``).
 private struct GuidedSignInHosting: ViewModifier {
     let host: SignInHost
     @Environment(\.agentSignIns) private var signIns
@@ -21,7 +22,7 @@ private struct GuidedSignInHosting: ViewModifier {
         let guided = signIns?.guided
         let shown = guided?.shown.flatMap { $0.host == host ? $0 : nil }
         content.sheet(item: Binding(get: { shown }, set: { put in if put == nil, let shown { guided?.leave(shown.harness) } })) { shown in
-            if let guided { GuidedSignInSheet(model: guided, harness: shown.harness, host: host) }
+            if let guided { GuidedSignInSheet(model: guided, harness: shown.harness, host: host).sailLook() }
         }
     }
 }
