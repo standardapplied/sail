@@ -121,10 +121,13 @@ public struct DemoAgents: DemoScript {
 
     private func agents(now: Date) -> [CompanyRoutineAgent] {
         guard mode != .many else {
-            return (0 ..< 300).map { index in
-                CompanyRoutineAgent(
-                    id: Known.agent(100 + index), slug: "agent-\(index)", name: String(format: "Demo agent %03d", index + 1), channelID: DemoCompany.recordedChannel,
-                    runtimeKind: "helios", status: .known(index % 37 == 0 ? .working : .idle), nextRunAt: index % 3 == 0 ? now.addingTimeInterval(Double(index + 1) * 300) : nil
+            return (0 ..< 300).map { (index: Int) -> CompanyRoutineAgent in
+                let name = String(format: "Demo agent %03d", index + 1)
+                let works: Bool = index % 37 == 0
+                let next: Date? = index % 3 == 0 ? now.addingTimeInterval(Double(index + 1) * 300) : nil
+                return CompanyRoutineAgent(
+                    id: Known.agent(100 + index), slug: "agent-\(index)", name: name, channelID: DemoCompany.recordedChannel,
+                    runtimeKind: "helios", status: .known(works ? .working : .idle), nextRunAt: next
                 )
             }
         }

@@ -300,12 +300,24 @@ public struct DemoLaunch: Equatable, Sendable {
             fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
         }
         return PhoneEnvironment.demo(
-            goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (hangsMembers ? [HangingMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
-                + (refusesRenames ? [ThreadRenameRefusals()] : []),
+            goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: scripts,
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()
         ).environment
+    }
+
+    /// What the demo's server is scripted to say, each named by the launch arguments.
+    @MainActor private var scripts: [any DemoScript] {
+        var scripts: [any DemoScript] = [
+            HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
+            guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
+        ]
+        if refuses { scripts.append(InboxRefusals()) }
+        if manyMembers { scripts.append(ManyMembers()) }
+        if hangsMembers { scripts.append(HangingMembers()) }
+        if refusesThreads { scripts.append(ThreadStartRefusals()) }
+        if refusesRenames { scripts.append(ThreadRenameRefusals()) }
+        return scripts
     }
 
     /// The app composed as the launch asks: with `-fake`, a scripted shell stands on every terminal in place of a runner's door.
