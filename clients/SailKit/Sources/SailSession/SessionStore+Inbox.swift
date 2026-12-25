@@ -25,6 +25,29 @@ extension SessionStore {
         }
     }
 
+    /// Pull to refresh: `list`'s first page read from the server whatever is held, in place of it once it lands, and in place of what
+    /// needs the person too where `list` is the active one and Home holds it (one read for both); what is held shows as it was
+    /// meanwhile. `done` is told once, as the read lands or fails; nothing is asked while the store does not ask, and `done` waits.
+    public func refreshInbox(_ list: InboxList, done: @escaping @MainActor () -> Void) {
+        guard asks else { return }
+        if inbox?.list != list {
+            letGoInbox()
+            inbox = Inbox(list: list)
+        }
+        let failed: @MainActor (SailError) -> Void = { [self] error in
+            if inbox?.list == list, inbox?.at == nil {
+                self.failed[.inbox(list)] = error
+                onChange(.inbox)
+            }
+            done()
+        }
+        fetch(nil, failure: failed, { [self] () async throws(SailError) in try await readInbox(list) }, still: { true }) { [self] page, at in
+            hold(page, of: list, at: at)
+            if list == .active, needing != nil { hold(needing: page, at: at) }
+            done()
+        }
+    }
+
     /// A screen shows no inbox: what was held of it is let go, and what failed of it, so an inbox opened again says only its own reads.
     /// The count of open items stays, kept true by the stream.
     public func closeInbox() {

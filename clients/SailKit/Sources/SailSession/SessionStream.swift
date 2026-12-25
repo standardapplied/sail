@@ -307,6 +307,7 @@ extension SessionStore {
             if !joined.isEmpty {
                 readEveryChannelAgain(joined: change.id)
                 readRunningAgain(joined: change.id)
+                forgotten = forgotten.filter { $0.value != channel.id }
             }
             read(threadsOf: channel, at: change.id)
             guard fresh(&meAt, change.id) else { return (channel.readUpTo == nil ? Changed() : .threads).union(joined) }
@@ -325,6 +326,7 @@ extension SessionStore {
         case "thread.added", "thread.changed", "thread.read":
             let thread = try change.object(ChannelThread.self)
             turnMoved(thread, removed: false)
+            forgotten[thread.id] = nil
             let retitled = retitles(computerOf: thread)
             place(thread, at: change.id, adds: change.type == "thread.added")
             if retitled { return Changed.held.union(.computers) }
@@ -394,7 +396,7 @@ extension SessionStore {
         if let open = thread, open.channelID == id { letGo(thread: open.id, because: .threadGone) }
         if board?.scope == .channel(id) { letGoBoard() }
         if environment?.channel == id { letGoEnvironment() }
-        forgotten.formUnion(held)
+        for thread in held { forgotten[thread] = id }
     }
 
     func place(_ channel: Channel) {
@@ -461,7 +463,7 @@ extension SessionStore {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
         remove(child: thread, at: cursor)
         recent[thread.id] = nil
-        forgotten.insert(thread.id)
+        forgotten[thread.id] = thread.channelID
         if openThread == thread.id, fresh(&threadAt, cursor) { letGo(thread: thread.id, because: .threadGone) }
         removeCard(thread.id, in: thread.channelID, at: cursor)
         removeRunning(thread.id, at: cursor)

@@ -116,7 +116,7 @@ struct HomeScreen: View {
         case let .failed(why, again):
             ChannelGroupHead(title: title, count: nil).equatable()
             HomeFailedRow(words: why, action: again ? Said.tryAgain : nil) { if let retry = part.retry { feed?.retry(retry) } }
-        case .read where part.rows.isEmpty:
+        case .read where part.rows.isEmpty && !part.more:
             EmptyView()
         case .read:
             ChannelGroupHead(title: title, count: part.count).equatable()

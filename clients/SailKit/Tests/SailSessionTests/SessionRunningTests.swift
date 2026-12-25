@@ -26,7 +26,7 @@ private func atWork(_ id: String, activity: Int, turn: Bool = true, doing: Strin
     (thread["id"], thread["activity"]) = (id, activity)
     var told: [String: Any] = ["agent": "claude-code", "since": "2026-11-27T09:00:00.000Z", "turn_id": "\(id).1"]
     told["doing"] = doing
-    thread["turn"] = turn ? told : nil
+    thread["turn"] = turn ? told : NSNull()
     return thread
 }
 
@@ -226,7 +226,7 @@ private func held(_ bench: Bench) -> [String] {
     }
 
     /// A message moves a thread held to its place by the server's order; one known to be at work past the pages read that a message
-    /// moves above them is read alone and joins.
+    /// moves above them joins at its place, with no request; taken away, it goes.
     @Test func aMessageReordersAndBringsUpAThreadKnownPastThePages() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
@@ -237,14 +237,31 @@ private func held(_ bench: Bench) -> [String] {
         await bench.until { held(bench) == [other, busy] }
         stream.write(try changed(try atWork(late, activity: 3), at: 31))
         await bench.until { bench.store.cursor == Cursor(31) }
-        #expect(held(bench) == [other, busy] && bench.store.runningThreads?.beyond == [late])
+        #expect(held(bench) == [other, busy], "past the pages read, so not shown")
         stream.write(try message(in: late, at: 40))
-        try await bench.asked("GET /v1/threads/\(late)").answer(try one(try atWork(late, activity: 40), seq: 40))
         await bench.until { held(bench) == [late, other, busy] }
         stream.write(try Wire.frame("thread-removed", id: 41) { frame in
             (frame["object"], frame["thread_id"], frame["channel_id"]) = (try? atWork(late, activity: 40), late, workChannel)
         })
         await bench.until { held(bench) == [other, busy] }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    /// A thread of a channel's list held with its turn open, which no event of the threads at work told of, joins them when a message
+    /// lifts it above the pages read, with no request.
+    @Test func aMessageLiftsAThreadAChannelsListShowsAtWork() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(channel: workChannel)
+        try await bench.asked("GET /v1/channels/\(workChannel)/threads?limit=50").answer(try runningPage([try atWork(late, activity: 3)], seq: 20))
+        try await bench.asked("GET /v1/channels/\(workChannel)/members").answer(try Wire.answer("channel-members", seq: 20))
+        await bench.until { bench.store.threads[workChannel]?.isEmpty == false }
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try atWork(other, activity: 9)], next: "UA", seq: 20))
+        await bench.until { held(bench) == [busy, other] }
+        stream.write(try message(in: late, at: 40))
+        await bench.until { held(bench) == [late, busy, other] }
+        #expect(bench.desk.asked.count == 0)
     }
 
     /// The server's count of what is at work is held, and one that differs from every thread held reads the first page again.
@@ -255,6 +272,7 @@ private func held(_ bench: Bench) -> [String] {
         try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
         await bench.until { held(bench) == [busy] }
         stream.write(try Wire.frame("counts-changed", id: 21) { $0["object"] = ["running": 2, "tasks_open": 1] })
+        await bench.until { bench.said.last == .counts }
         try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try atWork(other, activity: 9)], seq: 21))
         await bench.until { held(bench) == [busy, other] }
         #expect(bench.store.me?.running == 2 && bench.store.me?.tasksOpen == 1)
@@ -263,18 +281,52 @@ private func held(_ bench: Bench) -> [String] {
         #expect(bench.desk.asked.count == 0, "a count that agrees asks nothing")
     }
 
-    /// A computer of the person's starting on a thread not held reads it alone to place it; stopping, with no turn, lets it go.
-    @Test func aComputerStartingOrStoppingIsPlaced() async throws {
+    /// `computer.changed` goes to everyone who reads a thread, whoever's the computer: 300 of them for threads not held (a template
+    /// moved across a channel) read nothing, and nothing is kept for a read; a held computer-only thread stopping is let go.
+    @Test func computersChangingReadNothingAndAHeldOneStoppingGoes() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
         bench.store.watchRunning()
-        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], seq: 20))
-        await bench.until { held(bench) == [busy] }
-        stream.write(try computer(late, "starting", at: 21))
-        try await bench.asked("GET /v1/threads/\(late)").answer(try one(try computing(late, activity: 5, state: "starting"), seq: 21))
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12), try computing(late, activity: 5, state: "running")], seq: 20))
         await bench.until { held(bench) == [busy, late] }
-        stream.write(try computer(late, "stopped", at: 22))
+        for index in 0 ..< 300 {
+            stream.write(try computer("00000000-0000-7000-8000-\(String(format: "%012d", 6_000 + index))", "starting", at: 21 + index))
+        }
+        await bench.until { bench.store.cursor == Cursor(320) }
+        #expect(bench.desk.asked.count == 0 && bench.store.reading == 0 && bench.store.kept.isEmpty)
+        stream.write(try computer(late, "stopped", at: 400))
         await bench.until { held(bench) == [busy] }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    /// The person's own computer starting moves their count, which reads the first page once, merged with the pages held past it.
+    @Test func aCountThatDiffersReadsTheFirstPageOnceAndKeepsThePagesPastIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.watchRunning()
+        try await bench.asked(first).answer(try runningPage([try atWork(busy, activity: 12)], next: "UA", seq: 20))
+        await bench.until { held(bench) == [busy] }
+        bench.store.moreRunning()
+        try await bench.asked("GET /v1/running?before=UA&limit=50").answer(try runningPage([try atWork(late, activity: 4)], seq: 21))
+        await bench.until { held(bench) == [busy, late] && bench.store.runningThreads?.more == false }
+        stream.write(try Wire.frame("counts-changed", id: 22) { $0["object"] = ["running": 3, "tasks_open": 0] })
+        stream.write(try Wire.frame("counts-changed", id: 23) { $0["object"] = ["running": 3, "tasks_open": 0] })
+        try await bench.asked(first).answer(try runningPage([try computing(other, activity: 30, state: "starting"), try atWork(busy, activity: 12)], next: "UB", seq: 23))
+        await bench.until { held(bench) == [other, busy, late] }
+        #expect(bench.store.runningThreads?.more == false && bench.desk.asked.count == 0, "one read, and the page held past it stays")
+        #expect(bench.said.contains(.counts) && !bench.said.contains { $0.contains(.counts) && $0.contains(.me) })
+    }
+
+    /// A thread taken away is forgotten until it is told again; a channel left forgets what was held of it until it is joined again.
+    @Test func whatIsForgottenIsToldAgain() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        stream.write(try Wire.frame("thread-removed", id: 5) { frame in
+            (frame["object"], frame["thread_id"], frame["channel_id"]) = (try? atWork(late, activity: 4), late, workChannel)
+        })
+        await bench.until { bench.store.forgot(thread: late) }
+        stream.write(try changed(try atWork(late, activity: 6), at: 6))
+        await bench.until { !bench.store.forgot(thread: late) }
     }
 
     /// The Inbox opened on its active list after Home takes what Home holds; a reconnect reads the active list once for both.
@@ -305,5 +357,20 @@ private func held(_ bench: Bench) -> [String] {
         bench.store.moreNeeding()
         try await bench.asked("GET /v1/inbox?before=Ng&limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 2, seq: 11))
         await bench.until { bench.store.needing?.items.map(\.id) == [item3, item1] && bench.store.needing?.more == false }
+    }
+
+    /// The Inbox's pull to refresh reads the active list from the server, once, for the Inbox and for Home, though Home holds it.
+    @Test func aRefreshReadsTheListOnceForBoth() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.watchNeeding()
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 1, seq: 10))
+        await bench.until { bench.store.needing?.isRead == true }
+        bench.store.openInbox()
+        var done = 0
+        bench.store.refreshInbox(.active) { done += 1 }
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item2, at: 2)], open: 1, seq: 11))
+        await bench.until { done == 1 }
+        #expect(items(bench) == [item2] && bench.store.needing?.items.map(\.id) == [item2] && bench.desk.asked.count == 0)
     }
 }

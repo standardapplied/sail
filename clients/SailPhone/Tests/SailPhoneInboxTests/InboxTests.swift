@@ -116,6 +116,40 @@ import Testing
         #expect(session.store.inbox?.isRead == true)
     }
 
+    /// Once Home holds the active list, the Inbox opened on it takes that list with no read, and a pull to refresh still reads it
+    /// from the server, once, for both.
+    @Test func aPullToRefreshReadsFromTheServerThoughHomeHoldsTheList() async throws {
+        let server = DemoServer(goldens: Goldens.root)
+        let session = PhoneSession(client: SailClient(transport: server, token: "demo"))
+        session.start()
+        await Self.until(session) { session.store.me != nil }
+        session.store.watchNeeding()
+        await Self.until(session) { session.store.needing?.isRead == true }
+        let feed = InboxFeed(session: session)
+        feed.start()
+        await Self.until(session) { !feed.panel.rows.isEmpty }
+        let before = await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count
+        await feed.refresh()
+        #expect(await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count == before + 1)
+        #expect(session.store.needing?.isRead == true && session.store.inbox?.isRead == true)
+    }
+
+    /// Home's Show all asks for the open list: a feed showing Done turns to Open, a feed made after the ask shows Open, and an ask is
+    /// honoured once, so the person may choose another list after it.
+    @Test func theOpenListAskedForIsTheListShownWhenTheInboxIsMadeBeforeOrAfter() {
+        let session = session()
+        let shown = InboxFeed(session: session)
+        shown.choose(.done)
+        shown.follow(openListAsked: 1)
+        #expect(shown.panel.tab == .open)
+        shown.choose(.done)
+        shown.follow(openListAsked: 1)
+        #expect(shown.panel.tab == .done)
+        let later = InboxFeed(session: session, launch: InboxLaunch(tab: .done))
+        later.follow(openListAsked: 1)
+        #expect(later.panel.tab == .open)
+    }
+
     // MARK: Row facts
 
     private func facts(_ kind: InboxKind?, done: Bool = false, pending: Bool = false, outcome: WriteOutcome? = nil, unread: Bool = false, options: [Open<ChatDecision>]? = nil) -> InboxRowFacts {

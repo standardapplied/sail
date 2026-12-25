@@ -25,6 +25,10 @@ import SailSession
 struct HomeFacts: Equatable {
     /// How many rows a section shows before Show all.
     static let shown = 5
+    /// The most pages a section reads past its first to find its handful: past them it says how many the server counts, or "N+".
+    static let pagesReadOn = 4
+    /// The most a section holds before it stops reading on: its first page and ``pagesReadOn`` more.
+    @MainActor static var mostHeld: Int { (1 + pagesReadOn) * SessionStore.page }
     /// The largest count said in full; above it, "99+".
     static let mostCounted = 99
 
@@ -60,7 +64,7 @@ struct HomeFacts: Equatable {
 
         /// Nothing in it, and nothing left to read.
         var isEmpty: Bool {
-            state == .read && rows.isEmpty
+            state == .read && rows.isEmpty && !more
         }
     }
 
@@ -109,7 +113,7 @@ struct HomeFacts: Equatable {
         let (working, atWork, readsRunning) = Self.working(store, names: names, without: shownNeeds, now: now)
         let above = shownNeeds.union(atWork.map(\.id))
         let ids = Dictionary(me.channels.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
-        let recent = recents.lazy.filter { $0.kind == .thread && !above.contains($0.place) && !store.forgotten.contains($0.place) && !store.gone(thread: $0.place) }
+        let recent = recents.lazy.filter { $0.kind == .thread && !above.contains($0.place) && !store.forgot(thread: $0.place) }
             .prefix(Self.shown).map { Self.recent($0, store, ids: ids, names: names, now: now, calendar: calendar) }
         let counts = Dictionary(grouping: atWork, by: \.channelID).mapValues(\.count)
         let channels = store.sidebar().compactMap { entry -> ChannelLine? in
@@ -141,9 +145,10 @@ struct HomeFacts: Equatable {
         return kind != .review
     }
 
-    /// Needs you, and whether it reads its next page: each thread once (a thread may hold two items, an ask and a mention); where
-    /// pages are left, the server's own count of what needs the person says how many where it says more than are held (else how many
-    /// are held, with a "+"), and fewer than a handful held reads on.
+    /// Needs you, and whether it reads its next page: each thread once (a thread may hold two items, an ask and a mention). The server's
+    /// own count of what needs the person (`inbox_needs_you`, reviews left out) says how many while pages are left; it reads on only
+    /// while it holds fewer than a handful, fewer than that count, and fewer than ``mostHeld`` items (reviews among them, which it
+    /// leaves out), so a list of reviews costs one read.
     @MainActor
     private static func needing(_ store: SessionStore, names: [String: String], now: Date) -> (Part, Bool) {
         guard let held = store.needing, held.isRead else { return (failedOrReading(store.failed[.needing], .needing), false) }
@@ -151,19 +156,18 @@ struct HomeFacts: Equatable {
         for item in held.items where needs(item) && seen.insert(item.threadID).inserted {
             items.append(item)
         }
-        let reads = held.more && items.count < shown
-        if items.isEmpty, held.more { return (failedOrReading(store.failed[.needingPage], .needingPage), reads) }
         let told = store.me?.inboxNeedsYou ?? 0
-        let count = !held.more ? counted(items.count) : told > items.count ? counted(told) : counted(items.count, more: true)
+        let reads = held.more && items.count < shown && items.count < told && held.items.count < mostHeld
+        if items.isEmpty, reads { return (failedOrReading(store.failed[.needingPage], .needingPage), reads) }
+        let unheld = held.more && told > items.count
         let rows = items.prefix(shown).map { line(of: $0, store, channel: names[$0.channelID], now: now) }
-        return (Part(state: .read, rows: rows, count: count, more: items.count > rows.count || held.more, retry: nil), reads)
+        return (Part(state: .read, rows: rows, count: counted(unheld ? told : items.count), more: items.count > rows.count || unheld, retry: nil), reads)
     }
 
     /// A section with no rows yet: why the read of `scope` failed, or reading.
     private static func failedOrReading(_ failure: SailError?, _ scope: SessionStore.Scope) -> Part {
         failure.map { Part(state: .failed($0.description, again: $0.mayTryAgain), rows: [], count: nil, more: false, retry: scope) } ?? .reading
     }
-
 
     /// The row of the thread `item` is about: as the store holds the thread where it does and it needs the person there (so it says
     /// what the channel's page says: the agent and what it asks), else as the item says it.
@@ -225,10 +229,10 @@ struct HomeFacts: Equatable {
     private static func working(_ store: SessionStore, names: [String: String], without: Set<String>, now: Date) -> (Part, [ChannelThread], Bool) {
         guard let held = store.runningThreads, held.isRead else { return (failedOrReading(store.failed[.running], .running), [], false) }
         let threads = atWork(store, without: without)
-        let reads = held.more && threads.count < shown
-        if threads.isEmpty, held.more { return (failedOrReading(store.failed[.runningPage], .runningPage), threads, reads) }
+        let reads = held.more && threads.count < shown && held.threads.count < mostHeld
+        if threads.isEmpty, reads { return (failedOrReading(store.failed[.runningPage], .runningPage), threads, reads) }
         let rows = threads.prefix(shown).map { working($0, store, channel: names[$0.channelID], now: now) }
-        return (Part(state: .read, rows: rows, count: counted(threads.count, more: held.more), more: threads.count > rows.count || held.more, retry: nil), threads, reads)
+        return (Part(state: .read, rows: rows, count: threads.isEmpty ? nil : counted(threads.count, more: held.more), more: threads.count > rows.count || held.more, retry: nil), threads, reads)
     }
 
     // MARK: Recent

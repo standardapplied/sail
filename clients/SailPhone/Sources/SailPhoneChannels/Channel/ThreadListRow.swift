@@ -68,12 +68,14 @@ struct ThreadListRow: View, Equatable {
     /// The channel a row is in, on a list of many channels: quiet, at its own width up to ``ChannelRowMeasure/channelTag``, so what
     /// stands beside it takes every point it leaves.
     private func tag(_ channel: String) -> some View {
-        Text(ChannelRow.sign + " " + channel)
-            .sailText(.micro)
-            .foregroundStyle(Color(look.textTertiary))
-            .lineLimit(1)
-            .frame(maxWidth: channelTag, alignment: .trailing)
-            .fixedSize()
+        CappedWidth(most: channelTag) {
+            Text(ChannelRow.sign + " " + channel)
+                .sailText(.micro)
+                .foregroundStyle(Color(look.textTertiary))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .layoutPriority(1)
     }
 
     /// Its sub-threads and its time.
@@ -93,6 +95,22 @@ struct ThreadListRow: View, Equatable {
 
     nonisolated static func == (lhs: ThreadListRow, rhs: ThreadListRow) -> Bool {
         lhs.line == rhs.line
+    }
+}
+
+/// One view at its own width up to `most`, never wider, whatever it is offered: a longer one is drawn at `most` (a line of text cut at
+/// its end). A stack beside it gives it its width first (its layout priority), so what stands beside it takes the rest.
+private struct CappedWidth: Layout {
+    let most: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let width = min(view.sizeThatFits(.unspecified).width, CGFloat(most), proposal.width ?? .infinity)
+        return CGSize(width: width, height: view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

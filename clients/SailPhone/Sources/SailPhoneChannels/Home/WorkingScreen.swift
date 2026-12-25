@@ -73,6 +73,7 @@ final class WorkingFeed {
         } else if !shown {
             subscription?.cancel()
             subscription = nil
+            held = false
         }
     }
 

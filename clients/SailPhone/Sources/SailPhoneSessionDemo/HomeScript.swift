@@ -8,7 +8,8 @@ import SailAPI
 /// - `quiet`: nothing at work (the inbox is emptied by the launch, `-fake-inbox empty`).
 /// - `loading`: neither read answers, for the skeleton rows.
 /// - `failed`: the server answers both with an error.
-/// - `long`: 120 threads at work, read 50 a page, with titles longer than any row, for the counts and the Working list.
+/// - `long`: 120 threads at work, read 50 a page, with titles longer than any row, a quarter of them in the channel with the longest
+///   name, for the counts, the channel's tag cut at its width, and the Working list.
 public struct HomeScript: DemoScript {
     public enum Mode: String, Sendable {
         case busy, quiet, loading, failed, long
@@ -57,7 +58,7 @@ public struct HomeScript: DemoScript {
             "Benchmark the terminal renderer on the oldest supported iPhone",
         ]
         let steps = ["Reading the ledger's schema", "Matching 412 transactions", "Writing section 4 of 9", "Running the frame-time suite"]
-        let channels = [DemoCompany.recordedChannel, DemoCompany.id(0), DemoCompany.id(1), DemoCompany.id(2)]
+        let channels = [DemoCompany.recordedChannel, DemoCompany.id(0), DemoCompany.id(1), DemoCompany.id(3)]
         let base = Date()
         return (0 ..< 120).map { index in
             let id = DemoThreads.id(5_000 + index), at = base.addingTimeInterval(-Double(index * 3 + 2) * 60)

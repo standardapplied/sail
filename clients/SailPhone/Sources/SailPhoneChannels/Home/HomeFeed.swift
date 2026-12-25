@@ -58,6 +58,7 @@ final class HomeFeed {
         subscription?.cancel()
         subscription = nil
         asked = false
+        held = false
     }
 
     /// Home is on screen, or not (a page pushed over it, another tab, Settings): listening only while it is.

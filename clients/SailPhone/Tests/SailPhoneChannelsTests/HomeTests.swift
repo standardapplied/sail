@@ -21,11 +21,12 @@ struct HomeTests {
         HomeFeed(session: session, recents: { recents })
     }
 
-    /// How many requests the server was asked once nothing more is asked for 30 turns in a row, counted in turns of 10 ms.
+    /// How many requests the server was asked once nothing more is asked for 200 turns of the main actor in a row: counted in turns,
+    /// never on the wall clock.
     static func settled(_ server: DemoServer) async -> Int {
         var (count, still) = (await server.asked.count, 0)
-        for _ in 0 ..< 1_000 where still < 30 {
-            try? await Task.sleep(for: .milliseconds(10))
+        for _ in 0 ..< 100_000 where still < 200 {
+            await Task.yield()
             let now = await server.asked.count
             (count, still) = (now, now == count ? still + 1 : 0)
         }
@@ -224,7 +225,7 @@ struct HomeTests {
         #expect(await Support.eventually { home.facts.needsYou.rows.count == HomeFacts.shown })
         #expect(home.facts.needsYou.more)
         for (index, need) in PagedNeeds.first.enumerated() {
-            await server.emit(DemoServer.sse("change", id: 100_000 + index, [
+            await server.emit(DemoServer.sse("change", id: 2_000_000 + index, [
                 "schema_version": 1, "type": "inbox.removed", "channel_id": PagedNeeds.channel, "thread_id": need.thread,
                 "object": ["id": need.item, "inbox_open": 5 - index, "inbox_needs_you": 5 - index],
             ]))
@@ -238,12 +239,30 @@ struct HomeTests {
         session.stop()
     }
 
-    @Test func showAllUnderNeedsYouAsksForTheInboxsOpenList() async throws {
-        let (session, _) = await session()
-        let me = try #require(session.store.me)
-        let shell = PhoneShellModel(phase: .signedIn(me))
-        shell.showInboxOpenList()
-        #expect(shell.tab == .inbox && shell.inboxOpenListAsked == 1)
+    /// A list that is all reviews, which Home leaves out, while the server counts none needing the person: one read, and nothing
+    /// needs them.
+    @Test func reviewsAloneCostOneRead() async throws {
+        let server = DemoServer(goldens: Support.goldens, scripts: [Reviews(goldens: Support.goldens, needing: 0)])
+        let (session, _) = await Support.session(flaky: Flaky(server))
+        let home = feed(session)
+        home.start()
+        #expect(await Support.eventually { home.facts.needsYou.state == .read })
+        _ = await Self.settled(server)
+        #expect(await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count == 1)
+        #expect(home.facts.needsYou.isEmpty)
+        session.stop()
+    }
+
+    /// A list of reviews page after page while the server counts seven needing the person: Home reads on at most
+    /// ``HomeFacts/pagesReadOn`` pages, then says the count with Show all, never a skeleton for ever.
+    @Test func readingOnIsCappedAndSaysTheServersCount() async throws {
+        let server = DemoServer(goldens: Support.goldens, scripts: [Reviews(goldens: Support.goldens, needing: 7)])
+        let (session, _) = await Support.session(flaky: Flaky(server))
+        let home = feed(session)
+        home.start()
+        _ = await Self.settled(server)
+        #expect(await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count == 1 + HomeFacts.pagesReadOn)
+        #expect(home.facts.needsYou.state == .read && home.facts.needsYou.rows.isEmpty && home.facts.needsYou.count == "7" && home.facts.needsYou.more)
         session.stop()
     }
 }
@@ -267,6 +286,27 @@ struct PagedNeeds: DemoScript {
         var page: [String: Any] = ["items": items, "inbox_open": 6, "inbox_needs_you": 6, "schema_version": 1]
         if !later { page["next"] = "P2" }
         guard let body = try? JSONSerialization.data(withJSONObject: page) else { return nil }
-        return HTTPResponse(status: 200, headers: ["seq": "1"], body: body)
+        return HTTPResponse(status: 200, headers: ["seq": "1000000"], body: body)
+    }
+}
+
+/// The demo's inbox as page after page of 50 reviews, which Home leaves out, the server counting `needing` items that need the person.
+struct Reviews: DemoScript {
+    let goldens: DemoGoldens
+    let needing: Int
+
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        guard request.method == .get, request.path.hasPrefix("/v1/inbox"), !request.path.contains("state=done") else { return nil }
+        let page = request.path.split(separator: "before=R").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        guard let recorded = try? goldens.exchange("inbox", in: "wire").object(), let template = (recorded["items"] as? [[String: Any]])?.first else { return nil }
+        let items = (0 ..< 50).reversed().map { index -> [String: Any] in
+            var item = template
+            let id = DemoThreads.id(500_000 - page * 50 - (49 - index))
+            (item["id"], item["thread_id"], item["kind"], item["state"]) = (id, id, "review", "open")
+            return item
+        }
+        let body: [String: Any] = ["items": items, "next": "R\(page + 1)", "inbox_open": 99, "inbox_needs_you": needing, "schema_version": 1]
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        return HTTPResponse(status: 200, headers: ["seq": "1000000"], body: data)
     }
 }

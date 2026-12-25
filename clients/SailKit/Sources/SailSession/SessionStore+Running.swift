@@ -47,19 +47,16 @@ extension SessionStore {
         try await client.read(.running(limit: Self.page))
     }
 
-    /// A read of the first page in place of the threads held, but for a thread a command answered above it placed, which the read does
-    /// not show yet (the class's rule). A read of the first page or of a next one that failed before says nothing once it is held. A
-    /// join of a channel told above the read asks it once more; one at or below it is done.
+    /// A read of the first page in place of the head of the threads held (``RunningThreads/merge(_:at:keeping:for:)``: the pages read
+    /// past it stay), but for a thread a command answered above it placed, which the read does not show yet (the class's rule). A read
+    /// of the first page or of a next one that failed before says nothing once it is held. A join of a channel told above the read asks
+    /// it once more; one at or below it is done.
     func hold(running page: ThreadPage, at: Cursor) {
         guard var running = runningThreads else { return }
         (failed[.running], failed[.runningPage]) = (nil, nil)
         let placed = running.threads.filter { answered(.running($0.id), after: at) }
-        running.threads = []
-        running.beyond = []
-        running.ends(with: page)
-        for thread in placed { running.place(thread, for: me?.person.id) }
-        for thread in page.threads where !answered(.running(thread.id), after: at) { running.place(thread, for: me?.person.id) }
-        running.at = at
+        let read = ThreadPage(threads: page.threads.filter { !answered(.running($0.id), after: at) }, next: page.next)
+        running.merge(read, at: at, keeping: placed, for: me?.person.id)
         let again = running.joinedAt.map { at < $0 } == true
         if !again { running.joinedAt = nil }
         runningThreads = running
@@ -78,12 +75,12 @@ extension SessionStore {
     }
 
     /// A thread as the server tells it now, by an event, a read alone or a command's answer: in its place among the threads at work,
-    /// added where the pages read would list it, let go once it is no longer at work; one at work past the pages read is remembered,
-    /// so a message that moves it up reads it alone.
+    /// added where the pages read would list it, let go once it is no longer at work; one at work past the pages read is kept apart,
+    /// so a message that moves it up places it.
     func placeRunning(_ thread: ChannelThread, at cursor: Cursor, answer: Bool) {
         guard var running = runningThreads else { return }
         let held = running.threads.first { $0.id == thread.id }
-        let known = held != nil || running.beyond.contains(thread.id) || RunningThreads.atWork(thread, for: me?.person.id)
+        let known = held != nil || running.beyond[thread.id] != nil || RunningThreads.atWork(thread, for: me?.person.id)
         if known, fresh(&running.at, cursor, .running(thread.id), answer: answer) {
             running.place(thread.keeping(held, met: me?.person.id), for: me?.person.id)
         }
@@ -91,51 +88,30 @@ extension SessionStore {
     }
 
     /// A message heard or posted moves its thread's activity as the server moves it: a thread held moves to its new place; one known
-    /// to be at work past the pages read that the message moves above them is read alone to join them (the message does not carry
-    /// the thread).
+    /// to be at work past the pages read (kept apart, or a row of its channel's list held with its turn open) that the message moves
+    /// above them joins at its place. No request: the message does not carry its thread, but what is known of it does.
     func moveRunning(by message: ChannelMessage, in channel: String, at cursor: Cursor, answer: Bool) {
         guard var running = runningThreads else { return }
-        if let held = running.threads.first(where: { $0.id == message.threadID }) {
-            if fresh(&running.at, cursor, answer: answer) { running.place(held.moved(by: message, reader: me?.person.id, readTo: readTo[channel]), for: me?.person.id) }
-            runningThreads = running
-        } else if running.beyond.contains(message.threadID), let boundary = running.boundary, message.event > boundary.activity, !answer {
-            readRunning(row: message.threadID)
-        }
+        let person = me?.person.id
+        let listed = threads[channel]?.first { $0.id == message.threadID && RunningThreads.atWork($0, for: person) }
+        guard let known = running.threads.first(where: { $0.id == message.threadID }) ?? running.beyond[message.threadID] ?? listed else { return }
+        if fresh(&running.at, cursor, answer: answer) { running.place(known.moved(by: message, reader: person, readTo: readTo[channel]), for: person) }
+        runningThreads = running
     }
 
-    /// A thread's computer as a `computer.changed` tells it: a thread held takes it (and is let go once neither a turn nor a computer
-    /// of the person's is at work on it); a computer of the person's starting or running on a thread not held reads the thread alone,
-    /// which the event does not carry, to place it.
+    /// A thread's computer as a `computer.changed` tells it, which is sent to everyone who reads the thread, whoever's the computer
+    /// is: a thread held takes it, and is let go once neither a turn nor a computer of the person's is at work on it. One not held is
+    /// not read for it: a computer of the person's own that starts moves their count (`counts.changed`), which reads the first page
+    /// again where it differs from what is held (``apply(counts:)``).
     func computeRunning(_ computer: ChannelThread.Computer, of id: String, at cursor: Cursor) {
-        guard var running = runningThreads else { return }
-        if let held = running.threads.first(where: { $0.id == id }) {
-            if fresh(&running.at, cursor, .running(id)) { running.place(held.computed(computer), for: me?.person.id) }
-            runningThreads = running
-        } else if [.known(.starting), .known(.running)].contains(computer.state), running.at.map({ cursor > $0 }) ?? false {
-            readRunning(row: id)
-        }
-    }
-
-    /// The thread `id` read alone, once at a time and its failure unsaid, and placed among the threads at work as a page of one: held
-    /// where the pages read list it, the list then held at the older of its cursor and the read's, the events after that applied
-    /// again. One refused is gone for the person, and no longer known past the pages read.
-    func readRunning(row id: String) {
-        let refused: @MainActor (SailError) -> Void = { [self] error in
-            if case .refused = error { runningThreads?.beyond.remove(id) }
-        }
-        fetch(.runningRow(id), failure: refused, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in
-            runningThreads?.at != nil
-        }) { [self] read, at in
-            guard var running = runningThreads, let held = running.at, !answered(.running(id), after: at) else { return }
-            running.place(read.keeping(running.threads.first { $0.id == id }, met: me?.person.id), for: me?.person.id)
-            running.at = min(held, at)
-            runningThreads = running
-        }
+        guard var running = runningThreads, let held = running.threads.first(where: { $0.id == id }) ?? running.beyond[id] else { return }
+        if fresh(&running.at, cursor, .running(id)) { running.place(held.computed(computer), for: me?.person.id) }
+        runningThreads = running
     }
 
     /// A thread taken away is at work no more.
     func removeRunning(_ id: String, at cursor: Cursor) {
-        guard var running = runningThreads, running.threads.contains(where: { $0.id == id }) || running.beyond.contains(id) else { return }
+        guard var running = runningThreads, running.threads.contains(where: { $0.id == id }) || running.beyond[id] != nil else { return }
         if fresh(&running.at, cursor) { running.remove(id) }
         runningThreads = running
     }
@@ -149,8 +125,9 @@ extension SessionStore {
     }
 
     /// The person's counts as a `counts.changed` tells them (WIRE.md 4x, K5e), unless they were told later: what is at work for them
-    /// and their open tasks. A count of what is at work that differs from the threads held once every page is read says an event was
-    /// missed (the server keeps the two the same), and the first page is read again, once for each count told.
+    /// and their open tasks, a change of kind `counts`, which no list of the person's channels redraws for. A count of what is at work
+    /// that differs from the threads held once every page is read says something no event of the list told (a computer of theirs
+    /// started, whose `computer.changed` is not read for): the first page is read again, one read at a time, merged with what is held.
     func apply(counts change: Change) throws(SailError) -> Changed {
         let told = try change.object(Counts.self)
         guard let me, runningAt.map({ change.id > $0 }) ?? true else { return [] }
@@ -159,7 +136,7 @@ extension SessionStore {
         if let running = runningThreads, running.at != nil, !running.more, running.threads.count != told.running, !asking.contains(Asked(scope: .running)) {
             readRunningFirstPage()
         }
-        return [.me, .running]
+        return .counts
     }
 
     /// What a `counts.changed` carries.

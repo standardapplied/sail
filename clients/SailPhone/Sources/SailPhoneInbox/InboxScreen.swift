@@ -39,7 +39,7 @@ public struct InboxScreen: View {
             .background(Color(look.surface).ignoresSafeArea())
             .onChange(of: beside, initial: true) { _, beside in feed.place(beside ? .split : .push) }
             .onChange(of: shell?.path(of: .inbox).first?.thread, initial: true) { _, open in feed.opened(thread: open) }
-            .onChange(of: shell?.inboxOpenListAsked) { _, _ in feed.choose(.open) }
+            .onChange(of: shell?.inboxOpenListAsked ?? 0, initial: true) { _, asked in feed.follow(openListAsked: asked) }
             .task {
                 wire(feed)
                 feed.start()

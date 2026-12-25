@@ -126,6 +126,9 @@ public final class SessionStore {
         public static let children = Self(rawValue: 131_072)
         /// The threads at work across the person's channels (``runningThreads``).
         public static let running = Self(rawValue: 262_144)
+        /// The person's counts of what is at work for them and of their open tasks (`me.running`, `me.tasksOpen`), told alone by
+        /// `counts.changed`.
+        public static let counts = Self(rawValue: 524_288)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running]
     }
 
@@ -153,9 +156,6 @@ public final class SessionStore {
         case needingPage
         case running
         case runningPage
-        /// A thread read alone for its place among those at work: a computer of the person's started on it, or a message moved a
-        /// thread known to be at work past the pages read (``SessionStore/readRunning(row:)``).
-        case runningRow(String)
 
         var changed: Changed {
             switch self {
@@ -170,7 +170,7 @@ public final class SessionStore {
             case .inbox, .inboxPage: .inbox
             case .environment: .environment
             case .needing, .needingPage: .inbox
-            case .running, .runningPage, .runningRow: .running
+            case .running, .runningPage: .running
             }
         }
     }
@@ -244,9 +244,16 @@ public final class SessionStore {
     public internal(set) var runningThreads: RunningThreads?
     /// The cursor the person's count of what is at work (`me.running`) is true at: a `counts.changed`, or the read of the person.
     var runningAt: Cursor?
-    /// The threads the store learned are gone for the person since launch: taken away by an event, held in a channel they left, or
-    /// refused when read. A place kept on the device (Home's Recent) that names one is not shown.
-    public internal(set) var forgotten: Set<String> = []
+    /// The threads the store learned are gone for the person, by their channel: taken away by an event, or held in a channel they
+    /// left; one told again (added back to a restricted thread, its channel joined again) is gone no more. A thread whose read was
+    /// refused is ``gone(thread:)``.
+    var forgotten: [String: String] = [:]
+
+    /// Whether thread `id` is gone for the person as far as the store has learned: taken away, in a channel they left, or refused.
+    /// A place kept on the device (Home's Recent) that names one is not shown.
+    public func forgot(thread id: String) -> Bool {
+        forgotten[id] != nil || gone(thread: id)
+    }
 
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
@@ -581,7 +588,7 @@ public final class SessionStore {
         case .needingPage: moreNeeding()
         case .running: watchRunning()
         case .runningPage: moreRunning()
-        case .channel, .mark, .row, .cards, .card, .inboxPage, .computer, .runningRow: break
+        case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }
 

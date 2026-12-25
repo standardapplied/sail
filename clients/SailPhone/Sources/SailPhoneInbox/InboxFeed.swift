@@ -84,8 +84,7 @@ final class InboxFeed {
     func redraw() {
         let store = session.store
         if store.me != nil, store.inbox?.list != panel.tab.list { store.openInbox(panel.tab.list) }
-        guard !refreshing || readEnded else { return }
-        endRefresh()
+        guard !refreshing else { return }
         draws += 1
         panel.draw()
         if launch?.opensFirst == true, let first = panel.rows.first {
@@ -119,14 +118,19 @@ final class InboxFeed {
         panel.choose(tab)
     }
 
-    /// Whether the read of the list chosen came to an end: it landed, or it failed.
-    private var readEnded: Bool {
-        let store = session.store
-        return store.inbox?.isRead == true || store.failed[.inbox(panel.tab.list)] != nil
+    /// The open list, where a place asked for it since this feed last looked (``PhoneShellModel/showInboxOpenList()``, counted by
+    /// `asked`): a feed made after the ask honours it too, and an ask is honoured once, so the person may choose another list after.
+    func follow(openListAsked asked: Int) {
+        guard asked > openListSeen else { return }
+        openListSeen = asked
+        choose(.open)
     }
 
-    /// Pull to refresh: the list read again, shown as it was until the new read lands or fails, and not before. Leaves at once when
-    /// the pull is cancelled; nothing polls.
+    @ObservationIgnored private var openListSeen = 0
+
+    /// Pull to refresh: the list read again from the server (``SessionStore/refreshInbox(_:done:)``, one read for the Inbox and for
+    /// what Home holds of the same list), shown as it was until the new read lands or fails, and not before. Leaves at once when the
+    /// pull is cancelled; nothing polls.
     func refresh() async {
         let store = session.store
         guard !refreshing else { return }
@@ -134,9 +138,8 @@ final class InboxFeed {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (waiting: CheckedContinuation<Void, Never>) in
                 refresh = waiting
-                store.closeInbox()
-                store.openInbox(panel.tab.list)
-                if Task.isCancelled || readEnded { endRefresh() }
+                if Task.isCancelled { return endRefresh() }
+                store.refreshInbox(panel.tab.list) { [weak self] in self?.endRefresh() }
             }
         } onCancel: {
             Task { @MainActor in self.endRefresh() }
