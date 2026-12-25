@@ -17,13 +17,16 @@ struct PhoneSessionTests {
     }
 
     @Test func everyNamedKindHasARevisionOfItsOwn() {
-        let named: SessionStore.Changed = [
+        let each: [SessionStore.Changed] = [
             .me, .threads, .thread, .messages, .spoken, .connection, .board, .inbox, .environment, .computers, .terminals, .routines, .skills,
-            .integrations, .runners, .people, .agents, .children,
+            .integrations, .runners, .people, .agents, .children, .running, .counts, .artifacts, .downloads,
         ]
+        let named = each.reduce(into: SessionStore.Changed()) { $0.formUnion($1) }
         let kinds = SessionStore.Changed.kinds.reduce(into: SessionStore.Changed()) { $0.formUnion($1) }
         #expect(kinds.isSuperset(of: named))
         #expect(SessionStore.Changed.kinds.allSatisfy { $0.rawValue.nonzeroBitCount == 1 })
+        #expect(each.allSatisfy { $0.rawValue.nonzeroBitCount == 1 }, "each kind is one bit")
+        #expect(named.rawValue.nonzeroBitCount == each.count, "no two kinds share a bit, so no screen is told of another's change")
     }
 
     @Test func aViewWatchingTheInboxIsNotToldOfATerminalOrOfSpeech() {
