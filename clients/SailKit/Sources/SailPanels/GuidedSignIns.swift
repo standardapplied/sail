@@ -200,10 +200,13 @@ public final class GuidedSignIns {
         return !paste.busy && paste.said != .unconfirmed && !Self.trimmed(flow.code).isEmpty
     }
 
-    /// Sends the code typed. Its answers: done, and the sheet goes; refused in words that let it be typed again (`422`), said under the
-    /// field with the field kept; a conflict (`409`: the harness refused it, the flow expired, or a code of it is already being
-    /// checked), the flow read before anything is said; gone (`404`); and anything else (`503` when the harness did not answer in
-    /// time, any other server error, the network), said unconfirmed, the code kept and never sent again before the flow is read.
+    /// Sends the code typed. Its answers (WIRE.md 4zk): done, and the sheet goes; refused in words that let it be typed again (`422`),
+    /// said under the field with the field kept; a code of it already being verified (`409 sign_in_busy`), said checking and read as
+    /// the sheet's clock ticks, nothing sent again and nothing said failed; a conflict (`409 conflict`: the harness refused it, the
+    /// flow expired, or an older server's word that a code is being checked), the flow read before anything is said; gone (`404`);
+    /// the harness slow to verify it (`504 sign_in_timed_out`), said unconfirmed in the server's words; and anything else (an older
+    /// server's `503`, any other server error, the network), said unconfirmed in Sail's. Unconfirmed, the code is kept and never sent
+    /// again before the flow is read.
     public func submit(_ harness: String) {
         guard sends(harness), var flow = flows[harness], case var .pasting(paste) = flow.stage, let id = flow.id else { return }
         let (code, attempt) = (Self.trimmed(flow.code), flow.attempt)
@@ -252,20 +255,28 @@ public final class GuidedSignIns {
             flows[harness] = flow
             apply(snapshot, to: harness)
         case let .failure(error):
+            var readsNow = false
             switch Self.code(of: error) {
             case .known(.invalidRequest)?:
                 paste.said = .refused(Self.words(error))
+            case .known(.signInBusy)?:
+                paste.said = .checking
+                flow.checks = 0
             case .known(.conflict)?:
                 paste.said = .checking
                 flow.checks = 0
+                readsNow = true
             case .known(.notFound)?:
                 return gone(harness)
+            case .known(.signInTimedOut)?:
+                paste.said = .unconfirmed
+                paste.why = Self.words(error)
             default:
                 paste.said = .unconfirmed
             }
             flow.stage = .pasting(paste)
             flows[harness] = flow
-            if paste.said == .checking, !read(harness) { unconfirmed(harness) }
+            if readsNow, !read(harness) { unconfirmed(harness) }
         }
     }
 
@@ -395,7 +406,7 @@ public final class GuidedSignIns {
             guard let url = snapshot.url else { return }
             guard Self.opens(url) else { return refuse(harness) }
             var paste = GuidedFlow.Paste(url: url, codeHint: snapshot.codeHint, hint: snapshot.hint)
-            if case let .pasting(held) = flow.stage { (paste.sending, paste.said) = (held.sending, held.said) }
+            if case let .pasting(held) = flow.stage { (paste.sending, paste.said, paste.why) = (held.sending, held.said, held.why) }
             flow.stage = .pasting(paste)
         case .known(.awaitingBrowser):
             guard let url = snapshot.url, let code = snapshot.userCode else { return }

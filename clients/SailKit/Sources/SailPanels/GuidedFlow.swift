@@ -42,8 +42,17 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
         /// The code is on its way to the server.
         public internal(set) var sending = false
         /// What is said under the field: the server's refusal of the code, which may be typed again (`422`); that its sending was not
-        /// confirmed (``GuidedSignInWords/unconfirmed``), which offers Try again; or that the server is still checking a code of it.
-        public internal(set) var said: Said?
+        /// confirmed (``unconfirmedWords``), which offers Try again; or that the server is still checking a code of it.
+        public internal(set) var said: Said? {
+            didSet { if said != .unconfirmed { why = nil } }
+        }
+        /// Why its sending was not confirmed, in the server's words, where the server said (`504 sign_in_timed_out`).
+        public internal(set) var why: String?
+
+        /// What is said under the field of a sending not confirmed: the server's words where it gave them, else Sail's.
+        public var unconfirmedWords: String {
+            why ?? GuidedSignInWords.unconfirmed
+        }
 
         /// A code is on its way or being checked: nothing more is sent, and the sheet is not put away by a swipe.
         public var busy: Bool {
@@ -74,7 +83,8 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
         case refused(String)
         /// No answer came: the server may have taken it, so the flow is read again before it is sent again.
         case unconfirmed
-        /// The server said a code of it is already being checked (`409`): the flow is read until it says how that went.
+        /// The server said a code of it is already being checked (`409 sign_in_busy`; an older server's `409 conflict`, read at once
+        /// to tell it from a refusal): the flow is read until it says how that went, never said failed meanwhile.
         case checking
     }
 

@@ -12,8 +12,9 @@ import SwiftUI
 /// one this app does not know) is said to sign in from a terminal, which the Mac does not open. The sheet comes as a sign-in is
 /// held and goes as the model lets it go: done, Cancel, Escape, the person signed in as the agents' list says (`agent_auth.changed`),
 /// or another person signed in (``endAll()``). The app's coming to the front, and leaving it, is told to the model, which asks about
-/// a flow only while it is in front. A code the person copied is taken off the pasteboard as the sheet goes, where it is still
-/// what the pasteboard holds.
+/// a flow only while it is in front. A code the person copied is put on the pasteboard marked concealed and transient, so clipboard
+/// managers neither show nor keep it, and taken off it as the sheet goes, where it is still what the pasteboard holds. The app
+/// quitting with a sheet up takes the code off too and cancels the flow at the server, without holding the quit for the answer.
 @MainActor
 final class AgentSignInSheets {
     let guided: GuidedSignIns
@@ -37,12 +38,14 @@ final class AgentSignInSheets {
     /// The pasteboard's count as Copy left it.
     private var copied: Int?
     private var watching: [any NSObjectProtocol] = []
+    private let center: NotificationCenter
 
     /// `client` is the API as the person signed in now, nil where the server is not asked; `listed` the agents' list's entry for a
-    /// harness, as the store holds it; `window` the window its sheet stands on.
+    /// harness, as the store holds it; `window` the window its sheet stands on; `center` where the app says it came to the front,
+    /// left it, or quits.
     init(
         client: @escaping @MainActor () -> SailClient?, listed: @escaping @MainActor (String) -> CompanyAgent?, window: @escaping @MainActor () -> NSWindow?,
-        look: Look, mono: MonoFaces, serif: SerifFaces
+        look: Look, mono: MonoFaces, serif: SerifFaces, center: NotificationCenter = .default
     ) {
         guided = GuidedSignIns(client: client, signedIn: { listed($0)?.signedIn == true })
         flows = { listed($0)?.signInFlow }
@@ -50,8 +53,8 @@ final class AgentSignInSheets {
         self.look = look
         self.mono = mono
         self.serif = serif
+        self.center = center
         follow()
-        let center = NotificationCenter.default
         watching = [
             center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.guided.front(true) }
@@ -59,11 +62,14 @@ final class AgentSignInSheets {
             center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.guided.front(false) }
             },
+            center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.quitting() }
+            },
         ]
     }
 
     isolated deinit {
-        for observer in watching { NotificationCenter.default.removeObserver(observer) }
+        for observer in watching { center.removeObserver(observer) }
     }
 
     /// Whether the server drives the sign-in to `harness`, so it is offered here.
@@ -125,10 +131,30 @@ final class AgentSignInSheets {
         return AnyView(view.environment(\.look, look).environment(\.mono, mono).environment(\.serif, serif))
     }
 
-    private func copy(_ code: String) {
+    /// The pasteboard types (nspasteboard.org) that tell clipboard managers and history not to show or keep what is copied.
+    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"), transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+    /// `code` on the pasteboard as Copy puts it: concealed and transient.
+    func copy(_ code: String) {
+        let item = NSPasteboardItem()
+        item.setString(code, forType: .string)
+        item.setData(Data(), forType: Self.concealed)
+        item.setData(Data(), forType: Self.transient)
         pasteboard.clearContents()
-        pasteboard.setString(code, forType: .string)
+        pasteboard.writeObjects([item])
         copied = pasteboard.changeCount
+    }
+
+    /// The code copied taken off the pasteboard, where it is still what the pasteboard holds.
+    private func uncopy() {
+        if let copied, pasteboard.changeCount == copied { pasteboard.clearContents() }
+        copied = nil
+    }
+
+    /// The app quits: the code copied comes off the pasteboard and the flow shown is cancelled at the server, its answer not waited for.
+    private func quitting() {
+        uncopy()
+        if let shown = guided.shown { guided.leave(shown.harness) }
     }
 
     /// The sheet ends as the model lets its sign-in go, and the code it copied leaves the pasteboard with it.
@@ -149,8 +175,7 @@ final class AgentSignInSheets {
         self.panel = nil
         panel.sheetParent?.endSheet(panel)
         panel.orderOut(nil)
-        if let copied, pasteboard.changeCount == copied { pasteboard.clearContents() }
-        copied = nil
+        uncopy()
         present()
     }
 }

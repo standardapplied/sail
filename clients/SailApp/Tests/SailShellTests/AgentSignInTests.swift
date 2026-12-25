@@ -6,7 +6,7 @@ import SailKitTestSupport
 import SailLook
 @testable import SailPanels
 import SailRenderer
-import SailSession
+@testable import SailSession
 @testable import SailShell
 import Testing
 
@@ -33,12 +33,27 @@ import Testing
     /// Claude Code said `signedIn` for the person and signed in by `flow` (none where nil). The pane reaches the server as the
     /// person through the bench's desk.
     static func opened(owner: String = me, signedIn: Any = false, flow: String? = "paste_code") async throws -> Bench {
+        try await session(owner: owner, signedIn: signedIn, flow: flow).bench
+    }
+
+    /// A thread of the channel beside the recorded one, with no note: what the person opens after the note's thread.
+    static let other = "00000000-0000-7000-8000-000000000099"
+
+    /// As ``opened(owner:signedIn:flow:)``, the channel listing ``other`` too, and the stream it is live on.
+    static func session(owner: String = me, signedIn: Any = false, flow: String? = "paste_code") async throws -> (bench: Bench, stream: StreamDesk.Opened) {
         let bench = try Bench()
         let client = SailClient(transport: bench.desk, token: "tok")
         bench.view.pane.machine = ThreadMachine(
             signedIn: { (ThreadPaneTests.bob, client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
         )
-        try await ThreadPaneTests.launch(bench)
+        let stream = try await ThreadPaneTests.launch(bench) { page in
+            var threads = page["threads"] as? [[String: Any]] ?? []
+            if var second = threads.first {
+                (second["id"], second["title"]) = (other, "Another thread")
+                threads.append(second)
+            }
+            page["threads"] = threads
+        }
         let signedOut = try note()
         bench.view.channelsPanel.choose(Wire.thread)
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7) { $0["owner"] = owner })
@@ -46,7 +61,7 @@ import Testing
             page["messages"] = [signedOut] + (page["messages"] as? [[String: Any]] ?? [])
         })
         await bench.until { bench.store.thread?.id == Wire.thread && bench.store.messages.count == 3 }
-        guard owner == me else { return bench }
+        guard owner == me else { return (bench, stream) }
         try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: 7) { body in
             body["agents"] = (body["agents"] as? [[String: Any]] ?? []).map { agent in
                 var agent = agent
@@ -56,7 +71,18 @@ import Testing
         })
         await bench.until { bench.store.companyAgents?.list != nil }
         bench.view.layoutSubtreeIfNeeded()
-        return bench
+        return (bench, stream)
+    }
+
+    /// The recorded flow, ending long after the test: the sheet's clock reads nothing while it runs.
+    static func later(_ body: inout [String: Any]) {
+        body["expires_at"] = "2099-01-01T00:00:00Z"
+    }
+
+    /// The person signed in to Claude Code since (`agent_auth.changed`): the list read again, saying so.
+    static func signedInSince(_ bench: Bench, _ stream: StreamDesk.Opened, id: Int) async throws {
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: id) { $0["object"] = ["harness": "claude-code", "signed_in": true, "auth_source": "subscription"] })
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: id))
     }
 
     static func row(_ bench: Bench) throws -> MessageRow {
@@ -75,7 +101,7 @@ import Testing
         row.onOffer()
         let panel = try #require(bench.view.pane.signIns.panel, "the sheet stands over the window")
         #expect(bench.window.attachedSheet === panel && panel.title == "Sign in to Claude Code")
-        try await bench.asked("POST /v1/agents/claude-code/sign-in").answer(try Wire.answer("agent-sign-in-start-claude", seq: 8))
+        try await bench.asked("POST /v1/agents/claude-code/sign-in").answer(try Wire.answer("agent-sign-in-start-claude", seq: 8, Self.later))
         let signIns = bench.view.pane.signIns.guided
         #expect(await Support.until { signIns.flow(of: "claude-code")?.url != nil })
 
@@ -109,14 +135,101 @@ import Testing
         #expect(!AgentSignInSheets.guides(.known(.terminal)) && !AgentSignInSheets.guides(nil))
     }
 
+    /// The stream says the person signed in (`agent_auth.changed`): the store reads the list again, the pane hears it through its
+    /// change of the store, and the sheet goes by itself; the note loses Sign in.
     @Test func theAgentsListSayingSignedInClosesTheSheet() async throws {
-        let bench = try await Self.opened()
+        let (bench, stream) = try await Self.session()
         try Self.row(bench).onOffer()
-        try await bench.asked("POST /v1/agents/claude-code/sign-in").answer(try Wire.answer("agent-sign-in-start-claude", seq: 8))
+        try await bench.asked("POST /v1/agents/claude-code/sign-in").answer(try Wire.answer("agent-sign-in-start-claude", seq: 8, Self.later))
         #expect(await Support.until { bench.view.pane.signIns.guided.flow(of: "claude-code")?.url != nil })
-        let agents = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: try Exchange("company-agents-signed-in", in: "wire-next").body))
-        bench.view.pane.signIns.heard(agents)
+        try await Self.signedInSince(bench, stream, id: 9)
         #expect(await Support.until { bench.window.attachedSheet == nil }, "signed in: the sheet goes by itself")
+        #expect(bench.view.pane.signIns.guided.flows.isEmpty)
+        #expect(await Support.until { (try? Self.row(bench).offered) == nil }, "the note no longer offers it")
+    }
+
+    /// The note's thread holds the agents' list once, whatever the store tells while it is asked for it, and another thread opened
+    /// lets it go: the store holds it for no one, and the stream's word that the agents changed reads nothing.
+    @Test func theNotesThreadHoldsTheListOnceAndAnotherThreadLetsItGo() async throws {
+        let (bench, stream) = try await Self.session()
+        #expect(bench.store.agentHolders.count == 1, "one hold, though the store told its change from inside the watch")
+        bench.view.channelsPanel.choose(Self.other)
+        try await bench.asked("GET /v1/threads/\(Self.other)").answer(try Wire.answer("thread", seq: 8) { thread in (thread["id"], thread["owner"]) = (Self.other, Self.me) })
+        try await bench.asked("GET /v1/threads/\(Self.other)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 8) { page in
+            page["messages"] = (page["messages"] as? [[String: Any]] ?? []).map { message in
+                var message = message
+                (message["thread_id"], message["id"]) = (Self.other, "\(Self.other).\(message["seq"] as? Int ?? 0)")
+                return message
+            }
+        })
+        await bench.until { bench.store.thread?.id == Self.other && bench.store.messages.count == 2 }
+        #expect(bench.store.companyAgents == nil && bench.store.agentHolders.isEmpty, "let go: held for no one")
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 9))
+        #expect(await Support.until { bench.store.cursor == Cursor(9) })
+        #expect(bench.desk.asked.count == 0, "no read of a list no one holds")
+    }
+
+    // MARK: The app around the sheet
+
+    /// The sheets over a window of their own, reaching `server` as the person, Codex signed in by a code entered on its page, told of
+    /// the app by `center` and copying to `pasteboard`.
+    private func sheets(_ server: GuidedServer, center: NotificationCenter, pasteboard: NSPasteboard) throws -> (AgentSignInSheets, NSWindow) {
+        let client = SailClient(transport: server, token: "t")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        let codex = CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [], signedIn: false, signInFlow: .known(.deviceCode))
+        let made = AgentSignInSheets(
+            client: { client }, listed: { $0 == "codex" ? codex : nil }, window: { window }, look: .light, mono: .system, serif: .system, center: center
+        )
+        made.pasteboard = pasteboard
+        made.open = { _ in }
+        return (made, window)
+    }
+
+    /// The app leaving the front stops the reads of a code entered on its page; coming back reads it at once.
+    @Test func theFlowIsAskedAboutOnlyWhileTheAppIsInFront() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.get, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-status"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let center = NotificationCenter()
+        let (sheets, window) = try sheets(server, center: center, pasteboard: NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)")))
+        sheets.signIn(to: "codex", thread: nil)
+        #expect(window.attachedSheet === sheets.panel)
+        await sheets.guided.settle()
+        #expect(sheets.guided.polls)
+        center.post(name: NSApplication.didResignActiveNotification, object: nil)
+        #expect(!sheets.guided.polls, "in the background: never asked")
+        sheets.guided.tick()
+        await sheets.guided.settle()
+        #expect(await server.reads == 0)
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        await sheets.guided.settle()
+        #expect(await server.reads == 1, "back in front: read at once")
+        #expect(sheets.guided.polls)
+        sheets.guided.leave("codex")
+        await sheets.guided.settle()
+    }
+
+    /// Copy puts the code on the pasteboard concealed and transient; the app quitting with the sheet up takes it off, where it is still
+    /// there, and cancels the flow at the server.
+    @Test func aCodeCopiedIsConcealedAndTheAppQuittingTakesItOffAndCancelsTheFlow() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let center = NotificationCenter(), pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let (sheets, _) = try sheets(server, center: center, pasteboard: pasteboard)
+        sheets.signIn(to: "codex", thread: nil)
+        await sheets.guided.settle()
+        sheets.copy("KELM-Y7DXM")
+        let types = pasteboard.pasteboardItems?.first?.types ?? []
+        #expect(types.contains(AgentSignInSheets.concealed) && types.contains(AgentSignInSheets.transient) && types.contains(.string))
+        #expect(pasteboard.string(forType: .string) == "KELM-Y7DXM")
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        #expect(pasteboard.string(forType: .string) == nil, "quit: the code comes off the pasteboard")
+        #expect(sheets.guided.flows.isEmpty)
+        await sheets.guided.settle()
+        #expect(await server.sent.last == "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)", "and the flow is cancelled at the server")
     }
 
     // MARK: The sheet's states

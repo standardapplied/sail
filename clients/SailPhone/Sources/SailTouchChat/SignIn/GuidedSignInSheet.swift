@@ -150,7 +150,7 @@ struct GuidedSignInSheet: View {
         case let .refused(words)?:
             said(words).accessibilityIdentifier("guided-refusal")
         case .unconfirmed?:
-            said(GuidedSignInWords.unconfirmed).accessibilityIdentifier("guided-unconfirmed")
+            said(paste.unconfirmedWords).accessibilityIdentifier("guided-unconfirmed")
         case nil:
             EmptyView()
         }
@@ -283,14 +283,18 @@ struct GuidedSignInSheet: View {
         }
     }
 
-    /// The code copied for the page, kept on the pasteboard no longer than the sign-in lasts.
+    /// The code copied for the page (``pasteboardOptions(until:)``).
     private func copy(_ code: String, until: Date?) {
-        if let until {
-            UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: code]], options: [.expirationDate: until])
-        } else {
-            UIPasteboard.general.string = code
-        }
+        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: code]], options: Self.pasteboardOptions(until: until))
         copied = true
+    }
+
+    /// How a code copied is put on the pasteboard: on this phone alone, never handed to the person's other devices (Universal
+    /// Clipboard), and kept no longer than the sign-in lasts, where its end is known.
+    static func pasteboardOptions(until: Date?) -> [UIPasteboard.OptionsKey: Any] {
+        var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
+        options[.expirationDate] = until
+        return options
     }
 
     // MARK: Parts

@@ -91,7 +91,7 @@ extension GuidedSheetFace {
             let unconfirmed = paste.said == .unconfirmed
             let error: String? = switch paste.said {
             case let .refused(words)?: words
-            case .unconfirmed?: GuidedSignInWords.unconfirmed
+            case .unconfirmed?: paste.unconfirmedWords
             case .checking?, nil: nil
             }
             let title = paste.sending ? GuidedSignInWords.submitting : unconfirmed ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit

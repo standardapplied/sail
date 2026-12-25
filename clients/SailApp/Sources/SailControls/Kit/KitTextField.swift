@@ -1,3 +1,4 @@
+import AppKit
 import SailLook
 import SwiftUI
 
@@ -7,7 +8,8 @@ extension Kit {
     /// `ink-2`. The box (``FieldBox``) takes the edge of each state; an optional leading icon 14 in `ink-3` at the inset, and a
     /// trailing clear while it holds the keys and text. Disabled dims the box alone; read-only shows the value on the well. `code`:
     /// what is typed is set in the mono `code` face (a code pasted from a page), its placeholder still in the interface's, drawn under
-    /// the empty field, as a field's own prompt takes the field's face.
+    /// the empty field, as a field's own prompt takes the field's face; and nothing the system offers to change in typed words touches
+    /// it (``CodeEditing``).
     public struct TextField: View {
         let label: String?
         @Binding var text: String
@@ -73,9 +75,12 @@ extension Kit {
                 if secure {
                     SecureField(placeholder, text: $text, prompt: prompt)
                 } else if code {
-                    SwiftUI.TextField("", text: $text).background(alignment: .leading) {
-                        if text.isEmpty { prompt.lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
-                    }
+                    SwiftUI.TextField("", text: $text)
+                        .autocorrectionDisabled()
+                        .background(alignment: .leading) {
+                            if text.isEmpty { prompt.lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                        }
+                        .background(CodeEditing(editing: focused))
                 } else {
                     SwiftUI.TextField(placeholder, text: $text, prompt: prompt)
                 }
@@ -241,4 +246,102 @@ extension Kit {
 /// The few words the kit says itself.
 public enum KitWords {
     public static let clear = "Clear", searchKey = "⌘K", more = "More", close = "Close", filter = "Filter", dismiss = "Dismiss"
+}
+
+/// What the window's field editor does to words typed in it on its own: correct their spelling, check it as they are typed, replace
+/// text, turn quotes and dashes typographic, offer completions, and find dates, addresses and links in them.
+package struct FieldEditorFlags: Equatable {
+    package var correctsSpelling: Bool
+    package var checksSpelling: Bool
+    package var replacesText: Bool
+    package var substitutesQuotes: Bool
+    package var substitutesDashes: Bool
+    package var completes: Bool
+    package var detectsData: Bool
+    package var detectsLinks: Bool
+
+    /// None of it: a code is typed or pasted as it is, character for character.
+    package static let none = FieldEditorFlags(
+        correctsSpelling: false, checksSpelling: false, replacesText: false, substitutesQuotes: false, substitutesDashes: false, completes: false,
+        detectsData: false, detectsLinks: false
+    )
+
+    package init(
+        correctsSpelling: Bool, checksSpelling: Bool, replacesText: Bool, substitutesQuotes: Bool, substitutesDashes: Bool, completes: Bool, detectsData: Bool,
+        detectsLinks: Bool
+    ) {
+        self.correctsSpelling = correctsSpelling
+        self.checksSpelling = checksSpelling
+        self.replacesText = replacesText
+        self.substitutesQuotes = substitutesQuotes
+        self.substitutesDashes = substitutesDashes
+        self.completes = completes
+        self.detectsData = detectsData
+        self.detectsLinks = detectsLinks
+    }
+
+    /// What `editor` does now.
+    @MainActor
+    package init(of editor: NSTextView) {
+        self.init(
+            correctsSpelling: editor.isAutomaticSpellingCorrectionEnabled, checksSpelling: editor.isContinuousSpellCheckingEnabled,
+            replacesText: editor.isAutomaticTextReplacementEnabled, substitutesQuotes: editor.isAutomaticQuoteSubstitutionEnabled,
+            substitutesDashes: editor.isAutomaticDashSubstitutionEnabled, completes: editor.isAutomaticTextCompletionEnabled,
+            detectsData: editor.isAutomaticDataDetectionEnabled, detectsLinks: editor.isAutomaticLinkDetectionEnabled
+        )
+    }
+
+    /// `editor` set to do what these say; what it did before.
+    @MainActor
+    @discardableResult
+    package func apply(to editor: NSTextView) -> FieldEditorFlags {
+        let before = FieldEditorFlags(of: editor)
+        editor.isAutomaticSpellingCorrectionEnabled = correctsSpelling
+        editor.isContinuousSpellCheckingEnabled = checksSpelling
+        editor.isAutomaticTextReplacementEnabled = replacesText
+        editor.isAutomaticQuoteSubstitutionEnabled = substitutesQuotes
+        editor.isAutomaticDashSubstitutionEnabled = substitutesDashes
+        editor.isAutomaticTextCompletionEnabled = completes
+        editor.isAutomaticDataDetectionEnabled = detectsData
+        editor.isAutomaticLinkDetectionEnabled = detectsLinks
+        return before
+    }
+}
+
+/// While a code field holds the keys, the window's field editor, which every field of the window shares, does nothing to what is typed
+/// (``FieldEditorFlags/none``); as the field lets the keys go, the editor does again what it did before, so no other field changes.
+struct CodeEditing: NSViewRepresentable {
+    let editing: Bool
+
+    func makeNSView(context _: Context) -> NSView {
+        NSView()
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let hardening = context.coordinator, editing = editing
+        Task { @MainActor [weak view] in hardening.editing(editing, in: view?.window) }
+    }
+
+    func makeCoordinator() -> Hardening {
+        Hardening()
+    }
+
+    static func dismantleNSView(_: NSView, coordinator: Hardening) {
+        coordinator.editing(false, in: nil)
+    }
+
+    /// The field editor hardened, and what it did before.
+    @MainActor
+    final class Hardening {
+        private(set) var held: (editor: NSTextView, before: FieldEditorFlags)?
+
+        func editing(_ editing: Bool, in window: NSWindow?) {
+            if editing, held == nil, let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
+                held = (editor, FieldEditorFlags.none.apply(to: editor))
+            } else if !editing, let held {
+                held.before.apply(to: held.editor)
+                self.held = nil
+            }
+        }
+    }
 }

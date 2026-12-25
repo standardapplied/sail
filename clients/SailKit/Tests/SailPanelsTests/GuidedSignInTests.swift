@@ -183,8 +183,8 @@ import Testing
         #expect(await server.sent.filter { $0.hasPrefix("DELETE") }.count == 1)
     }
 
-    /// The server's answer to a code the harness did not check in time (`GuidedSignInEndpoint.mapSubmitOutcome`, `TimedOut`): `503`
-    /// `terminal_unavailable` in words; and a bare `504`, as a proxy in front of it answers.
+    /// An older server's answer to a code the harness did not check in time (`503 terminal_unavailable` in words, before P8's
+    /// `504 sign_in_timed_out`), and a bare `504`, as a proxy in front of it answers: both said unconfirmed in Sail's words.
     nonisolated static let timeouts: [GuidedServer.Reply] = [
         .refusal(503, "terminal_unavailable", "Timed out waiting for Claude Code to verify the code. Try again."), .status(504),
     ]
@@ -328,7 +328,8 @@ import Testing
 
     static let refusedWords = "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code."
 
-    /// `409` "already being verified" (`SubmitOutcome.Busy`): not an error to show; the flow is read until it says how the code went.
+    /// An older server's `409 conflict` "already being verified" (before P8's `sign_in_busy`): not an error to show; the flow is read
+    /// at once, and then until it says how the code went.
     @Test func aCodeAlreadyBeingCheckedIsReadUntilTheFlowSaysHowItWent() async throws {
         let server = try GuidedServer()
         let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
@@ -348,6 +349,92 @@ import Testing
         await signIns.settle()
         #expect(signIns.flows.isEmpty && signIns.shown == nil)
         #expect(await server.sent.filter { $0 == "POST code" }.count == 1)
+    }
+
+    /// `409 sign_in_busy` (`wire/refusal-agent-sign-in-code-busy`): the server is still verifying a code of the flow. Said checking,
+    /// nothing sent again and nothing read at once; read as the sheet's clock ticks, only while the app is in front; still asked for
+    /// a code meanwhile, it stays checking, never said failed or unconfirmed, until the server says it is done.
+    @Test func aCodeTheServerIsStillVerifyingIsCheckingUntilItIsDoneAndNeverSaidFailed() async throws {
+        let server = try GuidedServer()
+        let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.post, read + "/code", .golden("refusal-agent-sign-in-code-busy"))
+        try await server.answer(.get, read, .golden("agent-sign-in-start-claude", status: 200))
+        try await server.answer(.get, read, .golden("agent-sign-in-code-completed", status: 200))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        await signIns.settle()
+        #expect(paste(signIns)?.said == .checking && paste(signIns)?.busy == true, "checking, no error")
+        #expect(await server.reads == 0, "no read at once: the clock asks")
+        #expect(signIns.polls && !signIns.sends("claude-code"))
+        signIns.front(false)
+        #expect(!signIns.polls)
+        signIns.tick()
+        await signIns.settle()
+        #expect(await server.reads == 0, "never asked in the background")
+        signIns.front(true)
+        await signIns.settle()
+        #expect(await server.reads == 1, "read as the app comes back")
+        #expect(paste(signIns)?.said == .checking && ended(signIns) == nil, "still asked for a code: still checking, never failed")
+        signIns.tick()
+        await signIns.settle()
+        #expect(signIns.flows.isEmpty && signIns.shown == nil, "done: the sheet goes")
+        #expect(await server.sent.filter { $0 == "POST code" }.count == 1, "never sent again")
+    }
+
+    /// `504 sign_in_timed_out` (`wire/refusal-agent-sign-in-code-timed-out`): unconfirmed in the server's own words; Try again reads
+    /// the flow before it sends the code again, and the words go with the next sending.
+    @Test func aCodeTheHarnessWasSlowToVerifyIsUnconfirmedInTheServersWordsAndReadFirst() async throws {
+        let server = try GuidedServer()
+        let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.post, read + "/code", .golden("refusal-agent-sign-in-code-timed-out"))
+        try await server.answer(.get, read, .golden("agent-sign-in-start-claude", status: 200))
+        try await server.answer(.post, read + "/code", .held("agent-sign-in-code-completed"))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        await signIns.settle()
+        #expect(paste(signIns)?.said == .unconfirmed && !signIns.polls && !signIns.sends("claude-code"))
+        #expect(paste(signIns)?.unconfirmedWords == "Timed out waiting for Claude Code to verify the code. Try again.")
+        signIns.tryAgain("claude-code")
+        #expect(await server.until { $0.waiting == 1 })
+        #expect(await server.sent == ["POST /v1/agents/claude-code/sign-in", "POST code", "GET \(read)", "POST code"], "read before sent again")
+        #expect(paste(signIns)?.sending == true && paste(signIns)?.why == nil, "the server's words go with the next sending")
+        await server.release()
+        await signIns.settle()
+        #expect(signIns.flows.isEmpty)
+    }
+
+    /// Typing a code, a read on its way and its answer change nothing a row reads (``GuidedSignIns/held``), on every platform; a
+    /// sign-in held or let go does.
+    @Test func typingACodeOrAskingAboutItTellsNoRow() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.get, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-status"))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        signIns.start("codex", named: "Codex", thread: nil, host: .app)
+        await signIns.settle()
+        let told = Told()
+        withObservationTracking {
+            _ = signIns.held
+            _ = signIns.holds("codex")
+        } onChange: { told.tell() }
+        signIns.type("abc", in: "claude-code")
+        signIns.tick()
+        await signIns.settle()
+        #expect(told.count == 0, "typing and a read tell no row")
+        signIns.leave("codex")
+        #expect(told.count == 1, "let go: a row is told")
+        await signIns.settle()
     }
 
     @Test func aCodeStillAskedForAfterItsChecksIsSaidUnconfirmed() async throws {
@@ -469,5 +556,15 @@ import Testing
         await signIns.settle()
         #expect(signIns.flows.isEmpty && signIns.shown == nil)
         #expect(await server.sent.last == "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)")
+    }
+}
+
+/// Counts the times what a row reads was told it changed.
+@MainActor
+final class Told {
+    private(set) var count = 0
+
+    nonisolated func tell() {
+        MainActor.assumeIsolated { count += 1 }
     }
 }

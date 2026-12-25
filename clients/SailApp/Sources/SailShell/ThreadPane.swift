@@ -214,6 +214,8 @@ package final class ThreadPane: NSView {
     )
     /// The store's agents' list held while a note may offer Sign in (``ThreadScreen/asksSignIn``): the hold's token.
     private var agentsHeld: Int?
+    /// A hold of the agents' list is being asked of the store (``holdAgents(_:)``).
+    private var watchingAgents = false
 
     /// Each draft's words, as Markdown.
     package var drafts: [String: String] {
@@ -423,10 +425,15 @@ package final class ThreadPane: NSView {
     }
 
     /// The agents' list held while the thread shown may offer Sign in under a note, which it does only while the person is signed out
-    /// still; let go after.
+    /// still; let go after. One hold at a time: the store tells its change of the list from inside the watch, which draws the pane
+    /// again and asks here again before the first token is kept, so a hold under way asks nothing more.
     private func holdAgents(_ asks: Bool) {
-        guard let store else { return }
-        if asks, agentsHeld == nil { agentsHeld = store.watchCompanyAgents() }
+        guard let store, !watchingAgents else { return }
+        if asks, agentsHeld == nil {
+            watchingAgents = true
+            agentsHeld = store.watchCompanyAgents()
+            watchingAgents = false
+        }
         if !asks, let held = agentsHeld {
             store.unwatchCompanyAgents(held)
             agentsHeld = nil

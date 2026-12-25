@@ -3,10 +3,11 @@ import SailAPI
 import SailKitTestSupport
 import Testing
 
-/// Server-driven guided agent sign-in (WIRE.md §4zk, P6), decoded from the server's recorded
-/// `wire-next/` goldens: Claude Code (`paste_code`), Codex (`device_code`), Antigravity
-/// (`paste_code`), polling, code submission, retryable malformed code (`422`), refused/expired
-/// codes (`409`), and cancellation (`204`).
+/// Server-driven guided agent sign-in (WIRE.md §4zk, P6 and P8), decoded from the server's recorded
+/// `wire/` goldens: Claude Code (`paste_code`), Codex (`device_code`), Antigravity (`paste_code`),
+/// polling, code submission, retryable malformed code (`422`), refused/expired codes (`409 conflict`),
+/// a code already being verified (`409 sign_in_busy`), a verification that timed out
+/// (`504 sign_in_timed_out`), and cancellation (`204`).
 @Suite struct GuidedSignInWireTests {
     @Test func startsClaudeCodexAndAntigravityFlowsAsRecorded() async throws {
         let claudeEx = try Exchange("agent-sign-in-start-claude", in: "wire")
@@ -63,8 +64,8 @@ import Testing
             ("refusal-agent-sign-in-code-malformed", "wire", "sflow_00000000000000000000000000000001", "missing-hash", .invalidRequest),
             ("refusal-agent-sign-in-code-refused", "wire", "sflow_00000000000000000000000000000002", "badcode#badstate", .conflict),
             ("refusal-agent-sign-in-expired", "wire", "sflow_00000000000000000000000000000005", "latecode#latestate", .conflict),
-            ("refusal-agent-sign-in-code-busy", "wire-next", "sflow_00000000000000000000000000000006", "second#code", .signInBusy),
-            ("refusal-agent-sign-in-code-timed-out", "wire-next", "sflow_00000000000000000000000000000007", "silent#code", .signInTimedOut),
+            ("refusal-agent-sign-in-code-busy", "wire", "sflow_00000000000000000000000000000006", "second#code", .signInBusy),
+            ("refusal-agent-sign-in-code-timed-out", "wire", "sflow_00000000000000000000000000000007", "silent#code", .signInTimedOut),
         ]
         for (golden, folder, id, code, expectedCode) in cases {
             let ex = try Exchange(golden, in: folder)
