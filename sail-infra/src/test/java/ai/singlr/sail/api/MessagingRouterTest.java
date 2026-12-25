@@ -58,7 +58,8 @@ class MessagingRouterTest {
         me.headers().firstValue(MessagingViews.SEQ_HEADER));
     var meBody = YamlUtil.parseMap(me.body());
     assertEquals(1, meBody.get("schema_version"));
-    assertEquals(Map.of("id", ada.id(), "name", "Ada Lovelace"), meBody.get("person"));
+    assertEquals(
+        Map.of("id", ada.id(), "name", "Ada Lovelace", "role", "member"), meBody.get("person"));
     assertEquals(0, meBody.get("inbox_open"));
     assertEquals(List.of(), meBody.get("channels"));
 

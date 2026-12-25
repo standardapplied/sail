@@ -33,10 +33,13 @@ public struct Me: Codable, Equatable, Sendable {
     public struct Person: Codable, Equatable, Sendable {
         public let id: String
         public let name: String
+        /// The caller's company role (`admin`, `member`, or `viewer`, WIRE.md section 4zn, R4); nil on older servers.
+        public let role: Open<Role>?
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, role: Open<Role>? = nil) {
             self.id = id
             self.name = name
+            self.role = role
         }
     }
 

@@ -5,8 +5,10 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.Ids;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The one way a message is written into a thread that exists: a person's post ({@link
@@ -15,7 +17,69 @@ import java.util.List;
  */
 final class MessageWrite {
 
+  private record NoteThread(String channelId, long lastSeq, List<String> restrictedTo) {}
+
+  private static final String NOTE_THREAD_SQL =
+      """
+      SELECT t.channel_id, t.last_seq,
+             CASE WHEN t.visibility = 'restricted'
+                  THEN COALESCE((SELECT group_concat(p.member_id)
+                         FROM thread_participants p
+                         WHERE p.thread_id = t.id), '') END
+      FROM threads t
+      WHERE t.id = ?1""";
+
   private MessageWrite() {}
+
+  /**
+   * Appends one Sail {@code note} inside an already-open write transaction using the thread's own
+   * audience (never widening restricted threads). Returns empty when the thread does not exist or
+   * {@code requiredChannelId} is non-null and does not match the thread's channel.
+   */
+  static Optional<ThreadMessages.Message> noteInTx(
+      Sqlite db,
+      StreamLog streamLog,
+      String threadId,
+      String authorId,
+      String text,
+      String detailJson,
+      Instant now,
+      String requiredChannelId) {
+    var thread =
+        db.queryOne(
+                NOTE_THREAD_SQL,
+                row ->
+                    new NoteThread(
+                        row.text(0),
+                        row.integer(1),
+                        row.isNull(2) ? null : MessagingAccess.parseParticipants(row.text(2))),
+                threadId)
+            .orElse(null);
+    if (thread == null
+        || (requiredChannelId != null && !requiredChannelId.equals(thread.channelId()))) {
+      return Optional.empty();
+    }
+    var nextSeq = thread.lastSeq() + 1L;
+    var message =
+        new ThreadMessages.Message(
+            new MessageId(threadId, nextSeq),
+            Ids.newId().toString(),
+            threadId,
+            nextSeq,
+            authorId,
+            now,
+            ThreadMessages.MessageKind.NOTE,
+            text,
+            List.of(),
+            null,
+            null,
+            null,
+            null,
+            detailJson,
+            0L);
+    var audience = StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
+    return Optional.of(into(db, streamLog, audience, message, List.of()));
+  }
 
   /**
    * Appends {@code message}'s {@code message.added} for {@code audience}, moves its thread's {@code

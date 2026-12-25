@@ -375,7 +375,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, client) = served(try recorded("me"))
         let (me, cursor) = try await client.read(.me)
         #expect(me == Me(
-            person: .init(id: bob, name: "Bob"), server: .init(id: "00000000000000000000000000000001"),
+            person: .init(id: bob, name: "Bob", role: .known(.member)), server: .init(id: "00000000000000000000000000000001"),
             channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true, needsYou: false, notifications: .known(.all), pinned: false)],
             inboxOpen: 0, tasksOpen: 0, running: 0, inboxNeedsYou: 0, runningTurns: 0
         ))

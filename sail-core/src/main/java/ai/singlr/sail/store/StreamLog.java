@@ -55,7 +55,8 @@ public final class StreamLog {
     BADGE_CHANGED("badge.changed"),
     PERSON_CHANGED("person.changed"),
     FOUNDATIONS_CHANGED("foundations.changed"),
-    ARTIFACT_PUBLISHED("artifact.published");
+    ARTIFACT_PUBLISHED("artifact.published"),
+    ARTIFACT_DELETED("artifact.deleted");
 
     private final String wire;
 

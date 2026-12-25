@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// A durable deliverable an agent or a person published (WIRE.md section 4za): a document, sheet, deck, PDF, page, code, image, data or
-/// any other file, held by the server as bytes under its hash, visible by its `scope`. Its bytes are read apart, by ``SailClient/download(artifact:to:limit:chunk:progress:)``.
-/// Its shape is `ArtifactStore.Artifact.toWire()`: no golden of it is recorded yet.
+/// A durable deliverable an agent or a person published (WIRE.md sections 4za, 4zn): a document, sheet, deck, PDF, page, code, image,
+/// data or any other file, held by the server as bytes under its hash, visible by its `scope`. Its bytes are read apart, by
+/// ``SailClient/download(artifact:to:limit:chunk:progress:)``.
 public struct Artifact: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     /// What it is called: the title it was published under, else its file's name; at most 240 characters.
@@ -101,6 +101,28 @@ public struct ArtifactAnswer: Codable, Equatable, Sendable {
 
     public init(artifact: Artifact) {
         self.artifact = artifact
+    }
+}
+
+/// What `artifact.deleted` tells an artifact's audience (WIRE.md section 4zn, R3): the deleted artifact's id, scope and optional
+/// channel/thread ids.
+public struct ArtifactDeleted: Codable, Equatable, Sendable {
+    public let id: String
+    public let scope: Open<Artifact.Scope>
+    public let channelID: String?
+    public let threadID: String?
+
+    public init(id: String, scope: Open<Artifact.Scope>, channelID: String? = nil, threadID: String? = nil) {
+        self.id = id
+        self.scope = scope
+        self.channelID = channelID
+        self.threadID = threadID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, scope
+        case channelID = "channel_id"
+        case threadID = "thread_id"
     }
 }
 

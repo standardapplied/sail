@@ -66,7 +66,8 @@ class ChannelStoreTest {
     var start = ChannelStoreTest.position(db);
     var empty = channels.me(ada);
     assertEquals(start, empty.seq());
-    assertEquals(new ChannelStore.Person(ada, "Ada Lovelace", "ada"), empty.value().person());
+    assertEquals(
+        new ChannelStore.Person(ada, "Ada Lovelace", "ada", "member"), empty.value().person());
     assertEquals(new DatabaseCatalog(db).id(), empty.value().serverId());
     assertEquals(List.of(), empty.value().channels());
     assertEquals(0, empty.value().inboxOpen());
@@ -74,7 +75,11 @@ class ChannelStoreTest {
     assertEquals(0, empty.value().running());
 
     var bobMe = channels.me(bob);
-    assertEquals(new ChannelStore.Person(bob, "bob", "bob"), bobMe.value().person());
+    assertEquals(new ChannelStore.Person(bob, "bob", "bob", "member"), bobMe.value().person());
+
+    var adminMe = channels.me(admin);
+    assertEquals(
+        new ChannelStore.Person(admin, "Boss Admin", "boss", "admin"), adminMe.value().person());
 
     var ops = channels.createChannel(ada, "cl-ops", "ops").value();
     var app = channels.createChannel(ada, "cl-app", "app").value();

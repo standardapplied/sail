@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/00000000-0000-7000-8000-000000000144"
+  },
+  "response": {
+    "body": {
+      "artifact": {
+        "channel_id": "00000000-0000-7000-8000-000000000140",
+        "content_hash": "6ed28252b017b001f0bfd21fab7c0d3894e5076f069a9af0f02ac60710b7e994",
+        "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000144/content",
+        "created_at": "2026-11-27T09:00:01.000Z",
+        "created_by": "fde_00000000000000000000000000000001",
+        "filename": "q1-model.xlsx",
+        "id": "00000000-0000-7000-8000-000000000144",
+        "kind": "sheet",
+        "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "owner_id": "fde_00000000000000000000000000000001",
+        "scope": "thread",
+        "size_bytes": 18,
+        "thread_id": "00000000-0000-7000-8000-000000000141",
+        "title": "Q1 model",
+        "updated_at": "2026-11-27T09:00:01.000Z",
+        "workspace_path": "models/q1-model.xlsx"
+      },
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}

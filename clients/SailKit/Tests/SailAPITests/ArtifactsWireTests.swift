@@ -214,6 +214,56 @@ private final class Arrived: Sendable {
         }
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
+
+    @Test func recordedArtifactEndpointsAndEventsDecodeCleanly() async throws {
+        let first = try Exchange("thread-artifacts-first-page", in: "wire-next")
+        let next = try Exchange("thread-artifacts-next-page", in: "wire-next")
+        let got = try Exchange("artifact-get", in: "wire-next")
+        let deleted = try Exchange("artifact-deleted", in: "wire-next")
+        let forbidden = try Exchange("refusal-artifact-delete-forbidden", in: "wire-next")
+
+        let tid = "00000000-0000-7000-8000-000000000141"
+        let aid = "00000000-0000-7000-8000-000000000144"
+        let (page1, seq1) = try await SailClient(transport: RecordedServer([first]), token: "tok").read(.artifacts(thread: tid, limit: 1))
+        #expect(page1.artifacts.count == 1 && page1.artifacts[0].id == aid && page1.artifacts[0].kind == .known(.sheet))
+        let cursor = try #require(page1.next)
+        #expect(seq1 > Cursor(0))
+
+        let (page2, _) = try await SailClient(transport: RecordedServer([next]), token: "tok").read(.artifacts(thread: tid, cursor: cursor, limit: 1))
+        #expect(page2.artifacts.count == 1 && page2.artifacts[0].kind == .known(.doc) && page2.next == nil)
+
+        let (single, _) = try await SailClient(transport: RecordedServer([got]), token: "tok").read(.artifact(aid))
+        #expect(single.artifact == page1.artifacts[0])
+
+        #expect(try await SailClient(transport: RecordedServer([deleted]), token: "tok").send(.deleteArtifact(aid)) == NoContent())
+        #expect(deleted.headers["seq"] != nil)
+
+        do {
+            _ = try await SailClient(transport: RecordedServer([forbidden]), token: "tok").send(.deleteArtifact(aid))
+            Issue.record("non-owner delete must be refused")
+        } catch let SailError.refused(refusal) {
+            #expect(refusal.code == .known(.forbidden))
+        }
+
+        let noteFrame = try Goldens.object("wire-next/stream-message-added-artifact-published.json")
+        let noteObject = try #require((noteFrame["data"] as? [String: Any])?["object"])
+        let note = try SailJSON.decode(ChannelMessage.self, from: JSONSerialization.data(withJSONObject: noteObject), route: "stream")
+        let published = try #require(note.artifactPublished)
+        #expect(note.kind == .known(.note) && published.title == "Q1 executive summary" && published.kind == .known(.doc) && published.sizeBytes == 31)
+        #expect(note.spawned == nil && note.woke == nil && note.signedOut == nil)
+
+        let pubFrame = try Goldens.object("wire-next/stream-artifact-published.json")
+        let pubObject = try #require((pubFrame["data"] as? [String: Any])?["object"])
+        let pubArtifact = try SailJSON.decode(Artifact.self, from: JSONSerialization.data(withJSONObject: pubObject), route: "stream")
+        #expect(pubArtifact.id == published.id && pubArtifact.title == published.title)
+
+        let delFrame = try Goldens.object("wire-next/stream-artifact-deleted.json")
+        let delObject = try #require((delFrame["data"] as? [String: Any])?["object"])
+        let delArtifact = try SailJSON.decode(ArtifactDeleted.self, from: JSONSerialization.data(withJSONObject: delObject), route: "stream")
+        #expect(delArtifact == ArtifactDeleted(
+            id: aid, scope: .known(.thread), channelID: "00000000-0000-7000-8000-000000000140", threadID: tid
+        ))
+    }
 }
 
 /// A message's references to things (WIRE.md section 4zg), from the server's recorded examples: read as sent, and sent as recorded.

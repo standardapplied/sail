@@ -86,8 +86,8 @@ final class ArtifactsService {
 
   ApiResponse delete(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    artifacts.delete(personId, params.get("id"), ArtifactsExport.isAdmin());
-    return ApiResponse.noContent();
+    var deleted = artifacts.delete(personId, params.get("id"), ArtifactsExport.isAdmin());
+    return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
   }
 
   ApiResponse exportArtifact(String personId, HttpExchange exchange, Map<String, String> params)
@@ -237,7 +237,7 @@ final class ArtifactsService {
 
   private static ApiResponse createdPositioned(
       ai.singlr.sail.store.Positioned<ArtifactStore.Artifact> published) {
-    return new ApiResponse(201, ApiJson.withSchema(Map.of("artifact", published.value().toWire())))
-        .withHeader("X-Sail-Seq", Long.toString(published.seq()));
+    return MessagingViews.at(
+        ApiResponse.created(Map.of("artifact", published.value().toWire())), published.seq());
   }
 }

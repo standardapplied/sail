@@ -6,7 +6,6 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -151,8 +150,6 @@ public final class ThreadMessages {
     }
   }
 
-  private record NoteThread(String channelId, long lastSeq, List<String> restrictedTo) {}
-
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
@@ -202,16 +199,6 @@ public final class ThreadMessages {
           (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
            turn, steps, seconds, detail, target_agents, directed, refs_json)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)""";
-
-  private static final String NOTE_THREAD_SQL =
-      """
-      SELECT t.channel_id, t.last_seq,
-             CASE WHEN t.visibility = 'restricted'
-                  THEN COALESCE((SELECT group_concat(p.member_id)
-                         FROM thread_participants p
-                         WHERE p.thread_id = t.id), '') END
-      FROM threads t
-      WHERE t.id = ?1""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -472,45 +459,9 @@ public final class ThreadMessages {
     Strings.requireNonBlank(text, "Note text");
     var bounded = MessagingLimits.truncateChars(text, MessagingLimits.AGENT_TEXT_MAX);
     return db.transaction(
-        () -> {
-          var thread =
-              db.queryOne(
-                      NOTE_THREAD_SQL,
-                      row ->
-                          new NoteThread(
-                              row.text(0),
-                              row.integer(1),
-                              row.isNull(2)
-                                  ? null
-                                  : MessagingAccess.parseParticipants(row.text(2))),
-                      threadId)
-                  .orElse(null);
-          if (thread == null) {
-            return Optional.empty();
-          }
-          var nextSeq = thread.lastSeq() + 1L;
-          var now = DateTimeUtils.now();
-          var message =
-              new Message(
-                  new MessageId(threadId, nextSeq),
-                  Ids.newId().toString(),
-                  threadId,
-                  nextSeq,
-                  agent,
-                  now,
-                  MessageKind.NOTE,
-                  bounded,
-                  List.of(),
-                  null,
-                  null,
-                  null,
-                  null,
-                  null,
-                  0L);
-          var audience =
-              StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
-          return Optional.of(MessageWrite.into(db, streamLog, audience, message, List.of()));
-        });
+        () ->
+            MessageWrite.noteInTx(
+                db, streamLog, threadId, agent, bounded, null, DateTimeUtils.now(), null));
   }
 
   static long announceFirstMessage(
