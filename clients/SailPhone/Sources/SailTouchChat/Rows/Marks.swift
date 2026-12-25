@@ -2,8 +2,8 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// An agent's mark: its letters in the mono face inside the outline the design draws round every agent, so a person's disc and an
-/// agent's square tell them apart in a row.
+/// An agent's mark: its letters in the mono face on a person's own quiet fill, in a soft square, so a person's disc and an agent's
+/// square tell them apart in a row by their shape alone, with no edge drawn round either.
 public struct AgentMark: View {
     let letters: String
     var side = Look.Size.avatar
@@ -11,12 +11,12 @@ public struct AgentMark: View {
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     public var body: some View {
-        let side = side * scale
+        let side = side * scale, mark = look.avatarInitials
         Text(letters)
             .font(Font(TouchFont.mono(.key.weighted(.semibold), size: side * 0.4)))
-            .foregroundStyle(Color(look.text))
+            .foregroundStyle(Color(mark.ink))
             .frame(width: side, height: side)
-            .overlay(RoundedRectangle(cornerRadius: Look.Corner.control).stroke(Color(look.text), lineWidth: 1.5))
+            .background(Color(mark.fill ?? look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.control))
             .accessibilityHidden(true)
     }
 

@@ -10,8 +10,8 @@ import UIKit
 import SailTouchChat
 import SailTouchLook
 
-/// The pile in a bar, as it is drawn: the same room before its members are read as after, for any count to 99 ("99+" past it at
-/// most), in a channel's bar and in a thread's beside More; and frames of it at 1, 2, 3, 12 and 128 members, light and dark, written
+/// The pile in a bar, as it is drawn: as wide as its faces and its count and no wider, in a channel's bar and in a thread's beside
+/// More, its room before its members are read that of a full pile with one digit; and frames of it at 1, 2, 3, 12 and 128 members, light and dark, written
 /// only where `SAIL_FRAMES` names a folder.
 @MainActor
 struct PileTests {
@@ -27,19 +27,20 @@ struct PileTests {
         PeoplePile(faces: Array(faces.prefix(min(count, shown))), count: count, shown: shown)
     }
 
-    @Test func aChannelsPileHoldsItsRoomFromTheFirstFrameWhateverItsCount() {
+    @Test func aPileIsAsWideAsWhatItDrawsAndNoWider() {
         let waiting = size(.waiting())
         #expect(abs(waiting.height - Look.Size.bar) < 0.5, "the button’s 44 pt, not \(waiting.height)")
-        for count in [1, 2, 3, 12, 99, 100, 128, 1_100] {
-            #expect(abs(size(Self.pile(count)).width - waiting.width) < 0.5, "\(count) members: nothing in the bar moves as they arrive")
-        }
+        let one = size(Self.pile(1)).width, two = size(Self.pile(2)).width, three = size(Self.pile(3)).width
+        #expect(abs((two - one) - PileMeasure.step) < 0.5 && abs((three - two) - PileMeasure.step) < 0.5, "each face adds its step, and no room is kept for one that is not there")
+        #expect(size(Self.pile(12)).width > three && size(Self.pile(128)).width > size(Self.pile(12)).width, "a longer count is wider by its digits alone")
+        #expect(abs(size(Self.pile(100)).width - size(Self.pile(1_100)).width) < 0.5, "past 99 the count says the same")
+        #expect(abs(waiting.width - three) < 0.5, "waiting, it holds three faces and a digit, a small company's own width")
     }
 
-    @Test func aThreadsPileBesideMoreHoldsItsRoomToo() {
+    @Test func aThreadsPileBesideMoreIsAsWideAsItsFacesToo() {
         let waiting = size(.waiting(shown: 2), roomy: false)
-        for count in [1, 2, 3, 12, 99, 128] {
-            #expect(abs(size(Self.pile(count, shown: 2), roomy: false).width - waiting.width) < 0.5, "\(count) members")
-        }
+        #expect(abs(size(Self.pile(2, shown: 2), roomy: false).width - waiting.width) < 0.5, "two faces and a digit, as it waited")
+        #expect(abs(waiting.width - size(Self.pile(1, shown: 2), roomy: false).width - PileMeasure.step) < 0.5, "one face is a step narrower")
         #expect(waiting.width < size(.waiting()).width, "two faces and no side room, beside More")
     }
 

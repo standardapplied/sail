@@ -7,8 +7,8 @@ import SwiftUI
 
 /// The pile in a channel's or a thread's bar: up to three faces of who is in it, the person first, then the other people, then the
 /// agents, and how many are in it, everyone People and agents lists. Made in one pass over what the store holds, so a channel of
-/// hundreds of members costs no more than walking them once, and nothing is read for it. Its room in the bar is the same before
-/// and after who is in it is known (``waiting(shown:)``), so nothing in the bar moves when the members arrive.
+/// hundreds of members costs no more than walking them once, and nothing is read for it. Known, it is as wide as the faces and the
+/// count it draws and no wider; before that (``waiting(shown:)``) it holds blank faces and a digit's room.
 struct PeoplePile: Equatable {
     static let shown = 3
 
@@ -201,8 +201,7 @@ private struct PileFaces: View {
     var body: some View {
         let middle = capHeight / 2
         HStack(spacing: PileMeasure.countGap) {
-            // Its room is its full count of faces, fewer drawn in its middle, so nothing moves as its members arrive and a pill of one
-            // or two stands even.
+            // As wide as the faces it draws: no room is kept for faces that are not there.
             let faces: [PeopleRoster.Face?] = pile.known ? pile.faces.map(Optional.some) : Array(repeating: nil, count: pile.shown)
             ZStack(alignment: .leading) {
                 ForEach(Array(faces.enumerated()), id: \.offset) { index, face in
@@ -212,14 +211,14 @@ private struct PileFaces: View {
                 }
             }
             .frame(width: PileMeasure.room(faces.count), height: PileMeasure.side, alignment: .leading)
-            .frame(width: PileMeasure.room(pile.shown))
-            // The room of the widest count, "99+", digits of one width, from the first frame: no count, arriving or growing, changes
-            // the pill's width. A narrower count stands in its middle, so the room left over is shared by its sides and the pill's
-            // padding reads even. Its digits' middle, not its line's, stands at the faces' middle.
+            // The count at its own width, a cluster's gap after the faces; a digit's room is held until it is known. Its digits'
+            // middle, not its line's, stands at the faces' middle.
             ZStack {
-                Text(Self.roomy).hidden()
-                Text(pile.known ? PeopleWords.pileCount(pile.count) : "")
-                    .foregroundStyle(Color(look.textSecondary))
+                if pile.known {
+                    Text(PeopleWords.pileCount(pile.count)).foregroundStyle(Color(look.textSecondary))
+                } else {
+                    Text(PeopleWords.pileCount(1)).hidden()
+                }
             }
             .sailText(PileMeasure.count)
             .monospacedDigit()
@@ -237,6 +236,4 @@ private struct PileFaces: View {
     private var capHeight: Double {
         CTFontGetCapHeight(TouchFont.sans(PileMeasure.count, size: countSize))
     }
-
-    private static let roomy = PeopleWords.pileCount(.max)
 }
