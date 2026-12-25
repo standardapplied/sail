@@ -90,7 +90,7 @@ public enum FakeChat {
             about: "Chief of Staff wants to post in another thread",
             body: .words("Northwind’s contract ends on 31 January and nobody has replied to their note from 9 December. @Jon could you send the renewal terms this week?"),
             buttons: [
-                CardButton(title: "Approve and send", kind: .inkPrimary, decision: .allow, trailing: false),
+                CardButton(title: "Approve and send", kind: .primary, decision: .allow, trailing: false),
                 CardButton(title: "Edit first", kind: .secondary, decision: .allowAlways, trailing: false),
                 CardButton(title: "Deny", kind: .secondary, decision: .deny, trailing: false),
             ],

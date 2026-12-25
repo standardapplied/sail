@@ -378,7 +378,7 @@ import Testing
     }
 
     static let ask = AskFacts(about: "Claude, for Ada · wants to run a command", body: .words("Run npm run deploy in docs?"), buttons: [
-        CardButton(title: "Allow", kind: .inkPrimary, decision: .allow, trailing: false), CardButton(title: "Always Allow", kind: .secondary, decision: .allowAlways, trailing: false),
+        CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Always Allow", kind: .secondary, decision: .allowAlways, trailing: false),
         CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true),
     ], state: .open)
 
@@ -402,11 +402,11 @@ import Testing
         #expect(card.height(at: 420) < AskCard(Self.ask, look: .light, mono: try ControlsTests.mono()) { _ in }.height(at: 420), "the buttons' line is still counted")
     }
 
-    /// Each ask's lead answer is the ink primary, in both looks: `inverse` under `on-inverse` at rest, no flare anywhere on the card;
+    /// Each ask's lead answer is the primary, ink, in both looks: `inverse` under `on-inverse` at rest, no flare anywhere on the card;
     /// a question's Answer, off until every question has an answer, on `well-2` in `ink-3` as the primary's off state, never a
     /// dimmed ink.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func anAsksLeadAnswerIsTheInkPrimary(_ name: String, _ look: Look) throws {
+    func anAsksLeadAnswerIsThePrimaryInInk(_ name: String, _ look: Look) throws {
         let mono = try ControlsTests.mono()
         let asked = ChatItem.Asked(question: "Which region?", choices: [.init(label: "eu-west-1")])
         let asks: [AskFacts] = [
@@ -416,13 +416,13 @@ import Testing
         for facts in asks {
             let card = AskCard(facts, look: look, mono: mono) { _ in }
             let lead = try #require(card.buttons.first)
-            #expect(lead.kind == .inkPrimary && lead.paint.fill == Tint(look.inverse) && lead.paint.label == Tint(look.onInverse), "\(name) \(lead.title): \(lead.paint)")
+            #expect(lead.kind == .primary && lead.paint.fill == Tint(look.inverse) && lead.paint.label == Tint(look.onInverse), "\(name) \(lead.title): \(lead.paint)")
             let drawn = marks(in: card)
             #expect(!drawn.contains(.accentFill) && drawn.filter { $0 == .inverseFill }.count == 1, "\(name) \(lead.title): \(drawn)")
         }
         let question = AskCard(AskFacts(about: "Claude · has a question", body: .questions([asked]), buttons: CardButton.offered(.question, always: false), state: .open), look: look, mono: mono) { _ in }
         let answer = try #require(question.buttons.first)
-        #expect(answer.kind == .inkPrimary && !answer.isEnabled, "\(name): Answer is on before the question has an answer")
+        #expect(answer.kind == .primary && !answer.isEnabled, "\(name): Answer is on before the question has an answer")
         #expect(answer.paint.fill == look.fillWellStrong && answer.paint.label == look.textTertiary && answer.paint.opacity == 1, "\(name): \(answer.paint)")
         #expect(!marks(in: question).contains(.accentFill) && marks(in: question).contains(.offPrimary), "\(name): \(marks(in: question))")
     }

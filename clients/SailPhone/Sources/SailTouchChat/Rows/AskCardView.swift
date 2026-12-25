@@ -182,7 +182,7 @@ public struct AskCardView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: action.primary ? .inkPrimary : .quiet, look: look, outlined: !action.primary))
+        .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
         .disabled(!ready && !sending)
         .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
@@ -263,7 +263,7 @@ struct AskActions: Equatable {
                 more: always.map { [$0] } ?? []
             )
         }
-        let lead = facts.buttons.first { $0.kind == .inkPrimary } ?? facts.buttons[0]
+        let lead = facts.buttons.first { $0.kind == .primary } ?? facts.buttons[0]
         let refuse = facts.buttons.first { $0.decision == .deny && $0 != lead }
         let main = [lead] + (refuse.map { [$0] } ?? [])
         let rest = facts.buttons.filter { !main.contains($0) }

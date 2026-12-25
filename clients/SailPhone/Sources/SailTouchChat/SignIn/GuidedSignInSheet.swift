@@ -44,7 +44,7 @@ enum GuidedSignInMeasure {
 /// A sign-in the server drives (WIRE.md 4zk), on a sheet over the place that asked: under the grabber its head, "Sign in to Claude
 /// Code", then where it stands. Its page on its way: a quiet line saying so. A code to paste: one sentence of what happens, the ink
 /// Continue in browser (the person's own browser, which holds their accounts), the code's field with the system's Paste beside it
-/// and what the server says of the code under it (its `code_hint`, too long to stand in the field), and Submit; once the page was opened, Submit is the ink primary and opening it again is quiet. What the server refused of the code is
+/// and what the server says of the code under it (its `code_hint`, too long to stand in the field), and Submit; once the page was opened, Submit is the primary and opening it again is quiet. What the server refused of the code is
 /// said under the field, the field kept; a code whose sending was not confirmed offers Try again. A code to enter on the page: the code,
 /// large in mono with Copy, the sentence, and Continue in browser; then it waits, saying so, the model asking about it while it shows and
 /// the app is in front. Over: the server's words and Start again. Done, it goes by itself. As tall as what it holds, standing over the
@@ -122,7 +122,7 @@ struct GuidedSignInSheet: View {
             footer {
                 cancel
                 Button(GuidedSignInWords.startAgain) { model.startAgain(harness) }
-                    .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+                    .buttonStyle(CardButtonStyle(kind: .primary, look: look))
                     .accessibilityIdentifier("guided-start-again")
             }
         case .done:
@@ -224,7 +224,7 @@ struct GuidedSignInSheet: View {
         model.submit(harness)
     }
 
-    /// Submit: the ink primary once the page was opened, outlined before it; Try again where its last sending was not confirmed.
+    /// Submit: the primary once the page was opened, outlined before it; Try again where its last sending was not confirmed.
     private func send(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
         let again = paste.said == .unconfirmed
         return Button {
@@ -237,7 +237,7 @@ struct GuidedSignInSheet: View {
                     .fixedSize()
             }
         }
-        .buttonStyle(CardButtonStyle(kind: flow.opened ? .inkPrimary : .secondary, look: look))
+        .buttonStyle(CardButtonStyle(kind: flow.opened ? .primary : .secondary, look: look))
         .disabled(!again && !model.sends(harness))
         .accessibilityIdentifier("guided-submit")
     }
@@ -307,12 +307,12 @@ struct GuidedSignInSheet: View {
         Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Continue in browser, the ink primary across the sheet: the page opened in the person's own browser.
+    /// Continue in browser, the primary across the sheet: the page opened in the person's own browser.
     private func continueInBrowser(_ flow: GuidedFlow) -> some View {
         Button { open(flow) } label: {
             Text(GuidedSignInWords.continueInBrowser).lineLimit(1).frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .accessibilityIdentifier("guided-continue")
     }
 

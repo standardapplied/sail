@@ -33,7 +33,7 @@ private struct SailLookModifier: ViewModifier {
 
 public extension View {
     /// Draws this view and everything under it in the Sail look of the appearance in force, tinting controls in ink: the accent
-    /// marks the one thing to act on and is never a tint.
+    /// marks what needs you and is never a tint.
     func sailLook() -> some View {
         modifier(SailLookModifier())
     }

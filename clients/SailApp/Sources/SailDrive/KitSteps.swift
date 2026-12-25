@@ -398,7 +398,7 @@ final class Kit {
 
     private func buttons() {
         let kinds: [(ButtonKind, String, String)] = [
-            (.primary, "primary", "Open"), (.inkPrimary, "ink", "Allow"), (.secondary, "secondary", "Start and open"), (.quiet, "quiet", "Cancel"),
+            (.primary, "primary", "Open"), (.secondary, "secondary", "Start and open"), (.quiet, "quiet", "Cancel"),
             (.destructivePrimary, "destructive", "Delete workspace"), (.destructive, "destructive-quiet", "Stop"),
         ]
         for (kind, name, title) in kinds {
@@ -410,12 +410,10 @@ final class Kit {
         }
         var opening = held("button-inflight-opening", button("Open", .primary)), starting = held("button-inflight-starting", button("Start and open", .secondary))
         var creating = held("button-inflight-creating", button("Create", .primary, size: .small))
-        var allowing = held("button-inflight-allowing", button("Allow", .inkPrimary, size: .small))
         opening.busy = "Opening"
         starting.busy = "Starting"
         creating.busy = "Creating"
-        allowing.busy = "Allowing"
-        row("In flight", [opening, starting, creating, allowing])
+        row("In flight", [opening, starting, creating])
         let open = button("Open", .primary, size: .small), check = button("Check again", .secondary)
         open.shortcut("\r", mono: mono)
         check.shortcut("r", modifiers: .command, mono: mono)
@@ -516,9 +514,9 @@ final class Kit {
     }
 
     private func spinners() {
-        var busy = held("spinner-on-accent", button("Open", .primary, size: .small))
+        var busy = held("spinner-on-ink", button("Open", .primary, size: .small))
         busy.busy = "Opening"
-        row("Spinner · on accent", [held("spinner", Spinner(look: look)), busy])
+        row("Spinner · on ink", [held("spinner", Spinner(look: look)), busy])
         let frame = SkeletonFrame(look: look)
         row("Skeleton row", [held("skeleton-row", frame)])
     }

@@ -250,7 +250,7 @@ public final class SailButton: NSButton {
     }
 
     var drawnState: ButtonState {
-        ButtonState(enabled: isEnabled, hovered: hovered, pressed: isHighlighted || held, focused: holdsKeys || (focused || (isDefault && kind != .primary && kind != .inkPrimary)) && window?.isKeyWindow == true, busy: busyWord != nil)
+        ButtonState(enabled: isEnabled, hovered: hovered, pressed: isHighlighted || held, focused: holdsKeys || (focused || (isDefault && kind != .primary)) && window?.isKeyWindow == true, busy: busyWord != nil)
     }
 
     var paint: ButtonPaint {

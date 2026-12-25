@@ -12,7 +12,7 @@ import Testing
 
 /// The Mac's sign-in to an agent from the note that the person's sign-in of it ended (WIRE.md 4u, K2c; 4zk): Sign in under the note
 /// only in the person's own thread while the agents' list says they are signed out, a line where the server cannot drive the
-/// sign-in, and the sheet each state of the one model draws (``GuidedSheetFace``), one ink primary at most. Over the store and the
+/// sign-in, and the sheet each state of the one model draws (``GuidedSheetFace``), one primary at most. Over the store and the
 /// recorded answers, in a window never ordered in and never key, the app said not to be in front unless a test says it is: nothing
 /// here asks the test's process to be the active app. The flow's page, codes and id are credentials: no assertion prints one.
 @MainActor
@@ -283,10 +283,10 @@ import Testing
         controls.map(\.press)
     }
 
-    /// At most one ink primary, and at most one button Return presses.
+    /// At most one primary, and at most one button Return presses.
     private func oneLead(_ face: GuidedSheetFace) -> Bool {
         let all = [face.browser, face.leading].compactMap(\.self) + face.trailing
-        return all.filter { $0.kind == .inkPrimary }.count <= 1 && all.filter(\.returns).count <= 1
+        return all.filter { $0.kind == .primary }.count <= 1 && all.filter(\.returns).count <= 1
     }
 
     @Test func aCodeToPasteIsAskedForThenSubmittedOnceThePageWasOpened() async throws {
@@ -301,7 +301,7 @@ import Testing
         await signIns.settle()
 
         let asked = try face(signIns)
-        #expect(asked.browser == GuidedSheetFace.Control(press: .continueInBrowser, title: "Continue in browser", kind: .inkPrimary, returns: true))
+        #expect(asked.browser == GuidedSheetFace.Control(press: .continueInBrowser, title: "Continue in browser", kind: .primary, returns: true))
         #expect(asked.leading == nil && presses(asked.trailing) == [.cancel, .submit])
         #expect(asked.trailing.last?.kind == .secondary && asked.trailing.last?.enabled == false, "nothing typed, nothing to send")
         guard case let .paste(_, _, codeHint, error, checking, takesKeys) = asked.body else {
@@ -314,7 +314,7 @@ import Testing
         signIns.type("missing-hash", in: "claude-code")
         let opened = try face(signIns)
         #expect(opened.browser == nil && opened.leading == GuidedSheetFace.Control(press: .openAgain, title: "Open the page again", kind: .quiet))
-        #expect(opened.trailing.last == GuidedSheetFace.Control(press: .submit, title: "Submit", kind: .inkPrimary, returns: true), "opened: Submit leads")
+        #expect(opened.trailing.last == GuidedSheetFace.Control(press: .submit, title: "Submit", kind: .primary, returns: true), "opened: Submit leads")
 
         signIns.submit("claude-code")
         let sending = try face(signIns)
@@ -373,7 +373,7 @@ import Testing
         await signIns.settle()
         let ended = try face(signIns)
         #expect(ended.body == .ended("This sign-in expired after 15 minutes. Start a new sign-in."))
-        #expect(ended.trailing.last == GuidedSheetFace.Control(press: .startAgain, title: "Start again", kind: .inkPrimary, returns: true) && oneLead(ended))
+        #expect(ended.trailing.last == GuidedSheetFace.Control(press: .startAgain, title: "Start again", kind: .primary, returns: true) && oneLead(ended))
         signIns.leave("claude-code")
         #expect(GuidedSheetFace.of(signIns, "claude-code") == nil)
     }

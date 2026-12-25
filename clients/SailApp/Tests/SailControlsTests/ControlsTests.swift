@@ -134,9 +134,9 @@ import Testing
 
     /// R2-8: a default that is not primary, a destructive sheet's Cancel, is drawn focused with no
     /// keyboard focus, as Full Keyboard Access off leaves it: the halo shows which button Return
-    /// presses. A primary or ink primary default is not, its fill says it, and neither is any button in a window not key.
+    /// presses. A primary default is not, its fill says it, and neither is any button in a window not key.
     @Test func aDefaultNotPrimaryIsDrawnFocused() {
-        for (kind, drawn) in [(ButtonKind.secondary, true), (.primary, false), (.inkPrimary, false)] {
+        for (kind, drawn) in [(ButtonKind.secondary, true), (.primary, false)] {
             let button = Self.sized(SailButton("Cancel", kind: kind, look: .light, target: nil, action: nil))
             let (window, _) = Self.window(holding: button, on: .white)
             defer { window.orderOut(nil) }

@@ -206,10 +206,10 @@ public struct ChannelScreenView: View {
                 Button(action: perform) {
                     Text(action)
                         .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.onAccent))
+                        .foregroundStyle(Color(look.onInverse))
                         .padding(.horizontal, Look.Space.l)
                         .frame(minHeight: Look.Size.bar)
-                        .background(Color(look.accent), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+                        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
                 }
                 .buttonStyle(.plain)
             }

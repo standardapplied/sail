@@ -1084,7 +1084,7 @@ package final class FilesHead: NSView {
 /// The panel's one quiet line, as the mockup's `.sline` draws it: 6 pt in from the panel's sides
 /// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; a spinner
 /// while a listing is under way, the words in 12 pt secondary ink (`error` for a bad one), wrapped,
-/// and its action at the trailing end: Try Again, or Start in the accent.
+/// and its action at the trailing end: Try Again, or Start, the primary.
 @MainActor
 final class FilesLineView: NSView {
     static let top = RowStyle.tree.margin, margin = RowStyle.tree.margin, inset = Look.Space.s, above = Look.Space.xs, below = RowStyle.tree.margin, under = Look.Space.xs, gap = Look.Space.s, line = TextStyle.small.lineHeight

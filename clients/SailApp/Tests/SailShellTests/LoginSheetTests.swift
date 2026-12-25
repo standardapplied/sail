@@ -104,7 +104,7 @@ import Testing
                     case let .naming(said): said
                     default: nil
                     }
-                    if count.accent + count.offPrimary != 1 || count.neutral != 0 || (count.error > 0) != (refused != nil) {
+                    if count.accent != 0 || count.inverse + count.offPrimary != 1 || count.neutral != 0 || (count.error > 0) != (refused != nil) {
                         faults.append("\(scene): \(count)")
                     }
                     if let said = refused {
@@ -268,7 +268,7 @@ import Testing
         #expect(sheet.name == nil && !sheet.store.isEnabled)
         Self.paste(into: sheet)
         let underSheet = CalmTests.Count(marks(in: window))
-        #expect(underSheet.accent + underSheet.offPrimary == 1, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store")
+        #expect(underSheet.accent == 0 && underSheet.inverse + underSheet.offPrimary == 1, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store")
         #expect(sheet.store.isEnabled)
         let listed = await server.requests.filter { $0.route == "GET /v1/logins" }.count
         Support.press(sheet.store)

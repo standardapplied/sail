@@ -7,7 +7,7 @@ import SwiftUI
 /// The first run and every sign-out: one question at a time, in SailKit's ``Welcome`` words, which the Mac says too (the iPhone's
 /// own, ``WelcomeWords``, only where they must differ). Welcome asks for the server's address; Enroll, where this device never signed in, for the ticket the admin
 /// gave; Welcome back offers the passkey. Every screen is one column: Sail's mark, the title, at most one sentence, the server (with
-/// Change) or the field, the ink primary and one quiet line, a little above the middle; the version at the foot. A step under way
+/// Change) or the field, the primary and one quiet line, a little above the middle; the version at the foot. A step under way
 /// holds the screen still: the primary says what is happening and the field stops taking text. Too tall for the screen (the largest
 /// text, the keyboard up), the column scrolls.
 public struct WelcomeScreen: View {
@@ -190,7 +190,7 @@ public struct WelcomeScreen: View {
         }
     }
 
-    /// The one primary, the phone's ink primary across the width (as the guided sign-in's): dimmed while its field is empty, its
+    /// The one primary, the phone's primary across the width (as the guided sign-in's): dimmed while its field is empty, its
     /// spinner and "-ing" word while a step is under way.
     private var primary: some View {
         Button { model.primary() } label: {
@@ -200,7 +200,7 @@ public struct WelcomeScreen: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .disabled(!model.canContinue && !model.isBusy)
         .allowsHitTesting(model.canContinue)
         .accessibilityIdentifier("welcome-primary")

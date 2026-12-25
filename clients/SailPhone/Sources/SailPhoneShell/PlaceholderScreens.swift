@@ -90,9 +90,9 @@ struct SignInPlaceholder: View {
             Button { action?() } label: {
                 Text("Sign in")
                     .sailText(.labelStrong)
-                    .foregroundStyle(action == nil ? Color(look.textTertiary) : Color(look.onAccent))
+                    .foregroundStyle(action == nil ? Color(look.textTertiary) : Color(look.onInverse))
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar + 4)
-                    .background(action == nil ? Color(look.fillWellStrong) : Color(look.accent), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+                    .background(action == nil ? Color(look.fillWellStrong) : Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
             }
             .disabled(action == nil)
             .accessibilityIdentifier("sign-in")

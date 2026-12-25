@@ -185,8 +185,8 @@ final class AskedSource: FilesSource {
             let system = Support.found(NSButton.self, in: panel).filter { !($0 is SailButton) && !($0 is LinkButton) && !$0.isHiddenOrHasHiddenAncestor }
             #expect(system.isEmpty && !panel.line.button.isHidden, "\(name) \(state): \(system.map(\.title))")
             let count = CalmTests.Count(marks(in: panel))
-            #expect(count.accent <= 1 && count.neutral == 0, "\(name) \(state): \(count)")
-            #expect((state == "stopped") == (count.accent == 1), "\(name) \(state): Start is the one accent fill, nothing else is: \(count)")
+            #expect(count.accent == 0 && count.inverse <= 1 && count.neutral == 0, "\(name) \(state): \(count)")
+            #expect((state == "stopped") == (count.inverse == 1), "\(name) \(state): Start is the one fill turned over to ink, nothing else is: \(count)")
             #expect(FilesReach.missesAClick(panel.line.button) == nil, "\(name) \(state): \(FilesReach.missesAClick(panel.line.button) ?? "")")
             let out = FilesReach.outOfReach(in: panel)
             #expect(out.isEmpty, "\(name) \(state): \(out)")

@@ -38,10 +38,10 @@ struct EmptyList: View {
             if canStart {
                 Button("New terminal", action: start)
                     .sailText(.labelStrong)
-                    .foregroundStyle(Color(look.onAccent))
+                    .foregroundStyle(Color(look.onInverse))
                     .padding(.horizontal, Look.Space.xl)
                     .frame(minHeight: Look.Size.bar)
-                    .background(Color(look.accent), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+                    .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
                     .padding(.top, Look.Space.s)
                     .accessibilityIdentifier("terminals-empty-new")
             } else {

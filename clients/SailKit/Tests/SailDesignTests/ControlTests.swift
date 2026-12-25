@@ -11,14 +11,12 @@ import Testing
         let label: Tint
     }
 
-    /// The six kinds at rest, hovered and pressed, as DESIGN-SYSTEM.md section 5's Button table draws them; the ink primary on
-    /// `inverse` stepping to `inverse-hover` and `inverse-pressed`, in `on-inverse`.
+    /// The five kinds at rest, hovered and pressed, as DESIGN-SYSTEM.md section 5's Button table draws them; the primary turned over
+    /// to ink, on `inverse` stepping to `inverse-hover` and `inverse-pressed`, in `on-inverse`, never flare (owner, 24 Dec).
     static func sheet(_ kind: ButtonKind, _ look: Look) -> [Wanted] {
         let field = look.field, hovered = look.field.over(look.fillHover), pressed = look.field.over(look.fillPressed), error = Tint(look.error)
         switch kind {
         case .primary:
-            return [look.accent, look.accentHover, look.accentPressed].map { Wanted(fill: Tint($0), edge: nil, label: Tint(look.onAccent)) }
-        case .inkPrimary:
             return [Tint(look.inverse), look.inverseHover, look.inversePressed].map { Wanted(fill: $0, edge: nil, label: Tint(look.onInverse)) }
         case .destructivePrimary:
             return [look.error, look.errorHover, look.errorPressed].map { Wanted(fill: Tint($0), edge: nil, label: Tint(look.onError)) }
@@ -51,12 +49,12 @@ import Testing
         }
     }
 
-    /// Disabled: a filled kind on `well-2` in `ink-3` at full strength (never a dimmed accent), every other kind dimmed to 45%;
+    /// Disabled: a filled kind on `well-2` in `ink-3` at full strength (never a dimmed ink), every other kind dimmed to 45%;
     /// neither hover nor press shows; in flight neither does.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func disabledIgnoresHoverAndPressAndInFlightIgnoresPress(_ name: String, _ look: Look) {
         for kind in ButtonKind.allCases {
-            let rest = ButtonPaint(kind, ButtonState(), look: look), filled = [ButtonKind.primary, .inkPrimary, .destructivePrimary].contains(kind)
+            let rest = ButtonPaint(kind, ButtonState(), look: look), filled = [ButtonKind.primary, .destructivePrimary].contains(kind)
             let disabled = ButtonPaint(kind, ButtonState(enabled: false, hovered: true, pressed: true, focused: true), look: look)
             #expect(kind.filled == filled, "\(kind) filled: \(kind.filled)")
             if filled {
@@ -85,9 +83,8 @@ import Testing
 
     @Test func aSpinnerOnAFillIsTheFillsLabelAndElsewhereInk() {
         let look = Look.dark
-        #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onAccent, alpha: 0.2), arc: Tint(look.onAccent)))
         #expect(ButtonPaint(.destructivePrimary, ButtonState(busy: true), look: look).spinner.arc == Tint(look.onError))
-        #expect(ButtonPaint(.inkPrimary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onInverse, alpha: 0.2), arc: Tint(look.onInverse)))
+        #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onInverse, alpha: 0.2), arc: Tint(look.onInverse)))
         #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: look.text))
         #expect(SpinnerInk.working(look) == SpinnerInk(track: look.separatorStrong, arc: look.text), "a wait turns in the ink, as every state is")
     }

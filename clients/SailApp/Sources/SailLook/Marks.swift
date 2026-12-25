@@ -8,11 +8,12 @@ package enum Mark: Equatable, Sendable {
     case focusLine
     case errorFill
     case errorInk
-    /// A fill in the accent, flare: the primary action, at most one in a pane (DESIGN-SYSTEM.md section 3.2).
+    /// A fill in the accent, flare: what needs you, the Inbox's badge, at most one in a pane (DESIGN-SYSTEM.md section 3.2). Never
+    /// an action's: every primary is turned over to ink.
     case accentFill
-    /// The primary action while it is off: `well-2` under `ink-3`, no flare, still the view's one primary.
+    /// The primary action while it is off: `well-2` under `ink-3`, never a dimmed ink, still the view's one primary.
     case offPrimary
-    /// A fill turned over to ink: a checked mark, the company's tile, a tooltip.
+    /// A fill turned over to ink, at rest, hovered or pressed: the primary action, a checked mark, the company's tile, a tooltip.
     case inverseFill
     /// A neutral fill and its area in points: grey on paper, which paper and ink draws nowhere at rest.
     case neutralFill(Double)
@@ -26,11 +27,6 @@ package enum Mark: Equatable, Sendable {
 }
 
 package extension Look {
-    /// The tokens the accent's fill is, at rest, hovered and pressed.
-    var accents: [RGB] {
-        [accent, accentHover, accentPressed]
-    }
-
     /// The error's tokens.
     var errors: [RGB] {
         [error, errorHover, errorPressed]
@@ -42,8 +38,8 @@ package extension Look {
     /// a ground's tone is grey too: there it reads as a well, not as the paper.
     func marks(fill: Tint?, area: Double, inControl: Bool = false) -> [Mark] {
         guard let fill, fill.alpha > 0 else { return [] }
-        if accents.contains(fill.rgb), fill.alpha >= 1 { return [.accentFill] }
-        if fill.rgb == inverse, fill.alpha >= 1 { return [.inverseFill] }
+        if fill.rgb == accent, fill.alpha >= 1 { return [.accentFill] }
+        if (fill.rgb == inverse && fill.alpha >= 1) || fill == inverseHover || fill == inversePressed { return [.inverseFill] }
         if errors.contains(fill.rgb), fill.alpha >= 1 { return [.errorFill] }
         if fill == fillChosen { return [.chosenTile] }
         guard area > 0, fill != field else { return [] }

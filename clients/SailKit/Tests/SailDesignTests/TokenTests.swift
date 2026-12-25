@@ -24,7 +24,7 @@ import Testing
             "gridLine": said(look.gridLine), "fillPressed": said(look.fillPressed), "fillChosen": said(look.fillChosen), "fillHover": said(look.fillHover),
             "fillWell": said(look.fillWell), "fillWellStrong": said(look.fillWellStrong), "focus": said(look.focus), "focusSoft": said(look.focusSoft),
             "textSelection": said(look.textSelection), "textSelectionQuiet": said(look.textSelectionQuiet),
-            "accent": hex(look.accent), "accentHover": hex(look.accentHover), "accentPressed": hex(look.accentPressed), "onAccent": hex(look.onAccent),
+            "accent": hex(look.accent), "onAccent": hex(look.onAccent),
             "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed), "onError": hex(look.onError), "errorSoft": said(look.errorSoft),
             "inverse": hex(look.inverse), "onInverse": hex(look.onInverse),
             "ink": hex(look.ink), "diffAdd": said(look.diffAdd), "diffDel": said(look.diffDel),
@@ -38,7 +38,7 @@ import Testing
         "separator": "0E1217@0.090", "separatorStrong": "0E1217@0.150", "separatorDashed": "0E1217@0.300", "gridLine": "0E1217@0.090",
         "fillPressed": "0E1217@0.130", "fillChosen": "0E1217@0.075", "fillHover": "0E1217@0.045", "fillWell": "0E1217@0.040", "fillWellStrong": "0E1217@0.080",
         "focus": "D73626", "focusSoft": "D73626@0.200", "textSelection": "0E1217@0.150", "textSelectionQuiet": "0E1217@0.075",
-        "accent": "D73626", "accentHover": "C52D1F", "accentPressed": "B32517", "onAccent": "FFFFFF",
+        "accent": "D73626", "onAccent": "FFFFFF",
         "error": "B21F41", "errorHover": "A11738", "errorPressed": "900D30", "onError": "FFFFFF", "errorSoft": "B21F41@0.200",
         "inverse": "0E1217", "onInverse": "F6F1E9",
         "ink": "0E1217", "diffAdd": "0A7E3A@0.100", "diffDel": "B21F41@0.100",
@@ -51,7 +51,7 @@ import Testing
         "separator": "F6F1E9@0.080", "separatorStrong": "F6F1E9@0.140", "separatorDashed": "F6F1E9@0.320", "gridLine": "F6F1E9@0.080",
         "fillPressed": "F6F1E9@0.140", "fillChosen": "F6F1E9@0.090", "fillHover": "F6F1E9@0.050", "fillWell": "F6F1E9@0.040", "fillWellStrong": "F6F1E9@0.090",
         "focus": "FC4926", "focusSoft": "FC4926@0.200", "textSelection": "F6F1E9@0.200", "textSelectionQuiet": "F6F1E9@0.100",
-        "accent": "FC4926", "accentHover": "FF6340", "accentPressed": "E94024", "onAccent": "0A0E11",
+        "accent": "FC4926", "onAccent": "0A0E11",
         "error": "EA808A", "errorHover": "F39098", "errorPressed": "D9717B", "onError": "0A0E11", "errorSoft": "EA808A@0.200",
         "inverse": "F6F1E9", "onInverse": "0E1217",
         "ink": "F6F1E9", "diffAdd": "5BBD74@0.160", "diffDel": "EA808A@0.160",
@@ -250,10 +250,10 @@ import Testing
         #expect(look.railOpen.fill == nil && look.railOpen.edge == look.textSecondary && look.railOpen.ink == look.text)
     }
 
-    /// The ink primary's steps: pressed is `ink-2`, as the iPhone's card buttons have drawn it, and under the pointer half the way
+    /// The primary's steps, turned over to ink: pressed is `ink-2`, as the iPhone's card buttons have drawn it, and under the pointer half the way
     /// there; each step is told from the one before it on every ground, so a hover and a press are seen, in every look.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
-    func theInkPrimarysStepsWalkFromTheInkToInkTwo(_ name: String, _ look: Look) {
+    func thePrimarysStepsWalkFromTheInkToInkTwo(_ name: String, _ look: Look) {
         #expect(look.inversePressed == look.textSecondary, "\(name)")
         for (groundName, ground) in [("panel", look.panel), ("surface", look.surface), ("surfacePop", look.surfacePop)] {
             let rest = look.inverse, hover = Self.over(look.inverseHover, ground), pressed = Self.over(look.inversePressed, ground)
@@ -335,9 +335,7 @@ import Testing
         }
         let pressed = Self.over(look.fillPressed, look.surface)
         #expect(Self.contrast(Self.over(look.text, pressed), pressed) >= 4.5, "\(name) a pressed button's label")
-        for fill in [look.accent, look.accentHover, look.accentPressed] {
-            #expect(Self.contrast(look.onAccent, fill) >= 4.5, "\(name) onAccent on \(Self.hex(fill))")
-        }
+        #expect(Self.contrast(look.onAccent, look.accent) >= 4.5, "\(name) onAccent on the accent, a badge's digits")
         #expect(Self.contrast(look.onInverse, look.inverse) >= 15, "\(name) onInverse on inverse")
         for (groundName, ground) in grounds {
             for (stepName, step) in [("inverseHover", look.inverseHover), ("inversePressed", look.inversePressed)] {
@@ -364,8 +362,7 @@ import Testing
         }
         let light = Look.light, dark = Look.dark
         let lightSelected = Self.over(light.fillChosen, light.panel), lightHover = Self.over(light.fillHover, light.panel)
-        #expect([light.accent, light.accentHover, light.accentPressed].map { ratio(Tint(light.onAccent), on: $0) } == [4.72, 5.57, 6.58])
-        #expect([dark.accent, dark.accentHover, dark.accentPressed].map { ratio(Tint(dark.onAccent), on: $0) } == [5.65, 6.56, 4.82])
+        #expect(ratio(Tint(light.onAccent), on: light.accent) == 4.72 && ratio(Tint(dark.onAccent), on: dark.accent) == 5.65)
         #expect([light.chrome, light.panel, light.surface, lightSelected].map { ratio(light.focus, on: $0) } == [4.02, 4.52, 4.72, 3.87])
         #expect([dark.chrome, dark.panel, dark.surface].allSatisfy { ratio(dark.focus, on: $0) >= 4.67 && ratio(dark.focus, on: $0) <= 5.65 })
         #expect([light.chrome, light.panel, lightHover].map { ratio(light.textTertiary, on: $0) } == [4.86, 5.46, 4.99])

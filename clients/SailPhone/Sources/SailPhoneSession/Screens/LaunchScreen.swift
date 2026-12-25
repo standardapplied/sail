@@ -7,7 +7,7 @@ import SwiftUI
 /// launch and right after a sign-in: Sail's mark drawing itself in the middle of the screen, alone (DESIGN-SYSTEM.md section 3.6:
 /// the mark drawing stands for the app's own launch wait). Past ``Look/Timing/slowSaid`` one quiet line under it says what it
 /// waits on. A wait that fails (the server is out of reach) holds the mark still and whole where it stood and says why under it, in
-/// the account's words, in the welcome's composition: the ink primary Try again across the column, its spinner in it while the
+/// the account's words, in the welcome's composition: the primary Try again across the column, its spinner in it while the
 /// server is asked again, and the quiet link Sign out. VoiceOver hears "Connecting".
 struct LaunchScreen: View {
     let app: PhoneApp
@@ -17,13 +17,17 @@ struct LaunchScreen: View {
     @Environment(\.look) private var look
 
     static let connecting = "Connecting", waitsOn = "Waiting for the server", tryAgain = "Try again", signOut = "Sign out"
+    /// The drawing mark's side: 56 pt, larger than the welcome's still tile mark (``BrandGlyph/side``, 44), since here it stands
+    /// alone on the screen with no tile round it (owner, 24 Dec). The same in the wait and the failed wait, so the mark neither
+    /// moves nor changes size when the wait fails.
+    static let markSide = 56.0
 
     var body: some View {
         let failure = app.session.flatMap(failure(of:))
         ZStack(alignment: Alignment(horizontal: .center, vertical: .mark)) {
             Color(look.surface).ignoresSafeArea()
             VStack(spacing: Look.Space.l) {
-                DrawingMark(label: slow ? "\(Self.connecting), \(Self.waitsOn)" : Self.connecting, held: app.markHeld, still: failure != nil)
+                DrawingMark(side: Self.markSide, label: slow ? "\(Self.connecting), \(Self.waitsOn)" : Self.connecting, held: app.markHeld, still: failure != nil)
                     .alignmentGuide(.mark) { $0[VerticalAlignment.center] }
                     .accessibilityHidden(failure != nil)
                 if let session = app.session, let failure {
@@ -67,7 +71,7 @@ struct LaunchScreen: View {
         }
     }
 
-    /// Try again, the welcome's ink primary across the column, then Sign out, its quiet link. Pressed, Try again holds its place
+    /// Try again, the welcome's primary across the column, then Sign out, its quiet link. Pressed, Try again holds its place
     /// and shows its spinner until the store says anything new of the person: the mark stays still, so nothing on the screen moves.
     private func actions(_ session: PhoneSession) -> some View {
         let busy = triedAt == session.watch([.me])
@@ -82,7 +86,7 @@ struct LaunchScreen: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+            .buttonStyle(CardButtonStyle(kind: .primary, look: look))
             .allowsHitTesting(!busy)
             .accessibilityIdentifier("launch-retry")
             QuietLink(words: Self.signOut) { _ = app.signOut() }

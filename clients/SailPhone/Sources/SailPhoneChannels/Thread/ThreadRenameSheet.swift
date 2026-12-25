@@ -48,7 +48,7 @@ enum RenameMeasure {
 
 /// A thread's rename, up over it from the title in its bar (WIRE.md 4zi): under the grabber its head, one field holding the title
 /// (empty under its placeholder where the thread is untitled), focused as it shows, the caret at its end; then Cancel, quiet, and
-/// Save, the ink primary; the sheet as tall as these, standing over the keyboard. Return saves. What the field holds and what Save
+/// Save, the primary; the sheet as tall as these, standing over the keyboard. Return saves. What the field holds and what Save
 /// does are ``RenameField``'s: until the person types, the field follows the title (the one a rename of theirs on its way asks,
 /// else the thread's), and Save of words not typed, or of words that change nothing, sends nothing and the sheet goes. While a
 /// rename of the person's is on its way, whichever sheet sent it, Save is busy and the field keeps its words; once the server takes
@@ -146,7 +146,7 @@ struct ThreadRenameSheet: View {
                     Text(busy ? RenameWords.saving : RenameWords.save).lineLimit(1).fixedSize()
                 }
             }
-            .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+            .buttonStyle(CardButtonStyle(kind: .primary, look: look))
             .accessibilityIdentifier("rename-save")
         }
     }

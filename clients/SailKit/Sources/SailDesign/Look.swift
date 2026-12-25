@@ -33,9 +33,9 @@ public struct Tint: Hashable, Sendable {
 /// The Sail look's tokens, light and dark (`sail-plan/DESIGN-SYSTEM.md`, section 3): cool paper grounds and warm ink. The chrome
 /// (the band and the rail) is the ground the card sits on; in the card the side panel is the panel's ground, the page is the main
 /// ground, and what floats is raised. Text is ink in three strengths; lines, wells and the row states are the same ink at a
-/// strength. One accent, flare, marks the one thing to act on (the primary action, where the keys are, what needs you) and
-/// nothing else (section 3.2); one alarm, the danger crimson, says wrong, overdue or destroys. A tooltip, a toast, the company's
-/// tile and a checked box are turned over to ink (`inverse`). A link is ink with a `separatorDashed` underline. A state is a glyph
+/// strength. One accent, flare, marks what needs you (and where the keys are) and nothing else (section 3.2); every primary
+/// action is turned over to ink; one alarm, the danger crimson, says wrong, overdue or destroys. A primary button, Send, a tooltip, a
+/// toast, the company's tile and a checked box are turned over to ink (`inverse`). A link is ink with a `separatorDashed` underline. A state is a glyph
 /// and a word in ink, never a hue. A token keeps the app's name; the design's is in its note.
 public struct Look: Equatable, Sendable {
     /// The dark appearance, the window's and its terminal's.
@@ -74,13 +74,10 @@ public struct Look: Equatable, Sendable {
     public let fillWellStrong: Tint
     /// The design's `selection`: under selected text, the ink at a strength, never a colour.
     public let textSelection: Tint
-    /// The design's `accent`, flare: the primary action's fill, the focus ring, the needs-you glyph, the Inbox's badge and the
-    /// folded channel's dot, and nothing else (section 3.2).
+    /// The design's `accent`, flare: the needs-you glyph, the Inbox's badge and the folded channel's dot, the focus ring, and the
+    /// short line of Sail's own mark at rest, and nothing else (section 3.2). Never an action's fill: every primary is ink.
     public let accent: RGB
-    /// The design's `accent-hover` and `accent-pressed`: the primary button's fill under the pointer and pressed, and nothing else.
-    public let accentHover: RGB
-    public let accentPressed: RGB
-    /// The design's `on-accent`: words and marks on the accent.
+    /// The design's `on-accent`: the digits on a needs-you badge.
     public let onAccent: RGB
     /// The design's `danger`, crimson: wrong, refused, overdue, destroys.
     public let error: RGB
@@ -104,7 +101,7 @@ public struct Look: Equatable, Sendable {
         separator: Tint(0x0E1217, alpha: 0.09), separatorStrong: Tint(0x0E1217, alpha: 0.15), separatorDashed: Tint(0x0E1217, alpha: 0.30),
         fillPressed: Tint(0x0E1217, alpha: 0.13), fillChosen: Tint(0x0E1217, alpha: 0.075), fillHover: Tint(0x0E1217, alpha: 0.045),
         fillWell: Tint(0x0E1217, alpha: 0.04), fillWellStrong: Tint(0x0E1217, alpha: 0.08), textSelection: Tint(0x0E1217, alpha: 0.15),
-        accent: RGB(0xD73626), accentHover: RGB(0xC52D1F), accentPressed: RGB(0xB32517), onAccent: RGB(0xFFFFFF),
+        accent: RGB(0xD73626), onAccent: RGB(0xFFFFFF),
         error: RGB(0xB21F41), errorHover: RGB(0xA11738), errorPressed: RGB(0x900D30), onError: RGB(0xFFFFFF),
         onInverse: RGB(0xF6F1E9), ink: RGB(0x0E1217),
         diffAdd: Tint(0x0A7E3A, alpha: 0.10), diffDel: Tint(0xB21F41, alpha: 0.10)
@@ -116,7 +113,7 @@ public struct Look: Equatable, Sendable {
         separator: Tint(0xF6F1E9, alpha: 0.08), separatorStrong: Tint(0xF6F1E9, alpha: 0.14), separatorDashed: Tint(0xF6F1E9, alpha: 0.32),
         fillPressed: Tint(0xF6F1E9, alpha: 0.14), fillChosen: Tint(0xF6F1E9, alpha: 0.09), fillHover: Tint(0xF6F1E9, alpha: 0.05),
         fillWell: Tint(0xF6F1E9, alpha: 0.04), fillWellStrong: Tint(0xF6F1E9, alpha: 0.09), textSelection: Tint(0xF6F1E9, alpha: 0.20),
-        accent: RGB(0xFC4926), accentHover: RGB(0xFF6340), accentPressed: RGB(0xE94024), onAccent: RGB(0x0A0E11),
+        accent: RGB(0xFC4926), onAccent: RGB(0x0A0E11),
         error: RGB(0xEA808A), errorHover: RGB(0xF39098), errorPressed: RGB(0xD9717B), onError: RGB(0x0A0E11),
         onInverse: RGB(0x0E1217), ink: RGB(0xF6F1E9),
         diffAdd: Tint(0x5BBD74, alpha: 0.16), diffDel: Tint(0xEA808A, alpha: 0.16)
@@ -162,14 +159,13 @@ public struct Look: Equatable, Sendable {
         Tint(textSelection.rgb, alpha: textSelection.alpha / 2)
     }
 
-    /// The design's `inverse`, what is turned over to ink: a tooltip, a toast, the company's tile, a checked box, and the lead answer
-    /// of an ask card or an Inbox row (the ink primary). The text's own ink as a ground; never a view's one primary, which is the
-    /// accent.
+    /// The design's `inverse`, what is turned over to ink: every primary button and Send, a tooltip, a toast, the company's tile, a
+    /// checked box. The text's own ink as a ground.
     public var inverse: RGB {
         text.rgb
     }
 
-    /// The design's `inverse-hover` and `inverse-pressed`: the ink primary's fill under the pointer and pressed, and nothing else.
+    /// The design's `inverse-hover` and `inverse-pressed`: the primary's fill under the pointer and pressed, and nothing else.
     /// The ink steps toward `ink-2`, half the way under the pointer and the whole way pressed, so `on-inverse` reads on each in both
     /// looks; the iPhone's card buttons, which have no pointer, take the pressed step.
     public var inverseHover: Tint {

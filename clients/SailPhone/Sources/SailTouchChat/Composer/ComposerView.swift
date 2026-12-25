@@ -3,7 +3,7 @@ import SailTouchLook
 import SwiftUI
 
 /// A thread's composer: a growing field whose words show as they will read (typing `**strong**`, a backtick's code or `- ` makes the
-/// style), an `@` that lists the members to mention above it, the draft kept per thread, Send in the flare accent once there is
+/// style), an `@` that lists the members to mention above it, the draft kept per thread, Send turned over to ink once there is
 /// something to send. At rest it is one line, a capsule on the page's margin; it grows with its words to six lines and is a box then. Return on the software keyboard is a new line; on a hardware keyboard it sends, and Shift Return is a new line.
 public struct ComposerView<Accessory: View>: View {
     private let thread: String
@@ -124,9 +124,9 @@ public struct ComposerView<Accessory: View>: View {
             Button(action: submit) {
                 Image(systemName: Symbol.send.rawValue)
                     .sailSymbol(TouchIcon.composer, weight: .semibold)
-                    .foregroundStyle(ready ? Color(look.onAccent) : Color(look.textTertiary))
+                    .foregroundStyle(ready ? Color(look.onInverse) : Color(look.textTertiary))
                     .frame(width: TouchIcon.composerDisc, height: TouchIcon.composerDisc)
-                    .background(ready ? Color(look.accent) : Color(look.fillWellStrong), in: Circle())
+                    .background(ready ? Color(look.inverse) : Color(look.fillWellStrong), in: Circle())
                     .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }

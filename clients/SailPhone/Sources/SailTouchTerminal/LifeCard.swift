@@ -59,7 +59,7 @@ struct LifeCard: View {
         }
     }
 
-    /// The offer, the primary: on the accent, as the Mac's buttons are, at a thumb's height.
+    /// The offer, the primary: turned over to ink, as the Mac's primary is, at a thumb's height.
     private func button(_ title: String, _ run: @escaping @MainActor () -> Void) -> some View {
         let paint = ButtonPaint(.primary, ButtonState(), look: look)
         return Button(title) { run() }

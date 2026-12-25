@@ -5,7 +5,7 @@ import SwiftUI
 
 /// What the Mac's sign-in sheet shows of a sign-in the server drives (``GuidedFlow``, WIRE.md 4zk), read from the model alone, so a
 /// test reads it with no window: its head, what its body says, Continue in browser under the words until the page was opened, and its
-/// footer's buttons. One ink primary at most in each state, which Return presses where it `returns`. Nil once the flow is done, when
+/// footer's buttons. One primary at most in each state, which Return presses where it `returns`. Nil once the flow is done, when
 /// the sheet goes by itself.
 package struct GuidedSheetFace: Equatable {
     /// What a button of the sheet does.
@@ -49,7 +49,7 @@ package struct GuidedSheetFace: Equatable {
 
     package let head: String
     package let body: Body
-    /// Continue in browser, the ink primary under the words, until the page was opened.
+    /// Continue in browser, the primary under the words, until the page was opened.
     package let browser: Control?
     /// The footer's quiet button at its leading end: Open the page again, once it was opened.
     package let leading: Control?
@@ -81,7 +81,7 @@ extension GuidedSheetFace {
     init?(_ flow: GuidedFlow, sends: Bool) {
         let head = GuidedSignInWords.head(flow.named)
         let opened = flow.opened
-        let browser = opened ? nil : Control(press: .continueInBrowser, title: GuidedSignInWords.continueInBrowser, kind: .inkPrimary, returns: true)
+        let browser = opened ? nil : Control(press: .continueInBrowser, title: GuidedSignInWords.continueInBrowser, kind: .primary, returns: true)
         let openAgain = opened ? Control(press: .openAgain, title: GuidedSignInWords.openAgain, kind: .quiet) : nil
         let cancel = Control(press: .cancel, title: GuidedSignInWords.cancel, kind: .secondary)
         switch flow.stage {
@@ -96,7 +96,7 @@ extension GuidedSheetFace {
             }
             let title = paste.sending ? GuidedSignInWords.submitting : unconfirmed ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit
             let submit = Control(
-                press: unconfirmed ? .tryAgain : .submit, title: title, kind: opened ? .inkPrimary : .secondary, enabled: unconfirmed ? !paste.busy : sends,
+                press: unconfirmed ? .tryAgain : .submit, title: title, kind: opened ? .primary : .secondary, enabled: unconfirmed ? !paste.busy : sends,
                 busy: paste.busy, returns: opened
             )
             let body = Body.paste(
@@ -108,7 +108,7 @@ extension GuidedSheetFace {
             let body = Body.device(instruction: GuidedSignInWords.device, hint: device.hint, userCode: device.userCode, waiting: opened)
             self.init(head: head, body: body, browser: browser, leading: openAgain, trailing: [cancel])
         case let .ended(words):
-            let again = Control(press: .startAgain, title: GuidedSignInWords.startAgain, kind: .inkPrimary, returns: true)
+            let again = Control(press: .startAgain, title: GuidedSignInWords.startAgain, kind: .primary, returns: true)
             self.init(head: head, body: .ended(words), browser: nil, leading: nil, trailing: [cancel, again])
         case .done:
             return nil

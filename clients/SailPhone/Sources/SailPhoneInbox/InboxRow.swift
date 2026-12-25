@@ -115,7 +115,7 @@ private struct AskActs: View {
                 Text(action.title).lineLimit(1).fixedSize()
             }
         }
-        .buttonStyle(CardButtonStyle(kind: action.primary ? .inkPrimary : .quiet, look: look, outlined: !action.primary))
+        .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
         .disabled(!ask.open)
         .accessibilityIdentifier("inbox.ask." + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }

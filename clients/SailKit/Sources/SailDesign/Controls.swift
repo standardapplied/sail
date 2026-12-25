@@ -38,18 +38,17 @@ public struct SpinnerInk: Equatable, Sendable {
     }
 }
 
-/// The Sail look's button kinds (DESIGN-SYSTEM.md section 5, Button): the one primary of a view on the accent, a secondary on the
-/// field's ground, a quiet one with no fill at rest, a destructive one as a secondary in danger words, and the destructive primary
-/// filled with the danger, only inside a sheet whose purpose is to destroy. The ink primary is the lead answer of a thing that
-/// repeats, an ask card in a thread or an Inbox row (`Allow`, `Approve`, `Answer`, `Resume`), turned over to ink: a pane holds one
-/// flare fill, and cards stack (owner, 23 Dec).
+/// The Sail look's button kinds (DESIGN-SYSTEM.md section 5, Button): the one primary of a view turned over to ink, a secondary on
+/// the field's ground, a quiet one with no fill at rest, a destructive one as a secondary in danger words, and the destructive
+/// primary filled with the danger, only inside a sheet whose purpose is to destroy. Every primary is ink, a sheet's, Send, an ask
+/// card's and an Inbox row's alike: flare marks what needs you and Sail's own mark, never an action (owner, 24 Dec).
 public enum ButtonKind: CaseIterable, Sendable {
-    case primary, secondary, quiet, destructive, destructivePrimary, inkPrimary
+    case primary, secondary, quiet, destructive, destructivePrimary
 
-    /// Filled at rest, the primary, the ink primary and the destructive primary: disabled on `well-2` in `ink-3`, never dimmed.
+    /// Filled at rest, the primary and the destructive primary: disabled on `well-2` in `ink-3`, never dimmed.
     public var filled: Bool {
         switch self {
-        case .primary, .inkPrimary, .destructivePrimary: true
+        case .primary, .destructivePrimary: true
         case .secondary, .quiet, .destructive: false
         }
     }
@@ -117,8 +116,8 @@ public struct ButtonState: Equatable, Sendable {
     }
 }
 
-/// How a button of `kind` is drawn in `state` (DESIGN-SYSTEM.md section 5, Button): the primary on the accent and its steps, the
-/// ink primary on `inverse` in `on-inverse` and its steps, the destructive primary on the danger and its steps, each on `well-2` in
+/// How a button of `kind` is drawn in `state` (DESIGN-SYSTEM.md section 5, Button): the primary on `inverse` in `on-inverse` and
+/// its steps, the destructive primary on the danger and its steps, each on `well-2` in
 /// `ink-3` when disabled and never a dimmed fill, its spinner in its label's ink; a secondary
 /// on the field's ground under the control edge, the hover fill and `line-3` under the pointer, the pressed fill pressed; a quiet
 /// one bare in `ink-2`, the hover fill and full ink under the pointer, `selected` and full ink while on; a destructive one a secondary in danger words whose edge
@@ -142,8 +141,6 @@ public struct ButtonPaint: Equatable, Sendable {
         let edged = pressed ? look.fillPressed : hovered ? look.fillHover : nil
         switch kind {
         case .primary:
-            (fill, edge, label, spinner) = filled((Tint(look.accent), Tint(look.accentHover), Tint(look.accentPressed)), on: look.onAccent)
-        case .inkPrimary:
             (fill, edge, label, spinner) = filled((Tint(look.inverse), look.inverseHover, look.inversePressed), on: look.onInverse)
         case .destructivePrimary:
             (fill, edge, label, spinner) = filled((Tint(look.error), Tint(look.errorHover), Tint(look.errorPressed)), on: look.onError)

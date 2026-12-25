@@ -16,7 +16,7 @@ import SailVT
 import Testing
 
 /// S8 and scenario 19: every text-on-surface pair of the look is 4.5:1 or better, dark and light;
-/// text on the accent fill, white in the light appearance, is large text and 3:1 or better; no
+/// text on the primary's ink fill is 4.5:1 or better; no
 /// source of the app names the system's accent; and the window's chrome is the look's.
 @Suite struct LookTests {
     init() {
@@ -48,15 +48,17 @@ import Testing
         }
     }
 
-    /// The primary action is on the accent, its label in `on-accent` at 4.5:1 and more at rest, hovered and pressed.
-    @MainActor @Test func thePrimaryIsOnTheAccent() throws {
+    /// The primary action is turned over to ink, never flare: on `inverse`, its label in `on-inverse` at 4.5:1 and more at rest,
+    /// hovered and pressed, each step laid over the page as it is drawn.
+    @MainActor @Test func thePrimaryIsTurnedOverToInk() throws {
         for look in [Look.dark, Look.light] {
             for state in [ButtonState(), ButtonState(hovered: true), ButtonState(hovered: true, pressed: true)] {
                 let paint = ButtonPaint(.primary, state, look: look)
                 let fill = try #require(paint.fill)
-                #expect(paint.label == Tint(look.onAccent) && Self.contrast(look.onAccent, fill.rgb) >= 4.5, "\(state): \(paint)")
+                let drawn = look.surface.blended(toward: fill.rgb, by: fill.alpha)
+                #expect(paint.label == Tint(look.onInverse) && Self.contrast(look.onInverse, drawn) >= 4.5, "\(state): \(paint)")
             }
-            #expect(ButtonPaint(.primary, ButtonState(), look: look).fill == Tint(look.accent))
+            #expect(ButtonPaint(.primary, ButtonState(), look: look).fill == Tint(look.inverse))
         }
     }
 
