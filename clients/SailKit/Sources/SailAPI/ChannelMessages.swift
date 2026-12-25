@@ -46,13 +46,15 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     /// On the note of a routine's wake: the quiet checks between the routine's previous loud run and this wake, absent where there
     /// were none (WIRE.md section 4zh, O1).
     public let quietBefore: ChannelThread.Desk.QuietBefore?
+    /// The things its words refer to (WIRE.md section 4zg): files, artifacts, threads and skills, in the order sent; absent when none.
+    public let refs: [MessageRef]?
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
         answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil,
-        signedOut: SignedOut? = nil
+        signedOut: SignedOut? = nil, refs: [MessageRef]? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -80,6 +82,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         triggerKind = woke?.trigger
         triggerLabel = woke?.label
         quietBefore = woke?.quietBefore
+        self.refs = refs
     }
 
     /// What woke the routine whose run this `note` opens (`reason: "routine_woke"`, WIRE.md section 4v, K3f); nil for any other message.
@@ -246,7 +249,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent, refs
         case billingSource = "billing_source"
         case costCents = "cost_cents"
         case childThreadID = "child_thread_id"
@@ -313,14 +316,35 @@ public enum Delivery: String, CaseIterable, Sendable, Codable {
     case afterThisStep = "after_this_step"
 }
 
+/// A thing a message refers to by its id (WIRE.md section 4zg): a file of the thread's workspace by its path, an artifact, a thread
+/// or a skill, and the words it is shown by. The server checks each one as the agent is handed it, and says nothing to a client of
+/// whether the reader may open it: one the reader may not is as one that is gone.
+public struct MessageRef: Codable, Hashable, Sendable {
+    public enum Kind: String, CaseIterable, Sendable {
+        case file, artifact, thread, skill
+    }
+
+    public let kind: Open<Kind>
+    public let id: String
+    /// At most 160 characters on one line; absent where the sender gave none.
+    public let label: String?
+
+    public init(kind: Open<Kind>, id: String, label: String? = nil) {
+        self.kind = kind
+        self.id = id
+        self.label = label
+    }
+}
+
 private struct NewMessage: Encodable {
     let clientID: ClientID
     let text: String
     let mentions: [String]?
+    let refs: [MessageRef]?
     let when: Delivery
 
     private enum CodingKeys: String, CodingKey {
-        case text, mentions, when
+        case text, mentions, refs, when
         case clientID = "client_id"
     }
 }
@@ -395,13 +419,13 @@ extension Endpoint where Response == PostAnswer {
         Self(.post, Route.messages(thread: id) + [message], action: "answer", body: try SailJSON.encode(AskAnswer(clientID: clientID, answer: answer)))
     }
 
-    /// A reply in `thread`, naming `mentions` (member ids, people and agents, in that order; none sends no key). Send it again
-    /// after a failure with the same `clientID`, text and mentions, and it is stored once: the server answers the message it already
-    /// made.
+    /// A reply in `thread`, naming `mentions` (member ids, people and agents, in that order) and referring to `refs` (at most 20;
+    /// none of either sends no key). Send it again after a failure with the same `clientID`, text, mentions and refs, and it is stored
+    /// once: the server answers the message it already made, and refuses other refs under the same `clientID` as a conflict.
     public static func postMessage(
-        _ text: String, thread id: String, clientID: ClientID, when: Delivery, mentions: [String] = []
+        _ text: String, thread id: String, clientID: ClientID, when: Delivery, mentions: [String] = [], refs: [MessageRef] = []
     ) throws(SailError) -> Self {
-        let message = NewMessage(clientID: clientID, text: text, mentions: mentions.isEmpty ? nil : mentions, when: when)
+        let message = NewMessage(clientID: clientID, text: text, mentions: mentions.isEmpty ? nil : mentions, refs: refs.isEmpty ? nil : refs, when: when)
         return Self(.post, Route.messages(thread: id), body: try SailJSON.encode(message))
     }
 }

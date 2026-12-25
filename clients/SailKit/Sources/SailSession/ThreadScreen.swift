@@ -82,9 +82,13 @@ public struct ThreadLine: Equatable, Sendable {
     /// says they are signed out of it still. Nil on every other line; on that note in a thread of someone else's, whose owner alone
     /// can mend it, or on a Mac's; and once the person is signed in, or the list cannot say.
     public let signIn: String?
+    /// The things the message refers to (``ChannelMessage/refs``), in the order sent, each with what the store holds of it; empty on
+    /// every other line.
+    public let refs: [ThreadRef]
 
     public init(
-        key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil, divider: WakeDivider? = nil, signIn: String? = nil
+        key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil, divider: WakeDivider? = nil, signIn: String? = nil,
+        refs: [ThreadRef] = []
     ) {
         self.key = key
         self.facts = facts
@@ -93,6 +97,7 @@ public struct ThreadLine: Equatable, Sendable {
         self.day = day
         self.divider = divider
         self.signIn = signIn
+        self.refs = refs
     }
 
     /// The days `days` (each line's own, nil for a line that has none: the unread divider and the agent's open turn, which stay as
@@ -116,7 +121,7 @@ public struct ThreadLine: Equatable, Sendable {
             }
             defer { last = start }
             guard start != last else { return line }
-            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start, divider: line.divider, signIn: line.signIn)
+            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start, divider: line.divider, signIn: line.signIn, refs: line.refs)
         }
     }
 }
@@ -314,9 +319,13 @@ extension SessionStore {
         let asked = askIDs
         let channel = thread?.channelID
         var lines: [ThreadLine] = [], said: String?
-        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil, divider: WakeDivider? = nil, signIn: String? = nil) {
+        func add(
+            _ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil, divider: WakeDivider? = nil, signIn: String? = nil,
+            refs: [MessageRef]? = nil
+        ) {
             lines.append(ThreadLine(
-                key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider, signIn: signIn
+                key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider, signIn: signIn,
+                refs: (refs ?? []).map { ThreadRef($0, artifact: $0.kind == .known(.artifact) ? artifact($0.id) : nil) }
             ))
         }
         let owns = signsIn(me: me)
@@ -338,10 +347,10 @@ extension SessionStore {
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
             case _ where author == me:
-                add(key, .mine(by: named(author), at: ago(now.timeIntervalSince(message.at)), text: text, sending: .sent, grouped: grouped), comment: message.isComment, names: text)
+                add(key, .mine(by: named(author), at: ago(now.timeIntervalSince(message.at)), text: text, sending: .sent, grouped: grouped), comment: message.isComment, names: text, refs: message.refs)
             default:
                 let by = MessageFacts.Author(named(author), agent: agents.contains(author))
-                add(key, .said(by: by, at: ago(now.timeIntervalSince(message.at)), text: text, grouped: grouped), comment: message.isComment, names: text)
+                add(key, .said(by: by, at: ago(now.timeIntervalSince(message.at)), text: text, grouped: grouped), comment: message.isComment, names: text, refs: message.refs)
             }
         }
         if let speaking = speakingLine() {

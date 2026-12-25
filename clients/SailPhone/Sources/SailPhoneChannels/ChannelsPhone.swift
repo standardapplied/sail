@@ -29,6 +29,8 @@ public enum ChannelsPhone {
         destinations.search = { context in AnyView(SearchScreen(session: context.session)) }
         destinations.working = { context in AnyView(WorkingScreen(session: context.session)) }
         destinations.channels = { shell, context in AnyView(ChannelsSection(shell: shell, session: context.session)) }
+        destinations.artifacts = { thread, context in AnyView(ArtifactsScreenView(session: context.session, thread: thread)) }
+        destinations.artifact = { id, context in AnyView(ArtifactPreviewView(session: context.session, artifact: id, confirmsShare: launch.artifactShare)) }
         return destinations
     }
 }

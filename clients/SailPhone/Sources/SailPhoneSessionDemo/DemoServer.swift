@@ -7,6 +7,14 @@ import Synchronization
 /// golden answers only in one shape, a ticket for a terminal), with nothing in the server's own code.
 public protocol DemoScript: Sendable {
     func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse?
+    /// A streamed answer to `request` (an artifact's bytes), or nil for one the script does not know.
+    func stream(_ request: HTTPRequest) async -> HTTPStream?
+}
+
+public extension DemoScript {
+    func stream(_: HTTPRequest) async -> HTTPStream? {
+        nil
+    }
 }
 
 /// The server as its recorded wire answers it: a ``Transport`` that plays `wire/` and `http/` of the server's goldens, so the real
@@ -130,6 +138,7 @@ public actor DemoServer: Transport {
 
     public func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
         asked.append(request)
+        for script in scripts { if let streamed = await script.stream(request) { return streamed } }
         guard request.path.hasPrefix("/v1/stream") else { throw .unreachable("the demo's goldens hold no stream at \(request.route)") }
         let table = try built()
         let (body, writer) = AsyncThrowingStream<[UInt8], any Error>.makeStream()

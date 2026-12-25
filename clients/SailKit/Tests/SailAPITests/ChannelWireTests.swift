@@ -93,6 +93,17 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "channel-threads-ask": { try wrote(try await $0.send(.threads(channel: agents, limit: 50))) },
     "thread-messages": { try wrote(try await $0.send(.messages(thread: thread, limit: 50))) },
     "message-posted": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
+    "message-refs-post": {
+        let refs = [
+            MessageRef(kind: .known(.thread), id: "00000000-0000-7000-8000-000000000112", label: "Review Q1 model"),
+            MessageRef(kind: .known(.artifact), id: "art_q1_model", label: "q1-model.xlsx"),
+        ]
+        return try wrote(try await $0.send(.postMessage(
+            "Cross-check against the baseline thread.", thread: "00000000-0000-7000-8000-000000000112", clientID: ClientID(rawValue: "r2-golden-post"),
+            when: .afterThisStep, refs: refs
+        )))
+    },
+    "message-refs-list": { try wrote(try await $0.send(.messages(thread: "00000000-0000-7000-8000-000000000112"))) },
     "message-posted-again": { try wrote(try await $0.send(.postMessage("Tests are green.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now))) },
     "thread-computer": { try wrote(try await $0.send(.threadComputer(turned))) },
     "thread-computer-starting": { try wrote(try await $0.send(.threadComputer(computing))) },

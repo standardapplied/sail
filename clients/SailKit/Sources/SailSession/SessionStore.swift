@@ -129,7 +129,11 @@ public final class SessionStore {
         /// The person's counts of what is at work for them and of their open tasks (`me.running`, `me.tasksOpen`), told alone by
         /// `counts.changed`.
         public static let counts = Self(rawValue: 524_288)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running]
+        /// The artifacts held of a thread, one read alone, and a delete of one (``artifacts``).
+        public static let artifacts = Self(rawValue: 1_048_576)
+        /// The bytes of an artifact a screen shows, as they arrive (``downloads``): apart, so their progress redraws that screen alone.
+        public static let downloads = Self(rawValue: 2_097_152)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
@@ -156,6 +160,9 @@ public final class SessionStore {
         case needingPage
         case running
         case runningPage
+        /// A thread's artifacts, their first page or the next; one artifact read alone, by its id.
+        case artifacts(String)
+        case artifact(String)
 
         var changed: Changed {
             switch self {
@@ -171,6 +178,7 @@ public final class SessionStore {
             case .environment: .environment
             case .needing, .needingPage: .inbox
             case .running, .runningPage: .running
+            case .artifacts, .artifact: .artifacts
             }
         }
     }
@@ -213,6 +221,30 @@ public final class SessionStore {
     /// The threads whose sub-threads a screen lists under them (Home's side panel's threads shown open): each read again after a
     /// break while it is listed.
     public internal(set) var listedChildren: Set<String> = []
+    /// The artifacts held of each thread a screen listed them for, newest change first (``list(artifactsOf:)``), the cursor each is
+    /// held at and the cursor of its next page; none after the last.
+    public internal(set) var artifacts: [String: [Artifact]] = [:]
+    var artifactsAt: [String: Cursor] = [:]
+    var artifactsNext: [String: String] = [:]
+    /// The threads whose artifacts a screen lists, by how many screens do: each read again after a break while one does.
+    var artifactLists: [String: Int] = [:]
+    /// Artifacts read alone, by id, for a screen that shows one (a preview, opened from a list or a message's reference to it).
+    public internal(set) var artifactsRead: [String: Artifact] = [:]
+    /// The artifacts a screen shows, by how many screens do (``keep(artifact:)``): each read alone again after a break.
+    var artifactKeeps: [String: Int] = [:]
+    /// The artifacts the server said it has not for the person (not found, or forbidden): said so until a read finds them again,
+    /// across breaks, which let every other failure go.
+    var artifactsGone: Set<String> = []
+    /// The artifacts the person deleted, which no list held or read later than the delete shows again.
+    var artifactsDeleted: Set<String> = []
+    /// The person's deletes of artifacts on their way, or refused, by artifact.
+    public internal(set) var artifactDeletes: [String: ArtifactDelete] = [:]
+    /// The bytes of each artifact a screen shows (``fetch(artifact:)``), as they arrive and once written, and how many screens hold them.
+    public internal(set) var downloads: [String: ArtifactDownload] = [:]
+    var downloadHolders: [String: Int] = [:]
+    var downloadTasks: [String: Task<Void, Never>] = [:]
+    /// This store's folder of artifact bytes, under ``artifactRoot``: one folder a fetch inside it, the whole removed when it stops.
+    public let artifactFolder = SessionStore.artifactRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
     public internal(set) var openThread: String?
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
@@ -485,6 +517,7 @@ public final class SessionStore {
         (routineResumes, agentAdds) = ([:], [:])
         letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
+        letGoDownloads()
         set(.stopped)
     }
 
@@ -588,6 +621,9 @@ public final class SessionStore {
         case .needingPage: moreNeeding()
         case .running: watchRunning()
         case .runningPage: moreRunning()
+        case let .artifacts(id) where artifactsAt[id] != nil: moreArtifacts(of: id)
+        case let .artifacts(id): readArtifacts(of: id)
+        case let .artifact(id): read(artifact: id)
         case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }

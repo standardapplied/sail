@@ -92,8 +92,10 @@ public final class PhoneSession {
         self.init(store: SessionStore(client: client))
     }
 
-    /// Starts the store: the person is read, then the stream kept, until ``stop()``.
+    /// Starts the store: the person is read, then the stream kept, until ``stop()``. What artifact files an earlier launch's store
+    /// left (one the system ended) are removed first.
     public func start() {
+        SessionStore.sweepArtifactFiles()
         store.start()
     }
 

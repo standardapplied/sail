@@ -26,6 +26,8 @@ public struct PhoneLaunch: Equatable, Sendable {
         case subthread(of: String, String)
         /// A new thread, in the channel with this name where one is named.
         case newThread(inChannelNamed: String?)
+        /// A page pushed over the place it is opened from: a thread's artifacts over the thread, say.
+        case over(PhoneDestination, PhoneDestination)
     }
 
     public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = [], markHeld: Double? = nil) {

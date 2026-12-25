@@ -279,6 +279,9 @@ public final class PhoneApp: PushHost {
         case let .subthread(parent, child)?:
             shell.select(.thread(parent))
             shell.push(.subthread(child))
+        case let .over(under, page)?:
+            shell.select(under)
+            shell.push(page)
         case let .channel(name)?: if let channel = me.channels.first(where: { $0.name == name }) { shell.select(.channel(channel.id)) }
         case let .newThread(name)?:
             let channel = name.flatMap { name in me.channels.first { $0.name == name }?.id }

@@ -31,6 +31,9 @@ public struct LiveScreens: PhoneScreens {
         public var search: @MainActor (Context) -> AnyView
         /// Every thread at work across the person's channels, pushed over Home.
         public var working: @MainActor (Context) -> AnyView
+        /// A thread's artifacts, by the thread's id; one artifact's preview, by its id.
+        public var artifacts: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
+        public var artifact: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifact($0), $1) }
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
         /// What a regular width shows beside a tab's list while none of its pages is open; nil, the shell's own line.
@@ -84,7 +87,7 @@ public struct LiveScreens: PhoneScreens {
         switch destination {
         case .account:
             AccountScreen(app: app)
-        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working:
+        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -99,6 +102,8 @@ public struct LiveScreens: PhoneScreens {
                 case let .newThread(channel): destinations.newThread(channel, context)
                 case .search: destinations.search(context)
                 case .working: destinations.working(context)
+                case let .artifacts(thread): destinations.artifacts(thread, context)
+                case let .artifact(id): destinations.artifact(id, context)
                 case .account: EmptyView()
                 }
             }

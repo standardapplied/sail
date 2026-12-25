@@ -22,6 +22,10 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case search
     /// Every thread at work across the person's channels, pushed over Home from its Working section.
     case working
+    /// A thread's artifacts, by the thread's id: pushed over the thread from its More menu.
+    case artifacts(thread: String)
+    /// One artifact's preview, by its id: pushed over the list or the conversation it was opened from.
+    case artifact(String)
 
     public var id: Self { self }
 
@@ -54,6 +58,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .newThread: "New thread"
         case .search: "Search"
         case .working: "Working"
+        case .artifacts: "Artifacts"
+        case .artifact: "Artifact"
         }
     }
 
@@ -68,6 +74,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .newThread: .compose
         case .search: .lens
         case .working: .home
+        case .artifacts, .artifact: .document
         }
     }
 

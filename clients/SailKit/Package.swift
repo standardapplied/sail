@@ -86,7 +86,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailSessionTests",
-            dependencies: ["SailSession", "SailAPI", "SailChat", "SailDesign", "SailKitTestSupport"],
+            dependencies: ["SailSession", "SailAPI", "SailChat", "SailDesign", "SailKitTestSupport", "SailTerminal"],
             swiftSettings: strict
         ),
         .testTarget(
