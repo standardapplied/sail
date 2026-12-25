@@ -207,6 +207,7 @@ enum ArtifactPreviewMeasure {
     static let bar = 2 * Look.hairline
     /// The glyph over an artifact's name on its page while its bytes arrive.
     static let glyph = TouchFont.SymbolSize.hero
-    /// The share confirmation's height: its title, a sentence of two lines and its buttons, with a sheet's padding.
+    /// The share confirmation's height before it is measured: its title, a sentence of two lines and its buttons, with a sheet's
+    /// padding.
     static let confirmation = 220.0
 }

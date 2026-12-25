@@ -41,6 +41,19 @@ enum ArtifactPage: Equatable {
         }
     }
 
+    /// Which of its states the page stands in, whatever its part come: what one state fading into the next follows, so the bytes
+    /// arriving move nothing but their line.
+    var step: Int {
+        switch self {
+        case .reading: 0
+        case .gone: 1
+        case .failed: 2
+        case .large: 3
+        case .arriving: 4
+        case .shown: 5
+        }
+    }
+
     /// Whether the page holds the bytes now: once the artifact is held, unless it waits for Download or the server said it is gone
     /// (which the store keeps said, a refusal of its bytes too, so nothing is fetched in the background of a gone page).
     var fetches: Bool {
@@ -86,35 +99,40 @@ public struct ArtifactPreviewView: View {
         let _ = session.watch([.artifacts, .downloads, .connection])
         let preview = session.store.artifactPreview(artifact)
         let page = ArtifactPage(preview, asked: asked)
-        content(page, preview)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                if case let .arriving(part) = page { ArrivingBar(part: part) }
-            }
-            .background(Color(look.surface))
-            .barTitle(preview.row?.title.text ?? " ")
-            .toolbar { bar(preview, page) }
-            .onAppear { holds(for: session.store).appear() }
-            // Covered by a page pushed over it, or its tab switched away, it is still on a stack and keeps its file; popped, it is on
-            // none, and gives it back. The shell's paths say which (``PhoneShellModel/holds(_:)``), as the page goes.
-            .onDisappear { holds?.disappear(onStack: shell?.holds(.artifact(artifact)) == true) }
-            .onChange(of: page.fetches ? preview.artifact.map { ArtifactPreviewHolds.Bytes($0, asked: asked) } : nil, initial: true) { _, bytes in
-                holds(for: session.store).want(bytes)
-            }
-            .onChange(of: page, initial: true) { _, page in
-                if confirmsShare, case let .shown(_, .refused(refused)) = page, confirming == nil { confirming = refused }
-            }
-            .sheet(item: $confirming) { refused in
-                if case let .shown(file, _) = page { ShareConfirmation(refused: refused, file: file) { confirming = nil } }
-            }
-            .onChange(of: session.store.artifactDeleted(artifact)) { _, deleted in if deleted { dismiss() } }
-            .refusal(preview.refused) { id in session.store.letGoDelete(of: id) }
-            .confirmationDialog(ArtifactWords.deleteTitle, isPresented: $deleting, titleVisibility: .visible) {
-                Button(ArtifactWords.delete, role: .destructive) { session.store.delete(artifact: artifact) }
-            } message: {
-                Text(ArtifactWords.deleteWords)
-            }
-            .accessibilityIdentifier("artifact-preview")
+        ZStack {
+            content(page, preview)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(page.step)
+                .transition(.opacity)
+        }
+        .easesSteps(on: page.step)
+        .overlay(alignment: .top) {
+            if case let .arriving(part) = page { ArrivingBar(part: part) }
+        }
+        .background(Color(look.surface))
+        .barTitle(preview.row?.title.text ?? " ")
+        .toolbar { bar(preview, page) }
+        .onAppear { holds(for: session.store).appear() }
+        // Covered by a page pushed over it, or its tab switched away, it is still on a stack and keeps its file; popped, it is on
+        // none, and gives it back. The shell's paths say which (``PhoneShellModel/holds(_:)``), as the page goes.
+        .onDisappear { holds?.disappear(onStack: shell?.holds(.artifact(artifact)) == true) }
+        .onChange(of: page.fetches ? preview.artifact.map { ArtifactPreviewHolds.Bytes($0, asked: asked) } : nil, initial: true) { _, bytes in
+            holds(for: session.store).want(bytes)
+        }
+        .onChange(of: page, initial: true) { _, page in
+            if confirmsShare, case let .shown(_, .refused(refused)) = page, confirming == nil { confirming = refused }
+        }
+        .sheet(item: $confirming) { refused in
+            if case let .shown(file, _) = page { ShareConfirmation(refused: refused, file: file) { confirming = nil } }
+        }
+        .onChange(of: session.store.artifactDeleted(artifact)) { _, deleted in if deleted { dismiss() } }
+        .refusal(preview.refused) { id in session.store.letGoDelete(of: id) }
+        .confirmationDialog(ArtifactWords.deleteTitle, isPresented: $deleting, titleVisibility: .visible) {
+            Button(ArtifactWords.delete, role: .destructive) { session.store.delete(artifact: artifact) }
+        } message: {
+            Text(ArtifactWords.deleteWords)
+        }
+        .accessibilityIdentifier("artifact-preview")
     }
 
     /// The page's holds, made once.
@@ -342,7 +360,7 @@ struct ShareConfirmation: View {
         }
         .padding(Look.Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.height(ArtifactPreviewMeasure.confirmation)])
+        .fittedSheet(first: ArtifactPreviewMeasure.confirmation)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("artifact-share-confirmation")
     }

@@ -63,8 +63,8 @@ struct ThreadRenameSheet: View {
     @State private var awaiting = false
     /// The launch's words are saved as it shows, once.
     @State private var saves: Bool
-    /// What it holds, measured: the sheet is as tall as that and no taller, standing over the keyboard.
-    @State private var height: Double
+    /// How tall it stands before what it holds is measured.
+    private let first: Double
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -75,30 +75,32 @@ struct ThreadRenameSheet: View {
         self.model = model
         _field = State(initialValue: launch.map(RenameField.init(typed:)) ?? RenameField(title: model.renameTitle))
         _saves = State(initialValue: launch != nil)
-        _height = State(initialValue: RenameMeasure.estimate(traits: UITraitCollection.current))
+        first = RenameMeasure.estimate(traits: UITraitCollection.current)
     }
 
     var body: some View {
         Watching(session, [.thread, .threads, .connection]) { _ in
             let outcome = model.renaming
+            let refusal = Self.refusal(outcome)
             VStack(alignment: .leading, spacing: RenameMeasure.gap) {
                 SheetSectionHead(RenameWords.head)
                 fieldView
-                if let refusal = Self.refusal(outcome) {
+                if let refusal {
                     Text(refusal)
                         .sailText(.small)
                         .foregroundStyle(Color(look.error))
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
                         .accessibilityIdentifier("rename-refusal")
                 }
                 buttons(busy: outcome == .underWay)
             }
+            .easesSteps(on: refusal)
             .padding(.horizontal, RenameMeasure.side)
             .padding(.top, RenameMeasure.underGrabber)
             .padding(.bottom, RenameMeasure.bottom)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+            .fittedSheet(first: first)
             .onChange(of: model.renameTitle) { _, title in field.follow(title) }
             .onChange(of: model.renameSettled(awaiting: awaiting)) { _, settled in if settled { dismiss() } }
         }
@@ -113,7 +115,6 @@ struct ThreadRenameSheet: View {
             }
         }
         .onDisappear { model.letGoRename() }
-        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("rename-sheet")
@@ -141,12 +142,10 @@ struct ThreadRenameSheet: View {
                 .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
                 .accessibilityIdentifier("rename-cancel")
             Button(action: save) {
-                HStack(spacing: RowButtonMeasure.spinnerGap) {
-                    if busy { ProgressView().controlSize(.mini).tint(Color(look.onInverse)) }
-                    Text(busy ? RenameWords.saving : RenameWords.save).lineLimit(1).fixedSize()
-                }
+                BusyLabel(RenameWords.save, busy: busy, saying: RenameWords.saving)
             }
             .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+            .disabled(busy)
             .accessibilityIdentifier("rename-save")
         }
     }

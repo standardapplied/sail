@@ -32,6 +32,14 @@ import Testing
         #expect(ArtifactPage(preview(artifact()), asked: false) == .arriving(0))
     }
 
+    /// The page fades from one state to the next, never as its bytes come: a part more is the same step.
+    @Test func bytesArrivingStayOneStepAndEachStateIsItsOwn() {
+        let file = URL(fileURLWithPath: "/tmp/demo.html")
+        #expect(ArtifactPage.arriving(0.25).step == ArtifactPage.arriving(0.75).step)
+        let pages: [SailPhoneChannels.ArtifactPage] = [.reading, .gone, .failed("No", again: false), .large, .arriving(0), .shown(file, .page)]
+        #expect(Set(pages.map(\.step)).count == pages.count)
+    }
+
     @Test func aLargeArtifactWaitsForDownloadAndAGoneOneKeepsItsHold() {
         let large = artifact(size: SessionStore.artifactFetchLimit + 1)
         #expect(ArtifactPage(preview(large), asked: false) == .large && !ArtifactPage(preview(large), asked: false).fetches)

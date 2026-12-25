@@ -10,7 +10,6 @@ struct RunNowSheet: View {
     let name: String
     let said: String
     let run: () -> Void
-    @State private var height = Look.Size.bar * 5
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
 
@@ -43,9 +42,7 @@ struct RunNowSheet: View {
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
-        .presentationDetents([.height(height)])
+        .fittedSheet(first: Look.Size.bar * 5)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("run-now-sheet")
