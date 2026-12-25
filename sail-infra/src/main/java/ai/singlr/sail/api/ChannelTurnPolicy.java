@@ -9,7 +9,6 @@ import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
 import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ChatItem;
-import ai.singlr.sail.engine.PersonAuthBundle;
 import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.Harnesses;
@@ -197,15 +196,22 @@ final class ChannelTurnPolicy implements TurnPolicy {
       String workspace,
       String harness,
       boolean force) {
-    var ownerId = threadId == null ? null : personalSkillOwner(threadId);
+    var skillOwnerId = threadId == null ? null : personalSkillOwner(threadId);
     if (runners != null && registry != null && threadId != null) {
       var runnerOpt = RunnerRpc.assignedRunner(runners, threadId);
       if (runnerOpt.isPresent()) {
         return prepareRemoteTurn(
-            runnerOpt.get(), threadId, channelId, ownerId, project, workspace, harness, force);
+            runnerOpt.get(), threadId, channelId, skillOwnerId, project, workspace, harness, force);
       }
     }
-    return prepareLocalTurn(channelId, ownerId, project + "-" + workspace, harness, force);
+    var container = project + "-" + workspace;
+    var mcpChanged = prepareLocalTurn(channelId, skillOwnerId, container, harness, force);
+    TurnPersonAuth.seedLocal(
+        shell,
+        TurnPersonAuth.resolveStore(db, personAuth),
+        container,
+        TurnPersonAuth.threadOwner(db, threadId));
+    return mcpChanged;
   }
 
   private boolean prepareRemoteTurn(
@@ -260,28 +266,38 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   void seedRemotePersonAuth(
       RunnerStore.Runner runner, String threadId, String project, String workspace) {
-    var ownerId = runners.threadOwner(threadId).orElse(null);
-    if (ownerId == null) {
-      return;
-    }
-    try {
-      var authStore = personAuth != null ? personAuth : PersonAuthStore.onThisBox();
-      var personDir = authStore.personDir(ownerId);
-      var packed = PersonAuthBundle.pack(personDir);
-      if (packed.isEmpty()) {
-        return;
-      }
-      var params = new LinkedHashMap<String, Object>();
-      params.put("project", project);
-      params.put("workspace", workspace);
-      params.put("thread_id", threadId);
-      params.put("files", packed);
-      RunnerRpc.invoke(registry, runner.id(), "auth.seed", params, Duration.ofSeconds(15));
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    } catch (Exception failed) {
-      ApiLog.unexpected("seeding remote person auth on runner " + runner.id(), failed);
-    }
+    TurnPersonAuth.seedRemote(
+        runners,
+        registry,
+        TurnPersonAuth.resolveStore(db, personAuth),
+        runner,
+        threadId,
+        project,
+        workspace);
+  }
+
+  @Override
+  public void seedThreadPersonAuth(String threadId) {
+    TurnPersonAuth.seedThread(
+        db, shell, runners, registry, TurnPersonAuth.resolveStore(db, personAuth), threadId);
+  }
+
+  @Override
+  public void ensureLocalSignInAuthMount(String container, String personId) {
+    TurnPersonAuth.seedLocal(
+        shell, TurnPersonAuth.resolveStore(db, personAuth), container, personId);
+  }
+
+  @Override
+  public boolean captureLocalSignInAuth(String container, String personId, String harness) {
+    return TurnPersonAuth.captureLocal(
+        db,
+        shell,
+        TurnPersonAuth.resolveStore(db, personAuth),
+        container,
+        personId,
+        harness,
+        clock.instant());
   }
 
   @Override

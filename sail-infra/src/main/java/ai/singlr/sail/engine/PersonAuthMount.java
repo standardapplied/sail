@@ -72,12 +72,26 @@ public final class PersonAuthMount {
    */
   public static void give(ShellExec shell, String container, String ownerId)
       throws IOException, InterruptedException, TimeoutException {
+    give(shell, container, ownerId, PersonAuthStore.onThisBox());
+  }
+
+  /**
+   * Same as {@link #give(ShellExec, String, String)}, resolving {@code ownerId}'s directory from
+   * {@code authStore}.
+   */
+  public static void give(
+      ShellExec shell, String container, String ownerId, PersonAuthStore authStore)
+      throws IOException, InterruptedException, TimeoutException {
     if (shell.isDryRun() || isTemplate(container) || Strings.isBlank(ownerId)) {
+      return;
+    }
+    var store = authStore != null ? authStore : PersonAuthStore.onThisBox();
+    if (store.root() == null) {
       return;
     }
     var locks = SailPaths.locksDir();
     try (var held = hold(shell, locks, container)) {
-      var personDir = PersonAuthStore.onThisBox().personDir(ownerId);
+      var personDir = store.personDir(ownerId);
       attach(shell, locks, container, personDir);
       seedIntoContainer(shell, container);
     }

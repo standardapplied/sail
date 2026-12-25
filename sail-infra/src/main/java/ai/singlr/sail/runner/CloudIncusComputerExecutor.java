@@ -413,11 +413,17 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
                   ContainerExec.DEV_GID,
                   "--mode",
                   "0600"));
-          var mtimeSec = Files.getLastModifiedTime(file).toInstant().getEpochSecond();
-          if (mtimeSec > 0) {
+          var mtime = Files.getLastModifiedTime(file).toInstant();
+          if (mtime.isAfter(java.time.Instant.EPOCH)) {
+            var formatted =
+                String.format(
+                    java.util.Locale.ROOT,
+                    "@%d.%03d",
+                    mtime.getEpochSecond(),
+                    mtime.getNano() / 1_000_000);
             cli.runOrThrow(
                 ContainerExec.asDevUser(
-                    instance, List.of("touch", "-d", "@" + mtimeSec, "--", targetPath)),
+                    instance, List.of("touch", "-d", formatted, "--", targetPath)),
                 "touch " + targetPath);
           }
         }
@@ -450,7 +456,8 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
             + " [ \"$sz\" -gt 0 ] && [ \"$sz\" -le "
             + PersonAuthBundle.MAX_FILE_BYTES
             + " ] || continue;"
-            + " mt=$(stat -c '%Y' -- \"$f\" 2>/dev/null) || continue;"
+            + " mt=$(stat -c '%.3Y' -- \"$f\" 2>/dev/null"
+            + " || stat -c '%Y' -- \"$f\" 2>/dev/null) || continue;"
             + " b64=$(base64 -- \"$f\" 2>/dev/null | tr -d '\\r\\n') || continue;"
             + " printf '%s\\t%s\\t%s\\n' \"$mt\" \"$f\" \"$b64\"; done";
     var cmd = new ArrayList<String>();
@@ -492,15 +499,10 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
       if (firstTab <= 0 || secondTab <= firstTab + 1) {
         continue;
       }
-      long mtimeSec;
-      try {
-        mtimeSec = Long.parseLong(line.substring(0, firstTab).strip());
-      } catch (NumberFormatException bad) {
-        continue;
-      }
+      var mtimeMs = PersonAuthBundle.parseMtimeMillis(line.substring(0, firstTab).strip());
       var rel = line.substring(firstTab + 1, secondTab).strip();
       var b64 = line.substring(secondTab + 1).strip();
-      if (mtimeSec <= 0
+      if (mtimeMs <= 0
           || !PersonAuthBundle.isAllowedRelativePath(rel, allowed)
           || b64.isEmpty()
           || b64.length() > maxEncoded) {
@@ -518,7 +520,7 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
         continue;
       }
       totalBytes += decoded.length;
-      out.put(rel, Map.of("b64", b64, "mtime", mtimeSec));
+      out.put(rel, Map.of("b64", b64, "mtime", mtimeMs / 1_000L, "mtime_ms", mtimeMs));
     }
     return out;
   }

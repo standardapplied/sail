@@ -81,4 +81,23 @@ import Testing
             }
         }
     }
+
+    /// `agent_signed_out` notes carry `for_person` (U3) alongside `agent` and short guided copy (P9/U2),
+    /// while older servers omitting `for_person` remain decodable and omit `for_person` on re-encode.
+    @Test func signedOutNoteFrameCarriesAgentAndForPerson() throws {
+        let data = try #require(try Goldens.object("wire-next/stream-message-added-signed-out.json")["data"] as? [String: Any])
+        let objectDict = try #require(data["object"] as? [String: Any])
+        let object = try JSONSerialization.data(withJSONObject: objectDict)
+        let message = try SailJSON.decode(ChannelMessage.self, from: object, route: "stream-message-added-signed-out")
+        #expect(message.signedOut == ChannelMessage.SignedOut(agent: "claude-code", forPerson: "fde_00000000000000000000000000000001"))
+        #expect(message.text == "Claude Code is not signed in. Sign in, then send your next message.")
+
+        var legacyDict = objectDict
+        legacyDict.removeValue(forKey: "for_person")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
+        let legacy = try SailJSON.decode(ChannelMessage.self, from: legacyData, route: "stream-message-added-signed-out-legacy")
+        #expect(legacy.signedOut == ChannelMessage.SignedOut(agent: "claude-code", forPerson: nil))
+        let reencoded = try #require(try JSONSerialization.jsonObject(with: SailJSON.encode(legacy)) as? [String: Any])
+        #expect(reencoded["for_person"] == nil)
+    }
 }

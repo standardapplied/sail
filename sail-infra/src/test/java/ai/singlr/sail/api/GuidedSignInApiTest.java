@@ -475,6 +475,19 @@ class GuidedSignInApiTest {
                   "1. Open https://auth.openai.com/codex/device\r\n"
                       + "2. Enter one-time code\r\n   ABCD-9876\r\n");
               codexDoneGate.await(5, TimeUnit.SECONDS);
+              var authStore = PersonAuthStore.beside(bench.stores.db().path());
+              var codexAuth =
+                  Files.createDirectories(authStore.personDir(bench.samId).resolve(".codex"))
+                      .resolve("auth.json");
+              Files.writeString(codexAuth, "{\"token\":\"codex-p6\"}");
+              AgentAuthStore.recordCaptured(
+                  bench.stores.db(),
+                  bench.stores.streamLog(),
+                  bench.samId,
+                  "codex",
+                  bench.stores.fdes().logins(),
+                  authStore,
+                  bench.stores.clock().instant());
               host.write(new PtyMessage.SessionEnded("exited(0)"));
             } catch (Exception ignored) {
               var unused = ignored;

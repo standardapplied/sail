@@ -97,8 +97,8 @@ public final class PersonAuthBundle {
       if (!(meta.get("b64") instanceof String b64) || b64.length() > maxEncodedLength) {
         continue;
       }
-      var mtimeSec = meta.get("mtime") instanceof Number n ? n.longValue() : 0L;
-      if (mtimeSec <= 0) {
+      var mtime = PersonAuthBundleWriter.parseBundleMtime(meta);
+      if (mtime == null) {
         continue;
       }
       byte[] bytes;
@@ -112,7 +112,7 @@ public final class PersonAuthBundle {
       }
       count++;
       totalBytes += bytes.length;
-      if (PersonAuthBundleWriter.writeIfNewer(realRoot, rel, bytes, mtimeSec)) {
+      if (PersonAuthBundleWriter.writeIfNewer(realRoot, rel, bytes, mtime)) {
         updated++;
       }
     }
@@ -121,6 +121,14 @@ public final class PersonAuthBundle {
 
   public static boolean isAllowedRelativePath(String rel, List<String> prefixes) {
     return PersonAuthBundleWriter.isAllowedRelativePath(rel, prefixes);
+  }
+
+  /**
+   * Parses GNU {@code stat -c '%.3Y'} or {@code '%Y'} epoch timestamp output into epoch
+   * milliseconds (0 on invalid input).
+   */
+  public static long parseMtimeMillis(String raw) {
+    return PersonAuthBundleWriter.parseMtimeMillis(raw);
   }
 
   private static void addFile(
@@ -146,7 +154,15 @@ public final class PersonAuthBundle {
       return;
     }
     totalBytes[0] += bytes.length;
-    var mtime = Files.getLastModifiedTime(realFile).toInstant().getEpochSecond();
-    out.put(rel, Map.of("b64", Base64.getEncoder().encodeToString(bytes), "mtime", mtime));
+    var mtime = Files.getLastModifiedTime(realFile).toInstant();
+    out.put(
+        rel,
+        Map.of(
+            "b64",
+            Base64.getEncoder().encodeToString(bytes),
+            "mtime",
+            mtime.getEpochSecond(),
+            "mtime_ms",
+            mtime.toEpochMilli()));
   }
 }

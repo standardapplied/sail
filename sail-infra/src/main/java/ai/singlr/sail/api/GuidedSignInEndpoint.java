@@ -52,12 +52,13 @@ final class GuidedSignInEndpoint {
 
   static GuidedSignInManager live(
       MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
       Optional<TerminalTickets> terminal,
       Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
     return new GuidedSignInManager(
         GuidedSignInPty.live(terminal, remoteTerminal),
         stores.clock(),
-        () -> drainExternalRelay(stores.hub(), stores.streamLog(), 50));
+        new GuidedSignInCompletion(stores, turns, null));
   }
 
   static void drainExternalRelay(StreamHub hub, StreamLog log, int batchSize) {
@@ -83,9 +84,12 @@ final class GuidedSignInEndpoint {
       computers.checkLocalThreadOwner(personId, threadId);
     }
     var target = turns.computers().prepareSignIn(personId, harness.yamlName(), threadId);
+    if (target.runnerId() == null) {
+      turns.ensureLocalSignInAuthMount(target.project() + "-" + target.workspace(), personId);
+    }
     var credential = ApiAuth.credentialOf(exchange);
     var handle = computers.handleOf(personId);
-    var snapshot = manager.start(personId, credential, handle, harness, target);
+    var snapshot = manager.start(personId, credential, handle, harness, threadId, target);
     var bodyMap = toWire(snapshot);
     var response =
         snapshot.state() == GuidedSignInManager.State.COMPLETED
