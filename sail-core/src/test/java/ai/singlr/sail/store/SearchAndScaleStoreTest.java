@@ -362,22 +362,8 @@ class SearchAndScaleStoreTest {
           String.join(
               "\n",
               db.query(
-                  "EXPLAIN QUERY PLAN WITH hits AS ("
-                      + " SELECT rowid AS fts_rowid,"
-                      + " CAST(ROUND(bm25(messages_fts) * 1000000) AS INTEGER) AS rank_key"
-                      + " FROM messages_fts WHERE messages_fts MATCH ?1)"
-                      + " SELECT m.thread_id, f.id, r.id FROM hits"
-                      + " JOIN messages_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
-                      + " JOIN messages m ON m.thread_id = fm.thread_id AND m.seq = fm.seq"
-                      + " JOIN threads t ON t.id = m.thread_id"
-                      + " JOIN channels c ON c.id = t.channel_id AND c.archived_at IS NULL"
-                      + " JOIN channel_members cm"
-                      + "   ON cm.channel_id = t.channel_id AND cm.member_id = ?2"
-                      + "  AND cm.left_at IS NULL"
-                      + " LEFT JOIN fdes f ON f.id = m.author_id"
-                      + " LEFT JOIN routines r ON r.id = m.author_id"
-                      + " WHERE "
-                      + MessagingAccess.visible("?2")
+                  "EXPLAIN QUERY PLAN "
+                      + SearchStore.MESSAGES_BASE_QUERY_SQL
                       + " ORDER BY hits.rank_key ASC, m.at DESC, m.thread_id DESC, m.seq DESC"
                       + " LIMIT 21",
                   row -> row.text(3),

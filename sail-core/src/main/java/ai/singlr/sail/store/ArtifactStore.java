@@ -63,10 +63,11 @@ public final class ArtifactStore {
       map.put("content_hash", contentHash);
       map.put("size_bytes", sizeBytes);
       map.put("scope", scope.wire());
-      if (channelId != null) {
+      if (channelId != null && scope != ArtifactKinds.Scope.COMPANY) {
         map.put("channel_id", channelId);
       }
-      if (threadId != null) {
+      if (threadId != null
+          && (scope == ArtifactKinds.Scope.THREAD || scope == ArtifactKinds.Scope.PERSON)) {
         map.put("thread_id", threadId);
       }
       map.put("owner_id", ownerId);
@@ -130,24 +131,16 @@ public final class ArtifactStore {
     }
   }
 
-  private static final String SELECT_COLS =
+  static final String SELECT_VISIBLE_COLS =
       "SELECT a.id, a.title, a.kind, a.mime_type, a.filename, a.content_hash, a.size_bytes,"
-          + " a.scope, a.channel_id, a.thread_id, a.owner_id, a.created_by, a.workspace_path,"
+          + " a.scope, "
+          + ArtifactVisibility.visibleChannelIdExpr("?1")
+          + ", "
+          + ArtifactVisibility.visibleThreadIdExpr("?1")
+          + ", a.owner_id, a.created_by, a.workspace_path,"
           + " a.source_url, a.meta_json, a.created_at, a.updated_at FROM artifacts a ";
 
-  private static final String VISIBILITY_CLAUSE =
-      " (a.scope = 'company'"
-          + " OR (a.scope = 'person' AND a.owner_id = ?1)"
-          + " OR (a.scope = 'channel' AND EXISTS ("
-          + "     SELECT 1 FROM channel_members cm"
-          + "     WHERE cm.channel_id = a.channel_id AND cm.member_id = ?1))"
-          + " OR (a.scope = 'thread' AND EXISTS ("
-          + "     SELECT 1 FROM threads t"
-          + "     JOIN channel_members cm ON cm.channel_id = t.channel_id AND cm.member_id = ?1"
-          + "     WHERE t.id = a.thread_id"
-          + "       AND (t.visibility = 'channel' OR t.owner_id = ?1 OR EXISTS ("
-          + "           SELECT 1 FROM thread_participants tp"
-          + "           WHERE tp.thread_id = t.id AND tp.member_id = ?1))))) ";
+  static final String VISIBILITY_CLAUSE = " " + ArtifactVisibility.clause("?1") + " ";
 
   private final Sqlite db;
   private final BlobStore blobs;
@@ -222,27 +215,15 @@ public final class ArtifactStore {
                 metaJson,
                 nowMs,
                 nowMs);
-            var artifact =
-                new Artifact(
-                    id,
-                    title,
-                    kind,
-                    mimeType,
-                    filename,
-                    hash,
-                    size,
-                    scope,
-                    resolved.channelId(),
-                    resolved.threadId(),
-                    req.ownerId(),
-                    createdBy,
-                    workspacePath,
-                    sourceUrl,
-                    req.meta() == null ? Map.of() : Map.copyOf(req.meta()),
-                    now,
-                    now);
-            var seq = ArtifactEvents.emitPublished(db, streamLog, artifact, resolved, now);
-            return new Positioned<>(artifact, seq);
+            var projected =
+                db.queryOne(
+                        SELECT_VISIBLE_COLS + "WHERE a.id = ?2",
+                        ArtifactStore::mapRow,
+                        req.ownerId(),
+                        id)
+                    .orElseThrow();
+            var seq = ArtifactEvents.emitPublished(db, streamLog, projected, resolved, now);
+            return new Positioned<>(projected, seq);
           });
     }
   }
@@ -256,7 +237,7 @@ public final class ArtifactStore {
         () -> {
           var found =
               db.queryOne(
-                  SELECT_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
+                  SELECT_VISIBLE_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
                   ArtifactStore::mapRow,
                   personId,
                   artifactId.strip());
@@ -275,7 +256,7 @@ public final class ArtifactStore {
     var limit = filter.limit() <= 0 ? DEFAULT_LIMIT : Math.min(filter.limit(), MAX_LIMIT);
     return db.read(
         () -> {
-          var sql = new StringBuilder(SELECT_COLS);
+          var sql = new StringBuilder(SELECT_VISIBLE_COLS);
           var params = new ArrayList<Object>();
           params.add(personId); // ?1
 
@@ -287,7 +268,7 @@ public final class ArtifactStore {
             if (ftsQuery != null && !ftsQuery.isEmpty()) {
               sql.append(
                   "JOIN artifacts_fts_map fm ON fm.artifact_id = a.id"
-                      + " JOIN artifacts_fts f ON f.rowid = fm.fts_rowid ");
+                      + " JOIN artifacts_fts ON artifacts_fts.rowid = fm.fts_rowid ");
             } else {
               likePattern =
                   "%"
@@ -322,11 +303,17 @@ public final class ArtifactStore {
           }
           if (!Strings.isBlank(filter.channelId())) {
             params.add(filter.channelId().strip());
-            sql.append(" AND a.channel_id = ?").append(params.size());
+            sql.append(" AND a.scope != 'company' AND a.channel_id = ?")
+                .append(params.size())
+                .append(" AND ")
+                .append(ArtifactVisibility.channelMemberExists("?1"));
           }
           if (!Strings.isBlank(filter.threadId())) {
             params.add(filter.threadId().strip());
-            sql.append(" AND a.thread_id = ?").append(params.size());
+            sql.append(" AND a.thread_id = ?")
+                .append(params.size())
+                .append(" AND ")
+                .append(ArtifactVisibility.threadVisibleExists("?1"));
           }
           if (!Strings.isBlank(filter.ownerId())) {
             params.add(filter.ownerId().strip());
@@ -368,7 +355,7 @@ public final class ArtifactStore {
         () -> {
           var existing =
               db.queryOne(
-                      SELECT_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
+                      SELECT_VISIBLE_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
                       ArtifactStore::mapRow,
                       personId,
                       artifactId)
@@ -381,7 +368,11 @@ public final class ArtifactStore {
               now.toEpochMilli(),
               artifactId);
           var updated =
-              db.queryOne(SELECT_COLS + "WHERE a.id = ?1", ArtifactStore::mapRow, artifactId)
+              db.queryOne(
+                      SELECT_VISIBLE_COLS + "WHERE a.id = ?2",
+                      ArtifactStore::mapRow,
+                      personId,
+                      artifactId)
                   .orElseThrow();
           return new Positioned<>(updated, streamLog.position());
         });
@@ -393,7 +384,7 @@ public final class ArtifactStore {
         () -> {
           var existing =
               db.queryOne(
-                      SELECT_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
+                      SELECT_VISIBLE_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
                       ArtifactStore::mapRow,
                       personId,
                       artifactId)
