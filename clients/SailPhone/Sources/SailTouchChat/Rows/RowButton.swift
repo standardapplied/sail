@@ -9,7 +9,6 @@ public enum RowButtonMeasure {
     public static let height = Look.Size.controlRegular
     public static let touch = Look.Size.bar
     public static let padding = Look.Space.m
-    public static let spinnerGap = Look.Space.xs
     /// The least room above and below its words inside its edge, as they grow past its height.
     public static let wordsInset = Look.Space.xs
     /// The room above and below what it draws that is still its own to press.
@@ -26,21 +25,21 @@ public enum RowButtonMeasure {
 public struct RowButton: View {
     let words: String
     let busy: Bool
+    let busyWords: String?
     let action: () -> Void
     @Environment(\.look) private var look
 
-    public init(_ words: String, busy: Bool = false, action: @escaping () -> Void) {
+    /// `busyWords` says the work while it is busy ("Adding"), the button kept as wide as the wider of its two lines.
+    public init(_ words: String, busy: Bool = false, saying busyWords: String? = nil, action: @escaping () -> Void) {
         self.words = words
         self.busy = busy
+        self.busyWords = busyWords
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
-            HStack(spacing: RowButtonMeasure.spinnerGap) {
-                if busy { ProgressView().controlSize(.mini).tint(Color(look.textSecondary)) }
-                Text(words).lineLimit(1).fixedSize()
-            }
+            BusyLabel(words, busy: busy, saying: busyWords)
         }
         .buttonStyle(RowButtonStyle(look: look))
         .disabled(busy)
@@ -61,6 +60,7 @@ public struct RowButtonStyle: ButtonStyle {
         configuration.label
             .sailText(.small.weighted(.medium))
             .foregroundStyle(Color(look.text))
+            .tint(Color(look.textSecondary))
             .padding(.horizontal, RowButtonMeasure.padding)
             // At least a regular control's height, taller as Dynamic Type grows its words, which never leave its edge.
             .padding(.vertical, RowButtonMeasure.wordsInset)

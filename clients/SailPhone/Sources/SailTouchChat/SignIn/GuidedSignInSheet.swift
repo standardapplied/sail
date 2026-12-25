@@ -55,12 +55,10 @@ struct GuidedSignInSheet: View {
     let model: GuidedSignIns
     let harness: String
     let host: SignInHost
-    @State private var height = GuidedSignInMeasure.first
     @State private var copied = false
     @Environment(\.look) private var look
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let flow = model.flow(of: harness)
@@ -69,13 +67,12 @@ struct GuidedSignInSheet: View {
             SheetSectionHead(GuidedSignInWords.head(flow?.named ?? ""))
             if let flow { stage(of: flow).transition(.opacity) }
         }
-        .animation(eased, value: flow.map(Self.step))
+        .easesSteps(on: flow.map(Self.step))
         .padding(.horizontal, GuidedSignInMeasure.side)
         .padding(.top, GuidedSignInMeasure.underGrabber)
         .padding(.bottom, GuidedSignInMeasure.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: Double.self) { $0.size.height } action: { tall in withAnimation(eased) { height = tall } }
+        .fittedSheet(first: GuidedSignInMeasure.first)
         .background(Color(look.surface))
         .onChange(of: scenePhase, initial: true) { _, phase in model.front(phase == .active) }
         .task(id: model.polls) {
@@ -92,7 +89,6 @@ struct GuidedSignInSheet: View {
         }
         .onDisappear { model.disappeared(harness, from: host) }
         .interactiveDismissDisabled(busy)
-        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("guided-sign-in-sheet")
@@ -101,11 +97,6 @@ struct GuidedSignInSheet: View {
     /// Whether a code is on its way or being checked: the sheet is then not put away, by a swipe or by Cancel.
     private static func busy(_ flow: GuidedFlow) -> Bool {
         if case let .pasting(paste) = flow.stage { paste.busy } else { false }
-    }
-
-    /// How one step gives way to the next, and the sheet's height with it: none where the person asked for less motion.
-    private var eased: Animation? {
-        reduceMotion ? nil : .snappy(duration: Look.Timing.fold)
     }
 
     /// Which step the sheet shows: what its easing follows, so typing a code or a code's sending eases nothing.
@@ -247,12 +238,7 @@ struct GuidedSignInSheet: View {
         return Button {
             if again { model.tryAgain(harness) } else { model.submit(harness) }
         } label: {
-            HStack(spacing: RowButtonMeasure.spinnerGap) {
-                if paste.busy { ProgressView().controlSize(.mini).tint(Color(look.textTertiary)) }
-                Text(paste.busy ? GuidedSignInWords.submitting : again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+            BusyLabel(again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit, busy: paste.busy, saying: GuidedSignInWords.submitting)
         }
         .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .disabled(!again && !model.sends(harness))
@@ -328,11 +314,7 @@ struct GuidedSignInSheet: View {
     /// its page is on its way.
     private func continueInBrowser(_ flow: GuidedFlow, busy: Bool = false) -> some View {
         Button { open(flow) } label: {
-            HStack(spacing: RowButtonMeasure.spinnerGap) {
-                if busy { ProgressView().controlSize(.mini).tint(Color(look.textTertiary)) }
-                Text(GuidedSignInWords.continueInBrowser).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
+            BusyLabel(GuidedSignInWords.continueInBrowser, busy: busy).frame(maxWidth: .infinity)
         }
         .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .disabled(busy)
