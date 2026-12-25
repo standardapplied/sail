@@ -22,9 +22,9 @@ public struct ThreadRef: Equatable, Sendable {
 
     /// The words it is shown by: the artifact's title where it is held, else the label sent, else the last part of its id.
     public var words: String {
-        if let artifact { return artifact.title }
-        if let label = ref.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty { return label }
-        return ref.id.split(separator: "/").last.map(String.init) ?? ref.id
+        if let artifact { return ArtifactWords.clean(artifact.title) }
+        if let label = ref.label.map(ArtifactWords.clean)?.trimmingCharacters(in: .whitespaces), !label.isEmpty { return label }
+        return ArtifactWords.clean(ref.id.split(separator: "/").last.map(String.init) ?? ref.id)
     }
 
     public var opens: Opens {
@@ -35,10 +35,9 @@ public struct ThreadRef: Equatable, Sendable {
         }
     }
 
-    /// The kind of artifact it names: the held artifact's, else the one its words' extension says as the server infers it from a file's
-    /// name (`ArtifactKinds.inferKind`), else a file.
-    public var artifactKind: Artifact.Kind {
-        if case let .known(kind)? = artifact?.kind { return kind }
-        return ArtifactWords.kind(ofFile: words)
+    /// The kind of artifact it names, where the artifact is held; never guessed from a label, which is the sender's words.
+    public var artifactKind: Artifact.Kind? {
+        guard case let .known(kind)? = artifact?.kind else { return artifact == nil ? nil : .file }
+        return kind
     }
 }

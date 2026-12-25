@@ -15,6 +15,8 @@ public struct ArtifactsScreenView: View {
     let session: PhoneSession
     let thread: String
     @State private var deleting: ArtifactRow?
+    /// The page's hold of the thread's list, taken while it shows (``PairedHold``).
+    @State private var hold: PairedHold<String>?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -29,14 +31,23 @@ public struct ArtifactsScreenView: View {
         }
         .background(Color(look.surface))
         .barTitle(ArtifactWords.title)
-        .task(id: thread) { session.store.list(artifactsOf: thread) }
-        .onDisappear { session.store.unlist(artifactsOf: thread) }
+        .onAppear { listHold().appear() }
+        .onDisappear { hold?.disappear() }
         .confirmationDialog(ArtifactWords.deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { row in
             Button(ArtifactWords.delete, role: .destructive) { session.store.delete(artifact: row.id) }
         } message: { _ in
             Text(ArtifactWords.deleteWords)
         }
         .accessibilityIdentifier("artifacts-screen")
+    }
+
+    private func listHold() -> PairedHold<String> {
+        if let hold { return hold }
+        let store = session.store
+        let made = PairedHold<String>(take: { store.list(artifactsOf: $0) }, give: { store.unlist(artifactsOf: $0) })
+        made.want(thread)
+        hold = made
+        return made
     }
 
     @ViewBuilder
@@ -52,12 +63,12 @@ public struct ArtifactsScreenView: View {
         case let (rows?, _) where rows.isEmpty && !screen.more:
             ArtifactLack(title: ArtifactWords.none, words: ArtifactWords.noneWords, again: nil)
         case let (rows?, failed):
-            list(rows, more: screen.more, failed: failed)
+            list(rows, more: screen.more, next: screen.next, failed: failed)
                 .refusal(screen.refused) { id in session.store.letGoDelete(of: id) }
         }
     }
 
-    private func list(_ rows: [ArtifactRow], more: Bool, failed: SailError?) -> some View {
+    private func list(_ rows: [ArtifactRow], more: Bool, next: String?, failed: SailError?) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
@@ -78,7 +89,7 @@ public struct ArtifactsScreenView: View {
                 } else if more {
                     TouchSkeletonRows([.page(glyph: true), .page(glyph: true)])
                         .padding(.horizontal, Look.Space.xl)
-                        .task(id: rows.last?.id) { session.store.moreArtifacts(of: thread) }
+                        .task(id: next) { session.store.moreArtifacts(of: thread) }
                 }
             }
             .padding(.vertical, Look.Space.s)

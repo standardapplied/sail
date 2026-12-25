@@ -124,7 +124,7 @@ struct ArtifactCard: View {
 
     var body: some View {
         Button(action: open) {
-            ArtifactRowContent(kind: ref.artifactKind, title: ref.words, detail: detail)
+            ArtifactRowContent(kind: ref.artifactKind ?? .file, title: ref.words, detail: detail)
                 .padding(.horizontal, Look.Space.m)
                 .padding(.vertical, Look.Space.s)
                 .frame(minHeight: Look.Size.bar)
@@ -136,9 +136,10 @@ struct ArtifactCard: View {
         .accessibilityIdentifier("artifact-card")
     }
 
-    /// The held artifact's kind and size; before it is held, its kind as its name says.
+    /// The held artifact's kind and size; before it is held (or where it is on no page the thread's list read), a neutral word and
+    /// glyph, never a kind guessed from the sender's label: the preview reads it by its id.
     private var detail: String {
-        guard let artifact = ref.artifact else { return ArtifactWords.name(of: .known(ref.artifactKind)) }
+        guard let artifact = ref.artifact else { return ArtifactWords.artifact }
         return [ArtifactWords.name(of: artifact.kind), ArtifactWords.size(artifact.sizeBytes)].joined(separator: " · ")
     }
 }

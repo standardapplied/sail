@@ -214,8 +214,13 @@ public final class SessionStore {
     var artifactsNext: [String: String] = [:]
     /// The threads whose artifacts a screen lists, by how many screens do: each read again after a break while one does.
     var artifactLists: [String: Int] = [:]
-    /// Artifacts read alone, by id, for a screen that shows one no list holds (a message's reference to it).
+    /// Artifacts read alone, by id, for a screen that shows one (a preview, opened from a list or a message's reference to it).
     public internal(set) var artifactsRead: [String: Artifact] = [:]
+    /// The artifacts a screen shows, by how many screens do (``keep(artifact:)``): each read alone again after a break.
+    var artifactKeeps: [String: Int] = [:]
+    /// The artifacts the server said it has not for the person (not found, or forbidden): said so until a read finds them again,
+    /// across breaks, which let every other failure go.
+    var artifactsGone: Set<String> = []
     /// The artifacts the person deleted, which no list held or read later than the delete shows again.
     var artifactsDeleted: Set<String> = []
     /// The person's deletes of artifacts on their way, or refused, by artifact.

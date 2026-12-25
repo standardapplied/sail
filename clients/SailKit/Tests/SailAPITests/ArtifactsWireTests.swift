@@ -28,9 +28,10 @@ private final class OneStream: Transport {
     private let headers: [String: String]
     private let chunks: [[UInt8]]
     private let breaks: Bool
+    private let hangs: Bool
 
-    init(status: Int = 200, headers: [String: String] = [:], chunks: [[UInt8]] = [], breaks: Bool = false) {
-        (self.status, self.headers, self.chunks, self.breaks) = (status, headers, chunks, breaks)
+    init(status: Int = 200, headers: [String: String] = [:], chunks: [[UInt8]] = [], breaks: Bool = false, hangs: Bool = false) {
+        (self.status, self.headers, self.chunks, self.breaks, self.hangs) = (status, headers, chunks, breaks, hangs)
     }
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
@@ -39,12 +40,17 @@ private final class OneStream: Transport {
 
     func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
         sent.withLock { $0.append(request) }
-        let (chunks, breaks) = (chunks, breaks)
+        let (chunks, breaks, hangs) = (chunks, breaks, hangs)
         return HTTPStream(status: status, headers: headers, body: AsyncThrowingStream { body in
             for chunk in chunks { body.yield(chunk) }
-            body.finish(throwing: breaks ? URLError(.networkConnectionLost) : nil)
+            if !hangs { body.finish(throwing: breaks ? URLError(.networkConnectionLost) : nil) }
         })
     }
+}
+
+/// How many bytes a download has told, read from the test.
+private final class Arrived: Sendable {
+    let count = Mutex(0)
 }
 
 @Suite struct ArtifactsWireTests {
@@ -87,30 +93,81 @@ private final class OneStream: Transport {
         #expect(try Endpoint.deleteArtifact("art_q1").decode(HTTPResponse(status: 204, body: Data())) == NoContent())
     }
 
-    @Test func itsBytesAreAskedWithTheTokenInTheHeaderAloneAndTheHashHeld() async throws {
-        let transport = OneStream(status: 304)
-        let client = SailClient(transport: transport, token: "tok")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        #expect(try await client.download(artifact: "art_q1", to: file, holding: "abc") == .unchanged)
+    private func file() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    @Test func itsBytesAreAskedWithTheTokenInTheHeaderAlone() async throws {
+        let transport = OneStream(headers: ["content-length": "3"], chunks: [Array("abc".utf8)])
+        let into = file()
+        defer { try? FileManager.default.removeItem(at: into) }
+        #expect(try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: into, limit: 10) == 3)
         let sent = try #require(transport.sent.withLock { $0.first })
-        #expect(sent.route == "GET /v1/artifacts/art_q1/content")
-        #expect(sent.headers == ["Authorization": "Bearer tok", "If-None-Match": "\"abc\""])
-        #expect(!FileManager.default.fileExists(atPath: file.path), "an unchanged answer writes nothing")
+        #expect(sent.route == "GET /v1/artifacts/art_q1/content" && sent.headers == ["Authorization": "Bearer tok"])
+    }
+
+    @Test(arguments: [206, 304, 203]) func onlyAWholeAnswerIsTaken(status: Int) async throws {
+        let into = file()
+        await #expect(throws: SailError.unexpected(route: "GET /v1/artifacts/art_q1/content", status: status)) {
+            _ = try await SailClient(transport: OneStream(status: status, chunks: [Array("abc".utf8)]), token: "tok").download(artifact: "art_q1", to: into, limit: 10)
+        }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
     }
 
     @Test func itsBytesAreWrittenToTheFileAsTheyArriveAndTheirProgressTold() async throws {
         let transport = OneStream(headers: ["content-length": "6"], chunks: [Array("abc".utf8), Array("def".utf8)])
-        let told = Mutex<[Int]>([])
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let fetched = try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: file) { received, whole in
+        let told = Mutex<[Int]>([]), digested = Mutex<[UInt8]>([])
+        let into = file()
+        defer { try? FileManager.default.removeItem(at: into) }
+        let written = try await SailClient(transport: transport, token: "tok").download(
+            artifact: "art_q1", to: into, limit: 10, chunk: { bytes in digested.withLock { $0 += bytes } }
+        ) { received, whole in
             told.withLock { $0.append(received) }
             #expect(whole == 6)
         }
-        #expect(fetched == .written(bytes: 6))
-        #expect(try String(contentsOf: file, encoding: .utf8) == "abcdef")
-        #expect(told.withLock { $0 } == [3, 6])
-        #expect(transport.sent.withLock { $0.first?.headers["If-None-Match"] } == nil, "no hash held, none sent")
+        let read = try String(contentsOf: into, encoding: .utf8)
+        #expect(written == 6 && read == "abcdef")
+        #expect(told.withLock { $0 } == [3, 6] && digested.withLock { $0 } == Array("abcdef".utf8))
+    }
+
+    @Test func aLengthPastTheLimitIsRefusedBeforeAByteIsWritten() async throws {
+        let into = file()
+        await #expect(throws: SailError.self) {
+            _ = try await SailClient(transport: OneStream(headers: ["content-length": "11"], chunks: [Array("abc".utf8)]), token: "tok").download(artifact: "a", to: into, limit: 10)
+        }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
+    }
+
+    @Test func aBodyRunningPastItsLimitOrItsLengthIsCutAndRemoved() async throws {
+        for (headers, limit) in [([String: String](), 4), (["content-length": "4"], 10)] {
+            let into = file()
+            await #expect(throws: SailError.self) {
+                _ = try await SailClient(transport: OneStream(headers: headers, chunks: [Array("abc".utf8), Array("def".utf8)]), token: "tok").download(artifact: "a", to: into, limit: limit)
+            }
+            #expect(!FileManager.default.fileExists(atPath: into.path), "\(headers), limit \(limit)")
+        }
+    }
+
+    @Test func aBodyEndingShortOfItsLengthIsRemoved() async throws {
+        let into = file()
+        await #expect(throws: SailError.undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "it ended at 3 of 6 bytes"))) {
+            _ = try await SailClient(transport: OneStream(headers: ["content-length": "6"], chunks: [Array("abc".utf8)]), token: "tok").download(artifact: "a", to: into, limit: 10)
+        }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
+    }
+
+    @Test func aCancelWhileWaitingForAChunkRemovesThePartAndSaysSo() async throws {
+        let into = file()
+        let arrived = Arrived()
+        let downloading = Task { () async throws -> Int in
+            try await SailClient(transport: OneStream(chunks: [Array("abc".utf8)], hangs: true), token: "tok").download(artifact: "a", to: into, limit: 10, progress: { received, _ in
+                arrived.count.withLock { $0 = received }
+            })
+        }
+        while arrived.count.withLock({ $0 }) < 3 { await Task.yield() }
+        downloading.cancel()
+        await #expect(throws: SailError.unreachable("cancelled")) { _ = try await downloading.value as Int }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
     }
 
     @Test func aRefusalIsTheServersWordsAndWritesNoFile() async throws {
@@ -118,7 +175,7 @@ private final class OneStream: Transport {
         let transport = OneStream(status: 404, chunks: [body])
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         await #expect(throws: SailError.refused(Refusal(code: .known(.notFound), message: "Artifact not found."))) {
-            _ = try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: file)
+            _ = try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: file, limit: 10)
         }
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
@@ -128,7 +185,7 @@ private final class OneStream: Transport {
         let ended = Mutex(false)
         let client = SailClient(transport: OneStream(status: 401, chunks: [body]), token: "tok") { ended.withLock { $0 = true } }
         await #expect(throws: SailError.signIn(.ended)) {
-            _ = try await client.download(artifact: "art_q1", to: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+            _ = try await client.download(artifact: "art_q1", to: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), limit: 10)
         }
         #expect(ended.withLock { $0 })
     }
@@ -137,7 +194,7 @@ private final class OneStream: Transport {
         let transport = OneStream(chunks: [Array("abc".utf8)], breaks: true)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         await #expect(throws: SailError.self) {
-            _ = try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: file)
+            _ = try await SailClient(transport: transport, token: "tok").download(artifact: "art_q1", to: file, limit: 10)
         }
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }

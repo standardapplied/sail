@@ -19,8 +19,8 @@ enum ArtifactPage: Equatable {
     case large
     /// Its bytes arriving: the part come, of the whole.
     case arriving(Double)
-    /// Its bytes written, shown as ``ArtifactShow`` says.
-    case shown(URL, ArtifactShow)
+    /// Its bytes written and checked, shown as their sniff says (``ArtifactViewer``).
+    case shown(URL, ArtifactViewer)
 
     init(_ preview: ArtifactPreview, asked: Bool) {
         if preview.gone {
@@ -32,12 +32,12 @@ enum ArtifactPage: Equatable {
             return
         }
         switch preview.bytes {
-        case let .written(file)?: self = .shown(file, ArtifactShow(artifact))
+        case let .written(file, viewer)?: self = .shown(file, viewer)
         case let .failed(error)?: self = .failed(error.description, again: error.mayTryAgain)
         case let .arriving(received, told)?:
             let whole = told ?? artifact.sizeBytes
             self = .arriving(whole > 0 ? Double(received) / Double(whole) : 0)
-        case nil: self = artifact.sizeBytes > ArtifactShow.fetchLimit && !asked ? .large : .arriving(0)
+        case nil: self = artifact.sizeBytes > SessionStore.artifactFetchLimit && !asked ? .large : .arriving(0)
         }
     }
 
@@ -53,15 +53,15 @@ enum ArtifactPage: Equatable {
 
 /// One artifact, pushed full screen over the list or the conversation it was opened from, titled with its title: its bytes fetched as
 /// it opens (a large one when the person asks) with a thin line under the bar saying how far they have come, then shown as Quick Look,
-/// the text view or a page with no script (``ArtifactShow``). Share in the bar once the bytes are here; More holds Copy link where it
+/// the text view or a page with no script, as the bytes sniff (``ArtifactViewer``). Share in the bar once the bytes are here; More holds Copy link where it
 /// was exported and Delete for its owner. Gone, failed and too large are said in place, the server's words where it gave them.
 public struct ArtifactPreviewView: View {
     let session: PhoneSession
     let artifact: String
     /// The person asked for the bytes of one too large to fetch unasked.
     @State private var asked = false
-    /// The bytes held for this page, given back as it goes.
-    @State private var holding: Artifact?
+    /// The page's holds of the artifact and of its bytes, taken while it shows and given back as it goes.
+    @State private var holds: ArtifactPreviewHolds?
     @State private var deleting = false
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -83,10 +83,12 @@ public struct ArtifactPreviewView: View {
             .background(Color(look.surface))
             .barTitle(preview.artifact?.title ?? " ")
             .toolbar { bar(preview, page) }
-            .task(id: artifact) { session.store.read(artifact: artifact) }
-            .onChange(of: page.fetches ? preview.artifact : nil, initial: true) { _, held in hold(held) }
+            .onAppear { holds(for: session.store).appear() }
+            .onDisappear { holds?.disappear() }
+            .onChange(of: page.fetches ? ArtifactPreviewHolds.Bytes(artifact: preview.artifact, asked: asked) : nil, initial: true) { _, bytes in
+                holds(for: session.store).want(bytes)
+            }
             .onChange(of: session.store.artifactDeleted(artifact)) { _, deleted in if deleted { dismiss() } }
-            .onDisappear { hold(nil) }
             .refusal(preview.refused) { id in session.store.letGoDelete(of: id) }
             .confirmationDialog(ArtifactWords.deleteTitle, isPresented: $deleting, titleVisibility: .visible) {
                 Button(ArtifactWords.delete, role: .destructive) { session.store.delete(artifact: artifact) }
@@ -96,12 +98,12 @@ public struct ArtifactPreviewView: View {
             .accessibilityIdentifier("artifact-preview")
     }
 
-    /// The bytes of `held` held for this page, those of any other let go: one hold a page, given back as it goes.
-    private func hold(_ held: Artifact?) {
-        guard held?.id != holding?.id || held?.contentHash != holding?.contentHash else { return }
-        if let holding { session.store.close(bytesOf: holding.id) }
-        holding = held
-        if let held { session.store.open(bytesOf: held) }
+    /// The page's holds, made once.
+    private func holds(for store: SessionStore) -> ArtifactPreviewHolds {
+        if let holds { return holds }
+        let made = ArtifactPreviewHolds(artifact: artifact, store: store)
+        holds = made
+        return made
     }
 
     @ViewBuilder
@@ -126,12 +128,12 @@ public struct ArtifactPreviewView: View {
             }
         case .arriving:
             summary(preview) { EmptyView() }
-        case let .shown(file, show):
-            switch show {
+        case let .shown(file, viewer):
+            switch viewer {
             case .quickLook: QuickLookView(file: file).ignoresSafeArea(edges: .bottom)
             case .text: TextFileView(file: file)
             case .page: SafePage(file: file).ignoresSafeArea(edges: .bottom)
-            case .none:
+            case .shareOnly:
                 summary(preview) {
                     Text(ArtifactWords.noPreview).sailText(.small).foregroundStyle(Color(look.textSecondary))
                     ShareLink(item: file) { Text(ArtifactWords.share) }
@@ -163,7 +165,7 @@ public struct ArtifactPreviewView: View {
     }
 
     private func tryAgain(_ preview: ArtifactPreview) {
-        if let held = preview.artifact { session.store.fetchAgain(bytesOf: held) } else { session.store.retry(.artifact(artifact)) }
+        if let held = preview.artifact { session.store.fetchAgain(bytesOf: held, asked: asked) } else { session.store.retry(.artifact(artifact)) }
     }
 
     @ToolbarContentBuilder
@@ -203,19 +205,66 @@ private struct ReferredArtifacts: ViewModifier {
     let refers: Bool
     let thread: String
     let store: SessionStore
-    @State private var listed = false
+    @State private var hold: PairedHold<String>?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: refers, initial: true) { _, refers in
-                guard refers, !listed else { return }
-                listed = true
-                store.list(artifactsOf: thread)
-            }
-            .onDisappear {
-                guard listed else { return }
-                listed = false
-                store.unlist(artifactsOf: thread)
-            }
+            .onAppear { held().appear() }
+            .onDisappear { hold?.disappear() }
+            .onChange(of: refers, initial: true) { _, refers in held().want(refers ? thread : nil) }
+    }
+
+    private func held() -> PairedHold<String> {
+        if let hold { return hold }
+        let store = store
+        let made = PairedHold<String>(take: { store.list(artifactsOf: $0) }, give: { store.unlist(artifactsOf: $0) })
+        hold = made
+        return made
     }
 }
+
+/// A preview's two holds of the store, paired with its showing (``PairedHold``): the artifact kept while it shows (read alone
+/// again after a break), and its bytes while it shows and wants them, with whether the person pressed Download.
+@MainActor
+final class ArtifactPreviewHolds {
+    struct Bytes: Equatable {
+        let artifact: Artifact?
+        let asked: Bool
+    }
+
+    private let kept: PairedHold<String>
+    private let bytes: PairedHold<Bytes>
+    private let artifact: String
+
+    init(artifact: String, store: any ArtifactHolding) {
+        self.artifact = artifact
+        kept = PairedHold(take: { store.keep(artifact: $0) }, give: { store.release(artifact: $0) })
+        bytes = PairedHold(take: { if let held = $0.artifact { store.open(bytesOf: held, asked: $0.asked) } }, give: { if let held = $0.artifact { store.close(bytesOf: held.id) } })
+        kept.want(artifact)
+    }
+
+    func appear() {
+        kept.appear()
+        bytes.appear()
+    }
+
+    func disappear() {
+        bytes.disappear()
+        kept.disappear()
+    }
+
+    func want(_ wanted: Bytes?) {
+        bytes.want(wanted?.artifact == nil ? nil : wanted)
+    }
+}
+
+/// What a preview holds of the store: its artifact kept, and its bytes opened and closed.
+@MainActor
+protocol ArtifactHolding: AnyObject {
+    func keep(artifact id: String)
+    func release(artifact id: String)
+    func open(bytesOf artifact: Artifact, asked: Bool)
+    func close(bytesOf id: String)
+}
+
+extension SessionStore: ArtifactHolding {}

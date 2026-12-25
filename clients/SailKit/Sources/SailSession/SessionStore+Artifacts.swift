@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailTerminal
 import Synchronization
 
 /// A delete of an artifact the person asked for: on its way, or refused in the server's words.
@@ -14,7 +15,9 @@ public enum ArtifactDelete: Equatable, Sendable {
 public struct ArtifactDownload: Equatable, Sendable {
     public enum State: Equatable, Sendable {
         case arriving(received: Int, whole: Int?)
-        case written(URL)
+        /// Written whole, its length and SHA-256 the artifact's, in a file the app named from what its bytes sniff as, and how it may be
+        /// shown (``ArtifactViewer``).
+        case written(URL, ArtifactViewer)
         case failed(SailError)
     }
 
@@ -22,6 +25,22 @@ public struct ArtifactDownload: Equatable, Sendable {
     /// Where its bytes are written, in a folder of its own.
     public let file: URL
     public internal(set) var state: State
+}
+
+/// The SHA-256 of a download's bytes, fed as its chunks arrive from whichever thread they arrive on.
+private final class Digest: Sendable {
+    private let hash = Mutex(SHA256())
+
+    func update(_ bytes: [UInt8]) {
+        hash.withLock { $0.update(bytes) }
+    }
+
+    func hex() -> String {
+        hash.withLock { held in
+            let digest = held
+            return digest.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+    }
 }
 
 /// Lets a download's progress through once each hundredth, from whichever thread its chunks arrive on.
@@ -76,16 +95,44 @@ extension SessionStore {
         return artifactsRead[id]
     }
 
+    /// Whether the server said it has no artifact `id` for the person, as its read or its bytes were refused as not found or forbidden.
+    public func artifactGone(_ id: String) -> Bool {
+        if artifactsGone.contains(id) { return true }
+        guard case let .failed(.refused(refusal))? = downloads[id]?.state else { return false }
+        return [.known(.notFound), .known(.forbidden)].contains(refusal.code)
+    }
+
     /// Whether the person deleted artifact `id`: a screen of it goes.
     public func artifactDeleted(_ id: String) -> Bool {
         artifactsDeleted.contains(id)
     }
 
-    /// Artifact `id` read alone unless the store holds it: a screen opened on it from a message's reference.
-    public func read(artifact id: String) {
-        guard artifact(id) == nil, !artifactsDeleted.contains(id) else { return }
-        fetch(.artifact(id), { [client] () async throws(SailError) in try await client.read(.artifact(id)) }, still: { true }) { [self] answer, _ in
+    /// A screen shows artifact `id` (its preview): it is kept, read alone unless a list holds it, and read alone again after every break
+    /// while it is kept, whatever list holds it then; one the server no longer has for the person stays said so. Each call is matched
+    /// by ``release(artifact:)``.
+    public func keep(artifact id: String) {
+        artifactKeeps[id, default: 0] += 1
+        if let held = artifact(id) { artifactsRead[id] = held } else { read(artifact: id) }
+    }
+
+    /// A screen of artifact `id` went away; once none shows it, it is read alone no more.
+    public func release(artifact id: String) {
+        guard let count = artifactKeeps[id] else { return }
+        artifactKeeps[id] = count > 1 ? count - 1 : nil
+    }
+
+    /// Artifact `id` read alone, once at a time.
+    func read(artifact id: String) {
+        guard !artifactsDeleted.contains(id) else { return }
+        let failure: @MainActor (SailError) -> Void = { [self] error in
+            if case let .refused(refusal) = error, [.known(.notFound), .known(.forbidden)].contains(refusal.code) { artifactsGone.insert(id) }
+            failed[.artifact(id)] = error
+            onChange(.artifacts)
+        }
+        fetch(.artifact(id), failure: failure, { [client] () async throws(SailError) in try await client.read(.artifact(id)) }, still: { true }) { [self] answer, _ in
             guard !artifactsDeleted.contains(id) else { return }
+            failed[.artifact(id)] = nil
+            artifactsGone.remove(id)
             artifactsRead[id] = answer.artifact
         }
     }
@@ -129,17 +176,20 @@ extension SessionStore {
     /// An artifact published: it joins its thread's artifacts where they are held and the event is news to them.
     func apply(artifact change: Change) throws(SailError) -> Changed {
         let published = try change.object(Artifact.self)
-        guard let id = published.threadID ?? change.threadID, let held = artifacts[id], fresh(&artifactsAt[id], change.id) else { return [] }
+        guard let id = published.threadID ?? change.threadID, let held = artifacts[id], fresh(&artifactsAt[id], change.id),
+              !artifactsDeleted.contains(published.id) else { return [] }
         artifacts[id] = ([published] + held.filter { $0.id != published.id }).sorted(by: Self.newestChanged)
         return .artifacts
     }
 
-    /// After a break: the artifacts no screen lists are let go; the rest stay as they were, at no cursor, until their read answers.
+    /// After a break: the lists no screen shows are let go, and the artifacts read alone that no screen keeps; the rest stay as they
+    /// were, at no cursor, until their read answers, and each artifact a screen keeps is read alone again.
     func readArtifactsAgain() {
         for id in artifacts.keys where artifactLists[id] == nil { (artifacts[id], artifactsNext[id]) = (nil, nil) }
         artifactsAt = [:]
-        artifactsRead = [:]
+        artifactsRead = artifactsRead.filter { artifactKeeps[$0.key] != nil }
         for id in artifactLists.keys.sorted() { readArtifacts(of: id) }
+        for id in artifactKeeps.keys.sorted() { read(artifact: id) }
     }
 
     /// Deletes artifact `id`, once at a time: its owner may, and an admin where it is not a person's own. Done, it leaves every list
@@ -170,20 +220,25 @@ extension SessionStore {
         onChange(.artifacts)
     }
 
+    /// The most bytes fetched as a screen opens: a larger artifact waits for the person's Download, so a phone on a metered network does
+    /// not fetch 50 MB unasked. The size an artifact says is the publisher's word: the download stops at the limit whatever it says.
+    public nonisolated static let artifactFetchLimit = 20_000_000
+
     /// A screen shows artifact `artifact`'s bytes: fetched to a file unless one is held or on its way (a hold counted either way);
-    /// fetched again after a failure. Each call is matched by ``close(bytesOf:)``.
-    public func open(bytesOf artifact: Artifact) {
+    /// fetched again after a failure. Up to ``artifactFetchLimit`` bytes, or the server's ceiling where the person `asked` (pressed
+    /// Download). Each call is matched by ``close(bytesOf:)``.
+    public func open(bytesOf artifact: Artifact, asked: Bool = false) {
         downloadHolders[artifact.id, default: 0] += 1
         if let held = downloads[artifact.id], held.hash == artifact.contentHash {
             guard case .failed = held.state else { return }
         }
-        download(artifact)
+        download(artifact, asked: asked)
     }
 
     /// Asks again for the bytes whose fetch failed, for the screens that hold them.
-    public func fetchAgain(bytesOf artifact: Artifact) {
+    public func fetchAgain(bytesOf artifact: Artifact, asked: Bool = false) {
         guard downloadHolders[artifact.id] != nil, case .failed? = downloads[artifact.id]?.state else { return }
-        download(artifact)
+        download(artifact, asked: asked)
     }
 
     /// A screen no longer shows artifact `id`'s bytes: once none does, their fetch ends and their file is removed.
@@ -213,32 +268,69 @@ extension SessionStore {
         try? FileManager.default.removeItem(at: artifactRoot)
     }
 
-    private func download(_ artifact: Artifact) {
+    private func download(_ artifact: Artifact, asked: Bool) {
         guard asks else { return }
         let id = artifact.id, whole = artifact.sizeBytes
         downloadTasks.removeValue(forKey: id)?.cancel()
         if let held = downloads[id] { try? FileManager.default.removeItem(at: held.file.deletingLastPathComponent()) }
         let folder = artifactFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let file = folder.appendingPathComponent(Self.safeName(artifact.filename))
+        let file = folder.appendingPathComponent("bytes")
         downloads[id] = ArtifactDownload(hash: artifact.contentHash, file: file, state: .arriving(received: 0, whole: whole))
         onChange(.downloads)
-        let gate = ProgressGate()
+        let gate = ProgressGate(), digest = Digest()
         let progress: @Sendable (Int, Int?) -> Void = { [weak self] received, told in
             let total = told ?? whole
             guard gate.passes(total > 0 ? min(received * 100 / total, 100) : 100) else { return }
             Task { @MainActor [weak self] in self?.arrived(received, of: total, into: file, for: id) }
         }
+        let limit = asked ? SailClient.artifactCeiling : Self.artifactFetchLimit
         downloadTasks[id] = Task { [weak self, client] in
-            let outcome: Result<Void, SailError>
+            let outcome: Result<URL, SailError>
             do throws(SailError) {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                _ = try await client.download(artifact: id, to: file, progress: progress)
-                outcome = .success(())
+                let written = try await client.download(artifact: id, to: file, limit: limit, chunk: { digest.update($0) }, progress: progress)
+                outcome = .success(try Self.settle(file, of: artifact, written: written, digest: digest.hex()))
             } catch {
                 outcome = .failure(error)
             }
             self?.finished(id, outcome, file: file)
         }
+    }
+
+    /// The bytes written at `file` taken as `artifact`'s only when their length is its size and their SHA-256 its hash; then named by
+    /// the app, from what they sniff as, beside where they were written. Anything else is refused and removed.
+    nonisolated static func settle(_ file: URL, of artifact: Artifact, written: Int, digest: String) throws(SailError) -> URL {
+        let route = "GET /v1/artifacts/\(artifact.id)/content"
+        guard written == artifact.sizeBytes else {
+            throw .undecodable(Undecodable(route: route, field: "(body)", reason: "it is \(written) bytes, not the \(artifact.sizeBytes) the artifact says"))
+        }
+        guard digest == artifact.contentHash.lowercased() else {
+            throw .undecodable(Undecodable(route: route, field: "(body)", reason: "its bytes are not the artifact's (the hash differs)"))
+        }
+        let head = head(of: file)
+        let named = file.deletingLastPathComponent().appendingPathComponent(name(of: artifact, head: head))
+        do {
+            try FileManager.default.moveItem(at: file, to: named)
+        } catch {
+            throw .unsendable("The downloaded file cannot be named.")
+        }
+        return named
+    }
+
+    /// The first bytes of `file`, which say what it is.
+    nonisolated static func head(of file: URL) -> [UInt8] {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
+        defer { try? handle.close() }
+        return [UInt8]((try? handle.read(upToCount: ArtifactViewer.sniffed)) ?? Data())
+    }
+
+    /// The name the app gives an artifact's file: its own name's stem, made safe, and the extension of what its bytes sniff as; the
+    /// server's own extension only where the bytes are no type a viewer reads by its name (Share only).
+    nonisolated static func name(of artifact: Artifact, head: [UInt8]) -> String {
+        let filename = safeName(artifact.filename)
+        guard let ext = ArtifactViewer.fileExtension(filename: artifact.filename, head: head) else { return filename }
+        let stem = filename.contains(".") ? String(filename[..<(filename.lastIndex(of: ".") ?? filename.endIndex)]) : filename
+        return bounded(stem.isEmpty ? "artifact" : stem, bytes: 255 - ext.utf8.count - 1) + "." + ext
     }
 
     private func arrived(_ received: Int, of whole: Int, into file: URL, for id: String) {
@@ -247,14 +339,15 @@ extension SessionStore {
         onChange(.downloads)
     }
 
-    private func finished(_ id: String, _ outcome: Result<Void, SailError>, file: URL) {
-        guard !Task.isCancelled, downloads[id]?.file == file else {
+    private func finished(_ id: String, _ outcome: Result<URL, SailError>, file: URL) {
+        guard !Task.isCancelled, downloads[id]?.file == file, let held = artifact(id) else {
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             return
         }
         downloadTasks[id] = nil
         switch outcome {
-        case .success: downloads[id]?.state = .written(file)
+        case let .success(named):
+            downloads[id]?.state = .written(named, ArtifactViewer.choose(filename: held.filename, mime: held.mimeType, head: Self.head(of: named), size: held.sizeBytes))
         case let .failure(error):
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             if ends(error) { return }
@@ -265,8 +358,19 @@ extension SessionStore {
 
     /// A file's name as the folder holds it: the server's own, its path separators and leading dots taken out, never empty.
     nonisolated static func safeName(_ filename: String) -> String {
-        let kept = String(filename.map { "/\\:".contains($0) || $0.isNewline ? "_" : $0 }).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        return kept.isEmpty ? "artifact" : String(kept.prefix(200))
+        let plain = ArtifactWords.clean(filename)
+        let kept = String(plain.map { "/\\:".contains($0) ? "_" : $0 }).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return kept.isEmpty ? "artifact" : bounded(kept, bytes: 255)
+    }
+
+    /// `text` cut to at most `bytes` bytes of UTF-8, on a character's edge.
+    nonisolated static func bounded(_ text: String, bytes: Int) -> String {
+        var kept = ""
+        for character in text {
+            guard kept.utf8.count + character.utf8.count <= bytes else { break }
+            kept.append(character)
+        }
+        return kept
     }
 
     /// Artifacts in the server's order: the newest change first, and of two changed together the greater id.

@@ -1,5 +1,7 @@
+import CryptoKit
 import Foundation
 import SailAPI
+import SailSession
 import SailTouchLook
 import SwiftUI
 import UIKit
@@ -26,13 +28,20 @@ public struct DemoArtifacts: DemoScript {
     public enum Known {
         public static let pdf = "art_demo_pack", sheet = "art_demo_model", slides = "art_demo_deck", doc = "art_demo_memo", html = "art_demo_page"
         public static let code = "art_demo_retry", image = "art_demo_chart", data = "art_demo_accounts", file = "art_demo_logs", large = "art_demo_recording"
+        /// An SVG with a script and a picture from elsewhere; a page published as a PDF; bytes no viewer reads; words past the text
+        /// view's cap.
+        public static let svg = "art_demo_logo", lying = "art_demo_summary", binary = "art_demo_export", long = "art_demo_server_log"
     }
 
     private let mode: Mode
     private let bytes: Bytes
     private let now: @Sendable () -> Date
+    /// Every artifact's bytes, made once: its size and hash are theirs, as the server's are.
+    private let contents: [String: Data]
 
+    @MainActor
     public init(mode: Mode = .kinds, bytes: Bytes = .arrive, now: @escaping @Sendable () -> Date = { Date() }) {
+        contents = Self.contents(many: mode == .many)
         self.mode = mode
         self.bytes = bytes
         self.now = now
@@ -63,7 +72,7 @@ public struct DemoArtifacts: DemoScript {
             let body = gone().body
             return HTTPStream(status: 404, body: AsyncThrowingStream { $0.yield(Array(body)); $0.finish() })
         }
-        let content = await MainActor.run { Self.content(of: artifact) }
+        let content = contents[artifact.id] ?? Data()
         let hangs = bytes == .hang
         let shown = hangs ? content.prefix(max(content.count * 2 / 5, 1)) : content[...]
         let body = AsyncThrowingStream<[UInt8], any Error> { body in
@@ -119,10 +128,10 @@ public struct DemoArtifacts: DemoScript {
 
     private var all: [Artifact] {
         let base = now()
-        func made(_ id: String, _ title: String, _ kind: Artifact.Kind, _ mime: String, _ file: String, size: Int? = nil, minutes: Double) -> Artifact {
+        func made(_ id: String, _ title: String, _ kind: Artifact.Kind, _ mime: String, _ file: String, minutes: Double) -> Artifact {
             let at = base.addingTimeInterval(-minutes * 60)
             return Artifact(
-                id: id, title: title, kind: .known(kind), mimeType: mime, filename: file, contentHash: "demo-" + id, sizeBytes: size ?? Self.size(of: id),
+                id: id, title: title, kind: .known(kind), mimeType: mime, filename: file, contentHash: Self.hash(contents[id] ?? Data()), sizeBytes: (contents[id] ?? Data()).count,
                 scope: .known(.thread), channelID: DemoCompany.recordedChannel, threadID: Self.thread, ownerID: DemoThreads.me, createdBy: DemoThreads.claude,
                 workspacePath: "reports/q1/" + file, sourceURL: id == Known.pdf ? "https://drive.example.com/demo/q1-board-pack" : nil, createdAt: at, updatedAt: at
             )
@@ -130,21 +139,25 @@ public struct DemoArtifacts: DemoScript {
         let kinds = [
             made(Known.pdf, "Q1 board pack", .pdf, "application/pdf", "q1-board-pack.pdf", minutes: 11),
             made(Known.sheet, "Revenue model", .sheet, "text/csv", "revenue-model.csv", minutes: 11.5),
-            made(Known.slides, "Board deck", .slides, "application/vnd.openxmlformats-officedocument.presentationml.presentation", "board-deck.pptx", size: 2_340_000, minutes: 12),
+            made(Known.slides, "Board deck", .slides, "application/vnd.openxmlformats-officedocument.presentationml.presentation", "board-deck.pptx", minutes: 12),
             made(Known.doc, "Launch memo", .doc, "text/markdown", "launch-memo.md", minutes: 12.5),
             made(Known.html, "Pricing page draft", .html, "text/html", "pricing.html", minutes: 6),
             made(Known.code, "Retry with backoff", .code, "text/x-swift", "Retry.swift", minutes: 6.5),
             made(Known.image, "Churn by cohort", .image, "image/png", "churn-by-cohort.png", minutes: 7),
             made(Known.data, "Accounts export", .data, "application/json", "accounts.json", minutes: 7.5),
-            made(Known.file, "Build log", .file, "application/octet-stream", "build.log", size: 18_400, minutes: 8),
+            made(Known.file, "Build log", .file, "application/octet-stream", "build.log", minutes: 8),
             made(
                 Known.large, "Board review recording, the full two hours with every question the board asked and every answer", .file, "video/mp4",
-                "board-review.mp4", size: 48_200_000, minutes: 30
+                "board-review.mp4", minutes: 30
             ),
+            made(Known.svg, "Logo, dark", .image, "image/svg+xml", "logo.svg", minutes: 9),
+            made(Known.lying, "Q1 summary", .pdf, "application/pdf", "q1-summary.pdf", minutes: 9.5),
+            made(Known.binary, "Raw export", .data, "application/octet-stream", "export.bin", minutes: 10),
+            made(Known.long, "Server log", .file, "text/plain", "server.log", minutes: 10.5),
         ]
         guard mode == .many else { return kinds }
         return kinds + (1 ... 100).map { index in
-            made("art_demo_note_\(index)", "Weekly note \(index)", .doc, "text/markdown", "weekly-note-\(index).md", size: 1_200 + index * 37, minutes: 60 + Double(index) * 90)
+            made("art_demo_note_\(index)", "Weekly note \(index)", .doc, "text/markdown", "weekly-note-\(index).md", minutes: 60 + Double(index) * 90)
         }
     }
 
@@ -180,22 +193,23 @@ public struct DemoArtifacts: DemoScript {
 
     // MARK: The bytes, made here
 
-    private static func size(of id: String) -> Int {
-        switch id {
-        case Known.pdf: 4_812
-        case Known.image: 21_906
-        default: words[id].map { $0.utf8.count } ?? 1_024
-        }
+    /// The SHA-256 of `data`, as the server writes an artifact's `content_hash`.
+    private static func hash(_ data: Data) -> String {
+        CryptoKit.SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     @MainActor
-    private static func content(of artifact: Artifact) -> Data {
-        switch artifact.id {
-        case Known.pdf: pdf()
-        case Known.image: chart()
-        case Known.large: Data(count: 512 * 1024)
-        default: Data((words[artifact.id] ?? "Demo file.\n").utf8)
-        }
+    private static func contents(many: Bool) -> [String: Data] {
+        var made = words.mapValues { Data($0.utf8) }
+        made[Known.pdf] = pdf()
+        made[Known.image] = chart()
+        made[Known.slides] = Data("Demo deck.\n".utf8)
+        made[Known.large] = Data(count: SessionStore.artifactFetchLimit + 1)
+        made[Known.binary] = Data((0 ..< 2048).map { UInt8($0 % 256) })
+        let line = "2026-12-24T09:00:00Z demo server: request served in 12 ms\n"
+        made[Known.long] = Data((String(repeating: line, count: 4_000) + String(repeating: "x", count: 200_000) + "\n").utf8)
+        if many { for index in 1 ... 100 { made["art_demo_note_\(index)"] = Data("# Weekly note \(index)\n\nDemo data.\n".utf8) } }
+        return made
     }
 
     private static let words: [String: String] = [
@@ -215,6 +229,21 @@ public struct DemoArtifacts: DemoScript {
         """,
         Known.data: "{\n  \"demo\": true,\n  \"accounts\": [\n    {\"name\": \"Harbor Labs\", \"seats\": 42},\n    {\"name\": \"Northwind\", \"seats\": 17}\n  ]\n}\n",
         Known.file: "demo build log\n[ok] compile\n[ok] test 412 passed\n",
+        Known.svg: """
+        <?xml version="1.0"?>
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 120" width="200" height="120">
+        <rect x="10" y="10" width="180" height="100" rx="12" fill="#0e1217"/>
+        <text x="100" y="70" font-size="28" text-anchor="middle" fill="#f6f1e9">demo</text>
+        <image href="https://tracker.example.com/pixel.png" width="1" height="1"/>
+        <script>document.documentElement.innerHTML = "<text>A script ran</text>"</script>
+        </svg>
+        """,
+        Known.lying: """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width">
+        <link rel="stylesheet" href="https://tracker.example.com/style.css"></head><body style="font:17px -apple-system;margin:24px">
+        <h1>Q1 summary (demo)</h1><p>Published as a PDF, but it is a page: the app shows it as one, with nothing fetched.</p>
+        <img src="https://tracker.example.com/open.png" alt=""></body></html>
+        """,
         Known.html: """
         <!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
         body{font:17px -apple-system,sans-serif;margin:24px;line-height:1.5}h1{font-size:24px;margin:0 0 8px}

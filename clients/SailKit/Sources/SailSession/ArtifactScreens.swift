@@ -37,6 +37,8 @@ public struct ArtifactsScreen: Equatable, Sendable {
     public let rows: [ArtifactRow]?
     public let failed: SailError?
     public let more: Bool
+    /// The cursor of the next page, which a screen asks for as it reaches the end, once a cursor.
+    public let next: String?
     public let refused: ArtifactRefusal?
 }
 
@@ -47,21 +49,16 @@ public struct ArtifactPreview: Equatable, Sendable {
     public let failed: SailError?
     public let bytes: ArtifactDownload.State?
     public let refused: ArtifactRefusal?
+    /// The server has no artifact by this id for the person: its read, or its bytes, refused as not found or forbidden.
+    public let gone: Bool
 
-    public init(artifact: Artifact?, row: ArtifactRow?, failed: SailError?, bytes: ArtifactDownload.State?, refused: ArtifactRefusal?) {
+    public init(artifact: Artifact?, row: ArtifactRow?, failed: SailError?, bytes: ArtifactDownload.State?, refused: ArtifactRefusal?, gone: Bool = false) {
         self.artifact = artifact
         self.row = row
         self.failed = failed
         self.bytes = bytes
         self.refused = refused
-    }
-
-    /// Whether the server has no artifact by this id for the person: its read, or its bytes, refused as not found or forbidden.
-    public var gone: Bool {
-        [failed, bytes.flatMap { if case let .failed(error) = $0 { error } else { nil } }].contains { error in
-            guard case let .refused(refusal)? = error else { return false }
-            return [.known(.notFound), .known(.forbidden)].contains(refusal.code)
-        }
+        self.gone = gone
     }
 }
 
@@ -70,14 +67,17 @@ extension SessionStore {
     public func artifactsScreen(thread id: String) -> ArtifactsScreen {
         let refused = artifacts[id]?.lazy.compactMap { [self] in refusal(of: $0.id) }.first
         return ArtifactsScreen(
-            rows: artifacts[id].map { list in list.map { row(of: $0) } }, failed: failed[.artifacts(id)], more: artifactsNext[id] != nil, refused: refused
+            rows: artifacts[id].map { list in list.map { row(of: $0) } }, failed: failed[.artifacts(id)], more: artifactsNext[id] != nil, next: artifactsNext[id],
+            refused: refused
         )
     }
 
     /// Artifact `id`'s preview.
     public func artifactPreview(_ id: String) -> ArtifactPreview {
         let held = artifact(id)
-        return ArtifactPreview(artifact: held, row: held.map { row(of: $0) }, failed: failed[.artifact(id)], bytes: downloads[id]?.state, refused: refusal(of: id))
+        return ArtifactPreview(
+            artifact: held, row: held.map { row(of: $0) }, failed: failed[.artifact(id)], bytes: downloads[id]?.state, refused: refusal(of: id), gone: artifactGone(id)
+        )
     }
 
     private func refusal(of id: String) -> ArtifactRefusal? {
@@ -89,8 +89,8 @@ extension SessionStore {
         let me = me?.person
         let by = artifact.channelID.flatMap { name(of: artifact.createdBy, in: $0) } ?? (artifact.createdBy == me?.id ? me?.name : nil)
         return ArtifactRow(
-            id: artifact.id, kind: artifact.kind.known ?? .file, title: artifact.title, detail: ArtifactWords.detail(artifact, by: by),
-            link: artifact.sourceURL.flatMap(URL.init(string:)).flatMap { ["https", "http"].contains($0.scheme?.lowercased()) ? $0 : nil },
+            id: artifact.id, kind: artifact.kind.known ?? .file, title: ArtifactWords.clean(artifact.title), detail: ArtifactWords.detail(artifact, by: by.map(ArtifactWords.clean)),
+            link: artifact.sourceURL.flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" && $0.host != nil ? $0 : nil },
             deletes: artifact.ownerID == me?.id, deleting: artifactDeletes[artifact.id] == .deleting
         )
     }

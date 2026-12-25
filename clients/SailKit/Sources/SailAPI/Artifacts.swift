@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 
 /// A durable deliverable an agent or a person published (WIRE.md section 4za): a document, sheet, deck, PDF, page, code, image, data or
-/// any other file, held by the server as bytes under its hash, visible by its `scope`. Its bytes are read apart, by ``SailClient/download(artifact:to:holding:progress:)``.
+/// any other file, held by the server as bytes under its hash, visible by its `scope`. Its bytes are read apart, by ``SailClient/download(artifact:to:limit:chunk:progress:)``.
 /// Its shape is `ArtifactStore.Artifact.toWire()`: no golden of it is recorded yet.
 public struct Artifact: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -137,60 +137,69 @@ extension Endpoint where Response == NoContent {
     }
 }
 
-/// What a download of an artifact's bytes came to: written to the file asked, or the file already held is its bytes still (`304`).
-public enum ArtifactFetch: Equatable, Sendable {
-    case written(bytes: Int)
-    case unchanged
-}
-
 extension SailClient {
-    /// The request for artifact `id`'s bytes, as this caller sends it: its token in the header alone, never in the path, and the hash
-    /// of a file held of it, so the server answers `304` rather than the same bytes again.
-    package func contentRequest(artifact id: String, holding hash: String?) -> HTTPRequest {
-        var request = authorized(HTTPRequest(.get, Route.artifact(id) + ["content"]))
-        if let hash { request.headers["If-None-Match"] = "\"\(hash)\"" }
-        return request
+    /// The most bytes of one artifact the server holds (`ArtifactStore.MAX_ARTIFACT_BYTES`), past which no download goes on.
+    public static let artifactCeiling = 50 * 1024 * 1024
+
+    /// The request for artifact `id`'s bytes, as this caller sends it: its token in the header alone, never in the path.
+    package func contentRequest(artifact id: String) -> HTTPRequest {
+        authorized(HTTPRequest(.get, Route.artifact(id) + ["content"]))
     }
 
-    /// Artifact `id`'s bytes streamed to `file` as they arrive, never held whole: a chunk at a time, and `progress` told the bytes
-    /// written and the whole, where the answer says it. `hash` names the bytes of a file already held at `file`, which a `304` keeps.
-    /// A refusal is the server's words, a session ended is ``SignIn/ended``; on any failure, or a cancel, the part written is removed.
+    /// Artifact `id`'s bytes streamed to `file` as they arrive, never held whole: a chunk at a time, each handed to `chunk` (a digest
+    /// of them) and `progress` told the bytes written and the whole. Only a `200` is read. The download fails, and what it wrote is
+    /// removed, past `limit` bytes (at most ``artifactCeiling``) or past the `Content-Length` the answer names, when it ends short of
+    /// that length, on a cancel, or as the connection breaks; so a file left is whole as the answer said it. A refusal is the
+    /// server's words, a session ended ``SignIn/ended``. Answers the bytes written.
     public func download(
-        artifact id: String, to file: URL, holding hash: String? = nil, progress: @escaping @Sendable (Int, Int?) -> Void = { _, _ in }
-    ) async throws(SailError) -> ArtifactFetch {
-        let request = contentRequest(artifact: id, holding: hash)
+        artifact id: String, to file: URL, limit: Int, chunk: @escaping @Sendable ([UInt8]) -> Void = { _ in },
+        progress: @escaping @Sendable (Int, Int?) -> Void = { _, _ in }
+    ) async throws(SailError) -> Int {
+        let request = contentRequest(artifact: id)
         let stream = try await transport.open(request)
-        if stream.status == 304 { return .unchanged }
-        guard (200 ..< 300).contains(stream.status) else {
+        guard stream.status == 200 else {
             let answer = HTTPResponse(status: stream.status, headers: stream.headers, body: await stream.collected(upTo: 64 * 1024))
-            let refusal = SailJSON.refusal(answer, route: request.route)
+            let refusal = (200 ..< 300).contains(stream.status) ? .unexpected(route: request.route, status: stream.status) : SailJSON.refusal(answer, route: request.route)
             try sessionEnded(by: refusal)
             throw refusal
         }
         let whole = stream.headers["content-length"].flatMap(Int.init)
-        do {
-            return .written(bytes: try await write(stream.body, to: file, whole: whole, progress: progress))
+        let bound = min(limit, Self.artifactCeiling, whole ?? Int.max)
+        if let whole, whole > min(limit, Self.artifactCeiling) { throw Self.unread(request, "it is \(whole) bytes, more than \(min(limit, Self.artifactCeiling))") }
+        do throws(SailError) {
+            let written = try await write(stream.body, to: file, bound: bound, whole: whole, chunk: chunk, progress: progress, route: request)
+            if let whole, written != whole { throw Self.unread(request, "it ended at \(written) of \(whole) bytes") }
+            return written
         } catch {
             try? FileManager.default.removeItem(at: file)
             throw error
         }
     }
 
+    /// Why the bytes of an answer cannot be taken as the artifact's.
+    package static func unread(_ request: HTTPRequest, _ reason: String) -> SailError {
+        .undecodable(Undecodable(route: request.route, field: "(body)", reason: reason))
+    }
+
     private func write(
-        _ body: AsyncThrowingStream<[UInt8], any Error>, to file: URL, whole: Int?, progress: @Sendable (Int, Int?) -> Void
+        _ body: AsyncThrowingStream<[UInt8], any Error>, to file: URL, bound: Int, whole: Int?, chunk: @Sendable ([UInt8]) -> Void,
+        progress: @Sendable (Int, Int?) -> Void, route request: HTTPRequest
     ) async throws(SailError) -> Int {
-        guard FileManager.default.createFile(atPath: file.path, contents: nil), let handle = try? FileHandle(forWritingTo: file) else {
+        guard ArtifactFiles.make(file), let handle = try? FileHandle(forWritingTo: file) else {
             throw .unsendable("The file for the download cannot be made.")
         }
         defer { try? handle.close() }
         var written = 0
         do {
-            for try await chunk in body {
+            for try await bytes in body {
                 try Task.checkCancellation()
-                try handle.write(contentsOf: chunk)
-                written += chunk.count
+                guard written + bytes.count <= bound else { throw Self.unread(request, "it ran past \(bound) bytes") }
+                try handle.write(contentsOf: bytes)
+                chunk(bytes)
+                written += bytes.count
                 progress(written, whole)
             }
+            try Task.checkCancellation()
         } catch let error as SailError {
             throw error
         } catch is CancellationError {
@@ -199,5 +208,18 @@ extension SailClient {
             throw .unreachable(error.localizedDescription)
         }
         return written
+    }
+}
+
+/// How the app makes the files it writes an artifact's bytes into: readable only while the device is unlocked, where the platform
+/// protects files.
+package enum ArtifactFiles {
+    package static func make(_ file: URL) -> Bool {
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        #else
+        let attributes: [FileAttributeKey: Any]? = nil
+        #endif
+        return FileManager.default.createFile(atPath: file.path, contents: nil, attributes: attributes)
     }
 }

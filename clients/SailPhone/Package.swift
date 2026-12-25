@@ -44,7 +44,7 @@ let package = Package(
         ),
         .target(
             name: "SailPhoneSessionDemo",
-            dependencies: ["SailPhoneSession", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount")],
+            dependencies: ["SailPhoneSession", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount"), kit("SailSession")],
             swiftSettings: strict
         ),
         .target(

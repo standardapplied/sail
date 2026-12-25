@@ -4,48 +4,95 @@ import SailAPI
 import SailSession
 import Testing
 
-/// What an artifact's page shows, decided from what the store holds alone, and how its bytes are drawn.
+/// What an artifact's page shows, decided from what the store holds alone; how the page holds the store, paired with its showing;
+/// and what its page view and Quick Look let through.
+@MainActor
 @Suite struct ArtifactPageTests {
     private static let at = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func artifact(_ kind: Artifact.Kind, mime: String = "application/octet-stream", size: Int = 1_000) -> Artifact {
+    private func artifact(_ id: String = "a", size: Int = 1_000) -> Artifact {
         Artifact(
-            id: "a", title: "A", kind: .known(kind), mimeType: mime, filename: "a", contentHash: "h", sizeBytes: size, scope: .known(.thread),
+            id: id, title: "A", kind: .known(.pdf), mimeType: "application/pdf", filename: "a.pdf", contentHash: "h", sizeBytes: size, scope: .known(.thread),
             ownerID: "me", createdBy: "me", createdAt: Self.at, updatedAt: Self.at
         )
     }
 
-    private func preview(_ artifact: Artifact?, failed: SailError? = nil, bytes: ArtifactDownload.State? = nil) -> ArtifactPreview {
-        ArtifactPreview(artifact: artifact, row: nil, failed: failed, bytes: bytes, refused: nil)
-    }
-
-    private let gone = SailError.refused(Refusal(code: .known(.notFound), message: "Artifact not found."))
-
-    @Test func eachKindIsDrawnByWhatDrawsItBest() {
-        #expect(ArtifactShow(artifact(.pdf)) == .quickLook && ArtifactShow(artifact(.image)) == .quickLook && ArtifactShow(artifact(.slides)) == .quickLook)
-        #expect(ArtifactShow(artifact(.code)) == .text && ArtifactShow(artifact(.html)) == .page)
-        #expect(ArtifactShow(artifact(.data, mime: "application/json")) == .text && ArtifactShow(artifact(.data, mime: "application/vnd.apache.parquet")) == .quickLook)
-        #expect(ArtifactShow(artifact(.doc, mime: "text/markdown")) == .text && ArtifactShow(artifact(.sheet, mime: "text/csv")) == .text)
-        #expect(ArtifactShow(artifact(.code, size: 2_000_000)) == .quickLook, "words too many to read go to Quick Look")
-        #expect(ArtifactShow(artifact(.html, size: 6_000_000)) == .none, "a page too large to draw is offered to share")
+    private func preview(_ artifact: Artifact?, failed: SailError? = nil, bytes: ArtifactDownload.State? = nil, gone: Bool = false) -> ArtifactPreview {
+        ArtifactPreview(artifact: artifact, row: nil, failed: failed, bytes: bytes, refused: nil, gone: gone)
     }
 
     @Test func thePageFollowsWhatIsHeld() {
-        let file = URL(fileURLWithPath: "/tmp/a")
-        #expect(ArtifactPage(preview(nil), asked: false) == .reading)
+        let file = URL(fileURLWithPath: "/tmp/a.html")
         let unreached = SailError.unreachable("x")
+        #expect(ArtifactPage(preview(nil), asked: false) == .reading)
         #expect(ArtifactPage(preview(nil, failed: unreached), asked: false) == .failed(unreached.description, again: unreached.mayTryAgain))
-        #expect(ArtifactPage(preview(nil, failed: gone), asked: false) == .gone)
-        #expect(ArtifactPage(preview(artifact(.pdf), bytes: .failed(gone)), asked: false) == .gone)
-        #expect(ArtifactPage(preview(artifact(.pdf), bytes: .arriving(received: 250, whole: 1_000)), asked: false) == .arriving(0.25))
-        #expect(ArtifactPage(preview(artifact(.pdf), bytes: .written(file)), asked: false) == .shown(file, .quickLook))
-        #expect(ArtifactPage(preview(artifact(.pdf)), asked: false) == .arriving(0))
+        #expect(ArtifactPage(preview(artifact(), gone: true), asked: false) == .gone)
+        #expect(ArtifactPage(preview(artifact(), bytes: .arriving(received: 250, whole: 1_000)), asked: false) == .arriving(0.25))
+        #expect(ArtifactPage(preview(artifact(), bytes: .written(file, .page)), asked: false) == .shown(file, .page), "the viewer the bytes sniffed as")
+        #expect(ArtifactPage(preview(artifact()), asked: false) == .arriving(0))
     }
 
     @Test func aLargeArtifactWaitsForDownloadAndAGoneOneKeepsItsHold() {
-        let large = artifact(.file, size: ArtifactShow.fetchLimit + 1)
+        let large = artifact(size: SessionStore.artifactFetchLimit + 1)
         #expect(ArtifactPage(preview(large), asked: false) == .large && !ArtifactPage(preview(large), asked: false).fetches)
         #expect(ArtifactPage(preview(large), asked: true) == .arriving(0))
-        #expect(ArtifactPage(preview(artifact(.pdf), bytes: .failed(gone)), asked: false).fetches, "a refusal as gone is not asked again by letting go")
+        #expect(ArtifactPage(preview(artifact(), gone: true), asked: false).fetches, "a refusal as gone is not asked again by letting go")
     }
+
+    @Test func aPreviewHoldsItsArtifactAndBytesOnlyWhileItShows() {
+        let store = Holding()
+        let holds = ArtifactPreviewHolds(artifact: "a", store: store)
+        holds.want(.init(artifact: artifact(), asked: false))
+        #expect(store.said.isEmpty, "nothing is held before the page shows")
+        holds.appear()
+        holds.disappear()
+        holds.appear()
+        holds.want(.init(artifact: artifact(), asked: true))
+        holds.disappear()
+        #expect(store.said == [
+            "keep a", "open a", "close a", "release a", "keep a", "open a", "close a", "open a asked", "close a", "release a",
+        ])
+    }
+
+    @Test func quickLookOpensOnlyAnHTTPSLink() throws {
+        #expect(QuickLookView.opens(try #require(URL(string: "https://example.com/a"))))
+        for link in ["http://example.com", "file:///etc/hosts", "tel:123", "sms:1", "facetime:a", "shortcuts://run", "itms-services://?action=download"] {
+            #expect(!QuickLookView.opens(try #require(URL(string: link))), "\(link)")
+        }
+    }
+
+    @Test func thePageGoesNowhereButItsOwnFile() throws {
+        let file = URL(fileURLWithPath: "/tmp/x/report.html")
+        #expect(SafePage.allows(file, mainFrame: true, file: file, loaded: false))
+        #expect(!SafePage.allows(file, mainFrame: true, file: file, loaded: true), "loaded once")
+        for elsewhere in ["https://example.com", "file:///tmp/x/other.html", "file:///etc/hosts", "about:blank", "data:text/html,hi", "javascript:alert(1)"] {
+            #expect(!SafePage.allows(URL(string: elsewhere), mainFrame: true, file: file, loaded: false), "main frame to \(elsewhere)")
+        }
+        #expect(SafePage.allows(URL(string: "about:blank"), mainFrame: false, file: file, loaded: true))
+        #expect(SafePage.allows(URL(string: "data:text/html,hi"), mainFrame: false, file: file, loaded: true))
+        #expect(SafePage.allows(file, mainFrame: false, file: file, loaded: true))
+        for elsewhere in ["https://example.com/frame", "http://example.com", "file:///etc/hosts", "blob:https://a/b"] {
+            #expect(!SafePage.allows(URL(string: elsewhere), mainFrame: false, file: file, loaded: true), "a frame to \(elsewhere)")
+        }
+        #expect(!SafePage.allows(nil, mainFrame: false, file: file, loaded: true))
+    }
+
+    @Test func thePagesRulesBlockEveryLoadButTheFileAndInlineData() throws {
+        let rules = try #require(try JSONSerialization.jsonObject(with: Data(SafePage.rules.utf8)) as? [[String: [String: String]]])
+        #expect(rules.count == 3)
+        #expect(rules[0]["trigger"] == ["url-filter": ".*"] && rules[0]["action"] == ["type": "block"], "everything blocked first")
+        #expect(rules.dropFirst().map { $0["trigger"]?["url-filter"] } == ["^file:", "^data:"])
+        #expect(rules.dropFirst().allSatisfy { $0["action"] == ["type": "ignore-previous-rules"] }, "only the file and inline data let through")
+    }
+}
+
+/// A store's holds as a preview takes and gives them, said in order.
+@MainActor
+private final class Holding: ArtifactHolding {
+    var said: [String] = []
+
+    func keep(artifact id: String) { said.append("keep \(id)") }
+    func release(artifact id: String) { said.append("release \(id)") }
+    func open(bytesOf artifact: Artifact, asked: Bool) { said.append("open \(artifact.id)" + (asked ? " asked" : "")) }
+    func close(bytesOf id: String) { said.append("close \(id)") }
 }

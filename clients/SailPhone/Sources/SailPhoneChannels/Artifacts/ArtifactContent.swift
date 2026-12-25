@@ -1,45 +1,21 @@
 import QuickLook
 import SailAPI
 import SailDesign
+import SailSession
 import SailTouchLook
 import SwiftUI
 import UIKit
 import WebKit
 
-/// How a preview shows an artifact's bytes once they are written: the system's Quick Look (PDFs, images, Office files), the app's own
-/// text view (code, data, CSV, plain and Markdown words, which Quick Look sets as a bare page or a table too small to read), or a page drawn with no script and
-/// nothing fetched (``SafePage``). Too large to read as words, words go to Quick Look; too large to draw, a page is offered to share.
-enum ArtifactShow: Equatable {
-    case quickLook
-    case text
-    case page
-    case none
-
-    /// The most bytes read as words in the text view, and drawn as a page.
-    static let textLimit = 1_000_000, pageLimit = 5_000_000
-    /// The most bytes fetched as a preview opens: a larger artifact waits for the person's Download, so a phone on a metered network
-    /// does not fetch 50 MB unasked.
-    static let fetchLimit = 20_000_000
-
-    init(_ artifact: Artifact) {
-        let mime = artifact.mimeType.lowercased()
-        let words = mime.hasPrefix("text/csv") || mime.hasPrefix("text/tab-separated-values") || mime.hasPrefix("text/plain") || mime.hasPrefix("text/markdown") || mime.contains("json") || mime.contains("yaml") || mime.contains("xml")
-        switch artifact.kind {
-        case .known(.html): self = artifact.sizeBytes <= Self.pageLimit ? .page : .none
-        case .known(.code): self = artifact.sizeBytes <= Self.textLimit ? .text : .quickLook
-        case .known(.data) where words, .known(.doc) where words, .known(.sheet) where words: self = artifact.sizeBytes <= Self.textLimit ? .text : .quickLook
-        default: self = .quickLook
-        }
-    }
-}
-
-/// The system's Quick Look over one file, in the page it is pushed in: what it cannot draw it says itself, with the file's name.
+/// The system's Quick Look over one file, in the page it is pushed in: only a file whose bytes sniffed as a type on the allow-list,
+/// named by the app from that type (``ArtifactViewer``). A link in it opens only where it is `https`.
 struct QuickLookView: UIViewControllerRepresentable {
     let file: URL
 
     func makeUIViewController(context: Context) -> QLPreviewController {
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
+        controller.delegate = context.coordinator
         return controller
     }
 
@@ -53,7 +29,12 @@ struct QuickLookView: UIViewControllerRepresentable {
         Shown(file: file)
     }
 
-    final class Shown: NSObject, QLPreviewControllerDataSource {
+    /// Whether Quick Look may open `url`, a link in what it shows: an `https` address alone.
+    nonisolated static func opens(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host != nil
+    }
+
+    final class Shown: NSObject, @MainActor QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate {
         var file: URL
 
         init(file: URL) {
@@ -67,49 +48,59 @@ struct QuickLookView: UIViewControllerRepresentable {
         func previewController(_: QLPreviewController, previewItemAt _: Int) -> any QLPreviewItem {
             file as NSURL
         }
+
+        func previewController(_: QLPreviewController, shouldOpen url: URL, for _: any QLPreviewItem) -> Bool {
+            QuickLookView.opens(url)
+        }
+
+        func previewController(_: QLPreviewController, editingModeFor _: any QLPreviewItem) -> QLPreviewItemEditingMode {
+            .disabled
+        }
     }
 }
 
-/// An artifact's words, in the code face, a line at a time so a long file draws only what is on screen; selectable. Read off the main
-/// thread, at most ``ArtifactShow/textLimit`` bytes, as UTF-8 with what is not mended.
+/// An artifact's words, in the code face, a row at a time so a long file draws only what is on screen; selectable. Read and split off
+/// the main actor (``ArtifactText``): at most its first 256 KB, said under the rows when the file holds more, which Share gives whole.
 struct TextFileView: View {
     let file: URL
-    @State private var lines: [String]?
+    @State private var text: ArtifactText.Rows?
     @Environment(\.look) private var look
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array((lines ?? []).enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : line)
+                ForEach(Array((text?.rows ?? []).enumerated()), id: \.offset) { _, row in
+                    Text(row.isEmpty ? " " : row)
                         .sailMono(.code)
                         .foregroundStyle(Color(look.text))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if text?.cut == true {
+                    Text(ArtifactWords.cut(ArtifactText.shown))
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .padding(.top, Look.Space.l)
+                        .accessibilityIdentifier("artifact-text-cut")
                 }
             }
             .textSelection(.enabled)
             .padding(.horizontal, Look.Space.xl)
             .padding(.vertical, Look.Space.l)
         }
-        .task(id: file) { lines = await Self.read(file) }
+        .task(id: file) {
+            let file = file
+            text = await Task.detached(priority: .userInitiated) { ArtifactText.rows(of: file) }.value
+        }
         .accessibilityIdentifier("artifact-text")
-    }
-
-    private static func read(_ file: URL) async -> [String] {
-        await Task.detached(priority: .userInitiated) {
-            guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
-            defer { try? handle.close() }
-            let data = (try? handle.read(upToCount: ArtifactShow.textLimit)) ?? Data()
-            return String(decoding: data, as: UTF8.self).components(separatedBy: .newlines)
-        }.value
     }
 }
 
-/// An HTML artifact drawn as a page that can do nothing but be read (WIRE.md section 4za serves it as an attachment under
-/// `Content-Security-Policy: sandbox`): no script, no store of its own kept (a fresh one that writes nothing to disk), nothing fetched
-/// from any address (every load but the file itself and inline data is blocked before it is asked), no navigation away from it,
-/// no window opened. The file is in a folder of its own, the only one the page may read, written by the app with its own token; the
-/// page never sees the token, nor any cookie or credential of the app's.
+/// An HTML or SVG artifact drawn as a page that can do nothing but be read (WIRE.md section 4za serves it as an attachment under
+/// `Content-Security-Policy: sandbox`): no script, a store of its own that writes nothing to disk, nothing fetched from any address
+/// (every load but the file itself and inline data is blocked before it is asked, ``rules``), no navigation but the file's own load
+/// (``allows(_:mainFrame:file:loaded:)``), no window opened, and no menu on a long press of a link. The file is in a folder of its
+/// own, the only one the page may read, written by the app with its own token; the page never sees the token, nor any cookie or
+/// credential of the app's.
 struct SafePage: UIViewRepresentable {
     let file: URL
 
@@ -119,6 +110,15 @@ struct SafePage: UIViewRepresentable {
      {"trigger":{"url-filter":"^file:"},"action":{"type":"ignore-previous-rules"}},
      {"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}}]
     """
+
+    /// Whether the page may go to `url`: the main frame to the file, once; a frame inside it to the file, `about:blank` or inline
+    /// data; nothing else, a link pressed included.
+    static func allows(_ url: URL?, mainFrame: Bool, file: URL, loaded: Bool) -> Bool {
+        guard let url else { return false }
+        let isFile = url.isFileURL && url.standardizedFileURL == file.standardizedFileURL
+        if mainFrame { return isFile && !loaded }
+        return isFile || url.absoluteString == "about:blank" || url.scheme?.lowercased() == "data"
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -133,7 +133,7 @@ struct SafePage: UIViewRepresentable {
         page.allowsLinkPreview = false
         page.isOpaque = false
         page.accessibilityIdentifier = "artifact-page"
-        context.coordinator.load(file, in: page)
+        context.coordinator.load(in: page)
         return page
     }
 
@@ -143,7 +143,7 @@ struct SafePage: UIViewRepresentable {
         Guard(file: file)
     }
 
-    /// Lets the page load its own file once and nothing after, and opens no window.
+    /// Lets the page load its own file once and nothing after, opens no window and shows no menu.
     @MainActor
     final class Guard: NSObject, WKNavigationDelegate, WKUIDelegate {
         let file: URL
@@ -153,8 +153,8 @@ struct SafePage: UIViewRepresentable {
             self.file = file
         }
 
-        func load(_ file: URL, in page: WKWebView) {
-            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "sail.artifact.page", encodedContentRuleList: SafePage.rules) { [weak page] rules, _ in
+        func load(in page: WKWebView) {
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "sail.artifact.page", encodedContentRuleList: SafePage.rules) { [weak page, file] rules, _ in
                 guard let page, let rules else { return }
                 page.configuration.userContentController.add(rules)
                 page.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
@@ -162,14 +162,18 @@ struct SafePage: UIViewRepresentable {
         }
 
         func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            let first = !loaded && action.request.url?.standardizedFileURL == file.standardizedFileURL
-            if first { loaded = true }
-            let inPage = action.navigationType == .other && action.targetFrame?.isMainFrame == false
-            decisionHandler(first || inPage ? .allow : .cancel)
+            let main = action.targetFrame?.isMainFrame ?? true
+            let allowed = SafePage.allows(action.request.url, mainFrame: main, file: file, loaded: loaded)
+            if allowed, main { loaded = true }
+            decisionHandler(allowed ? .allow : .cancel)
         }
 
         func webView(_: WKWebView, createWebViewWith _: WKWebViewConfiguration, for _: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
             nil
+        }
+
+        func webView(_: WKWebView, contextMenuConfigurationFor _: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+            completionHandler(nil)
         }
     }
 }
