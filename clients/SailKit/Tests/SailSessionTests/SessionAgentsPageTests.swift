@@ -184,40 +184,56 @@ import Testing
         #expect(bench.store.routineRuns[deal]?.read == .read([]), "the gone page's answer is not this page's")
     }
 
-    /// A write answered while an agents' read waits out the floor is settled by that read, which goes after the answer.
-    @Test func aWriteAnsweredWhileAReadWaitsOutTheFloorIsSettledByIt() async throws {
+    /// A write answered while an agents' read waits out the floor reads the list at once, overtaking that read, and is settled by it.
+    @Test func aWriteAnsweredWhileAReadWaitsOutTheFloorReadsAtOnceAndIsSettled() async throws {
         let (bench, stream) = try await shown()
         bench.store.pause(agent: deal)
         let pause = try await bench.asked("PUT /v1/routines/\(deal)")
         stream.write(try changed(deal, at: 60))
         #expect(await floorsWaited(bench, 2), "the event's reads wait out the floor")
         pause.answer(HTTPResponse(status: 200, headers: ["seq": "61"], body: Data(#"{"schema_version":1}"#.utf8)))
-        await bench.until { bench.store.agentWrites[deal]?.answeredAfter != nil }
-        bench.clock.advance(by: SessionStore.agentsFloor)
-        let reads = try await bench.asked(together: [agentsLine, routinesLine])
-        reads[routinesLine]?.answer(try Wire.answer("routines-with-triggers-and-spend", seq: 61))
-        reads[agentsLine]?.answer(try Wire.answer("company-agents-harness-auth", seq: 61))
+        try await bench.asked(agentsLine).answer(try Wire.answer("company-agents-harness-auth", seq: 61))
         await bench.until { bench.store.outcome(ofAgent: deal) == nil }
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.asked(routinesLine).answer(try Wire.answer("routines-with-triggers-and-spend", seq: 61))
+        await bench.until { bench.store.running == 1 }
+        #expect(count(bench, agentsLine) == 2, "the read it overtook does not go as well")
     }
 
-    /// Pause, then Resume within the floor: each is settled, the second after its own read, and nothing is left under way.
-    @Test func aPauseThenAResumeWithinTheFloorAreBothSettled() async throws {
+    /// Pause, then Resume at once: each answer reads the list at once and is settled by it, and nothing is left under way.
+    @Test func aPauseThenAResumeAtOnceAreBothSettled() async throws {
         let (bench, _) = try await shown()
         bench.store.pause(agent: deal)
         try await bench.asked("PUT /v1/routines/\(deal)").answer(HTTPResponse(status: 200, headers: ["seq": "6"], body: Data(#"{"schema_version":1}"#.utf8)))
-        #expect(await floorsWaited(bench, 1), "its read waits out the floor")
-        bench.clock.advance(by: SessionStore.agentsFloor)
         try await bench.asked(agentsLine).answer(try Wire.answer("company-agents-harness-auth", seq: 6))
         await bench.until { bench.store.outcome(ofAgent: deal) == nil }
         bench.store.resume(agent: deal, in: "00000000-0000-7000-8000-000000000126")
         try await bench.asked("POST /v1/routines/\(deal):resume").answer(HTTPResponse(status: 200, headers: ["seq": "7"], body: Data(#"{"schema_version":1}"#.utf8)))
-        #expect(await floorsWaited(bench, 1), "its read waits out the floor too")
-        await bench.until { bench.store.agentWrites[deal]?.answeredAfter != nil }
-        bench.clock.advance(by: SessionStore.agentsFloor)
         try await bench.asked(agentsLine).answer(try Wire.answer("company-agents-harness-auth", seq: 7))
         await bench.until { bench.store.outcome(ofAgent: deal) == nil }
         bench.store.runNow(agent: deal)
         _ = try await bench.asked("POST /v1/routines/\(deal):run")
+    }
+
+    /// The person's own sign-in changing reads the list at once, whoever holds it: a read waiting out the floor is overtaken.
+    @Test func aSignInChangeWhileAReadWaitsOutTheFloorReadsAtOnce() async throws {
+        let (bench, stream) = try await shown()
+        stream.write(try changed("other", at: 70))
+        #expect(await floorsWaited(bench, 2), "the event's reads wait out the floor")
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 71) { $0["object"] = ["harness": "codex", "signed_in": true] })
+        _ = try await bench.asked(agentsLine)
+    }
+
+    /// The person's own sign-in changing while a read is on its way asks one more, at once, not after the floor.
+    @Test func aSignInChangeWhileAReadIsOnItsWayAsksOneMoreAtOnce() async throws {
+        let (bench, stream) = try await shown()
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        stream.write(try changed("other", at: 80))
+        let first = try await bench.asked(together: [agentsLine, routinesLine])
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 81) { $0["object"] = ["harness": "codex", "signed_in": true] })
+        await bench.until { bench.store.cursor == Cursor(81) }
+        first[agentsLine]?.answer(try Wire.answer("company-agents-harness-auth", seq: 80))
+        _ = try await bench.asked(agentsLine)
     }
 
     @Test func morePagesOfRunsReadThemAgainKeepingThoseHeld() async throws {

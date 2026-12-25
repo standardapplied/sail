@@ -133,13 +133,19 @@ struct AgentsPageHold: Equatable {
     /// When the last read of the agents' list went, and how many went: a write answered is settled by the first read that goes after.
     var agentsSentAt: Duration?
     var agentsSent = 0
-    /// The agents' read asked waits out the floor: what is heard meanwhile it will read, so it asks no more.
-    var agentsWaiting = false
+    /// The agents' read that waits out the floor, by the number it was asked under: what is heard meanwhile it will read, so it asks no
+    /// more. One overtaken (a read at once asked since) is waited on by nobody.
+    var waitingFor: Int?
     /// How many holdings of runs were made.
     var runsMade = 0
 }
 
 extension SessionStore {
+    /// An agents' read is waiting out the floor, the one asked last.
+    var agentsWaiting: Bool {
+        agentsPage.waitingFor != nil && agentsPage.waitingFor == agentsAsked
+    }
+
     /// The page's runs at most (WIRE.md: a page of 1 to 100).
     nonisolated public static let mostRuns = 100
     /// The least time between two reads of a list the Agents page shows (the agents', the routines', an agent's runs), as the People
@@ -185,7 +191,7 @@ extension SessionStore {
         guard agentsPage.token != nil, asks else { return }
         let after = agentsPage.agentsSent
         readAgentsAgain()
-        if agentsReading, !agentsPage.agentsWaiting { agentsStale = true }
+        if agentsReading, !agentsWaiting { agentsStale = true }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in agentsRefreshes.append((after, done)) }
     }
 
@@ -422,7 +428,7 @@ extension SessionStore {
                 try await send()
                 guard agentWrites[routine]?.kind == kind else { return }
                 agentWrites[routine]?.answeredAfter = agentsPage.agentsSent
-                if companyAgents == nil { agentWrites[routine] = nil } else { agentsChanged() }
+                if companyAgents == nil { agentWrites[routine] = nil } else { agentsChangedNow() }
             } catch {
                 guard !Task.isCancelled, !ends(error), agentWrites[routine]?.kind == kind else { return }
                 if agentsPage.token == nil {

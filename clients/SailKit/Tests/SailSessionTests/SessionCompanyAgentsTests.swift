@@ -67,6 +67,23 @@ import Testing
         #expect(bench.desk.asked.count == 0, "two events heard while it waited: one read")
     }
 
+    /// A thread screen's watch (a signed-out note offering Sign in, on the Mac and the phone): the person's own sign-in changing reads
+    /// the list at once, even just after another read went, and even while a read waits out the floor, so the sign-in's sheet closes
+    /// with no wait.
+    @Test func thePersonsSignInChangingReadsTheListAtOnceForAThreadsWatch() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        _ = bench.store.watchCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
+        await bench.until { bench.store.companyAgents?.list != nil }
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 2) { $0["object"] = ["harness": "codex", "signed_in": true] })
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 2))
+        stream.write(try changed("routine", at: 3))
+        await floorWaited(bench)
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 4) { $0["object"] = ["harness": "codex", "signed_in": false] })
+        _ = try await bench.asked("GET /v1/company/agents")
+    }
+
     /// A recorded `foundations.changed` of `kind` at `event`.
     private func changed(_ kind: String, at event: Int) throws -> [UInt8] {
         try Wire.frame("foundations-changed", id: event) { $0["object"] = ["kind": kind, "id": "f\(event)"] }

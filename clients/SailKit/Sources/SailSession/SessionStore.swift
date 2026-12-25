@@ -260,6 +260,8 @@ public final class SessionStore {
     var agentsAsked = 0
     /// A read of them is on its way, and something was heard since it was asked that asks one more after it.
     var agentsReading = false, agentsStale = false
+    /// The read owed after the one on its way is owed at once (``agentsChangedNow()``), not after the floor.
+    var agentsStaleNow = false
     /// What shows the agents' list now: People and agents (``readCompanyAgents()``, the holder 0) and each thread screen that watches
     /// it (``watchCompanyAgents()``), by token; and how many tokens were given. The list is let go once none does.
     var agentHolders: Set<Int> = [], agentWatches = 0

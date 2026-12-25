@@ -74,6 +74,19 @@ extension SessionStore {
         again(floored: true)
     }
 
+    /// What the list says changed for the person themselves (`agent_auth.changed`: they just signed in to a harness, or out), or a write
+    /// of theirs was answered: read again at once, whoever holds it, never waiting out the floor; a read that waits out the floor is
+    /// overtaken by this one, and one on its way asks one more after it, at once too. These are rare and personal, and a sheet waits on
+    /// them.
+    func agentsChangedNow() {
+        guard asks, companyAgents != nil else { return }
+        if agentsReading, !agentsWaiting {
+            (agentsStale, agentsStaleNow) = (true, true)
+        } else {
+            readAgents(floored: false)
+        }
+    }
+
     /// Whoever holds the list asks it read again now (Try again, a pull, the stream back after a break): read through the holds there
     /// are, never adding one, no sooner than the floor; a failure shown is read as if first. A read already on its way or waiting is
     /// that read: asked twice, it reads once.
@@ -90,7 +103,7 @@ extension SessionStore {
     /// now), else one now.
     private func again(floored: Bool) {
         if agentsReading {
-            if !agentsPage.agentsWaiting { agentsStale = true }
+            if !agentsWaiting { agentsStale = true }
         } else {
             readAgents(floored: floored)
         }
@@ -104,13 +117,13 @@ extension SessionStore {
     private func readAgents(floored: Bool = false) {
         agentsAsked += 1
         let asked = agentsAsked
-        (agentsReading, agentsStale) = (true, false)
+        (agentsReading, agentsStale, agentsStaleNow) = (true, false, false)
         spawn { [self] in
             let wait = floored ? (agentsPage.agentsSentAt.map { $0 + Self.agentsFloor } ?? .zero) - uptime() : .zero
             if wait > .zero {
-                agentsPage.agentsWaiting = true
+                agentsPage.waitingFor = asked
                 let slept = (try? await sleep(wait)) != nil
-                agentsPage.agentsWaiting = false
+                if agentsPage.waitingFor == asked { agentsPage.waitingFor = nil }
                 guard slept else { return }
             }
             guard !Task.isCancelled, asked == agentsAsked else { return }
@@ -132,7 +145,7 @@ extension SessionStore {
                 onChange(.agents)
             }
             refreshed(sent: sent)
-            if agentsStale { readAgents(floored: true) }
+            if agentsStale { readAgents(floored: !agentsStaleNow) }
         }
     }
 }
