@@ -16,6 +16,7 @@ import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
+import ai.singlr.sail.routine.RoutineTypes.RunPage;
 import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
@@ -137,6 +138,12 @@ final class RoutinesViews {
     return ApiResponse.ok(body);
   }
 
+  static ApiResponse summaryResponse(RoutineSummaries.Summary summary) {
+    var body = new LinkedHashMap<String, Object>(summaryMap(summary));
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    return ApiResponse.ok(body);
+  }
+
   static ApiResponse createdResponse(CreatedRoutine created) {
     var body = routineMap(created.routine());
     body.put(WireSchema.FIELD, WireSchema.VERSION);
@@ -161,10 +168,11 @@ final class RoutinesViews {
     return new ApiResponse(202, body);
   }
 
-  static ApiResponse runsResponse(List<RoutineRun> runs) {
+  static ApiResponse runsResponse(RunPage page) {
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
-    body.put("runs", runs.stream().map(RoutinesViews::runMap).toList());
+    body.put("runs", page.runs().stream().map(RoutinesViews::runMap).toList());
+    page.next().ifPresent(next -> body.put("next", next));
     return ApiResponse.ok(body);
   }
 
@@ -252,6 +260,12 @@ final class RoutinesViews {
     }
     if (r.pausedReason() != null) {
       map.put("paused_reason", r.pausedReason());
+    }
+    if (r.pausedAt() != null) {
+      map.put("paused_at", DateTimeUtils.format(r.pausedAt()));
+    }
+    if (r.pausedBy() != null && !r.pausedBy().isBlank()) {
+      map.put("paused_by", r.pausedBy());
     }
     if (r.runtimeKind() != RuntimeKind.HARNESS) {
       map.put("runtime_kind", r.runtimeKind().wire());

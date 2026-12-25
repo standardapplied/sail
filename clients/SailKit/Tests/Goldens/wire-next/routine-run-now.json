@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000146:run"
+  },
+  "response": {
+    "body": {
+      "cost_cents": 0,
+      "ended_at": null,
+      "error": null,
+      "id": "00000000-0000-7000-8000-000000000153",
+      "routine_id": "00000000-0000-7000-8000-000000000146",
+      "schema_version": 1,
+      "started_at": "2026-11-27T09:00:15.000Z",
+      "status": "running",
+      "summary": null,
+      "thread_id": "00000000-0000-7000-8000-000000000154",
+      "trigger_source": "manual:fde_00000000000000000000000000000001"
+    },
+    "headers": {
+      "seq": "18"
+    },
+    "status": 202
+  }
+}

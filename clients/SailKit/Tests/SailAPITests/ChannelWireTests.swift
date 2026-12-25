@@ -224,9 +224,8 @@ private let unkeptOfARoutine = [
     "slug", "prompt", "agent", "approval_policy", "budget_cents", "has_webhook_secret", "last_run_at", "created_by", "created_at", "updated_at",
 ]
 
-/// The answers the server sends with no `Seq` though Draft 11 asks one of every answer: a routine's runs (`GET /v1/routines/{id}/runs`),
-/// filed as a gap of the server's; the kit holds them at no cursor.
-private let unsequenced: Set<String> = ["routine-runs-quiet"]
+/// Every recorded answer carries a `Seq` header (S4 cleared `routine-runs-quiet`).
+private let unsequenced: Set<String> = []
 
 /// `exchange` with `keys` taken out of each object of its answer's `list`.
 private func dropping(_ keys: [String], inEachOf list: String, from exchange: Exchange) throws -> Exchange {

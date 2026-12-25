@@ -6,12 +6,17 @@
 package ai.singlr.sail.routine;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
+import ai.singlr.sail.routine.RoutineTypes.RunPage;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.DailySpend;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.PageToken;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
@@ -92,6 +97,94 @@ public final class RoutineSummaries {
                       })
                   .toList();
           return new Positioned<>(summaries, position);
+        });
+  }
+
+  /**
+   * Reads one visible routine (by id or slug) with inline {@code triggers}, UTC-day {@code
+   * daily_spent_cents}, latest run, and effective {@code next_run_at} in one read snapshot (S7).
+   */
+  public static Positioned<Summary> findForPerson(
+      Sqlite db, String personId, String idOrSlug, Instant now) {
+    Objects.requireNonNull(db, "db");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Objects.requireNonNull(now, "now");
+    return db.read(
+        () -> {
+          var position = StreamLog.position(db);
+          var routine =
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
+          var ids = List.of(routine.id());
+          var triggers =
+              listTriggersByRoutineIdsInTx(db, ids).getOrDefault(routine.id(), List.of());
+          var spent = DailySpend.dailySpentByRoutineInTx(db, now).getOrDefault(routine.id(), 0L);
+          var lastRun = latestRunsByRoutineIdsInTx(db, ids).get(routine.id());
+          return new Positioned<>(
+              new Summary(routine, triggers, spent, lastRun, effectiveNextRunAt(routine, triggers)),
+              position);
+        });
+  }
+
+  /**
+   * Lists one keyset-paged slice of runs of a routine visible to {@code personId} alongside the
+   * stream cursor of the same read snapshot (S3, S4), ordered by {@code (started_at DESC, id DESC)}
+   * using {@code idx_routine_runs_routine}.
+   */
+  public static Positioned<RunPage> listRunsPageForPerson(
+      Sqlite db, String personId, String idOrSlug, String beforeToken, int limit) {
+    Objects.requireNonNull(db, "db");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    var bounded = Math.max(1, Math.min(limit, RoutineSupport.MAX_RUNS_LIMIT));
+    var cursor =
+        beforeToken == null
+            ? null
+            : PageToken.decodePosition(PageToken.Scope.ROUTINE_RUNS, beforeToken);
+    return db.read(
+        () -> {
+          var position = StreamLog.position(db);
+          var routine =
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
+          List<RoutineRun> rows;
+          if (cursor == null) {
+            rows =
+                db.query(
+                    "SELECT "
+                        + RoutineStore.RUN_COLS
+                        + " FROM routine_runs WHERE routine_id = ?1"
+                        + " ORDER BY started_at DESC, id DESC LIMIT ?2",
+                    RoutineSupport::mapRun,
+                    routine.id(),
+                    bounded + 1);
+          } else {
+            rows =
+                db.query(
+                    "SELECT "
+                        + RoutineStore.RUN_COLS
+                        + " FROM routine_runs WHERE routine_id = ?1"
+                        + "   AND (started_at < ?2 OR (started_at = ?2 AND id < ?3))"
+                        + " ORDER BY started_at DESC, id DESC LIMIT ?4",
+                    RoutineSupport::mapRun,
+                    routine.id(),
+                    cursor.millis(),
+                    cursor.id(),
+                    bounded + 1);
+          }
+          var hasMore = rows.size() > bounded;
+          var page = hasMore ? rows.subList(0, bounded) : rows;
+          Optional<String> next = Optional.empty();
+          if (hasMore) {
+            var last = page.getLast();
+            next =
+                Optional.of(
+                    PageToken.encodePosition(
+                        PageToken.Scope.ROUTINE_RUNS,
+                        new PageToken.Position(0L, last.startedAt().toEpochMilli(), last.id())));
+          }
+          return new Positioned<>(new RunPage(page, next), position);
         });
   }
 

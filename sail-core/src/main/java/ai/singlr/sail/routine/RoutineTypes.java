@@ -204,7 +204,77 @@ public final class RoutineTypes {
       String model,
       CloakMode cloakMode,
       String instructionsMd,
-      long dailyBudgetCents) {
+      long dailyBudgetCents,
+      Instant pausedAt,
+      String pausedBy) {
+
+    public Routine(
+        String id,
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        boolean hasWebhookSecret,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        String threadId,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        Instant nextRunAt,
+        Instant lastRunAt,
+        String createdBy,
+        Instant createdAt,
+        Instant updatedAt,
+        String precheckCommand,
+        boolean silentOnNoop,
+        int consecutiveFailures,
+        String pausedReason,
+        RuntimeKind runtimeKind,
+        String model,
+        CloakMode cloakMode,
+        String instructionsMd,
+        long dailyBudgetCents) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          hasWebhookSecret,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          threadId,
+          budgetCents,
+          approvalPolicy,
+          nextRunAt,
+          lastRunAt,
+          createdBy,
+          createdAt,
+          updatedAt,
+          precheckCommand,
+          silentOnNoop,
+          consecutiveFailures,
+          pausedReason,
+          runtimeKind,
+          model,
+          cloakMode,
+          instructionsMd,
+          dailyBudgetCents,
+          null,
+          null);
+    }
 
     public Routine(
         String id,
@@ -264,7 +334,16 @@ public final class RoutineTypes {
           null,
           CloakMode.INHERIT,
           null,
-          0L);
+          0L,
+          null,
+          null);
+    }
+  }
+
+  /** One keyset-paged slice of routine runs ordered newest first (S3). */
+  public record RunPage(java.util.List<RoutineRun> runs, Optional<String> next) {
+    public RunPage {
+      runs = java.util.List.copyOf(runs);
     }
   }
 

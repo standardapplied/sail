@@ -54,7 +54,8 @@ final class RoutineSupport {
       r.thread_mode, r.thread_id, r.budget_cents, r.approval_policy, r.next_run_at,
       r.last_run_at, r.created_by, r.created_at, r.updated_at, r.precheck_command,
       r.silent_on_noop, r.consecutive_failures, r.paused_reason, r.runtime_kind,
-      r.model, r.cloak_mode, r.instructions_md, r.daily_budget_cents""";
+      r.model, r.cloak_mode, r.instructions_md, r.daily_budget_cents,
+      r.paused_at, r.paused_by""";
 
   private static final Duration RUN_SAFETY_TTL = Duration.ofHours(2);
   private static final Duration ORPHAN_GRACE = Duration.ofMinutes(2);
@@ -207,7 +208,9 @@ final class RoutineSupport {
         row.text(o + 27),
         CloakMode.of(row.text(o + 28)).orElse(CloakMode.INHERIT),
         row.text(o + 29),
-        row.integer(o + 30));
+        row.integer(o + 30),
+        row.isNull(o + 31) ? null : row.instant(o + 31),
+        row.text(o + 32));
   }
 
   static Optional<Routine> findVisibleInTx(Sqlite db, String personId, String idOrSlug) {
@@ -215,6 +218,7 @@ final class RoutineSupport {
         "SELECT "
             + ROUTINE_COLS
             + " FROM routines r"
+            + " JOIN channels c ON c.id = r.channel_id AND c.archived_at IS NULL"
             + " JOIN channel_members m"
             + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
             + " WHERE r.id = ?2 OR r.slug = ?2",

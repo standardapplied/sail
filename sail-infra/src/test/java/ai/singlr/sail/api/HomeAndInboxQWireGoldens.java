@@ -210,8 +210,7 @@ final class HomeAndInboxQWireGoldens {
     }
   }
 
-  private static void pinCursor(
-      WireGoldensTest.Recorder recorder, String realToken, List<String> realIds) {
+  static void pinCursor(WireGoldensTest.Recorder recorder, String realToken, List<String> realIds) {
     var decoded = new String(Base64.getUrlDecoder().decode(realToken), StandardCharsets.US_ASCII);
     var canonical = decoded;
     for (var id : realIds) {

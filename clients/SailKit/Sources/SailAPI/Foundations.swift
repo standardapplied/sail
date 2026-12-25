@@ -82,13 +82,41 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
     public let consecutiveFailures: Int?
     public let signedIn: Bool?
     public let authSource: Open<CompanyAgent.AuthSource>?
+    public let ownerAuthSource: Open<CompanyAgent.AuthSource>?
     public let needsSignInBy: String?
+    public let needsSignInByName: String?
+    public let pausedAt: Date?
+    public let pausedBy: String?
+    public let run: ActiveRun?
+
+    public struct ActiveRun: Codable, Equatable, Sendable {
+        public let threadID: String
+        public let threadTitle: String
+        public let doing: String?
+        public let startedAt: Date
+
+        public init(threadID: String, threadTitle: String, doing: String? = nil, startedAt: Date) {
+            self.threadID = threadID
+            self.threadTitle = threadTitle
+            self.doing = doing
+            self.startedAt = startedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case doing
+            case threadID = "thread_id"
+            case threadTitle = "thread_title"
+            case startedAt = "started_at"
+        }
+    }
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, channelID: String, runtimeKind: String = "harness", harness: String? = nil,
         enabled: Bool = true, status: Open<Status> = .known(.idle), lastRunAt: Date? = nil,
         threadID: String? = nil, nextRunAt: Date? = nil, pausedReason: String? = nil, consecutiveFailures: Int? = nil,
-        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil
+        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil,
+        ownerAuthSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInByName: String? = nil,
+        pausedAt: Date? = nil, pausedBy: String? = nil, run: ActiveRun? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -106,11 +134,16 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         self.consecutiveFailures = consecutiveFailures
         self.signedIn = signedIn
         self.authSource = authSource
+        self.ownerAuthSource = ownerAuthSource
         self.needsSignInBy = needsSignInBy
+        self.needsSignInByName = needsSignInByName
+        self.pausedAt = pausedAt
+        self.pausedBy = pausedBy
+        self.run = run
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, slug, name, description, harness, enabled, status
+        case id, slug, name, description, harness, enabled, status, run
         case channelID = "channel_id"
         case runtimeKind = "runtime_kind"
         case lastRunAt = "last_run_at"
@@ -120,7 +153,11 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         case consecutiveFailures = "consecutive_failures"
         case signedIn = "signed_in"
         case authSource = "auth_source"
+        case ownerAuthSource = "owner_auth_source"
         case needsSignInBy = "needs_sign_in_by"
+        case needsSignInByName = "needs_sign_in_by_name"
+        case pausedAt = "paused_at"
+        case pausedBy = "paused_by"
     }
 }
 
@@ -217,11 +254,15 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
     /// Its cap on a UTC day's API-key spend, in cents (0 or none: no cap), and what it spent of it today.
     public let dailyBudgetCents: Int?
     public let dailySpentCents: Int?
+    /// When it was paused and who paused it (nil when auto-paused by the server, WIRE.md 4zo S2).
+    public let pausedAt: Date?
+    public let pausedBy: String?
 
     public init(
         id: String, name: String, channelID: String, trigger: Open<Trigger>, schedule: String? = nil, timezone: String? = nil, enabled: Bool,
         ownerID: String? = nil, description: String? = nil, threadMode: Open<ThreadMode>? = nil, threadID: String? = nil, triggers: [RoutineTrigger]? = nil,
-        lastRun: ChannelThread.Desk.Run? = nil, nextRunAt: Date? = nil, dailyBudgetCents: Int? = nil, dailySpentCents: Int? = nil
+        lastRun: ChannelThread.Desk.Run? = nil, nextRunAt: Date? = nil, dailyBudgetCents: Int? = nil, dailySpentCents: Int? = nil,
+        pausedAt: Date? = nil, pausedBy: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -239,6 +280,8 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
         self.nextRunAt = nextRunAt
         self.dailyBudgetCents = dailyBudgetCents
         self.dailySpentCents = dailySpentCents
+        self.pausedAt = pausedAt
+        self.pausedBy = pausedBy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -253,6 +296,8 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
         case nextRunAt = "next_run_at"
         case dailyBudgetCents = "daily_budget_cents"
         case dailySpentCents = "daily_spent_cents"
+        case pausedAt = "paused_at"
+        case pausedBy = "paused_by"
     }
 }
 
@@ -316,13 +361,15 @@ public struct RoutineTrigger: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// A routine's recent runs, newest first (`GET /v1/routines/{id}/runs?limit=N`, WIRE.md 4p, 4u, 4v): as many as asked, to 100; the
-/// server offers no page past them.
+/// A page of a routine's runs, newest first (`GET /v1/routines/{id}/runs?before=&limit=N`, WIRE.md 4p, 4u, 4v, 4zo S3/S4):
+/// `next` is the cursor for the older page, absent on the last page.
 public struct RoutineRuns: Codable, Equatable, Sendable {
     public let runs: [RoutineRun]
+    public let next: String?
 
-    public init(runs: [RoutineRun]) {
+    public init(runs: [RoutineRun], next: String? = nil) {
         self.runs = runs
+        self.next = next
     }
 }
 
@@ -517,9 +564,23 @@ extension Endpoint where Response == CompanyAgents {
     }
 }
 
+extension Endpoint where Response == CompanyRoutineAgent {
+    /// One visible company agent by routine id or slug (`GET /v1/company/agents/{id}`, WIRE.md 4zo S7).
+    public static func companyAgent(_ id: String) -> Self {
+        Self(.get, Route.companyAgents + [id])
+    }
+}
+
 extension Endpoint where Response == Routines {
     public static var routines: Self {
         Self(.get, Route.routines)
+    }
+}
+
+extension Endpoint where Response == Routine {
+    /// One visible routine by id or slug (`GET /v1/routines/{id}`, WIRE.md 4zo S7).
+    public static func routine(_ id: String) -> Self {
+        Self(.get, Route.routines + [id])
     }
 }
 
@@ -533,9 +594,9 @@ extension Endpoint where Response == NoContent {
 }
 
 extension Endpoint where Response == RoutineRuns {
-    /// The `limit` newest runs of routine `id` the caller sees (1 to 100).
-    public static func runs(ofRoutine id: String, limit: Int) -> Self {
-        Self(.get, Route.routines + [id, "runs"], query: [("limit", String(limit))])
+    /// A page of the newest runs of routine `id` the caller sees (1 to 100), optionally older than `before` (S3).
+    public static func runs(ofRoutine id: String, before: String? = nil, limit: Int) -> Self {
+        Self(.get, Route.routines + [id, "runs"], query: [("before", before), ("limit", String(limit))])
     }
 }
 

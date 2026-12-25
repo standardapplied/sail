@@ -29,6 +29,22 @@ public final class VisibleCompanyAgents {
       String runtimeKind,
       boolean enabled) {}
 
+  /** Active run metadata surfaced on a working Company Agent (S1). */
+  public record ActiveRunDetail(
+      String threadId, String threadTitle, String doing, Instant startedAt) {
+
+    public Map<String, Object> toWire() {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("thread_id", threadId);
+      map.put("thread_title", threadTitle);
+      if (doing != null && !doing.isBlank()) {
+        map.put("doing", doing);
+      }
+      map.put("started_at", DateTimeUtils.format(startedAt));
+      return map;
+    }
+  }
+
   /** Summary of one visible Company Agent for {@code GET /v1/company/agents}. */
   public record Detail(
       String id,
@@ -37,6 +53,7 @@ public final class VisibleCompanyAgents {
       String description,
       String channelId,
       String ownerId,
+      String ownerName,
       String runtimeKind,
       String harness,
       boolean enabled,
@@ -45,13 +62,44 @@ public final class VisibleCompanyAgents {
       String threadId,
       Instant nextRunAt,
       String pausedReason,
-      int consecutiveFailures) {
+      int consecutiveFailures,
+      Instant pausedAt,
+      String pausedBy,
+      ActiveRunDetail run) {
+
+    public Detail withRun(ActiveRunDetail activeRun) {
+      return new Detail(
+          id,
+          slug,
+          name,
+          description,
+          channelId,
+          ownerId,
+          ownerName,
+          runtimeKind,
+          harness,
+          enabled,
+          status,
+          lastRunAt,
+          threadId,
+          nextRunAt,
+          pausedReason,
+          consecutiveFailures,
+          pausedAt,
+          pausedBy,
+          activeRun);
+    }
 
     public Map<String, Object> toWire() {
-      return toWire(null, null);
+      return toWire(null, null, null);
     }
 
     public Map<String, Object> toWire(AgentAuthStore.Status callerAuth, String needsSignInBy) {
+      return toWire(callerAuth, null, needsSignInBy);
+    }
+
+    public Map<String, Object> toWire(
+        AgentAuthStore.Status callerAuth, AgentAuthStore.Status ownerAuth, String needsSignInBy) {
       var map = new LinkedHashMap<String, Object>();
       map.put("id", id);
       map.put("slug", slug);
@@ -63,7 +111,12 @@ public final class VisibleCompanyAgents {
       map.put("runtime_kind", runtimeKind);
       if (harness != null) {
         map.put("harness", harness);
-        putHarnessAuth(map, callerAuth, needsSignInBy);
+        putHarnessAuth(map, callerAuth, needsSignInBy, ownerName);
+        if (ownerAuth != null
+            && Boolean.TRUE.equals(ownerAuth.signedIn())
+            && ownerAuth.authSource() != null) {
+          map.put("owner_auth_source", ownerAuth.authSource().wire());
+        }
       }
       map.put("enabled", enabled);
       map.put("status", status);
@@ -76,8 +129,17 @@ public final class VisibleCompanyAgents {
       if (enabled && nextRunAt != null) {
         map.put("next_run_at", DateTimeUtils.format(nextRunAt));
       }
+      if ("working".equals(status) && run != null && run.threadId() != null) {
+        map.put("run", run.toWire());
+      }
       if (pausedReason != null && !pausedReason.isBlank()) {
         map.put("paused_reason", pausedReason);
+      }
+      if (!enabled && pausedAt != null) {
+        map.put("paused_at", DateTimeUtils.format(pausedAt));
+      }
+      if (!enabled && pausedBy != null && !pausedBy.isBlank()) {
+        map.put("paused_by", pausedBy);
       }
       if (consecutiveFailures > 0) {
         map.put("consecutive_failures", consecutiveFailures);
@@ -85,17 +147,31 @@ public final class VisibleCompanyAgents {
       return map;
     }
 
-    /** Attaches P4 caller sign-in and owner {@code needs_sign_in_by} fields to a wire map. */
+    /** Attaches P4/S8 caller sign-in and owner {@code needs_sign_in_by} fields to a wire map. */
     public static void putHarnessAuth(
         Map<String, Object> map, AgentAuthStore.Status callerAuth, String needsSignInBy) {
+      putHarnessAuth(map, callerAuth, needsSignInBy, null);
+    }
+
+    /**
+     * Attaches P4/S8 caller sign-in, {@code needs_sign_in_by}, and {@code needs_sign_in_by_name}.
+     */
+    public static void putHarnessAuth(
+        Map<String, Object> map,
+        AgentAuthStore.Status callerAuth,
+        String needsSignInBy,
+        String needsSignInByName) {
       if (callerAuth != null && callerAuth.signedIn() != null) {
         map.put("signed_in", callerAuth.signedIn());
         if (callerAuth.authSource() != null) {
-          map.put("auth_source", callerAuth.authSource());
+          map.put("auth_source", callerAuth.authSource().wire());
         }
       }
       if (needsSignInBy != null && !needsSignInBy.isBlank()) {
         map.put("needs_sign_in_by", needsSignInBy);
+        if (needsSignInByName != null && !needsSignInByName.isBlank()) {
+          map.put("needs_sign_in_by_name", needsSignInByName);
+        }
       }
     }
   }
@@ -108,7 +184,7 @@ public final class VisibleCompanyAgents {
     }
   }
 
-  static final String VISIBLE_DETAILS_SQL =
+  private static final String DETAIL_SELECT_COLS =
       """
       SELECT r.id, r.slug, r.name, r.description, r.channel_id, r.agent, r.runtime_kind,
              r.enabled, r.last_run_at,
@@ -126,14 +202,43 @@ public final class VisibleCompanyAgents {
              END AS trigger_next_run_at,
              r.paused_reason,
              r.consecutive_failures,
-             r.owner_id
+             r.owner_id,
+             COALESCE(NULLIF(TRIM(owner_f.display_name), ''), owner_f.handle) AS owner_name,
+             r.paused_at,
+             r.paused_by
       FROM channel_members m
       JOIN channels c
         ON c.id = m.channel_id AND c.archived_at IS NULL
       JOIN routines r
         ON r.channel_id = m.channel_id
-      WHERE m.member_id = ?1 AND m.left_at IS NULL
-      ORDER BY r.name ASC, r.id ASC""";
+      LEFT JOIN fdes owner_f
+        ON owner_f.id = r.owner_id
+      WHERE m.member_id = ?1 AND m.left_at IS NULL""";
+
+  static final String VISIBLE_DETAILS_SQL = DETAIL_SELECT_COLS + " ORDER BY r.name ASC, r.id ASC";
+
+  private static final String FIND_VISIBLE_DETAIL_SQL =
+      DETAIL_SELECT_COLS
+          + " AND (r.id = ?2 OR r.slug = ?2) ORDER BY (r.id = ?2) DESC, r.id ASC"
+          + " LIMIT 1";
+
+  private static final String ACTIVE_RUNS_BATCH_PREFIX =
+      """
+      SELECT rr.routine_id, rr.thread_id, t.title,
+             (SELECT u.doing FROM thread_turns u
+              WHERE u.thread_id = rr.thread_id AND u.ended_at IS NULL
+              ORDER BY u.turn DESC LIMIT 1) AS doing,
+             rr.started_at
+      FROM routine_runs rr
+      JOIN threads t ON t.id = rr.thread_id
+      JOIN channels tc ON tc.id = t.channel_id AND tc.archived_at IS NULL
+      JOIN channel_members tm
+        ON tm.channel_id = t.channel_id AND tm.member_id = ?1 AND tm.left_at IS NULL
+      WHERE rr.status IN ('queued', 'running', 'waiting_approval')
+        AND rr.thread_id IS NOT NULL
+        AND\s"""
+          + MessagingAccess.visible("?1")
+          + " AND rr.routine_id IN (";
 
   static final String OPEN_TURNS_IN_CHANNEL_SQL =
       """
@@ -178,44 +283,100 @@ public final class VisibleCompanyAgents {
   }
 
   /**
+   * Reads one visible Company Agent (by routine id or slug) in a consistent SQLite read snapshot
+   * for {@code GET /v1/company/agents/{id}} (S7).
+   */
+  public static Positioned<Optional<Detail>> findVisibleDetail(
+      Sqlite db, StreamLog streamLog, String personId, String idOrSlug) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var found =
+              db.queryOne(
+                  FIND_VISIBLE_DETAIL_SQL, VisibleCompanyAgents::mapDetailRow, personId, idOrSlug);
+          return new Positioned<>(
+              found.map(d -> attachActiveRuns(db, personId, List.of(d)).getFirst()), position);
+        });
+  }
+
+  /**
    * Lists all Company Agents (enabled or paused) whose home channel {@code personId} is an active
    * member of, in deterministic name order using {@code idx_routines_channel} and {@code
    * idx_routine_runs_active}.
    */
   public static List<Detail> listVisibleDetails(Sqlite db, String personId) {
-    return db.query(
-        VISIBLE_DETAILS_SQL,
-        row -> {
-          var runtime = row.text(6);
-          var harness = "helios".equalsIgnoreCase(runtime) ? null : row.text(5);
-          var enabled = row.integer(7) != 0;
-          var activeRun = row.integer(9) != 0;
-          var status = !enabled ? "paused" : (activeRun ? "working" : "idle");
-          var lastRunAt = row.isNull(8) ? null : row.instant(8);
-          var threadId = row.text(10);
-          var nextRunAt =
-              earliest(
-                  row.isNull(11) ? null : row.instant(11), row.isNull(12) ? null : row.instant(12));
-          var pausedReason = row.text(13);
-          var consecutiveFailures = (int) row.integer(14);
-          return new Detail(
-              row.text(0),
-              row.text(1),
-              row.text(2),
-              row.text(3),
-              row.text(4),
-              row.text(15),
-              runtime,
-              harness,
-              enabled,
-              status,
-              lastRunAt,
-              threadId,
-              enabled ? nextRunAt : null,
-              pausedReason,
-              Math.max(0, consecutiveFailures));
-        },
-        personId);
+    return listVisibleDetails(db, personId, true);
+  }
+
+  private static List<Detail> listVisibleDetails(
+      Sqlite db, String personId, boolean includeActiveRuns) {
+    var rows = db.query(VISIBLE_DETAILS_SQL, VisibleCompanyAgents::mapDetailRow, personId);
+    return includeActiveRuns ? attachActiveRuns(db, personId, rows) : rows;
+  }
+
+  private static List<Detail> attachActiveRuns(Sqlite db, String personId, List<Detail> rows) {
+    var workingIds =
+        rows.stream().filter(d -> "working".equals(d.status())).map(Detail::id).toList();
+    if (workingIds.isEmpty()) {
+      return rows;
+    }
+    var runsByRoutine = new HashMap<String, ActiveRunDetail>();
+    var placeholders = new StringBuilder();
+    var params = new Object[workingIds.size() + 1];
+    params[0] = personId;
+    for (var i = 0; i < workingIds.size(); i++) {
+      if (i > 0) {
+        placeholders.append(", ");
+      }
+      placeholders.append('?').append(i + 2);
+      params[i + 1] = workingIds.get(i);
+    }
+    var sql = ACTIVE_RUNS_BATCH_PREFIX + placeholders + ") ORDER BY rr.started_at DESC, rr.id DESC";
+    db.query(
+            sql,
+            row ->
+                Map.entry(
+                    row.text(0),
+                    new ActiveRunDetail(row.text(1), row.text(2), row.text(3), row.instant(4))),
+            params)
+        .forEach(entry -> runsByRoutine.putIfAbsent(entry.getKey(), entry.getValue()));
+    if (runsByRoutine.isEmpty()) {
+      return rows;
+    }
+    return rows.stream()
+        .map(d -> runsByRoutine.containsKey(d.id()) ? d.withRun(runsByRoutine.get(d.id())) : d)
+        .toList();
+  }
+
+  private static Detail mapDetailRow(Sqlite.Row row) {
+    var runtime = row.text(6);
+    var harness = "helios".equalsIgnoreCase(runtime) ? null : row.text(5);
+    var enabled = row.integer(7) != 0;
+    var activeRun = row.integer(9) != 0;
+    var status = !enabled ? "paused" : (activeRun ? "working" : "idle");
+    var nextRunAt =
+        earliest(row.isNull(11) ? null : row.instant(11), row.isNull(12) ? null : row.instant(12));
+    return new Detail(
+        row.text(0),
+        row.text(1),
+        row.text(2),
+        row.text(3),
+        row.text(4),
+        row.text(15),
+        row.text(16),
+        runtime,
+        harness,
+        enabled,
+        status,
+        row.isNull(8) ? null : row.instant(8),
+        row.text(10),
+        enabled ? nextRunAt : null,
+        row.text(13),
+        Math.max(0, (int) row.integer(14)),
+        enabled || row.isNull(17) ? null : row.instant(17),
+        enabled ? null : row.text(18),
+        null);
   }
 
   /** Counts open turns per harness and desk routine visible to {@code personId} in a channel. */
@@ -245,7 +406,7 @@ public final class VisibleCompanyAgents {
    */
   static List<ChannelStore.Member> members(
       Sqlite db, String personId, String channelId, Map<String, Integer> workingThreads) {
-    return listVisibleDetails(db, personId).stream()
+    return listVisibleDetails(db, personId, false).stream()
         .map(
             detail ->
                 new ChannelStore.Member(
@@ -263,7 +424,8 @@ public final class VisibleCompanyAgents {
                     detail.nextRunAt() == null ? null : DateTimeUtils.format(detail.nextRunAt()),
                     workingThreads.getOrDefault(detail.id(), 0),
                     null,
-                    detail.ownerId()))
+                    detail.ownerId(),
+                    detail.ownerName()))
         .toList();
   }
 

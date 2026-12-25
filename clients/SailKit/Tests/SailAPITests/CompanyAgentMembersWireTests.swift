@@ -35,7 +35,7 @@ import Testing
             description: "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
             channelID: "00000000-0000-7000-8000-000000000053", runtimeKind: "harness", harness: "claude-code", enabled: true, status: .known(.idle),
             nextRunAt: Date(timeIntervalSince1970: 1_794_470_400),
-            signedIn: false, needsSignInBy: "fde_00000000000000000000000000000001"
+            signedIn: false, needsSignInBy: "fde_00000000000000000000000000000001", needsSignInByName: "Ada Lovelace"
         )])
         let working = try exchange.altered(at: ["company_agents", 0, "status"], to: "working").altered(at: ["company_agents", 0, "last_run_at"], to: "2026-11-27T09:00:00.000Z")
         let read = try await SailClient(transport: RecordedServer([working]), token: "tok").send(.companyAgents)
@@ -66,5 +66,47 @@ import Testing
         #expect(body.companyAgents == nil && body.agents.map(\.signedIn) == [false, true, true])
         let written = try #require(try JSONSerialization.jsonObject(with: SailJSON.encode(body)) as? [String: Any])
         #expect(written["company_agents"] == nil)
+    }
+
+    @Test func sectionSWorkingAgentsSingleReadsPagedRunsAndWriteGoldensDecode() async throws {
+        let working = try Exchange("company-agents-working", in: "wire-next")
+        let (list, listSeq) = try await SailClient(transport: RecordedServer([working]), token: "tok").read(.companyAgents)
+        #expect(listSeq > Cursor(0))
+        let ops = try #require(list.companyAgents?.first { $0.slug == "ops-brief" })
+        let deal = try #require(list.companyAgents?.first { $0.slug == "deal-scout" })
+        #expect(ops.status == .known(.working) && ops.ownerAuthSource == .known(.apiKey))
+        #expect(ops.run?.threadID == "00000000-0000-7000-8000-000000000151")
+        #expect(ops.run?.threadTitle == "Ops Brief — morning sweep")
+        #expect(ops.run?.doing == "Checking CI pipelines")
+        #expect(deal.needsSignInBy == "fde_00000000000000000000000000000002" && deal.needsSignInByName == "Tom")
+
+        let rid = "00000000-0000-7000-8000-000000000146"
+        let (singleAgent, _) = try await SailClient(transport: RecordedServer([try Exchange("company-agent-get", in: "wire-next")]), token: "tok").read(.companyAgent(rid))
+        #expect(singleAgent == ops)
+
+        let (singleRoutine, _) = try await SailClient(transport: RecordedServer([try Exchange("routine-get", in: "wire-next")]), token: "tok").read(.routine(rid))
+        #expect(singleRoutine.id == rid && singleRoutine.name == "Ops Brief" && singleRoutine.enabled)
+
+        let page1Ex = try Exchange("routine-runs-first-page", in: "wire-next")
+        let (page1, _) = try await SailClient(transport: RecordedServer([page1Ex]), token: "tok").read(.runs(ofRoutine: rid, limit: 1))
+        let cursor = try #require(page1.next)
+        #expect(page1.runs.count == 1 && page1.runs[0].status == .known(.running))
+
+        let page2Ex = try Exchange("routine-runs-next-page", in: "wire-next")
+        let (page2, _) = try await SailClient(transport: RecordedServer([page2Ex]), token: "tok").read(.runs(ofRoutine: rid, before: cursor, limit: 1))
+        #expect(page2.runs.count == 1 && page2.runs[0].status == .known(.noop) && page2.next != nil)
+
+        let runNowEx = try Exchange("routine-run-now", in: "wire-next")
+        #expect(runNowEx.headers["seq"] != nil && runNowEx.status == 202)
+        #expect(try await SailClient(transport: RecordedServer([runNowEx]), token: "tok").send(.runNow(routine: rid)) == NoContent())
+
+        let pausedEx = try Exchange("routine-paused", in: "wire-next")
+        let pausedRoutine = try SailJSON.decode(Routine.self, from: pausedEx.body, route: "PUT /v1/routines/{id}")
+        #expect(!pausedRoutine.enabled && pausedRoutine.pausedAt != nil && pausedRoutine.pausedBy == "fde_00000000000000000000000000000001")
+        #expect(try await SailClient(transport: RecordedServer([pausedEx]), token: "tok").send(try .pause(routine: rid)) == NoContent())
+
+        let resumedEx = try Exchange("server-agents-resumed", in: "wire-next")
+        let resumedServer = try await SailClient(transport: RecordedServer([resumedEx]), token: "tok").send(try .changeServer(agentsPaused: false))
+        #expect(resumedServer.agentsPaused == nil && resumedServer.dailySpentCents == 12)
     }
 }

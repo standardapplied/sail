@@ -139,6 +139,7 @@ class RouteGateSweepTest {
               "DELETE /v1/server/logo manages people",
               "GET /v1/people the caller's own membership decides",
               "GET /v1/company/agents the caller's own membership decides",
+              "GET /v1/company/agents/{id} the caller's own membership decides",
               "POST /v1/agents/{harness}:sign-in-ticket the terminal host decides",
               "POST /v1/agents/{harness}/sign-in membership decides, of a credential that may write",
               "GET /v1/agents/{harness}/sign-in/{id} the caller's own membership decides",
@@ -246,6 +247,7 @@ class RouteGateSweepTest {
               "PUT /v1/routines/{id}/triggers/{triggerId} membership decides, of a credential that may write",
               "DELETE /v1/routines/{id}/triggers/{triggerId} membership decides, of a credential that may write",
               "PUT /v1/routines/{id} membership decides, of a credential that may write",
+              "GET /v1/routines/{id} the caller's own membership decides",
               "DELETE /v1/routines/{id} membership decides, of a credential that may write",
               "POST /v1/webhooks/routines/{id} unauthenticated: routine webhook secret",
               "POST /v1/webhooks/triggers/{triggerId} unauthenticated: routine trigger webhook"

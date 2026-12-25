@@ -39,6 +39,7 @@
           "left": false,
           "name": "Deal Chief",
           "needs_sign_in_by": "fde_00000000000000000000000000000002",
+          "needs_sign_in_by_name": "Tom",
           "next_run_at": "2026-11-30T09:00:00.000Z",
           "signed_in": true,
           "status": "idle",

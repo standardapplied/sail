@@ -253,6 +253,8 @@ class WireGoldensTest {
       P6WireGoldens.record(turnDir.resolve("p6-guided-sign-in"), recorder, ADA_ID, BOB_ID);
       HomeAndInboxQWireGoldens.record(turnDir.resolve("home-inbox-q"), recorder, ADA_ID, BOB_ID);
       ArtifactsWireGoldens.record(turnDir.resolve("artifacts-r"), recorder, ADA_ID, BOB_ID);
+      CompanyAgentsSWireGoldens.record(
+          turnDir.resolve("company-agents-s"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

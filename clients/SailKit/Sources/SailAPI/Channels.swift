@@ -195,6 +195,7 @@ public struct Member: Codable, Equatable, Sendable {
     public let signedIn: Bool?
     public let authSource: Open<CompanyAgent.AuthSource>?
     public let needsSignInBy: String?
+    public let needsSignInByName: String?
 
     public init(
         channelID: String, kind: Open<Kind>, id: String, name: String, handle: String? = nil, left: Bool,
@@ -202,7 +203,8 @@ public struct Member: Codable, Equatable, Sendable {
         status: Open<CompanyRoutineAgent.Status>? = nil, pausedReason: String? = nil,
         consecutiveFailures: Int? = nil, threadID: String? = nil, nextRunAt: Date? = nil,
         workingThreads: Int? = nil, lastActiveAt: Date? = nil,
-        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil
+        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil,
+        needsSignInByName: String? = nil
     ) {
         self.channelID = channelID
         self.kind = kind
@@ -223,6 +225,7 @@ public struct Member: Codable, Equatable, Sendable {
         self.signedIn = signedIn
         self.authSource = authSource
         self.needsSignInBy = needsSignInBy
+        self.needsSignInByName = needsSignInByName
     }
 
     public enum Kind: String, CaseIterable, Sendable {
@@ -249,6 +252,7 @@ public struct Member: Codable, Equatable, Sendable {
         case signedIn = "signed_in"
         case authSource = "auth_source"
         case needsSignInBy = "needs_sign_in_by"
+        case needsSignInByName = "needs_sign_in_by_name"
     }
 }
 
