@@ -58,15 +58,68 @@ public enum ArtifactWords {
         [self.name(of: artifact.kind), size(artifact.sizeBytes), name].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// `text` as it may be drawn: the characters that reorder text (the bidirectional embeddings, overrides and isolates) and every
-    /// control character taken out, a line break made a space, so a title or a label cannot pass itself off as something else.
+    /// `text` as it may be drawn or spoken (``Shown``): the characters that reorder text (bidirectional embeddings, overrides, isolates
+    /// and marks), every control and format character (zero-width ones, the soft hyphen, tag characters) and the blank-looking fillers
+    /// taken out; every line break, paragraph separator and tab made a space; runs of spaces made one; trimmed. With nothing visible
+    /// left it is "Untitled".
     public static func clean(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.compactMap { scalar -> Unicode.Scalar? in
-            if scalar == "\n" || scalar == "\r" || scalar == "\t" { return " " }
+        var kept = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
             let value = scalar.value
-            let reorders = (0x202A ... 0x202E).contains(value) || (0x2066 ... 0x2069).contains(value) || value == 0x200E || value == 0x200F || value == 0x061C
+            if scalar.properties.isWhitespace || value == 0x2028 || value == 0x2029 {
+                if kept.last != " " { kept.append(" ") }
+                continue
+            }
+            let reorders = (0x202A ... 0x202E).contains(value) || (0x2066 ... 0x2069).contains(value) || [0x200E, 0x200F, 0x061C].contains(value)
             let control = value < 0x20 || (0x7F ... 0x9F).contains(value)
-            return reorders || control ? nil : scalar
-        }))
+            let invisible = (0x200B ... 0x200D).contains(value) || (0x2060 ... 0x2064).contains(value) || [0xFEFF, 0x00AD, 0x180E, 0x034F].contains(value)
+                || (0xE0000 ... 0xE007F).contains(value) || [0x3164, 0x115F, 0x1160, 0x2800, 0xFFA0].contains(value)
+            if reorders || control || invisible { continue }
+            kept.append(scalar)
+        }
+        let trimmed = String(kept).trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? untitled : trimmed
+    }
+
+    public static let untitled = "Untitled"
+
+    /// A refused kind of file in plain words, as a sentence names it, and as a title.
+    public static func name(of refused: ArtifactViewer.Refused) -> String {
+        switch refused {
+        case .profile: "configuration profile"
+        case .workflow: "shortcut"
+        case .app: "app package"
+        case .program: "program"
+        case .archive: "archive"
+        case .calendar: "calendar file"
+        case .contact: "contact card"
+        case .pass: "pass"
+        case .scene: "3D scene"
+        case .webArchive: "web archive"
+        case .appData: "app data file"
+        }
+    }
+
+    public static func title(of refused: ArtifactViewer.Refused) -> String {
+        let words = name(of: refused)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// The page of a file the app refuses to open, and the confirmation before it is shared.
+    public static let notOpened = "Sail doesn’t open this kind of file."
+    public static let shareTitle = "Share this file?", cancel = "Cancel"
+
+    public static func shareWords(_ refused: ArtifactViewer.Refused) -> String {
+        "An agent made this \(name(of: refused)). Open it only if you trust it."
+    }
+}
+
+/// Words cleaned to be drawn or spoken (``ArtifactWords/clean(_:)``): what a row, a bar, a chip or a share takes, so an uncleaned
+/// title, label or file name cannot be passed to one by mistake.
+public struct Shown: Hashable, Sendable {
+    public let text: String
+
+    public init(_ raw: String) {
+        text = ArtifactWords.clean(raw)
     }
 }

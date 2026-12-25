@@ -121,6 +121,11 @@ struct SafePage: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
+        Self.page(guarded: context.coordinator)
+    }
+
+    /// The page view, its file loaded once its rules are in place, guarded by `guarding` (its navigation, windows and menus).
+    static func page(guarded guarding: Guard) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -128,12 +133,12 @@ struct SafePage: UIViewRepresentable {
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = false
         let page = WKWebView(frame: .zero, configuration: configuration)
-        page.navigationDelegate = context.coordinator
-        page.uiDelegate = context.coordinator
+        page.navigationDelegate = guarding
+        page.uiDelegate = guarding
         page.allowsLinkPreview = false
         page.isOpaque = false
         page.accessibilityIdentifier = "artifact-page"
-        context.coordinator.load(in: page)
+        guarding.load(in: page)
         return page
     }
 
@@ -202,4 +207,6 @@ enum ArtifactPreviewMeasure {
     static let bar = 2 * Look.hairline
     /// The glyph over an artifact's name on its page while its bytes arrive.
     static let glyph = TouchFont.SymbolSize.hero
+    /// The share confirmation's height: its title, a sentence of two lines and its buttons, with a sheet's padding.
+    static let confirmation = 220.0
 }

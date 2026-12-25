@@ -148,6 +148,22 @@ private final class Arrived: Sendable {
         }
     }
 
+    @Test func aBodyWithNoLengthStopsAtTheSizeTheArtifactSays() async throws {
+        let into = file()
+        await #expect(throws: SailError.undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "it ran past 4 bytes"))) {
+            _ = try await SailClient(transport: OneStream(chunks: [Array("abc".utf8), Array("def".utf8)]), token: "tok").download(artifact: "a", to: into, limit: 100, expected: 4)
+        }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
+    }
+
+    @Test(arguments: ["-5", "abc", ""]) func aLengthThatIsNoLengthIsRefused(told: String) async throws {
+        let into = file()
+        await #expect(throws: SailError.self) {
+            _ = try await SailClient(transport: OneStream(headers: ["content-length": told], chunks: [Array("abc".utf8)]), token: "tok").download(artifact: "a", to: into, limit: 100)
+        }
+        #expect(!FileManager.default.fileExists(atPath: into.path))
+    }
+
     @Test func aBodyEndingShortOfItsLengthIsRemoved() async throws {
         let into = file()
         await #expect(throws: SailError.undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "it ended at 3 of 6 bytes"))) {

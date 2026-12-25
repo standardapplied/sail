@@ -35,13 +35,13 @@ public enum ArtifactGlyph {
 /// accessibility sizes), the line under it quiet. One element to VoiceOver.
 public struct ArtifactRowContent: View, Equatable {
     let kind: Artifact.Kind
-    let title: String
+    let title: Shown
     let detail: String
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var slot = ArtifactRowMeasure.slot
 
-    public init(kind: Artifact.Kind, title: String, detail: String) {
+    public init(kind: Artifact.Kind, title: Shown, detail: String) {
         self.kind = kind
         self.title = title
         self.detail = detail
@@ -59,7 +59,7 @@ public struct ArtifactRowContent: View, Equatable {
                 .frame(width: slot)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + ArtifactRowMeasure.glyphDrop }
             VStack(alignment: .leading, spacing: ArtifactRowMeasure.between) {
-                Text(title)
+                Text(title.text)
                     .sailText(.body.weighted(.medium))
                     .foregroundStyle(Color(look.text))
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
@@ -71,7 +71,7 @@ public struct ArtifactRowContent: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityLabel("\(title.text), \(detail)")
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -155,7 +155,7 @@ private struct RefChip: View {
         let opens = ref.opens != .nothing
         let chip = HStack(spacing: Look.Space.xs) {
             Image(systemName: ArtifactGlyph.symbol(ref.ref.kind).rawValue).sailSymbol(.xs)
-            Text(ref.words).sailText(.small).lineLimit(1).truncationMode(.middle)
+            Text(ref.words.text).sailText(.small).lineLimit(1).truncationMode(.middle)
         }
         .foregroundStyle(Color(opens ? look.text : look.textSecondary))
         .padding(.horizontal, Look.Space.s)

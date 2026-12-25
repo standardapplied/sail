@@ -67,6 +67,7 @@ import SailTouchChat
 ///                                 artifacts are of thread:00000000-0000-7000-8000-000000000720, ``DemoArtifacts``)
 ///     -artifacts none|failed|many   the demo thread's artifacts: none, a server that cannot list them, or 110 read in pages
 ///     -artifact-bytes hang|gone   an artifact's bytes stop arriving part of the way, or are refused as gone
+///     -artifact-share             an artifact the app refuses to open opens with the confirmation to share it up
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -157,6 +158,7 @@ public struct DemoLaunch: Equatable, Sendable {
                 refusesRenames = true
             case "-guided": guide(arguments.next())
             case "-artifacts": artifacts = arguments.next().flatMap(DemoArtifacts.Mode.init(rawValue:)) ?? .kinds
+            case "-artifact-share": app.channels.artifactShare = true
             case "-artifact-bytes": artifactBytes = arguments.next().flatMap(DemoArtifacts.Bytes.init(rawValue:)) ?? .arrive
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true

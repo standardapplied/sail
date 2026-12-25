@@ -112,7 +112,7 @@ extension SessionStore {
     /// by ``release(artifact:)``.
     public func keep(artifact id: String) {
         artifactKeeps[id, default: 0] += 1
-        if let held = artifact(id) { artifactsRead[id] = held } else { read(artifact: id) }
+        if let held = artifact(id), !artifactsGone.contains(id) { artifactsRead[id] = held } else { read(artifact: id) }
     }
 
     /// A screen of artifact `id` went away; once none shows it, it is read alone no more.
@@ -158,6 +158,7 @@ extension SessionStore {
             still: { [self] in artifactsAt[id] != nil && artifactsNext[id] == cursor }
         ) { [self] page, at in
             let held = artifacts[id] ?? []
+            artifactsGone.subtract(page.artifacts.map(\.id))
             let read = page.artifacts.filter { row in !artifactsDeleted.contains(row.id) && !held.contains { $0.id == row.id } }
             artifacts[id] = (held + read).sorted(by: Self.newestChanged)
             artifactsNext[id] = page.next
@@ -168,6 +169,7 @@ extension SessionStore {
     /// A read's first page in place of what was held of thread `id`'s artifacts, those the person deleted left out.
     func hold(_ page: ArtifactPage, artifactsOf id: String, at: Cursor) {
         failed[.artifacts(id)] = nil
+        artifactsGone.subtract(page.artifacts.map(\.id))
         artifacts[id] = page.artifacts.filter { !artifactsDeleted.contains($0.id) }.sorted(by: Self.newestChanged)
         artifactsNext[id] = page.next
         artifactsAt[id] = at
@@ -285,10 +287,12 @@ extension SessionStore {
         }
         let limit = asked ? SailClient.artifactCeiling : Self.artifactFetchLimit
         downloadTasks[id] = Task { [weak self, client] in
-            let outcome: Result<URL, SailError>
+            let outcome: Result<(URL, ArtifactViewer), SailError>
             do throws(SailError) {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let written = try await client.download(artifact: id, to: file, limit: limit, chunk: { digest.update($0) }, progress: progress)
+                let written = try await client.download(
+                    artifact: id, to: file, limit: limit, expected: whole, chunk: { digest.update($0) }, progress: progress
+                )
                 outcome = .success(try Self.settle(file, of: artifact, written: written, digest: digest.hex()))
             } catch {
                 outcome = .failure(error)
@@ -297,24 +301,26 @@ extension SessionStore {
         }
     }
 
-    /// The bytes written at `file` taken as `artifact`'s only when their length is its size and their SHA-256 its hash; then named by
-    /// the app, from what they sniff as, beside where they were written. Anything else is refused and removed.
-    nonisolated static func settle(_ file: URL, of artifact: Artifact, written: Int, digest: String) throws(SailError) -> URL {
+    /// The bytes written at `file` taken as `artifact`'s only when their length is its size and their SHA-256 its hash (lowercase hex,
+    /// nothing else); then, from that one snapshot of the artifact and one sniff of the bytes, how they may be shown and the name the
+    /// app gives them beside where they were written (``ArtifactViewer/decide(filename:mime:head:size:)``), together, so the viewer
+    /// and the name cannot come from two readings. Anything else is refused.
+    nonisolated static func settle(_ file: URL, of artifact: Artifact, written: Int, digest: String) throws(SailError) -> (URL, ArtifactViewer) {
         let route = "GET /v1/artifacts/\(artifact.id)/content"
         guard written == artifact.sizeBytes else {
             throw .undecodable(Undecodable(route: route, field: "(body)", reason: "it is \(written) bytes, not the \(artifact.sizeBytes) the artifact says"))
         }
-        guard digest == artifact.contentHash.lowercased() else {
+        guard !digest.isEmpty, digest == artifact.contentHash.lowercased() else {
             throw .undecodable(Undecodable(route: route, field: "(body)", reason: "its bytes are not the artifact's (the hash differs)"))
         }
-        let head = head(of: file)
-        let named = file.deletingLastPathComponent().appendingPathComponent(name(of: artifact, head: head))
+        let decision = ArtifactViewer.decide(filename: artifact.filename, mime: artifact.mimeType, head: head(of: file), size: written)
+        let named = file.deletingLastPathComponent().appendingPathComponent(name(of: artifact, extension: decision.fileExtension))
         do {
             try FileManager.default.moveItem(at: file, to: named)
         } catch {
             throw .unsendable("The downloaded file cannot be named.")
         }
-        return named
+        return (named, decision.viewer)
     }
 
     /// The first bytes of `file`, which say what it is.
@@ -324,11 +330,11 @@ extension SessionStore {
         return [UInt8]((try? handle.read(upToCount: ArtifactViewer.sniffed)) ?? Data())
     }
 
-    /// The name the app gives an artifact's file: its own name's stem, made safe, and the extension of what its bytes sniff as; the
-    /// server's own extension only where the bytes are no type a viewer reads by its name (Share only).
-    nonisolated static func name(of artifact: Artifact, head: [UInt8]) -> String {
+    /// The name the app gives an artifact's file: its own name's stem, made safe, and the extension its bytes decided; its own name made
+    /// safe where they decided none (Share only).
+    nonisolated static func name(of artifact: Artifact, extension decided: String?) -> String {
         let filename = safeName(artifact.filename)
-        guard let ext = ArtifactViewer.fileExtension(filename: artifact.filename, head: head) else { return filename }
+        guard let ext = decided else { return filename }
         let stem = filename.contains(".") ? String(filename[..<(filename.lastIndex(of: ".") ?? filename.endIndex)]) : filename
         return bounded(stem.isEmpty ? "artifact" : stem, bytes: 255 - ext.utf8.count - 1) + "." + ext
     }
@@ -339,18 +345,18 @@ extension SessionStore {
         onChange(.downloads)
     }
 
-    private func finished(_ id: String, _ outcome: Result<URL, SailError>, file: URL) {
-        guard !Task.isCancelled, downloads[id]?.file == file, let held = artifact(id) else {
+    private func finished(_ id: String, _ outcome: Result<(URL, ArtifactViewer), SailError>, file: URL) {
+        guard !Task.isCancelled, downloads[id]?.file == file else {
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             return
         }
         downloadTasks[id] = nil
         switch outcome {
-        case let .success(named):
-            downloads[id]?.state = .written(named, ArtifactViewer.choose(filename: held.filename, mime: held.mimeType, head: Self.head(of: named), size: held.sizeBytes))
+        case let .success((named, viewer)): downloads[id]?.state = .written(named, viewer)
         case let .failure(error):
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
             if ends(error) { return }
+            if case let .refused(refusal) = error, [.known(.notFound), .known(.forbidden)].contains(refusal.code) { artifactsGone.insert(id) }
             downloads[id]?.state = .failed(error)
         }
         onChange(.downloads)

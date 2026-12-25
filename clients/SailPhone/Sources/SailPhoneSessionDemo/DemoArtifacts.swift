@@ -31,6 +31,8 @@ public struct DemoArtifacts: DemoScript {
         /// An SVG with a script and a picture from elsewhere; a page published as a PDF; bytes no viewer reads; words past the text
         /// view's cap.
         public static let svg = "art_demo_logo", lying = "art_demo_summary", binary = "art_demo_export", long = "art_demo_server_log"
+        /// A configuration profile, which the app never opens and shares only once the person confirms.
+        public static let profile = "art_demo_profile"
     }
 
     private let mode: Mode
@@ -154,6 +156,7 @@ public struct DemoArtifacts: DemoScript {
             made(Known.lying, "Q1 summary", .pdf, "application/pdf", "q1-summary.pdf", minutes: 9.5),
             made(Known.binary, "Raw export", .data, "application/octet-stream", "export.bin", minutes: 10),
             made(Known.long, "Server log", .file, "text/plain", "server.log", minutes: 10.5),
+            made(Known.profile, "Office Wi-Fi", .file, "application/x-apple-aspen-config", "office-wifi.mobileconfig", minutes: 11.2),
         ]
         guard mode == .many else { return kinds }
         return kinds + (1 ... 100).map { index in
@@ -204,6 +207,7 @@ public struct DemoArtifacts: DemoScript {
         made[Known.pdf] = pdf()
         made[Known.image] = chart()
         made[Known.slides] = Data("Demo deck.\n".utf8)
+        made[Known.profile] = Data("<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict><key>PayloadDisplayName</key><string>Demo Wi-Fi</string></dict></plist>\n".utf8)
         made[Known.large] = Data(count: SessionStore.artifactFetchLimit + 1)
         made[Known.binary] = Data((0 ..< 2048).map { UInt8($0 % 256) })
         let line = "2026-12-24T09:00:00Z demo server: request served in 12 ms\n"

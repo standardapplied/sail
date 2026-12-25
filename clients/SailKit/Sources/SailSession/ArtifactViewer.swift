@@ -3,17 +3,19 @@ import SailAPI
 
 /// How an artifact's bytes may be shown, decided from what the bytes are and never from what the publisher says alone: the `kind`,
 /// `mime_type` and file name of an artifact are whoever published it's words (`ArtifactStore.publish`), so an agent can call a page a
-/// PDF. Every one of the three and a sniff of the first bytes is read, and the most restrictive wins:
+/// PDF. Every one of the three and a sniff of the first bytes is read, and the most restrictive wins (``decide(filename:mime:head:size:)``):
 ///
-/// - **Refused** (Share only, never previewed): anything that names or sniffs as a type a phone would act on or that holds other
-///   files: a configuration profile, an app, a shortcut, a pass, a 3D scene, a web archive, a calendar or a contact card, any archive,
-///   any program (``refused``, ``refusedMagic``).
-/// - **A page** (``SafePage`` on the phone: no script, nothing fetched): anything that names or sniffs as HTML, XHTML or SVG, at most
-///   ``pageLimit`` bytes; a larger one is Share only.
-/// - **Quick Look**, only where the sniffed signature is on the allow-list and the published file name's extension is one of that
-///   signature's own: PDF (`%PDF-`), PNG, JPEG, GIF, WebP, HEIC, and Word, Excel and PowerPoint files (a ZIP whose first entry is
-///   `[Content_Types].xml`, as Office writes them). Legacy Office (OLE) and iWork files cannot be told from what they hold by their
-///   first bytes and are Share only. The file Quick Look is handed is named by the app from the sniffed type (``fileExtension``).
+/// - **Refused** (Share only, behind a confirmation, never previewed): anything that names or sniffs as a type a phone would act on or
+///   that holds other files: a configuration profile, an app, a shortcut, a pass, a 3D scene, a web archive, a calendar or a contact
+///   card, any archive, any program (``Refused``).
+/// - **A page** (``SafePage`` on the phone: no script, nothing fetched): anything that names or sniffs as HTML, XHTML or SVG, its markup
+///   found in its first bytes whatever signature they open with (a PDF or a PNG with a page in it is a page), at most ``pageLimit``
+///   bytes; a larger one is Share only.
+/// - **Quick Look**, only where the sniffed signature is on the allow-list and the published name's extension is one of that
+///   signature's own: PDF, PNG, JPEG, GIF, WebP, and Word, Excel and PowerPoint files (a ZIP whose first entry is
+///   `[Content_Types].xml`). These render in Apple's decoders one tap away from content an agent chose, so the list is kept to what
+///   agents make; HEIC, legacy Office (OLE) and iWork are left out. The file Quick Look is handed is named with the sniffed type's own
+///   extension, decided here with the viewer from one snapshot, so the two cannot disagree.
 /// - **Words**: anything else whose first bytes are UTF-8 text with no NUL.
 /// - **Share only**: the rest.
 public enum ArtifactViewer: Equatable, Sendable {
@@ -21,72 +23,104 @@ public enum ArtifactViewer: Equatable, Sendable {
     case page
     case text
     case shareOnly
+    case refused(Refused)
+
+    /// A kind of file the app never opens, said in plain words where a person shares it.
+    public enum Refused: String, Equatable, Sendable, CaseIterable {
+        case profile, workflow, app, program, archive, calendar, contact, pass, scene, webArchive, appData
+    }
+
+    /// What a file's bytes decide: how it may be shown, and the extension the app names it with; nil keeps the published name (made
+    /// safe), which only Share reads.
+    public struct Decision: Equatable, Sendable {
+        public let viewer: ArtifactViewer
+        public let fileExtension: String?
+    }
 
     /// The most bytes drawn as a page.
     public static let pageLimit = 5_000_000
     /// How many of the first bytes are sniffed.
     public static let sniffed = 4096
 
-    /// Extensions and media types never previewed, whatever the bytes sniff as.
-    public static let refused: Set<String> = [
-        "mobileconfig", "mobileprovision", "ipa", "app", "shortcut", "wflow", "pkpass", "pkpasses", "usdz", "usda", "usdc", "reality", "rcproject",
-        "webarchive", "ics", "ical", "vcf", "vcard", "zip", "gz", "tgz", "tar", "bz2", "xz", "7z", "rar", "dmg", "pkg", "mpkg", "apk", "aab",
-        "exe", "msi", "dll", "so", "dylib", "jar", "deb", "rpm", "iso", "img", "command", "bat", "cmd", "scr", "car", "plist",
+    static let refusedExtensions: [String: Refused] = [
+        "mobileconfig": .profile, "mobileprovision": .profile, "shortcut": .workflow, "wflow": .workflow, "ipa": .app, "app": .app, "apk": .app,
+        "aab": .app, "pkg": .app, "mpkg": .app, "dmg": .app, "exe": .program, "msi": .program, "dll": .program, "so": .program, "dylib": .program,
+        "command": .program, "bat": .program, "cmd": .program, "scr": .program, "jar": .program, "deb": .program, "rpm": .program, "zip": .archive,
+        "gz": .archive, "tgz": .archive, "tar": .archive, "bz2": .archive, "xz": .archive, "7z": .archive, "rar": .archive, "iso": .archive,
+        "img": .archive, "ics": .calendar, "ical": .calendar, "vcf": .contact, "vcard": .contact, "pkpass": .pass, "pkpasses": .pass, "usdz": .scene,
+        "usda": .scene, "usdc": .scene, "reality": .scene, "rcproject": .scene, "webarchive": .webArchive, "plist": .appData, "car": .appData,
     ]
-    static let refusedMimes: [String] = [
-        "application/x-apple-aspen-config", "application/vnd.apple.pkpass", "model/vnd.usdz", "model/vnd.reality", "application/x-webarchive",
-        "text/calendar", "text/vcard", "text/x-vcard", "application/zip", "application/x-zip", "application/gzip", "application/x-tar",
-        "application/x-7z-compressed", "application/vnd.rar", "application/x-apple-diskimage", "application/vnd.android.package-archive",
-        "application/x-msdownload", "application/x-executable", "application/x-mach-binary", "application/java-archive", "application/x-bplist",
+    static let refusedMimes: [(String, Refused)] = [
+        ("application/x-apple-aspen-config", .profile), ("application/vnd.apple.pkpass", .pass), ("model/vnd.usdz", .scene),
+        ("model/vnd.reality", .scene), ("application/x-webarchive", .webArchive), ("text/calendar", .calendar), ("text/vcard", .contact),
+        ("text/x-vcard", .contact), ("application/zip", .archive), ("application/x-zip", .archive), ("application/gzip", .archive),
+        ("application/x-tar", .archive), ("application/x-7z-compressed", .archive), ("application/vnd.rar", .archive),
+        ("application/x-apple-diskimage", .app), ("application/vnd.android.package-archive", .app), ("application/x-msdownload", .program),
+        ("application/x-executable", .program), ("application/x-mach-binary", .program), ("application/java-archive", .program),
+        ("application/x-bplist", .appData),
     ]
     static let markupExtensions: Set<String> = ["html", "htm", "xhtml", "xht", "shtml", "svg", "svgz", "mht", "mhtml"]
     static let markupMimes = ["text/html", "application/xhtml", "image/svg", "multipart/related", "message/rfc822"]
+    /// The extensions of words a text file keeps when it is shared: plain words, data and code, none of which any viewer of the app's
+    /// or the system's runs or draws as markup by its name. Only ``SafePage`` and Quick Look read a file by its name, and neither is
+    /// handed a text file, so keeping these changes nothing but what Files or AirDrop call it.
+    public static let textExtensions: Set<String> = [
+        "txt", "text", "md", "markdown", "csv", "tsv", "json", "yaml", "yml", "toml", "ini", "conf", "cfg", "log", "diff", "patch", "sql",
+        "swift", "py", "ts", "tsx", "js", "jsx", "rs", "go", "sh", "css", "c", "cpp", "h", "hpp", "m", "java", "kt", "rb", "php", "cs", "env",
+    ]
 
     /// What the bytes' signature says they are.
-    enum Sniffed: Equatable {
-        case pdf, png, jpeg, gif, webp, heic, office, markup, refused, text, unknown
+    enum Sniffed: Equatable, CaseIterable {
+        case pdf, png, jpeg, gif, webp, office, markup, archive, program, appData, text, unknown
     }
 
-    /// The viewer for an artifact named `filename`, said to be `mime`, whose first bytes are `head` and whole is `size` bytes.
-    public static func choose(filename: String, mime: String, head: [UInt8], size: Int) -> ArtifactViewer {
+    /// The Quick Look types: each signature's own extensions, the first the one a file is named with.
+    static let quickLookExtensions: [Sniffed: [String]] = [
+        .pdf: ["pdf"], .png: ["png"], .jpeg: ["jpg", "jpeg"], .gif: ["gif"], .webp: ["webp"], .office: ["docx", "xlsx", "pptx"],
+    ]
+
+    /// How an artifact named `filename`, said to be `mime`, whose first bytes are `head` and whole is `size` bytes, may be shown, and
+    /// what the app names its file.
+    public static func decide(filename: String, mime: String, head: [UInt8], size: Int) -> Decision {
         let ext = extensionOf(filename)
         let media = mime.lowercased()
         let sniffed = sniff(head)
-        if refused.contains(ext) || refusedMimes.contains(where: media.hasPrefix) || sniffed == .refused { return .shareOnly }
-        if markupExtensions.contains(ext) || markupMimes.contains(where: media.hasPrefix) || sniffed == .markup {
-            return size <= pageLimit ? .page : .shareOnly
+        if let refused = refusedExtensions[ext] ?? refusedMimes.first(where: { media.hasPrefix($0.0) })?.1 ?? refusal(of: sniffed) {
+            return Decision(viewer: .refused(refused), fileExtension: nil)
         }
-        if let allowed = quickLookExtensions[sniffed] { return allowed.contains(ext) ? .quickLook : .shareOnly }
-        return sniffed == .text ? .text : .shareOnly
+        let svg = ["svg", "svgz"].contains(ext) || media.hasPrefix("image/svg") || head.prefix(1024).containsWord("<svg")
+        if markupExtensions.contains(ext) || markupMimes.contains(where: media.hasPrefix) || sniffed == .markup || isMarkup(head) {
+            return Decision(viewer: size <= pageLimit ? .page : .shareOnly, fileExtension: svg ? "svg" : "html")
+        }
+        if let own = quickLookExtensions[sniffed] {
+            guard own.contains(ext) else { return Decision(viewer: .shareOnly, fileExtension: nil) }
+            return Decision(viewer: .quickLook, fileExtension: sniffed == .office ? ext : own[0])
+        }
+        guard sniffed == .text else { return Decision(viewer: .shareOnly, fileExtension: nil) }
+        return Decision(viewer: .text, fileExtension: textExtensions.contains(ext) ? ext : "txt")
     }
 
-    /// The extension the app names a file Quick Look is handed by, from what its bytes sniff as; nil for one no viewer of the app's
-    /// reads by its name.
-    public static func fileExtension(filename: String, head: [UInt8]) -> String? {
-        switch sniff(head) {
-        case .pdf: "pdf"
-        case .png: "png"
-        case .jpeg: "jpg"
-        case .gif: "gif"
-        case .webp: "webp"
-        case .heic: "heic"
-        case .office: ["docx", "xlsx", "pptx"].contains(extensionOf(filename)) ? extensionOf(filename) : nil
-        case .markup: head.prefix(512).containsWord("<svg") ? "svg" : "html"
-        case .text: "txt"
-        case .refused, .unknown: nil
+    /// The viewer alone (``decide(filename:mime:head:size:)``).
+    public static func choose(filename: String, mime: String, head: [UInt8], size: Int) -> ArtifactViewer {
+        decide(filename: filename, mime: mime, head: head, size: size).viewer
+    }
+
+    private static func refusal(of sniffed: Sniffed) -> Refused? {
+        switch sniffed {
+        case .archive: .archive
+        case .program: .program
+        case .appData: .appData
+        default: nil
         }
     }
 
-    static let quickLookExtensions: [Sniffed: Set<String>] = [
-        .pdf: ["pdf"], .png: ["png"], .jpeg: ["jpg", "jpeg"], .gif: ["gif"], .webp: ["webp"], .heic: ["heic", "heif"], .office: ["docx", "xlsx", "pptx"],
-    ]
-
-    /// Signatures of what is never previewed: ZIP that is not Office, gzip, 7-Zip, RAR, xz, a binary property list (a web archive, a
-    /// shortcut), Windows, ELF and Mach-O programs, a Java class or a universal binary.
-    static let refusedMagic: [[UInt8]] = [
-        [0x50, 0x4B, 0x03, 0x04], [0x50, 0x4B, 0x05, 0x06], [0x1F, 0x8B], [0x37, 0x7A, 0xBC, 0xAF], [0x52, 0x61, 0x72, 0x21], [0xFD, 0x37, 0x7A, 0x58],
-        Array("bplist".utf8), [0x4D, 0x5A], [0x7F, 0x45, 0x4C, 0x46], [0xCF, 0xFA, 0xED, 0xFE], [0xCE, 0xFA, 0xED, 0xFE], [0xFE, 0xED, 0xFA, 0xCE],
-        [0xFE, 0xED, 0xFA, 0xCF], [0xCA, 0xFE, 0xBA, 0xBE], [0xD0, 0xCF, 0x11, 0xE0],
+    /// Signatures of what is never previewed: ZIP that is not Office, gzip, 7-Zip, RAR, xz; a binary property list (a web archive, a
+    /// shortcut); Windows, ELF and Mach-O programs, a Java class or a universal binary.
+    static let refusedMagic: [([UInt8], Sniffed)] = [
+        ([0x50, 0x4B, 0x03, 0x04], .archive), ([0x50, 0x4B, 0x05, 0x06], .archive), ([0x1F, 0x8B], .archive), ([0x37, 0x7A, 0xBC, 0xAF], .archive),
+        ([0x52, 0x61, 0x72, 0x21], .archive), ([0xFD, 0x37, 0x7A, 0x58], .archive), (Array("bplist".utf8), .appData), ([0x4D, 0x5A], .program),
+        ([0x7F, 0x45, 0x4C, 0x46], .program), ([0xCF, 0xFA, 0xED, 0xFE], .program), ([0xCE, 0xFA, 0xED, 0xFE], .program),
+        ([0xFE, 0xED, 0xFA, 0xCE], .program), ([0xFE, 0xED, 0xFA, 0xCF], .program), ([0xCA, 0xFE, 0xBA, 0xBE], .program),
     ]
 
     static func sniff(_ head: [UInt8]) -> Sniffed {
@@ -95,9 +129,8 @@ public enum ArtifactViewer: Equatable, Sendable {
         if head.starts(with: [0xFF, 0xD8, 0xFF]) { return .jpeg }
         if head.starts(with: Array("GIF87a".utf8)) || head.starts(with: Array("GIF89a".utf8)) { return .gif }
         if head.count >= 12, head.starts(with: Array("RIFF".utf8)), Array(head[8 ..< 12]) == Array("WEBP".utf8) { return .webp }
-        if head.count >= 12, Array(head[4 ..< 8]) == Array("ftyp".utf8), ["heic", "heix", "mif1", "msf1"].contains(String(decoding: head[8 ..< 12], as: UTF8.self)) { return .heic }
         if isOffice(head) { return .office }
-        if refusedMagic.contains(where: head.starts(with:)) { return .refused }
+        if let refused = refusedMagic.first(where: { head.starts(with: $0.0) }) { return refused.1 }
         guard isText(head) else { return .unknown }
         return isMarkup(head) ? .markup : .text
     }
@@ -110,9 +143,9 @@ public enum ArtifactViewer: Equatable, Sendable {
         return Array(head[30 ..< 30 + length]) == Array("[Content_Types].xml".utf8)
     }
 
-    /// Text that a browser would take as markup: an HTML, XHTML or SVG document opening, a script, or any of them within its first
-    /// bytes, in whatever case, after a byte order mark and white space.
-    private static func isMarkup(_ head: [UInt8]) -> Bool {
+    /// Bytes that a browser would take as markup: an HTML, XHTML or SVG document opening, a script, or any of them within the first
+    /// bytes, in whatever case, whatever comes before them.
+    static func isMarkup(_ head: [UInt8]) -> Bool {
         let words = head.prefix(1024)
         return ["<!doctype html", "<html", "<head", "<body", "<script", "<svg", "<iframe", "<object", "<embed", "<meta", "<?xml-stylesheet", "xmlns=\"http://www.w3.org/1999/xhtml\"", "xmlns=\"http://www.w3.org/2000/svg\""]
             .contains { words.containsWord($0) }

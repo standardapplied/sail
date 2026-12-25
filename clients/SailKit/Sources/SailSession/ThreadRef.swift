@@ -21,10 +21,10 @@ public struct ThreadRef: Equatable, Sendable {
     }
 
     /// The words it is shown by: the artifact's title where it is held, else the label sent, else the last part of its id.
-    public var words: String {
-        if let artifact { return ArtifactWords.clean(artifact.title) }
-        if let label = ref.label.map(ArtifactWords.clean)?.trimmingCharacters(in: .whitespaces), !label.isEmpty { return label }
-        return ArtifactWords.clean(ref.id.split(separator: "/").last.map(String.init) ?? ref.id)
+    public var words: Shown {
+        if let artifact { return Shown(artifact.title) }
+        if let label = ref.label.map(Shown.init), label.text != ArtifactWords.untitled { return label }
+        return Shown(ref.id.split(separator: "/").last.map(String.init) ?? ref.id)
     }
 
     public var opens: Opens {

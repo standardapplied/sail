@@ -148,11 +148,12 @@ extension SailClient {
 
     /// Artifact `id`'s bytes streamed to `file` as they arrive, never held whole: a chunk at a time, each handed to `chunk` (a digest
     /// of them) and `progress` told the bytes written and the whole. Only a `200` is read. The download fails, and what it wrote is
-    /// removed, past `limit` bytes (at most ``artifactCeiling``) or past the `Content-Length` the answer names, when it ends short of
-    /// that length, on a cancel, or as the connection breaks; so a file left is whole as the answer said it. A refusal is the
-    /// server's words, a session ended ``SignIn/ended``. Answers the bytes written.
+    /// removed, past the least of `limit`, ``artifactCeiling``, the `expected` size the artifact says and the `Content-Length` the
+    /// answer names, on a length that is no length, when it ends short of its `Content-Length`, on a cancel, or as the connection
+    /// breaks; so a file left is whole as the answer said it. A refusal is the server's words, a session ended ``SignIn/ended``.
+    /// Answers the bytes written.
     public func download(
-        artifact id: String, to file: URL, limit: Int, chunk: @escaping @Sendable ([UInt8]) -> Void = { _ in },
+        artifact id: String, to file: URL, limit: Int, expected: Int? = nil, chunk: @escaping @Sendable ([UInt8]) -> Void = { _ in },
         progress: @escaping @Sendable (Int, Int?) -> Void = { _, _ in }
     ) async throws(SailError) -> Int {
         let request = contentRequest(artifact: id)
@@ -163,9 +164,12 @@ extension SailClient {
             try sessionEnded(by: refusal)
             throw refusal
         }
-        let whole = stream.headers["content-length"].flatMap(Int.init)
-        let bound = min(limit, Self.artifactCeiling, whole ?? Int.max)
-        if let whole, whole > min(limit, Self.artifactCeiling) { throw Self.unread(request, "it is \(whole) bytes, more than \(min(limit, Self.artifactCeiling))") }
+        let told = stream.headers["content-length"]
+        let whole = told.flatMap(Int.init)
+        if told != nil, whole.map({ $0 < 0 }) ?? true { throw Self.unread(request, "its length '\(told ?? "")' is no length") }
+        let cap = min(limit, Self.artifactCeiling, expected.map { max($0, 0) } ?? Int.max)
+        if let whole, whole > cap { throw Self.unread(request, "it is \(whole) bytes, more than \(cap)") }
+        let bound = min(cap, whole ?? Int.max)
         do throws(SailError) {
             let written = try await write(stream.body, to: file, bound: bound, whole: whole, chunk: chunk, progress: progress, route: request)
             if let whole, written != whole { throw Self.unread(request, "it ended at \(written) of \(whole) bytes") }

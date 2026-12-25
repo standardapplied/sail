@@ -3,6 +3,13 @@ import SailAPI
 import SailKitTestSupport
 @testable import SailSession
 import SailTerminal
+
+extension SailJSON {
+    /// `object` read as the client reads the wire.
+    static func decodeForTests(_ object: [String: Any]) throws -> Artifact {
+        try decode(Artifact.self, from: JSONSerialization.data(withJSONObject: object), route: "artifact")
+    }
+}
 import Testing
 
 /// An artifact as the server writes one (`ArtifactStore.Artifact.toWire()`): no golden of it is recorded yet.
@@ -238,16 +245,17 @@ private func published(_ object: [String: Any], id: Int) -> [UInt8] {
         }
     }
 
-    @Test func anUnaskedFetchStopsAtTheLimitWhateverSizeTheArtifactSays() async throws {
+    @Test(arguments: [(100, 100), (30_000_000, SessionStore.artifactFetchLimit)])
+    func aFetchStopsAtTheSizeItSaysAndAnUnaskedOneAtTheLimit(said: Int, stop: Int) async throws {
         let bench = Bench()
         _ = try await bench.launch()
-        try await listed(bench, [artifact("a", size: 100)])
+        try await listed(bench, [artifact("a", size: said)])
         bench.store.open(bytesOf: try #require(bench.store.artifact("a")))
         let download = try #require(await bench.desk.opened.next())
-        download.write([UInt8](repeating: 0x61, count: SessionStore.artifactFetchLimit + 1))
+        download.write([UInt8](repeating: 0x61, count: stop + 1))
         download.writer.finish()
         let error = await failure(bench, "a")
-        #expect(error == .undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "it ran past \(SessionStore.artifactFetchLimit) bytes")))
+        #expect(error == .undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "it ran past \(stop) bytes")))
     }
 
     @Test func aPageCalledAPDFIsNamedAndShownAsTheMarkupItIs() async throws {
@@ -306,6 +314,81 @@ private func published(_ object: [String: Any], id: Int) -> [UInt8] {
         #expect(bench.store.artifactPreview("gone").gone, "said gone while it is asked again")
     }
 
+    /// The viewer and the file's name come from one snapshot of the artifact: a rename heard while its bytes arrive (a page called
+    /// `x.html` holding an Office container, renamed `x.docx`) changes neither, so Quick Look is never handed a file named as a page.
+    @Test func theViewerAndTheNameComeFromTheSnapshotTheBytesWereFetchedFor() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        let office = String(decoding: [0x50, 0x4B, 0x03, 0x04] + [UInt8](repeating: 0x20, count: 22) + [19, 0, 0x20, 0x20] + Array("[Content_Types].xml".utf8), as: UTF8.self)
+        try await listed(bench, [artifact("a", bytes: office, kind: "doc", filename: "x.html")], at: 3)
+        bench.store.open(bytesOf: try #require(bench.store.artifact("a")))
+        let download = try #require(await bench.desk.opened.next())
+        stream.write(published(artifact("a", minutes: 1, bytes: office, kind: "doc", filename: "x.docx"), id: 30))
+        await bench.until { bench.store.artifact("a")?.filename == "x.docx" }
+        download.write(Array(office.utf8))
+        download.writer.finish()
+        let file = try await written(bench, "a")
+        #expect(file.lastPathComponent == "x.html" && bench.store.downloads["a"]?.state == .written(file, .page))
+    }
+
+    @Test func aDownloadWhoseArtifactWentAwayStillEnds() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await listed(bench, [artifact("a", bytes: "abc")])
+        bench.store.open(bytesOf: try #require(bench.store.artifact("a")))
+        let download = try #require(await bench.desk.opened.next())
+        bench.store.delete(artifact: "a")
+        try await bench.asked("DELETE /v1/artifacts/a").answer(HTTPResponse(status: 204, body: Data()))
+        await bench.until { bench.store.artifact("a") == nil }
+        download.write(Array("abc".utf8))
+        download.writer.finish()
+        _ = try await written(bench, "a")
+        #expect(bench.store.downloadTasks["a"] == nil, "no download is left on its way")
+    }
+
+    @Test func aGoneArtifactAListStillShowsIsReadAgainAndTheListClearsIt() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.keep(artifact: "a")
+        try await bench.asked("GET /v1/artifacts/a").answer(try refusal("forbidden", "No.", status: 403))
+        await bench.until { bench.store.artifactGone("a") }
+        bench.store.release(artifact: "a")
+        try await listed(bench, [artifact("a")])
+        #expect(!bench.store.artifactGone("a"), "a list that holds it says it is there")
+        bench.store.artifactsGone.insert("a")
+        bench.store.keep(artifact: "a")
+        _ = try await bench.asked("GET /v1/artifacts/a")
+    }
+
+    @Test func aHashThatIsNotTheBytesLowercaseHexIsRefused() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("bytes")
+        try Data("abc".utf8).write(to: file)
+        let digest = hash("abc")
+        for said in ["", "sha256:" + digest, digest + " "] {
+            let held = try SailJSON.decodeForTests(artifact("a", bytes: "abc").merging(["content_hash": said]) { $1 })
+            #expect(throws: SailError.self) { _ = try SessionStore.settle(file, of: held, written: 3, digest: digest) }
+        }
+        let upper = try SailJSON.decodeForTests(artifact("a", bytes: "abc").merging(["content_hash": digest.uppercased()]) { $1 })
+        #expect(throws: Never.self) { _ = try SessionStore.settle(file, of: upper, written: 3, digest: digest) }
+    }
+
+    @Test func aDownloadThePersonAskedForGoesPastTheUnaskedLimit() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        let size = SessionStore.artifactFetchLimit + 1
+        try await listed(bench, [artifact("a", size: size)])
+        bench.store.open(bytesOf: try #require(bench.store.artifact("a")), asked: true)
+        let download = try #require(await bench.desk.opened.next())
+        download.write([UInt8](repeating: 0x61, count: size))
+        download.writer.finish()
+        let error = await failure(bench, "a")
+        #expect(error == .undecodable(Undecodable(route: "GET /v1/artifacts/a/content", field: "(body)", reason: "its bytes are not the artifact's (the hash differs)")),
+                "read to its end, its hash then checked")
+    }
+
     @Test func aDeleteIsNotUndoneByAnEventKeptForAReadOnItsWay() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
@@ -336,10 +419,10 @@ private func published(_ object: [String: Any], id: Int) -> [UInt8] {
         await bench.until { bench.store.thread != nil }
         let screen = try #require(bench.store.threadScreen(now: Date()))
         let refs = try #require(screen.lines.first { !$0.refs.isEmpty }?.refs)
-        #expect(refs.map(\.words) == ["Q1 model", "App.java", elsewhere])
+        #expect(refs.map(\.words.text) == ["Q1 model", "App.java", elsewhere])
         #expect(refs.map(\.opens) == [.artifact("art_q1"), .nothing, .thread(elsewhere)])
         #expect(refs.first?.artifactKind == .pdf)
         #expect(ThreadRef(MessageRef(kind: .known(.artifact), id: "x", label: "evil.pdf")).artifactKind == nil, "no kind guessed from a label")
-        #expect(ThreadRef(MessageRef(kind: .known(.thread), id: "t", label: "a\u{202E}gpj.exe\u{0007}")).words == "agpj.exe")
+        #expect(ThreadRef(MessageRef(kind: .known(.thread), id: "t", label: "a\u{202E}gpj.exe\u{0007}")).words.text == "agpj.exe")
     }
 }

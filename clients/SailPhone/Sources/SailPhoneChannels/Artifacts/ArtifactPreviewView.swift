@@ -41,12 +41,12 @@ enum ArtifactPage: Equatable {
         }
     }
 
-    /// Whether the page holds the bytes now: once the artifact is held, unless it waits for Download. A page whose bytes were refused
-    /// as gone keeps its hold, so that refusal stays to say and nothing is asked again by itself.
+    /// Whether the page holds the bytes now: once the artifact is held, unless it waits for Download or the server said it is gone
+    /// (which the store keeps said, a refusal of its bytes too, so nothing is fetched in the background of a gone page).
     var fetches: Bool {
         switch self {
-        case .reading, .large: false
-        case .gone, .failed, .arriving, .shown: true
+        case .reading, .large, .gone: false
+        case .failed, .arriving, .shown: true
         }
     }
 }
@@ -63,12 +63,23 @@ public struct ArtifactPreviewView: View {
     /// The page's holds of the artifact and of its bytes, taken while it shows and given back as it goes.
     @State private var holds: ArtifactPreviewHolds?
     @State private var deleting = false
+    /// A refused kind of file the person pressed Share on, asked to confirm (``ShareConfirmation``).
+    @State private var confirming: ArtifactViewer.Refused?
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
 
+    /// The confirmation to share a refused file goes up once its bytes are here: the launch asked for it.
+    private let confirmsShare: Bool
+
     public init(session: PhoneSession, artifact: String) {
+        self.init(session: session, artifact: artifact, confirmsShare: false)
+    }
+
+    init(session: PhoneSession, artifact: String, confirmsShare: Bool) {
         self.session = session
         self.artifact = artifact
+        self.confirmsShare = confirmsShare
     }
 
     public var body: some View {
@@ -81,12 +92,20 @@ public struct ArtifactPreviewView: View {
                 if case let .arriving(part) = page { ArrivingBar(part: part) }
             }
             .background(Color(look.surface))
-            .barTitle(preview.artifact?.title ?? " ")
+            .barTitle(preview.row?.title.text ?? " ")
             .toolbar { bar(preview, page) }
             .onAppear { holds(for: session.store).appear() }
-            .onDisappear { holds?.disappear() }
-            .onChange(of: page.fetches ? ArtifactPreviewHolds.Bytes(artifact: preview.artifact, asked: asked) : nil, initial: true) { _, bytes in
+            // Covered by a page pushed over it, or its tab switched away, it is still on a stack and keeps its file; popped, it is on
+            // none, and gives it back. The shell's paths say which (``PhoneShellModel/holds(_:)``), as the page goes.
+            .onDisappear { holds?.disappear(onStack: shell?.holds(.artifact(artifact)) == true) }
+            .onChange(of: page.fetches ? preview.artifact.map { ArtifactPreviewHolds.Bytes($0, asked: asked) } : nil, initial: true) { _, bytes in
                 holds(for: session.store).want(bytes)
+            }
+            .onChange(of: page, initial: true) { _, page in
+                if confirmsShare, case let .shown(_, .refused(refused)) = page, confirming == nil { confirming = refused }
+            }
+            .sheet(item: $confirming) { refused in
+                if case let .shown(file, _) = page { ShareConfirmation(refused: refused, file: file) { confirming = nil } }
             }
             .onChange(of: session.store.artifactDeleted(artifact)) { _, deleted in if deleted { dismiss() } }
             .refusal(preview.refused) { id in session.store.letGoDelete(of: id) }
@@ -140,12 +159,21 @@ public struct ArtifactPreviewView: View {
                         .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
                         .fixedSize()
                 }
+            case let .refused(refused):
+                summary(preview, kind: ArtifactWords.title(of: refused)) {
+                    Text(ArtifactWords.notOpened).sailText(.small).foregroundStyle(Color(look.textSecondary))
+                    Button(ArtifactWords.share) { confirming = refused }
+                        .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+                        .fixedSize()
+                        .accessibilityIdentifier("artifact-share-refused")
+                }
             }
         }
     }
 
-    /// The artifact said where its bytes are not shown: its kind's glyph, its title and its line, centred, and what may follow.
-    private func summary(_ preview: ArtifactPreview, @ViewBuilder then: () -> some View) -> some View {
+    /// The artifact said where its bytes are not shown: its kind's glyph, its title and its line, centred, and what may follow; for a
+    /// kind of file the app refuses, what that kind is, over its title.
+    private func summary(_ preview: ArtifactPreview, kind: String? = nil, @ViewBuilder then: () -> some View) -> some View {
         VStack(spacing: Look.Space.m) {
             if let row = preview.row {
                 Image(systemName: ArtifactGlyph.symbol(row.kind).rawValue)
@@ -153,7 +181,8 @@ public struct ArtifactPreviewView: View {
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)
                 VStack(spacing: Look.Space.xs) {
-                    Text(row.title).sailText(.labelStrong).foregroundStyle(Color(look.text)).multilineTextAlignment(.center)
+                    if let kind { Text(kind).sailTitle(.heading).foregroundStyle(Color(look.text)) }
+                    Text(row.title.text).sailText(.labelStrong).foregroundStyle(Color(look.text)).multilineTextAlignment(.center)
                     Text(row.detail).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
                 }
                 .accessibilityElement(children: .combine)
@@ -171,7 +200,11 @@ public struct ArtifactPreviewView: View {
     @ToolbarContentBuilder
     private func bar(_ preview: ArtifactPreview, _ page: ArtifactPage) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if case let .shown(file, _) = page {
+            if case let .shown(_, .refused(refused)) = page {
+                Button { confirming = refused } label: { BarSymbol.share.image }
+                    .tip(ArtifactWords.share)
+                    .accessibilityIdentifier("artifact-share")
+            } else if case let .shown(file, _) = page {
                 ShareLink(item: file) { BarSymbol.share.image }
                     .tip(ArtifactWords.share)
                     .accessibilityIdentifier("artifact-share")
@@ -227,9 +260,20 @@ private struct ReferredArtifacts: ViewModifier {
 /// again after a break), and its bytes while it shows and wants them, with whether the person pressed Download.
 @MainActor
 final class ArtifactPreviewHolds {
+    /// The bytes wanted: the same while the artifact's id, its hash and whether Download was pressed are, whatever else of the
+    /// artifact changes (a rename refetches nothing).
     struct Bytes: Equatable {
-        let artifact: Artifact?
+        let artifact: Artifact
         let asked: Bool
+
+        init(_ artifact: Artifact, asked: Bool) {
+            self.artifact = artifact
+            self.asked = asked
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            (lhs.artifact.id, lhs.artifact.contentHash, lhs.asked) == (rhs.artifact.id, rhs.artifact.contentHash, rhs.asked)
+        }
     }
 
     private let kept: PairedHold<String>
@@ -239,7 +283,7 @@ final class ArtifactPreviewHolds {
     init(artifact: String, store: any ArtifactHolding) {
         self.artifact = artifact
         kept = PairedHold(take: { store.keep(artifact: $0) }, give: { store.release(artifact: $0) })
-        bytes = PairedHold(take: { if let held = $0.artifact { store.open(bytesOf: held, asked: $0.asked) } }, give: { if let held = $0.artifact { store.close(bytesOf: held.id) } })
+        bytes = PairedHold(take: { store.open(bytesOf: $0.artifact, asked: $0.asked) }, give: { store.close(bytesOf: $0.artifact.id) })
         kept.want(artifact)
     }
 
@@ -248,13 +292,16 @@ final class ArtifactPreviewHolds {
         bytes.appear()
     }
 
-    func disappear() {
+    /// The page went out of sight: still on a stack (covered, or its tab switched away) it keeps both holds, so coming back fetches
+    /// nothing; on none (popped) it gives both back.
+    func disappear(onStack: Bool) {
+        guard !onStack else { return }
         bytes.disappear()
         kept.disappear()
     }
 
     func want(_ wanted: Bytes?) {
-        bytes.want(wanted?.artifact == nil ? nil : wanted)
+        bytes.want(wanted)
     }
 }
 
@@ -268,3 +315,35 @@ protocol ArtifactHolding: AnyObject {
 }
 
 extension SessionStore: ArtifactHolding {}
+
+extension ArtifactViewer.Refused: Identifiable {
+    public var id: String { rawValue }
+}
+
+/// Before a file the app refuses to open is shared: what it is in plain words, a quiet Cancel and an ink Share. A short sheet.
+struct ShareConfirmation: View {
+    let refused: ArtifactViewer.Refused
+    let file: URL
+    let done: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.m) {
+            Text(ArtifactWords.shareTitle).sailTitle(.heading).foregroundStyle(Color(look.text)).accessibilityAddTraits(.isHeader)
+            Text(ArtifactWords.shareWords(refused)).sailText(.body).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Look.Space.s) {
+                Button(ArtifactWords.cancel, action: done)
+                    .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+                ShareLink(item: file) { Text(ArtifactWords.share).frame(maxWidth: .infinity) }
+                    .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                    .accessibilityIdentifier("artifact-share-confirmed")
+            }
+            .padding(.top, Look.Space.s)
+        }
+        .padding(Look.Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.height(ArtifactPreviewMeasure.confirmation)])
+        .presentationBackground(Color(look.surface))
+        .accessibilityIdentifier("artifact-share-confirmation")
+    }
+}

@@ -20,6 +20,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var newThreadSends: String?
     /// A thread opens with the rename of its title up: as it holds it, or with these words in its field, saved at once.
     public var rename: Rename?
+    /// An artifact's page opens with the confirmation to share it up, where its file is one the app refuses to open.
+    public var artifactShare = false
 
     public enum Activity: Equatable, Sendable {
         case medium, large

@@ -7,14 +7,14 @@ import SailAPI
 public struct ArtifactRow: Equatable, Identifiable, Sendable {
     public let id: String
     public let kind: Artifact.Kind
-    public let title: String
+    public let title: Shown
     public let detail: String
     public let link: URL?
     public let deletes: Bool
     /// A delete of it on its way.
     public let deleting: Bool
 
-    public init(id: String, kind: Artifact.Kind, title: String, detail: String, link: URL? = nil, deletes: Bool = false, deleting: Bool = false) {
+    public init(id: String, kind: Artifact.Kind, title: Shown, detail: String, link: URL? = nil, deletes: Bool = false, deleting: Bool = false) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -89,7 +89,7 @@ extension SessionStore {
         let me = me?.person
         let by = artifact.channelID.flatMap { name(of: artifact.createdBy, in: $0) } ?? (artifact.createdBy == me?.id ? me?.name : nil)
         return ArtifactRow(
-            id: artifact.id, kind: artifact.kind.known ?? .file, title: ArtifactWords.clean(artifact.title), detail: ArtifactWords.detail(artifact, by: by.map(ArtifactWords.clean)),
+            id: artifact.id, kind: artifact.kind.known ?? .file, title: Shown(artifact.title), detail: ArtifactWords.detail(artifact, by: by.map { Shown($0).text }),
             link: artifact.sourceURL.flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" && $0.host != nil ? $0 : nil },
             deletes: artifact.ownerID == me?.id, deleting: artifactDeletes[artifact.id] == .deleting
         )
