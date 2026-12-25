@@ -115,7 +115,8 @@ extension InboxItem {
     func snoozed(_ until: Until) -> InboxItem {
         InboxItem(
             id: id, kind: kind, threadID: threadID, channelID: channelID, message: message, text: text, options: options, at: at,
-            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread, approval: approval, paused: paused
+            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread, approval: approval, paused: paused,
+            by: by, summary: summary
         )
     }
 }

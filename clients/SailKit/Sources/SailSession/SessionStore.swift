@@ -890,7 +890,11 @@ public final class SessionStore {
         let told = runningAt.map { $0 > at } == true ? self.me : nil
         var held = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
             .counting(counted ?? me.inboxOpen, needsYou: countedNeedsYou ?? me.inboxNeedsYou, badge: countedBadge ?? me.badgeCount)
-        if let told, let running = told.running { held = held.running(running, tasksOpen: told.tasksOpen ?? held.tasksOpen ?? 0) } else { runningAt = at }
+        if let told, let running = told.running {
+            held = held.running(running, tasksOpen: told.tasksOpen ?? held.tasksOpen ?? 0, runningTurns: told.runningTurns)
+        } else {
+            runningAt = at
+        }
         self.me = held
         if counted == nil { inboxOpenAt = at }
     }

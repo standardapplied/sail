@@ -19,13 +19,15 @@ import java.util.Objects;
  */
 final class CountsChanged {
 
-  record Counts(long running, long tasksOpen) {}
+  record Counts(long running, long runningTurns, long tasksOpen) {}
 
   private record ViewerCounts(String personId, Counts counts) {}
 
   static final String COUNTS_FOR_PERSON_SQL =
       "SELECT ("
           + ThreadStore.RUNNING_COUNT_SQL
+          + "), ("
+          + ThreadStore.RUNNING_TURNS_COUNT_SQL
           + "), ("
           + TaskBoard.OPEN_COUNT_SQL
           + ") FROM fdes WHERE id = ?1 AND status = 'active'";
@@ -34,23 +36,24 @@ final class CountsChanged {
       "SELECT om.member_id, ("
           + ThreadStore.RUNNING_COUNT_SQL.replace("?1", "om.member_id")
           + "), ("
+          + ThreadStore.RUNNING_TURNS_COUNT_SQL.replace("?1", "om.member_id")
+          + "), ("
           + TaskBoard.OPEN_COUNT_SQL.replace("?1", "om.member_id")
           + ") FROM threads ot"
           + " JOIN channel_members om ON om.channel_id = ot.channel_id AND om.left_at IS NULL"
           + " JOIN channels oc ON oc.id = ot.channel_id AND oc.archived_at IS NULL"
           + " JOIN fdes ofd ON ofd.id = om.member_id AND ofd.status = 'active'"
-          + " LEFT JOIN thread_computers oh ON oh.thread_id = ot.id"
           + " WHERE ot.id = ?1"
           + "   AND (ot.visibility = 'channel'"
           + "        OR EXISTS (SELECT 1 FROM thread_participants op"
           + "                   WHERE op.thread_id = ot.id AND op.member_id = om.member_id))"
-          + "   AND (om.member_id <> ot.owner_id OR oh.state IS NULL"
-          + "        OR oh.state NOT IN ('starting', 'running'))"
           + " ORDER BY om.member_id ASC";
 
   static final String COMPUTER_OWNER_SQL =
       "SELECT ot.owner_id, ("
           + ThreadStore.RUNNING_COUNT_SQL.replace("?1", "ot.owner_id")
+          + "), ("
+          + ThreadStore.RUNNING_TURNS_COUNT_SQL.replace("?1", "ot.owner_id")
           + "), ("
           + TaskBoard.OPEN_COUNT_SQL.replace("?1", "ot.owner_id")
           + ") FROM threads ot"
@@ -67,7 +70,9 @@ final class CountsChanged {
 
   static Counts of(Sqlite db, String personId) {
     return db.queryOne(
-            COUNTS_FOR_PERSON_SQL, row -> new Counts(row.integer(0), row.integer(1)), personId)
+            COUNTS_FOR_PERSON_SQL,
+            row -> new Counts(row.integer(0), row.integer(1), row.integer(2)),
+            personId)
         .orElse(null);
   }
 
@@ -98,7 +103,9 @@ final class CountsChanged {
     var viewers =
         db.query(
             TURN_CHANGE_VIEWERS_SQL,
-            row -> new ViewerCounts(row.text(0), new Counts(row.integer(1), row.integer(2))),
+            row ->
+                new ViewerCounts(
+                    row.text(0), new Counts(row.integer(1), row.integer(2), row.integer(3))),
             threadId);
     for (var viewer : viewers) {
       append(streamLog, viewer.personId(), viewer.counts(), at);
@@ -109,7 +116,9 @@ final class CountsChanged {
       Sqlite db, StreamLog streamLog, String threadId, Instant at) {
     db.queryOne(
             COMPUTER_OWNER_SQL,
-            row -> new ViewerCounts(row.text(0), new Counts(row.integer(1), row.integer(2))),
+            row ->
+                new ViewerCounts(
+                    row.text(0), new Counts(row.integer(1), row.integer(2), row.integer(3))),
             threadId)
         .ifPresent(owner -> append(streamLog, owner.personId(), owner.counts(), at));
   }
@@ -117,6 +126,8 @@ final class CountsChanged {
   static final String COUNTS_IF_VISIBLE_SQL =
       "SELECT ("
           + ThreadStore.RUNNING_COUNT_SQL.replace("?1", "?2")
+          + "), ("
+          + ThreadStore.RUNNING_TURNS_COUNT_SQL.replace("?1", "?2")
           + "), ("
           + TaskBoard.OPEN_COUNT_SQL.replace("?1", "?2")
           + ") FROM threads ot"
@@ -138,7 +149,7 @@ final class CountsChanged {
       if (holdsOpen(before, personId) != holdsOpen(after, personId)) {
         db.queryOne(
                 COUNTS_IF_VISIBLE_SQL,
-                row -> new Counts(row.integer(0), row.integer(1)),
+                row -> new Counts(row.integer(0), row.integer(1), row.integer(2)),
                 threadId,
                 personId)
             .ifPresent(counts -> append(streamLog, personId, counts, at));
@@ -182,6 +193,7 @@ final class CountsChanged {
   private static void append(StreamLog streamLog, String personId, Counts counts, Instant at) {
     var body = new LinkedHashMap<String, Object>();
     body.put("running", counts.running());
+    body.put("running_turns", counts.runningTurns());
     body.put("tasks_open", counts.tasksOpen());
     streamLog.append(
         StreamLog.Audience.personOnly(personId), StreamLog.EventType.COUNTS_CHANGED, body, at);

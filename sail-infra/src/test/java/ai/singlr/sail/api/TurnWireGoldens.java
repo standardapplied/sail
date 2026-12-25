@@ -133,6 +133,7 @@ final class TurnWireGoldens {
         var turnOpenFrame = live.nextFrame(WAIT);
         assertEquals("thread.changed", turnOpenFrame.json().get("type"));
         recorder.recordFrame("stream-thread-changed-turn-open", turnOpenFrame);
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         recorder.record(
             http::send,
@@ -214,6 +215,7 @@ final class TurnWireGoldens {
         recorder.recordFrame("stream-message-added-agent-text", textFrame);
         recorder.recordFrame("stream-message-added-steps", stepsFrame);
         recorder.recordFrame("stream-thread-changed-turn-closed", turnClosedFrame);
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         var stepsMsgId = ((Map<?, ?>) stepsFrame.json().get("object")).get("id").toString();
         recorder.record(
@@ -237,6 +239,7 @@ final class TurnWireGoldens {
             live.nextFrame(WAIT).json().get("type"),
             "the post read the agent's answer for its author: their other devices are told");
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         var fake = bench.chat.says(INIT);
         bench.chat.clock.advance(Duration.ofSeconds(3));
@@ -249,6 +252,7 @@ final class TurnWireGoldens {
         assertEquals("note", ((Map<?, ?>) noteFrame.json().get("object")).get("kind"));
         recorder.recordFrame("stream-message-added-note", noteFrame);
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         var msgs =
             recorder.record(
@@ -308,6 +312,7 @@ final class TurnWireGoldens {
     assertEquals("thread.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
     bench.chat.clock.advance(Duration.ofSeconds(1));
     bench.chat.says(INIT, ASKS);

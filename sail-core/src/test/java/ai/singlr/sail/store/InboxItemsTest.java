@@ -75,6 +75,8 @@ class InboxItemsTest extends InboxWorld {
             Map.entry("thread_title", "Work"),
             Map.entry("unread", true),
             Map.entry("message", permission.id().format()),
+            Map.entry("by", "claude-code"),
+            Map.entry("summary", "Run echo hi"),
             Map.entry("text", "Run echo hi"),
             Map.entry("options", List.of("allow", "deny")),
             Map.entry("at", DateTimeUtils.format(AT)),

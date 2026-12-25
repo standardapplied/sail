@@ -193,6 +193,7 @@ final class AgentAuthWireGoldens {
                 now);
         var openedOut = turnStore.opened(signedOutSession, signedOutSeq, now).orElseThrow();
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         turnStore.closedTurn(
             openedOut.threadId(),
             openedOut.turn(),
@@ -210,6 +211,7 @@ final class AgentAuthWireGoldens {
         assertEquals("agent_auth.changed", signedOutAuth.json().get("type"));
         recorder.recordFrame("stream-agent-auth-changed-signed-out", signedOutAuth);
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         // K2f: API-key billed steps message carries billing_source: "api_key" and cost_cents.
         var apiKeySession = "chat-auth-api-key";
@@ -250,6 +252,7 @@ final class AgentAuthWireGoldens {
                 apiTime);
         var openedKey = turnStore.opened(apiKeySession, toolSeq, apiTime).orElseThrow();
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         turnStore.closedTurn(
             openedKey.threadId(),
             openedKey.turn(),
@@ -263,6 +266,7 @@ final class AgentAuthWireGoldens {
         assertEquals("message.added", apiKeySteps.json().get("type"));
         recorder.recordFrame("stream-message-added-steps-api-key", apiKeySteps);
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
       }
     }
   }

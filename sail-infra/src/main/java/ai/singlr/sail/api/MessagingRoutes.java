@@ -66,6 +66,7 @@ final class MessagingRoutes {
         route(POST, "/v1/agents/{harness}/sign-in/{id}/code", writes, guidedSignIn::submitCode),
         route(DELETE, "/v1/agents/{harness}/sign-in/{id}", writes, guidedSignIn::cancel),
         route(GET, "/v1/tasks", membership, task::tasks),
+        route(GET, "/v1/threads", membership, scale::allThreads),
         route(GET, "/v1/running", membership, computer::running),
         route(GET, "/v1/search", membership, scale::search),
         route(GET, "/v1/terminals", membership, computer::terminals),

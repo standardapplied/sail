@@ -470,6 +470,18 @@ extension Endpoint where Response == ThreadPage {
         Self(.get, ["v1", "running"], query: [("before", before), ("limit", limit.map(String.init))])
     }
 
+    /// A page of visible threads with an open agent turn across all channels (`GET /v1/running?filter=turns`, Q2/Q4), ordered by
+    /// `(turn.since DESC, id DESC)`.
+    public static func runningTurns(before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, ["v1", "running"], query: [("filter", "turns"), ("before", before), ("limit", limit.map(String.init))])
+    }
+
+    /// Cross-channel active or unread root threads visible to the caller (`GET /v1/threads?filter=active|unread`, Q1), ordered by
+    /// `(activity DESC, id DESC)`.
+    public static func allThreads(filter: String, before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, ["v1", "threads"], query: [("filter", filter), ("before", before), ("limit", limit.map(String.init))])
+    }
+
     /// A page of thread `id`'s sub-threads the caller may see: the newest made, or those after the page that gave `before`.
     public static func children(thread id: String, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.children(thread: id), query: [("before", before), ("limit", limit.map(String.init))])

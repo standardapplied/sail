@@ -6,6 +6,7 @@
 package ai.singlr.sail.harness;
 
 import java.util.List;
+import java.util.Optional;
 
 /** The harnesses sail knows, and the one it assumes when a project names none. */
 public final class Harnesses {
@@ -27,16 +28,17 @@ public final class Harnesses {
     return ALL.stream().map(Harness::yamlName).toList();
   }
 
+  /** The harness a definition names {@code yamlName}, or empty if unknown. */
+  public static Optional<Harness> find(String yamlName) {
+    return ALL.stream().filter(harness -> harness.yamlName().equals(yamlName)).findFirst();
+  }
+
   /**
    * What the agent {@code yamlName} is called wherever a reader sees it: its harness's {@link
    * Harness#displayName()}, or the name itself for an agent this binary does not know.
    */
   public static String displayName(String yamlName) {
-    return ALL.stream()
-        .filter(harness -> harness.yamlName().equals(yamlName))
-        .findFirst()
-        .map(Harness::displayName)
-        .orElse(yamlName);
+    return find(yamlName).map(Harness::displayName).orElse(yamlName);
   }
 
   /**
@@ -45,9 +47,7 @@ public final class Harnesses {
    * @throws IllegalArgumentException if no harness has that name
    */
   public static Harness of(String yamlName) {
-    return ALL.stream()
-        .filter(harness -> harness.yamlName().equals(yamlName))
-        .findFirst()
+    return find(yamlName)
         .orElseThrow(
             () ->
                 new IllegalArgumentException(

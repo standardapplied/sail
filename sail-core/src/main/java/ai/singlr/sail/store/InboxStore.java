@@ -34,7 +34,8 @@ public final class InboxStore {
   /** Which slice of a person's inbox {@link #page} reads. */
   public enum Filter {
     ACTIVE,
-    DONE
+    DONE,
+    NEEDS_YOU
   }
 
   /**
@@ -63,13 +64,14 @@ public final class InboxStore {
   static final String NEWER_ITEM_EXISTS = "A newer item for this thread is already in your inbox.";
 
   private static final String ACTIVE_ORDER = "ORDER BY i.open DESC, i.at DESC, i.id DESC";
+  private static final String NEEDS_YOU_ORDER = "ORDER BY i.at DESC, i.id DESC";
   private static final String DONE_ORDER = "ORDER BY i.done_at DESC, i.id DESC";
 
   static final String FIRST_PAGE_SQL =
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.state != 'done' "
           + ACTIVE_ORDER
           + " LIMIT ?2";
@@ -78,17 +80,39 @@ public final class InboxStore {
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.state != 'done'"
           + " AND (i.open, i.at, i.id) < (?2, ?3, ?4) "
           + ACTIVE_ORDER
           + " LIMIT ?5";
 
+  static final String NEEDS_YOU_FIRST_PAGE_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN_ITEMS
+          + " AND i.state != 'done' AND i.open = 1 AND i.kind != '"
+          + InboxItem.Kind.REVIEW.wire()
+          + "' "
+          + NEEDS_YOU_ORDER
+          + " LIMIT ?2";
+
+  static final String NEEDS_YOU_BEFORE_PAGE_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN_ITEMS
+          + " AND i.state != 'done' AND i.open = 1 AND i.kind != '"
+          + InboxItem.Kind.REVIEW.wire()
+          + "' AND (i.at, i.id) < (?2, ?3) "
+          + NEEDS_YOU_ORDER
+          + " LIMIT ?4";
+
   static final String DONE_FIRST_PAGE_SQL =
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.state = 'done' AND i.done_at >= ?2 "
           + DONE_ORDER
           + " LIMIT ?3";
@@ -97,7 +121,7 @@ public final class InboxStore {
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.state = 'done' AND i.done_at >= ?2"
           + " AND (i.done_at, i.id) < (?3, ?4) "
           + DONE_ORDER
@@ -107,16 +131,27 @@ public final class InboxStore {
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.channel_id = ?2 AND i.state != 'done' "
           + ACTIVE_ORDER
+          + " LIMIT ?3";
+
+  static final String NEEDS_YOU_FIRST_PAGE_CHANNEL_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN_ITEMS
+          + " AND i.channel_id = ?2 AND i.state != 'done' AND i.open = 1 AND i.kind != '"
+          + InboxItem.Kind.REVIEW.wire()
+          + "' "
+          + NEEDS_YOU_ORDER
           + " LIMIT ?3";
 
   static final String DONE_FIRST_PAGE_CHANNEL_SQL =
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.channel_id = ?2 AND i.state = 'done' AND i.done_at >= ?3 "
           + DONE_ORDER
           + " LIMIT ?4";
@@ -127,7 +162,7 @@ public final class InboxStore {
       "SELECT "
           + InboxItems.selectColumns()
           + " FROM inbox_items i "
-          + InboxItems.SEEN
+          + InboxItems.SEEN_ITEMS
           + " AND i.id = ?2";
 
   static final String SNOOZE_SQL =
@@ -258,6 +293,13 @@ public final class InboxStore {
                 case ACTIVE ->
                     db.query(
                         FIRST_PAGE_CHANNEL_SQL, InboxItems::map, personId, channelId, pageLimit);
+                case NEEDS_YOU ->
+                    db.query(
+                        NEEDS_YOU_FIRST_PAGE_CHANNEL_SQL,
+                        InboxItems::map,
+                        personId,
+                        channelId,
+                        pageLimit);
                 case DONE ->
                     db.query(
                         DONE_FIRST_PAGE_CHANNEL_SQL,
@@ -284,7 +326,12 @@ public final class InboxStore {
     MessagingLimits.requirePersonId(personId, "Person id");
     Objects.requireNonNull(filter, "filter");
     var pageLimit = MessagingLimits.requirePageLimit(limit);
-    var scope = filter == Filter.DONE ? PageToken.Scope.INBOX_DONE : PageToken.Scope.INBOX;
+    var scope =
+        switch (filter) {
+          case ACTIVE -> PageToken.Scope.INBOX;
+          case DONE -> PageToken.Scope.INBOX_DONE;
+          case NEEDS_YOU -> PageToken.Scope.INBOX_NEEDS_YOU;
+        };
     var before = beforeToken == null ? null : PageToken.decodePosition(scope, beforeToken);
     var cutoff = doneCutoff(now());
     return db.read(
@@ -300,6 +347,17 @@ public final class InboxStore {
                             InboxItems::map,
                             personId,
                             before.order(),
+                            before.millis(),
+                            before.id(),
+                            pageLimit + 1);
+                case NEEDS_YOU ->
+                    before == null
+                        ? db.query(
+                            NEEDS_YOU_FIRST_PAGE_SQL, InboxItems::map, personId, pageLimit + 1)
+                        : db.query(
+                            NEEDS_YOU_BEFORE_PAGE_SQL,
+                            InboxItems::map,
+                            personId,
                             before.millis(),
                             before.id(),
                             pageLimit + 1);
@@ -623,13 +681,20 @@ public final class InboxStore {
   }
 
   private static String tokenAfter(Filter filter, InboxItem item) {
-    return filter == Filter.DONE
-        ? PageToken.encodePosition(
-            PageToken.Scope.INBOX_DONE,
-            new PageToken.Position(0L, DateTimeUtils.toMillis(item.doneAt()), item.id()))
-        : PageToken.encodePosition(
-            PageToken.Scope.INBOX,
-            new PageToken.Position(
-                item.open() ? 1L : 0L, DateTimeUtils.toMillis(item.at()), item.id()));
+    return switch (filter) {
+      case DONE ->
+          PageToken.encodePosition(
+              PageToken.Scope.INBOX_DONE,
+              new PageToken.Position(0L, DateTimeUtils.toMillis(item.doneAt()), item.id()));
+      case NEEDS_YOU ->
+          PageToken.encodePosition(
+              PageToken.Scope.INBOX_NEEDS_YOU,
+              new PageToken.Position(0L, DateTimeUtils.toMillis(item.at()), item.id()));
+      case ACTIVE ->
+          PageToken.encodePosition(
+              PageToken.Scope.INBOX,
+              new PageToken.Position(
+                  item.open() ? 1L : 0L, DateTimeUtils.toMillis(item.at()), item.id()));
+    };
   }
 }

@@ -98,7 +98,7 @@ class ThreadAsksTest {
       drainLive(tomStream);
 
       var threadId = startAgentThread("t-perm");
-      drainEvents(samStream, 3);
+      drainEvents(samStream, 4);
       drainEvents(tomStream, 4);
 
       var fake = bench.chat.says(INIT, ASKS);
@@ -249,8 +249,8 @@ class ThreadAsksTest {
       drainLive(tomDev);
 
       var tAllow = startAgentThread("t-ans-allow");
-      drainEvents(samDev1, 3);
-      drainEvents(samDev2, 3);
+      drainEvents(samDev1, 4);
+      drainEvents(samDev2, 4);
       drainEvents(tomDev, 4);
 
       var fakeAllow = bench.chat.says(INIT, ASKS);

@@ -11,6 +11,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.harness.SignIn;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -325,6 +326,11 @@ public final class TurnItems {
   }
 
   static String signedOutSentence(String agent, String ownerName) {
+    var flow = Harnesses.find(agent).map(h -> h.signIn().flow()).orElse(SignIn.Flow.TERMINAL);
+    if (flow.guided()) {
+      return Harnesses.displayName(agent)
+          + " is not signed in. Sign in, then send your next message.";
+    }
     return Harnesses.displayName(agent)
         + " is not signed in in "
         + ownerName

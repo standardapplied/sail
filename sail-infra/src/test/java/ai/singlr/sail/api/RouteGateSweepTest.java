@@ -145,6 +145,7 @@ class RouteGateSweepTest {
               "POST /v1/agents/{harness}/sign-in/{id}/code membership decides, of a credential that may write",
               "DELETE /v1/agents/{harness}/sign-in/{id} membership decides, of a credential that may write",
               "GET /v1/tasks the caller's own membership decides",
+              "GET /v1/threads the caller's own membership decides",
               "GET /v1/running the caller's own membership decides",
               "GET /v1/search the caller's own membership decides",
               "GET /v1/terminals the caller's own membership decides",

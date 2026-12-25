@@ -6,12 +6,12 @@
       "at": "2026-11-27T09:05:01.000Z",
       "author": "claude-code",
       "client_id": "00000000-0000-7000-8000-000000000068",
-      "event": 15,
+      "event": 16,
       "id": "00000000-0000-7000-8000-000000000067.2",
       "kind": "note",
       "reason": "agent_signed_out",
       "seq": 2,
-      "text": "Claude Code is not signed in in Sam's workspace. Sam signs in there in a terminal, and the next message here starts it.",
+      "text": "Claude Code is not signed in. Sign in, then send your next message.",
       "thread_id": "00000000-0000-7000-8000-000000000067",
       "turn_id": "00000000-0000-7000-8000-000000000067.1"
     },
@@ -20,5 +20,5 @@
     "type": "message.added"
   },
   "event": "change",
-  "id": 15
+  "id": 16
 }

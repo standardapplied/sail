@@ -59,10 +59,16 @@ final class ComputerEndpoints {
    */
   ApiResponse running(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
-    MessagingRequest.rejectUnknownQuery(query, Set.of("before", "limit"));
+    MessagingRequest.rejectUnknownQuery(query, Set.of("before", "limit", "filter"));
+    var before = MessagingRequest.before(query);
+    var limit = MessagingRequest.limit(query);
+    var filter = query.get("filter");
     var page =
-        ActiveChannelThreads.runningPage(
-            threads, personId, MessagingRequest.before(query), MessagingRequest.limit(query));
+        switch (filter) {
+          case null -> ActiveChannelThreads.runningPage(threads, personId, before, limit);
+          case "turns" -> ActiveChannelThreads.runningTurnsPage(threads, personId, before, limit);
+          default -> throw new IllegalArgumentException("filter must be \"turns\".");
+        };
     return MessagingViews.threads(page);
   }
 

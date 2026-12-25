@@ -836,9 +836,11 @@ class TurnStoreTest {
 
     assertEquals("Model errored.", msgs.get(4).text());
     assertEquals(
-        "Claude Code is not signed in in Ada's workspace. Ada signs in there in a terminal,"
+        "Claude Code is not signed in. Sign in, then send your next message.", msgs.get(5).text());
+    assertEquals(
+        "custom-term is not signed in in Ada's workspace. Ada signs in there in a terminal,"
             + " and the next message here starts it.",
-        msgs.get(5).text());
+        TurnItems.signedOutSentence("custom-term", "Ada"));
 
     var turnId = thread.id() + ".1";
     var clientIds = new HashSet<String>();
