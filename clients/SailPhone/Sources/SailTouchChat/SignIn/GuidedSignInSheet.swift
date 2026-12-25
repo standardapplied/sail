@@ -41,14 +41,16 @@ enum GuidedSignInMeasure {
     static let first = underGrabber + Look.Space.xxl + Look.Space.l + 2 * Look.Size.bar + 2 * gap + bottom
 }
 
-/// A sign-in the server drives (WIRE.md 4zk), on a sheet over the place that asked: under the grabber its head, "Sign in to Claude
-/// Code", then where it stands. Its page on its way: a quiet line saying so. A code to paste: one sentence of what happens, the ink
-/// Continue in browser (the person's own browser, which holds their accounts), the code's field with the system's Paste beside it
-/// and what the server says of the code under it (its `code_hint`, too long to stand in the field), and Submit; once the page was opened, Submit is the primary and opening it again is quiet. What the server refused of the code is
+/// A sign-in the server drives (WIRE.md 4zk), on a sheet over the place that asked, one step at a time (owner, 25 Dec): under the
+/// grabber its head, "Sign in to Claude Code", then only what is done next. Its page on its way: the step it will be, its Continue in
+/// browser busy, so the sheet stands as tall before the page as with it. A code to paste, first: one sentence, the ink Continue in
+/// browser (the person's own browser, which holds their accounts) and Cancel under it. Once the page was opened: the code's field
+/// with the system's Paste beside it, which sends what it pastes, what the server says of the code under it (its `code_hint`), and
+/// Submit, busy while it is sent, with opening the page again quiet beside it. What the server refused of the code is
 /// said under the field, the field kept; a code whose sending was not confirmed offers Try again. A code to enter on the page: the code,
 /// large in mono with Copy, the sentence, and Continue in browser; then it waits, saying so, the model asking about it while it shows and
-/// the app is in front. Over: the server's words and Start again. Done, it goes by itself. As tall as what it holds, standing over the
-/// keyboard. Cancel, or a swipe, cancels the sign-in; going to the browser and back keeps it, read again as the app comes back.
+/// the app is in front. Over: the server's words and Start again. Done, it goes by itself. As tall as what it holds, its
+/// height and its steps eased from one to the next, standing over the keyboard. Cancel, or a swipe, cancels the sign-in; going to the browser and back keeps it, read again as the app comes back.
 struct GuidedSignInSheet: View {
     let model: GuidedSignIns
     let harness: String
@@ -58,20 +60,22 @@ struct GuidedSignInSheet: View {
     @Environment(\.look) private var look
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let flow = model.flow(of: harness)
         let busy = flow.map(Self.busy) ?? false
         VStack(alignment: .leading, spacing: GuidedSignInMeasure.gap) {
             SheetSectionHead(GuidedSignInWords.head(flow?.named ?? ""))
-            if let flow { stage(of: flow) }
+            if let flow { stage(of: flow).transition(.opacity) }
         }
+        .animation(eased, value: flow.map(Self.step))
         .padding(.horizontal, GuidedSignInMeasure.side)
         .padding(.top, GuidedSignInMeasure.underGrabber)
         .padding(.bottom, GuidedSignInMeasure.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { tall in withAnimation(eased) { height = tall } }
         .background(Color(look.surface))
         .onChange(of: scenePhase, initial: true) { _, phase in model.front(phase == .active) }
         .task(id: model.polls) {
@@ -99,16 +103,28 @@ struct GuidedSignInSheet: View {
         if case let .pasting(paste) = flow.stage { paste.busy } else { false }
     }
 
+    /// How one step gives way to the next, and the sheet's height with it: none where the person asked for less motion.
+    private var eased: Animation? {
+        reduceMotion ? nil : .snappy(duration: Look.Timing.fold)
+    }
+
+    /// Which step the sheet shows: what its easing follows, so typing a code or a code's sending eases nothing.
+    private static func step(_ flow: GuidedFlow) -> Int {
+        switch flow.stage {
+        case .starting: 0
+        case .pasting: flow.opened ? 2 : 1
+        case .approving: flow.opened ? 4 : 3
+        case .ended: 5
+        case .done: 6
+        }
+    }
+
     @ViewBuilder private func stage(of flow: GuidedFlow) -> some View {
         switch flow.stage {
         case .starting:
-            HStack(spacing: Look.Space.s) {
-                ProgressView().controlSize(.small).tint(Color(look.textSecondary))
-                Text(GuidedSignInWords.starting).sailText(.body).foregroundStyle(Color(look.textSecondary))
-            }
-            .frame(minHeight: GuidedSignInMeasure.field)
-            .accessibilityElement(children: .combine)
-            footer { cancel }
+            Text(GuidedSignInWords.starting).sailText(.body).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            continueInBrowser(flow, busy: true)
+            cancelUnder
         case let .pasting(paste):
             pasting(paste, flow: flow)
         case let .approving(device):
@@ -133,8 +149,17 @@ struct GuidedSignInSheet: View {
     // MARK: A code to paste
 
     @ViewBuilder private func pasting(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
-        sentence(paste.hint ?? GuidedSignInWords.paste)
-        if !flow.opened { continueInBrowser(flow) }
+        if !flow.opened {
+            sentence(paste.hint ?? GuidedSignInWords.paste)
+            continueInBrowser(flow)
+            cancelUnder
+        } else {
+            code(paste, flow: flow)
+        }
+    }
+
+    /// The second step, once the page was opened: the code's field, what is said of the code, and its sending.
+    @ViewBuilder private func code(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
         codeField(paste, flow: flow)
         if let codeHint = paste.codeHint, paste.said == nil {
             Text(codeHint).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
@@ -154,27 +179,16 @@ struct GuidedSignInSheet: View {
         case nil:
             EmptyView()
         }
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: GuidedSignInMeasure.buttonGap) {
-                if flow.opened { openAgain(flow) }
-                Spacer(minLength: 0)
-                cancel
-                send(paste, flow: flow)
-            }
-            VStack(alignment: .trailing, spacing: GuidedSignInMeasure.buttonGap) {
-                HStack(spacing: GuidedSignInMeasure.buttonGap) {
-                    Spacer(minLength: 0)
-                    cancel
-                    send(paste, flow: flow)
-                }
-                if flow.opened { openAgain(flow) }
-            }
+        HStack(spacing: GuidedSignInMeasure.buttonGap) {
+            openAgain(flow).disabled(paste.busy)
+            Spacer(minLength: 0)
+            send(paste, flow: flow)
         }
     }
 
     /// The code's field: mono, nothing the keyboard corrects, capitalises or suggests, as tall as the code it holds wraps to; Return
     /// sends it (a field that wraps takes Return as a new line, which no code holds). The system's Paste beside it asks the person no
-    /// leave to read what they copied.
+    /// leave to read what they copied, and sends what it pastes: one press from the browser back to signed in.
     private func codeField(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
         HStack(alignment: .center, spacing: GuidedSignInMeasure.buttonGap) {
             TextField("", text: Binding(get: { flow.code }, set: { typed in typing(typed) }), axis: .vertical)
@@ -201,7 +215,10 @@ struct GuidedSignInSheet: View {
                 .accessibilityIdentifier("guided-field")
             PasteButton(payloadType: String.self) { strings in
                 guard let pasted = strings.first else { return }
-                Task { @MainActor in model.type(pasted, in: harness) }
+                Task { @MainActor in
+                    model.type(pasted, in: harness)
+                    model.submit(harness)
+                }
             }
             .labelStyle(.titleOnly)
             .buttonBorderShape(.roundedRectangle(radius: Look.Corner.control))
@@ -224,20 +241,20 @@ struct GuidedSignInSheet: View {
         model.submit(harness)
     }
 
-    /// Submit: the primary once the page was opened, outlined before it; Try again where its last sending was not confirmed.
+    /// Submit, the step's primary, busy while the code is sent or checked; Try again where its last sending was not confirmed.
     private func send(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
         let again = paste.said == .unconfirmed
         return Button {
             if again { model.tryAgain(harness) } else { model.submit(harness) }
         } label: {
             HStack(spacing: RowButtonMeasure.spinnerGap) {
-                if paste.busy { ProgressView().controlSize(.mini).tint(flow.opened ? Color(look.onInverse) : Color(look.text)) }
+                if paste.busy { ProgressView().controlSize(.mini).tint(Color(look.textTertiary)) }
                 Text(paste.busy ? GuidedSignInWords.submitting : again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit)
                     .lineLimit(1)
                     .fixedSize()
             }
         }
-        .buttonStyle(CardButtonStyle(kind: flow.opened ? .primary : .secondary, look: look))
+        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
         .disabled(!again && !model.sends(harness))
         .accessibilityIdentifier("guided-submit")
     }
@@ -279,7 +296,7 @@ struct GuidedSignInSheet: View {
             }
         } else {
             continueInBrowser(flow)
-            footer { cancel }
+            cancelUnder
         }
     }
 
@@ -307,13 +324,28 @@ struct GuidedSignInSheet: View {
         Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Continue in browser, the primary across the sheet: the page opened in the person's own browser.
-    private func continueInBrowser(_ flow: GuidedFlow) -> some View {
+    /// Continue in browser, the primary across the sheet: the page opened in the person's own browser; `busy`, and not pressed, while
+    /// its page is on its way.
+    private func continueInBrowser(_ flow: GuidedFlow, busy: Bool = false) -> some View {
         Button { open(flow) } label: {
-            Text(GuidedSignInWords.continueInBrowser).lineLimit(1).frame(maxWidth: .infinity)
+            HStack(spacing: RowButtonMeasure.spinnerGap) {
+                if busy { ProgressView().controlSize(.mini).tint(Color(look.textTertiary)) }
+                Text(GuidedSignInWords.continueInBrowser).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+        .disabled(busy)
         .accessibilityIdentifier("guided-continue")
+    }
+
+    /// Cancel under a step's one primary, across the sheet as it is.
+    private var cancelUnder: some View {
+        Button { model.leave(harness) } label: {
+            Text(GuidedSignInWords.cancel).lineLimit(1).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
+        .accessibilityIdentifier("guided-cancel")
     }
 
     private func openAgain(_ flow: GuidedFlow) -> some View {
