@@ -446,7 +446,7 @@ extension SailButton: Marked {
         let paint = paint
         let area = Double(box.width * box.height)
         if !isEnabled, kind.filled { return [.offPrimary] }
-        return look.marks(fill: paint.fill, area: area) + look.marks(line: paint.edge) + look.marks(line: paint.label) + look.marks(line: paint.halo?.ring)
+        return look.marks(fill: paint.fill, area: area) + look.marks(line: paint.edge) + look.marks(line: paint.label) + look.marks(focus: paint.halo != nil)
     }
 }
 

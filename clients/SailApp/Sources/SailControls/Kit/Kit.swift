@@ -126,7 +126,7 @@ public enum KitMotion {
 }
 
 extension View {
-    /// The focus ring round a control (DESIGN-SYSTEM.md section 5, Button): shown for the keys only, 2 pt of the accent after a
+    /// The focus ring round a control (DESIGN-SYSTEM.md section 5, Button): shown for the keys only, 2 pt of the ink after a
     /// 1 pt gap, following the control's corner `radius` grown by its reach; it never animates.
     func focusRing(_ shown: Bool, radius: Double) -> some View {
         modifier(FocusRing(shown: shown, radius: radius))

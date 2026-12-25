@@ -24,7 +24,7 @@ import SailLook
 ///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
 /// - a quiet line in words in the small style, and under it what a note offers (``NoteOffer``) where it offers something: a
 ///   button at its leading edge, which gives `onOffer`, or a second quiet line;
-/// - where the unread begins: a hairline, then New in the eyebrow style in ink.
+/// - where the unread begins: a hairline, then New in the eyebrow style in `ink-2`.
 /// A comment, a person's message the thread's agents were not given, says so in a quiet tag after its author's name
 /// (``MessageRowMeasure/tag``); a mention in a message's words is `@` and its member's name in the medium weight. VoiceOver reads
 /// the author's line as one: the name, the tag, the time.
@@ -372,9 +372,10 @@ package final class MessageRow: Fitted {
     }
 
 
-    /// The unread boundary: a hairline across to a group's gap before New, in the line's middle.
+    /// The unread boundary: a hairline in `line` across to a group's gap before New, in the line's middle; New in the eyebrow in
+    /// `ink-2`, quiet ink as the phone draws it, never flare.
     private func drawNew() {
-        let word = Draw.eyebrow(ThreadWords.new, mono: ink.mono, ink: ink.look.text), points = TextStyle.eyebrow.size, tall = TextStyle.eyebrow.lineHeight
+        let word = Draw.eyebrow(ThreadWords.new, mono: ink.mono, ink: ink.look.textSecondary), points = TextStyle.eyebrow.size, tall = TextStyle.eyebrow.lineHeight
         let wide = Double(word.size().width).rounded(.up), run = max(0, Double(bounds.width) - wide - MessageRowMeasure.newGap)
         NSColor(ink.look.separator).setFill()
         reading(NSRect(x: 0, y: (tall / 2).rounded(.down), width: run, height: Look.hairline)).fill()

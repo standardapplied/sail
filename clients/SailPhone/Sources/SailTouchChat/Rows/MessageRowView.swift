@@ -258,7 +258,10 @@ public struct SystemLine: View {
     }
 }
 
-/// Where the person's unread messages begin: a hairline with the word New in the accent, the one place a line says so.
+/// Where the person's unread messages begin, as the Mac draws it: a hairline in `line` across to the word New at the trailing end,
+/// in the mono eyebrow in `ink-2`. Quiet ink, never flare (owner, 24 Dec: flare is left to what needs you). It is told from a day's
+/// separator by its shape and its type: one hairline running to a word at the end, in mono, where a day's name is centred between
+/// two hairlines in the sans in `ink-3`.
 public struct NewDivider: View {
     @Environment(\.look) private var look
 
@@ -266,11 +269,10 @@ public struct NewDivider: View {
 
     public var body: some View {
         HStack(spacing: MessageRowMeasure.newGap) {
-            Rectangle().fill(Color(look.accent).opacity(Look.dim)).frame(height: Look.hairline)
+            Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
             Text(ThreadWords.new)
                 .sailMono(.eyebrow)
-                .foregroundStyle(Color(look.accent))
-            Rectangle().fill(Color(look.accent).opacity(Look.dim)).frame(height: Look.hairline)
+                .foregroundStyle(Color(look.textSecondary))
         }
         .accessibilityElement(children: .combine)
     }

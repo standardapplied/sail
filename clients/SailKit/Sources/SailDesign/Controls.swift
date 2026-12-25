@@ -1,9 +1,9 @@
 import SailAPI
 import SailVT
 
-/// The focus ring around a control's box, shown for the keys only: a 2 pt ring in `ring`, the accent, after a 1 pt gap in `gap`
-/// (the ground, so the ring never touches a filled button's fill), following its corners (DESIGN-SYSTEM.md section 5, Button).
-/// Thinner than the 3 pt blue halo it replaces: flare at 3 pt reads as a fill.
+/// The focus ring around a control's box, shown for the keys only: a 2 pt ring in `ring`, the ink, after a 1 pt gap in `gap`
+/// (the ground, so the ring never touches a filled button's fill, the ink primary's too), following its corners (DESIGN-SYSTEM.md
+/// section 5, Button).
 public struct Halo: Equatable, Sendable {
     public static let width = 2.0
     public static let gapWidth = 1.0
@@ -122,7 +122,7 @@ public struct ButtonState: Equatable, Sendable {
 /// on the field's ground under the control edge, the hover fill and `line-3` under the pointer, the pressed fill pressed; a quiet
 /// one bare in `ink-2`, the hover fill and full ink under the pointer, `selected` and full ink while on; a destructive one a secondary in danger words whose edge
 /// turns danger under the pointer. Disabled, every other kind is dimmed; disabled or busy takes no hover or press. The focus ring
-/// is the accent, for the keys only.
+/// is the ink, for the keys only.
 public struct ButtonPaint: Equatable, Sendable {
     public let fill: Tint?
     public let edge: Tint?
@@ -211,7 +211,7 @@ public struct FieldState: Equatable, Sendable {
 }
 
 /// How a text field is drawn, every field the app has (DESIGN-SYSTEM.md section 5, TextField): on the field's ground under the
-/// control edge at rest, `line-3` under the pointer; holding the keys a 1 pt accent edge and a 2 pt accent halo outside it; refused
+/// control edge at rest, `line-3` under the pointer; holding the keys a 1 pt ink edge and a 2 pt halo of the ink at a fifth outside it; refused
 /// a danger edge, with the danger's halo while it holds the keys; read-only on the well with no edge. Disabled, only the box dims:
 /// the label and the line under it stay readable.
 public struct FieldPaint: Equatable, Sendable {

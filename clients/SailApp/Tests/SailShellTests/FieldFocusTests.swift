@@ -46,7 +46,7 @@ import Testing
             #expect(Support.near(within, ground), "\(scene) at \(scale)x: inside the editor is \(within), not the fill \(ground): the editor draws a ground of its own")
             for point in outside {
                 let found = try pixel(field, at: point, scale: scale)
-                #expect(abs(found.alpha - Look.halo) < 0.05 && Support.near(found.rgb, look.accent, within: 12), "\(scene) at \(scale)x: \(found) is drawn 1.5 pt outside the box at \(point), not the soft halo")
+                #expect(abs(found.alpha - Look.halo) < 0.05 && Support.near(found.rgb, look.focus.rgb, within: 12), "\(scene) at \(scale)x: \(found) is drawn 1.5 pt outside the box at \(point), not the soft halo")
             }
         }
         _ = window.makeFirstResponder(nil)

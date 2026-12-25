@@ -37,7 +37,7 @@ import Testing
         "text": "0E1217", "textSecondary": "4E5359", "textTertiary": "62676C",
         "separator": "0E1217@0.090", "separatorStrong": "0E1217@0.150", "separatorDashed": "0E1217@0.300", "gridLine": "0E1217@0.090",
         "fillPressed": "0E1217@0.130", "fillChosen": "0E1217@0.075", "fillHover": "0E1217@0.045", "fillWell": "0E1217@0.040", "fillWellStrong": "0E1217@0.080",
-        "focus": "D73626", "focusSoft": "D73626@0.200", "textSelection": "0E1217@0.150", "textSelectionQuiet": "0E1217@0.075",
+        "focus": "0E1217", "focusSoft": "0E1217@0.200", "textSelection": "0E1217@0.150", "textSelectionQuiet": "0E1217@0.075",
         "accent": "D73626", "onAccent": "FFFFFF",
         "error": "B21F41", "errorHover": "A11738", "errorPressed": "900D30", "onError": "FFFFFF", "errorSoft": "B21F41@0.200",
         "inverse": "0E1217", "onInverse": "F6F1E9",
@@ -50,7 +50,7 @@ import Testing
         "text": "F6F1E9", "textSecondary": "F6F1E9@0.720", "textTertiary": "F6F1E9@0.580",
         "separator": "F6F1E9@0.080", "separatorStrong": "F6F1E9@0.140", "separatorDashed": "F6F1E9@0.320", "gridLine": "F6F1E9@0.080",
         "fillPressed": "F6F1E9@0.140", "fillChosen": "F6F1E9@0.090", "fillHover": "F6F1E9@0.050", "fillWell": "F6F1E9@0.040", "fillWellStrong": "F6F1E9@0.090",
-        "focus": "FC4926", "focusSoft": "FC4926@0.200", "textSelection": "F6F1E9@0.200", "textSelectionQuiet": "F6F1E9@0.100",
+        "focus": "F6F1E9", "focusSoft": "F6F1E9@0.200", "textSelection": "F6F1E9@0.200", "textSelectionQuiet": "F6F1E9@0.100",
         "accent": "FC4926", "onAccent": "0A0E11",
         "error": "EA808A", "errorHover": "F39098", "errorPressed": "D9717B", "onError": "0A0E11", "errorSoft": "EA808A@0.200",
         "inverse": "F6F1E9", "onInverse": "0E1217",
@@ -162,8 +162,9 @@ import Testing
     }
 
     /// Paper and ink in the tokens: every neutral strength is the look's one ink, the lines three steps, the wells two; the wells
-    /// and a person's initial beside a handle are outlines and ink, never filled; the focus is the accent, flare at hue 30 or so,
-    /// and the danger crimson stands apart from it by hue (section 3.1, "Why danger moves").
+    /// and a person's initial beside a handle are outlines and ink, never filled; the focus is the ink, as flare is left to what
+    /// needs you (owner, 24 Dec); the accent is flare at hue 30 or so, and the danger crimson stands apart from it by hue (section
+    /// 3.1, "Why danger moves").
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func paperAndInkFillNothingAtRest(_ name: String, _ look: Look) {
         let neutral: [(String, Tint)] = [
@@ -180,7 +181,7 @@ import Testing
             #expect(Self.contrast(ink, look.surface) >= 4.5, "\(name): \(role)'s ink is \(Self.contrast(ink, look.surface)):1")
         }
         #expect(look.wellChosen.edge == look.text && look.well.edge == look.separatorStrong, "\(name): the chosen well is not told apart by its ink outline")
-        #expect(look.focus == Tint(look.accent) && look.focusSoft == Tint(look.accent, alpha: 0.2) && look.errorSoft == Tint(look.error, alpha: 0.2))
+        #expect(look.focus == Tint(look.ink) && look.focusSoft == Tint(look.ink, alpha: 0.2) && look.errorSoft == Tint(look.error, alpha: 0.2))
         #expect(Self.saturation(look.accent) > 0.6 && Self.hue(look.accent) > 5 && Self.hue(look.accent) < 15, "\(name): the accent is \(Self.hex(look.accent))")
         #expect(Self.saturation(look.error) > 0.4 && Self.hue(look.error) > 340, "\(name): the danger is \(Self.hex(look.error))")
     }
@@ -363,8 +364,9 @@ import Testing
         let light = Look.light, dark = Look.dark
         let lightSelected = Self.over(light.fillChosen, light.panel), lightHover = Self.over(light.fillHover, light.panel)
         #expect(ratio(Tint(light.onAccent), on: light.accent) == 4.72 && ratio(Tint(dark.onAccent), on: dark.accent) == 5.65)
-        #expect([light.chrome, light.panel, light.surface, lightSelected].map { ratio(light.focus, on: $0) } == [4.02, 4.52, 4.72, 3.87])
-        #expect([dark.chrome, dark.panel, dark.surface].allSatisfy { ratio(dark.focus, on: $0) >= 4.67 && ratio(dark.focus, on: $0) <= 5.65 })
+        #expect([light.chrome, light.panel, light.surface, lightSelected].map { ratio(light.focus, on: $0) } == [15.98, 17.96, 18.79, 15.41])
+        #expect([dark.chrome, dark.panel, dark.surface, dark.surfacePop].map { ratio(dark.focus, on: $0) } == [17.23, 16.44, 15.57, 14.25])
+        #expect([light.chrome, light.panel, light.surface].map { ratio(Tint(light.accent), on: $0) } == [4.02, 4.52, 4.72])
         #expect([light.chrome, light.panel, lightHover].map { ratio(light.textTertiary, on: $0) } == [4.86, 5.46, 4.99])
         #expect(ratio(light.textTertiary, on: lightSelected) == 4.68 && ratio(light.textSecondary, on: lightSelected) >= 4.5)
         #expect([dark.chrome, dark.panel, dark.surface, dark.surfacePop].allSatisfy { ratio(dark.textTertiary, on: $0) >= 5.16 })

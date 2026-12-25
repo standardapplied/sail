@@ -4,7 +4,8 @@ import SailVT
 /// What a control draws in a colour or turned over to ink, by token: what the calm look counts, so
 /// it cannot erode unseen.
 package enum Mark: Equatable, Sendable {
-    /// A line in the focus: a button's ring, the edge of a field that holds the keys.
+    /// A line in the focus: a button's ring, the edge of a field that holds the keys. The focus is the ink, as words are, so a
+    /// control says it draws one (``marks(focus:)``) rather than the count reading it from a colour.
     case focusLine
     case errorFill
     case errorInk
@@ -49,9 +50,15 @@ package extension Look {
         return grounds.contains(fill.rgb) || inks.contains(fill.rgb) ? [] : [.neutralFill(area)]
     }
 
+    /// What a line or words in `line` draw: the error's ink is a mark; any other ink is none.
     func marks(line: Tint?) -> [Mark] {
         guard let line, line.alpha > 0 else { return [] }
-        return line.rgb == focus.rgb ? [.focusLine] : errors.contains(line.rgb) ? [.errorInk] : []
+        return errors.contains(line.rgb) ? [.errorInk] : []
+    }
+
+    /// The focus's line where a control `drawn` it.
+    func marks(focus drawn: Bool) -> [Mark] {
+        drawn ? [.focusLine] : []
     }
 }
 

@@ -70,12 +70,12 @@ import Testing
         }
     }
 
-    /// Focus on any button: a 1 pt gap in the ground, then the 2 pt ring in the accent, the edge unchanged.
+    /// Focus on any button: a 1 pt gap in the ground, then the 2 pt ring in the ink, never flare, the edge unchanged.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func focusIsAGapAndTheAccentRing(_ name: String, _ look: Look) {
+    func focusIsAGapAndTheInkRing(_ name: String, _ look: Look) {
         for kind in ButtonKind.allCases {
             let paint = ButtonPaint(kind, ButtonState(focused: true), look: look)
-            #expect(paint.halo == Halo(ring: Tint(look.accent), gap: Tint(look.canvas)), "\(name) \(kind)")
+            #expect(paint.halo == Halo(ring: Tint(look.ink), gap: Tint(look.canvas)), "\(name) \(kind)")
             #expect(paint.edge == ButtonPaint(kind, ButtonState(), look: look).edge)
             #expect(Halo.reach <= Look.controlRoom)
         }
@@ -115,7 +115,7 @@ import Testing
         #expect(FieldPaint.quiet(look: look) != look.focus, "\(name): the chat box's quiet edge is the focus")
     }
 
-    /// DESIGN-SYSTEM.md section 5's TextField table: rest on the field under `line-2`, hover `line-3`, focus the accent's edge and
+    /// DESIGN-SYSTEM.md section 5's TextField table: rest on the field under `line-2`, hover `line-3`, focus the ink's edge and
     /// its 20% halo, error the danger's edge and, focused, its halo; disabled dims the box alone; read-only on the well with no edge.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachFieldStateIsTheSheets(_ name: String, _ look: Look) {
@@ -124,7 +124,7 @@ import Testing
         #expect(rest.fill == look.field && rest.edge == look.separatorStrong && rest.halo == nil && rest.label == look.textSecondary)
         #expect(paint(FieldState(hovered: true)).edge == look.separatorDashed)
         let editing = paint(FieldState(hovered: true, editing: true))
-        #expect(editing.edge == Tint(look.accent) && editing.halo == Tint(look.accent, alpha: 0.2) && editing.label == look.textSecondary)
+        #expect(editing.edge == Tint(look.ink) && editing.halo == Tint(look.ink, alpha: 0.2) && editing.label == look.textSecondary)
         #expect(paint(FieldState(failed: true)).edge == Tint(look.error) && paint(FieldState(failed: true)).halo == nil)
         #expect(paint(FieldState(editing: true, failed: true)).edge == Tint(look.error) && paint(FieldState(editing: true, failed: true)).halo == Tint(look.error, alpha: 0.2))
         #expect(FieldPaint.quiet(look: look) == rest.edge, "\(name): the composer's quiet edge is not a resting field's")

@@ -47,7 +47,7 @@ package enum SystemMenu {
 /// (Delete, Remove) in the look's error ink, in the highlight's own text colour while it is
 /// highlighted, where red on the selection reads badly, and in the disabled ink while it cannot
 /// be done, as AppKit greys no title that carries its own colour. The menu is AppKit's, so its
-/// highlight is the accent the bundle declares, the look's focus, or the one a person chose in
+/// highlight is the accent the bundle declares (the ink, the look's focus), or the one a person chose in
 /// System Settings; its words are always its action's, set whole each time, since clearing an
 /// attributed title clears the title with it.
 @MainActor

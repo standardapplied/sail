@@ -84,7 +84,7 @@ import Testing
     /// Minor 1: the count reads tokens, not exemptions: the chrome itself is the tone of a ground
     /// the page has (a banner's well in light, the inverse's ink in dark), so it is no mark, and one
     /// step off it is grey; ink at any strength under full is grey; a fill in any of the inverse's tokens is turned
-    /// over to ink and a line of them no mark; the focus's line is a mark; a field's ground is none;
+    /// over to ink and a line of them no mark; the focus, the ink too, is a mark where a control draws it; a field's ground is none;
     /// the error's tones are error marks.
     @Test(arguments: [Look.light, .dark])
     func theCountReadsEveryTokenOfTheInverseAndTheFocusAndNoneOfTheChromeAsGround(_ look: Look) {
@@ -96,7 +96,8 @@ import Testing
             #expect(look.marks(fill: inverse, area: 100) == [.inverseFill], "\(inverse)")
         }
         #expect(look.marks(line: Tint(look.inverse)).isEmpty)
-        #expect(look.marks(line: look.focus) == [.focusLine] && look.marks(fill: look.field, area: 100).isEmpty)
+        #expect(look.marks(line: look.focus).isEmpty && look.marks(focus: true) == [.focusLine] && look.marks(focus: false).isEmpty, "the focus is the ink: only a control drawing it says so")
+        #expect(look.marks(fill: look.field, area: 100).isEmpty)
         for error in [look.error, look.errorHover, look.errorPressed] {
             #expect(look.marks(line: Tint(error)) == [.errorInk] && look.marks(fill: Tint(error), area: 100) == [.errorFill])
         }

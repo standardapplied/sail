@@ -33,8 +33,8 @@ public struct Tint: Hashable, Sendable {
 /// The Sail look's tokens, light and dark (`sail-plan/DESIGN-SYSTEM.md`, section 3): cool paper grounds and warm ink. The chrome
 /// (the band and the rail) is the ground the card sits on; in the card the side panel is the panel's ground, the page is the main
 /// ground, and what floats is raised. Text is ink in three strengths; lines, wells and the row states are the same ink at a
-/// strength. One accent, flare, marks what needs you (and where the keys are) and nothing else (section 3.2); every primary
-/// action is turned over to ink; one alarm, the danger crimson, says wrong, overdue or destroys. A primary button, Send, a tooltip, a
+/// strength. One accent, flare, marks what needs you and nothing else (section 3.2); every primary action and the focus
+/// are ink; one alarm, the danger crimson, says wrong, overdue or destroys. A primary button, Send, a tooltip, a
 /// toast, the company's tile and a checked box are turned over to ink (`inverse`). A link is ink with a `separatorDashed` underline. A state is a glyph
 /// and a word in ink, never a hue. A token keeps the app's name; the design's is in its note.
 public struct Look: Equatable, Sendable {
@@ -74,8 +74,8 @@ public struct Look: Equatable, Sendable {
     public let fillWellStrong: Tint
     /// The design's `selection`: under selected text, the ink at a strength, never a colour.
     public let textSelection: Tint
-    /// The design's `accent`, flare: the needs-you glyph, the Inbox's badge and the folded channel's dot, the focus ring, and the
-    /// short line of Sail's own mark at rest, and nothing else (section 3.2). Never an action's fill: every primary is ink.
+    /// The design's `accent`, flare: the needs-you glyph, the Inbox's badge and the folded channel's dot, and the short line of
+    /// Sail's own mark at rest, and nothing else (section 3.2). Never an action's fill nor the focus: those are ink.
     public let accent: RGB
     /// The design's `on-accent`: the digits on a needs-you badge.
     public let onAccent: RGB
@@ -119,15 +119,15 @@ public struct Look: Equatable, Sendable {
         diffAdd: Tint(0x5BBD74, alpha: 0.16), diffDel: Tint(0xEA808A, alpha: 0.16)
     )
 
-    /// The design's `focus`: the accent, the 2 pt ring round a control and the 1 pt edge of a field holding the keys. The blue is
-    /// retired.
+    /// The design's `focus`: the ink, the 2 pt ring round a control and the 1 pt edge of a field holding the keys (owner, 24 Dec:
+    /// flare is left to what needs you). A refused field's edge is the danger, so the two are told apart by hue as well as by halo.
     public var focus: Tint {
-        Tint(accent)
+        Tint(ink)
     }
 
-    /// The 2 pt halo outside a field holding the keys: the accent at a fifth.
+    /// The 2 pt halo outside a field holding the keys: the ink at a fifth.
     public var focusSoft: Tint {
-        Tint(accent, alpha: Self.halo)
+        Tint(ink, alpha: Self.halo)
     }
 
     /// The 2 pt halo outside a refused field holding the keys: the danger at a fifth.

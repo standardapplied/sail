@@ -4,7 +4,7 @@ import SailLook
 /// A text field with an optional eyebrow label above it and one line under it, help or an error
 /// with its mark (`FieldPaint`), the error's remedy under that, from the box's edge, in the
 /// secondary ink. The field is a plain `NSTextField` (or `NSSecureTextField`) with its own box,
-/// bezel and ring off, inside a box this view draws: focus is the accent's 1 pt edge and its soft 2 pt halo outside it,
+/// bezel and ring off, inside a box this view draws: focus is the ink's 1 pt edge and its soft 2 pt halo outside it,
 /// the halo inside the room the frame keeps. The frame keeps `Look.controlRoom` on every side (the alignment rect is the content), as
 /// a button's does. Its editor draws no ground of its own (``GroundlessField``). The caret and the
 /// selection are the look's.
@@ -301,7 +301,7 @@ private final class GroundlessField: NSTextField {
 extension SailTextField: Marked {
     /// Its focus edge while it holds the keys; its error edge and sentence when refused.
     package var drawnMarks: [Mark] {
-        look.marks(line: paint.edge) + (error == nil ? [] : [.errorInk])
+        look.marks(line: paint.edge) + look.marks(focus: paint.halo == look.focusSoft) + (error == nil ? [] : [.errorInk])
     }
 }
 
