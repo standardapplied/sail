@@ -119,7 +119,9 @@ extension GuidedSheetFace {
 /// The sign-in to one harness the server drives, on a sheet over the window (``AgentSignInSheets``), as the model holds it: the
 /// sheet's face (``GuidedSheetFace``) drawn by ``GuidedSheetView``, its presses told to the model, and, while it is up, the model asked
 /// about the flow every few seconds where it waits on the browser or a code being checked (only while the app is in front, which
-/// the model knows), and once more as the flow's time runs out. Gone from the window without being put away, its flow is left.
+/// the model knows), and once more as the flow's time runs out. Its going from the screen leaves nothing: the app hidden or the
+/// window put in the Dock takes the sheet out of sight while the person signs in in the browser; the sheets that hold it
+/// (``AgentSignInSheets``) say when it is put away.
 struct GuidedSignInSheetView: View {
     let model: GuidedSignIns
     let harness: String
@@ -144,7 +146,6 @@ struct GuidedSignInSheetView: View {
                 try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow)))
                 if !Task.isCancelled { model.expiryPassed() }
             }
-            .onDisappear { model.disappeared(harness, from: .app) }
         }
     }
 

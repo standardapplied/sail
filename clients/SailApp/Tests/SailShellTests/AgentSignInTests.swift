@@ -13,7 +13,8 @@ import Testing
 /// The Mac's sign-in to an agent from the note that the person's sign-in of it ended (WIRE.md 4u, K2c; 4zk): Sign in under the note
 /// only in the person's own thread while the agents' list says they are signed out, a line where the server cannot drive the
 /// sign-in, and the sheet each state of the one model draws (``GuidedSheetFace``), one ink primary at most. Over the store and the
-/// recorded answers, in a window never ordered in. The flow's page, codes and id are credentials: no assertion prints one.
+/// recorded answers, in a window never ordered in and never key, the app said not to be in front unless a test says it is: nothing
+/// here asks the test's process to be the active app. The flow's page, codes and id are credentials: no assertion prints one.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct AgentSignInTests {
     typealias Bench = ChannelsViewTests.Bench
@@ -42,6 +43,7 @@ import Testing
     /// As ``opened(owner:signedIn:flow:)``, the channel listing ``other`` too, and the stream it is live on.
     static func session(owner: String = me, signedIn: Any = false, flow: String? = "paste_code") async throws -> (bench: Bench, stream: StreamDesk.Opened) {
         let bench = try Bench()
+        bench.view.pane.signIns.isActive = { false }
         let client = SailClient(transport: bench.desk, token: "tok")
         bench.view.pane.machine = ThreadMachine(
             signedIn: { (ThreadPaneTests.bob, client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
@@ -173,7 +175,7 @@ import Testing
 
     /// The sheets over a window of their own, reaching `server` as the person, Codex signed in by a code entered on its page, told of
     /// the app by `center` and copying to `pasteboard`.
-    private func sheets(_ server: GuidedServer, center: NotificationCenter, pasteboard: NSPasteboard) throws -> (AgentSignInSheets, NSWindow) {
+    private func sheets(_ server: GuidedServer, center: NotificationCenter, pasteboard: NSPasteboard, active: Bool = true) throws -> (AgentSignInSheets, NSWindow) {
         let client = SailClient(transport: server, token: "t")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         let codex = CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [], signedIn: false, signInFlow: .known(.deviceCode))
@@ -182,6 +184,7 @@ import Testing
         )
         made.pasteboard = pasteboard
         made.open = { _ in }
+        made.isActive = { active }
         return (made, window)
     }
 
@@ -208,6 +211,35 @@ import Testing
         #expect(sheets.guided.polls)
         sheets.guided.leave("codex")
         await sheets.guided.settle()
+    }
+
+    /// Signed in to while the app is not in front (the person went to the browser at once): the start goes, the page is given, nothing
+    /// is read until the app comes back, and then once. The sheet out of sight (the app hidden, the window in the Dock) leaves the flow
+    /// as it is; the window under it closing puts it away and cancels it at the server.
+    @Test func aSignInOutOfTheFrontStartsAndOutOfSightIsKeptAndItsWindowClosingPutsItAway() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.get, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-status"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let center = NotificationCenter()
+        let (sheets, window) = try sheets(server, center: center, pasteboard: NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)")), active: false)
+        sheets.signIn(to: "codex", thread: nil)
+        await sheets.guided.settle()
+        #expect(sheets.guided.flow(of: "codex")?.url != nil, "started though the app is not in front")
+        #expect(!sheets.guided.polls && sheets.guided.shown?.harness == "codex")
+        let panel = try #require(sheets.panel)
+        panel.orderOut(nil)
+        window.orderOut(nil)
+        let lost = await Support.until(0.2) { sheets.guided.flows.isEmpty }
+        #expect(!lost, "out of sight, the flow stays")
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        await sheets.guided.settle()
+        #expect(await server.reads == 1, "back in front: read once")
+        center.post(name: NSWindow.willCloseNotification, object: window)
+        #expect(sheets.guided.flows.isEmpty && sheets.guided.shown == nil, "its window closing puts it away")
+        await sheets.guided.settle()
+        #expect(await server.sent.last == "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)")
+        #expect(await Support.until { sheets.panel == nil })
     }
 
     /// Copy puts the code on the pasteboard concealed and transient; the app quitting with the sheet up takes it off, where it is still

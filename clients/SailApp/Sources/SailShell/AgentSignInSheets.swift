@@ -12,7 +12,9 @@ import SwiftUI
 /// one this app does not know) is said to sign in from a terminal, which the Mac does not open. The sheet comes as a sign-in is
 /// held and goes as the model lets it go: done, Cancel, Escape, the person signed in as the agents' list says (`agent_auth.changed`),
 /// or another person signed in (``endAll()``). The app's coming to the front, and leaving it, is told to the model, which asks about
-/// a flow only while it is in front. A code the person copied is put on the pasteboard marked concealed and transient, so clipboard
+/// a flow only while it is in front: whether it is as a sheet comes is read from ``isActive``, then followed by the app's word as it
+/// comes to the front or leaves it. Nothing about the app being in front, a window being key or the sheet being in sight gates a
+/// start, a code sent or a read as the app comes back; the sheet is put away only by the person, the model, or its window closing. A code the person copied is put on the pasteboard marked concealed and transient, so clipboard
 /// managers neither show nor keep it, and taken off it as the sheet goes, where it is still what the pasteboard holds. The app
 /// quitting with a sheet up takes the code off too and cancels the flow at the server, without holding the quit for the answer.
 @MainActor
@@ -27,6 +29,8 @@ final class AgentSignInSheets {
         }
     }
 
+    /// Whether the app is in front now, read as a sheet comes; a test says.
+    var isActive: @MainActor () -> Bool = { NSApplication.shared.isActive }
     /// Opens a sign-in's page in the person's browser; a test opens none.
     var open: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// The pasteboard Copy writes the code to.
@@ -39,6 +43,8 @@ final class AgentSignInSheets {
     private var copied: Int?
     private var watching: [any NSObjectProtocol] = []
     private let center: NotificationCenter
+    /// The watch of the sheet's window closing, while a sheet is up.
+    private var closing: (any NSObjectProtocol)?
 
     /// `client` is the API as the person signed in now, nil where the server is not asked; `listed` the agents' list's entry for a
     /// harness, as the store holds it; `window` the window its sheet stands on; `center` where the app says it came to the front,
@@ -69,7 +75,7 @@ final class AgentSignInSheets {
     }
 
     isolated deinit {
-        for observer in watching { center.removeObserver(observer) }
+        for observer in watching + [closing].compactMap(\.self) { center.removeObserver(observer) }
     }
 
     /// Whether the server drives the sign-in to `harness`, so it is offered here.
@@ -121,7 +127,16 @@ final class AgentSignInSheets {
             guided.leave(shown.harness)
         }
         panel = made
+        guided.front(isActive())
+        closing = center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowClosing(shown.harness) }
+        }
         window.beginSheet(made)
+    }
+
+    /// The window under the sheet closes: its sign-in is put away, as Cancel would.
+    private func windowClosing(_ harness: String) {
+        guided.leave(harness)
     }
 
     /// The sheet's view, in the look and the faces the window is drawn in.
@@ -173,6 +188,8 @@ final class AgentSignInSheets {
     private func shownChanged() {
         guard let panel, guided.shown?.harness != panel.harness else { return }
         self.panel = nil
+        if let closing { center.removeObserver(closing) }
+        closing = nil
         panel.sheetParent?.endSheet(panel)
         panel.orderOut(nil)
         uncopy()
