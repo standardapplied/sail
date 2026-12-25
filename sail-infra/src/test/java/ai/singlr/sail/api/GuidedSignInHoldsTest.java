@@ -771,6 +771,73 @@ class GuidedSignInHoldsTest {
       assertEquals(
           Optional.of(GuidedSignInCompletion.CREDENTIALS_NOT_SAVED),
           completion.onCompleted(bench.tomId, "claude-code", thread.id(), null, true, null));
+
+      // TurnPolicy.DEFAULT U1 default methods
+      assertFalse(
+          TurnPolicy.DEFAULT.prepareTurn(
+              thread.id(), bench.acmeChannel.id(), "acme", "ws", "claude-code", false));
+      TurnPolicy.DEFAULT.seedThreadPersonAuth(thread.id());
+      TurnPolicy.DEFAULT.ensureLocalSignInAuthMount("acme-ws", bench.tomId);
+      assertFalse(TurnPolicy.DEFAULT.captureLocalSignInAuth("acme-ws", bench.tomId, "claude-code"));
+
+      // GuidedSignInManager fail-closed when CompletionHook throws RuntimeException
+      GuidedSignInPty throwingHookPty =
+          (target, credential, handle, sessionName, harnessName) ->
+              new GuidedSignInPty.Session() {
+                private int step;
+
+                @Override
+                public PtyMessage read() {
+                  return step++ == 0 ? new PtyMessage.SessionEnded("exited(0)") : null;
+                }
+
+                @Override
+                public void sendInput(long seq, byte[] data) {}
+
+                @Override
+                public void kill() {}
+
+                @Override
+                public void close() {}
+              };
+      var manager =
+          new GuidedSignInManager(
+              throwingHookPty,
+              bench.stores.clock(),
+              (p, h, t, signInPlace, interactive, prev) -> {
+                throw new IllegalStateException("hook failed");
+              },
+              Duration.ofMinutes(5),
+              Duration.ofMinutes(5),
+              Duration.ofSeconds(5),
+              Duration.ofSeconds(5),
+              4);
+      var thrownHook =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              ApiException.class,
+              () ->
+                  manager.start(
+                      bench.tomId,
+                      "cred",
+                      "tom",
+                      ai.singlr.sail.harness.Harnesses.of("claude-code"),
+                      thread.id(),
+                      new ComputerDoors.SignInPlace("acme", "tom", 1L)));
+      assertEquals(GuidedSignInCompletion.CREDENTIALS_NOT_SAVED, thrownHook.getMessage());
+    }
+
+    // Closed database triggers GuidedSignInCompletion.drainQuietly catch path cleanly
+    var closedDir = Files.createDirectories(dir.resolve("closed-drain"));
+    try (var closedBench = new ThreadBench(closedDir)) {
+      closedBench.stores.hub().setHasExternalPushSubscribers(() -> true);
+      var closedCompletion =
+          new GuidedSignInCompletion(closedBench.stores, closedBench.turns, null);
+      closedBench.stores.db().close();
+      org.junit.jupiter.api.Assertions.assertThrows(
+          RuntimeException.class,
+          () ->
+              closedCompletion.onCompleted(
+                  closedBench.tomId, "claude-code", null, null, true, null));
     }
   }
 

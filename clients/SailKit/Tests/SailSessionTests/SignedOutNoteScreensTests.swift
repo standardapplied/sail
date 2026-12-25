@@ -61,7 +61,7 @@ import Testing
     @Test func theRecordedNoteNamesTheHarnessItsOwnerSignsInTo() throws {
         let data = try JSONSerialization.data(withJSONObject: try Self.note())
         let message = try SailJSON.decode(ChannelMessage.self, from: data, route: "GET /v1/threads/{t}/messages")
-        #expect(message.signedOut == ChannelMessage.SignedOut(agent: "claude-code"))
+        #expect(message.signedOut == ChannelMessage.SignedOut(agent: "claude-code", forPerson: "fde_00000000000000000000000000000001"))
         #expect(message.spawned == nil && message.woke == nil)
     }
 
