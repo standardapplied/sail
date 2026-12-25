@@ -45,6 +45,7 @@ import SailTouchChat
 ///     -inbox-press                the Inbox's first row that settles what it asks has its primary pressed, once the rows arrive
 ///     -inbox-edit                 the Inbox's first post to approve has its words open to edit first, once the rows arrive
 ///     -members-many               every channel holds 128 members, for a pile whose count passes two digits
+///     -members-hang               the demo server never answers a channel's members, for People and agents while they are read
 ///     -inbox-refuses              the demo server refuses every answer to an ask and every resume, in the recorded refusal's words
 ///     -members                    a channel's page or a thread opens with People and agents up
 ///     -members-large              ... at its large height
@@ -108,6 +109,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var refuses = false
     /// `-members-many`: every channel holds 128 members.
     public var manyMembers = false
+    /// `-members-hang`: the demo server never answers a channel's members.
+    public var hangsMembers = false
     /// `-newthread-refuses`: the demo server refuses every new thread.
     public var refusesThreads = false
     /// `-sign-in-refused`: the demo server refuses every sign-in to a harness.
@@ -164,6 +167,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-edit": app.inbox.editsFirst = true
             case "-inbox-refuses": refuses = true
             case "-members-many": manyMembers = true
+            case "-members-hang": hangsMembers = true
             case "-members": app.channels.members = true
             case "-members-large": (app.channels.members, app.channels.membersLarge) = (true, true)
             case "-members-add": (app.channels.members, app.channels.membersLarge, app.channels.membersAdding) = (true, true, true)
@@ -297,7 +301,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (hangsMembers ? [HangingMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()
