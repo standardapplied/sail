@@ -117,12 +117,34 @@ public struct Shown: Hashable, Sendable {
     /// marks), every control and format character (zero-width ones, the soft hyphen, tag characters) and the blank-looking fillers
     /// taken out; every line break, paragraph separator and tab made a space; runs of spaces made one; trimmed. Nothing visible left,
     /// it is empty.
+    ///
+    /// Three format characters stay where writing needs them, and only there, so none can hide inside a word to spoof it: the zero-
+    /// width joiner between two pictographs (a family's or a profession's emoji); the zero-width non-joiner between two characters of
+    /// a script that joins its letters (Arabic and Persian, the Indic scripts); and tag characters inside an emoji tag sequence (a
+    /// flag of a country's part: the black flag, tags, the cancel tag).
     public static func clean(_ text: String) -> String {
+        let scalars = Array(text.unicodeScalars)
         var kept = String.UnicodeScalarView()
-        for scalar in text.unicodeScalars {
-            let value = scalar.value
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index], value = scalar.value
+            if value == 0x1F3F4, let end = tagSequenceEnd(scalars, from: index + 1) {
+                kept.append(contentsOf: scalars[index ... end])
+                index = end + 1
+                continue
+            }
+            defer { index += 1 }
             if scalar.properties.isWhitespace || value == 0x2028 || value == 0x2029 {
                 if kept.last != " " { kept.append(" ") }
+                continue
+            }
+            let next = index + 1 < scalars.count ? scalars[index + 1] : nil
+            if value == 0x200D, let before = kept.last, let next, pictographic(before), pictographic(next) {
+                kept.append(scalar)
+                continue
+            }
+            if value == 0x200C, let before = kept.last, let next, joining(before), joining(next) {
+                kept.append(scalar)
                 continue
             }
             let reorders = (0x202A ... 0x202E).contains(value) || (0x2066 ... 0x2069).contains(value) || [0x200E, 0x200F, 0x061C].contains(value)
@@ -133,5 +155,28 @@ public struct Shown: Hashable, Sendable {
             kept.append(scalar)
         }
         return String(kept).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Where an emoji tag sequence that starts after the black flag at `start` ends (its cancel tag), if it is one: one or more tags
+    /// from space to tilde, then the cancel tag.
+    private static func tagSequenceEnd(_ scalars: [Unicode.Scalar], from start: Int) -> Int? {
+        var index = start
+        while index < scalars.count, (0xE0020 ... 0xE007E).contains(scalars[index].value) { index += 1 }
+        guard index > start, index < scalars.count, scalars[index].value == 0xE007F else { return nil }
+        return index
+    }
+
+    /// A pictograph a joiner may join: an emoji outside ASCII (digits and `#` are emoji too), a skin tone, or the emoji presentation
+    /// selector that dresses one.
+    private static func pictographic(_ scalar: Unicode.Scalar) -> Bool {
+        (scalar.properties.isEmoji && scalar.value > 0x7F) || scalar.value == 0xFE0F
+    }
+
+    /// A character of a script whose letters join, where a non-joiner keeps two apart: Arabic and its supplements and forms, and the
+    /// Indic scripts from Devanagari to Malayalam and Sinhala.
+    private static func joining(_ scalar: Unicode.Scalar) -> Bool {
+        let value = scalar.value
+        return (0x0600 ... 0x06FF).contains(value) || (0x0750 ... 0x077F).contains(value) || (0x08A0 ... 0x08FF).contains(value)
+            || (0xFB50 ... 0xFDFF).contains(value) || (0xFE70 ... 0xFEFF).contains(value) || (0x0900 ... 0x0DFF).contains(value)
     }
 }

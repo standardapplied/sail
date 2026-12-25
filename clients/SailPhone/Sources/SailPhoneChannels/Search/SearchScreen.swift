@@ -28,6 +28,7 @@ public struct SearchScreen: View {
     @State private var model: SearchModel
     @State private var text = ""
     @State private var launched = false
+    @State private var linesCache = SearchLinesCache()
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -44,9 +45,18 @@ public struct SearchScreen: View {
     public var body: some View {
         VStack(spacing: 0) {
             SearchField(
-                text: $text, searching: model.searching, channel: channelName, focused: $focused, submit: submit,
+                text: $text, reading: model.reading, channel: channelName, focused: $focused, submit: submit,
                 everywhere: { model.everywhere() }
             )
+            if model.tooLong {
+                Text(SearchWords.tooLong)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .padding(.horizontal, Look.Space.xl)
+                    .padding(.bottom, Look.Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("search-too-long")
+            }
             SearchScopes(chosen: model.scope) { model.choose($0) }
                 .padding(.bottom, Look.Space.xs)
             content
@@ -65,10 +75,11 @@ public struct SearchScreen: View {
         model.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
     }
 
+    /// The first arrival focuses the field; coming Back from what a result opened leaves the keyboard down and the list where it was.
     private func arrive() {
-        focused = true
         guard !launched else { return }
         launched = true
+        focused = true
         for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
         if let scope = launch.searchScope.flatMap(SearchModel.Scope.init(rawValue:)) { model.choose(scope) }
         if let query = launch.search {
@@ -98,7 +109,7 @@ public struct SearchScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if !model.asks {
+        if !model.asks || (model.tooLong && model.shown == nil) {
             before
         } else if let failure = model.failure {
             failed(failure)
@@ -153,10 +164,10 @@ public struct SearchScreen: View {
         if shown.isEmpty {
             nothing(shown.key)
         } else {
-            let lines = SearchLines(shown, now: Date(), me: session.store.me?.person.id, member: member, artifact: { session.store.row(of: $0) })
+            let drawn = lines(of: shown)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if shown.key.scope == .all { all(lines, shown) } else { scoped(lines, shown) }
+                    if shown.key.scope == .all { all(drawn, shown) } else { scoped(drawn, shown) }
                 }
                 .padding(.bottom, Look.Space.xxl)
             }
@@ -193,7 +204,7 @@ public struct SearchScreen: View {
         let count = shown.count(kind)
         if count > 0 {
             let whole = shown.whole(kind)
-            ChannelGroupHead(title: SearchWords.name(kind), count: whole ? String(count) : nil).equatable()
+            ChannelGroupHead(title: SearchWords.name(kind), count: shown.counted(kind)).equatable()
             rows()
             if !whole || count > Self.few {
                 HomeShowAllRow(words: SearchWords.showAll(kind)) { model.choose(kind) }
@@ -206,7 +217,7 @@ public struct SearchScreen: View {
     @ViewBuilder
     private func scoped(_ lines: SearchLines, _ shown: SearchModel.Results) -> some View {
         let kind = shown.key.scope
-        ChannelGroupHead(title: SearchWords.name(kind), count: shown.whole(kind) ? String(shown.count(kind)) : nil).equatable()
+        ChannelGroupHead(title: SearchWords.name(kind), count: shown.counted(kind)).equatable()
         switch kind {
         case .threads: ForEach(lines.threads) { thread($0) }
         case .messages: ForEach(lines.messages) { message($0) }
@@ -256,6 +267,18 @@ public struct SearchScreen: View {
     private func open(_ destination: PhoneDestination) {
         remember()
         shell?.push(destination)
+    }
+
+    /// The lines of `shown`, made once for each set of results (``SearchLinesCache``).
+    private func lines(of shown: SearchModel.Results) -> SearchLines {
+        let store = session.store
+        let now = Date()
+        return linesCache.lines(for: shown) { results in
+            SearchLines(
+                results, now: now, me: store.me.map { ($0.person.id, $0.person.name) }, member: member,
+                facts: { id in store.held(thread: id).map { store.row(of: $0, now: now) } }, artifact: { store.row(of: $0) }
+            )
+        }
     }
 
     /// Member `id` of channel `channel`, as the store holds the channel's members; nil where it holds none.

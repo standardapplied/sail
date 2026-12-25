@@ -5,17 +5,20 @@ import SailKitTestSupport
 import Testing
 
 /// The search page's model alone, over a server that answers `GET /v1/search` as it was recorded and `GET /v1/artifacts?q=` in the
-/// server's shape, counting what it is asked: how many requests typing, a scope, the same query, an old answer, a page and a short
-/// query cost, and what is shown meanwhile.
+/// server's shape, and a pause the test lets pass, counting what it is asked: how many requests typing, a scope, the same query, an
+/// old answer, a page and a short or long query cost, and what is shown and said meanwhile.
 @MainActor
 @Suite struct SearchModelTests {
-    /// A server answering every search from the recorded answer, its query put back as asked; it counts the searches, keeps their
-    /// queries, refuses where told, and holds the answer to a query a test names until it lets it go.
+    /// A server answering every search from the recorded answer, its query put back as asked. It counts the searches, refuses where
+    /// told, and holds the answer to a query or a page a test names until it lets it go; a request whose task was cancelled while
+    /// held then fails as a cancelled connection does, and is counted.
     actor Server: Transport {
         var asked: [HTTPRequest] = []
         var refusing: (status: Int, body: String)?
-        var holding: String?
+        var holding: Set<String> = []
+        var holdingCursor: String?
         var held: [CheckedContinuation<Void, Never>] = []
+        var cancelled = 0
         /// The pages a paged scope has, and the cursor of each next one.
         var pages = 3
         let recorded: Data
@@ -26,13 +29,20 @@ import Testing
             paged = try Exchange("search-messages-paged", in: "wire").body
         }
 
-        func hold(_ query: String?) {
-            holding = query
+        func hold(_ queries: String..., cursor: String? = nil) {
+            (holding, holdingCursor) = (Set(queries), cursor)
         }
 
         func letGo() {
+            (holding, holdingCursor) = ([], nil)
             for waiting in held { waiting.resume() }
             held = []
+        }
+
+        /// Lets the answer held longest go, and it alone.
+        func letTheFirstGo() {
+            guard !held.isEmpty else { return }
+            held.removeFirst().resume()
         }
 
         func refuse(_ status: Int, _ body: String) {
@@ -43,15 +53,27 @@ import Testing
             asked.count
         }
 
+        var holds: Int {
+            held.count
+        }
+
         func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
             asked.append(request)
             let items = URLComponents(string: "https://x" + request.path)?.queryItems ?? []
-            let query = items.first { $0.name == "q" }?.value ?? ""
-            if query == holding { await withCheckedContinuation { held.append($0) } }
+            let value = { (name: String) in items.first { $0.name == name }?.value }
+            let query = value("q") ?? ""
+            let cursor = value("before") ?? value("cursor")
+            if holding.contains(query) || (cursor != nil && cursor == holdingCursor) {
+                await withCheckedContinuation { held.append($0) }
+                if Task.isCancelled {
+                    cancelled += 1
+                    throw .unreachable("cancelled")
+                }
+            }
             if let refusing { return HTTPResponse(status: refusing.status, body: Data(refusing.body.utf8)) }
-            if request.path.hasPrefix("/v1/artifacts") { return HTTPResponse(status: 200, headers: ["seq": "1"], body: artifacts(cursor: items.first { $0.name == "cursor" }?.value)) }
-            let scope = items.first { $0.name == "scope" }?.value
-            if scope == "messages" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: page(query, before: items.first { $0.name == "before" }?.value)) }
+            if request.path.hasPrefix("/v1/artifacts") { return HTTPResponse(status: 200, headers: ["seq": "1"], body: artifacts(cursor: cursor)) }
+            if value("scope") == "messages" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: page(query, before: cursor)) }
+            if value("scope") == "people" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: people(query)) }
             return HTTPResponse(status: 200, headers: ["seq": "23"], body: answer(query, from: recorded))
         }
 
@@ -79,6 +101,13 @@ import Testing
             return (try? JSONSerialization.data(withJSONObject: object)) ?? paged
         }
 
+        /// As many people as the server's most: the People scope's page is full.
+        private func people(_ query: String) -> Data {
+            var object = (try? JSONSerialization.jsonObject(with: answer(query, from: recorded))) as? [String: Any] ?? [:]
+            object["people"] = (1 ... SearchModel.peopleLimit).map { ["id": "fde_\($0)", "handle": "ada\($0)", "name": "Ada \($0)"] }
+            return (try? JSONSerialization.data(withJSONObject: object)) ?? recorded
+        }
+
         private func artifacts(cursor: String?) -> Data {
             let id = cursor == nil ? "art_1" : "art_2"
             let artifact: [String: Any] = [
@@ -92,15 +121,34 @@ import Testing
         }
     }
 
+    /// The pause typing waits out, passing only when the test lets it: each wait is held until ``letPass()``.
+    actor Pause {
+        var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func letPass() {
+            for one in waiting { one.resume() }
+            waiting = []
+        }
+
+        var waits: Int {
+            waiting.count
+        }
+    }
+
     let server: Server
+    let pause = Pause()
     let model: SearchModel
 
     init() throws {
         let made = try Server()
         server = made
         let client = SailClient(transport: made, token: "tok")
-        // The pause is waited out at once: what typing costs is counted by what is asked, not by a clock.
-        model = SearchModel(reach: { client }, sleep: { _ in await Task.yield() })
+        let held = pause
+        model = SearchModel(reach: { client }, sleep: { _ in await held.wait() })
     }
 
     /// Types `words` a key at a time, as quickly as a person might: no turn of the main queue between keys.
@@ -108,18 +156,57 @@ import Testing
         for end in words.indices { model.type(String(words[...end])) }
     }
 
+    /// Types `words` and lets the pause pass.
+    func typed(_ words: String) async -> Bool {
+        typing(words)
+        guard await eventually({ await pause.waits > 0 }) else { return false }
+        await pause.letPass()
+        return await settled()
+    }
+
     func settled() async -> Bool {
         await eventually { !model.searching && model.paging != .reading }
     }
 
-    @Test func typingAWordQuicklyAsksOnce() async throws {
+    // MARK: Typing
+
+    @Test func typingAWordQuicklyAsksOnceAndOnlyOnceThePauseHasPassed() async throws {
         typing("northwind")
+        #expect(await eventually { await pause.waits > 0 })
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(await server.searches == 0, "nothing is asked while the pause is waited out")
+        await pause.letPass()
         #expect(await settled())
         #expect(await server.searches == 1)
         let request = try #require(await server.asked.first)
         #expect(request.path == "/v1/search?q=northwind&limit=4")
         #expect(model.current)
         #expect(model.shown?.threads.count == 2 && model.shown?.messages.count == 2)
+    }
+
+    @Test func returnAsksAtOnceWithoutWaitingOutThePauseAndThePauseThenAsksNoMore() async {
+        model.type("northwind")
+        #expect(await eventually { await pause.waits == 1 })
+        model.submit()
+        #expect(await eventually { await server.searches == 1 }, "Return asks while the pause is still held")
+        #expect(await settled())
+        await pause.letPass()
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(await server.searches == 1)
+    }
+
+    @Test func theBusyMarkIsForAReadInFlightNeverForThePause() async {
+        await server.hold("northwind")
+        model.type("northwind")
+        #expect(model.pausing && !model.reading)
+        #expect(await eventually { await pause.waits == 1 })
+        #expect(!model.reading)
+        await pause.letPass()
+        #expect(await eventually { await server.holds == 1 })
+        #expect(model.reading && !model.pausing)
+        await server.letGo()
+        #expect(await settled())
+        #expect(!model.reading)
     }
 
     @Test func underTwoCharactersAsksNothingAndShowsNothing() async {
@@ -131,9 +218,29 @@ import Testing
         #expect(!model.asks && model.shown == nil && !model.searching)
     }
 
-    @Test func aScopeChosenAsksOnceAndBackIsAnsweredFromWhatIsKept() async throws {
-        typing("northwind")
+    @Test func overTwoHundredCharactersAsksNothingSaysSoAndKeepsWhatWasFound() async {
+        #expect(await typed("northwind"))
+        model.type(String(repeating: "a", count: SearchModel.most + 1))
+        model.submit()
+        for _ in 0 ..< 10 { await Task.yield() }
+        #expect(await server.searches == 1)
+        #expect(model.tooLong && model.key == nil && !model.searching)
+        #expect(model.shown?.key.query == "northwind")
+        model.type(String(repeating: "a", count: SearchModel.most))
+        model.submit()
         #expect(await settled())
+        #expect(await server.searches == 2)
+    }
+
+    @Test func aNulIsTakenOutBeforeTheQueryIsAsked() async throws {
+        model.type("north\u{0}wind")
+        model.submit()
+        #expect(await settled())
+        #expect(try #require(await server.asked.first).path == "/v1/search?q=northwind&limit=4")
+    }
+
+    @Test func aScopeChosenAsksOnceAndBackIsAnsweredFromWhatIsKept() async throws {
+        #expect(await typed("northwind"))
         model.choose(.messages)
         #expect(await settled())
         #expect(await server.searches == 2)
@@ -145,14 +252,14 @@ import Testing
     }
 
     @Test func theSameQueryAgainAsksNothing() async {
-        typing("northwind")
-        #expect(await settled())
+        #expect(await typed("northwind"))
         model.submit()
         model.type("northwind ")
         model.submit()
         #expect(await settled())
         #expect(await server.searches == 1)
         model.type("north")
+        model.submit()
         #expect(await settled())
         model.type("northwind")
         #expect(await settled())
@@ -161,42 +268,41 @@ import Testing
     }
 
     @Test func anOldAnswerLandingAfterANewQueryIsDropped() async {
-        await server.hold("north")
+        await server.hold("north", "northwind")
         model.type("north")
-        #expect(await eventually { await server.searches == 1 })
+        model.submit()
+        #expect(await eventually { await server.holds == 1 })
         model.type("northwind")
-        #expect(await eventually { await server.searches == 2 })
-        #expect(await settled())
-        #expect(model.shown?.key.query == "northwind")
+        model.submit()
+        #expect(await eventually { await server.holds == 2 })
+        await server.letTheFirstGo()
+        #expect(await eventually { model.heard == 1 }, "the old read answered while the new one is in flight")
+        #expect(model.reading && model.shown == nil && model.failure == nil)
         await server.letGo()
-        for _ in 0 ..< 10 { await Task.yield() }
-        #expect(model.shown?.key.query == "northwind")
+        #expect(await settled())
+        #expect(model.heard == 2)
+        #expect(model.shown?.key.query == "northwind" && model.failure == nil)
         #expect(await server.searches == 2)
     }
 
     @Test func whatTheLastQueryFoundStaysWhileTheNextIsRead() async {
-        typing("northwind")
-        #expect(await settled())
+        #expect(await typed("northwind"))
         await server.hold("northwind q4")
         model.type("northwind q4")
-        #expect(model.searching)
+        model.submit()
+        #expect(model.reading)
         #expect(model.shown?.key.query == "northwind")
         #expect(!model.current)
-        #expect(await eventually { await server.searches == 2 })
+        #expect(await eventually { await server.holds == 1 })
         await server.letGo()
         #expect(await settled())
         #expect(model.shown?.key.query == "northwind q4")
     }
 
-    @Test func returnAsksAtOnceAndTheWaitingKeyAsksNoMore() async {
-        model.type("northwind")
-        model.submit()
-        #expect(await settled())
-        #expect(await server.searches == 1)
-    }
+    // MARK: Pages
 
     @Test func eachPageIsOneRequestAndAppends() async throws {
-        typing("northwind")
+        model.type("northwind")
         model.choose(.messages)
         #expect(await settled())
         #expect(await server.searches == 1)
@@ -216,16 +322,57 @@ import Testing
         #expect(await server.searches == 3)
     }
 
-    @Test func allDoesNotPage() async {
-        typing("northwind")
+    @Test func thePageBeingReadOfWhatIsShownGoesOnThroughReturnAndTheSameQuery() async {
+        model.type("northwind")
+        model.choose(.messages)
         #expect(await settled())
+        await server.hold(cursor: "p2")
+        model.more()
+        #expect(await eventually { await server.holds == 1 })
+        model.submit()
+        model.type("northwind ")
+        await server.letGo()
+        #expect(await eventually { model.shown?.messages.count == 2 })
+        #expect(model.paging == .idle && model.shown?.next == "p3")
+        #expect(await server.cancelled == 0)
+    }
+
+    @Test func aPageReadLetGoNeverSaysItFailedNorDropsTheReadAskedAfterIt() async {
+        #expect(await typed("northwind"))
+        model.choose(.messages)
+        #expect(await settled())
+        await server.hold(cursor: "p2")
+        model.more()
+        #expect(await eventually { await server.holds == 1 })
+        model.choose(.all)
+        model.choose(.messages)
+        model.more()
+        #expect(await eventually { await server.holds == 2 })
+        await server.letGo()
+        #expect(await eventually { model.heard >= 4 && model.paging != .reading })
+        #expect(await server.cancelled == 1)
+        #expect(model.paging == .idle)
+        #expect(model.shown?.messages.map(\.id) == ["m.1", "m.2"])
+    }
+
+    @Test func allDoesNotPage() async {
+        #expect(await typed("northwind"))
         model.more()
         #expect(await settled())
         #expect(await server.searches == 1)
     }
 
+    @Test func peopleSayTheyMayBeMoreWhereTheServerGaveItsMost() async throws {
+        model.type("ada")
+        model.choose(.people)
+        #expect(await settled())
+        let shown = try #require(model.shown)
+        #expect(shown.count(.people) == SearchModel.peopleLimit)
+        #expect(shown.counted(.people) == "\(SearchModel.peopleLimit)+")
+    }
+
     @Test func artifactsAreAskedOfTheirOwnRouteAndPage() async throws {
-        typing("northwind")
+        model.type("northwind")
         model.choose(.artifacts)
         #expect(await settled())
         #expect(await server.searches == 1)
@@ -236,9 +383,11 @@ import Testing
         #expect(model.shown?.artifacts.map(\.id) == ["art_1", "art_2"])
     }
 
+    // MARK: Channel, encoding, failure, going
+
     @Test func aChannelNarrowsTheSearchAndLettingItGoAsksAgain() async throws {
         let client = SailClient(transport: server, token: "tok")
-        let narrowed = SearchModel(channel: "c1", reach: { client }, sleep: { _ in await Task.yield() })
+        let narrowed = SearchModel(channel: "c1", reach: { client }, sleep: { _ in })
         narrowed.type("northwind")
         narrowed.submit()
         #expect(await eventually { !narrowed.searching })
@@ -258,11 +407,11 @@ import Testing
     }
 
     @Test func aRefusalIsSaidInTheServersWordsAndTryAgainAsksOnce() async {
-        await server.refuse(422, #"{"error":{"code":"invalid_request","message":"Search query must be between 2 and 200 characters.","schema_version":1},"schema_version":1}"#)
-        model.type(String(repeating: "a", count: 201))
+        await server.refuse(422, #"{"error":{"code":"invalid_request","message":"Search query cannot contain NUL characters.","schema_version":1},"schema_version":1}"#)
+        model.type("northwind")
         model.submit()
         #expect(await settled())
-        #expect(model.failure?.description == "Search query must be between 2 and 200 characters.")
+        #expect(model.failure?.description == "Search query cannot contain NUL characters.")
         #expect(model.shown == nil)
         model.retry()
         #expect(await settled())
@@ -270,18 +419,30 @@ import Testing
     }
 
     @Test func clearingTheFieldLetsGoOfWhatWasFound() async {
-        typing("northwind")
-        #expect(await settled())
+        #expect(await typed("northwind"))
         model.type("")
         #expect(model.shown == nil && !model.searching)
         #expect(await server.searches == 1)
     }
 
+    @Test func aReadInFlightIsCancelledWhenThePageGoes() async {
+        let client = SailClient(transport: server, token: "tok")
+        await server.hold("northwind")
+        var going: SearchModel? = SearchModel(reach: { client }, sleep: { _ in })
+        going?.type("northwind")
+        going?.submit()
+        #expect(await eventually { await server.holds == 1 })
+        going = nil
+        await server.letGo()
+        #expect(await eventually { await server.cancelled == 1 })
+        #expect(going == nil)
+    }
+
     @Test func allSaysWhetherAKindIsWholeByTheFewItAsked() async throws {
-        typing("northwind")
-        #expect(await settled())
+        #expect(await typed("northwind"))
         let shown = try #require(model.shown)
         #expect(shown.whole(.threads) && shown.whole(.people))
+        #expect(shown.counted(.threads) == "2")
     }
 }
 
@@ -302,10 +463,20 @@ func eventually(turns: Int = 2000, _ condition: () async -> Bool) async -> Bool 
         SearchMarks.ranges(in: text, query: query).map { String(text[$0]) }
     }
 
+    private func within(_ text: String, _ query: String) -> [String] {
+        SearchMarks.substrings(in: text, query: query).map { String(text[$0]) }
+    }
+
     @Test func aWordIsMarkedWhereItStartsWithAWordOfTheQuery() {
         #expect(marked("Drafting Northwind pricing clause", "north") == ["North"])
         #expect(marked("Northwind Q4 renewal", "northwind q4") == ["Northwind", "Q4"])
         #expect(marked("renorthwind", "north") == [])
+    }
+
+    @Test func wordsArePartedAsTheIndexPartsThemUnderscoreAmongWhatParts() {
+        #expect(marked("deploy_northwind now", "northwind") == ["northwind"])
+        #expect(marked("v2.1-north", "north") == ["north"])
+        #expect(marked("deploy_northwind", "deploy_north") == ["deploy", "north"])
     }
 
     @Test func caseAndDiacriticsAreFoldedAsTheServerFoldsThem() {
@@ -321,5 +492,12 @@ func eventually(turns: Int = 2000, _ condition: () async -> Bool) async -> Bool 
 
     @Test func theLongestWordOfTheQueryAWordStartsWithIsMarked() {
         #expect(marked("Northwind", "no northw") == ["Northw"])
+    }
+
+    @Test func aPersonIsMarkedWhereverTheWholeQueryStandsCaseAside() {
+        #expect(within("Ada Lovelace", "love") == ["Love"])
+        #expect(within("Grace Hopper", "ace hop") == ["ace Hop"])
+        #expect(within("anna banana", "an") == ["an", "an", "an"])
+        #expect(within("Ada", "x") == [])
     }
 }

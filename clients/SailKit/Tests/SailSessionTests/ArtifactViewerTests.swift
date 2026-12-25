@@ -152,6 +152,22 @@ import Testing
         #expect(Shown(" \u{202E}Q1\u{0000} board  pack\n").text == "Q1 board pack")
     }
 
+    @Test func joinersStayOnlyWhereWritingNeedsThemSoNoneCanHideInAWord() {
+        #expect(Shown.clean("p\u{200D}a\u{200C}y\u{200D}pal") == "paypal", "between Latin letters a joiner or non-joiner goes")
+        #expect(Shown.clean("\u{200D}\u{1F469}\u{200D}") == "\u{1F469}", "a joiner with a pictograph on one side alone goes")
+        #expect(Shown.clean("1\u{200D}\u{1F4BB}") == "1\u{1F4BB}", "a digit is an emoji, not a pictograph")
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", coder = "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}", heart = "\u{2764}\u{FE0F}\u{200D}\u{1F525}"
+        #expect(Shown.clean(family) == family && Shown.clean(coder) == coder && Shown.clean(heart) == heart)
+        let persian = "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}", hindi = "\u{0915}\u{094D}\u{200C}\u{0937}"
+        #expect(Shown.clean(persian) == persian && Shown.clean(hindi) == hindi)
+        #expect(Shown.clean("a\u{200C}\u{0645}") == "a\u{0645}", "a non-joiner beside a Latin letter goes")
+        let scotland = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+        #expect(Shown.clean(scotland + " flag") == scotland + " flag")
+        #expect(Shown.clean("\u{1F3F4}\u{E0067}\u{E0062}x") == "\u{1F3F4}x", "tags with no cancel tag are no sequence")
+        #expect(Shown.clean("pay\u{E0041}pal\u{E007F}") == "paypal")
+        #expect(Shown.clean("Invoice\u{202E}fdp.exe \u{200D}") == "Invoicefdp.exe")
+    }
+
     @MainActor
     @Test func aHoldIsGivenBackOnceForEachTakeWhateverTheOrder() {
         var said: [String] = []

@@ -1,9 +1,10 @@
 import SailDesign
+import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// The rows of what a search found, in the family of Home's: a 20 pt slot in front (a thread's quiet ring, a writer's or a person's
-/// face, a recent search's clock), a page row's insets, no hairline. The query's words are marked in a stronger weight; in a snippet
+/// The rows of what a search found, in the family of Home's: a 20 pt slot in front (a thread's state mark or quiet ring, a writer's or
+/// a person's face, a recent search's clock), a page row's insets, no hairline. The query's words are marked in a stronger weight; in a snippet
 /// they are also in the text's ink, the rest in the secondary ink. At the accessibility sizes lines wrap and the age stands under
 /// them, so nothing is cut that matters. Each row is one element to VoiceOver and to a finger. Equatable: a list draws again only the
 /// rows that changed.
@@ -17,7 +18,7 @@ struct SearchThreadRow: View, Equatable {
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
             HStack(alignment: .center, spacing: Look.Space.m) {
-                ThreadMarkView(mark: .idle).frame(width: slot, height: slot)
+                ThreadMarkView(mark: line.mark).frame(width: slot, height: slot)
                 SearchMarkedText(line.title, style: .body, ink: look.text, marking: look.text)
                     .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -43,7 +44,8 @@ struct SearchThreadRow: View, Equatable {
     }
 }
 
-/// A message found: who wrote it and when, the server's snippet of it (two lines, four at the accessibility sizes), and where it
+/// A message found, led by its writer's face where the store knows who wrote it, else by nothing, its words on the same column as
+/// every other row's: who wrote it and when, the server's snippet of it (two lines, four at the accessibility sizes), and where it
 /// was said, quiet.
 struct SearchMessageRow: View, Equatable {
     let line: SearchLines.Message
@@ -55,9 +57,10 @@ struct SearchMessageRow: View, Equatable {
         let stacked = typeSize.isAccessibilitySize
         HStack(alignment: .top, spacing: Look.Space.m) {
             Group {
-                if let face = line.face { PeopleFaceView(face: face, side: slot) } else { ThreadMarkView(mark: .idle) }
+                if let face = line.face { PeopleFaceView(face: face, side: slot) } else { Color.clear }
             }
             .frame(width: slot, height: slot)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                     Text(line.by?.text ?? line.place)
@@ -140,13 +143,13 @@ struct SearchRecentRow: View {
                     .sailSymbol(.s, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .frame(width: slot)
-                Text(query).sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
+                Text(Shown(query).text).sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .searchRow()
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(query)
+        .accessibilityLabel(Shown(query).text)
         .accessibilityHint(SearchWords.searchAgain)
         .accessibilityIdentifier("search-recent")
     }

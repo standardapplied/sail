@@ -15,7 +15,9 @@ enum SearchWords {
     static let cannotSearch = "Sail can’t search"
     static let refused = "Can’t search for that"
     static let everywhere = "Search all channels"
-    static let allKinds = "Search everything"
+    /// What All looks through, as the way out of a narrowed search says it: artifacts are not among it.
+    static let allKinds = "Search threads, messages and people"
+    static let tooLong = "Searches are at most 200 characters."
     static let moreFailed = "The next results did not load."
     static let copyHandle = "Copy handle"
     static let you = "You", youMark = "(you)"

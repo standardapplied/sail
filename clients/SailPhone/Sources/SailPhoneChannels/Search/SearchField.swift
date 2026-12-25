@@ -9,7 +9,8 @@ import SwiftUI
 /// a box's corners, on the well.
 struct SearchField: View {
     @Binding var text: String
-    let searching: Bool
+    /// A query's read is in flight: the lens turns, and VoiceOver hears it. Not while typing waits out its pause.
+    let reading: Bool
     /// The channel the search is narrowed to, by name; nil, every channel.
     let channel: String?
     let focused: FocusState<Bool>.Binding
@@ -22,7 +23,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: Look.Space.s) {
             ZStack {
-                if searching {
+                if reading {
                     TouchBusyMark(side: lens) { glass }
                 } else {
                     glass
@@ -40,7 +41,7 @@ struct SearchField: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("search-field")
-                .accessibilityValue(searching ? SearchWords.searching : "")
+                .accessibilityValue(reading ? SearchWords.searching : "")
             if !text.isEmpty { clear }
         }
         .padding(.leading, Look.Space.m)

@@ -1,11 +1,17 @@
 import Foundation
 
 /// Where a search's words stand in what it found, for a row to mark them: the server's snippets are plain text (WIRE.md 4x), so the
-/// client finds the matches itself, as the server matched them. The server splits a query into words of letters, digits and `_`
-/// (at most 12), and a word of the text matches where it starts with one of them, case and diacritics aside (`unicode61
-/// remove_diacritics 2`, each word a prefix). So here: each word of the text that starts with a word of the query has that start
-/// marked, compared character by character with case and diacritics folded. Nothing is built from the query but those words: no
-/// pattern, so no query can make one.
+/// client finds the matches itself, as the server matched them. Nothing is built from the query but its words: no pattern, so no
+/// query can make one.
+///
+/// Threads and messages are matched by the server's full-text index (FTS5 `unicode61 remove_diacritics 2`, each word a prefix): its
+/// tokenizer takes letters, digits, private-use characters (and the marks that dress a letter) as a word's and everything else,
+/// `_` among it, as what parts words, so "northwind" finds "deploy_northwind". Here the same: the text and the query are parted
+/// alike, at most 12 words of the query are read, and each word of the text that starts with one of them has that start marked,
+/// case and diacritics folded, character by character (``ranges(in:query:)``).
+///
+/// People are matched by the server as the query anywhere in their handle or name, case aside (`LIKE '%q%'`), so their marks are
+/// each place the whole query stands (``substrings(in:query:)``).
 public enum SearchMarks {
     /// The most words of a query the server reads.
     public static let mostWords = 12
@@ -23,6 +29,29 @@ public enum SearchMarks {
         return split(text).compactMap { word in marked(text[word], by: wanted) }
     }
 
+    /// The ranges of `text` where the whole of `query`, trimmed, stands, case aside, none overlapping: a person's handle or name.
+    public static func substrings(in text: String, query: String) -> [Range<String.Index>] {
+        let wanted = String(query.trimmingCharacters(in: .whitespacesAndNewlines)).folding(options: .caseInsensitive, locale: nil)
+        guard wanted.count >= 2 else { return [] }
+        var found: [Range<String.Index>] = []
+        var start = text.startIndex
+        while start < text.endIndex {
+            var folded = ""
+            var end = start
+            while end < text.endIndex, folded.count < wanted.count, wanted.hasPrefix(folded) {
+                folded += String(text[end]).folding(options: .caseInsensitive, locale: nil)
+                end = text.index(after: end)
+            }
+            if folded == wanted {
+                found.append(start ..< end)
+                start = end
+            } else {
+                start = text.index(after: start)
+            }
+        }
+        return found
+    }
+
     /// The longest start of `word` that one of `wanted` is, folded, where any is.
     private static func marked(_ word: Substring, by wanted: [String]) -> Range<String.Index>? {
         var folded = ""
@@ -38,7 +67,7 @@ public enum SearchMarks {
         return best.map { word.startIndex ..< $0 }
     }
 
-    /// The words of `text`, as runs of letters, digits and `_`.
+    /// The words of `text`, as the index's tokenizer parts them.
     private static func split(_ text: String) -> [Range<String.Index>] {
         var runs: [Range<String.Index>] = []
         var start: String.Index?
@@ -56,8 +85,17 @@ public enum SearchMarks {
         return runs
     }
 
+    /// A word's character to the index: its first scalar a letter, a digit or private use (`unicode61`'s `L* N* Co`), or a mark,
+    /// which dresses the letter before it and which `remove_diacritics` folds away.
     private static func isWordCharacter(_ character: Character) -> Bool {
-        character == "_" || character.unicodeScalars.contains { $0.properties.isAlphabetic || $0.properties.numericType != nil }
+        guard let scalar = character.unicodeScalars.first else { return false }
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber, .privateUse,
+             .nonspacingMark, .spacingMark, .enclosingMark:
+            return true
+        default:
+            return false
+        }
     }
 
     /// `text` with case and diacritics folded, as the server compares words.

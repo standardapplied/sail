@@ -7,7 +7,8 @@ import SailAPI
 /// follows the stream: a row found is the thread or message as it was when found, and a tap reads it fresh.
 ///
 /// A search box on a phone is the easiest place to hammer a server, so it asks with care:
-/// - Nothing is asked under ``least`` characters (the server's own least), or for a query unchanged.
+/// - Nothing is asked under ``least`` characters or over ``most`` (the server's own bounds, which it refuses), or for a query
+///   unchanged; a NUL, which the server refuses, is taken out first.
 /// - Typing waits ``pause`` after the last key before it asks; Return, a scope or the channel let go ask at once.
 /// - One read at most is in flight: a new query cancels the one before, and an answer to any query but the newest is dropped.
 /// - What a query, scope and channel found is kept (at most ``kept`` of them): asked again within the page's life, it is answered
@@ -76,10 +77,20 @@ public final class SearchModel {
             threads.isEmpty && messages.isEmpty && people.isEmpty && artifacts.isEmpty
         }
 
-        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked.
+        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked; People, fewer
+        /// than the most the server gives, as it does not page them.
         public func whole(_ kind: Scope) -> Bool {
             if key.scope == .all { return count(kind) < SearchModel.allLimit }
+            if kind == .people { return key.scope == kind && count(kind) < SearchModel.peopleLimit }
             return key.scope == kind && next == nil
+        }
+
+        /// How many of `kind` were found, as a section's head says it: the count where it is all of them, "50+" where the People the
+        /// server gives fill its most, else nothing (the server tells no totals).
+        public func counted(_ kind: Scope) -> String? {
+            let found = count(kind)
+            if whole(kind) { return String(found) }
+            return kind == .people && key.scope == .people ? "\(found)+" : nil
         }
 
         public func count(_ kind: Scope) -> Int {
@@ -99,14 +110,16 @@ public final class SearchModel {
         case failed(SailError)
     }
 
-    /// The fewest characters the server searches for.
-    public nonisolated static let least = 2
+    /// The fewest characters the server searches for, and the most.
+    public nonisolated static let least = 2, most = 200
     /// How long typing waits after the last key before it asks.
     public nonisolated static let pause = Duration.milliseconds(250)
     /// How many of each kind All asks for: a few to show, and one more that says there are more.
     public nonisolated static let allLimit = 4
     /// How many a page of a scope asks for.
     public nonisolated static let pageLimit = 20
+    /// How many people the People scope asks for: the server's most, as it does not page them.
+    public nonisolated static let peopleLimit = 50
     /// How many asks' answers a page keeps.
     public nonisolated static let kept = 12
 
@@ -117,8 +130,10 @@ public final class SearchModel {
     public private(set) var channel: String?
     /// What is drawn: the newest answer, which is the current query's once it lands and the one before's while it is read.
     public private(set) var shown: Results?
-    /// A query is waiting to be asked or is being read.
-    public private(set) var searching = false
+    /// A query is waiting out the pause after the last key: nothing is asked yet.
+    public private(set) var pausing = false
+    /// A query's read is in flight: what a busy mark says, and only this.
+    public private(set) var reading = false
     /// Why the current query's read failed, in the server's words.
     public private(set) var failure: SailError?
     public private(set) var paging = Paging.idle
@@ -127,11 +142,14 @@ public final class SearchModel {
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private var cache: [Key: Results] = [:]
     @ObservationIgnored private var order: [Key] = []
-    /// The ask in hand: its key, its number, and whether it is still waiting out the pause.
-    @ObservationIgnored private var wanted: (key: Key, number: Int, pausing: Bool)?
+    /// The ask in hand, by its key and number, and the page read in hand, by its number: an answer to any other is dropped.
+    @ObservationIgnored private var wanted: (key: Key, number: Int)?
+    @ObservationIgnored private var paged: Int?
     @ObservationIgnored private var asked = 0
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pageTask: Task<Void, Never>?
+    /// The reads in flight, cancelled when they are let go and when the model goes.
+    @ObservationIgnored private let inFlight = InFlight()
+    /// Every answer that came back, taken or dropped: what a test waits on.
+    @ObservationIgnored package private(set) var heard = 0
 
     /// A search narrowed to `channel` where one is given, asking the server as `reach` says, waiting with `sleep` (the wall clock's,
     /// unless a test says).
@@ -144,9 +162,14 @@ public final class SearchModel {
         self.sleep = sleep
     }
 
-    /// What is typed, trimmed: what the server is asked.
+    /// A query is waiting out the pause or being read.
+    public var searching: Bool {
+        pausing || reading
+    }
+
+    /// What is typed, trimmed and without NUL: what the server is asked.
     public var query: String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
+        text.replacingOccurrences(of: "\u{0}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Whether the query is long enough to ask: under it, the page shows what the person searched before.
@@ -154,9 +177,14 @@ public final class SearchModel {
         query.unicodeScalars.count >= Self.least
     }
 
-    /// The ask the page shows now; nil under ``least`` characters.
+    /// Whether the query is longer than the server searches: nothing is asked, and the page says so.
+    public var tooLong: Bool {
+        query.unicodeScalars.count > Self.most
+    }
+
+    /// The ask the page shows now; nil outside the server's bounds.
     public var key: Key? {
-        asks ? Key(query: query, scope: scope, channel: channel) : nil
+        asks && !tooLong ? Key(query: query, scope: scope, channel: channel) : nil
     }
 
     /// Whether what is shown is what the current query, scope and channel found.
@@ -195,23 +223,26 @@ public final class SearchModel {
     /// Try again: the current query asked again now, or its next page.
     public func retry() {
         if case .failed = paging { return more() }
-        guard failure != nil, let key else { return }
-        ask(key, pausing: false)
+        guard failure != nil, let wantedKey = key else { return }
+        ask(wantedKey, pausing: false)
     }
 
     /// The next page of a scope that pages, appended, once at a time, where the shown answer is the current query's and has one.
     public func more() {
-        guard let shown, shown.key == key, shown.key.scope.pages, let cursor = shown.next, paging != .reading, let client = reach() else { return }
+        guard let held = shown, held.key == key, held.key.scope.pages, let cursor = held.next, paging != .reading, let client = reach() else { return }
+        let pageKey = held.key
+        asked += 1
+        let number = asked
+        paged = number
         paging = .reading
-        let key = shown.key
-        pageTask = Task { [weak self] in
+        inFlight.page = Task { [weak self] in
             let answer: Result<Results, SailError>
             do throws(SailError) {
-                answer = .success(try await Self.read(key, after: cursor, from: client))
+                answer = .success(try await Self.read(pageKey, after: cursor, from: client))
             } catch {
                 answer = .failure(error)
             }
-            self?.took(page: answer, of: key, after: cursor)
+            self?.took(page: answer, number: number, cancelled: Task.isCancelled)
         }
     }
 
@@ -223,44 +254,48 @@ public final class SearchModel {
 
     /// Brings what is asked in line with what the person wants now.
     private func settle(at when: When) {
-        guard let key else {
-            stop()
-            (shown, failure) = (nil, nil)
+        guard let wantedKey = key else {
+            stopAsking()
+            stopPaging()
+            if !tooLong { (shown, failure) = (nil, nil) }
             return
         }
-        if let wanted, wanted.key == key {
+        if let wanted, wanted.key == wantedKey {
             // Asked already: only Return hurries one still waiting out the pause.
-            if when == .now, wanted.pausing { ask(key, pausing: false) }
+            if when == .now, pausing { ask(wantedKey, pausing: false) }
             return
         }
-        if let held = shown, held.key == key, failure == nil {
-            stop()
+        if let held = shown, held.key == wantedKey, failure == nil {
+            // What is shown is what is wanted: a page of it being read goes on.
+            stopAsking()
             return
         }
-        if let held = cache[key] {
-            stop()
+        stopPaging()
+        if let held = cache[wantedKey] {
+            stopAsking()
             (shown, failure) = (held, nil)
             return
         }
-        ask(key, pausing: when == .pause)
+        ask(wantedKey, pausing: when == .pause)
     }
 
     /// Asks for `key`, after the pause where `pausing`: whatever was asked before is let go.
     private func ask(_ key: Key, pausing: Bool) {
-        stop()
+        stopAsking()
+        stopPaging()
         asked += 1
         let number = asked
-        wanted = (key, number, pausing)
-        searching = true
+        wanted = (key, number)
+        (self.pausing, reading) = (pausing, !pausing)
         failure = nil
         let reaching = reach, waiting = sleep
-        task = Task { [weak self] in
+        inFlight.main = Task { [weak self] in
             if pausing {
                 try? await waiting(Self.pause)
                 guard !Task.isCancelled, self?.going(number) == true else { return }
             }
             guard let client = reaching() else {
-                self?.took(.failure(.unsendable("Sail is not signed in.")), for: key, number: number)
+                self?.took(.failure(.unsendable("Sail is not signed in.")), number: number, cancelled: false)
                 return
             }
             let answer: Result<Results, SailError>
@@ -269,31 +304,39 @@ public final class SearchModel {
             } catch {
                 answer = .failure(error)
             }
-            self?.took(answer, for: key, number: number)
+            self?.took(answer, number: number, cancelled: Task.isCancelled)
         }
     }
 
-    /// Ask `number`, its pause over, is the one in hand: it is no longer waiting.
+    /// Ask `number`'s pause is over: if it is still the one in hand, it is read now.
     private func going(_ number: Int) -> Bool {
         guard let wanted, wanted.number == number else { return false }
-        self.wanted = (wanted.key, number, false)
+        (pausing, reading) = (false, true)
         return true
     }
 
-    /// Lets go of what is asked: the ask in hand and a page being read.
-    private func stop() {
-        task?.cancel()
-        pageTask?.cancel()
-        (task, pageTask, wanted) = (nil, nil, nil)
-        searching = false
+    /// Lets go of the ask in hand, waiting or in flight.
+    private func stopAsking() {
+        inFlight.main?.cancel()
+        inFlight.main = nil
+        wanted = nil
+        (pausing, reading) = (false, false)
+    }
+
+    /// Lets go of the page being read.
+    private func stopPaging() {
+        inFlight.page?.cancel()
+        inFlight.page = nil
+        paged = nil
         paging = .idle
     }
 
-    private func took(_ answer: Result<Results, SailError>, for key: Key, number: Int) {
-        guard let wanted, wanted.number == number else { return }
+    private func took(_ answer: Result<Results, SailError>, number: Int, cancelled: Bool) {
+        heard += 1
+        guard !cancelled, let wanted, wanted.number == number else { return }
         self.wanted = nil
-        task = nil
-        searching = false
+        inFlight.main = nil
+        (pausing, reading) = (false, false)
         switch answer {
         case let .success(results):
             keep(results)
@@ -303,9 +346,11 @@ public final class SearchModel {
         }
     }
 
-    private func took(page answer: Result<Results, SailError>, of key: Key, after cursor: String) {
-        guard var held = shown, held.key == key, held.next == cursor, paging == .reading else { return }
-        pageTask = nil
+    private func took(page answer: Result<Results, SailError>, number: Int, cancelled: Bool) {
+        heard += 1
+        guard !cancelled, paged == number, var held = shown else { return }
+        paged = nil
+        inFlight.page = nil
         switch answer {
         case let .success(page):
             held.threads += page.threads.filter { found in !held.threads.contains { $0.id == found.id } }
@@ -334,11 +379,20 @@ public final class SearchModel {
             let page = try await client.send(.artifacts(matching: key.query, channel: key.channel, cursor: cursor, limit: pageLimit))
             return Results(key: key, threads: [], messages: [], people: [], artifacts: page.artifacts, next: page.next)
         }
-        let limit = scope == .all ? allLimit : scope == .people ? SearchModel.peopleLimit : pageLimit
+        let limit = scope == .all ? allLimit : scope == .people ? peopleLimit : pageLimit
         let found = try await client.send(.search(key.query, scope: scope, channel: key.channel, limit: limit, before: cursor))
         return Results(key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], next: scope.pages ? found.next : nil)
     }
+}
 
-    /// How many people the People scope asks for: the server's most, as it does not page them.
-    public nonisolated static let peopleLimit = 50
+/// The reads a search has in flight: held apart from the model so that, as the model goes, they go with it, cancelled, not left to
+/// answer no one.
+private final class InFlight {
+    var main: Task<Void, Never>?
+    var page: Task<Void, Never>?
+
+    deinit {
+        main?.cancel()
+        page?.cancel()
+    }
 }

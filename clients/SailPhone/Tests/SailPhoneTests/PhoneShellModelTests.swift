@@ -279,6 +279,17 @@ struct PhoneShellModelTests {
         #expect(model.searches.isEmpty && store.object(forKey: SearchRecents.key(scope: "s1.maya")) == nil)
     }
 
+    @Test func aChannelsSearchOpensOnlyForAChannelOfThePersonsAndGoesWithIt() {
+        let model = PhoneShellModel(phase: .signedIn(me))
+        model.push(.search(channel: "nowhere"))
+        #expect(model.path(of: .home).isEmpty)
+        model.push(.search(channel: sail))
+        model.push(.search(channel: nil))
+        #expect(model.path(of: .home) == [.search(channel: sail), .search(channel: nil)])
+        model.signedIn(Me(person: me.person, server: me.server, channels: [], inboxOpen: 0))
+        #expect(model.path(of: .home).isEmpty)
+    }
+
     @Test func clearingTheSearchesTakesThemOffTheDevice() {
         let store = defaults()
         let model = PhoneShellModel(phase: .signedIn(me), defaults: store)

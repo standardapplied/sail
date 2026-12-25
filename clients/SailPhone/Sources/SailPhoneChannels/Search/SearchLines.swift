@@ -7,10 +7,14 @@ import SailSession
 /// What a search found, as its rows read, apart from how they draw: every word the server sent cleaned before it is drawn or spoken
 /// (``Shown``: no control or reordering characters, one line), with where the query's words stand in it (``SearchMarks``), and the
 /// age of each at `now`. A message's author is named as the channel's members held by the store name them, "You" for the person;
-/// where the store holds no members of its channel the row names no one rather than ask (the server's hit carries no name).
+/// where the store holds no members of its channel the row names no one rather than ask (the server's hit carries no name). A thread
+/// the store holds leads with its state's mark as Home's rows do, as it stood when found; one it does not, with the quiet ring.
 struct SearchLines: Equatable {
     struct Thread: Equatable, Identifiable {
         let id: String
+        let mark: ThreadMark
+        /// Its state's word, as VoiceOver says it before the title; empty for the ring.
+        let state: String
         let title: Marked
         /// The server's snippet where it says more than the title (a long title cut around its match); else nil.
         let snippet: Marked?
@@ -19,7 +23,7 @@ struct SearchLines: Equatable {
         let age: String
 
         var said: String {
-            [title.text, snippet?.text, "in " + channel.text, restricted ? "Restricted" : nil, age].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+            [state, title.text, snippet?.text, "in " + channel.text, restricted ? "Restricted" : nil, age].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
         }
     }
 
@@ -50,9 +54,11 @@ struct SearchLines: Equatable {
         let text: String
         let marks: [Range<String.Index>]
 
-        init(_ raw: String, query: String, otherwise: String = "") {
+        /// `raw` cleaned, its words that start with the query's marked; or, for a person's name (`whole`), each place the whole
+        /// query stands, as the server matches people.
+        init(_ raw: String, query: String, otherwise: String = "", whole: Bool = false) {
             text = Shown(raw, otherwise: otherwise).text
-            marks = SearchMarks.ranges(in: text, query: query)
+            marks = whole ? SearchMarks.substrings(in: text, query: query) : SearchMarks.ranges(in: text, query: query)
         }
     }
 
@@ -62,30 +68,38 @@ struct SearchLines: Equatable {
     let artifacts: [ArtifactRow]
 
     @MainActor
-    init(_ results: SearchModel.Results, now: Date, me: String?, member: (_ id: String, _ channel: String) -> Member?, artifact: (Artifact) -> ArtifactRow) {
+    init(
+        _ results: SearchModel.Results, now: Date, me: (id: String, name: String)?, member: (_ id: String, _ channel: String) -> Member?, facts: (_ thread: String) -> ThreadRowFacts?,
+        artifact: (Artifact) -> ArtifactRow
+    ) {
         let query = results.key.query
         let age = { (date: Date?) in date.map { Ago.short(now.timeIntervalSince($0)) } ?? "" }
         threads = results.threads.map { found in
             let title = Marked(found.title, query: query, otherwise: ArtifactWords.untitled)
             let snippet = Marked(found.snippet, query: query)
+            let held = facts(found.id)
             return Thread(
-                id: found.id, title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
+                id: found.id, mark: held.map(ThreadMark.init) ?? .idle, state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
                 restricted: found.visibility == .known(.restricted), age: age(found.lastAt)
             )
         }
         messages = results.messages.map { found in
-            let held = found.author == me ? nil : member(found.author, found.channelID)
-            let by: Shown? = found.author == me ? Shown("You") : held.map { Shown($0.name, otherwise: SessionStore.someone) }
+            let mine = found.author == me?.id
+            let held = mine ? nil : member(found.author, found.channelID)
+            let by: Shown? = mine ? Shown(SearchWords.you) : held.map { Shown($0.name, otherwise: SessionStore.someone) }
             let channel = "# " + Shown(found.channelName, otherwise: "channel").text
             let title = Shown(found.threadTitle ?? "", otherwise: "").text
             return Message(
                 id: found.id, thread: found.threadID, snippet: Marked(found.snippet.isEmpty ? found.text : found.snippet, query: query), by: by,
-                face: held.map(Self.face) ?? (found.author == me ? by.map { .person($0.text) } : nil), place: title.isEmpty ? channel : title + " · " + channel,
+                face: held.map(Self.face) ?? (mine ? me.map { .person(Shown($0.name, otherwise: SearchWords.you).text) } : nil), place: title.isEmpty ? channel : title + " · " + channel,
                 age: age(found.at)
             )
         }
         people = results.people.map { found in
-            Person(id: found.id, name: Marked(found.name, query: query, otherwise: found.handle), handle: Shown("@" + found.handle), you: found.id == me)
+            let handle = Shown(found.handle, otherwise: "")
+            return Person(
+                id: found.id, name: Marked(found.name, query: query, otherwise: handle.text, whole: true), handle: Shown("@" + handle.text), you: found.id == me?.id
+            )
         }
         artifacts = results.artifacts.map(artifact)
     }
@@ -97,5 +111,29 @@ struct SearchLines: Equatable {
         case .known(.agent): .agent(member.name, harness: member.harness?.rawValue ?? member.id)
         default: .person(member.name)
         }
+    }
+}
+
+/// The lines of the results shown, made once for each set of them: drawing again as the person types, or as a search is read over
+/// them, makes none; a page appended, or another answer shown, makes them anew.
+@MainActor
+final class SearchLinesCache {
+    /// How many times lines were made: what a test counts.
+    private(set) var made = 0
+    private var held: (stamp: Stamp, lines: SearchLines)?
+
+    private struct Stamp: Equatable {
+        let key: SearchModel.Key
+        let counts: [Int]
+        let next: String?
+    }
+
+    func lines(for results: SearchModel.Results, make: (SearchModel.Results) -> SearchLines) -> SearchLines {
+        let stamp = Stamp(key: results.key, counts: SearchModel.Scope.allCases.map(results.count), next: results.next)
+        if let held, held.stamp == stamp { return held.lines }
+        made += 1
+        let lines = make(results)
+        held = (stamp, lines)
+        return lines
     }
 }

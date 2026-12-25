@@ -17,7 +17,10 @@ import Testing
             key: SearchModel.Key(query: query, scope: scope, channel: nil), threads: results.threads, messages: results.messages, people: results.people, artifacts: [],
             next: nil
         )
-        return SearchLines(found, now: Self.now, me: Self.me, member: { id, _ in members[id] }, artifact: { _ in ArtifactRow(id: "", kind: .file, title: Shown(""), detail: "") })
+        return SearchLines(
+            found, now: Self.now, me: (Self.me, "Uday"), member: { id, _ in members[id] }, facts: { _ in nil },
+            artifact: { _ in ArtifactRow(id: "", kind: .file, title: Shown(""), detail: "") }
+        )
     }
 
     private func marked(_ marked: SearchLines.Marked) -> [String] {
@@ -61,5 +64,34 @@ import Testing
         #expect(read.people.map(\.you) == [true, false])
         #expect(read.people.map(\.name.text) == ["Uday", "ada"])
         #expect(read.people.map(\.handle.text) == ["@uday", "@ada"])
+    }
+
+    @Test func aPersonIsMarkedWhereverTheQueryStandsAndAHandleIsCleaned() {
+        let read = lines(SearchResults(query: "love", people: [SearchPerson(id: "p", handle: "a\u{202E}da", name: "")]), query: "da")
+        #expect(read.people.first?.name.text == "ada" && read.people.first?.handle.text == "@ada")
+        let ada = lines(SearchResults(query: "love", people: [SearchPerson(id: "p", handle: "ada", name: "Ada Lovelace")]), query: "love")
+        #expect(ada.people.first.map { marked($0.name) } == ["Love"])
+    }
+
+    @Test func aMessageByThePersonIsTheirsAndAThreadNotHeldLeadsWithTheRing() {
+        let said = SearchMessage(id: "t.1", threadID: "t", channelID: "c", channelName: "app", threadTitle: nil, seq: 1, author: Self.me, text: "Ship it", snippet: "Ship it", at: Self.now)
+        let thread = SearchThread(id: "t", channelID: "c", channelName: "app", title: "Ship", snippet: "Ship")
+        let read = lines(SearchResults(query: "ship", messages: [said], threads: [thread]), query: "ship")
+        #expect(read.messages.first?.face == .person("Uday"))
+        #expect(read.threads.first?.mark == .idle && read.threads.first?.state == "")
+    }
+
+    @Test func linesAreMadeOncePerSetOfResultsNotOnEveryKeystrokeOrRead() {
+        let cache = SearchLinesCache()
+        let key = SearchModel.Key(query: "ship", scope: .messages, channel: nil)
+        let message = SearchMessage(id: "t.1", threadID: "t", channelID: "c", channelName: "app", threadTitle: nil, seq: 1, author: "a", text: "Ship it", snippet: "Ship it", at: Self.now)
+        let first = SearchModel.Results(key: key, messages: [message], next: "p2")
+        let make = { (results: SearchModel.Results) in self.lines(SearchResults(query: results.key.query, messages: results.messages), query: results.key.query, scope: .messages) }
+        for _ in 0 ..< 9 { _ = cache.lines(for: first, make: make) }
+        #expect(cache.made == 1)
+        let paged = SearchModel.Results(key: key, messages: [message, message], next: "p3")
+        _ = cache.lines(for: paged, make: make)
+        _ = cache.lines(for: paged, make: make)
+        #expect(cache.made == 2)
     }
 }
