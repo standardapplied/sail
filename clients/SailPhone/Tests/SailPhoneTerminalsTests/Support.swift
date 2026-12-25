@@ -215,12 +215,12 @@ struct Bench {
 @MainActor
 enum Wait {
     static func until(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { return false }
+        // Counted in turns of 5 ms, not on the wall clock: a process held up spends none of the wait.
+        for _ in 0 ..< Int(seconds * 200) {
+            if condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
         }
-        return true
+        return condition()
     }
 }
 
