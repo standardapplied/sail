@@ -7,8 +7,10 @@ import SailChat
 /// the person's acts on it, each said where it stands (under way, done, refused in the server's words, or not known), one of a kind
 /// at a time. What an act the server answers makes or takes away is placed in the list at once (the checkpoint kept, the one the
 /// server kept of the present before a restore, the one deleted), so nothing is read again for it; a list read that an act's answer
-/// overtook, and an act whose answer never came, read the list once more. WIRE.md names no event of a checkpoint, so the list is as
-/// true as its read and the person's own acts: the next visit reads it again.
+/// overtook, and an act whose answer never came, read the list once more. Told the checkpoints changed elsewhere (`checkpoints.changed`,
+/// 4zt Y2: an agent's turn kept one, another device deleted one), ``refresh()`` reads the list again, what it holds shown until the
+/// answer; one read at a time, a change told while a read is on its way read once more after it. A computer the server keeps no points
+/// of (a Mac's own, 4zt Y4: `409 conflict`) is said so in its words (``List/unkept(_:)``), with nothing to try again.
 ///
 /// A restore refused while an agent's turn is open says so (``Outcome/turnOpen(_:)``) for the person to restore with `interrupt`,
 /// which stops the turn first. A checkpoint the server no longer has leaves the list.
@@ -20,6 +22,8 @@ public final class ThreadCheckpointsVisit {
         case listed([Checkpoint])
         /// The read failed, in the server's words; ``tryAgain()`` reads again.
         case failed(String)
+        /// The server keeps no points of this computer (a Mac's own), in its words: nothing to try again.
+        case unkept(String)
     }
 
     /// What the person asks of the checkpoints: keep one of the workspace now, put one back, delete one.
@@ -87,6 +91,15 @@ public final class ThreadCheckpointsVisit {
         guard case .failed = list, reading == nil else { return }
         list = .reading
         read()
+    }
+
+    /// The thread's checkpoints changed elsewhere: the list is read again, what it holds standing until the answer; a read on its way
+    /// is followed by one more. A list of a computer that keeps none is not read again.
+    public func refresh() {
+        guard !closed else { return }
+        if case .unkept = list { return }
+        changes += 1
+        if reading == nil { read() }
     }
 
     /// Keeps a checkpoint of the workspace as it is now, named `label` where one is given (trimmed; none when blank).
@@ -171,8 +184,13 @@ public final class ThreadCheckpointsVisit {
         case let .failure(error):
             guard !Task.isCancelled else { return }
             if case .listed = list { return }
-            list = .failed(Self.words(error))
+            list = Self.unkept(error) ? .unkept(Self.words(error)) : .failed(Self.words(error))
         }
+    }
+
+    /// Whether a read was refused as the server keeps no points of the computer (WIRE.md 4zt Y4: `409 conflict` on a Mac's own).
+    static func unkept(_ error: SailError) -> Bool {
+        if case let .refused(refusal) = error { refusal.code == .known(.conflict) } else { false }
     }
 
     private func ask(_ act: Act, _ send: @escaping @MainActor (SailClient, String) async throws(SailError) -> Answer) {

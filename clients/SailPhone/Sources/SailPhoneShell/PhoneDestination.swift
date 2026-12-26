@@ -51,6 +51,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// What changed in one file of a thread's computer, by its path under the workspace, against `base` (a checkpoint's id; nil, the
     /// last commit): pushed over the list it was opened from.
     case threadDiff(thread: String, path: String, base: String?)
+    /// The files of a thread's computer changed since one of its kept points, by the point's id: pushed over Kept.
+    case keptChanges(thread: String, checkpoint: String)
 
     public var id: Self { self }
 
@@ -97,6 +99,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .threadFile: "File"
         case .kept: "Kept"
         case .threadDiff: "Changes"
+        case .keptChanges: "Changed since"
         }
     }
 
@@ -122,6 +125,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .threadFile: .document
         case .kept: .clock
         case .threadDiff: .document
+        case .keptChanges: .document
         }
     }
 

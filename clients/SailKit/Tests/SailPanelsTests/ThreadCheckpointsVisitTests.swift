@@ -157,6 +157,36 @@ private let route = "/v1/threads/\(kept)/computer/checkpoints"
         #expect(await eventually { listed(visit) == [point] })
     }
 
+    /// Told the checkpoints changed (WIRE.md 4zt Y2), the list is read again with what it holds shown until the answer; told again
+    /// while that read is on its way, it is read once more after it, never two at once.
+    @Test func aChangeToldIsReadAgainQuietlyAndChangesToldMeanwhileOnceMore() async throws {
+        let (visit, desk) = visit()
+        visit.start()
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 13) { $0["checkpoints"] = [] })
+        #expect(await eventually { listed(visit) == [] })
+        visit.refresh()
+        let again = try await next(desk, "GET \(route)")
+        visit.refresh()
+        visit.refresh()
+        #expect(listed(visit) == [] && desk.requests.withLock { $0.count } == 2, "what was listed stands, one read on its way")
+        again.answer(try Wire.answer("thread-checkpoints", seq: 14) { $0["checkpoints"] = [] })
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 15))
+        #expect(await eventually { listed(visit) == [point] })
+        #expect(await eventually { visit.heard == 3 })
+        #expect(desk.requests.withLock { $0.count } == 3, "two changes told meanwhile were one read")
+    }
+
+    /// A Mac's own computer keeps no points (WIRE.md 4zt Y4): the server's words, with nothing to try again or read again.
+    @Test func aComputerTheServerKeepsNoPointsOfIsSaidSoWithNothingToTryAgain() async throws {
+        let (visit, desk) = visit()
+        visit.start()
+        try await next(desk, "GET \(route)").answer(try Wire.answer("refusal-checkpoints-personal-mac", seq: 0))
+        #expect(await eventually { visit.list == .unkept("ZFS checkpoints require a Cloud Incus computer.") })
+        visit.tryAgain()
+        visit.refresh()
+        #expect(visit.list == .unkept("ZFS checkpoints require a Cloud Incus computer.") && desk.requests.withLock { $0.count } == 1)
+    }
+
     @Test func nothingIsTakenOnceTheVisitClosed() async throws {
         let (visit, desk) = visit()
         visit.start()

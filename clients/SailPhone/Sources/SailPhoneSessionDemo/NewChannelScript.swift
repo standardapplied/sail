@@ -2,11 +2,11 @@ import Foundation
 import SailAPI
 
 /// The demo server answering New channel as a frame of it needs: never, for a frame of a create on its way (`-newchannel-hangs`); or
-/// refusing it, in the recorded words of a name another channel holds, which a create is refused in as a rename is (WIRE.md 4f,
-/// "validated identically to `createChannel`"), for a frame of the refusal (`-newchannel-refuses`).
+/// refusing it as recorded (WIRE.md 4zt Y5), for a frame of each refusal: a name another channel holds (`-newchannel-refuses`,
+/// `refusal-channel-create-taken`), or one the server's rule refuses (`-newchannel-invalid`, `refusal-channel-create-invalid`).
 public struct NewChannelScript: DemoScript {
     public enum Mode: Sendable {
-        case hangs, refuses
+        case hangs, refuses, invalid
     }
 
     let mode: Mode
@@ -22,7 +22,9 @@ public struct NewChannelScript: DemoScript {
             try? await Task.sleep(for: .seconds(3600))
             return HTTPResponse(status: 503, body: Data())
         case .refuses:
-            return try? goldens.exchange("refusal-channel-rename-taken", in: "wire").response
+            return try? goldens.exchange("refusal-channel-create-taken", in: "wire").response
+        case .invalid:
+            return try? goldens.exchange("refusal-channel-create-invalid", in: "wire").response
         }
     }
 }

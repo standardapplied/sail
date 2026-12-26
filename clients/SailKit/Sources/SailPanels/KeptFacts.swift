@@ -3,7 +3,7 @@ import SailAPI
 import SailDesign
 
 /// A checkpoint as a row of a thread's Kept says it (WIRE.md 4q): its label, or the words of the kind of point it is where it has
-/// none, and when it was kept, as of now.
+/// none (one kept before an agent's turn naming the agent where the server does, 4zt Y3), and when it was kept, as of now.
 public struct CheckpointRow: Equatable, Identifiable, Sendable {
     public let id: String
     public let title: String
@@ -21,7 +21,7 @@ public struct CheckpointRow: Equatable, Identifiable, Sendable {
     static func title(_ checkpoint: Checkpoint) -> String {
         if let label = checkpoint.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty { return label }
         switch checkpoint.kind {
-        case .known(.autoPreTurn): return CheckpointWords.beforeTurn
+        case .known(.autoPreTurn): return CheckpointWords.before(turnOf: checkpoint.agentName)
         case .known(.preRestore): return CheckpointWords.beforeRestore
         case .known(.manual), .unknown: return CheckpointWords.untitled
         }
@@ -177,6 +177,14 @@ public struct DiffFacts: Equatable, Sendable {
     }
 }
 
+extension ChannelThread.Computer {
+    /// Whether the server keeps points of it to go back to: not of one on a person's own Mac (`runner_kind` `personal_mac`, WIRE.md 4zt
+    /// Y4), whose points it refuses; a computer that names no runner is the server's own, which keeps them.
+    public var keepsPoints: Bool {
+        runnerKind != "personal_mac"
+    }
+}
+
 /// The words of a thread's checkpoints and its files' diffs, each once.
 public enum CheckpointWords {
     public static let title = "Kept", yours = "Yours", automatic = "Automatic", row = "Kept points"
@@ -187,13 +195,21 @@ public enum CheckpointWords {
     public static let empty = "Nothing kept yet."
     public static let restoreNote = "Restoring puts every file back to this point. Sail keeps the present first, so you can come back."
     public static let interruptNote = "Restoring now stops its turn. What it has written since this point is kept as “Before a restore”."
-    public static let seeChanges = "See what changed since", openFile = "Open file"
+    public static let seeChanges = "See what changed since", openFile = "Open file", changedTitle = "Changed since"
+    public static let nothingChanged = "Nothing changed since this point."
     public static let sinceCommit = "since the last commit"
     public static let binary = "Binary file"
 
     /// A file with no lines changed: "No changes since the last commit".
     public static func unchanged(_ since: String) -> String {
         "No changes \(since)"
+    }
+
+    /// A point kept before an agent's turn, by the agent's name where the server gives one: "Before Claude Code’s turn"; else
+    /// "Before a turn".
+    public static func before(turnOf agent: String?) -> String {
+        guard let name = agent?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return beforeTurn }
+        return "Before \(name)’s turn"
     }
 
     /// Show more, under Sail's checkpoints folded away: "Show 14 more".
@@ -207,6 +223,16 @@ public enum CheckpointWords {
         calendar.timeZone = timeZone
         guard calendar.isDate(date, inSameDayAs: now), date <= now else { return EnvironmentWords.day(date, now: now, timeZone: timeZone) }
         return Ago.said(now.timeIntervalSince(date))
+    }
+
+    /// How many files changed since a point, after when it was kept: "12 files changed since", "1 file changed since", "Nothing
+    /// changed since".
+    public static func changed(_ count: Int) -> String {
+        switch count {
+        case 0: "Nothing changed since"
+        case 1: "1 file changed since"
+        default: "\(count.formatted()) files changed since"
+        }
     }
 
     /// A point's page under its title: "Kept 40 min ago".

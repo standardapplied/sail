@@ -54,17 +54,32 @@ struct NewChannelTests {
 
     @Test func aRefusalIsSaidInTheServersWordsAndCreateAsksAgainUnderTheSameName() async throws {
         let session = await session([NewChannelScript(.refuses)])
-        let model = NewChannelModel(store: session.store, name: "taken")
+        let model = NewChannelModel(store: session.store, name: "app")
         model.create()
         #expect(await Support.eventually { model.facts.stage != .creating })
-        #expect(model.facts.stage == .refused("Channel name 'taken' is already taken.") && model.facts.error == "Channel name 'taken' is already taken.")
+        #expect(model.facts.stage == .refused("Channel name 'app' is already taken.") && model.facts.error == "Channel name 'app' is already taken.")
+        #expect(model.name == "app" && model.made == nil, "a taken name is kept and the sheet stays")
         #expect(model.facts.editable && model.facts.creates && model.made == nil)
         let first = try #require(model.sent)
         model.create()
         #expect(model.sent == first && model.facts.stage == .creating, "the same name was not asked again under its client id")
         #expect(await Support.eventually { model.facts.stage != .creating })
-        model.type("taken-2")
+        model.type("app-2")
         #expect(model.facts.stage == .typing && model.facts.error == nil, "the refusal stood under another name")
+        session.stop()
+    }
+
+    /// A name the server's rule refuses (WIRE.md 4zt Y5, `refusal-channel-create-invalid`) is said in its words under the field, Create
+    /// leaving busy and on again, the name kept.
+    @Test func aNameTheServersRuleRefusesIsSaidInItsWordsAndKept() async {
+        let session = await session([NewChannelScript(.invalid)])
+        let model = NewChannelModel(store: session.store, name: "launch")
+        model.create()
+        #expect(model.facts.stage == .creating)
+        #expect(await Support.eventually { model.facts.stage != .creating })
+        let words = "Channel name must be 1 to 64 lowercase letters, digits or hyphens starting with a letter or digit."
+        #expect(model.facts.stage == .refused(words) && model.facts.error == words)
+        #expect(model.name == "launch" && model.facts.editable && model.facts.creates && model.made == nil)
         session.stop()
     }
 

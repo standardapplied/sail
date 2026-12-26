@@ -2,7 +2,9 @@ import Foundation
 
 /// A point a thread's computer can be put back to (WIRE.md 4q, 4zr W6): a snapshot of its workspace, kept by its owner (`manual`,
 /// with the label they gave it), before an agent's turn (`auto_pre_turn`), or before a restore put another back (`pre_restore`).
-/// `gitHead` is the commit the workspace stood at, `createdBy` who kept it, where the server says them.
+/// `gitHead` is the commit the workspace stood at, `createdBy` who kept it, where the server says them. A point kept before an agent's
+/// turn names the turn (`turnID`) and the agent whose it was (`agent`, its harness's or company agent's id), and that agent's name
+/// (`agentName`, 4zt Y3) where the server still knows it.
 public struct Checkpoint: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case manual
@@ -18,10 +20,13 @@ public struct Checkpoint: Codable, Equatable, Identifiable, Sendable {
     public let createdBy: String?
     public let gitHead: String?
     public let threadID: String?
+    public let turnID: String?
+    public let agent: String?
+    public let agentName: String?
 
     public init(
         id: String, snapshotName: String, kind: Open<Kind>, label: String? = nil, createdAt: Date, createdBy: String? = nil, gitHead: String? = nil,
-        threadID: String? = nil
+        threadID: String? = nil, turnID: String? = nil, agent: String? = nil, agentName: String? = nil
     ) {
         self.id = id
         self.snapshotName = snapshotName
@@ -31,14 +36,32 @@ public struct Checkpoint: Codable, Equatable, Identifiable, Sendable {
         self.createdBy = createdBy
         self.gitHead = gitHead
         self.threadID = threadID
+        self.turnID = turnID
+        self.agent = agent
+        self.agentName = agentName
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, label
+        case id, kind, label, agent
         case snapshotName = "snapshot_name"
         case createdAt = "created_at"
         case createdBy = "created_by"
         case gitHead = "git_head"
+        case threadID = "thread_id"
+        case turnID = "turn_id"
+        case agentName = "agent_name"
+    }
+}
+
+/// What a `checkpoints.changed` carries (WIRE.md 4zt Y2): the thread whose computer's checkpoints changed, told to its owner alone.
+public struct CheckpointsChange: Codable, Equatable, Sendable {
+    public let threadID: String
+
+    public init(threadID: String) {
+        self.threadID = threadID
+    }
+
+    private enum CodingKeys: String, CodingKey {
         case threadID = "thread_id"
     }
 }

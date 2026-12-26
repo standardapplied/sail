@@ -110,10 +110,20 @@ struct DemoLaunchTests {
         let creating = DemoLaunch(arguments: ["-fake", "-newchannel-name", "launch", "-newchannel-create", "-newchannel-hangs"])
         #expect(creating.app.channels.newChannel == NewChannelLaunch(typed: "launch", creates: true) && creating.newChannel == .hangs)
         #expect(DemoLaunch(arguments: ["-fake", "-newchannel-refuses"]).newChannel == .refuses)
+        #expect(DemoLaunch(arguments: ["-fake", "-newchannel-invalid"]).newChannel == .invalid)
         #expect(DemoLaunch(arguments: ["-fake"]).app.channels.newChannel == nil && DemoLaunch(arguments: ["-fake"]).newChannel == nil)
         #expect(DemoLaunch(arguments: ["-fake", "-reads-hang", "thread"]).hangsReads == .thread)
         let answering = DemoLaunch(arguments: ["-fake", "-inbox-answer", "-inbox-hangs"])
         #expect(answering.app.inbox == InboxLaunch(answersFirst: true) && answering.hangsInbox)
+    }
+
+    /// What changed since a kept point, its page over Kept, and the points live.
+    @Test func theLaunchNamesWhatChangedSinceAPointAndItsPage() {
+        let launch = DemoLaunch(arguments: ["-fake", "-kept", "live", "-kept-changes", "truncated", "-place", "kept-changes:t1/cp_demo_1"])
+        #expect(launch.kept == .live && launch.changes == .truncated)
+        let pages: [PhoneDestination] = [.computer(thread: "t1"), .kept(thread: "t1"), .keptChanges(thread: "t1", checkpoint: "cp_demo_1")]
+        #expect(launch.app.phone.place == .pages(.thread("t1"), pages))
+        #expect(DemoLaunch(arguments: ["-fake"]).changes == .few && DemoLaunch(arguments: ["-kept-changes", "nonsense"]).changes == .few)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

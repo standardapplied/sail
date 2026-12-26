@@ -73,6 +73,9 @@ public enum ComputerPhone {
         destinations.kept = { thread, context in
             AnyView(KeptScreen(session: context.session, thread: thread, hub: kept, launch: launch.kept))
         }
+        destinations.keptChanges = { thread, checkpoint, context in
+            AnyView(KeptChangesScreen(session: context.session, thread: thread, checkpoint: checkpoint, hub: kept))
+        }
         destinations.threadDiff = { thread, path, base, context in
             AnyView(DiffScreen(session: context.session, thread: thread, path: path, base: base, hub: kept, files: files))
         }

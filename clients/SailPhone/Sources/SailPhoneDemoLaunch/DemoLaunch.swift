@@ -58,7 +58,8 @@ import SailTouchChat
 ///     -newchannel-name TEXT       ... with TEXT typed in its name
 ///     -newchannel-create          ... and Create channel pressed as it shows
 ///     -newchannel-hangs           the demo server never answers a new channel; -newchannel-refuses refuses it in the recorded
-///                                 words of a name another channel holds (type "taken")
+///                                 words of a name another channel holds (`refusal-channel-create-taken`); -newchannel-invalid in
+///                                 those of a name the server's rule refuses (`refusal-channel-create-invalid`)
 ///     -reads-hang channel|thread  the demo server never answers the first read of a channel's threads, or of a thread, for a
 ///                                 frame of the page's skeleton
 ///     -members                    a channel's page or a thread opens with People and agents up
@@ -133,7 +134,10 @@ import SailTouchChat
 ///                                 computer's folder) over Files: docs/northwind/pricing.md modified, docs/northwind/renewal-note.md
 ///                                 added, docs/handbook.md deleted, export.bin binary, app/src/billing/quote.ts too large, README.md
 ///                                 unchanged (``DemoDiffs``)
-///     -kept loaded|empty|loading|refused   the demo computer's kept points (``DemoComputer/Kept``)
+///     -kept loaded|empty|loading|refused|live   the demo computer's kept points (``DemoComputer/Kept``): refused as a Mac's own
+///                                 computer is; live, one more told by the stream a moment after the first read
+///     -kept-changes few|many|none|truncated|reading|failed   what changed since a point (``DemoComputer/Changes``)
+///     -place kept-changes:THREAD/POINT   the files changed since kept point POINT (cp_demo_1, the newest of the person's) over Kept
 ///     -kept-restore done|working|hangs     how a restore answers: done, refused as an agent works, never
 ///     -kept-sheet keep|point|deleting|restoring   Kept opens with Keep's sheet up, or the newest point's, its delete asked or its
 ///                                 restore pressed
@@ -198,9 +202,11 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-computer`, `-files`: the demo thread's computer and how its files answer.
     public var computer = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
-    /// `-kept`, `-kept-restore`: the demo computer's kept points and how a restore of one answers.
+    /// `-kept`, `-kept-restore`, `-kept-changes`: the demo computer's kept points, how a restore of one answers, and what changed since
+    /// one.
     public var kept = DemoComputer.Kept.loaded
     public var restore = DemoComputer.Restore.done
+    public var changes = DemoComputer.Changes.few
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -244,6 +250,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-newchannel-create": app.channels.newChannel = NewChannelLaunch(typed: app.channels.newChannel?.typed ?? "", creates: true)
             case "-newchannel-hangs": newChannel = .hangs
             case "-newchannel-refuses": newChannel = .refuses
+            case "-newchannel-invalid": newChannel = .invalid
             case "-reads-hang": hangsReads = arguments.next().flatMap(HangingReads.Mode.init(rawValue:))
             case "-members-many": manyMembers = true
             case "-members-hang": hangsMembers = true
@@ -293,6 +300,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-computer-stop": app.computer.stops = true
             case "-kept": kept = arguments.next().flatMap(DemoComputer.Kept.init(rawValue:)) ?? .loaded
             case "-kept-restore": restore = arguments.next().flatMap(DemoComputer.Restore.init(rawValue:)) ?? .done
+            case "-kept-changes": changes = arguments.next().flatMap(DemoComputer.Changes.init(rawValue:)) ?? .few
             case "-kept-sheet": app.computer.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
             default: break
             }
@@ -407,6 +415,9 @@ public struct DemoLaunch: Equatable, Sendable {
         case "folder": return .pages(.thread(thread), pages + [.threadFiles(thread: thread, folder: under)])
         case "file": return .pages(.thread(thread), pages + [.threadFile(thread: thread, path: under)])
         case "kept": return .pages(.thread(thread), [.computer(thread: thread), .kept(thread: thread)])
+        case "kept-changes":
+            let point = place.count > 1 ? place[1] : ""
+            return .pages(.thread(thread), [.computer(thread: thread), .kept(thread: thread), .keptChanges(thread: thread, checkpoint: point)])
         case "diff": return .pages(.thread(thread), pages + [.threadDiff(thread: thread, path: place.count > 1 ? place[1] : "", base: nil)])
         default: return nil
         }
@@ -460,7 +471,7 @@ public struct DemoLaunch: Equatable, Sendable {
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
-        scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore))
+        scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

@@ -358,6 +358,8 @@ struct Seen: Equatable {
     let messages: [ChannelMessage]
     let spoken: SessionStore.Spoken?
     let environment: HeldEnvironment?
+    /// How many times each thread's checkpoints were told changed: what a `checkpoints.changed` moves.
+    let checkpointsTold: [String: Int]
 
     @MainActor
     init(_ store: SessionStore) {
@@ -368,6 +370,7 @@ struct Seen: Equatable {
         messages = store.messages
         spoken = store.spoken
         environment = store.environment
+        checkpointsTold = store.checkpointsTold
     }
 }
 

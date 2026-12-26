@@ -268,6 +268,9 @@ public final class SessionStore {
     public internal(set) var computerEnds: [String: ComputerEnd] = [:]
     /// The look at what a thread's stopped computer holds its owner asked before they delete it, until they confirm or cancel.
     public internal(set) var computerLook: ComputerLook?
+    /// How many times the stream told each thread's computer's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt Y2), by thread:
+    /// a page of them that sees its thread's count move reads them again. Told the owner alone; nothing else is held of them.
+    public internal(set) var checkpointsTold: [String: Int] = [:]
     /// How many looks were asked: the newest answers for itself alone.
     var lookAsked = 0
     /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
@@ -552,7 +555,7 @@ public final class SessionStore {
         (foundations, foundationsHold) = (Foundations(), FoundationsHold())
         refreshed(sent: .max)
         letGoMembersRead()
-        (computerEnds, computerLook) = ([:], nil)
+        (computerEnds, computerLook, checkpointsTold) = ([:], nil, [:])
         letGoDownloads()
         set(.stopped)
     }

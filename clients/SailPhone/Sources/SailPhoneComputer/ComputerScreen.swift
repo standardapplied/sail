@@ -12,9 +12,11 @@ import SwiftUI
 /// in ink (Open terminal while it runs, Start while it does not) and at most one quiet act beside it; what is in it while it runs (its
 /// files, its terminals); and, quiet at the foot, Delete computer, which shows what would be lost before anything is deleted. Its owner
 /// alone is offered anything; anyone else reads where it stands and whose it is. It draws at once from the store and follows the
-/// stream (`computer.changed`), never a clock but the one that says how long it has stood so.
+/// stream (`computer.changed`), never a clock but the one that says how long it has stood so. Its kept points are offered to its owner
+/// where the server keeps them (not on a person's own Mac, as the computer says of itself), and read again as the stream tells them
+/// changed (`checkpoints.changed`).
 struct ComputerScreen: View {
-    private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection]
+    private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection, .checkpoints]
 
     let session: PhoneSession
     let thread: String
@@ -47,10 +49,12 @@ struct ComputerScreen: View {
         let store = session.store
         let held = store.held(thread: thread)
         let model: ComputerPageModel? = held.map { (thread: ChannelThread) -> ComputerPageModel in page(of: thread, in: store) }
+        let keepsPoints = held?.computer.keepsPoints ?? false
+        let offers = model.map { (shown: ComputerPageModel) -> Bool in Self.offersKept(shown, keepsPoints: keepsPoints) } ?? false
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let model {
-                    shown(model)
+                    shown(model, offersKept: offers)
                 } else {
                     TouchLoader([.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s computer")
                         .padding(.horizontal, Look.Space.xl)
@@ -76,8 +80,11 @@ struct ComputerScreen: View {
         .onChange(of: onTop, initial: true) { _, top in
             if top, store.openThread != thread { store.open(thread: thread) }
         }
-        .onChange(of: model.map { (shown: ComputerPageModel) -> Bool in Self.offersKept(shown) } ?? false, initial: true) { _, offers in
-            if offers, points == nil { points = kept.points(thread) }
+        .onChange(of: offers, initial: true) { _, offered in
+            if offered, points == nil { points = kept.points(thread) }
+        }
+        .onChange(of: store.checkpointsTold[thread]) { _, count in
+            if let count { kept.told(thread, count: count) }
         }
         .onDisappear { kept.leave(thread) }
         .onChange(of: model?.stand == .running && store.writable && store.openThread == thread, initial: true) { _, ready in
@@ -105,7 +112,7 @@ struct ComputerScreen: View {
     }
 
     @ViewBuilder
-    private func shown(_ model: ComputerPageModel) -> some View {
+    private func shown(_ model: ComputerPageModel, offersKept: Bool) -> some View {
         StateCard(model: model, opening: terminals.opening(thread), act: act)
         if let newer = model.newer { PageLine(words: newer) }
         if let refusal = model.refusal { PageLine(words: refusal, error: true).accessibilityIdentifier("computer-refusal") }
@@ -129,14 +136,15 @@ struct ComputerScreen: View {
                 .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
             }
         }
-        if Self.offersKept(model), let points {
+        if offersKept, let points {
             KeptSection(visit: points) { shell?.push(.kept(thread: thread)) }
         }
     }
 
-    /// Whether the page offers the thread's kept points: to its owner, of a computer that keeps them.
-    static func offersKept(_ model: ComputerPageModel) -> Bool {
-        model.owner && keeps(model.stand)
+    /// Whether the page offers the thread's kept points: to its owner, of a computer that keeps them, where the server keeps any
+    /// (`keepsPoints`: not on a person's own Mac, ``SailAPI/ChannelThread/Computer/keepsPoints``).
+    static func offersKept(_ model: ComputerPageModel, keepsPoints: Bool = true) -> Bool {
+        model.owner && keepsPoints && keeps(model.stand)
     }
 
     /// Whether the computer has points to keep and go back to: one that runs or is stopped.
@@ -168,7 +176,8 @@ struct ComputerScreen: View {
 }
 
 /// Kept: one row opening the thread's kept points, its newest point's name and age under it; the age's shape held while they are read.
-/// Nothing at all where the server refuses this computer points (a Mac's own), so no room is held for it.
+/// Where the server still says it keeps no points of this computer, its words, quiet, with nothing to try again; nothing at all where
+/// the read failed otherwise, so no room is held for it.
 private struct KeptSection: View {
     let visit: ThreadCheckpointsVisit
     let open: () -> Void
@@ -177,6 +186,9 @@ private struct KeptSection: View {
         switch visit.list {
         case .failed:
             EmptyView()
+        case let .unkept(words):
+            SectionHead(title: CheckpointWords.title)
+            PageLine(words: words).accessibilityIdentifier("computer-kept-unkept")
         case .reading:
             SectionHead(title: CheckpointWords.title)
             row(detail: CheckpointWords.untitled + " · " + Ago.said(40 * 60), reading: true)

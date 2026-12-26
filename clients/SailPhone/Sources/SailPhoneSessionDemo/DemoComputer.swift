@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import Synchronization
 
 /// The demo's thread computer (WIRE.md 4i, 4k, 4m), which no golden records whole: a thread of the first channel, "Northwind renewal",
 /// whose computer stands in the state a launch asks (`-computer`), answered as the server answers it: its read, the person's start,
@@ -14,9 +15,17 @@ public struct DemoComputer: DemoScript {
         case running, stopped, starting, failed, none, behind, other, clean, remote, ended
     }
 
-    /// What the computer kept: points of the person's and of Sail's; none; a read never answered; or a refusal.
+    /// What the computer kept: points of the person's and of Sail's; none; a read never answered; the server's refusal of a Mac's own
+    /// computer (`refusal-checkpoints-personal-mac`); or the points, then one more an agent's turn kept, told by the stream a moment
+    /// after the first read (`live`).
     public enum Kept: String, Sendable {
-        case loaded, empty, loading, refused
+        case loaded, empty, loading, refused, live
+    }
+
+    /// What changed since a point, as the server answers `documents?base=`: a few files; many; nothing; a list the server cut short;
+    /// a read never answered; or a refusal.
+    public enum Changes: String, Sendable {
+        case few, many, none, truncated, reading, failed
     }
 
     /// How a restore answers: done; refused as an agent works; or never.
@@ -30,16 +39,22 @@ public struct DemoComputer: DemoScript {
     private let mode: Mode
     private let kept: Kept
     private let restore: Restore
+    private let changes: Changes
     private let now: @Sendable () -> Date
+    /// How many times the points were read: the live demo tells them changed after the first, and lists one more from the second.
+    private let reads = Reads()
 
-    public init(mode: Mode = .running, kept: Kept = .loaded, restore: Restore = .done, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        mode: Mode = .running, kept: Kept = .loaded, restore: Restore = .done, changes: Changes = .few, now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.mode = mode
         self.kept = kept
         self.restore = restore
+        self.changes = changes
         self.now = now
     }
 
-    public func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+    public func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
         let path = request.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? request.path
         let thread = "/v1/threads/\(Self.thread)"
         guard path.hasPrefix(thread) else { return nil }
@@ -51,7 +66,8 @@ public struct DemoComputer: DemoScript {
         case (.post, "/computer:stop"): return object(["thread_id": Self.thread, "computer": computer(state: "running")], status: 202)
         case (.post, "/computer:delete"): return object(["thread_id": Self.thread, "computer": computer(state: "stopped")], status: 202)
         case (.get, "/computer/holdings"): return object(holdings())
-        case (.get, "/computer/checkpoints"): return await checkpoints()
+        case (.get, "/computer/checkpoints"): return await checkpoints(goldens)
+        case (.get, "/documents") where request.path.contains("base="): return await changedSince(goldens)
         case (.post, "/computer/checkpoints"): return object(["checkpoint": point("cp_demo_new", "manual", label(request.body), minutes: 0)], status: 201)
         case (.get, "/documents/diff"): return DemoDiffs.answer(request.path)
         case (.post, "/files:ticket"):
@@ -168,8 +184,13 @@ public struct DemoComputer: DemoScript {
 
     // MARK: Kept points
 
-    /// After a stop that does nothing (`ended`), the computer told as it was, as the server tells it once the stop's job is done.
+    /// After a stop that does nothing (`ended`), the computer told as it was, as the server tells it once the stop's job is done; after
+    /// the live demo's first read of the points, that they changed (`checkpoints.changed`, told to their owner alone).
     public func told(after request: HTTPRequest) -> [[UInt8]] {
+        if kept == .live, request.method == .get, request.path.hasSuffix("/computer/checkpoints"), reads.count == 1 {
+            let data: [String: Any] = ["type": "checkpoints.changed", "channel_id": "", "object": ["thread_id": Self.thread], "schema_version": 1]
+            return [DemoServer.sse("change", id: 7, data)]
+        }
         guard mode == .ended, request.method == .post, request.path.hasSuffix("/computer:stop") else { return [] }
         let data: [String: Any] = [
             "type": "computer.changed", "thread_id": Self.thread, "channel_id": DemoCompany.recordedChannel, "object": computer(), "schema_version": 1,
@@ -177,16 +198,59 @@ public struct DemoComputer: DemoScript {
         return [DemoServer.sse("change", id: 6, data)]
     }
 
-    private func checkpoints() async -> HTTPResponse {
+    private func checkpoints(_ goldens: DemoGoldens) async -> HTTPResponse {
+        let read = reads.next()
         switch kept {
         case .loading:
             try? await Task.sleep(for: .seconds(3600))
             return object(["checkpoints": []])
-        case .refused: return object(["error": ["code": "conflict", "message": "A Mac's own computer keeps no points to go back to."]])
+        case .refused:
+            return (try? goldens.exchange("refusal-checkpoints-personal-mac", in: "wire").response) ?? HTTPResponse(status: 409, body: Data())
         case .empty: return object(["checkpoints": []])
         case .loaded: return object(["checkpoints": Self.points.map { point($0.id, $0.kind, $0.label, minutes: $0.minutes) }])
+        case .live:
+            var listed = Self.points.map { point($0.id, $0.kind, $0.label, minutes: $0.minutes) }
+            if read > 1 { listed.insert(point("cp_demo_live", "auto_pre_turn", nil, minutes: 0.5), at: 0) }
+            return object(["checkpoints": listed])
         }
     }
+
+    /// What changed since a point (`documents?base=`, WIRE.md 4zt Y1), as ``changes`` asks.
+    private func changedSince(_ goldens: DemoGoldens) async -> HTTPResponse {
+        switch changes {
+        case .reading:
+            try? await Task.sleep(for: .seconds(3600))
+            return object(["documents": []])
+        case .failed: return (try? goldens.exchange("refusal-checkpoint-not-found", in: "wire").response) ?? HTTPResponse(status: 404, body: Data())
+        case .none: return object(["documents": [], "changed_count": 0])
+        case .few: return listed(Array(Self.changedFiles.prefix(3)), count: 3)
+        case .many: return listed(Self.changedFiles, count: Self.changedFiles.count)
+        case .truncated: return listed(Array(Self.changedFiles.prefix(8)), count: 8, truncated: true)
+        }
+    }
+
+    private func listed(_ files: [(path: String, status: String)], count: Int, truncated: Bool = false) -> HTTPResponse {
+        let modified = stamp(now().addingTimeInterval(-8 * 60))
+        let documents = files.map { (file: (path: String, status: String)) -> [String: Any] in
+            let name = String(file.path.split(separator: "/").last ?? "")
+            let kind = name.hasSuffix(".md") ? "markdown" : "code"
+            return ["path": file.path, "name": name, "kind": kind, "size_bytes": file.status == "deleted" ? 0 : 1_240, "modified_at": modified, "changed": true, "status": file.status]
+        }
+        var body: [String: Any] = ["base": "cp_demo_1", "changed_count": count, "documents": documents]
+        if truncated { body["truncated"] = true }
+        return object(body)
+    }
+
+    /// The demo's files changed since a point: the board's three first, then a workspace's worth.
+    private static let changedFiles: [(path: String, status: String)] = {
+        var files: [(path: String, status: String)] = [
+            ("docs/northwind/pricing.md", "modified"), ("docs/northwind/renewal-note.md", "added"), ("docs/handbook.md", "deleted"),
+            ("app/src/billing/quote.ts", "modified"), ("app/src/billing/tiers.ts", "added"), ("app/src/billing/discounts.ts", "modified"),
+            ("app/src/billing/legacy-rates.ts", "deleted"), ("app/test/billing/quote.test.ts", "modified"), ("scripts/export-quotes.sh", "modified"),
+        ]
+        for index in 1 ... 37 { files.append(("app/src/regions/region-\(index).ts", index % 5 == 0 ? "added" : "modified")) }
+        return files
+    }()
 
     private func restored(_ id: String) async -> HTTPResponse {
         switch restore {
@@ -217,6 +281,7 @@ public struct DemoComputer: DemoScript {
             "id": id, "snapshot_name": "cp-demo-" + id, "kind": kind, "created_at": stamp(now().addingTimeInterval(-minutes * 60)), "thread_id": Self.thread,
         ]
         if let label { point["label"] = label }
+        if kind == "auto_pre_turn" { (point["agent"], point["agent_name"]) = ("claude-code", "Claude Code") }
         return point
     }
 
@@ -249,5 +314,22 @@ public struct DemoComputer: DemoScript {
         guard let data = try? encoder.encode(value), var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         object["schema_version"] = 1
         return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": "1"], body: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
+    }
+}
+
+/// How many times the demo's points were read, across the demo server's answers.
+private final class Reads: Sendable {
+    private let held = Mutex(0)
+
+    var count: Int {
+        held.withLock { $0 }
+    }
+
+    /// One more read: how many there have been, this one counted.
+    func next() -> Int {
+        held.withLock { (value: inout Int) -> Int in
+            value += 1
+            return value
+        }
     }
 }

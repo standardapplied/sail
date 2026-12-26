@@ -29,6 +29,42 @@ import Testing
         #expect(list.automatic.isEmpty && list.hidden == 0 && !list.isEmpty)
     }
 
+    /// A point kept before an agent's turn names that agent where the server does (WIRE.md 4zt Y3); one it names no agent of says
+    /// the words it said before.
+    @Test func anAutomaticPointNamesTheAgentWhoseTurnItCameBefore() throws {
+        let read = try recorded("thread-checkpoints-auto-agent", .checkpoints(thread: "t"))
+        let list = CheckpointList(read.checkpoints, now: Self.kept.addingTimeInterval(60), timeZone: Self.utc)
+        #expect(list.automatic.map(\.title) == ["Before Claude Code’s turn"] && list.yours.map(\.title) == ["Before refactor"])
+        let auto = try #require(read.checkpoints.first)
+        #expect(auto.agent == "claude-code" && auto.turnID == "00000000-0000-7000-8000-000000000177.1")
+        #expect(CheckpointWords.before(turnOf: nil) == "Before a turn" && CheckpointWords.before(turnOf: "  ") == "Before a turn")
+    }
+
+    /// What changed since a point, as the recorded answer says it (WIRE.md 4zt Y1): each file by its name over its folder, marked as
+    /// Files' Changed marks it; the server's count; the line under a point's title.
+    @Test func theFilesChangedSinceAPointAreMarkedAsFilesMarksThemAndCounted() throws {
+        let since = ChangedSince(try recorded("thread-documents-base-checkpoint", .documents(thread: "t", changedSince: "cp")))
+        #expect(since.files.map(\.name) == ["release-notes.md", "App.swift", "Legacy.swift"] && since.files.map(\.folder) == ["docs", "src", "src"])
+        #expect(since.files.map(\.mark) == ["A", "M", "D"] && since.files.map(\.said) == ["Added", "Modified", "Deleted"])
+        #expect(since.files.map(\.path) == ["docs/release-notes.md", "src/App.swift", "src/Legacy.swift"])
+        #expect(since.count == 3 && !since.partial && !since.isEmpty)
+        let cut = ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 1_240))
+        #expect(cut.count == 1_240 && cut.partial && !cut.isEmpty && ChangedSince(ThreadDocuments(documents: [], changedCount: 0)).isEmpty)
+        #expect(CheckpointWords.changed(0) == "Nothing changed since" && CheckpointWords.changed(1) == "1 file changed since")
+        #expect(CheckpointWords.changed(1_240) == "1,240 files changed since")
+    }
+
+    /// A computer on a person's own Mac keeps no points (WIRE.md 4zt Y4), as the thread's computer says of itself (W8).
+    @Test func aComputerOnAPersonsOwnMacKeepsNoPoints() throws {
+        let remote = try #require(try Goldens.object("wire/stream-computer-changed-remote-runner.json")["data"] as? [String: Any])
+        let object = try JSONSerialization.data(withJSONObject: try #require(remote["object"]))
+        let mac = try SailJSON.decode(ChannelThread.Computer.self, from: object, route: "computer.changed")
+        #expect(!mac.keepsPoints)
+        #expect(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)).keepsPoints, "the server's own computer")
+        let cloud = ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), runnerID: "r", runnerName: "box", runnerKind: "cloud_incus")
+        #expect(cloud.keepsPoints)
+    }
+
     @Test func sailsPointsAreNamedByTheirKindNewestFirstAndFoldedPastAFew() {
         let points = [
             point("a", .autoPreTurn, minutesAgo: 60), point("b", .manual, minutesAgo: 5), point("c", .preRestore, minutesAgo: 2),

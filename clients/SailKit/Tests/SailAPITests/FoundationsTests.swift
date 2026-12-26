@@ -157,7 +157,7 @@ private func served(_ name: String, first list: String, _ change: (inout [String
             ("refusal-channel-create-invalid", "Bad Name!", "ch-bad-name", .invalidRequest),
         ]
         for item in cases {
-            let exchange = try Exchange(item.name, in: "wire-next")
+            let exchange = try Exchange(item.name, in: "wire")
             let client = SailClient(transport: RecordedServer([exchange]), token: "tok")
             do {
                 _ = try await client.send(.createChannel(item.channel, clientID: ClientID(rawValue: item.clientID)))

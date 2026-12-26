@@ -280,7 +280,7 @@ struct ChangedRow: View {
 }
 
 /// How a file changed, one letter in the mono face, quiet.
-private struct ChangeMark: View {
+struct ChangeMark: View {
     let mark: String
     @Environment(\.look) private var look
 

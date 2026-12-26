@@ -68,6 +68,8 @@ private let quietRoutine = "00000000-0000-7000-8000-000000000072"
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
 /// The recorded thread whose workspace was listed, found in, kept, restored and diffed (WIRE.md 4zr W5, W6), and its checkpoint.
 private let (kept, keptPoint) = ("00000000-0000-7000-8000-000000000164", "cp_00000000-0000-7000-8000-000000000165")
+/// The recorded thread whose points were kept before an agent's turn and diffed against one (WIRE.md 4zt Y1, Y3), and that point.
+private let (sinceKept, sincePoint) = ("00000000-0000-7000-8000-000000000177", "cp_00000000-0000-7000-8000-000000000179")
 /// The recorded thread whose stop did nothing (W7), and the one whose computer runs on a remote runner (W8).
 private let (stillRunning, remote) = ("00000000-0000-7000-8000-000000000169", "00000000-0000-7000-8000-000000000098")
 
@@ -139,6 +141,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-documents-search": { try wrote(try await $0.send(.documents(thread: kept, matching: "app", limit: 2))) },
     "thread-document-diff": { try wrote(try await $0.send(.documentDiff(thread: kept, path: "src/App.swift"))) },
     "thread-checkpoints": { try wrote(try await $0.send(.checkpoints(thread: kept))) },
+    "thread-checkpoints-auto-agent": { try wrote(try await $0.send(.checkpoints(thread: sinceKept))) },
+    "thread-documents-base-checkpoint": { try wrote(try await $0.send(.documents(thread: sinceKept, changedSince: sincePoint))) },
     "thread-checkpoint-created": { try wrote(try await $0.send(try .keepCheckpoint(thread: kept, label: try sent("thread-checkpoint-created", "label")))) },
     "thread-checkpoint-restored": { try wrote(try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept))) },
     "thread-checkpoint-restored-interrupt": { try wrote(try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept, interrupt: true))) },
@@ -285,6 +289,9 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-checkpoint-not-owner": (.forbidden, { _ = try await $0.send(.checkpoints(thread: kept)) }),
     "refusal-checkpoint-not-found": (.notFound, { _ = try await $0.send(.deleteCheckpoint("cp_missing", thread: kept)) }),
     "refusal-checkpoint-turn-open": (.turnOpen, { _ = try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept)) }),
+    "refusal-checkpoints-personal-mac": (.conflict, { _ = try await $0.send(.checkpoints(thread: sinceKept)) }),
+    "refusal-channel-create-taken": (.conflict, { _ = try await $0.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app-dup"))) }),
+    "refusal-channel-create-invalid": (.invalidRequest, { _ = try await $0.send(.createChannel("Bad Name!", clientID: ClientID(rawValue: "ch-bad-name"))) }),
     "refusal-checkpoint-not-running": (.conflict, { _ = try await $0.send(try .keepCheckpoint(thread: kept, label: try sent("refusal-checkpoint-not-running", "label"))) }),
     "refusal-document-diff-too-large": (.requestTooLarge, { _ = try await $0.send(.documentDiff(thread: kept, path: "data/huge.txt")) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),

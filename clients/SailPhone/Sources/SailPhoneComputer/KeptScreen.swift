@@ -9,9 +9,11 @@ import SwiftUI
 
 /// A thread's kept points (``ThreadCheckpointsVisit``), pushed over its computer: Keep in the bar; the person's own points, then Sail's
 /// (before a turn, before a restore), each newest first, Sail's folded past a few with Show more. A row opens its point's sheet. Rows of
-/// the list's shape while it is read; one quiet line where there are none; the server's refusal in its words, with Try again.
+/// the list's shape while it is read; one quiet line where there are none; the server's refusal in its words, with Try again, or alone
+/// where the server keeps no points of this computer (a Mac's own). Told the thread's checkpoints changed (`checkpoints.changed`), it
+/// reads them again, what it shows standing until the answer; a point deleted elsewhere while its sheet is up closes the sheet.
 struct KeptScreen: View {
-    private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection]
+    private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection, .checkpoints]
 
     let session: PhoneSession
     let thread: String
@@ -22,8 +24,11 @@ struct KeptScreen: View {
     @State private var shown: KeptPoint?
     @State private var launch: KeptLaunch?
     @State private var arrived = false
+    /// The sheet a launch asks for was opened: once, however often the list is read again.
+    @State private var opened = false
     @Environment(\.look) private var look
     @Environment(\.threadIsOnTop) private var onTop
+    @Environment(\.phoneShell) private var shell
 
     init(session: PhoneSession, thread: String, hub: KeptHub, launch: KeptLaunch? = nil) {
         self.session = session
@@ -61,10 +66,18 @@ struct KeptScreen: View {
             if let visit { KeepSheet(visit: visit) }
         }
         .sheet(item: $shown) { point in
-            if let visit { PointSheet(session: session, thread: thread, visit: visit, point: point, launch: launch) }
+            if let visit {
+                PointSheet(session: session, thread: thread, visit: visit, hub: hub, point: point, launch: launch) { seeChanges(since: point) }
+            }
         }
         .onAppear { visit = visit ?? hub.points(thread) }
-        .onChange(of: visit?.list) { _, list in openLaunched(list) }
+        .onChange(of: visit?.list) { _, list in
+            openLaunched(list)
+            closeGone(list)
+        }
+        .onChange(of: session.store.checkpointsTold[thread]) { _, count in
+            if let count { hub.told(thread, count: count) }
+        }
         .onChange(of: onTop, initial: true) { _, top in
             if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
         }
@@ -85,6 +98,8 @@ struct KeptScreen: View {
         switch visit.list {
         case .reading:
             loading
+        case let .unkept(words):
+            PageLine(words: words).accessibilityIdentifier("kept-unkept")
         case let .failed(words):
             PageLine(words: words, error: true).accessibilityIdentifier("kept-refused")
             Button(Said.tryAgain) { visit.tryAgain() }
@@ -139,9 +154,22 @@ struct KeptScreen: View {
         .accessibilityIdentifier("kept-row")
     }
 
+    /// A point's sheet up whose point the list no longer holds (deleted elsewhere) goes, quietly.
+    private func closeGone(_ list: ThreadCheckpointsVisit.List?) {
+        guard let point = shown, case let .listed(points)? = list, !points.contains(where: { $0.id == point.id }) else { return }
+        shown = nil
+    }
+
+    /// See what changed since: the point's sheet goes and the page of its changed files is pushed over Kept.
+    private func seeChanges(since point: KeptPoint) {
+        shown = nil
+        shell?.push(.keptChanges(thread: thread, checkpoint: point.id))
+    }
+
     /// A launch that asks for a point's sheet opens the newest point's once the list is read.
     private func openLaunched(_ list: ThreadCheckpointsVisit.List?) {
-        guard launch != nil, shown == nil, case let .listed(points)? = list, let newest = points.max(by: { $0.createdAt < $1.createdAt }) else { return }
+        guard launch != nil, !opened, shown == nil, case let .listed(points)? = list, let newest = points.max(by: { $0.createdAt < $1.createdAt }) else { return }
+        opened = true
         shown = KeptPoint(checkpoint: newest)
     }
 }
@@ -154,7 +182,7 @@ private enum KeptStep: Equatable {
         switch list {
         case .reading: self = .reading
         case .listed: self = .listed
-        case .failed: self = .failed
+        case .failed, .unkept: self = .failed
         }
     }
 }
@@ -243,16 +271,21 @@ struct KeepSheet: View {
     }
 }
 
-/// One kept point: its name, when it was kept, what restoring does, and its two acts: Delete, quiet in the error's ink, which asks again
-/// in place before it deletes; Restore in ink. A restore refused while an agent works eases to the step that says so, with Stop and
-/// restore. Each busy in place while on its way; a refusal said in the server's words; done, the sheet goes and the list shows what the
-/// server kept of the present.
+/// One kept point: its name; when it was kept and how many files changed since, the count joining once read in the room held for it;
+/// See what changed since, which pushes the page of those files, offered unless nothing changed; what restoring does; and its two
+/// acts: Delete, quiet in the error's ink, which asks again in place before it deletes; Restore in ink. A restore refused while an
+/// agent works eases to the step that says so, with Stop and restore. Each busy in place while on its way; a refusal said in the
+/// server's words; done, the sheet goes and the list shows what the server kept of the present. What changed since is read once as
+/// the sheet shows, and let go as it goes unless its page is shown.
 struct PointSheet: View {
     let session: PhoneSession
     let thread: String
     let visit: ThreadCheckpointsVisit
+    let hub: KeptHub
     let point: KeptPoint
     let launch: KeptLaunch?
+    let seeChanges: () -> Void
+    @State private var changes: CheckpointChangesRead?
     @State private var confirming = false
     @State private var launched = false
     /// Stop and restore was pressed: the working step stays while that restore is on its way.
@@ -265,6 +298,7 @@ struct PointSheet: View {
         let restore = visit.outcome(.restore(id))
         let delete = visit.outcome(.delete(id))
         let step = PointStep(restore: restore, delete: delete, confirming: confirming, interrupting: interrupting)
+        let since = PointSince(changes?.points[id])
         VStack(alignment: .leading, spacing: Look.Space.m) {
             switch step {
             case .working: working(restore: restore)
@@ -276,7 +310,7 @@ struct PointSheet: View {
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .easesSteps(on: step)
+        .easesSteps(on: PointShape(step: step, offersChanges: since.offersChanges))
         .fittedSheet(first: KeptMeasure.point)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
@@ -287,10 +321,16 @@ struct PointSheet: View {
         .onChange(of: restore == .underWay) { _, under in
             if !under { interrupting = false }
         }
-        .onAppear(perform: launchAct)
+        .onAppear {
+            let read = changes ?? hub.changes(thread)
+            changes = read
+            read.read(id)
+            launchAct()
+        }
         .onDisappear {
             visit.dismiss(.restore(id))
             visit.dismiss(.delete(id))
+            hub.leave(thread, changesSince: id)
         }
         .accessibilityIdentifier("point-sheet")
     }
@@ -298,12 +338,16 @@ struct PointSheet: View {
     @ViewBuilder
     private func about(restore: ThreadCheckpointsVisit.Outcome?, delete: ThreadCheckpointsVisit.Outcome?) -> some View {
         let row = CheckpointRow(point.checkpoint, now: Date(), timeZone: .current)
+        let since = PointSince(changes?.points[point.checkpoint.id])
         VStack(alignment: .leading, spacing: 0) {
             Text(row.title)
                 .sailTitle(.heading)
                 .foregroundStyle(Color(look.text))
                 .accessibilityAddTraits(.isHeader)
-            Text(CheckpointWords.kept(row.when)).sailText(.small).foregroundStyle(Color(look.textSecondary))
+            KeptLine(when: CheckpointWords.kept(row.when), since: since)
+        }
+        if since.offersChanges {
+            SeeChangesRow(press: seeChanges).transition(.opacity)
         }
         Text(CheckpointWords.restoreNote)
             .sailText(.body)
@@ -399,6 +443,87 @@ struct PointSheet: View {
     }
 }
 
+/// What a point's sheet says of the files changed since it, as their read stands: being read (its room held), how many, or nothing
+/// where the read failed (its page says why).
+struct PointSince: Equatable {
+    /// The words after when it was kept: "12 files changed since"; a stand-in of their shape while read; nil where unknown.
+    let words: String?
+    let reading: Bool
+    /// Whether See what changed since is offered: unless the server said nothing changed.
+    let offersChanges: Bool
+
+    init(_ state: CheckpointChangesRead.State?) {
+        switch state {
+        case let .read(since)?:
+            words = CheckpointWords.changed(since.count)
+            reading = false
+            offersChanges = !since.isEmpty
+        case .failed?:
+            (words, reading, offersChanges) = (nil, false, true)
+        case .reading?, nil:
+            (words, reading, offersChanges) = (CheckpointWords.changed(12), true, true)
+        }
+    }
+}
+
+/// When a point was kept, then how many files changed since, apart so the count can stand in its own shape while it is read; on two
+/// lines where one does not hold them. One element to VoiceOver.
+private struct KeptLine: View {
+    let when: String
+    let since: PointSince
+    @Environment(\.look) private var look
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                part(when)
+                if let words = since.words {
+                    part(" · ")
+                    part(words).redacted(reason: since.reading ? .placeholder : [])
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                part(when)
+                if let words = since.words { part(words).redacted(reason: since.reading ? .placeholder : []) }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(since.reading ? when : [when, since.words].compactMap(\.self).joined(separator: ", "))
+        .accessibilityIdentifier("point-kept-line")
+    }
+
+    private func part(_ words: String) -> some View {
+        Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1).fixedSize()
+    }
+}
+
+/// See what changed since: a row of the sheet, its glyph in the page rows' column, a finger's height, opening the page of the files.
+private struct SeeChangesRow: View {
+    let press: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: press) {
+            HStack(spacing: Look.Space.m) {
+                Image(systemName: Symbol.document.rawValue)
+                    .sailSymbol(.m)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .frame(width: PageMeasure.glyph)
+                    .accessibilityHidden(true)
+                Text(CheckpointWords.seeChanges)
+                    .sailText(.label.weighted(.medium))
+                    .foregroundStyle(Color(look.text))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Chevron()
+            }
+            .frame(minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("point-see-changes")
+    }
+}
+
 /// Which step a point's sheet stands at: the point, its delete asked again, or an agent working in the way of its restore (which
 /// stays while Stop and restore, `interrupting`, is on its way, busy in place).
 enum PointStep: Equatable {
@@ -437,7 +562,13 @@ enum KeptWords {
     }
 }
 
+/// What a point's sheet eases between: its step, and whether it offers See what changed since.
+private struct PointShape: Equatable {
+    let step: PointStep
+    let offersChanges: Bool
+}
+
 enum KeptMeasure {
     /// The sheets' heights before they are measured.
-    static let keep = 300.0, point = 280.0
+    static let keep = 300.0, point = 330.0
 }
