@@ -12,12 +12,13 @@ import SwiftUI
 /// `launch` is what the one who composes the app asks the screens to open with: nothing, for the app itself.
 public enum ChannelsPhone {
     @MainActor
-    public static func destinations(shell: PhoneShellModel, launch: ChannelsLaunch = ChannelsLaunch()) -> LiveScreens.Destinations {
+    /// `files` reaches each thread's files for its `@` list; none, the list offers none.
+    public static func destinations(shell: PhoneShellModel, launch: ChannelsLaunch = ChannelsLaunch(), files: ThreadFilesReach? = nil) -> LiveScreens.Destinations {
         var destinations = LiveScreens.Destinations()
         destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session, atEnd: launch.homeScrolled)) }
         destinations.channel = { channel, context in AnyView(ChannelScreenView(session: context.session, channel: channel, launch: launch)) }
-        destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch)) }
-        destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch)) }
+        destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch, files: files)) }
+        destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch, files: files)) }
         destinations.newThread = { channel, context in
             AnyView(NewThreadView(session: context.session, channel: channel, choosing: launch.newThreadChoosing, sends: launch.newThreadSends) { id in
                 // The page becomes the thread where it stands: no push, no pop, Back from it where Back from the new thread went.

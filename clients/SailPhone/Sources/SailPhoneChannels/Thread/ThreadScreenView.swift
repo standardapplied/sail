@@ -69,13 +69,12 @@ public struct ThreadScreenView: View {
         self.init(session: session, thread: thread, fromParent: false)
     }
 
-    init(session: PhoneSession, thread: String, fromParent: Bool, launch: ChannelsLaunch = ChannelsLaunch()) {
+    init(session: PhoneSession, thread: String, fromParent: Bool, launch: ChannelsLaunch = ChannelsLaunch(), files: ThreadFilesReach? = nil) {
         self.session = session
         self.thread = thread
         self.fromParent = fromParent
-        let model = ThreadModel(session: session, id: thread)
+        let model = ThreadModel(session: session, id: thread, files: files)
         if let draft = launch.draft { model.drafts.keep(draft, for: thread, persist: false) }
-        model.filesOffer = launch.referenceFiles
         _model = State(initialValue: model)
         _people = State(initialValue: launch.members)
         _activity = State(initialValue: launch.activity != nil)
@@ -138,6 +137,7 @@ public struct ThreadScreenView: View {
                 hold(agents: false)
             }
             .artifactsReferred(by: live, in: thread, store: session.store)
+            .onChange(of: model.held?.computer) { _, computer in model.finder.files?.computerMoved(computer) }
             .onChange(of: model.wantsThread(onTop: onTop)) { _, wants in if wants { model.openThread() } }
             .onChange(of: model.wantsChannel(onTop: onTop), initial: true) { _, wants in if wants { model.openChannel() } }
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in

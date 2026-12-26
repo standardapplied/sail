@@ -33,13 +33,18 @@ final class ThreadModel {
     let session: PhoneSession
     let id: String
     let drafts: SessionDrafts
+    private let files: ThreadFilesReach?
     private let now: @MainActor () -> Date
     private var store: SessionStore { session.store }
 
-    init(session: PhoneSession, id: String, drafts: SessionDrafts? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+    /// `files` reaches the thread's files for the `@` list; none, the list offers none.
+    init(
+        session: PhoneSession, id: String, drafts: SessionDrafts? = nil, files: ThreadFilesReach? = nil, now: @escaping @MainActor () -> Date = { Date() }
+    ) {
         self.session = session
         self.id = id
         self.drafts = drafts ?? session.drafts
+        self.files = files
         self.now = now
     }
 
@@ -184,13 +189,14 @@ final class ThreadModel {
     }
 
     /// What the `@` list finds to refer to in this thread: its artifacts, its channel's artifacts and threads, the company's skills, and
-    /// its files as ``filesOffer`` says (none until the files reader is joined).
-    private(set) lazy var finder = ReferenceFinder(
-        session: session, thread: id, channel: { [weak self] in self?.held?.channelID }, files: { [weak self] in self?.filesOffer ?? .absent }
-    )
+    /// its files, offered to its owner alone.
+    private(set) lazy var finder = ReferenceFinder(session: session, thread: id, channel: { [weak self] in self?.held?.channelID }, files: filesJoin())
 
-    /// The files the `@` list offers: a launch's, or none.
-    var filesOffer: ReferenceFiles?
+    private func filesJoin() -> ReferenceFilesJoin? {
+        guard let files else { return nil }
+        let id = id
+        return ReferenceFilesJoin(thread: id, reach: files, facts: { [weak session] () -> ThreadComputerFacts? in session?.store.computerFacts(of: id) })
+    }
 
     /// The `@` list for this thread: its channel's members, the agents it offers as the thread's owner and agents allow.
     func mentions() -> MentionSource {

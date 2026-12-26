@@ -112,6 +112,12 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-fake", "-members-large"]).app.channels == ChannelsLaunch(members: true, membersLarge: true))
     }
 
+    /// The `@` list's files are the demo computer's, found through the files the app reaches: a launch names its computer's state.
+    @Test func theAtListsFilesAreTheDemoComputersAsALaunchNamesIt() {
+        let named = ["found", "stopped", "starting", "none"].map { DemoLaunch(arguments: ["-fake", "-refs-files", $0]).computer }
+        #expect(named == [.running, .stopped, .starting, .other])
+    }
+
     @Test func recentsAreTheDemosAndOnlyOnTheRecordedWire() {
         #expect(DemoLaunch(arguments: ["-fake-recents", "-fake"]).app.phone.recents == DemoRecents.places)
         #expect(DemoLaunch(arguments: ["-fake-recents"]).app.phone.recents.isEmpty)

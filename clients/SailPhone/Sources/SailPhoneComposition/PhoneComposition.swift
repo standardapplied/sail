@@ -65,7 +65,8 @@ public struct PhoneComposition {
         let terminals = TerminalsHub(app: app, links: terminalLinks)
         terminals.showsTerminal = { [weak shell = app.shell] id in shell?.select(.terminal(id)) }
         PushDelegate.notices = app.notices
-        var destinations = ChannelsPhone.destinations(shell: app.shell, launch: launch.channels)
+        let files = ThreadFilesHub(door: filesDoor(Self.reach(app)), shell: app.shell)
+        var destinations = ChannelsPhone.destinations(shell: app.shell, launch: launch.channels, files: Self.reach(files))
         destinations.inbox = { place in AnyView(InboxScreen(session: place.session, launch: launch.inbox)) }
         destinations.empty = { tab in
             switch tab {
@@ -80,7 +81,6 @@ public struct PhoneComposition {
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
         )
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
-        let files = ThreadFilesHub(door: filesDoor(Self.reach(app)), shell: app.shell)
         ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, launch: launch.computer)
         self.files = files
         self.app = app
@@ -98,6 +98,11 @@ extension PhoneComposition {
             guard let app, let standing = app.flow.standing, let client = app.flow.client() else { return nil }
             return Reach(handle: (try? standing.whoami.get())?.fde ?? standing.fde, client: client)
         }
+    }
+
+    /// How a thread's `@` list reaches its files: the visit the computer's pages share, held while the list finds in it.
+    static func reach(_ hub: ThreadFilesHub) -> ThreadFilesReach {
+        ThreadFilesReach(hold: { (thread: String) -> any ReferenceFilesVisit in hub.hold(thread) }, letGo: { (thread: String) in hub.letGo(thread) })
     }
 
     /// What a thread's computer's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one

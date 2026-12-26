@@ -73,6 +73,15 @@ import Testing
         #expect(await visit.find("   ").isEmpty)
     }
 
+    @Test func theAtListFindsFilesByTheirPathUnderTheWorkspaceMarkedWhereTheyChangedAndNoFolder() async throws {
+        let (visit, _, _) = Self.visit()
+        visit.start()
+        #expect(await Support.until { if case .listed = visit.changes { true } else { false } })
+        let found = await visit.findReferences("north", cap: 20)
+        #expect(found == [ReferenceFile(path: "docs/northwind/pricing.md", changed: true), ReferenceFile(path: "docs/northwind/renewal-note.md", changed: true)])
+        #expect(await visit.findReferences("guide", cap: 20) == [ReferenceFile(path: "docs/guide.md")])
+    }
+
     @Test func aDroppedConnectionIsSaidOnceAndTryAgainAsksAgain() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()

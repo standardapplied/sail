@@ -89,8 +89,9 @@ import SailTouchChat
 ///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
 ///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
 ///                                 answering the first search and never a later one
-///     -refs-files found|stopped|starting|none   a thread's `@` list offers the demo's files, Start for its stopped computer (as
-///                                 Start is pressed), or no files, as a person who is not its owner sees it (``DemoReferenceFiles``)
+///     -refs-files found|stopped|starting|none   the demo computer's thread's `@` list (thread:00000000-0000-7000-8000-000000000725)
+///                                 finds the demo's files (``DemoFilesDoor``) as its computer runs; offers Start as it is stopped,
+///                                 busy as it starts; or no files, as a person who is not its owner sees it
 ///     -place configure            Configure, from the drawer; configure:computers, configure:skills, configure:integrations its
 ///                                 pages over it, configure:skill:ID a skill's page over Skills (the demo's skills are
 ///                                 skill_demo_1 to skill_demo_5, ``DemoFoundations``); environment the first channel's Environment
@@ -222,7 +223,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-agent-run-now": app.agents.asksRunNow = true
             case "-agents-pause-all": app.agents.pausesAll = true
             case "-search": app.channels.search = arguments.next()
-            case "-refs-files": app.channels.referenceFiles = DemoReferenceFiles.offer(arguments.next())
+            case "-refs-files": computer = Self.referenceFiles[arguments.next() ?? ""] ?? .running
             case "-search-next": app.channels.searchNext = arguments.next()
             case "-search-scope": app.channels.searchScope = arguments.next()
             case "-search-recents": app.channels.searchRecents = Self.searches
@@ -272,6 +273,9 @@ public struct DemoLaunch: Equatable, Sendable {
     }
 
     /// The searches `-search-recents` lists as made before, newest first.
+    /// What `-refs-files` names, as the demo computer's state: running, stopped, starting, or someone else's.
+    static let referenceFiles: [String: DemoComputer.Mode] = ["found": .running, "stopped": .stopped, "starting": .starting, "none": .other]
+
     static let searches = ["northwind renewal", "release notes", "Ada", "disk alerts", "pricing page"]
 
     /// The words `-rename-refused` saves.
