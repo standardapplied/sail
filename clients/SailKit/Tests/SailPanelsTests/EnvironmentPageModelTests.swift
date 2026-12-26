@@ -47,6 +47,7 @@ import Testing
             template["stale"] = true
             body["template"] = template
         }))
+        #expect(EnvironmentPageModel(try facts(try environment())).template?.detail == "Saved Today at 08:30", "who saved it, unknown, is not said")
         #expect(stale.head?.detail == "Repositories changed: build the template to include them.")
     }
 
@@ -56,7 +57,7 @@ import Testing
         #expect(page.head?.detail == "Step 11 of 18 · started by Sam at 08:30")
         #expect(page.repositories.map(\.title) == ["github.com/acme/app", "github.com/acme/web"])
         let unnamed = EnvironmentPageModel(try facts(try told("stream-environment-changed-building")))
-        #expect(unnamed.head?.detail == "Step 11 of 18 · started by Someone at 08:30", "one whose name is not held is someone")
+        #expect(unnamed.head?.detail == "Step 11 of 18 · started at 08:30", "one whose name is not held is not named")
     }
 
     @Test func anEditSaysWhoEditsItAndSince() throws {

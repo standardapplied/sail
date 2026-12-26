@@ -70,9 +70,10 @@ public enum FoundationWords {
         return line.prefix(1).uppercased() + line.dropFirst()
     }
 
-    /// A template's build under way: "Step 3 of 6 · started by Ada at 14:02".
-    public static func building(step: Int, of steps: Int, by name: String, at clock: String) -> String {
-        "Step \(min(max(step, 1), max(steps, 1))) of \(max(steps, 1))" + between + "started by \(name) at \(clock)"
+    /// A template's build under way: "Step 3 of 6 · started by Ada at 14:02"; "… started at 14:02" where who is not known.
+    public static func building(step: Int, of steps: Int, by name: String?, at clock: String) -> String {
+        let started = name.map { "started by \($0) at \(clock)" } ?? "started at \(clock)"
+        return "Step \(min(max(step, 1), max(steps, 1))) of \(max(steps, 1))" + between + started
     }
 
     /// A channel's computer's size on one line: "4 cores · 8 GB memory".

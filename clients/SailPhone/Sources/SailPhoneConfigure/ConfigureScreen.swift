@@ -90,7 +90,8 @@ struct ConfigureScreen: View {
                     }
                 }
                 if let refusal = panel.running.hold.refusal {
-                    RefusalLine(words: refusal) { session.store.letGoCompanyHold() }
+                    let said = panel.running.hold.held ? refusal : AgentWords.pauseAllFailed + " " + refusal
+                    RefusalLine(words: said) { session.store.letGoCompanyHold() }
                         .padding(.leading, ConfigureMeasure.inset + ConfigureMeasure.tile + ConfigureMeasure.gap)
                         .padding(.trailing, Look.Space.s)
                         .accessibilityIdentifier("configure-hold-refusal")

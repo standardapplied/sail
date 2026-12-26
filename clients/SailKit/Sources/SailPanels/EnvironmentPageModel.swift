@@ -18,12 +18,10 @@ public struct EnvironmentFacts: Equatable, Sendable {
 
     public init() {}
 
-    /// Who the Environment's `id` is: "you", their name, or "Someone" where it is not held.
-    func named(_ id: String) -> String {
-        id == me ? "you" : names[id] ?? Self.someone
+    /// Who the Environment's `id` is: "you", or their name; nil where it is not held, which is then not said.
+    func named(_ id: String) -> String? {
+        id == me ? "you" : names[id]
     }
-
-    static let someone = "Someone"
 }
 
 /// A channel's Environment, read on the phone (WIRE.md 4j, 4l): where its template stands in one strong line with a line under it,
@@ -103,7 +101,7 @@ public struct EnvironmentPageModel: Equatable, Sendable {
         guard let template else { return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: .ready) }
         if let editing = template.editing {
             let since = TemplateBuild.clock(editing.since, facts.timeZone)
-            let said = EnvironmentWords.editing(facts.named(editing.by), you: editing.by == facts.me, since: since)
+            let said = EnvironmentWords.editing(facts.named(editing.by) ?? "Someone", you: editing.by == facts.me, since: since)
             return Head(title: FoundationWords.editing, detail: said, glyph: .waiting)
         }
         switch template.state {
@@ -129,7 +127,7 @@ public struct EnvironmentPageModel: Equatable, Sendable {
     static func version(_ template: ChannelEnvironment.Template?, facts: EnvironmentFacts) -> Row? {
         guard let version = template?.version else { return nil }
         let saved = template?.savedAt.map { EnvironmentWords.day($0, now: facts.now, timeZone: facts.timeZone) }
-        let by = template?.savedBy.map { "by " + facts.named($0) }
+        let by = template?.savedBy.flatMap(facts.named).map { "by " + $0 }
         let when = [saved, by].compactMap(\.self).joined(separator: " ")
         return Row(title: version, detail: when.isEmpty ? nil : EnvironmentWords.saved + " " + when)
     }
