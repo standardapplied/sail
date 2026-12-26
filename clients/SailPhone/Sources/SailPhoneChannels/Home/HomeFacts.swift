@@ -10,8 +10,8 @@ import SailSession
 /// person last opened and the time, worked out once each time one of them changes and never while the page scrolls.
 ///
 /// - **Tiles**: Needs you (the server's own count of what needs the person, the Inbox's), Working (the server's count of threads an
-///   agent's turn is open in), Unread (how many of the person's channels hold something unread: the server counts no unread threads
-///   across channels) and Recent (the threads last opened on this device). Each is said from what the store holds: no tile asks
+///   agent's turn is open in), Unread (the server's count of the person's unread threads across channels; how many of their channels hold
+///   something unread when the server tells none) and Recent (the threads last opened on this device). Each is said from what the store holds: no tile asks
 ///   anything of the server to be drawn.
 /// - **Channels**: each with its needs-you dot, its unread weight and how many threads of it are at work; a handful, then Show all.
 /// - **Agents**: the company's agents that need the person first, then those at work, then the rest, as the Agents page groups them;
@@ -160,16 +160,17 @@ struct HomeFacts: Equatable, Sendable {
         let held = store.runningThreads?.isRead == true ? atWork.count : nil
         let working = me.runningTurns.map { max($0, held ?? 0) } ?? held
         let recent = recents.filter { $0.kind == .thread && !store.forgot(thread: $0.place) }.count
-        let tiles = Self.tiles(needsYou: me.inboxNeedsYou ?? 0, working: working, unread: channels.filter(\.unread).count, recent: recent)
+        let tiles = Self.tiles(needsYou: me.inboxNeedsYou ?? 0, working: working, unread: channels.filter(\.unread).count, unreadThreads: me.unreadThreads, recent: recent)
         self.init(phase: channels.isEmpty ? .noChannels : .ready, tiles: tiles, channels: channels, agents: agents, artifacts: artifacts)
     }
 
-    /// The tiles, given what each counts; Working's count is nil until it is known.
-    static func tiles(needsYou: Int, working: Int?, unread: Int, recent: Int) -> [TileLine] {
+    /// The tiles, given what each counts; Working's count is nil until it is known. Unread says the server's count of unread
+    /// threads (`unreadThreads`, WIRE.md 4zs), and the channels holding something unread (`unread`) when the server tells none.
+    static func tiles(needsYou: Int, working: Int?, unread: Int, unreadThreads: Int? = nil, recent: Int) -> [TileLine] {
         [
             TileLine(tile: .needsYou, count: HomeWords.waiting(needsYou), lit: needsYou > 0),
             TileLine(tile: .working, count: working.map(HomeWords.agents) ?? HomeWords.counting, lit: false),
-            TileLine(tile: .unread, count: HomeWords.unreadIn(unread), lit: false),
+            TileLine(tile: .unread, count: unreadThreads.map(HomeWords.unread) ?? HomeWords.unreadIn(unread), lit: false),
             TileLine(tile: .recent, count: HomeWords.threads(recent), lit: false),
         ]
     }

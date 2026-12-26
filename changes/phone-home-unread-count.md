@@ -1,0 +1,1 @@
+- **Home's Unread tile counts threads.** The tile says the server's count of the person's unread threads across channels ("12 threads", "All read"), live as `counts.changed` moves it (WIRE §4zs, X1), in place of how many channels hold something unread; it still says the channels for a server that tells no count.

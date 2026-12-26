@@ -41,6 +41,12 @@ enum HomeWords {
         count == 0 ? "None at work" : count == 1 ? "1 agent" : HomeFacts.counted(count) + " agents"
     }
 
+    /// The Unread tile from the server's count of unread threads.
+    static func unread(_ threads: Int) -> String {
+        threads == 0 ? "All read" : threads == 1 ? "1 thread" : HomeFacts.counted(threads) + " threads"
+    }
+
+    /// The Unread tile from the channels holding something unread, for a server that counts no unread threads.
     static func unreadIn(_ channels: Int) -> String {
         channels == 0 ? "All read" : channels == 1 ? "In 1 channel" : "In " + HomeFacts.counted(channels) + " channels"
     }

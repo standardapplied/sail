@@ -96,6 +96,10 @@ struct HomeTests {
         #expect(quiet.allSatisfy { !$0.lit })
         #expect(HomeFacts.tiles(needsYou: 120, working: 1, unread: 4, recent: 1).map(\.count) == ["99+ waiting", "1 agent", "In 4 channels", "1 thread"])
         #expect(HomeFacts.tiles(needsYou: 0, working: nil, unread: 0, recent: 0).map(\.count)[1] == HomeWords.counting, "not known yet, said as nothing")
+        #expect(HomeFacts.tiles(needsYou: 0, working: 0, unread: 4, unreadThreads: 12, recent: 0).map(\.count)[2] == "12 threads", "the server's count of unread threads wins")
+        #expect(HomeFacts.tiles(needsYou: 0, working: 0, unread: 4, unreadThreads: 1, recent: 0).map(\.count)[2] == "1 thread")
+        #expect(HomeFacts.tiles(needsYou: 0, working: 0, unread: 4, unreadThreads: 0, recent: 0).map(\.count)[2] == "All read")
+        #expect(HomeFacts.tiles(needsYou: 0, working: 0, unread: 4, unreadThreads: 1_000, recent: 0).map(\.count)[2] == "99+ threads")
     }
 
     @Test func theTilesCountTheServersCountsTheChannelsAndThisDevicesThreads() async throws {
@@ -109,7 +113,7 @@ struct HomeTests {
         let me = try #require(session.store.me)
         let unread = me.channels.filter { $0.unread == true }.count
         #expect(home.facts.tiles.map(\.tile) == HomeFacts.Tile.allCases)
-        #expect(home.facts.tiles.map(\.count) == HomeFacts.tiles(needsYou: me.inboxNeedsYou ?? 0, working: max(me.runningTurns ?? 0, HomeFacts.atWork(session.store).count), unread: unread, recent: 2).map(\.count))
+        #expect(home.facts.tiles.map(\.count) == HomeFacts.tiles(needsYou: me.inboxNeedsYou ?? 0, working: max(me.runningTurns ?? 0, HomeFacts.atWork(session.store).count), unread: unread, unreadThreads: me.unreadThreads, recent: 2).map(\.count))
         session.stop()
     }
 
