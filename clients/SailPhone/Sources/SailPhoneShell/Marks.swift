@@ -3,6 +3,7 @@ import SailTouchLook
 import SwiftUI
 
 /// The company's tile: its monogram in the ink turned over, the one mark that stands for the company.
+/// A tile is a mark and keeps its side, so its letters keep theirs whatever the type size (as a disc's initials do).
 public struct CompanyTile: View {
     let company: Company
     var side = TouchIcon.tile
@@ -15,7 +16,7 @@ public struct CompanyTile: View {
 
     public var body: some View {
         Text(company.monogram)
-            .sailText(.labelStrong)
+            .font(Font(TouchFont.sans(.labelStrong, size: TouchScale.points(13))))
             .foregroundStyle(Color(look.onInverse))
             .frame(width: side, height: side)
             .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.tile))
