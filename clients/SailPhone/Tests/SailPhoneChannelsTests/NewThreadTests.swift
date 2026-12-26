@@ -1,6 +1,7 @@
 import SailAPI
 import SailChat
 import SailSession
+import SailTouchChat
 import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
@@ -81,6 +82,38 @@ struct NewThreadTests {
         #expect(await Support.eventually { model.madeIsRead })
         model.becameThread()
         #expect(session.starts.start(on: page) == nil && model.phase == .writing)
+        session.stop()
+    }
+
+    /// The server refuses other refs under one client id: the same words and refs ask again under the first, other refs start anew.
+    @Test func aStartIsAskedAgainOnlyWithTheSameRefs() async {
+        let wire = Flaky(DemoServer(goldens: Support.goldens))
+        let (session, _) = await Support.session(flaky: wire)
+        session.store.open(channel: Support.app)
+        #expect(await Support.eventually { session.store.members[Support.app] != nil })
+        let refs = [MessageRef(kind: .known(.skill), id: "sk_1", label: "Release notes")]
+        wire.fail(true)
+        let first = session.starts.start(page: page, channel: Support.app, words: "w", text: "Notes", agent: nil, mentions: [], refs: refs)
+        #expect(first != nil && session.starts.start(on: page)?.refs == refs)
+        #expect(await Support.eventually { session.store.starting(in: Support.app).first?.failed != nil })
+        #expect(session.starts.start(page: page, channel: Support.app, words: "w", text: "Notes", agent: nil, mentions: [], refs: refs) == first)
+        let other = session.starts.start(page: page, channel: Support.app, words: "w", text: "Notes", agent: nil, mentions: [], refs: [])
+        #expect(other != nil && other != first)
+        session.stop()
+    }
+
+    /// A start's draft is the composer's, its references kept, while the words sent say their labels and carry the refs.
+    @Test func aStartKeepsItsDraftWithItsReferencesAndSendsTheirLabels() async {
+        let (session, _) = await Support.session()
+        let model = NewThreadModel(session: session, channel: Support.app)
+        session.store.open(channel: Support.app)
+        #expect(await Support.eventually { session.store.members[Support.app] != nil })
+        let refs = [MessageRef(kind: .known(.artifact), id: "art_1", label: "Model")]
+        let draft = "Look at [Model](sail-ref:artifact/art_1?glyph=tablecells)"
+        model.start(ComposerMessage(markdown: "Look at Model", refs: refs, draft: draft))
+        #expect(session.drafts.draft(for: page) == draft)
+        #expect(model.held?.text == "Look at Model" && model.held?.refs == refs)
+        #expect(session.store.starting(in: Support.app).map(\.refs) == [refs])
         session.stop()
     }
 

@@ -16,21 +16,22 @@ public struct ChatThreadView: View {
     private let activity: ActivityLine?
     private let composer: ComposerFacts
     private let mentions: MentionSource
+    private let references: ReferenceSource
     private let drafts: ComposerDrafts
     private let actions: ChatActions
     private let opening: ConversationView.Opening
     private let autofocus: Bool
     private let loadOlder: () -> Void
     private let atEnd: (Bool) -> Void
-    private let send: (String) -> Void
+    private let send: (ComposerMessage) -> Void
     private let stop: () -> Void
     @Environment(\.look) private var look
 
     public init(
         thread: String, lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
-        composer: ComposerFacts, mentions: MentionSource = .none, drafts: ComposerDrafts = .none, actions: ChatActions = ChatActions(),
+        composer: ComposerFacts, mentions: MentionSource = .none, references: ReferenceSource = .none, drafts: ComposerDrafts = .none, actions: ChatActions = ChatActions(),
         opening: ConversationView.Opening = .latest, autofocus: Bool = false, loadOlder: @escaping () -> Void = {}, atEnd: @escaping (Bool) -> Void = { _ in },
-        send: @escaping (String) -> Void, stop: @escaping () -> Void = {}
+        send: @escaping (ComposerMessage) -> Void, stop: @escaping () -> Void = {}
     ) {
         self.thread = thread
         self.lines = lines
@@ -42,6 +43,7 @@ public struct ChatThreadView: View {
         self.activity = activity
         self.composer = composer
         self.mentions = mentions
+        self.references = references
         self.drafts = drafts
         self.actions = actions
         self.opening = opening
@@ -55,7 +57,7 @@ public struct ChatThreadView: View {
     public var body: some View {
         ConversationView(lines: lines, quiet: quiet, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ComposerView(thread: thread, facts: composer, mentions: mentions, drafts: drafts, autofocus: autofocus, send: send, stop: stop) {
+                ComposerView(thread: thread, facts: composer, mentions: mentions, references: references, drafts: drafts, autofocus: autofocus, send: send, stop: stop) {
                     // Inside the composer's inset, so the conversation's bottom follows the line as it does the composer.
                     if let activity {
                         ActivityLineView(activity, open: actions.activity, parent: actions.parent)

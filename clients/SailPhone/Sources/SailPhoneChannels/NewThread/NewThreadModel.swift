@@ -192,13 +192,25 @@ final class NewThreadModel {
     /// the words name. The words stay the page's draft until the thread is made. The same words sent again after a failure ask again
     /// under the first client id.
     func start(_ words: String, title: String? = nil) {
-        guard let channel, !channelGone, !busy, words.contains(where: { !$0.isWhitespace }) else { return }
+        start(ComposerMessage(markdown: words), title: title)
+    }
+
+    /// Sends `message` as the thread's first message, as ``start(_:title:)`` does, referring to what it refers to: its draft (each
+    /// reference kept) stays the page's until the thread is made, and the same words and refs sent again ask again under the first
+    /// client id.
+    func start(_ message: ComposerMessage, title: String? = nil) {
+        guard let channel, !channelGone, !busy, message.markdown.contains(where: { !$0.isWhitespace }) else { return }
         let named = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = Self.words(words, agent: askedFor)
+        let text = Self.words(message.markdown, agent: askedFor)
         starts.start(
-            page: page, channel: channel, words: words, text: text, agent: askedFor, title: named?.isEmpty == false ? named : nil, mentions: MentionTokens.ids(in: text)
+            page: page, channel: channel, words: message.draft, text: text, agent: askedFor, title: named?.isEmpty == false ? named : nil, mentions: MentionTokens.ids(in: text),
+            refs: message.refs
         )
     }
+
+    /// What the `@` list finds to refer to in a new thread: the chosen channel's artifacts and threads, and the company's skills; no
+    /// files, as the thread has no computer yet.
+    @ObservationIgnored private(set) lazy var finder = ReferenceFinder(session: session, thread: nil, channel: { [weak self] in self?.channel })
 
     /// `words` with `agent`'s mention before them where the person asked for one that they do not name already.
     static func words(_ words: String, agent: String?) -> String {

@@ -27,10 +27,11 @@ struct ThreadChat {
     let activity: ActivityLine?
     let composer: ComposerFacts
     let mentions: MentionSource
+    let references: ReferenceSource
     let drafts: ComposerDrafts
     let actions: ChatActions
     let loadOlder: @MainActor () -> Void
-    let send: @MainActor (String) -> Void
+    let send: @MainActor (ComposerMessage) -> Void
     let stop: @MainActor () -> Void
     /// Told whether the newest line is in sight, which marking the thread read waits on.
     let atEnd: @MainActor (Bool) -> Void
@@ -56,7 +57,7 @@ private struct Speaking: View {
     var body: some View {
         ChatThreadView(
             thread: chat.thread, lines: chat.lines, quiet: chat.quiet, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
-            composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
+            composer: chat.composer, mentions: chat.mentions, references: chat.references, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop
         )
     }

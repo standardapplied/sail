@@ -168,4 +168,42 @@ enum ComposerEditing {
         storage.replaceCharacters(in: query.range, with: mention)
         return query.at + mention.length
     }
+
+    // MARK: References
+
+    /// Puts `reference` where `query` stands: its glyph and label as one unit, then a space. Returns where the caret goes (after the
+    /// space).
+    @discardableResult
+    static func insertReference(_ reference: ComposerReference, replacing query: Query, in storage: NSMutableAttributedString) -> Int {
+        let kind = kind(at: query.at, in: storage, last: .paragraph)
+        let base: [NSAttributedString.Key: Any] = [ComposerStyle.kind: kind.boxed]
+        let unit = NSMutableAttributedString(attributedString: ComposerStyle.unit(reference, attributes: base))
+        unit.append(NSAttributedString(string: " ", attributes: base))
+        storage.replaceCharacters(in: query.range, with: unit)
+        return query.at + unit.length
+    }
+
+    /// Every reference standing whole in `storage`, in order, a thing twice twice.
+    static func references(in storage: NSAttributedString) -> [ComposerReference] {
+        let string = storage.string as NSString
+        return mentions(in: storage).compactMap { found in
+            guard let reference = found.ref.reference, string.substring(with: found.range) == found.ref.shown else { return nil }
+            return reference
+        }
+    }
+
+    /// `storage`'s words as VoiceOver reads them: each reference its label and its kind ("Northwind Q4 board model, artifact"), no
+    /// glyph's character.
+    static func spoken(_ storage: NSAttributedString) -> String {
+        let string = storage.string as NSString
+        var out = "", from = 0
+        for found in mentions(in: storage) {
+            guard let reference = found.ref.reference else { continue }
+            out += string.substring(with: NSRange(location: from, length: found.range.location - from))
+            out += reference.spoken
+            from = NSMaxRange(found.range)
+        }
+        out += string.substring(from: from)
+        return ComposerStyle.glyphless(out)
+    }
 }

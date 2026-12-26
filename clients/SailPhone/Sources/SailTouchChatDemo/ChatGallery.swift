@@ -73,7 +73,7 @@ public struct ChatGallery: View {
             opening: options.top ? .first : .latest,
             autofocus: options.composer == .keyboard || options.composer == .mention || options.composer == .long,
             loadOlder: loadOlder,
-            send: send
+            send: { message in send(message.markdown) }
         )
         .navigationTitle("Renewal follow-ups")
         .task(id: options.arrive) {

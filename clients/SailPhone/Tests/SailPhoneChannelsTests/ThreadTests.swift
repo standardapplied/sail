@@ -156,6 +156,26 @@ struct ThreadModelTests {
         session.stop()
     }
 
+    @Test func aPostCarriesWhatItRefersToAndATryAgainSendsTheSame() async throws {
+        let wire = Flaky(DemoServer(goldens: Support.goldens))
+        let (session, _) = await Support.session(flaky: wire)
+        let model = model(session, id: Support.release)
+        model.open()
+        #expect(await Support.eventually { model.screen()?.composer.canPost == true })
+        let refs = [MessageRef(kind: .known(.artifact), id: "art_demo_model", label: "Q1 board model")]
+        wire.fail(true)
+        #expect(model.send("Compare Q1 board model", queueing: false, refs: refs))
+        #expect(session.store.outgoing.map(\.refs) == [refs])
+        #expect(await Support.eventually { session.store.outgoing.first?.failed != nil })
+        let posted = try #require(session.store.outgoing.first?.clientID)
+        let mine = try #require(model.screen()?.lines.last { $0.key == .mine(posted) })
+        #expect(mine.refs.map(\.ref) == refs, "a post that failed still shows what it refers to")
+        wire.fail(false)
+        session.store.retry(posted)
+        #expect(await Support.eventually { session.store.outgoing.isEmpty })
+        session.stop()
+    }
+
     @Test func nothingIsSentOfNoWordsOrWhileTheThreadIsNotWritable() async {
         let (session, _) = await Support.session()
         let drafts = SessionDrafts(defaults: nil, scope: { "s.p" })

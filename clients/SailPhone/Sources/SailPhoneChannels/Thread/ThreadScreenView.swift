@@ -75,6 +75,7 @@ public struct ThreadScreenView: View {
         self.fromParent = fromParent
         let model = ThreadModel(session: session, id: thread)
         if let draft = launch.draft { model.drafts.keep(draft, for: thread, persist: false) }
+        model.filesOffer = launch.referenceFiles
         _model = State(initialValue: model)
         _people = State(initialValue: launch.members)
         _activity = State(initialValue: launch.activity != nil)

@@ -61,6 +61,12 @@ final class ComposerTextView: UITextView {
         }
     }
 
+    /// The words as VoiceOver reads them: a reference its label and its kind, never its glyph's character.
+    override var accessibilityValue: String? {
+        get { textStorage.length == 0 ? super.accessibilityValue : ComposerEditing.spoken(textStorage) }
+        set { super.accessibilityValue = newValue }
+    }
+
     override func deleteBackward() {
         if selectedRange.length == 0, onBackspaceAtStart?() == true { return }
         super.deleteBackward()

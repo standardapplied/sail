@@ -1,4 +1,5 @@
 import Observation
+import SailAPI
 import SailChat
 import SailDesign
 import SailTouchLook
@@ -73,16 +74,31 @@ final class ComposerController: NSObject, UITextViewDelegate {
         ComposerStyle.composed(storage, last: textView.lastKind)
     }
 
-    /// What is sent, and what a draft is kept as: the words as Markdown, a mention written as its member's id.
+    /// What is sent: the words as Markdown, a mention written as its member's id, a reference as its label's words.
     var markdown: String {
         composed.markdown
     }
 
+    /// What a draft is kept as: ``markdown``, but each reference as the link a draft keeps it by (``ComposerDraft``).
+    var draft: String {
+        ComposerDraft.written(storage, last: textView.lastKind)
+    }
+
+    /// What a send refers to: each thing standing in the words, once, in the order they first stand, at most ``MessageRef/most``.
+    var references: [MessageRef] {
+        ComposerReference.sent(ComposerEditing.references(in: storage))
+    }
+
+    /// Whether the words refer to as many things as a message may: a reference to another is refused.
+    var referencesFull: Bool {
+        references.count >= MessageRef.most
+    }
+
     /// `markdown` in place of what the field held, the caret at its end, a mention's id named by `name` shown as the member's
-    /// words; a token no member is named by stays as written.
+    /// words; a token no member is named by stays as written; a reference a draft kept stands as the reference.
     func load(markdown: String, name: (String) -> String?) {
-        let text = ComposerDraft.composed(markdown, name: name)
-        let styled = ComposerStyle.styled(text)
+        let read = ComposerDraft.composed(markdown, name: name)
+        let styled = ComposerStyle.styled(read.text, references: read.references)
         // What was written before is no more: a step of undo holds the words and the places of a field that is gone (after a send, or
         // for another thread), so none outlives a replacement from outside.
         textView.history.removeAllActions()
@@ -173,6 +189,23 @@ final class ComposerController: NSObject, UITextViewDelegate {
             settling = false
             settle()
         }
+    }
+
+    /// Puts `reference` where the `@` being typed stands; refused (false) while nothing is typed after an `@`, and while the words
+    /// refer to as many things as a message may and this is not one of them.
+    @discardableResult
+    func insertReference(_ reference: ComposerReference) -> Bool {
+        guard let query else { return false }
+        let standing = ComposerEditing.references(in: storage)
+        guard !referencesFull || standing.contains(where: { $0.same(as: reference) }) else { return false }
+        edit("Reference") {
+            let caret = ComposerEditing.insertReference(reference, replacing: query, in: storage)
+            settling = true
+            textView.selectedRange = NSRange(location: caret, length: 0)
+            settling = false
+            settle()
+        }
+        return true
     }
 
     /// The `@` button: an `@` at the caret, started a word.

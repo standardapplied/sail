@@ -39,7 +39,7 @@ public struct EditFirstSheet: View {
                 Spacer(minLength: 0)
                 ComposerView(
                     thread: Self.field, facts: ComposerFacts(placeholder: ThreadWords.compactMessage, label: question),
-                    drafts: ComposerDrafts(load: { [draft] _ in draft }, save: { _, _ in }), autofocus: true, send: send
+                    drafts: ComposerDrafts(load: { [draft] _ in draft }, save: { _, _ in }), autofocus: true, send: { message in send(message.markdown) }
                 )
                 .padding(.bottom, Look.Space.s)
             }

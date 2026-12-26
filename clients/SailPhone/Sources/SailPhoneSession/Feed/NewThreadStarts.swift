@@ -22,6 +22,8 @@ public final class NewThreadStarts {
         public let text: String
         /// The agent asked for, by its id.
         public let agent: String?
+        /// What the words refer to, as sent: every send under its client id refers to the same, as the server refuses other refs under it.
+        public let refs: [MessageRef]
         /// A page shows it.
         public internal(set) var shown: Bool
     }
@@ -49,20 +51,23 @@ public final class NewThreadStarts {
     }
 
     /// Starts a thread from `page` in `channel`: `words` as written (kept as the page's draft until the thread is made), `text` as
-    /// sent. The same text sent again from a page whose start failed asks again under its client id; other words, or another channel,
-    /// let a refused start go and make a new one. Nil, none started (the store does not ask).
+    /// sent, referring to `refs`. The same text and refs sent again from a page whose start failed asks again under its client id;
+    /// other words, other refs (which the server refuses under the same client id) or another channel let a refused start go and make
+    /// a new one. Nil, none started (the store does not ask).
     @discardableResult
-    public func start(page: String, channel: String, words: String, text: String, agent: String?, title: String? = nil, mentions: [String]) -> ClientID? {
+    public func start(
+        page: String, channel: String, words: String, text: String, agent: String?, title: String? = nil, mentions: [String], refs: [MessageRef] = []
+    ) -> ClientID? {
         if let held = starts[page] {
-            if held.text == text, held.channel == channel {
+            if held.text == text, held.channel == channel, held.refs == refs {
                 store.retry(held.client)
                 drafts.keep(words, for: page)
                 return held.client
             }
             store.discard(held.client)
         }
-        guard let client = store.startThread(in: channel, text: text, title: title, mentions: mentions) else { return nil }
-        starts[page] = Start(client: client, channel: channel, words: words, text: text, agent: agent, shown: true)
+        guard let client = store.startThread(in: channel, text: text, title: title, mentions: mentions, refs: refs) else { return nil }
+        starts[page] = Start(client: client, channel: channel, words: words, text: text, agent: agent, refs: refs, shown: true)
         refusals[page] = nil
         drafts.keep(words, for: page)
         return client

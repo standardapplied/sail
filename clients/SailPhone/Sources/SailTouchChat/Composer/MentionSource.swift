@@ -1,4 +1,6 @@
 import Foundation
+import SailAPI
+import SailPanels
 
 /// A member the `@` list offers: a person or an agent.
 public struct MentionCandidate: Identifiable, Equatable, Sendable {
@@ -42,8 +44,69 @@ public struct MentionSource: Sendable {
     }
 }
 
+/// What a send hands on: the words as Markdown (a mention as its member's id, a reference as its label's words), the things they
+/// refer to, each once, in the order they stand, and the words as a draft keeps them (each reference the link it is kept by), for a
+/// page that keeps what was sent as its draft until the server takes it.
+public struct ComposerMessage: Equatable, Sendable {
+    public let markdown: String
+    public let refs: [MessageRef]
+    public let draft: String
+
+    public init(markdown: String, refs: [MessageRef] = [], draft: String? = nil) {
+        self.markdown = markdown
+        self.refs = refs
+        self.draft = draft ?? markdown
+    }
+}
+
+/// What the `@` list offers below its people and agents (WIRE.md 4zg): its groups of things for what is typed and how many things
+/// the words refer to already (``ReferenceListing``), the line under it while nothing is typed; told what is typed after the `@` as it
+/// changes (nil, the list closed), which asks what a list needs (a search, the thread's artifacts, the company's skills); and Start
+/// for a stopped computer whose files it would offer. Closures, so the live session, a gallery and a test each bring their own.
+public struct ReferenceSource: Sendable {
+    public var list: @MainActor (_ typed: String, _ held: Int) -> ReferenceList
+    public var typing: @MainActor (String?) -> Void
+    public var startComputer: @MainActor () -> Void
+
+    public init(
+        list: @escaping @MainActor (_ typed: String, _ held: Int) -> ReferenceList, typing: @escaping @MainActor (String?) -> Void = { _ in },
+        startComputer: @escaping @MainActor () -> Void = {}
+    ) {
+        self.list = list
+        self.typing = typing
+        self.startComputer = startComputer
+    }
+
+    /// Nothing to refer to.
+    public static let none = ReferenceSource(list: { _, _ in ReferenceList() })
+}
+
+/// The things the `@` list shows: its groups, the line under them while nothing is typed, and whether the words already refer to as
+/// many things as a message may (then no group is offered, and one line says why).
+public struct ReferenceList: Equatable, Sendable {
+    public var groups: [ReferenceGroup]
+    public var hint: String?
+    public var full: Bool
+
+    public init(groups: [ReferenceGroup] = [], hint: String? = nil, full: Bool = false) {
+        self.groups = groups
+        self.hint = hint
+        self.full = full
+    }
+
+    /// Nothing to show.
+    public var isEmpty: Bool {
+        groups.isEmpty && hint == nil && !full
+    }
+
+    /// The first thing offered: what a hardware Return picks where no member is listed.
+    public var first: ReferenceOption? {
+        groups.lazy.flatMap(\.options).first
+    }
+}
+
 /// Where a thread's unsent words are kept: read when the composer opens on a thread, written as they change. Markdown, a mention
-/// as its member's id.
+/// as its member's id, a reference as the link a draft keeps it by (``ComposerDraft``).
 public struct ComposerDrafts: Sendable {
     public var load: @MainActor (String) -> String?
     public var save: @MainActor (String, String) -> Void

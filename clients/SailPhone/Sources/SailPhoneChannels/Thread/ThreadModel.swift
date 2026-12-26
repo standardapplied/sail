@@ -183,6 +183,15 @@ final class ThreadModel {
         ThreadComposerSpec.of(screen: screen, thread: held, channel: channel, members: members, me: me)
     }
 
+    /// What the `@` list finds to refer to in this thread: its artifacts, its channel's artifacts and threads, the company's skills, and
+    /// its files as ``filesOffer`` says (none until the files reader is joined).
+    private(set) lazy var finder = ReferenceFinder(
+        session: session, thread: id, channel: { [weak self] in self?.held?.channelID }, files: { [weak self] in self?.filesOffer ?? .absent }
+    )
+
+    /// The files the `@` list offers: a launch's, or none.
+    var filesOffer: ReferenceFiles?
+
     /// The `@` list for this thread: its channel's members, the agents it offers as the thread's owner and agents allow.
     func mentions() -> MentionSource {
         let reach = held.map { AgentReach(thread: AgentReach.Thread($0), me: me) }
@@ -230,7 +239,9 @@ final class ThreadModel {
                 session.watch(.spoken)
                 return session.store.speakingLine()
             }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), activity: self.activity(for: screen), composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
-            drafts: ComposerDrafts(drafts), actions: actions, loadOlder: { [id] in if store.failed[.thread(id)] != nil { store.retry(.thread(id)) } else { store.older() } }, send: { [weak self] text in self?.send(text, queueing: queueing) },
+            references: finder.source, drafts: ComposerDrafts(drafts), actions: actions,
+            loadOlder: { [id] in if store.failed[.thread(id)] != nil { store.retry(.thread(id)) } else { store.older() } },
+            send: { [weak self] (message: ComposerMessage) -> Void in self?.send(message.markdown, queueing: queueing, refs: message.refs) },
             stop: { store.interrupt() }, atEnd: atEnd
         )
     }
@@ -240,12 +251,13 @@ final class ThreadModel {
         error.map { ThreadWords.unread + "\n" + $0.description }
     }
 
-    /// Posts `text` in the thread, queued behind the agent's step while its turn is open, naming whom its words mention. Its
-    /// draft is let go once the store has taken the post (which shows at once, and says if the server did not take it).
+    /// Posts `text` in the thread, queued behind the agent's step while its turn is open, naming whom its words mention and
+    /// referring to `refs`. Its draft is let go once the store has taken the post (which shows at once, says if the server did not
+    /// take it, and sends the same refs again on Try again).
     @discardableResult
-    func send(_ text: String, queueing: Bool) -> Bool {
+    func send(_ text: String, queueing: Bool, refs: [MessageRef] = []) -> Bool {
         guard text.contains(where: { !$0.isWhitespace }) else { return false }
-        guard store.post(text, when: queueing ? .afterThisStep : .now, mentions: ThreadComposerSpec.named(in: text)) != nil else { return false }
+        guard store.post(text, when: queueing ? .afterThisStep : .now, mentions: ThreadComposerSpec.named(in: text), refs: refs) != nil else { return false }
         drafts.drop(id)
         return true
     }

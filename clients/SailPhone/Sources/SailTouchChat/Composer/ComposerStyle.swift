@@ -69,20 +69,32 @@ enum ComposerStyle {
     }
 
     /// `text` as what a person composed: each paragraph a line of its kind, its words in runs of one style, a code line's words
-    /// plain; each mention a run of its own that mentions its member (one in code is code's words); the empty paragraph a text
-    /// ends in is a line of `last`, the kind the field holds for it.
-    static func composed(_ text: NSAttributedString, last: ComposedText.Kind) -> ComposedText {
+    /// plain; each mention a run of its own that mentions its member (one in code is code's words); each reference its label's words
+    /// in the style around it, or, where `marking` names it, a run of its own that mentions what `marking` says (the mark a draft keeps,
+    /// ``ComposerDraft``); the empty paragraph a text ends in is a line of `last`, the kind the field holds for it. No glyph's character
+    /// is ever in what it says.
+    static func composed(_ text: NSAttributedString, last: ComposedText.Kind, marking: ((ComposerReference) -> String)? = nil) -> ComposedText {
         let string = text.string as NSString
         var lines: [ComposedText.Line] = [], at = 0
         while at < string.length {
             let paragraph = paragraph(of: string, at: at), kind = kind(text.attributes(at: at, effectiveRange: nil))
-            var spans: [ComposedText.Span] = [], joins: Inline?
+            var spans: [ComposedText.Span] = [], joins: Inline?, through = 0
             if paragraph.words.length > 0 {
-                text.enumerateAttributes(in: paragraph.words) { attributes, range, _ in
-                    let style = kind == .code ? Inline() : Inline(attributes), words = string.substring(with: range)
-                    if kind != .code, let ref = attributes[mention] as? MentionRef, ref.shown == words {
-                        spans.append(ComposedText.Span(words, strong: style.strong, emphasis: style.emphasis, struck: style.struck, code: false, link: style.link, mention: ref.id))
+                text.enumerateAttributes(in: paragraph.words) { attributes, piece, _ in
+                    // A reference's glyph is a run of its own (its attachment): the unit is read whole, from its mention's whole range.
+                    guard piece.location >= through else { return }
+                    let range = Self.unitRange(text, at: piece, within: paragraph.words) ?? piece
+                    through = NSMaxRange(range)
+                    let style = kind == .code ? Inline() : Inline(attributes)
+                    let raw = string.substring(with: range)
+                    let ref = attributes[mention] as? MentionRef
+                    let whole = ref?.shown == raw
+                    let words = Self.words(raw, of: ref, whole: whole)
+                    if kind != .code, let ref, whole, let id = Self.marked(ref, by: marking) {
+                        spans.append(ComposedText.Span(words, strong: style.strong, emphasis: style.emphasis, struck: style.struck, code: false, link: style.link, mention: id))
                         joins = nil
+                    } else if words.isEmpty {
+                        return
                     } else if style == joins {
                         spans[spans.count - 1].text += words
                     } else {
@@ -98,9 +110,34 @@ enum ComposerStyle {
         return ComposedText(lines)
     }
 
+    /// The whole of the unit a run at `piece` is part of, where it is a reference's, within `paragraph`.
+    private static func unitRange(_ text: NSAttributedString, at piece: NSRange, within paragraph: NSRange) -> NSRange? {
+        var whole = NSRange(location: 0, length: 0)
+        guard (text.attribute(mention, at: piece.location, longestEffectiveRange: &whole, in: paragraph) as? MentionRef)?.reference != nil else { return nil }
+        return whole
+    }
+
+    /// What a run says: a whole reference its label, any other run its words without a glyph's character.
+    private static func words(_ raw: String, of ref: MentionRef?, whole: Bool) -> String {
+        if whole, let reference = ref?.reference { return reference.label }
+        return glyphless(raw)
+    }
+
+    /// The id a whole unit is written under as a run of its own: a mention's member, a reference's draft mark; nil for a reference
+    /// written as words.
+    private static func marked(_ ref: MentionRef, by marking: ((ComposerReference) -> String)?) -> String? {
+        guard let reference = ref.reference else { return ref.id }
+        return marking?(reference)
+    }
+
+    /// `text` without a glyph's character: the words a cut reference left.
+    static func glyphless(_ text: String) -> String {
+        text.contains("\u{FFFC}") ? text.replacingOccurrences(of: "\u{FFFC}", with: "") : text
+    }
+
     /// `composed` as the storage holds it, with its styles and nothing else, and the kind of its last line, which the field holds
-    /// where that line is empty.
-    static func styled(_ composed: ComposedText) -> (text: NSAttributedString, last: ComposedText.Kind) {
+    /// where that line is empty. A run that mentions an id `references` holds stands as that reference, its glyph and its label.
+    static func styled(_ composed: ComposedText, references: [String: ComposerReference] = [:]) -> (text: NSAttributedString, last: ComposedText.Kind) {
         let text = NSMutableAttributedString()
         for (index, line) in composed.lines.enumerated() {
             let kind: [NSAttributedString.Key: Any] = [Self.kind: line.kind.boxed]
@@ -108,6 +145,10 @@ enum ComposerStyle {
                 var style = Inline()
                 if line.kind != .code { (style.strong, style.emphasis, style.struck, style.code, style.link) = (span.strong, span.emphasis, span.struck, span.code, span.link) }
                 var attributes = kind.merging(style.attributes) { $1 }
+                if let id = span.mention, let reference = references[id] {
+                    text.append(unit(reference, attributes: attributes))
+                    continue
+                }
                 if let id = span.mention, line.kind != .code { attributes[mention] = MentionRef(id: id, shown: span.text) }
                 text.append(NSAttributedString(string: span.text, attributes: attributes))
             }
@@ -117,15 +158,35 @@ enum ComposerStyle {
     }
 }
 
-/// A mention standing in the text: whose it is, and the words that stand for them, `@` and their name, as they were put there. A
-/// reference of its own for each, so two mentions side by side are two runs.
+extension ComposerStyle {
+    /// `reference` as the field holds it, in `attributes`: its glyph's character, then its label, one unit (``mention``).
+    static func unit(_ reference: ComposerReference, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let unit = NSMutableAttributedString(string: reference.shown, attributes: attributes)
+        unit.addAttribute(.attachment, value: ReferenceGlyph(reference.symbol), range: NSRange(location: 0, length: 1))
+        unit.addAttribute(mention, value: MentionRef(reference), range: NSRange(location: 0, length: unit.length))
+        return unit
+    }
+}
+
+/// A mention standing in the text: whose it is, and the words that stand for them, `@` and their name, as they were put there; or a
+/// thing referred to, standing as its glyph and its label (``ComposerReference``). A reference of its own for each, so two units side
+/// by side are two runs. Both are one unit to every edit: put in whole, deleted whole, never typed into.
 final class MentionRef: NSObject, @unchecked Sendable {
     let id: String
     let shown: String
+    /// The thing it refers to, where it is a reference and no member's mention.
+    let reference: ComposerReference?
 
     init(id: String, shown: String) {
         self.id = id
         self.shown = shown
+        reference = nil
+    }
+
+    init(_ reference: ComposerReference) {
+        id = reference.ref.kind.rawValue + ":" + reference.ref.id
+        shown = reference.shown
+        self.reference = reference
     }
 }
 

@@ -174,7 +174,7 @@ private struct RefChip: View {
 }
 
 /// A press that dims what it presses, as the system's own plain buttons do.
-private struct PressDims: ButtonStyle {
+struct PressDims: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }

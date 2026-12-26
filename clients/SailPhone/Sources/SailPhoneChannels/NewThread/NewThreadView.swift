@@ -109,8 +109,8 @@ public struct NewThreadView: View {
     private func composer() -> some View {
         let busy = model.busy
         return ComposerView(
-            thread: draftKey, facts: ComposerFacts(model.spec, unsendable: model.unsendable), mentions: model.mentions, drafts: ComposerDrafts(session.drafts),
-            autofocus: autofocus, send: { words in model.start(words) }, stop: {}
+            thread: draftKey, facts: ComposerFacts(model.spec, unsendable: model.unsendable), mentions: model.mentions, references: model.finder.source,
+            drafts: ComposerDrafts(session.drafts), autofocus: autofocus, send: { (message: ComposerMessage) -> Void in model.start(message) }, stop: {}
         ) {
             NewThreadChips(channel: model.channelRow?.name, answers: answers, chooseChannel: { open(.channel) }, chooseAgent: { open(.agent) })
                 .disabled(busy)

@@ -1,3 +1,5 @@
+import SailPanels
+
 /// What the one who composes the app asks the channels' screens to open with. The app itself asks nothing.
 public struct ChannelsLaunch: Equatable, Sendable {
     /// Home starts at the end of its list.
@@ -31,6 +33,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var searchRecents: [String] = []
     /// A channel's page opens its search, narrowed to it, as it shows.
     public var searchOpens = false
+    /// A thread's `@` list offers these files, in place of the files it offers (none until a reader of the thread's files is joined).
+    public var referenceFiles: ReferenceFiles?
 
     public enum Activity: Equatable, Sendable {
         case medium, large

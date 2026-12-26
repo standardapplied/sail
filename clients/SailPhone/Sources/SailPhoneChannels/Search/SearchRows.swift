@@ -1,5 +1,6 @@
 import SailDesign
 import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -211,34 +212,22 @@ private struct SearchPlace: View {
     }
 }
 
-/// Words found, set in `style` and `ink`, the query's words in them in the style's semibold and the `marking` ink: the design's own
-/// three weights, never a bold of the system's. Scaled with Dynamic Type as ``SwiftUI/View/sailText(_:)`` scales its text.
+/// Words found, set in `style` and `ink`, the query's words in them in the style's semibold and the `marking` ink (``MarkedWords``).
 struct SearchMarkedText: View {
     let marked: SearchLines.Marked
     let style: TextStyle<TextFace.Sans>
     let ink: Tint
     let marking: Tint
-    @ScaledMetric private var size: Double
 
     init(_ marked: SearchLines.Marked, style: TextStyle<TextFace.Sans>, ink: Tint, marking: Tint) {
         self.marked = marked
         self.style = style
         self.ink = ink
         self.marking = marking
-        _size = ScaledMetric(wrappedValue: TouchScale.points(style.size), relativeTo: .body)
     }
 
     var body: some View {
-        var words = AttributedString(marked.text)
-        words.font = Font(TouchFont.sans(style, size: size))
-        words.foregroundColor = Color(ink)
-        let strong = Font(TouchFont.sans(style.weighted(.semibold), size: size))
-        for mark in marked.marks {
-            guard let range = Range(mark, in: words) else { continue }
-            words[range].font = strong
-            words[range].foregroundColor = Color(marking)
-        }
-        return Text(words).kerning(style.tracking * size)
+        MarkedWords(text: marked.text, marks: marked.marks, style: style, ink: ink, marking: marking)
     }
 }
 

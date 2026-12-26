@@ -102,10 +102,10 @@ struct ComposerTests {
         let text = ComposedText(Array(sample().lines.dropLast()))
         let kept = text.markdown
         #expect(kept.contains("<@p-jon>"))
-        let back = ComposerDraft.composed(kept) { $0 == "p-jon" ? "Jon Ellis" : nil }
+        let back = ComposerDraft.composed(kept) { $0 == "p-jon" ? "Jon Ellis" : nil }.text
         #expect(back.lines[0].spans.contains(.init("@Jon Ellis", mention: "p-jon")))
         #expect(back.markdown == kept)
-        let renamed = ComposerDraft.composed(kept) { $0 == "p-jon" ? "Jonathan" : nil }
+        let renamed = ComposerDraft.composed(kept) { $0 == "p-jon" ? "Jonathan" : nil }.text
         #expect(renamed.lines[0].spans.contains(.init("@Jonathan", mention: "p-jon")))
     }
 

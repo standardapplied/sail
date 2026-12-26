@@ -118,6 +118,24 @@ struct ComposerDress {
         return kinds
     }
 
+    /// How far a reference's glyph stands from its label.
+    static let glyphGap = Look.Space.xs
+
+    /// Each reference's glyph in `range` drawn for the look and the type size in force: a symbol in the quiet ink, its height the
+    /// body's capitals and a little more, standing on the words' middle, ``glyphGap`` before the label.
+    private func dressGlyphs(_ storage: NSMutableAttributedString, in range: NSRange) {
+        storage.enumerateAttribute(.attachment, in: range) { value, at, _ in
+            guard let glyph = value as? ReferenceGlyph else { return }
+            let configuration = UIImage.SymbolConfiguration(pointSize: (body.pointSize * 0.8).rounded(), weight: .medium)
+            let image = UIImage(systemName: glyph.symbol.rawValue, withConfiguration: configuration)?.withTintColor(UIColor(look.textSecondary), renderingMode: .alwaysOriginal)
+            glyph.image = image
+            let size = image?.size ?? .zero
+            glyph.bounds = CGRect(x: 0, y: ((body.capHeight - size.height) / 2).rounded(), width: size.width, height: size.height)
+            storage.addAttribute(.attachment, value: glyph, range: at)
+            storage.addAttribute(.kern, value: Self.glyphGap, range: at)
+        }
+    }
+
     private mutating func dress(_ storage: NSMutableAttributedString, _ paragraph: (whole: NSRange, words: NSRange), kind: ComposedText.Kind, after previous: ComposedText.Kind?, keepingUnderlines: Bool) {
         let whole = paragraph.whole, words = paragraph.words
         storage.addAttribute(ComposerStyle.kind, value: kind.boxed, range: whole)
@@ -127,6 +145,7 @@ struct ComposerDress {
         storage.addAttribute(.baselineOffset, value: rise, range: whole)
         storage.removeAttribute(.strikethroughStyle, range: whole)
         if !keepingUnderlines { storage.removeAttribute(.underlineStyle, range: whole) }
+        dressGlyphs(storage, in: words)
         guard kind != .code, words.length > 0 else { return }
         storage.enumerateAttributes(in: words) { attributes, range, _ in
             let style = ComposerStyle.Inline(attributes), mention = attributes[ComposerStyle.mention] != nil
