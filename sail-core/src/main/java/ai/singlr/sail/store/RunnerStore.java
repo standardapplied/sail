@@ -203,7 +203,11 @@ public final class RunnerStore {
 
   private static final String MARK_OFFLINE_SQL =
       "UPDATE runners SET status = 'offline'"
-          + " WHERE id = ?1 AND revoked_at IS NULL AND status <> 'offline'";
+          + " WHERE id = ?1 AND revoked_at IS NULL AND status = 'online'";
+
+  private static final String MARK_DRAINING_SQL =
+      "UPDATE runners SET status = 'draining'"
+          + " WHERE id = ?1 AND revoked_at IS NULL AND status <> 'draining'";
 
   private static final String REVOKE_SQL =
       "UPDATE runners SET revoked_at = ?2, status = 'offline'"
@@ -329,6 +333,26 @@ public final class RunnerStore {
     return db.transaction(
         () -> {
           db.execute(MARK_OFFLINE_SQL, id);
+          if (db.changes() == 0) {
+            return Optional.empty();
+          }
+          var updated = db.queryOne(BY_ID_SQL, RunnerStore::map, id).orElseThrow();
+          streamLog.append(
+              audienceOf(updated),
+              StreamLog.EventType.RUNNER_CHANGED,
+              updated.toObject(),
+              clock.instant());
+          return Optional.of(updated);
+        });
+  }
+
+  public Optional<Runner> markDraining(String id) {
+    if (Strings.isBlank(id)) {
+      return Optional.empty();
+    }
+    return db.transaction(
+        () -> {
+          db.execute(MARK_DRAINING_SQL, id);
           if (db.changes() == 0) {
             return Optional.empty();
           }

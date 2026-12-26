@@ -29,6 +29,7 @@ import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Dependency bundle wiring Native Portals, ZFS Checkpoints and Workspace Document Redline Diff onto
@@ -206,9 +207,13 @@ public final class PortalsAndDocs {
   /** Updates the cached {@code computer.changed_files} counter when the backend reports one. */
   static void refreshChangedFiles(
       MessagingRouter.Stores stores, String threadId, DocumentBackend backend, String container) {
-    backend
-        .changedFileCount(container)
-        .ifPresent(count -> stores.computers().setChangedFiles(threadId, count));
+    updateChangedFiles(stores, threadId, backend.changedFileCount(container));
+  }
+
+  /** Persists a precomputed {@code computer.changed_files} count when present. */
+  static void updateChangedFiles(
+      MessagingRouter.Stores stores, String threadId, Optional<Integer> count) {
+    count.ifPresent(value -> stores.computers().setChangedFiles(threadId, value));
   }
 
   static String containerName(ThreadStore.Computer computer) {

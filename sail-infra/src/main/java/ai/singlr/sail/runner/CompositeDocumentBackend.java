@@ -14,10 +14,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -69,9 +71,15 @@ public final class CompositeDocumentBackend implements DocumentBackend {
   @Override
   public List<WorkspaceFile> listWorkspaceFiles(String containerName, int maxDepth, int maxFiles)
       throws IOException, InterruptedException, TimeoutException {
+    return listWorkspaceWithChanges(containerName, maxDepth, maxFiles).files();
+  }
+
+  @Override
+  public WorkspaceListing listWorkspaceWithChanges(String containerName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
     var assigned = runners.findAssignedByContainer(containerName);
     if (assigned.isEmpty()) {
-      return local.listWorkspaceFiles(containerName, maxDepth, maxFiles);
+      return local.listWorkspaceWithChanges(containerName, maxDepth, maxFiles);
     }
     var target = assigned.get();
     var res =
@@ -100,7 +108,19 @@ public final class CompositeDocumentBackend implements DocumentBackend {
         }
       }
     }
-    return out;
+    var changed = new LinkedHashSet<String>();
+    if (res.get("changed_files") instanceof List<?> changedList) {
+      for (var item : changedList) {
+        if (item instanceof String path && !path.isEmpty()) {
+          changed.add(path);
+        }
+      }
+    }
+    var changedCount =
+        res.get("changed_count") instanceof Number n
+            ? Optional.of(Math.max(0, n.intValue()))
+            : Optional.<Integer>empty();
+    return new WorkspaceListing(out, Set.copyOf(changed), changedCount);
   }
 
   @Override
@@ -220,6 +240,15 @@ public final class CompositeDocumentBackend implements DocumentBackend {
       }
       default -> new FileRead.Missing();
     };
+  }
+
+  @Override
+  public Set<String> changedFiles(String containerName) {
+    var assigned = runners.findAssignedByContainer(containerName);
+    if (assigned.isEmpty()) {
+      return local.changedFiles(containerName);
+    }
+    return Set.of();
   }
 
   @Override

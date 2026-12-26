@@ -5,6 +5,7 @@ extension Route {
     package static let companyAgents = ["v1", "company", "agents"]
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
+    package static let personalSkills = ["v1", "me", "skills"]
     package static let integrations = ["v1", "integrations"]
     package static let runners = ["v1", "runners"]
 }
@@ -437,25 +438,31 @@ public struct Skills: Codable, Equatable, Sendable {
     }
 }
 
-/// A company skill as Configure lists it: its name, what it is for, and whether every channel takes it.
+/// A company or personal skill as Configure lists it: its name, what it is for, whether every channel takes it, and who last changed it (`updatedByName`, W4).
 public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let slug: String
     public let name: String
     public let description: String?
     public let autoAttach: Bool
+    public let updatedByName: String?
 
-    public init(id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool) {
+    public init(
+        id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool,
+        updatedByName: String? = nil
+    ) {
         self.id = id
         self.slug = slug
         self.name = name
         self.description = description
         self.autoAttach = autoAttach
+        self.updatedByName = updatedByName
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, slug, name, description
         case autoAttach = "auto_attach"
+        case updatedByName = "updated_by_name"
     }
 }
 
@@ -540,7 +547,7 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
 /// one, so a list of that kind is read again.
 public struct FoundationChange: Codable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case routine, skill, integration, agent
+        case routine, skill, integration, agent, connector
     }
 
     public let kind: Open<Kind>
@@ -617,6 +624,11 @@ extension Endpoint where Response == NoContent {
 extension Endpoint where Response == Skills {
     public static var skills: Self {
         Self(.get, Route.skills)
+    }
+
+    /// The caller's own personal skills (`GET /v1/me/skills`, WIRE.md 4x, W2).
+    public static var personalSkills: Self {
+        Self(.get, Route.personalSkills)
     }
 }
 

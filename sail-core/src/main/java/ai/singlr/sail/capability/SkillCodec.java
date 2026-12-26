@@ -28,7 +28,12 @@ final class SkillCodec {
   static final String SKILL_COLS =
       """
       s.id, s.slug, s.name, s.description, s.scope, s.person_id, s.version, s.content_md,
-      s.content_sha256, s.auto_attach, s.created_by, s.updated_by, s.created_at, s.updated_at""";
+      s.content_sha256, s.auto_attach, s.created_by, s.updated_by, s.created_at, s.updated_at,
+      COALESCE(
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.id = s.updated_by),
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.handle = s.updated_by))""";
 
   private SkillCodec() {}
 
@@ -140,7 +145,8 @@ final class SkillCodec {
         row.text(10),
         row.text(11),
         row.instant(12),
-        row.instant(13));
+        row.instant(13),
+        row.text(14));
   }
 
   static SkillVersion mapVersion(Sqlite.Row row) {

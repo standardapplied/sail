@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000164/computer/checkpoints/cp_missing"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "Checkpoint not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

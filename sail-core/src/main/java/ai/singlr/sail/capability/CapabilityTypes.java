@@ -101,10 +101,45 @@ public final class CapabilityTypes {
       String createdBy,
       String updatedBy,
       Instant createdAt,
-      Instant updatedAt) {
+      Instant updatedAt,
+      String updatedByName) {
 
     public Skill {
       scope = scope == null ? SkillScope.COMPANY : scope;
+    }
+
+    /** Backwards-compatible constructor without resolved {@code updatedByName}. */
+    public Skill(
+        String id,
+        String slug,
+        String name,
+        String description,
+        SkillScope scope,
+        String personId,
+        int version,
+        String contentMd,
+        String contentSha256,
+        boolean autoAttach,
+        String createdBy,
+        String updatedBy,
+        Instant createdAt,
+        Instant updatedAt) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          scope,
+          personId,
+          version,
+          contentMd,
+          contentSha256,
+          autoAttach,
+          createdBy,
+          updatedBy,
+          createdAt,
+          updatedAt,
+          null);
     }
 
     /** Backwards-compatible constructor for company-scoped skills. */
@@ -135,7 +170,8 @@ public final class CapabilityTypes {
           createdBy,
           updatedBy,
           createdAt,
-          updatedAt);
+          updatedAt,
+          null);
     }
   }
 
