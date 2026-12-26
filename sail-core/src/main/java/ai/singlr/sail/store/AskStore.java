@@ -273,6 +273,7 @@ public final class AskStore {
                       db, open.channelId(), Arrays.asList(open.ownerId(), open.taskNeeds()))
                   : Map.<String, Boolean>of();
           withdrawAsked(open, requestId, audience, at);
+          var flippedViewers = CountsChanged.readViewersOfRootThread(db, open.threadId(), "");
           var wokeWritten =
               RoutineWokeNote.ensureInTx(
                   db, streamLog, open.threadId(), open.agent(), open.wakeId(), at);
@@ -297,7 +298,7 @@ public final class AskStore {
                   null,
                   detail,
                   0L);
-          var written = MessageWrite.into(db, streamLog, audience, message, List.of());
+          var written = MessageWrite.into(db, streamLog, audience, message, List.of(), false, "");
           if (open.openAskTo() == null) {
             db.execute(UPDATE_OPEN_ASK_TO_SQL, open.ownerId(), open.threadId());
           }
@@ -313,6 +314,9 @@ public final class AskStore {
               ApprovalDetail.approvalInboxDetailJson(approval));
           if (!beforeNeedsYou.isEmpty()) {
             ChannelNeedsYou.announceFlips(db, streamLog, open.channelId(), beforeNeedsYou, at);
+          }
+          if (!flippedViewers.isEmpty()) {
+            CountsChanged.announceForPeople(db, streamLog, flippedViewers, at);
           }
           return Optional.of(written);
         });
@@ -639,7 +643,9 @@ public final class AskStore {
                   ? ChannelNeedsYou.snapshot(
                       db, threadAccess.channelId(), Arrays.asList(row.openAskTo(), row.taskNeeds()))
                   : Map.<String, Boolean>of();
-          var written = MessageWrite.into(db, streamLog, audience, answerMessage, List.of());
+          var flippedViewers = CountsChanged.readViewersOfRootThread(db, threadId, personId);
+          var written =
+              MessageWrite.into(db, streamLog, audience, answerMessage, List.of(), false, personId);
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), written);
           var updatedDetail =
               AskDetail.withAnswered(row.message().detail(), personId, reply, answerId);
@@ -659,6 +665,12 @@ public final class AskStore {
           if (!beforeNeedsYou.isEmpty()) {
             ChannelNeedsYou.announceFlips(
                 db, streamLog, threadAccess.channelId(), beforeNeedsYou, at);
+          }
+          if (threadAccess.root() && threadAccess.unread()) {
+            CountsChanged.announceForPerson(db, streamLog, personId, at);
+          }
+          if (!flippedViewers.isEmpty()) {
+            CountsChanged.announceForPeople(db, streamLog, flippedViewers, at);
           }
           if (onCreatedInTx != null) {
             onCreatedInTx.run();

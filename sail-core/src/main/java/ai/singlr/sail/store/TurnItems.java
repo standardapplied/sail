@@ -214,7 +214,9 @@ public final class TurnItems {
               null,
               folded.clipped() ? CLIPPED_DETAIL : null,
               0L),
-          List.of());
+          List.of(),
+          false,
+          "");
     }
     if (folded.steps() > 0L) {
       nextSeq++;
@@ -242,7 +244,9 @@ public final class TurnItems {
               seconds,
               stepsDetail(billingSource, usage),
               0L),
-          List.of());
+          List.of(),
+          false,
+          "");
     }
     for (var note : folded.notes()) {
       nextSeq++;
@@ -266,7 +270,9 @@ public final class TurnItems {
               null,
               note.detail(),
               0L),
-          List.of());
+          List.of(),
+          false,
+          "");
     }
   }
 

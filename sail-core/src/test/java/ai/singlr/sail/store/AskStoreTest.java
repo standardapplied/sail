@@ -266,7 +266,8 @@ class AskStoreTest {
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.THREAD_CHANGED,
             StreamLog.EventType.INBOX_ADDED,
-            StreamLog.EventType.CHANNEL_CHANGED),
+            StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         events.stream().map(StreamLog.Event::type).toList());
     assertEquals(StreamLog.Audience.thread(channelId, open.id(), null), audiences.getFirst());
     assertEquals(audiences.getFirst(), audiences.get(1));
@@ -521,7 +522,8 @@ class AskStoreTest {
             StreamLog.EventType.THREAD_CHANGED,
             StreamLog.EventType.THREAD_READ,
             StreamLog.EventType.INBOX_REMOVED,
-            StreamLog.EventType.CHANNEL_CHANGED),
+            StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         events.stream().map(StreamLog.Event::type).toList());
     assertNull(events.get(2).personId(), "the thread's change is told to everyone who sees it");
     assertEquals(false, objectOf(events.get(2)).containsKey("ask"));
@@ -748,8 +750,9 @@ class AskStoreTest {
         List.of(
             StreamLog.EventType.THREAD_CHANGED,
             StreamLog.EventType.THREAD_READ,
-            StreamLog.EventType.INBOX_REMOVED),
-        events.subList(events.size() - 3, events.size()).stream()
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED),
+        events.subList(events.size() - 4, events.size()).stream()
             .map(StreamLog.Event::type)
             .toList());
     assertEquals(wire(secondOpen), objectOf(lastThreadChanged()).get("ask"));
@@ -820,17 +823,20 @@ class AskStoreTest {
         threads.threads(carol, channelId, null, 50).value().threads().stream()
             .noneMatch(seen -> seen.id().equals(secret.id())));
     assertThrows(MessagingNotFoundException.class, () -> threads.thread(carol, secret.id()));
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, events.get(events.size() - 3).type());
+    assertEquals(StreamLog.EventType.THREAD_CHANGED, events.get(events.size() - 4).type());
     assertEquals(
         Set.of(ada, bob),
-        Set.copyOf(audiences.get(audiences.size() - 3).participants()),
+        Set.copyOf(audiences.get(audiences.size() - 4).participants()),
         "told as the thread is");
-    assertEquals(StreamLog.EventType.INBOX_ADDED, events.get(events.size() - 2).type());
+    assertEquals(StreamLog.EventType.INBOX_ADDED, events.get(events.size() - 3).type());
     assertEquals(
         StreamLog.Audience.person(channelId, secret.id(), ada),
-        audiences.get(audiences.size() - 2));
-    assertEquals(StreamLog.EventType.CHANNEL_CHANGED, events.getLast().type());
-    assertEquals(StreamLog.Audience.person(channelId, null, ada), audiences.getLast());
+        audiences.get(audiences.size() - 3));
+    assertEquals(StreamLog.EventType.CHANNEL_CHANGED, events.get(events.size() - 2).type());
+    assertEquals(
+        StreamLog.Audience.person(channelId, null, ada), audiences.get(audiences.size() - 2));
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, events.getLast().type());
+    assertEquals(StreamLog.Audience.personOnly(ada), audiences.getLast());
   }
 
   private StreamLog.Event lastThreadChanged() {

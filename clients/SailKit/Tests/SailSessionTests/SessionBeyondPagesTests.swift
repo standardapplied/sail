@@ -150,7 +150,11 @@ private let listed = "00000000-0000-7000-8000-000000000004"
 private func firstPage(_ bench: Bench) async throws -> StreamDesk.Opened {
     let stream = try await bench.launch(unread: false)
     bench.store.open(channel: channelID)
-    try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").answer(try Wire.answer("channel-threads-first-page", seq: 25))
+    try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").answer(try Wire.answer("channel-threads-first-page", seq: 25) { page in
+        var threads = page["threads"] as? [[String: Any]] ?? []
+        if !threads.isEmpty { threads[0]["activity"] = 25 }
+        page["threads"] = threads
+    })
     try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 25))
     await bench.until { bench.store.threads[channelID] != nil }
     return stream

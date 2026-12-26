@@ -73,9 +73,11 @@ final class ArtifactEvents {
       ArtifactStore.Artifact artifact,
       ResolvedScope resolved,
       Instant now) {
+    var flippedViewers = List.<String>of();
     if (resolved.threadId() != null
         && artifact.scope() != ArtifactKinds.Scope.PERSON
         && canPostPublishNote(db, resolved.threadId(), resolved.channelId(), artifact.ownerId())) {
+      flippedViewers = CountsChanged.readViewersOfRootThread(db, resolved.threadId(), "");
       var detail = new LinkedHashMap<String, Object>();
       detail.put("reason", "artifact_published");
       detail.put("artifact_id", artifact.id());
@@ -90,11 +92,15 @@ final class ArtifactEvents {
           "Published artifact: " + artifact.title(),
           YamlUtil.dumpJson(detail),
           now,
-          resolved.channelId());
+          resolved.channelId(),
+          false);
     }
     if (resolved.audience() != null) {
-      return streamLog.append(
+      streamLog.append(
           resolved.audience(), StreamLog.EventType.ARTIFACT_PUBLISHED, artifact.toWire(), now);
+    }
+    if (!flippedViewers.isEmpty()) {
+      CountsChanged.announceForPeople(db, streamLog, flippedViewers, now);
     }
     return streamLog.position();
   }

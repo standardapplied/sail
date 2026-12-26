@@ -8,7 +8,7 @@
   },
   "response": {
     "body": {
-      "activity": 7,
+      "activity": 8,
       "channel": {
         "id": "00000000-0000-7000-8000-000000000001",
         "unread": true
@@ -39,7 +39,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "8"
+      "seq": "9"
     },
     "status": 200
   }

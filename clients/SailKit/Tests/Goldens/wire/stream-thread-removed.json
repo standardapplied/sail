@@ -2,7 +2,7 @@
   "data": {
     "channel_id": "00000000-0000-7000-8000-000000000001",
     "object": {
-      "activity": 20,
+      "activity": 24,
       "channel": {
         "id": "00000000-0000-7000-8000-000000000001",
         "unread": false
@@ -34,5 +34,5 @@
     "type": "thread.removed"
   },
   "event": "change",
-  "id": 23
+  "id": 29
 }

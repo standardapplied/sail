@@ -5,7 +5,7 @@
   },
   "response": {
     "body": {
-      "activity": 33,
+      "activity": 42,
       "channel_id": "00000000-0000-7000-8000-000000000005",
       "client_id": "th-agent-2",
       "computer": {
@@ -31,7 +31,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "36"
+      "seq": "45"
     },
     "status": 200
   }

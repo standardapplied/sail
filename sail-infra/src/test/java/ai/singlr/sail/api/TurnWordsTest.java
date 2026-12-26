@@ -317,9 +317,9 @@ class TurnWordsTest {
     secretWords.flush();
 
     var bobAfterThreadRemove = drainAll(bobConn);
-    assertEquals(1, bobAfterThreadRemove.size());
     assertEquals(
-        StreamLog.EventType.THREAD_REMOVED, bobAfterThreadRemove.getFirst().event().type());
+        List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.COUNTS_CHANGED),
+        bobAfterThreadRemove.stream().map(d -> d.event().type()).toList());
     assertEquals(2, drainWords(adaConn).size());
 
     openWords.say("open-queued");
@@ -329,9 +329,9 @@ class TurnWordsTest {
     openWords.flush();
 
     var bobAfterChannelRemove = drainAll(bobConn);
-    assertEquals(1, bobAfterChannelRemove.size());
     assertEquals(
-        StreamLog.EventType.CHANNEL_REMOVED, bobAfterChannelRemove.getFirst().event().type());
+        List.of(StreamLog.EventType.CHANNEL_REMOVED, StreamLog.EventType.COUNTS_CHANGED),
+        bobAfterChannelRemove.stream().map(d -> d.event().type()).toList());
     assertEquals(2, drainWords(adaConn).size());
     assertFalse(carolConn.pending(), "other channel " + ch2.id() + " received nothing");
 

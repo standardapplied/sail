@@ -1,14 +1,14 @@
 {
   "request": {
     "method": "GET",
-    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/threads?before=MjU&limit=1"
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000001/threads?before=MzE&limit=1"
   },
   "response": {
     "body": {
       "schema_version": 1,
       "threads": [
         {
-          "activity": 7,
+          "activity": 8,
           "channel_id": "00000000-0000-7000-8000-000000000001",
           "client_id": "th-1",
           "computer": {
@@ -35,7 +35,7 @@
       ]
     },
     "headers": {
-      "seq": "25"
+      "seq": "32"
     },
     "status": 200
   }

@@ -5,11 +5,11 @@
   },
   "response": {
     "body": {
-      "next": "dGhyZWFkcy4wLjE2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDEzNw",
+      "next": "dGhyZWFkcy4wLjE4LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDEzNw",
       "schema_version": 1,
       "threads": [
         {
-          "activity": 16,
+          "activity": 18,
           "channel_id": "00000000-0000-7000-8000-000000000135",
           "client_id": "q-t2",
           "computer": {
@@ -36,7 +36,7 @@
       ]
     },
     "headers": {
-      "seq": "24"
+      "seq": "27"
     },
     "status": 200
   }

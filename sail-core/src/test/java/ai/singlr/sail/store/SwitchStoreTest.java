@@ -236,11 +236,12 @@ class SwitchStoreTest {
     assertEquals(ThreadMessages.MessageKind.NOTE, page.getFirst().kind());
     assertEquals(NOTE, page.getFirst().text());
     assertEquals("sail", page.getFirst().authorId());
-    assertEquals(List.of("thread.added>", "message.added>"), events());
+    assertEquals(List.of("thread.added>", "message.added>", "counts.changed>" + bob), events());
     assertEquals(
         List.of(List.of(bob), List.of(bob)),
-        audiences.stream().map(StreamLog.Audience::participants).toList(),
+        audiences.subList(0, 2).stream().map(StreamLog.Audience::participants).toList(),
         "told to the owner alone");
+    assertEquals(StreamLog.Audience.personOnly(bob), audiences.get(2));
     assertThrows(MessagingNotFoundException.class, () -> threads.thread(ada, converted.threadId()));
     assertTrue(
         new ChannelStore(db, new StreamLog(db, StreamLog.Listener.NONE))

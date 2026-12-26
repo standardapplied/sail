@@ -23,7 +23,7 @@
         "unread": false
       },
       "client_id": "r1-widget-act-1",
-      "event": 12,
+      "event": 14,
       "id": "00000000-0000-7000-8000-000000000161.3",
       "kind": "text",
       "payload": {
@@ -37,7 +37,7 @@
       "thread_id": "00000000-0000-7000-8000-000000000161"
     },
     "headers": {
-      "seq": "13"
+      "seq": "16"
     },
     "status": 201
   }

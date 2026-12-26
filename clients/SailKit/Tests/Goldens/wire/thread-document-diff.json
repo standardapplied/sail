@@ -54,7 +54,7 @@
       "unified": "--- a/src/App.swift\n+++ b/src/App.swift\n@@ -1,3 +1,4 @@\n import Foundation\n-let version = 1\n+let version = 2\n let appName = \"Sail\"\n+let interactive = true\n"
     },
     "headers": {
-      "seq": "14"
+      "seq": "18"
     },
     "status": 200
   }

@@ -2,7 +2,7 @@
   "data": {
     "channel_id": "00000000-0000-7000-8000-000000000001",
     "object": {
-      "activity": 17,
+      "activity": 19,
       "channel_id": "00000000-0000-7000-8000-000000000001",
       "client_id": "th-secret",
       "computer": {
@@ -32,5 +32,5 @@
     "type": "thread.added"
   },
   "event": "change",
-  "id": 18
+  "id": 20
 }

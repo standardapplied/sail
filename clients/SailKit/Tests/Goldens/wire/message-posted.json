@@ -17,7 +17,7 @@
         "unread": false
       },
       "client_id": "msg-2",
-      "event": 7,
+      "event": 8,
       "id": "00000000-0000-7000-8000-000000000002.2",
       "kind": "text",
       "schema_version": 1,
@@ -26,7 +26,7 @@
       "thread_id": "00000000-0000-7000-8000-000000000002"
     },
     "headers": {
-      "seq": "7"
+      "seq": "8"
     },
     "status": 201
   }

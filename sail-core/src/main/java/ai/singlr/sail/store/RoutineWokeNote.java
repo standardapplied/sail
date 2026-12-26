@@ -172,7 +172,9 @@ public final class RoutineWokeNote {
             null,
             detailJson(routineId, runId, triggerKind, triggerId, triggerLabel, quietBefore),
             0L);
-    MessageWrite.into(db, streamLog, scope.audience(), note, List.of());
+    // Callers (TurnStore.closeOpenInTx, TurnStore.closeDirectInTx, AskStore.opened) announce
+    // counts.changed once at the end of the transaction after all primary events.
+    MessageWrite.into(db, streamLog, scope.audience(), note, List.of(), false, "");
     QuietChecks.markWokeInTx(db, routineId, runId, threadId, at, quietBefore != null);
     return true;
   }

@@ -50,7 +50,7 @@ import org.junit.jupiter.api.Timeout;
 class StreamHubTest {
 
   private static final long OPEN_STATEMENTS = 5L;
-  private static final long POST_MESSAGE_STATEMENTS = 13L;
+  private static final long POST_MESSAGE_STATEMENTS = 14L;
 
   private static final String CREDENTIAL = "credential";
   private static final Duration WAIT = Duration.ofSeconds(10);
@@ -241,13 +241,18 @@ class StreamHubTest {
                 ada, ch.id(), "t-open", "Open", "hello", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_ADDED, StreamLog.EventType.MESSAGE_ADDED),
+        List.of(
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED),
         drainTypes(bobDev));
     drainTypes(adaDev1);
     drainTypes(adaDev2);
 
     channels.readThread(bob, open.id(), 1L);
-    assertEquals(List.of(StreamLog.EventType.THREAD_READ), drainTypes(bobDev));
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_READ, StreamLog.EventType.COUNTS_CHANGED),
+        drainTypes(bobDev));
     assertFalse(adaDev1.pending(), "thread.read goes only to the reader's devices");
 
     var secret =
@@ -271,7 +276,10 @@ class StreamHubTest {
 
     threads.addParticipant(ada, secret.id(), bob);
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_CHANGED, StreamLog.EventType.THREAD_ADDED),
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED),
         drainTypes(bobDev));
     assertEquals(List.of(StreamLog.EventType.THREAD_CHANGED), drainTypes(adaDev1));
     drainTypes(adaDev2);
@@ -288,9 +296,10 @@ class StreamHubTest {
         ada, secret.id(), "s-after", "after remove", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_REMOVED),
+        List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.COUNTS_CHANGED),
         drainTypes(bobDev),
-        "queued events of the restricted thread are purged; only thread.removed arrives and nothing after");
+        "queued events of the restricted thread are purged; only thread.removed and personal"
+            + " counts.changed arrive and nothing after");
     assertEquals(
         List.of(
             StreamLog.EventType.MESSAGE_ADDED,
@@ -311,9 +320,13 @@ class StreamHubTest {
         ada, open.id(), "c-after", "after channel remove", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
-        List.of(StreamLog.EventType.CHANNEL_REMOVED),
+        List.of(
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.CHANNEL_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED),
         drainTypes(bobDev),
-        "queued events of the channel are purged; only channel.removed arrives and nothing after");
+        "queued events of the channel are purged; only personal counts.changed and channel.removed"
+            + " arrive and nothing after");
 
     channels.addMember(ada, ch.id(), bob);
     drainTypes(bobDev);
@@ -328,7 +341,10 @@ class StreamHubTest {
     threadMessages.postMessage(
         ada, open.id(), "c-leave-a", "after leave", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(
-        List.of(StreamLog.EventType.CHANNEL_REMOVED),
+        List.of(
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.CHANNEL_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED),
         drainTypes(bobDev),
         "leaving a channel purges queued events of that channel too");
 
@@ -371,14 +387,21 @@ class StreamHubTest {
     channels.readThread(bob, secret.id(), 2L);
     threads.removeParticipant(ada, secret.id(), bob);
     assertEquals(
-        List.of(StreamLog.EventType.INBOX_REMOVED, StreamLog.EventType.THREAD_REMOVED),
+        List.of(
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.THREAD_REMOVED),
         drainTypes(bobDev),
-        "the thread's own read is purged with it, the item gone before it is not");
+        "the thread's own read is purged with it, the personal inbox and counts frames before it"
+            + " are not");
 
     channels.readThread(bob, open.id(), 2L);
     channels.removeMember(ada, ch.id(), bob);
     assertEquals(
-        List.of(StreamLog.EventType.INBOX_REMOVED, StreamLog.EventType.CHANNEL_REMOVED),
+        List.of(
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.CHANNEL_REMOVED),
         drainTypes(bobDev),
         "so is the channel's");
     hub.unregister(bobDev);
@@ -408,6 +431,7 @@ class StreamHubTest {
         List.of(
             StreamLog.EventType.THREAD_CHANGED,
             StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.MESSAGE_ADDED);
     assertEquals(sent, drainTypes(open));
     assertEquals(

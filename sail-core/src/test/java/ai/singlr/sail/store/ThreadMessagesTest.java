@@ -189,8 +189,9 @@ class ThreadMessagesTest {
     assertEquals("No workspace.", posted.text());
     assertNotNull(posted.clientId());
     assertNull(posted.turn());
-    assertEquals(1, published.size());
+    assertEquals(2, published.size());
     assertEquals(StreamLog.EventType.MESSAGE_ADDED, published.getFirst().type());
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(1).type());
     var noteWire = objectOf(published.getFirst());
     assertEquals(posted.clientId(), noteWire.get("client_id"));
     assertFalse(noteWire.containsKey("turn_id"));

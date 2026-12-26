@@ -252,6 +252,7 @@ final class TaskWireGoldens {
         assertEquals("message.added", lapseNoteFrame.json().get("type"));
         recorder.recordFrame("stream-message-added-claim-lapsed", lapseNoteFrame);
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         recorder.record(
             fixture::send,

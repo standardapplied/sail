@@ -154,7 +154,12 @@ final class ThreadHierarchy {
             db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, participant, activity);
           }
           var created = draft.withActivity(activity);
-          if (coversParentAudience(created, parent)) {
+          var emitSpawnNote = coversParentAudience(created, parent);
+          var flippedParentViewers =
+              emitSpawnNote
+                  ? CountsChanged.readViewersOfRootThread(db, parentThreadId, "")
+                  : List.<String>of();
+          if (emitSpawnNote) {
             var parentRestrictedTo =
                 parent.visibility() == ThreadStore.Visibility.RESTRICTED
                     ? parent.participants()
@@ -185,9 +190,12 @@ final class ThreadHierarchy {
                     null,
                     YamlUtil.dumpJson(detail),
                     0L);
-            MessageWrite.into(db, streamLog, parentAudience, spawnNote, List.of());
+            MessageWrite.into(db, streamLog, parentAudience, spawnNote, List.of(), false, "");
           }
           announceParentForChildInTx(db, streamLog, access, created, now);
+          if (!flippedParentViewers.isEmpty()) {
+            CountsChanged.announceForPeople(db, streamLog, flippedParentViewers, now);
+          }
           return created;
         });
   }

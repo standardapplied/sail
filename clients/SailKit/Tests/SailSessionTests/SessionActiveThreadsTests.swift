@@ -27,7 +27,7 @@ private let active = "GET /v1/channels/\(channelID)/threads?filter=active&limit=
         #expect(bench.store.threads[channelID]?.map(\.id) == [listed, deep])
         #expect(bench.store.threads[channelID]?.last?.turn != nil)
         bench.store.more(channel: channelID)
-        try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MjU&limit=50").answer(try activePage([deepRow(activity: 3, turn: true)], seq: 26))
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MzE&limit=50").answer(try activePage([deepRow(activity: 3, turn: true)], seq: 26))
         await bench.until { bench.store.running == 1 && bench.store.channelScreen(channelID, now: Date())?.more == false }
         #expect(bench.store.threads[channelID]?.map(\.id) == [listed, deep])
     }

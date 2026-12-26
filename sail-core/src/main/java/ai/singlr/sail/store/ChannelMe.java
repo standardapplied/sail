@@ -57,6 +57,9 @@ final class ChannelMe {
           + "),"
           + " ("
           + ThreadStore.RUNNING_TURNS_COUNT_SQL
+          + "),"
+          + " ("
+          + ActiveChannelThreads.UNREAD_THREADS_COUNT_SQL
           + ")";
 
   private ChannelMe() {}
@@ -114,7 +117,8 @@ final class ChannelMe {
                             row.integer(8),
                             row.integer(9),
                             row.integer(10),
-                            row.integer(11));
+                            row.integer(11),
+                            row.integer(12));
                       },
                       personId,
                       dayStart)

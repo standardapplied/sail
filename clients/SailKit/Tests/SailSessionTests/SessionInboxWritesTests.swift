@@ -370,16 +370,16 @@ import Testing
         bench.store.snooze(item: mentionItem, until: .instant(tomorrow))
         let snooze = try await bench.asked("POST /v1/inbox/\(mentionItem):snooze")
         if answerFirst {
-            snooze.answer(try Wire.answer("inbox-snoozed", seq: 14))
+            snooze.answer(try Wire.answer("inbox-snoozed", seq: 16))
             await bench.until { bench.store.inboxWrites.isEmpty }
             stream.write(try Wire.frame("inbox-changed"))
         } else {
             stream.write(try Wire.frame("inbox-changed"))
-            await bench.until { bench.store.cursor == Cursor(14) }
-            snooze.answer(try Wire.answer("inbox-snoozed", seq: 14))
+            await bench.until { bench.store.cursor == Cursor(16) }
+            snooze.answer(try Wire.answer("inbox-snoozed", seq: 16))
             await bench.until { bench.store.inboxWrites.isEmpty }
         }
-        await bench.until { bench.store.cursor == Cursor(14) }
+        await bench.until { bench.store.cursor == Cursor(16) }
         #expect(items(bench) == [waitsItem, mentionItem] && bench.store.inbox?.items.last?.state == .known(.snoozed) && inboxOpen(bench) == 1)
     }
 

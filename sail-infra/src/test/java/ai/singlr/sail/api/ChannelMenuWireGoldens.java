@@ -96,6 +96,7 @@ final class ChannelMenuWireGoldens {
             bob.token(),
             Map.of());
         assertEquals("channel.changed", bobs.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", bobs.nextFrame(WAIT).json().get("type"));
 
         recorder.record(
             fixture::send,

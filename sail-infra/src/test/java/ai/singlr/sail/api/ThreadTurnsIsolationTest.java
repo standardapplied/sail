@@ -281,9 +281,9 @@ class ThreadTurnsIsolationTest {
           ThreadMessages.ReplyWhen.NOW,
           List.of());
       assertEquals(
-          13L,
+          14L,
           bench.chat.db.statements() - beforeDirectPost,
-          "a post still takes its own 13 statements: handing it to the agent adds none");
+          "a post still takes its own 14 statements: handing it to the agent adds none");
 
       var interrupted =
           http.send("POST", "/v1/threads/" + threadId + ":interrupt", http.tokenFor("sam"), null);

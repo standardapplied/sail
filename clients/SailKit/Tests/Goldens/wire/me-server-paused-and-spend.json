@@ -41,7 +41,8 @@
         "daily_spent_cents": 342,
         "id": "00000000000000000000000000000001"
       },
-      "tasks_open": 0
+      "tasks_open": 0,
+      "unread_threads": 0
     },
     "headers": {
       "seq": "15"

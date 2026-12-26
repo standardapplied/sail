@@ -8,7 +8,7 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 12,
+          "activity": 14,
           "channel_id": "00000000-0000-7000-8000-000000000091",
           "client_id": "th-k5g-active",
           "computer": {
@@ -35,7 +35,7 @@
       ]
     },
     "headers": {
-      "seq": "13"
+      "seq": "18"
     },
     "status": 200
   }
