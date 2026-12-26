@@ -25,6 +25,12 @@ final class ComposerLayoutManager: WellLayoutManager {
         key != ComposerStyle.code || ComposerStyle.kind(textStorage?.attributes(at: index, effectiveRange: nil) ?? [:]) != .code
     }
 
+    /// A reference's well keeps more room before its glyph than a mention's, and less after its label, so two side by side keep apart.
+    override func outset(_ key: NSAttributedString.Key, at index: Int) -> (lead: Double, trail: Double) {
+        guard key == ComposerStyle.mention, (textStorage?.attribute(key, at: index, effectiveRange: nil) as? MentionRef)?.reference != nil else { return super.outset(key, at: index) }
+        return (3, 1)
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let storage = textStorage, let container = textContainers.first, let dress else { return }

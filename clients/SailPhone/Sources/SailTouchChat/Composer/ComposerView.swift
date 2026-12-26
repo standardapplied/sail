@@ -71,6 +71,9 @@ public struct ComposerView<Accessory: View>: View {
         .onChange(of: thread, initial: true) { _, thread in open(thread) }
         .onChange(of: facts.label, initial: true) { _, words in controller.textView.accessibilityLabel = words }
         .onChange(of: controller.query?.typed, initial: true) { _, typed in references.typing(typed) }
+        // A list open as the composer goes is closed, so what it asked for (the thread's artifacts) is let go; and opened again with it.
+        .onAppear { references.typing(controller.query?.typed) }
+        .onDisappear { references.typing(nil) }
         .task {
             guard autofocus else { return }
             try? await Task.sleep(for: .milliseconds(600))

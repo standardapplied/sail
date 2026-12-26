@@ -243,8 +243,9 @@ struct ComposerTests {
         #expect(metrics.fit(24) == (44, false))
         #expect(metrics.fit(0) == (44, false))
         #expect(metrics.fit(48) == (68, false))
-        #expect(metrics.fit(24 * 6) == (24 * 6 + 20, false))
-        #expect(metrics.fit(24 * 9) == (24 * 6 + 20, true))
+        let sixLines: Double = 144, tallest: Double = 164, nineLines: Double = 216
+        #expect(metrics.fit(sixLines) == (tallest, false))
+        #expect(metrics.fit(nineLines) == (tallest, true))
         #expect(metrics.corner(at: 44) == 22)
         #expect(metrics.corner(at: 68) == Look.Corner.chatBox)
         // The line outgrows the bar at an accessibility size: no room is taken from it, and the bar is the box's least.

@@ -38,9 +38,9 @@ import Testing
         let held = (0 ..< 5).map { artifact("a\($0)", "Model \($0)") }
         let groups = ReferenceListing.groups(ReferenceFacts(typed: "", thread: thread, threadArtifacts: held, skills: skills))
         #expect(groups.map(\.kind) == [.inThread])
-        #expect(groups.first?.options.map(\.ref.id) == ["a0", "a1", "a2"])
-        #expect(groups.first?.options.map(\.detail) == ["Sheet", "Sheet", "Sheet"])
-        #expect(groups.first?.options.map(\.ref) == [0, 1, 2].map { MessageRef(kind: .known(.artifact), id: "a\($0)", label: "Model \($0)") })
+        #expect(groups.first?.options.map(\.ref.id) == ["a0", "a1"])
+        #expect(groups.first?.options.map(\.detail) == ["Sheet", "Sheet"])
+        #expect(groups.first?.options.map(\.ref) == [0, 1].map { MessageRef(kind: .known(.artifact), id: "a\($0)", label: "Model \($0)") })
     }
 
     @Test func withNothingTypedTheThreadsArtifactsWaitFailOrStandAside() {

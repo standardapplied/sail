@@ -81,22 +81,25 @@ public struct ReferenceSource: Sendable {
     public static let none = ReferenceSource(list: { _, _ in ReferenceList() })
 }
 
-/// The things the `@` list shows: its groups, the line under them while nothing is typed, and whether the words already refer to as
+/// The things the `@` list shows: its groups, the line under them while nothing is typed (or where typing found nothing), and whether the words already refer to as
 /// many things as a message may (then no group is offered, and one line says why).
 public struct ReferenceList: Equatable, Sendable {
     public var groups: [ReferenceGroup]
     public var hint: String?
     public var full: Bool
+    /// What the list says where typing found no thing, drawn only where it lists no member either.
+    public var nothing: String?
 
-    public init(groups: [ReferenceGroup] = [], hint: String? = nil, full: Bool = false) {
+    public init(groups: [ReferenceGroup] = [], hint: String? = nil, full: Bool = false, nothing: String? = nil) {
         self.groups = groups
         self.hint = hint
         self.full = full
+        self.nothing = nothing
     }
 
     /// Nothing to show.
     public var isEmpty: Bool {
-        groups.isEmpty && hint == nil && !full
+        groups.isEmpty && hint == nil && !full && nothing == nil
     }
 
     /// The first thing offered: what a hardware Return picks where no member is listed.

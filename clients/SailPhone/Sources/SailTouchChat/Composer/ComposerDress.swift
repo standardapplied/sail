@@ -118,11 +118,8 @@ struct ComposerDress {
         return kinds
     }
 
-    /// How far a reference's glyph stands from its label.
-    static let glyphGap = Look.Space.xs
-
     /// Each reference's glyph in `range` drawn for the look and the type size in force: a symbol in the quiet ink, its height the
-    /// body's capitals and a little more, standing on the words' middle, ``glyphGap`` before the label.
+    /// body's capitals and a little more, standing on the words' middle.
     private func dressGlyphs(_ storage: NSMutableAttributedString, in range: NSRange) {
         storage.enumerateAttribute(.attachment, in: range) { value, at, _ in
             guard let glyph = value as? ReferenceGlyph else { return }
@@ -132,7 +129,6 @@ struct ComposerDress {
             let size = image?.size ?? .zero
             glyph.bounds = CGRect(x: 0, y: ((body.capHeight - size.height) / 2).rounded(), width: size.width, height: size.height)
             storage.addAttribute(.attachment, value: glyph, range: at)
-            storage.addAttribute(.kern, value: Self.glyphGap, range: at)
         }
     }
 

@@ -32,9 +32,10 @@ public struct ComposerReference: Equatable, Sendable {
         label + ", " + ReferenceWords.kind(ref.kind)
     }
 
-    /// What the field holds for it: the glyph's character, then the label.
+    /// What the field holds for it: the glyph's character, a narrow space that holds it to its label, then the label with its spaces
+    /// unbreaking, so the unit wraps as one word (only a label longer than a line breaks within it).
     var shown: String {
-        "\u{FFFC}" + label
+        "\u{FFFC}\u{202F}" + label.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
     /// Two references to one thing are one, however they are labelled.

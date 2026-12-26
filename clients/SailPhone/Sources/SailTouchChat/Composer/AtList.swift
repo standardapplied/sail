@@ -55,6 +55,8 @@ struct AtList: View {
                 quiet(ReferenceWords.full)
             } else if let hint = things.hint {
                 quiet(hint)
+            } else if people.isEmpty, things.groups.isEmpty, let nothing = things.nothing {
+                quiet(nothing).padding(.top, Look.Space.xs)
             }
         }
         .padding(.horizontal, Look.Space.m)
@@ -73,7 +75,7 @@ struct AtList: View {
             HStack(spacing: Look.Space.m) {
                 if member.agent { AgentMark(name: member.name, side: AtListMeasure.lead) } else { PersonDisc(name: member.name, side: AtListMeasure.lead) }
                 Text(member.name)
-                    .sailText(.label)
+                    .sailText(.body)
                     .foregroundStyle(Color(look.text))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -125,7 +127,7 @@ struct AtList: View {
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: AtListMeasure.lead, height: AtListMeasure.lead)
                 VStack(alignment: .leading, spacing: ArtifactRowMeasure.between) {
-                    MarkedWords(text: option.title, marks: option.marks, style: .label, ink: look.text, marking: look.text)
+                    MarkedWords(text: option.title, marks: option.marks, style: .body, ink: look.text, marking: look.text)
                         .lineLimit(1)
                     if !oneLine, let detail = option.detail {
                         Text(detail)
@@ -179,9 +181,9 @@ struct AtList: View {
 /// it scrolls.
 enum AtListMeasure {
     static let lead = 28.0
-    /// How many members the list shows: past them, typing finds the rest.
-    static let members = 5
-    static let rows = 6.5
+    /// How many members the list shows, a few as of each kind of thing: past them, typing finds the rest.
+    static let members = 3
+    static let rows = 7.5
 }
 
 /// A group's head: its words small and quiet, sentence case, more room over it than under, as the design's section heads.
@@ -194,7 +196,7 @@ private struct AtListHead: View {
         Text(words)
             .sailText(.small.weighted(.semibold))
             .foregroundStyle(Color(look.textTertiary))
-            .padding(.top, first ? Look.Space.m : Look.Space.l)
+            .padding(.top, first ? Look.Space.m : Look.Space.s)
             .padding(.bottom, Look.Space.xs)
             .accessibilityAddTraits(.isHeader)
     }

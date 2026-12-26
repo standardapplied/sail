@@ -130,9 +130,10 @@ enum ComposerStyle {
         return marking?(reference)
     }
 
-    /// `text` without a glyph's character: the words a cut reference left.
+    /// `text` without a glyph's character and the narrow space after it, its unbreaking spaces plain: the words a cut reference left.
     static func glyphless(_ text: String) -> String {
-        text.contains("\u{FFFC}") ? text.replacingOccurrences(of: "\u{FFFC}", with: "") : text
+        guard text.contains("\u{FFFC}") || text.contains("\u{202F}") || text.contains("\u{00A0}") else { return text }
+        return text.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\u{202F}", with: "").replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 
     /// `composed` as the storage holds it, with its styles and nothing else, and the kind of its last line, which the field holds

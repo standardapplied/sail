@@ -83,9 +83,13 @@ extension MentionSource {
     @MainActor
     init(members: [Member], me: String?, agents: Set<String>?) {
         let picks = Mentions.candidates(members, me: me)
+        // A company agent is listed as a person is (the Mac's own list offers it so), and drawn with an agent's mark.
+        let company = Set(members.filter { $0.kind == .known(.companyAgent) }.map(\.id))
         self.init(
             candidates: { typed in
-                Mentions.listed(picks, typed: typed, named: [], agents: agents).rows.map { MentionCandidate(id: $0.id, name: $0.name, agent: $0.agent) }
+                Mentions.listed(picks, typed: typed, named: [], agents: agents).rows.map { pick in
+                    MentionCandidate(id: pick.id, name: pick.name, agent: pick.agent || company.contains(pick.id))
+                }
             },
             name: { id in members.first { $0.id == id }?.name }
         )

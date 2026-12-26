@@ -87,7 +87,10 @@ final class ReferenceFinder {
         }
         let full = ReferenceListing.isFull(facts)
         let hint = typed.isEmpty && !full ? ReferenceWords.hint(files: offered != .absent) : nil
-        return ReferenceList(groups: ReferenceListing.groups(facts), hint: hint, full: full)
+        let groups = ReferenceListing.groups(facts)
+        let asked = typed.trimmingCharacters(in: .whitespaces)
+        let nothing = groups.isEmpty && !full && asked.unicodeScalars.count >= SearchModel.least ? ReferenceWords.nothing(asked) : nil
+        return ReferenceList(groups: groups, hint: hint, full: full, nothing: nothing)
     }
 
     private func startComputer() {

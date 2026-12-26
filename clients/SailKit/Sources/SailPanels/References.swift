@@ -128,7 +128,7 @@ public struct ReferenceFacts: Equatable, Sendable {
 
 /// The `@` list's groups of things (WIRE.md 4zg), one pure function of what is held, so a list drawn again is the same list:
 ///
-/// - Nothing typed: "In this thread", the thread's own artifacts, newest first, ``few`` of them.
+/// - Nothing typed: "In this thread", the thread's own artifacts, newest first, ``inThreadFew`` of them.
 /// - Typed: Artifacts, Threads, Files and Skills, in that order, ``few`` of each, the typed words marked as Search marks them. The
 ///   thread's own artifacts that match stand first among the artifacts, at once; the search's (asked from two characters, scoped to
 ///   the thread's channel, as the server expands no artifact or thread of another channel) follow, the thread itself left out of the
@@ -137,8 +137,8 @@ public struct ReferenceFacts: Equatable, Sendable {
 ///   to offer is not drawn.
 /// - Once the words hold ``MessageRef/most`` references, no group is offered: ``isFull`` says why.
 public enum ReferenceListing {
-    /// How many rows a group shows.
-    public static let few = 3
+    /// How many rows a group shows; the thread's own artifacts while nothing is typed, fewer, so the line under them stays in sight.
+    public static let few = 3, inThreadFew = 2
     /// The skeleton rows a group being read stands as.
     public static let waiting = 2
 
@@ -179,7 +179,7 @@ public enum ReferenceListing {
         guard facts.thread != nil else { return nil }
         if let failed = facts.threadArtifactsFailed, facts.threadArtifacts == nil { return ReferenceGroup(kind: .inThread, state: .failed(failed)) }
         guard let held = facts.threadArtifacts else { return ReferenceGroup(kind: .inThread, state: .loading(waiting)) }
-        let rows = held.prefix(few).map { option($0, typed: "") }
+        let rows = held.prefix(inThreadFew).map { option($0, typed: "") }
         return rows.isEmpty ? nil : ReferenceGroup(kind: .inThread, state: .rows(rows))
     }
 
@@ -248,9 +248,11 @@ public enum ReferenceListing {
     }
 
     /// The company's skills whose name or slug holds `typed`; a skill is sent by its id, which the server resolves as it does a slug.
+    /// None while they were never asked (the store asks nothing offline).
     private static func skills(_ facts: ReferenceFacts, typed: String) -> ReferenceGroup? {
         switch facts.skills {
-        case nil, .reading?: return ReferenceGroup(kind: .skills, state: .loading(1))
+        case nil: return nil
+        case .reading?: return ReferenceGroup(kind: .skills, state: .loading(1))
         case let .failed(error)?: return ReferenceGroup(kind: .skills, state: .failed(error.description))
         case let .read(skills)?:
             let rows = skills.filter { matches($0.name, typed) || matches($0.slug, typed) }.prefix(few).map { skill in

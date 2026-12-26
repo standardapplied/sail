@@ -31,7 +31,8 @@ struct ComposerReferenceTests {
         #expect(controller.query?.typed == "north")
         #expect(controller.insertReference(model))
         let storage = controller.textView.textStorage
-        #expect(storage.string == "Compare \u{FFFC}Northwind Q4 board model ")
+        #expect(storage.string == "Compare " + model.shown + " ")
+        #expect(model.shown == "\u{FFFC}\u{202F}Northwind\u{00A0}Q4\u{00A0}board\u{00A0}model")
         #expect(controller.textView.selectedRange == NSRange(location: storage.length, length: 0))
         #expect(storage.attribute(.attachment, at: 8, effectiveRange: nil) is ReferenceGlyph)
         #expect(controller.markdown == "Compare Northwind Q4 board model ")
@@ -44,7 +45,7 @@ struct ComposerReferenceTests {
         let controller = controller("see @no")
         controller.insertReference(model)
         let storage = controller.textView.textStorage
-        let unit = (storage.string as NSString).range(of: "\u{FFFC}Northwind Q4 board model")
+        let unit = (storage.string as NSString).range(of: model.shown)
         let allowed = controller.textView(controller.textView, shouldChangeTextIn: NSRange(location: NSMaxRange(unit) - 1, length: 1), replacementText: "")
         #expect(!allowed && storage.string == "see  ")
         #expect(controller.references == [])
