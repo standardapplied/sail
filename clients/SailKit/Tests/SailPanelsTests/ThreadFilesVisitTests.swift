@@ -1,14 +1,16 @@
 import Foundation
 import SailAPI
 import SailFiles
+import SailKitTestSupport
 import SailPanels
 import SailTerminalWire
 import Synchronization
 import Testing
 
 /// A visit to a thread's files over a fake door (WIRE.md 4k): one ticket and one connection for the visit; Changed from the host's
-/// changes answer; a folder listed while shown and let go after; a file read whole into a file of the app's own; Find over what is
-/// listed and a bounded walk; a dropped connection said once with Try again; a stopped computer opened again once it runs.
+/// changes answer; a folder listed while shown and let go after; a file read whole into a file of the app's own; Find asked of the
+/// server, as the recorded find answers it; a dropped connection said once with Try again; a stopped computer opened again once it
+/// runs.
 @MainActor
 @Suite struct ThreadFilesVisitTests {
     private static let root = "/home/dev/workspace"
@@ -60,26 +62,34 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file.path), "a visit's files go with it")
     }
 
-    @Test func findMatchesEveryWordOverABoundedWalkLeavingOutWhatBuildsLeave() async throws {
-        let (visit, _, files) = Self.visit()
-        visit.start()
-        #expect(await eventually { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
-        let found = await visit.find("north pric")
-        #expect(found.map(\.relative) == ["docs/northwind/pricing.md"])
-        let listedModules = files.sent.contains { if case let .filesList(_, path) = $0 { path.shown.contains("node_modules") } else { false } }
-        #expect(!listedModules, "the walk never enters what a dependency install leaves")
-        let capped = await visit.find("m", cap: 2)
-        #expect(capped.count == 2)
-        #expect(await visit.find("   ").isEmpty)
+    @Test func findAsksTheServerForTheTypedWordsAndNamesEachFileUnderTheComputersFolder() async throws {
+        let (visit, door, files) = Self.visit()
+        door.found = .success(try Self.recorded("thread-documents-search", .documents(thread: "t1", matching: "app", limit: 2)))
+        let found = try await visit.find("  app  ", cap: 2)
+        #expect(door.finds.map(\.words) == ["app"] && door.finds.map(\.limit) == [2], "asked once, the words trimmed, before any connection")
+        #expect(found.files.map(\.relative) == ["src/App.swift", "docs/app-guide.md"])
+        #expect(found.files.map(\.path) == [FileName(Self.root + "/src/App.swift"), FileName(Self.root + "/docs/app-guide.md")])
+        #expect(found.files.map(\.changed) == [true, false] && found.more, "the server's order kept, and more matched than it lists")
+        #expect(try await visit.find(" \t ").files.isEmpty && door.finds.count == 1, "nothing typed asks nothing")
+        #expect(files.sent.isEmpty, "a find walks no folder")
     }
 
-    @Test func theAtListFindsFilesByTheirPathUnderTheWorkspaceMarkedWhereTheyChangedAndNoFolder() async throws {
-        let (visit, _, _) = Self.visit()
-        visit.start()
-        #expect(await eventually { if case .listed = visit.changes { true } else { false } })
-        let found = await visit.findReferences("north", cap: 20)
-        #expect(found == [ReferenceFile(path: "docs/northwind/pricing.md", changed: true), ReferenceFile(path: "docs/northwind/renewal-note.md", changed: true)])
-        #expect(await visit.findReferences("guide", cap: 20) == [ReferenceFile(path: "docs/guide.md")])
+    @Test func aFindTheServerRefusedIsThrownInItsWords() async throws {
+        let (visit, door, _) = Self.visit()
+        door.found = .failure(.refused(Refusal(code: .known(.conflict), message: "This thread's computer is not running.")))
+        await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: "This thread's computer is not running."))) {
+            _ = try await visit.find("pricing")
+        }
+    }
+
+    @Test func aFoundPathThatIsNoPathUnderTheWorkspaceIsLeftOut() async throws {
+        let (visit, door, _) = Self.visit()
+        let at = Date(timeIntervalSince1970: 0)
+        let documents = ["../etc/passwd", "docs//guide.md", "", "docs/guide.md"].map { (path: String) -> ThreadDocument in
+            ThreadDocument(path: path, name: "guide.md", kind: .known(.markdown), sizeBytes: 1, modifiedAt: at)
+        }
+        door.found = .success(ThreadDocuments(documents: documents))
+        #expect(try await visit.find("guide").files.map(\.relative) == ["docs/guide.md"])
     }
 
     @Test func aDroppedConnectionIsSaidOnceAndTryAgainAsksAgain() async throws {
@@ -176,32 +186,20 @@ import Testing
         #expect(read.state == .ended(why), "a read waiting for the connection ends in its words")
     }
 
-    @Test func aWalkCutByADropListsTheRestOnceTheConnectionIsBack() async throws {
-        let (visit, _, files) = Self.visit()
-        visit.start()
-        #expect(await eventually { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
-        files.holdsLists = true
-        let cut = Task { await visit.find("pricing") }
-        let docs = FileName(Self.root + "/docs")
-        #expect(await eventually { files.sent.contains { if case let .filesList(_, path) = $0 { path == docs } else { false } } })
-        files.say(.phase(.reconnecting("The runner went quiet.")))
-        #expect(await cut.value.isEmpty)
-        let root = FileName(Self.root)
-        let rootLists: () -> Int = { files.sent.filter { if case let .filesList(_, path) = $0 { path == root } else { false } }.count }
-        let before = rootLists()
-        files.holdsLists = false
-        files.say(.phase(.connected))
-        files.say(.admitted)
-        #expect(await eventually { rootLists() > before }, "admitted again")
-        #expect(await visit.find("pricing").map(\.relative) == ["docs/northwind/pricing.md"], "the folder the drop cut is walked again")
-    }
-
     @Test func closingTellsTheDoorTheVisitIsOver() async throws {
         let (visit, door, _) = Self.visit()
         visit.start()
         #expect(await eventually { visit.connection == .open })
         visit.close()
         #expect(door.closings == ["t1"])
+    }
+
+    /// The recorded answer `name` (`wire/`) as the client decodes it with `endpoint`.
+    private static func recorded<Response>(_ name: String, _ endpoint: Endpoint<Response>) throws -> Response {
+        let exchange = try Goldens.object("wire/\(name).json")
+        let response = try #require(exchange["response"] as? [String: Any])
+        let body = try JSONSerialization.data(withJSONObject: try #require(response["body"]))
+        return try endpoint.decode(HTTPResponse(status: response["status"] as? Int ?? 200, body: body))
     }
 
     private static func visit() -> (ThreadFilesVisit, FakeDoor, FakeFiles) {
@@ -245,6 +243,15 @@ private final class FakeDoor: ThreadFilesDoor {
         return try answer.get()
     }
 
+    /// What a find answers, and each find asked: its words and how many it asked for.
+    var found: Result<ThreadDocuments, SailError> = .success(ThreadDocuments(documents: []))
+    private(set) var finds: [(words: String, limit: Int)] = []
+
+    func documents(thread _: String, matching words: String, limit: Int) async throws(SailError) -> ThreadDocuments {
+        finds.append((words, limit))
+        return try found.get()
+    }
+
     /// Answers the oldest open still waiting with `result`.
     func answer(with result: Result<Opened, SailError>) {
         guard !held.isEmpty else { return }
@@ -272,7 +279,6 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     private static let bytes: [String: [UInt8]] = [root + "/README.md": Array("# Northwind\n".utf8), root + "/logo.bin": [0x00, 0x01, 0x02, 0x03]]
 
     private let state = Mutex<(sent: [Frame], reconnects: Int, closed: Bool)>(([], 0, false))
-    private let listsHeld = Mutex(false)
     let events: AsyncStream<FilesSession.Event>
     private let sink: AsyncStream<FilesSession.Event>.Continuation
 
@@ -285,12 +291,6 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     var closed: Bool {
         get { state.withLock { $0.closed } }
         set { state.withLock { $0.closed = newValue } }
-    }
-
-    /// Whether a folder's listing is asked and never answered, as over a connection about to drop.
-    var holdsLists: Bool {
-        get { listsHeld.withLock { $0 } }
-        set { listsHeld.withLock { $0 = newValue } }
     }
 
     func say(_ event: FilesSession.Event) {
@@ -319,7 +319,6 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     private func answer(_ frame: Frame) {
         switch frame {
         case let .filesList(id, path):
-            guard !holdsLists else { return }
             let entries = (Self.folders[path.shown] ?? []).map { name, kind in
                 FileEntry(name: FileName(name), kind: .known(kind), target: .known(.none), size: 10, mtimeNanos: 0, mode: 0o644)
             }

@@ -5,6 +5,7 @@ import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneConfigure
 import SailPhoneComposition
+import SailPhoneComputer
 import SailPhoneComputerDemo
 import SailPhoneInbox
 import SailPhoneSession
@@ -116,6 +117,16 @@ import SailTouchChat
 ///     -computer-delete            the computer's page opens with Delete computer's sheet up
 ///     -files ok|slow|lost         how the demo's files answer: at once, never, or losing the connection once it opened
 ///     -files-find TEXT            Files opens with TEXT in Find
+///     -computer remote|ended      (with -computer) the computer runs on a Mac runner, studio-mini; ended, a stop of it does nothing
+///     -computer-stop              the computer's page presses Stop as it opens (with -computer ended, the page says why it did nothing)
+///     -place kept:THREAD          a thread's kept points over its computer; diff:THREAD/PATH what changed in a file (PATH under the
+///                                 computer's folder) over Files: docs/northwind/pricing.md modified, docs/northwind/renewal-note.md
+///                                 added, docs/handbook.md deleted, export.bin binary, app/src/billing/quote.ts too large, README.md
+///                                 unchanged (``DemoDiffs``)
+///     -kept loaded|empty|loading|refused   the demo computer's kept points (``DemoComputer/Kept``)
+///     -kept-restore done|working|hangs     how a restore answers: done, refused as an agent works, never
+///     -kept-sheet keep|point|deleting|restoring   Kept opens with Keep's sheet up, or the newest point's, its delete asked or its
+///                                 restore pressed
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -169,6 +180,9 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-computer`, `-files`: the demo thread's computer and how its files answer.
     public var computer = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
+    /// `-kept`, `-kept-restore`: the demo computer's kept points and how a restore of one answers.
+    public var kept = DemoComputer.Kept.loaded
+    public var restore = DemoComputer.Restore.done
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -249,6 +263,10 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-computer-delete": app.computer.deleting = true
             case "-files": files = arguments.next().flatMap(DemoFilesDoor.Mode.init(rawValue:)) ?? .ok
             case "-files-find": app.computer.find = arguments.next()
+            case "-computer-stop": app.computer.stops = true
+            case "-kept": kept = arguments.next().flatMap(DemoComputer.Kept.init(rawValue:)) ?? .loaded
+            case "-kept-restore": restore = arguments.next().flatMap(DemoComputer.Restore.init(rawValue:)) ?? .done
+            case "-kept-sheet": app.computer.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
             default: break
             }
         }
@@ -282,6 +300,20 @@ public struct DemoLaunch: Equatable, Sendable {
     }
 
     /// The searches `-search-recents` lists as made before, newest first.
+    /// What `-kept-sheet` names.
+    enum KeptSheet: String {
+        case keep, point, deleting, restoring
+
+        var launch: KeptLaunch {
+            switch self {
+            case .keep: .keep
+            case .point: .point
+            case .deleting: .deleting
+            case .restoring: .restoring
+            }
+        }
+    }
+
     /// What `-refs-files` names, as the demo computer's state: running, stopped, starting, or someone else's.
     static let referenceFiles: [String: DemoComputer.Mode] = ["found": .running, "stopped": .stopped, "starting": .starting, "none": .other]
 
@@ -347,6 +379,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "files": return .pages(.thread(thread), pages)
         case "folder": return .pages(.thread(thread), pages + [.threadFiles(thread: thread, folder: under)])
         case "file": return .pages(.thread(thread), pages + [.threadFile(thread: thread, path: under)])
+        case "kept": return .pages(.thread(thread), [.computer(thread: thread), .kept(thread: thread)])
+        case "diff": return .pages(.thread(thread), pages + [.threadDiff(thread: thread, path: place.count > 1 ? place[1] : "", base: nil)])
         default: return nil
         }
     }
@@ -399,7 +433,7 @@ public struct DemoLaunch: Equatable, Sendable {
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
         scripts.append(DemoFoundations(mode: foundations, environment: environments, spend: spend))
-        scripts.append(DemoComputer(mode: computer))
+        scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore))
         if refuses { scripts.append(InboxRefusals()) }
         if manyMembers { scripts.append(ManyMembers()) }
         if hangsMembers { scripts.append(HangingMembers()) }

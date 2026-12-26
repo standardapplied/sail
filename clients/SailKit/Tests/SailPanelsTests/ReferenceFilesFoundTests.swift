@@ -1,11 +1,12 @@
 import Foundation
 import SailAPI
+import SailKitTestSupport
 @testable import SailPanels
 import SailSession
 import Testing
 
-/// What the `@` list offers of a thread's files (WIRE.md 4zg, 4k): nothing to anyone but its owner, Start where its computer does not
-/// run, what was found while it runs; and only a path the server takes as a file reference's `id`.
+/// What the `@` list offers of a thread's files (WIRE.md 4zg, 4zr W5): nothing to anyone but its owner, Start where its computer does
+/// not run, what the server found while it runs, or its refusal; and only a path the server takes as a file reference's `id`.
 @Suite struct ReferenceFilesFoundTests {
     private let pricing = ReferenceFile(path: "docs/northwind/pricing.md", changed: true)
 
@@ -33,28 +34,40 @@ import Testing
         #expect(taken.compactMap(ReferenceFile.workspacePath) == taken)
     }
 
+    @Test func aFileTheServerFoundIsOfferedByItsPathMarkedWhereItChangedUnlessTheServerWouldRefuseIt() throws {
+        let at = Date(timeIntervalSince1970: 0)
+        let found = try Self.recorded("thread-documents-search", .documents(thread: "t1", matching: "app", limit: 2))
+        #expect(found.documents.compactMap(ReferenceFile.init(document:)) == [ReferenceFile(path: "src/App.swift", changed: true), ReferenceFile(path: "docs/app-guide.md")])
+        let git = ThreadDocument(path: ".git/config", name: "config", kind: .known(.other), sizeBytes: 1, modifiedAt: at)
+        #expect(ReferenceFile(document: git) == nil)
+    }
+
     @Test func noneIsOfferedToAnyoneButTheOwnerOfAComputerTheAppKnows() {
-        #expect(ReferenceFiles.offered(facts: nil, connection: .open, found: [pricing]) == .absent)
+        #expect(ReferenceFiles.offered(facts: nil, found: [pricing]) == .absent)
     }
 
     @Test func aComputerThatDoesNotRunOffersStartAsItsPageDoes() {
-        let none = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .none), connection: nil, found: nil)
-        let stopped = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .stopped), connection: nil, found: nil)
-        let failed = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .failed(reason: nil)), connection: nil, found: nil)
+        let none = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .none), found: nil)
+        let stopped = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .stopped), found: nil)
+        let failed = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .failed(reason: nil)), found: nil)
         #expect([none, stopped, failed] == [.stopped(starting: false), .stopped(starting: false), .stopped(starting: false)])
-        let pressed = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .stopped, start: .underWay), connection: nil, found: nil)
-        let starting = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .starting), connection: .stopped("Stopped."), found: [pricing])
+        let pressed = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .stopped, start: .underWay), found: nil)
+        let starting = ReferenceFiles.offered(facts: ThreadComputerFacts(state: .starting), found: [pricing], failed: "Stopped.")
         #expect([pressed, starting] == [.stopped(starting: true), .stopped(starting: true)])
     }
 
-    @Test func aRunningComputerOffersWhatWasFoundReadingMeanwhileAndItsConnectionsFailure() {
+    @Test func aRunningComputerOffersWhatWasFoundReadingMeanwhileAndTheFindsRefusal() {
         let running = ThreadComputerFacts(state: .running)
-        #expect(ReferenceFiles.offered(facts: running, connection: .open, found: [pricing]) == .found([pricing]))
-        #expect(ReferenceFiles.offered(facts: running, connection: .reconnecting("Lost."), found: [pricing]) == .found([pricing]))
-        #expect(ReferenceFiles.offered(facts: running, connection: .opening, found: nil) == .reading)
-        #expect(ReferenceFiles.offered(facts: running, connection: .stopped("Stopped."), found: nil) == .reading)
-        #expect(ReferenceFiles.offered(facts: running, connection: nil, found: nil) == .reading)
-        #expect(ReferenceFiles.offered(facts: running, connection: .lost("The runner did not answer."), found: nil) == .failed("The runner did not answer."))
-        #expect(ReferenceFiles.offered(facts: running, connection: .refused("Only its owner can."), found: [pricing]) == .failed("Only its owner can."))
+        #expect(ReferenceFiles.offered(facts: running, found: [pricing]) == .found([pricing]))
+        #expect(ReferenceFiles.offered(facts: running, found: nil) == .reading)
+        #expect(ReferenceFiles.offered(facts: running, found: [pricing], failed: "Only its owner can.") == .failed("Only its owner can."))
+    }
+
+    /// The recorded answer `name` (`wire/`) as the client decodes it with `endpoint`.
+    private static func recorded<Response>(_ name: String, _ endpoint: Endpoint<Response>) throws -> Response {
+        let exchange = try Goldens.object("wire/\(name).json")
+        let response = try #require(exchange["response"] as? [String: Any])
+        let body = try JSONSerialization.data(withJSONObject: try #require(response["body"]))
+        return try endpoint.decode(HTTPResponse(status: response["status"] as? Int ?? 200, body: body))
     }
 }

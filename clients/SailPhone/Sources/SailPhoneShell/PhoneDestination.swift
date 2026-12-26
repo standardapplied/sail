@@ -46,6 +46,11 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case threadFiles(thread: String, folder: String?)
     /// One file of a thread's computer, by its path's key, read over the folder or the list it was opened from.
     case threadFile(thread: String, path: String)
+    /// A thread's kept points (its checkpoints), by the thread's id: pushed over its computer.
+    case kept(thread: String)
+    /// What changed in one file of a thread's computer, by its path under the workspace, against `base` (a checkpoint's id; nil, the
+    /// last commit): pushed over the list it was opened from.
+    case threadDiff(thread: String, path: String, base: String?)
 
     public var id: Self { self }
 
@@ -90,6 +95,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .computer: "Computer"
         case .threadFiles: "Files"
         case .threadFile: "File"
+        case .kept: "Kept"
+        case .threadDiff: "Changes"
         }
     }
 
@@ -113,6 +120,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .computer: .computer
         case .threadFiles: .folder
         case .threadFile: .document
+        case .kept: .clock
+        case .threadDiff: .document
         }
     }
 

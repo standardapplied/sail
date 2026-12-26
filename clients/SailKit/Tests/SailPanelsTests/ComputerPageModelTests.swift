@@ -62,6 +62,27 @@ import Testing
         #expect(model.whose == nil && model.refusal == nil)
     }
 
+    @Test func aComputerOnARunnerOfItsOwnSaysWhereItRunsAndOneOnTheServerSaysNothing() throws {
+        let remote = try told("stream-computer-changed-remote-runner")
+        let since = try #require(remote.since)
+        let model = ComputerPageModel(
+            thread: thread(remote), me: Self.me, facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil,
+            now: since.addingTimeInterval(2 * 3600 + 14 * 60)
+        )
+        #expect(model.detail == "For 2 h · on studio-mini · environment v2")
+        #expect(page(try told("stream-computer-changed-running")).detail?.contains(" on ") == false, "no runner named, none said")
+    }
+
+    @Test func aStopThatDidNothingSaysWhyQuietlyToItsOwnerAlone() throws {
+        let running = try told("stream-computer-changed-running")
+        let why = "An agent is working in this thread's computer: stop its turn first."
+        let facts = ThreadComputerFacts(state: .running, ended: why)
+        #expect(page(running, facts: facts).ended == why)
+        #expect(page(running, owner: Self.ada, facts: facts).ended == nil)
+        #expect(page(running, facts: facts, ending: .stop, outcome: .refused("Busy.")).ended == nil, "a refusal says itself alone")
+        #expect(page(running).ended == nil)
+    }
+
     @Test func filesSayHowManyChangedWhereTheServerCountedThem() throws {
         let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: Self.now, changedFiles: 12)
         #expect(page(computer).inIt.map(\.count) == ["12 changed"])

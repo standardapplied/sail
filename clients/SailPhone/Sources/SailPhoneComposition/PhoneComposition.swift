@@ -81,7 +81,8 @@ public struct PhoneComposition {
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
         )
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
-        ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, launch: launch.computer)
+        let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)
+        ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.computer)
         self.files = files
         self.app = app
         self.terminals = terminals
@@ -100,9 +101,11 @@ extension PhoneComposition {
         }
     }
 
-    /// How a thread's `@` list reaches its files: the visit the computer's pages share, held while the list finds in it.
+    /// How a thread's `@` list finds its files: the server's find, through the door the computer's pages share.
     static func reach(_ hub: ThreadFilesHub) -> ThreadFilesReach {
-        ThreadFilesReach(hold: { (thread: String) -> any ReferenceFilesVisit in hub.hold(thread) }, letGo: { (thread: String) in hub.letGo(thread) })
+        ThreadFilesReach { (thread: String, words: String, limit: Int) async throws(SailError) -> ThreadDocuments in
+            try await hub.documents(thread: thread, matching: words, limit: limit)
+        }
     }
 
     /// What a thread's computer's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one

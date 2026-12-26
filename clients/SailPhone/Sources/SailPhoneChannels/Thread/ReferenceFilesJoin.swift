@@ -1,26 +1,25 @@
+import Foundation
 import Observation
 import SailAPI
+import SailDesign
 import SailPanels
 import SailSession
 
-/// How a thread's `@` list reaches the thread's files, given by the app's composition (its one visit to each thread's files, shared
-/// with the computer's pages): a visit held open for the list, and let go.
+/// How a thread's `@` list finds the thread's files, given by the app's composition: the server's find (WIRE.md 4zr W5), the files of
+/// thread `thread` whose paths hold every one of `words`, closest first, at most `limit`.
 public struct ThreadFilesReach {
-    public var hold: @MainActor (_ thread: String) -> any ReferenceFilesVisit
-    public var letGo: @MainActor (_ thread: String) -> Void
+    public var find: @MainActor (_ thread: String, _ words: String, _ limit: Int) async throws(SailError) -> ThreadDocuments
 
-    public init(hold: @escaping @MainActor (String) -> any ReferenceFilesVisit, letGo: @escaping @MainActor (String) -> Void) {
-        self.hold = hold
-        self.letGo = letGo
+    public init(find: @escaping @MainActor (String, String, Int) async throws(SailError) -> ThreadDocuments) {
+        self.find = find
     }
 }
 
 /// The thread's files a composer's `@` list offers its owner (WIRE.md 4zg: a file is expanded only for the thread's owner, while its
-/// computer runs). While the computer runs, its files are held open only while the list is open with words typed, and found for
-/// them once its connection is open: each change of the words cancels the find before it, and a find the connection cut off is asked
-/// again as it opens.
-/// The list closed, the composer gone or the computer stopped, the files are let go. Where it does not run, the list offers Start
-/// (``ReferenceFiles/offered(facts:connection:found:)``), and fills by itself once the store says it runs.
+/// computer runs). While the computer runs, what is typed after the `@` is found by the server a moment after the last key: each
+/// change of the words cancels the wait and the find before it, and an answer to words no longer typed is dropped. The list closed,
+/// the composer gone or the computer stopped, the find is let go. Where it does not run, the list offers Start
+/// (``ReferenceFiles/offered(facts:found:failed:)``), and finds by itself once the store says it runs.
 @MainActor @Observable
 final class ReferenceFilesJoin {
     /// The most files a find asks for: the list shows a few of them, narrowed as the words grow before the next find answers.
@@ -29,32 +28,36 @@ final class ReferenceFilesJoin {
     @ObservationIgnored private let thread: String
     @ObservationIgnored private let reach: ThreadFilesReach
     @ObservationIgnored private let facts: @MainActor () -> ThreadComputerFacts?
+    @ObservationIgnored private let pause: @MainActor () async -> Void
     /// What is typed after the `@`, trimmed; nil while the list is closed.
     @ObservationIgnored private var typed: String?
-    /// The words the newest find is for, nil where none is under way or answered for the visit as it is.
+    /// The words the newest find is for, nil where none is under way or answered.
     @ObservationIgnored private var asked: String?
     @ObservationIgnored private var finding: Task<Void, Never>?
-    /// How many times a visit was held: the connection of the one held now is the one followed.
-    @ObservationIgnored private var holding = 0
-    private var visit: (any ReferenceFilesVisit)?
-    /// What the newest find over an open connection found; nil until one did.
+    /// What the newest find found, nil until one did; and why the newest was refused.
     private var found: [ReferenceFile]?
+    private var failed: String?
 
-    /// `facts` is the thread's computer as its owner's pages say it, nil for anyone else (``SessionStore/computerFacts(of:)``).
-    init(thread: String, reach: ThreadFilesReach, facts: @escaping @MainActor () -> ThreadComputerFacts?) {
+    /// `facts` is the thread's computer as its owner's pages say it, nil for anyone else (``SessionStore/computerFacts(of:)``);
+    /// `pause` the wait after a key before the words are found.
+    init(
+        thread: String, reach: ThreadFilesReach, facts: @escaping @MainActor () -> ThreadComputerFacts?,
+        pause: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay)) }
+    ) {
         self.thread = thread
         self.reach = reach
         self.facts = facts
+        self.pause = pause
     }
 
     /// What the list offers of the files now.
     var offer: ReferenceFiles {
-        ReferenceFiles.offered(facts: facts(), connection: visit?.connection, found: found)
+        ReferenceFiles.offered(facts: facts(), found: found, failed: failed)
     }
 
-    /// Whether a visit is held for the list.
-    var holds: Bool {
-        visit != nil
+    /// Whether a find is under way or waiting out its pause.
+    var finds: Bool {
+        finding != nil
     }
 
     /// What is typed after the `@` changed; nil, the list closed or the composer went.
@@ -63,66 +66,44 @@ final class ReferenceFilesJoin {
         settle()
     }
 
-    /// The store's word of the thread's computer changed: told to the visit held, which opens again a connection the stop ended,
-    /// and the files held or let go as it runs or not.
-    func computerMoved(_ computer: ChannelThread.Computer?) {
-        visit?.told(computer)
+    /// The store's word of the thread's computer changed: the files are found or let go as it runs or not.
+    func computerMoved(_: ChannelThread.Computer?) {
         settle()
     }
 
     private func settle() {
         guard let words = typed, !words.isEmpty, facts()?.state == .running else { return letGo() }
-        let held = visit ?? hold()
-        // Nothing is found while the connection is not open: the words are found as it opens.
-        guard words != asked, held.connection == .open else { return }
-        find(words, in: held)
-    }
-
-    private func hold() -> any ReferenceFilesVisit {
-        let held = reach.hold(thread)
-        visit = held
-        holding += 1
-        watch()
-        return held
+        guard words != asked else { return }
+        find(words)
     }
 
     private func letGo() {
         finding?.cancel()
-        (finding, asked, found) = (nil, nil, nil)
-        guard visit != nil else { return }
-        visit = nil
-        reach.letGo(thread)
+        (finding, asked, found, failed) = (nil, nil, nil, nil)
     }
 
-    private func find(_ words: String, in held: any ReferenceFilesVisit) {
+    private func find(_ words: String) {
         finding?.cancel()
         asked = words
+        let reach = reach, thread = thread, pause = pause
         finding = Task { [weak self] in
-            let hits = await held.findReferences(words, cap: Self.cap)
-            guard !Task.isCancelled, let self, self.visit === held, self.asked == words else { return }
-            // Cut off as the connection dropped: found again as it opens.
-            guard held.connection == .open else {
-                self.asked = nil
-                return
+            await pause()
+            guard !Task.isCancelled else { return }
+            let result: Result<ThreadDocuments, SailError>
+            do throws(SailError) {
+                result = .success(try await reach.find(thread, words, Self.cap))
+            } catch {
+                result = .failure(error)
             }
-            self.found = hits
+            guard !Task.isCancelled, let self, self.asked == words else { return }
+            self.finding = nil
+            switch result {
+            case let .success(answer):
+                self.found = answer.documents.compactMap(ReferenceFile.init(document:))
+                self.failed = nil
+            case let .failure(error):
+                self.failed = ThreadFilesVisit.words(failing: error)
+            }
         }
-    }
-
-    /// Follows the held visit's connection: as it opens, what is typed is found again. A word of a visit let go since is not heard.
-    private func watch() {
-        guard let held = visit else { return }
-        let round = holding
-        withObservationTracking {
-            _ = held.connection
-        } onChange: {
-            Task { @MainActor [weak self] in self?.connectionMoved(round) }
-        }
-    }
-
-    private func connectionMoved(_ round: Int) {
-        guard round == holding, visit != nil else { return }
-        watch()
-        settle()
     }
 }

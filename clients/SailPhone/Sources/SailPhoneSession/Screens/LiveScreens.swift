@@ -42,6 +42,9 @@ public struct LiveScreens: PhoneScreens {
         public var computer: @MainActor (String, Context) -> AnyView = { Self.placeholder(.computer(thread: $0), $1) }
         public var threadFiles: @MainActor (String, String?, Context) -> AnyView = { Self.placeholder(.threadFiles(thread: $0, folder: $1), $2) }
         public var threadFile: @MainActor (String, String, Context) -> AnyView = { Self.placeholder(.threadFile(thread: $0, path: $1), $2) }
+        /// A thread's kept points; what changed in one file against a base (nil, the last commit).
+        public var kept: @MainActor (String, Context) -> AnyView = { Self.placeholder(.kept(thread: $0), $1) }
+        public var threadDiff: @MainActor (String, String, String?, Context) -> AnyView = { Self.placeholder(.threadDiff(thread: $0, path: $1, base: $2), $3) }
         /// The company's agents, from the drawer.
         public var agents: @MainActor (Context) -> AnyView
         /// One company agent's page, by its routine's id.
@@ -108,7 +111,7 @@ public struct LiveScreens: PhoneScreens {
         case .account:
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
-             .environment, .computer, .threadFiles, .threadFile, .unread, .recent:
+             .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -134,6 +137,8 @@ public struct LiveScreens: PhoneScreens {
                 case let .computer(thread): destinations.computer(thread, context)
                 case let .threadFiles(thread, folder): destinations.threadFiles(thread, folder, context)
                 case let .threadFile(thread, path): destinations.threadFile(thread, path, context)
+                case let .kept(thread): destinations.kept(thread, context)
+                case let .threadDiff(thread, path, base): destinations.threadDiff(thread, path, base, context)
                 case .account: EmptyView()
                 }
             }

@@ -9,8 +9,8 @@ import SailPhoneShellDemo
 import SailTerminalWire
 import Testing
 
-/// Each thread's one visit to its files: shared by its pages, kept while any of them is on the shell's path or something holds it,
-/// closed once none is; and a path a destination names comes back as the same bytes.
+/// Each thread's one visit to its files: shared by its pages, kept while any of them is on the shell's path, closed once none is; the
+/// server's find asked through its door; and a path a destination names comes back as the same bytes.
 @MainActor
 @Suite struct ThreadFilesHubTests {
     private static let thread = "t1"
@@ -35,14 +35,12 @@ import Testing
         #expect(again !== files, "leaving its files ends the visit, and coming back opens another")
     }
 
-    @Test func aHoldKeepsTheVisitOpenWithNoPageShown() {
+    @Test func aFindIsTheServersThroughTheDoorWithNoVisitOpened() async throws {
         let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
-        let hub = ThreadFilesHub(door: CountingDoor(), shell: shell)
-        let held = hub.hold(Self.thread)
-        hub.leave(Self.thread)
-        #expect(hub.visit(Self.thread) === held)
-        hub.letGo(Self.thread)
-        #expect(hub.visit(Self.thread) !== held)
+        let door = CountingDoor()
+        let hub = ThreadFilesHub(door: door, shell: shell)
+        let found = try await hub.documents(thread: Self.thread, matching: "pricing", limit: 20)
+        #expect(found.documents.map(\.path) == ["docs/pricing.md"] && door.finds == ["pricing"] && door.opened == 0)
     }
 
     /// The app ended by the system with a reader open leaves its file behind: the hub, made once a launch, removes it.
@@ -69,9 +67,10 @@ import Testing
         #expect(changed.count == 12)
         let pricing = try #require(changed.first { $0.name == "pricing.md" })
         #expect(pricing.folder == "docs/northwind" && pricing.mark == "M")
-        #expect(changed.first { $0.name == "handbook.md" }?.opens == false, "a deleted file opens nothing")
-        let found = await visit.find("quote")
-        #expect(found.map(\.relative) == ["tests/quote.test.ts", "app/src/billing/quote.ts"], "the shorter path first among equals")
+        #expect(changed.first { $0.name == "handbook.md" }?.opens == false, "a deleted file is not there to read")
+        let found = try await visit.find("quote")
+        #expect(found.files.map(\.relative) == ["app/src/billing/quote.ts", "tests/quote.test.ts"], "changed first, then by path")
+        #expect(found.files.map(\.changed) == [true, true] && !found.more)
         visit.close()
     }
 }
@@ -79,6 +78,12 @@ import Testing
 @MainActor
 private final class CountingDoor: ThreadFilesDoor {
     private(set) var opened = 0
+    private(set) var finds: [String] = []
+
+    func documents(thread _: String, matching words: String, limit _: Int) async throws(SailError) -> ThreadDocuments {
+        finds.append(words)
+        return ThreadDocuments(documents: [ThreadDocument(path: "docs/pricing.md", name: "pricing.md", kind: .known(.markdown), sizeBytes: 1, modifiedAt: Date(timeIntervalSince1970: 0))])
+    }
 
     func open(thread _: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource) {
         opened += 1

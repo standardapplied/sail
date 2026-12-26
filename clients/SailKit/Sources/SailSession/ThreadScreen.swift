@@ -37,10 +37,13 @@ public struct ThreadComputerFacts: Equatable, Sendable {
 
     public let state: State
     public let start: CommandOutcome?
+    /// Why its owner's last stop or delete of it did nothing, in the server's words, while it stands as it did then.
+    public let ended: String?
 
-    public init(state: State, start: CommandOutcome? = nil) {
+    public init(state: State, start: CommandOutcome? = nil, ended: String? = nil) {
         self.state = state
         self.start = start
+        self.ended = ended
     }
 }
 
@@ -225,9 +228,10 @@ extension SessionStore {
         })
     }
 
-    /// Thread `id`'s computer as its owner's pages say it (where it stands, why it failed, their start of it), read from the thread
-    /// wherever the store holds it, with no screen laid out; nil for anyone but its owner, a thread not held, or a computer this app
-    /// does not know. Why it failed is known only while it is the open thread (``readWhy()``).
+    /// Thread `id`'s computer as its owner's pages say it (where it stands, why it failed, their start of it, why their stop or delete
+    /// did nothing), read from the thread wherever the store holds it, with no screen laid out; nil for anyone but its owner, a thread
+    /// not held, or a computer this app does not know. Why it failed, and why an end did nothing, are known only while it is the open
+    /// thread (``readWhy()``, ``readWhyEnded(_:of:)``).
     public func computerFacts(of id: String) -> ThreadComputerFacts? {
         held(thread: id).flatMap { computer(of: $0, me: me?.person.id) }
     }
@@ -253,7 +257,8 @@ extension SessionStore {
             let words = Self.refused(error)
             return start.mayBeTaken ? .unconfirmed(words) : .refused(words)
         }
-        return ThreadComputerFacts(state: state, start: start)
+        let ended = whyEnded.flatMap { (why: EndedWhy) -> String? in why.holds(for: thread.id, computer) ? why.reason : nil }
+        return ThreadComputerFacts(state: state, start: start, ended: ended)
     }
 
     /// The open thread's line of what its agent has said so far in its open turn, alone, as ``threadScreen(now:)`` says it: none

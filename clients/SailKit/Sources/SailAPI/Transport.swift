@@ -27,7 +27,8 @@ public struct HTTPRequest: Equatable, Sendable {
     /// A request for `segments` and `query`, every character of each but ASCII letters, digits,
     /// `-`, `_` and `~` percent-encoded, and `.` too in a segment: a segment never reads as another
     /// segment, `.` or `..`, and a `+` never reaches the server's form decoding as a space. A query
-    /// keeps its dots, as a position the server handed out spells them. A nil query value is left
+    /// keeps its dots, as a position the server handed out spells them, and its slashes, as a path
+    /// under a workspace is asked (`?path=src/App.swift`; RFC 3986 lets a query hold them). A nil query value is left
     /// out. An `action` follows the last segment after a colon, as a route that acts on what the
     /// path names spells it (`/v1/sessions/{id}:end`).
     package init(_ method: HTTPMethod, _ segments: [String], action: String? = nil, query: [(String, String?)] = [], body: Data? = nil) {
@@ -54,7 +55,7 @@ public struct HTTPRequest: Equatable, Sendable {
 
     private static let unescaped = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~".utf8)
 
-    private static let queried = unescaped.union(".".utf8)
+    private static let queried = unescaped.union("./".utf8)
 
     /// `method path`, as an error names the route that gave it.
     public var route: String {

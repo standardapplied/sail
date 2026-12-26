@@ -8,19 +8,34 @@ import SailAPI
 /// the demo's tickets are plainly fake and name no runner.
 public struct DemoComputer: DemoScript {
     /// Where the computer stands: running with files changed; stopped; being made; failed; none yet; made from an older environment;
-    /// Ada's, read by the person; or holding nothing a delete would lose.
+    /// Ada's, read by the person; holding nothing a delete would lose; running on a Mac runner of its own (`remote`); or there, with a
+    /// stop that does nothing as an agent works in it, told so once asked (`ended`).
     public enum Mode: String, Sendable {
-        case running, stopped, starting, failed, none, behind, other, clean
+        case running, stopped, starting, failed, none, behind, other, clean, remote, ended
+    }
+
+    /// What the computer kept: points of the person's and of Sail's; none; a read never answered; or a refusal.
+    public enum Kept: String, Sendable {
+        case loaded, empty, loading, refused
+    }
+
+    /// How a restore answers: done; refused as an agent works; or never.
+    public enum Restore: String, Sendable {
+        case done, working, hangs
     }
 
     /// The demo thread the computer is of (`-place computer:ID`).
     public static let thread = "00000000-0000-7000-8000-000000000725"
 
     private let mode: Mode
+    private let kept: Kept
+    private let restore: Restore
     private let now: @Sendable () -> Date
 
-    public init(mode: Mode = .running, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(mode: Mode = .running, kept: Kept = .loaded, restore: Restore = .done, now: @escaping @Sendable () -> Date = { Date() }) {
         self.mode = mode
+        self.kept = kept
+        self.restore = restore
         self.now = now
     }
 
@@ -36,9 +51,24 @@ public struct DemoComputer: DemoScript {
         case (.post, "/computer:stop"): return object(["thread_id": Self.thread, "computer": computer(state: "running")], status: 202)
         case (.post, "/computer:delete"): return object(["thread_id": Self.thread, "computer": computer(state: "stopped")], status: 202)
         case (.get, "/computer/holdings"): return object(holdings())
+        case (.get, "/computer/checkpoints"): return await checkpoints()
+        case (.post, "/computer/checkpoints"): return object(["checkpoint": point("cp_demo_new", "manual", label(request.body), minutes: 0)], status: 201)
+        case (.get, "/documents/diff"): return DemoDiffs.answer(request.path)
         case (.post, "/files:ticket"):
             let expires = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(now().addingTimeInterval(60))
             return object(["ticket": "demo-files-ticket", "address": "demo.invalid:0", "expires_at": expires, "place": ["project": "deals", "workspace": "t-00000725"]], status: 201)
+        default: return await pointAnswer(request, String(path.dropFirst(thread.count)))
+        }
+    }
+
+    /// A restore or a delete of one point, `rest` its path under the thread.
+    private func pointAnswer(_ request: HTTPRequest, _ rest: String) async -> HTTPResponse? {
+        let points = "/computer/checkpoints/"
+        guard rest.hasPrefix(points) else { return nil }
+        let id = String(rest.dropFirst(points.count))
+        switch request.method {
+        case .post where id.hasSuffix(":restore"): return await restored(String(id.dropLast(":restore".count)))
+        case .delete: return object(["id": id])
         default: return nil
         }
     }
@@ -47,7 +77,7 @@ public struct DemoComputer: DemoScript {
 
     private var state: String {
         switch mode {
-        case .running, .behind, .other: "running"
+        case .running, .behind, .other, .remote, .ended: "running"
         case .stopped, .clean: "stopped"
         case .starting: "starting"
         case .failed: "failed"
@@ -62,6 +92,7 @@ public struct DemoComputer: DemoScript {
         if state != "starting", state != "failed" { computer["template_version"] = mode == .behind ? "v4" : "v5" }
         if mode == .behind { computer["template_current"] = "v5" }
         if state == "running" { computer["changed_files"] = 12 }
+        if mode == .remote || mode == .ended { (computer["runner_id"], computer["runner_name"], computer["runner_kind"]) = ("run_demo_1", "studio-mini", "personal_mac") }
         return computer
     }
 
@@ -72,7 +103,8 @@ public struct DemoComputer: DemoScript {
         guard state != .none else { return ChannelThread.Computer(kind: .known(.none), state: .known(.none)) }
         return ChannelThread.Computer(
             kind: .known(.workspace), state: .known(state), templateVersion: fields["template_version"] as? String, templateCurrent: fields["template_current"] as? String,
-            since: now().addingTimeInterval(-Self.up), changedFiles: fields["changed_files"] as? Int
+            since: now().addingTimeInterval(-Self.up), changedFiles: fields["changed_files"] as? Int, runnerID: fields["runner_id"] as? String,
+            runnerName: fields["runner_name"] as? String, runnerKind: fields["runner_kind"] as? String
         )
     }
 
@@ -87,6 +119,7 @@ public struct DemoComputer: DemoScript {
         read["project"] = "deals"
         read["workspace"] = "t-00000725"
         if mode == .failed { read["reason"] = "Incus could not clone the channel's template: the storage pool is full." }
+        if mode == .ended { read["ended"] = ["verb": "stop", "reason": "An agent is working in this thread's computer: stop its turn first."] }
         return read
     }
 
@@ -131,6 +164,65 @@ public struct DemoComputer: DemoScript {
             ["path": "workspace/handbook", "missing": true],
         ]
         return look
+    }
+
+    // MARK: Kept points
+
+    /// After a stop that does nothing (`ended`), the computer told as it was, as the server tells it once the stop's job is done.
+    public func told(after request: HTTPRequest) -> [[UInt8]] {
+        guard mode == .ended, request.method == .post, request.path.hasSuffix("/computer:stop") else { return [] }
+        let data: [String: Any] = [
+            "type": "computer.changed", "thread_id": Self.thread, "channel_id": DemoCompany.recordedChannel, "object": computer(), "schema_version": 1,
+        ]
+        return [DemoServer.sse("change", id: 6, data)]
+    }
+
+    private func checkpoints() async -> HTTPResponse {
+        switch kept {
+        case .loading:
+            try? await Task.sleep(for: .seconds(3600))
+            return object(["checkpoints": []])
+        case .refused: return object(["error": ["code": "conflict", "message": "A Mac's own computer keeps no points to go back to."]])
+        case .empty: return object(["checkpoints": []])
+        case .loaded: return object(["checkpoints": Self.points.map { point($0.id, $0.kind, $0.label, minutes: $0.minutes) }])
+        }
+    }
+
+    private func restored(_ id: String) async -> HTTPResponse {
+        switch restore {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return object([:])
+        case .working:
+            return object(["error": ["code": "turn_open", "message": "An agent turn is currently running in this thread."]])
+        case .done:
+            let point = Self.points.first { $0.id == id }
+            let label = "Before restoring " + (point?.label ?? "a point")
+            return object(["checkpoint": self.point(id, point?.kind ?? "manual", point?.label, minutes: point?.minutes ?? 0), "safety_checkpoint": self.point("cp_demo_safety", "pre_restore", label, minutes: 0)])
+        }
+    }
+
+    /// The demo's points: two of the person's, then Sail's, the last of them days old.
+    private static let points: [(id: String, kind: String, label: String?, minutes: Double)] = {
+        var points: [(id: String, kind: String, label: String?, minutes: Double)] = [
+            ("cp_demo_1", "manual", "Before the pricing change", 40), ("cp_demo_2", "manual", "Quote engine passing", 26 * 60),
+            ("cp_demo_3", "auto_pre_turn", nil, 12), ("cp_demo_4", "auto_pre_turn", nil, 60), ("cp_demo_5", "pre_restore", "Before restoring Quote engine passing", 25 * 60),
+        ]
+        for day in 2 ... 15 { points.append(("cp_demo_old_\(day)", "auto_pre_turn", nil, Double(day) * 24 * 60)) }
+        return points
+    }()
+
+    private func point(_ id: String, _ kind: String, _ label: String?, minutes: Double) -> [String: Any] {
+        var point: [String: Any] = [
+            "id": id, "snapshot_name": "cp-demo-" + id, "kind": kind, "created_at": stamp(now().addingTimeInterval(-minutes * 60)), "thread_id": Self.thread,
+        ]
+        if let label { point["label"] = label }
+        return point
+    }
+
+    private func label(_ body: Data?) -> String? {
+        guard let body, let asked = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
+        return asked["label"] as? String
     }
 
     // MARK: Answers

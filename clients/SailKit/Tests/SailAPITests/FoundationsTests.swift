@@ -137,14 +137,14 @@ private func served(_ name: String, first list: String, _ change: (inout [String
             status: .unknown("draining"), activeComputers: 2, maxComputers: 8, os: "linux", arch: "x86_64", lastSeen: recordedAt
         )])
 
-        let endedExchange = try Exchange("thread-computer-ended", in: "wire-next")
+        let endedExchange = try Exchange("thread-computer-ended", in: "wire")
         let ended = try await SailClient(transport: RecordedServer([endedExchange]), token: "tok").send(
             .threadComputer("00000000-0000-7000-8000-000000000169")
         )
         #expect(ended.ended == ThreadComputer.Ended(verb: "stop", reason: "An agent is working in this thread's computer: stop its turn first."))
         #expect(ended.runnerID == "run_00000000000070008000000000000011" && ended.runnerName == "studio-mini" && ended.runnerKind == "personal_mac")
 
-        let changedFrame = try #require(try Goldens.object("wire-next/stream-computer-changed-remote-runner.json")["data"] as? [String: Any])
+        let changedFrame = try #require(try Goldens.object("wire/stream-computer-changed-remote-runner.json")["data"] as? [String: Any])
         let changedObj = try JSONSerialization.data(withJSONObject: try #require(changedFrame["object"]))
         let computer = try SailJSON.decode(ChannelThread.Computer.self, from: changedObj, route: "computer.changed")
         #expect(computer.runnerID == "run_00000000000070008000000000000011" && computer.runnerName == "studio-mini" && computer.runnerKind == "personal_mac")

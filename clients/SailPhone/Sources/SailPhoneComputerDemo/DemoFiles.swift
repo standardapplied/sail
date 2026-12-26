@@ -24,6 +24,21 @@ public final class DemoFilesDoor: ThreadFilesDoor {
         (ThreadPlace(project: "deals", workspace: "t-00000725"), DemoFiles(mode: mode))
     }
 
+    /// The demo's files whose paths hold every word, changed ones first, then by path, at most `limit`.
+    public func documents(thread _: String, matching words: String, limit: Int) async throws(SailError) -> ThreadDocuments {
+        let asked = words.lowercased().split(separator: " ").map(String.init)
+        let changed = Set(DemoFiles.changed.map(\.0))
+        let matching = DemoFiles.paths.filter { (path: String) -> Bool in asked.allSatisfy { path.lowercased().contains($0) } }
+        let ranked = matching.sorted { (one: String, other: String) -> Bool in
+            changed.contains(one) != changed.contains(other) ? changed.contains(one) : one < other
+        }
+        let at = Date(timeIntervalSince1970: 1_798_000_000)
+        let documents = ranked.prefix(limit).map { (path: String) -> ThreadDocument in
+            ThreadDocument(path: path, name: (path as NSString).lastPathComponent, kind: .known(.other), sizeBytes: 2_048, modifiedAt: at, changed: changed.contains(path))
+        }
+        return ThreadDocuments(documents: Array(documents), truncated: ranked.count > limit)
+    }
+
     public func told(_: ChannelThread.Computer?, thread _: String) -> Bool {
         false
     }
@@ -101,8 +116,16 @@ final class DemoFiles: FilesSource, @unchecked Sendable {
         root + "/tests": ["quote.test.ts"],
     ]
 
+    /// Every file of the demo's tree, by its path under the computer's folder.
+    static var paths: [String] {
+        tree.flatMap { (folder: String, names: [String]) -> [String] in
+            let under = folder == root ? "" : String(folder.dropFirst(root.count + 1)) + "/"
+            return names.filter { !$0.hasSuffix("/") }.map { under + $0 }
+        }
+    }
+
     /// What differs from `HEAD`, as a host lists it.
-    private static let changed: [(String, ChangeState)] = [
+    static let changed: [(String, ChangeState)] = [
         ("docs/northwind/pricing.md", .modified), ("docs/northwind/renewal-note.md", .added), ("app/src/billing/quote.ts", .modified),
         ("app/src/billing/tax.ts", .modified), ("app/src/billing/discounts.ts", .added), ("docs/northwind/terms.md", .renamed),
         ("README.md", .modified), ("package.json", .modified), ("scripts/deploy.sh", .modified), ("docs/handbook.md", .deleted),

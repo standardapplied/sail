@@ -10,9 +10,9 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread's files, pushed from its computer's page (WIRE.md 4k): at the computer's folder, Find; then Changed, what differs from
-/// `HEAD`, the first few with Show all; then the folder's entries, folders first. A folder pushes a page of its own, one level at a
-/// time, and a file opens in the reader. Read-only. Every page of the thread's files shares one visit (``ThreadFilesHub``): opened as
+/// A thread's files, pushed from its computer's page (WIRE.md 4k): at the computer's folder, Find, which the server answers (4zr W5);
+/// then Changed, what differs from `HEAD`, the first few with Show all, each opening what changed in it; then the folder's entries,
+/// folders first. A folder pushes a page of its own, one level at a time, and a file opens in the reader. Read-only. Every page of the thread's files shares one visit (``ThreadFilesHub``): opened as
 /// the first shows, closed as the last goes.
 ///
 /// Offered only while the computer runs: while it does not, the page says its state, with Start; nothing is asked of a computer that
@@ -30,7 +30,7 @@ struct FilesScreen: View {
     let hub: ThreadFilesHub
     @State private var visit: ThreadFilesVisit?
     @State private var typed: String
-    @State private var found: [FoundFile]?
+    @State private var found: Found?
     @State private var showsAll = false
     /// Its folder is listed for it: shown to the visit, and not yet let go.
     @State private var listed = false
@@ -131,7 +131,7 @@ struct FilesScreen: View {
         if Self.refused(visit.connection) {
             EmptyView()
         } else if let found, !typed.isEmpty {
-            FoundRows(found: found, open: open)
+            FoundRows(found: found) { open($0, folder: false) }
         } else {
             Group {
                 if folder == nil { changed(visit) }
@@ -166,7 +166,7 @@ struct FilesScreen: View {
                 SectionHead(title: FilesWords.changed, count: files.count)
                 let shown = showsAll ? files : Array(files.prefix(Self.changedShown))
                 ForEach(shown) { file in
-                    ChangedRow(file: file) { shell?.push(.threadFile(thread: thread, path: file.path.key)) }
+                    ChangedRow(file: file, opens: ChangedRow.opens(file, under: visit.root)) { openChanged(file, under: visit.root) }
                 }
                 if !showsAll, files.count > Self.changedShown {
                     ShowAll(count: files.count) { showsAll = true }
@@ -211,7 +211,17 @@ struct FilesScreen: View {
         }
     }
 
-    /// Finds what the typed words name, a moment after the last key (a new key cancels the wait and the find under way).
+    /// A changed file opens what changed in it, where it is under the computer's folder; one outside it, the reader.
+    private func openChanged(_ file: ChangedFile, under root: FileName) {
+        if let relative = ChangedRow.relative(file, under: root) {
+            shell?.push(.threadDiff(thread: thread, path: relative, base: nil))
+        } else {
+            shell?.push(.threadFile(thread: thread, path: file.path.key))
+        }
+    }
+
+    /// Finds what the typed words name, a moment after the last key (a new key cancels the wait and the find under way): the server's
+    /// files, or its refusal in its words.
     private func find(_ words: String, in visit: ThreadFilesVisit) async {
         guard !words.trimmingCharacters(in: .whitespaces).isEmpty else {
             found = nil
@@ -219,30 +229,53 @@ struct FilesScreen: View {
         }
         try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
         guard !Task.isCancelled else { return }
-        let answer = await visit.find(words, cap: FilesWords.findCap)
+        let answer: Found
+        do throws(SailError) {
+            answer = .files(try await visit.find(words, cap: FilesWords.findCap))
+        } catch {
+            answer = .refused(ThreadFilesVisit.words(failing: error))
+        }
         guard !Task.isCancelled else { return }
         found = answer
     }
 }
 
+/// What Find answered: the files it found, or why it could not.
+enum Found: Equatable {
+    case files(FoundFiles)
+    case refused(String)
+}
+
 /// A changed file: its name over the folder holding it (cut from its head, so its nearest folder stays), and the mark of how it
-/// changed at its end in the mono face. A deleted file opens nothing.
-private struct ChangedRow: View {
+/// changed at its end in the mono face. It opens what changed in it; a deleted file outside the computer's folder opens nothing.
+struct ChangedRow: View {
     let file: ChangedFile
+    let opens: Bool
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            PageRow(symbol: .document, title: file.name, detail: file.folder.isEmpty ? nil : file.folder, dimmed: !file.opens) {
+            PageRow(symbol: .document, title: file.name, detail: file.folder.isEmpty ? nil : file.folder, dimmed: !opens) {
                 ChangeMark(mark: file.mark)
             }
         }
         .buttonStyle(.plain)
-        .disabled(!file.opens)
+        .disabled(!opens)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([file.name, file.said, file.folder].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityAddTraits(file.opens ? .isButton : [])
+        .accessibilityAddTraits(opens ? .isButton : [])
         .accessibilityIdentifier("files-changed-row")
+    }
+
+    /// Its path under the computer's folder `root`, as a diff asks it; none for a file outside it.
+    static func relative(_ file: ChangedFile, under root: FileName) -> String? {
+        guard file.path.isUnder(root) else { return nil }
+        return String(validating: file.path.bytes.dropFirst(root.slashed.count), as: UTF8.self)
+    }
+
+    /// Whether it opens anything: what changed in it, under the computer's folder; else the reader, while it is there to read.
+    static func opens(_ file: ChangedFile, under root: FileName) -> Bool {
+        relative(file, under: root) != nil || file.opens
     }
 }
 
@@ -284,27 +317,30 @@ private struct EntryRow: View, Equatable {
     }
 }
 
-/// What Find found: each path's name over the folder holding it; or that nothing was.
+/// What Find found: each file's name over the folder holding it, and a line where more matched than the server lists; that nothing
+/// was; or the server's refusal in its words.
 private struct FoundRows: View {
-    let found: [FoundFile]
-    let open: (FileName, Bool) -> Void
+    let found: Found
+    let open: (FileName) -> Void
 
     var body: some View {
-        if found.isEmpty {
+        switch found {
+        case let .refused(words):
+            PageLine(words: words, error: true).accessibilityIdentifier("files-find-refused")
+        case let .files(answer) where answer.files.isEmpty:
             PageLine(words: FilesWords.nothingFound)
-        } else {
-            SectionHead(title: FilesWords.found, count: found.count)
-            ForEach(found) { file in
-                Button { open(file.path, file.isFolder) } label: {
-                    PageRow(symbol: file.isFolder ? .folder : .document, title: file.name, detail: file.folder.isEmpty ? nil : file.folder) {
-                        if file.isFolder { Chevron() }
-                    }
+        case let .files(answer):
+            SectionHead(title: FilesWords.found, count: answer.files.count)
+            ForEach(answer.files) { file in
+                Button { open(file.path) } label: {
+                    PageRow(symbol: .document, title: file.name, detail: file.folder.isEmpty ? nil : file.folder) { EmptyView() }
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("files-found-row")
             }
+            if answer.more { PageLine(words: FilesWords.foundMore) }
         }
     }
 }
@@ -464,6 +500,7 @@ enum FilesWords {
     static let reconnecting = "Reconnecting to this thread’s computer"
     static let empty = "This folder is empty."
     static let changedCut = "More changed than Sail lists."
+    static let foundMore = "More may match than Sail lists: type more to narrow it."
     static let notOwner = "Only this thread’s owner opens its files."
     static let findCap = 30
 

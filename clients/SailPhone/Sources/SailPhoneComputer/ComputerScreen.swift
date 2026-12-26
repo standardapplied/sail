@@ -19,20 +19,25 @@ struct ComputerScreen: View {
     let session: PhoneSession
     let thread: String
     let terminals: ComputerTerminals
+    let kept: KeptHub
     @State private var deleting: Bool
     /// A delete asked from this page came back with the computer gone: the page says it was deleted, not that there never was one.
     @State private var deleted = false
     @State private var asked = false
+    /// A launch asks Stop pressed as the computer is first seen running.
+    @State private var stops: Bool
     @State private var now = Date()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
 
-    init(session: PhoneSession, thread: String, terminals: ComputerTerminals, deleting: Bool = false) {
+    init(session: PhoneSession, thread: String, terminals: ComputerTerminals, kept: KeptHub, deleting: Bool = false, stops: Bool = false) {
         self.session = session
         self.thread = thread
         self.terminals = terminals
+        self.kept = kept
         _deleting = State(initialValue: deleting)
+        _stops = State(initialValue: stops)
     }
 
     var body: some View {
@@ -69,6 +74,13 @@ struct ComputerScreen: View {
         .onChange(of: onTop, initial: true) { _, top in
             if top, store.openThread != thread { store.open(thread: thread) }
         }
+        .onDisappear { kept.leave(thread) }
+        .onChange(of: model?.stand == .running && store.writable && store.openThread == thread, initial: true) { _, ready in
+            if stops, ready {
+                stops = false
+                act(.stop)
+            }
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Look.Timing.ages))
@@ -92,6 +104,7 @@ struct ComputerScreen: View {
         StateCard(model: model, opening: terminals.opening(thread), act: act)
         if let newer = model.newer { PageLine(words: newer) }
         if let refusal = model.refusal { PageLine(words: refusal, error: true).accessibilityIdentifier("computer-refusal") }
+        if let ended = model.ended { PageLine(words: ended).accessibilityIdentifier("computer-ended") }
         if model.primary?.act == .openTerminal, let failed = terminals.failure() { PageLine(words: failed, error: true) }
         if let whose = model.whose { PageLine(words: whose).accessibilityIdentifier("computer-whose") }
         if !model.inIt.isEmpty {
@@ -110,6 +123,17 @@ struct ComputerScreen: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
             }
+        }
+        if model.owner, Self.keeps(model.stand) {
+            KeptSection(visit: kept.points(thread)) { shell?.push(.kept(thread: thread)) }
+        }
+    }
+
+    /// Whether the computer has points to keep and go back to: one that runs or is stopped.
+    private static func keeps(_ stand: ComputerPageModel.Stand) -> Bool {
+        switch stand {
+        case .running, .stopping, .stopped: true
+        case .none, .starting, .failed, .deleting, .deleted: false
         }
     }
 
@@ -130,6 +154,38 @@ struct ComputerScreen: View {
         case .files: shell?.push(.threadFiles(thread: thread, folder: nil))
         case .terminals: terminals.list()
         }
+    }
+}
+
+/// Kept: one row opening the thread's kept points, its newest point's name and age under it; the age's shape held while they are read.
+/// Nothing at all where the server refuses this computer points (a Mac's own), so no room is held for it.
+private struct KeptSection: View {
+    let visit: ThreadCheckpointsVisit
+    let open: () -> Void
+
+    var body: some View {
+        switch visit.list {
+        case .failed:
+            EmptyView()
+        case .reading:
+            SectionHead(title: CheckpointWords.title)
+            row(detail: CheckpointWords.untitled + " · " + Ago.said(40 * 60), reading: true)
+        case let .listed(points):
+            SectionHead(title: CheckpointWords.title)
+            let newest = points.max { $0.createdAt < $1.createdAt }.map { (point: Checkpoint) -> CheckpointRow in CheckpointRow(point, now: Date(), timeZone: .current) }
+            row(detail: newest.map { [$0.title, $0.when].joined(separator: " · ") } ?? CheckpointWords.empty, reading: false)
+        }
+    }
+
+    private func row(detail: String, reading: Bool) -> some View {
+        Button(action: open) {
+            PageRow(symbol: .clock, title: CheckpointWords.row, detail: detail) { Chevron() }
+                .redacted(reason: reading ? .placeholder : [])
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("computer-kept")
     }
 }
 
