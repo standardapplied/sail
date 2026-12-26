@@ -103,6 +103,7 @@ class CommandTaxonomyTest {
             "connector",
             "artifact",
             "widget",
+            "knowledge",
             "spawn",
             "post",
             "task",

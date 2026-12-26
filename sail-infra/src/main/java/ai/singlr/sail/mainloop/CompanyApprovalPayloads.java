@@ -154,6 +154,33 @@ final class CompanyApprovalPayloads {
     return approval;
   }
 
+  static Map<String, Object> knowledgeMutation(
+      CompanyActionScope scope,
+      String action,
+      String targetScope,
+      String channelId,
+      String path,
+      String summary,
+      String preview,
+      boolean isProtected) {
+    var approval = base(action, scope);
+    approval.put("knowledge_scope", targetScope);
+    if (channelId != null && !channelId.isEmpty()) {
+      approval.put("target_channel_id", channelId);
+    }
+    approval.put("path", path);
+    if (summary != null && !summary.isEmpty()) {
+      approval.put("summary", truncatePreview(summary));
+    }
+    if (preview != null && !preview.isEmpty()) {
+      approval.put("preview", truncatePreview(preview));
+    }
+    if (isProtected) {
+      approval.put("protected", true);
+    }
+    return approval;
+  }
+
   private static Object truncatePreview(Object value) {
     if (value instanceof String text) {
       return MessagingLimits.truncateChars(text, MessagingLimits.TEXT_MAX);

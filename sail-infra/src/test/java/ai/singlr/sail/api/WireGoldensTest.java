@@ -262,6 +262,7 @@ class WireGoldensTest {
       XHomeCountsAndGoldens.record(turnDir.resolve("x-home-counts"), recorder, ADA_ID, BOB_ID);
       YKeptPointsWireGoldens.record(
           turnDir.resolve("y-kept-points"), fixture, recorder, ada, ADA_ID);
+      KnowledgeWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -544,6 +545,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.ARTIFACT_DELETED
           || type == StreamLog.EventType.WIDGET_STATE_CHANGED
           || type == StreamLog.EventType.CHECKPOINTS_CHANGED
+          || type == StreamLog.EventType.KNOWLEDGE_CHANGED
           || type.wire().startsWith("inbox.")
           || type.wire().startsWith("runner.")) {
         continue;

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/knowledge/grep?pattern=SSO&context=1"
+  },
+  "response": {
+    "body": {
+      "matches": [
+        {
+          "after": [],
+          "before": [
+            "- Offer annual billing on Team."
+          ],
+          "channel_id": "00000000-0000-7000-8000-000000000182",
+          "file_id": "knw_00000000-0000-7000-8000-000000000183",
+          "line": 4,
+          "path": "decisions.md",
+          "revision": 2,
+          "scope": "channel",
+          "text": "- Ship SSO before Q2 rollout."
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "5"
+    },
+    "status": 200
+  }
+}

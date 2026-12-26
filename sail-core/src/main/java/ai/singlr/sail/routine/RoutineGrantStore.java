@@ -28,6 +28,13 @@ public final class RoutineGrantStore {
   /** Supported grant action wire value for outbound posts. */
   public static final String ACTION_POST_MESSAGE = "post_message";
 
+  /** Supported grant action wire value for cross-channel read-only knowledge access. */
+  public static final String ACTION_KNOWLEDGE_READ = "knowledge_read";
+
+  private static boolean isSupportedAction(String action) {
+    return ACTION_POST_MESSAGE.equals(action) || ACTION_KNOWLEDGE_READ.equals(action);
+  }
+
   /** One granted channel-scoped standing permission for a routine. */
   public record Grant(
       String id,
@@ -83,7 +90,7 @@ public final class RoutineGrantStore {
   public Grant grant(String routineId, String channelId, String action, String grantedBy) {
     Strings.requireNonBlank(routineId, "Routine id");
     MessagingLimits.requireChannelId(channelId);
-    if (!ACTION_POST_MESSAGE.equals(action)) {
+    if (!isSupportedAction(action)) {
       throw new IllegalArgumentException("Unsupported routine grant action: " + action);
     }
     MessagingLimits.requirePersonId(grantedBy, "Granted by");
@@ -154,7 +161,7 @@ public final class RoutineGrantStore {
     Objects.requireNonNull(db, "db");
     Strings.requireNonBlank(routineId, "Routine id");
     MessagingLimits.requireChannelId(channelId);
-    if (!ACTION_POST_MESSAGE.equals(action)) {
+    if (!isSupportedAction(action)) {
       throw new IllegalArgumentException("Unsupported routine grant action: " + action);
     }
     MessagingLimits.requirePersonId(actorId, "Granted by");

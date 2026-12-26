@@ -18,7 +18,9 @@ import ai.singlr.sail.store.ArtifactStore;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.InboxStore;
+import ai.singlr.sail.store.KnowledgeStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.TaskBoard;
@@ -41,7 +43,9 @@ public record CompanyStores(
     RoutineGrantStore grants,
     ConnectorRouter connectors,
     ArtifactStore artifacts,
-    DocumentBackend documents) {
+    DocumentBackend documents,
+    KnowledgeStore knowledge,
+    FdeStore fdes) {
 
   public CompanyStores(
       ChannelStore channels,
@@ -52,7 +56,9 @@ public record CompanyStores(
       InboxStore inbox,
       AskStore asks,
       InstantSource clock) {
-    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null, null, null);
+    this(
+        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null, null, null,
+        null, null);
   }
 
   public CompanyStores(
@@ -66,8 +72,8 @@ public record CompanyStores(
       InstantSource clock,
       RoutineGrantStore grants) {
     this(
-        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null, null,
-        null);
+        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null, null, null,
+        null, null);
   }
 
   public CompanyStores(
@@ -93,6 +99,38 @@ public record CompanyStores(
         grants,
         connectors,
         null,
+        null,
+        null,
+        null);
+  }
+
+  public CompanyStores(
+      ChannelStore channels,
+      ThreadStore threads,
+      ThreadMessages messages,
+      TaskStore tasks,
+      TaskBoard taskBoard,
+      InboxStore inbox,
+      AskStore asks,
+      InstantSource clock,
+      RoutineGrantStore grants,
+      ConnectorRouter connectors,
+      ArtifactStore artifacts,
+      DocumentBackend documents) {
+    this(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        artifacts,
+        documents,
+        null,
         null);
   }
 
@@ -111,7 +149,7 @@ public record CompanyStores(
   public CompanyStores withConnectors(ConnectorRouter router) {
     return new CompanyStores(
         channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, router,
-        artifacts, documents);
+        artifacts, documents, knowledge, fdes);
   }
 
   /** Returns a copy of this bundle wired with {@code store} for artifact publishing/uploads. */
@@ -128,7 +166,9 @@ public record CompanyStores(
         grants,
         connectors,
         store,
-        documents);
+        documents,
+        knowledge,
+        fdes);
   }
 
   /** Returns a copy of this bundle wired with {@code backend} for workspace file streaming. */
@@ -145,7 +185,28 @@ public record CompanyStores(
         grants,
         connectors,
         artifacts,
-        backend);
+        backend,
+        knowledge,
+        fdes);
+  }
+
+  /** Returns a copy of this bundle wired with {@code store} for shared knowledge access. */
+  public CompanyStores withKnowledge(KnowledgeStore store, FdeStore fdeStore) {
+    return new CompanyStores(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        artifacts,
+        documents,
+        store,
+        fdeStore);
   }
 
   /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
@@ -177,6 +238,7 @@ public record CompanyStores(
     var connectorStore = new ConnectorStore(db, secrets, clock);
     var oauthAppStore = new OAuthAppStore(db, secrets, clock);
     var oauthClient = sharedOAuthClient != null ? sharedOAuthClient : new OAuthTokenClient(clock);
+    var blobs = new BlobStore(db);
     return new CompanyStores(
         new ChannelStore(db, streamLog),
         new ThreadStore(db, streamLog),
@@ -188,7 +250,9 @@ public record CompanyStores(
         clock,
         new RoutineGrantStore(db, clock),
         new ConnectorRouter(connectorStore, oauthAppStore, oauthClient),
-        new ArtifactStore(db, new BlobStore(db), streamLog, clock),
-        null);
+        new ArtifactStore(db, blobs, streamLog, clock),
+        null,
+        new KnowledgeStore(db, blobs, streamLog, clock),
+        new FdeStore(db));
   }
 }

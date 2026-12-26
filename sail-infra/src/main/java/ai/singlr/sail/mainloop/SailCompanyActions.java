@@ -158,6 +158,15 @@ public final class SailCompanyActions {
         case "artifact_publish" ->
             CompanyArtifactActions.publish(stores, scope, this, workspaceContainer, safeArgs);
         case "widget_state" -> CompanyArtifactActions.widgetState(stores, scope, safeArgs);
+        case "knowledge_glob" -> CompanyKnowledgeActions.glob(stores, scope, safeArgs);
+        case "knowledge_grep" -> CompanyKnowledgeActions.grep(stores, scope, safeArgs);
+        case "knowledge_search" -> CompanyKnowledgeActions.search(stores, scope, safeArgs);
+        case "knowledge_read" -> CompanyKnowledgeActions.read(stores, scope, safeArgs);
+        case "knowledge_write" ->
+            CompanyKnowledgeActions.writeOrEdit(stores, scope, this, "knowledge_write", safeArgs);
+        case "knowledge_edit" ->
+            CompanyKnowledgeActions.writeOrEdit(stores, scope, this, "knowledge_edit", safeArgs);
+        case "knowledge_append" -> CompanyKnowledgeActions.append(stores, scope, this, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
         case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);

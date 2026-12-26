@@ -36,8 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class SailCompanySocket implements AutoCloseable {
 
-  /** Hard per-request line ceiling (64 KiB) to prevent unbounded memory growth. */
-  public static final int MAX_REQUEST_BYTES = 64 * 1024;
+  /** Hard per-request line ceiling (3 MiB) to accommodate 2 MiB knowledge payloads safely. */
+  public static final int MAX_REQUEST_BYTES = 3 * 1024 * 1024;
 
   /** Hard limit on concurrent client connections served by one scoped socket. */
   public static final int MAX_CONCURRENT_CONNECTIONS = 32;
@@ -206,12 +206,30 @@ public final class SailCompanySocket implements AutoCloseable {
           ByteBuffer.wrap(wire),
           writeDeadlineNanos,
           "Timed out writing company response");
+      client.shutdownOutput();
+      if (read.oversized()) {
+        drainPeerQuietly(client);
+      }
     } catch (IOException ignored) {
       // Peer disconnected, timed out, or socket closed; accept loop stays healthy.
     } finally {
       activeClients.remove(client);
       connectionSlots.release();
       activeHandlers.arriveAndDeregister();
+    }
+  }
+
+  private static void drainPeerQuietly(SocketChannel client) {
+    try {
+      var sink = ByteBuffer.allocate(4096);
+      for (var i = 0; i < 8; i++) {
+        sink.clear();
+        if (client.read(sink) <= 0) {
+          break;
+        }
+      }
+    } catch (IOException ignored) {
+      // Best-effort drain so peer reads the error JSON instead of ECONNRESET.
     }
   }
 

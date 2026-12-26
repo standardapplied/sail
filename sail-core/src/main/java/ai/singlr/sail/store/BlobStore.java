@@ -424,18 +424,28 @@ public final class BlobStore {
     return db.query("SELECT hash, size FROM chunks", r -> new ChunkSize(r.text(0), r.integer(1)));
   }
 
-  /** Every blob hash still referenced by {@code project_files} or {@code artifacts}. */
+  /**
+   * Every blob hash still referenced by {@code project_files}, {@code artifacts}, or {@code
+   * knowledge_*}.
+   */
   public Set<String> references() {
     var live = new LinkedHashSet<>(new FileStore(db).liveContentHashes());
-    var hasArtifacts =
-        db.queryOne(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifacts'",
-                r -> r.integer(0))
-            .isPresent();
-    if (hasArtifacts) {
-      live.addAll(db.query("SELECT DISTINCT content_hash FROM artifacts", r -> r.text(0)));
-    }
+    addReferencedHashes(live, "artifacts");
+    addReferencedHashes(live, "knowledge_files");
+    addReferencedHashes(live, "knowledge_revisions");
     return live;
+  }
+
+  private void addReferencedHashes(Set<String> live, String tableName) {
+    var exists =
+        db.queryOne(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                r -> r.integer(0),
+                tableName)
+            .isPresent();
+    if (exists) {
+      live.addAll(db.query("SELECT DISTINCT content_hash FROM " + tableName, r -> r.text(0)));
+    }
   }
 
   private record ChunkSize(String hash, long size) {}

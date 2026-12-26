@@ -82,6 +82,15 @@ class SchemaManagerTest {
             "fdes",
             "inbox_items",
             "integrations",
+            "knowledge_files",
+            "knowledge_fts",
+            "knowledge_fts_config",
+            "knowledge_fts_content",
+            "knowledge_fts_data",
+            "knowledge_fts_docsize",
+            "knowledge_fts_idx",
+            "knowledge_fts_map",
+            "knowledge_revisions",
             "materialized_files",
             "messages",
             "messages_fts",
@@ -277,7 +286,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -434,7 +443,8 @@ class SchemaManagerTest {
             Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151"),
             Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc"),
             Map.entry(1050, "5cc120dba1673d689354d47521aae88e84cd76ad90d3efae4dd149784aefc9ef"),
-            Map.entry(1051, "40e4dcb27aa2eb5227f4f2e9c7948e736968f60d42b5ecaadd6df8d022af9e0a")),
+            Map.entry(1051, "40e4dcb27aa2eb5227f4f2e9c7948e736968f60d42b5ecaadd6df8d022af9e0a"),
+            Map.entry(1052, "3468683ac37976598cff397223259d4aef549f5b643567046e2be796b1e7b4aa")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

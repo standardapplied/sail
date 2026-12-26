@@ -58,7 +58,8 @@ public final class StreamLog {
     ARTIFACT_PUBLISHED("artifact.published"),
     ARTIFACT_DELETED("artifact.deleted"),
     WIDGET_STATE_CHANGED("widget.state.changed"),
-    CHECKPOINTS_CHANGED("checkpoints.changed");
+    CHECKPOINTS_CHANGED("checkpoints.changed"),
+    KNOWLEDGE_CHANGED("knowledge.changed");
 
     private final String wire;
 

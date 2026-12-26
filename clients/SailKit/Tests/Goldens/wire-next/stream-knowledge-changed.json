@@ -1,0 +1,17 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000182",
+    "object": {
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "deleted": false,
+      "id": "knw_00000000-0000-7000-8000-000000000183",
+      "path": "decisions.md",
+      "revision": 1,
+      "scope": "channel"
+    },
+    "schema_version": 1,
+    "type": "knowledge.changed"
+  },
+  "event": "change",
+  "id": 4
+}

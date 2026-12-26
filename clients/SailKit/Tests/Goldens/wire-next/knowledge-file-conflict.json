@@ -1,0 +1,31 @@
+{
+  "request": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "content": "stale overwrite",
+      "expected_revision": 1,
+      "path": "decisions.md",
+      "scope": "channel"
+    },
+    "method": "PUT",
+    "path": "/v1/knowledge/file"
+  },
+  "response": {
+    "body": {
+      "current_revision": 2,
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Knowledge file 'decisions.md' is at revision 2 (expected 1)."
+      },
+      "schema_version": 1,
+      "updated_at": "2026-12-26T10:01:00.000Z",
+      "updated_by": "fde_00000000000000000000000000000002",
+      "updated_by_name": "Bob"
+    },
+    "headers": {
+      "seq": "5"
+    },
+    "status": 409
+  }
+}
