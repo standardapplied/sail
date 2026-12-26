@@ -39,7 +39,7 @@ struct ComputerScreen: View {
         let _ = session.watch(Self.kinds)
         let store = session.store
         let held = store.held(thread: thread)
-        let model = held.map { model(of: $0, in: store) }
+        let model: ComputerPageModel? = held.map { (thread: ChannelThread) -> ComputerPageModel in page(of: thread, in: store) }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let model {
@@ -78,7 +78,7 @@ struct ComputerScreen: View {
         .accessibilityIdentifier("computer-page")
     }
 
-    private func model(of held: ChannelThread, in store: SessionStore) -> ComputerPageModel {
+    private func page(of held: ChannelThread, in store: SessionStore) -> ComputerPageModel {
         let end = store.computerEnds[thread]
         let owner = store.members[held.channelID]?.first { $0.id == held.owner }?.name
         return ComputerPageModel(
