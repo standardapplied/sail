@@ -87,6 +87,8 @@ import SailTouchChat
 ///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
 ///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
 ///                                 answering the first search and never a later one
+///     -refs-files found|stopped|starting|none   a thread's `@` list offers the demo's files, Start for its stopped computer (as
+///                                 Start is pressed), or no files, as a person who is not its owner sees it (``DemoReferenceFiles``)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -193,6 +195,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-agent-run-now": app.agents.asksRunNow = true
             case "-agents-pause-all": app.agents.pausesAll = true
             case "-search": app.channels.search = arguments.next()
+            case "-refs-files": app.channels.referenceFiles = DemoReferenceFiles.offer(arguments.next())
             case "-search-next": app.channels.searchNext = arguments.next()
             case "-search-scope": app.channels.searchScope = arguments.next()
             case "-search-recents": app.channels.searchRecents = Self.searches

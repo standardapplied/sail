@@ -61,7 +61,8 @@ public struct DemoSearch: DemoScript {
         let (messages, messagesNext) = scope == "all" || scope == "messages" ? page(index.messages) { $0.text } : ([], nil)
         let people = scope == "all" || scope == "people"
             ? Array(index.people.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.handle.localizedCaseInsensitiveContains(query) }.prefix(limit)) : []
-        let results = SearchResults(query: query, messages: messages, threads: threads, people: people, next: threadsNext ?? messagesNext)
+        let artifacts = scope == "all" || scope == "artifacts" ? Array(index.artifacts.filter { Self.matches($0.title, words) }.prefix(limit)) : []
+        let results = SearchResults(query: query, messages: messages, threads: threads, people: people, artifacts: artifacts, next: threadsNext ?? messagesNext)
         return Self.ok(results)
     }
 
@@ -71,6 +72,7 @@ public struct DemoSearch: DemoScript {
         var threads: [SearchThread] = []
         var messages: [SearchMessage] = []
         var people: [SearchPerson] = []
+        var artifacts: [SearchArtifact] = []
 
         init() {}
 
@@ -98,6 +100,7 @@ public struct DemoSearch: DemoScript {
                     threadTitle: thread.title, seq: thread.last.seq, author: thread.last.author, text: thread.last.text, snippet: thread.last.text, at: thread.last.at
                 )
             }
+            artifacts = DemoSearch.artifacts(now: now).filter { channel == nil || $0.channelID == channel }
             people = [
                 SearchPerson(id: DemoThreads.bob, handle: "ada", name: "Ada Lovelace"),
                 SearchPerson(id: DemoThreads.me, handle: "uday", name: "Uday Demo"),
@@ -105,6 +108,23 @@ public struct DemoSearch: DemoScript {
                 SearchPerson(id: "fde_demo_alan", handle: "alan", name: "Alan Turing"),
             ]
         }
+    }
+
+    /// The artifacts of the demo's other threads that a search finds beside the threads (WIRE.md 4zp, T2): a composer's `@` list
+    /// offers them.
+    private static func artifacts(now: Date) -> [SearchArtifact] {
+        let app = DemoCompany.recordedChannel, at = now.addingTimeInterval(-7200)
+        func made(_ id: String, _ title: String, _ kind: Artifact.Kind, _ file: String) -> SearchArtifact {
+            SearchArtifact(
+                id: id, title: title, kind: .known(kind), mimeType: "application/octet-stream", filename: file, contentHash: "demo", sizeBytes: 2048,
+                scope: .known(.channel), channelID: app, channelName: "app", ownerID: DemoThreads.bob, createdBy: DemoThreads.claude, snippet: title,
+                createdAt: at, updatedAt: at
+            )
+        }
+        return [
+            made("art_demo_release_checklist", "Release checklist", .doc, "release-checklist.md"),
+            made("art_demo_revenue_forecast", "Revenue forecast, next year", .sheet, "revenue-forecast.csv"),
+        ]
     }
 
     /// Long words, and words that try to reorder or hide themselves, for a frame of how rows hold them (`-fake-search long`).
