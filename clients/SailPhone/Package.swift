@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "SailPhoneTerminals", targets: ["SailPhoneTerminals"]),
         .library(name: "SailTouchTerminal", targets: ["SailTouchTerminal"]),
         .library(name: "SailPhoneComposition", targets: ["SailPhoneComposition"]),
+        .library(name: "SailPhoneComputer", targets: ["SailPhoneComputer"]),
         .executable(name: "SailPhone", targets: ["SailPhone"]),
         // The demo: the same app on the server's recorded wire, for the simulator's frames. A target named "…Demo…" is the
         // demo's, and ci/demo-free holds the SailPhone product apart from every one of them.
@@ -31,6 +32,7 @@ let package = Package(
         .library(name: "SailTouchTerminalDemo", targets: ["SailTouchTerminalDemo"]),
         .library(name: "SailPhoneTerminalsDemo", targets: ["SailPhoneTerminalsDemo"]),
         .library(name: "SailPhoneDemoLaunch", targets: ["SailPhoneDemoLaunch"]),
+        .library(name: "SailPhoneComputerDemo", targets: ["SailPhoneComputerDemo"]),
         .executable(name: "SailPhoneDemo", targets: ["SailPhoneDemo"]),
     ],
     dependencies: [.package(path: "../SailKit")],
@@ -100,10 +102,24 @@ let package = Package(
             swiftSettings: strict
         ),
         .target(
+            name: "SailPhoneComputer",
+            dependencies: [
+                "SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailFiles"),
+                kit("SailPanels"), kit("SailSession"), kit("SailTerminalWire"),
+            ],
+            swiftSettings: strict
+        ),
+        .target(
+            name: "SailPhoneComputerDemo",
+            dependencies: ["SailPhoneComputer", "SailPhoneSessionDemo", kit("SailAPI"), kit("SailFiles"), kit("SailPanels"), kit("SailTerminalWire")],
+            swiftSettings: strict
+        ),
+        .target(
             name: "SailPhoneComposition",
             dependencies: [
                 "SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailPhoneInbox", "SailPhoneAgents", "SailPhoneTerminals", "SailTouchChat", kit("SailAPI"),
                 kit("SailPanels"),
+                "SailPhoneComputer",
             ],
             swiftSettings: strict
         ),
@@ -113,6 +129,7 @@ let package = Package(
             dependencies: [
                 "SailPhoneComposition", "SailPhoneShell", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneChannels", "SailPhoneInbox",
                 "SailPhoneAgents", "SailPhoneTerminals", "SailPhoneTerminalsDemo", "SailTouchChat", kit("SailAPI"), kit("SailPanels"),
+                "SailPhoneComputer", "SailPhoneComputerDemo",
             ],
             swiftSettings: strict
         ),
@@ -173,6 +190,14 @@ let package = Package(
                 kit("SailTerminal"), kit("SailVT"),
             ],
             exclude: ["Goldens"],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "SailPhoneComputerTests",
+            dependencies: [
+                "SailPhoneComputer", "SailPhoneComputerDemo", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailPhoneShellDemo", kit("SailAPI"), kit("SailFiles"), kit("SailPanels"),
+                kit("SailSession"), kit("SailTerminalWire"),
+            ],
             swiftSettings: strict
         ),
         .testTarget(

@@ -116,10 +116,13 @@ public struct ThreadScreenView: View {
                 if offers, renameLaunch != nil, !renaming { renaming = true }
             }
             .sheet(isPresented: $activity) {
-                ThreadActivitySheet(session: session, model: model, large: large) { child in
+                ThreadActivitySheet(session: session, model: model, large: large, open: { child in
                     activity = false
                     shell?.push(.subthread(child))
-                }
+                }, computer: {
+                    activity = false
+                    shell?.push(.computer(thread: thread))
+                })
             }
             // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
             // appear again), and again while it is on top and the store holds none: the store lets a thread go by itself. Never
@@ -229,6 +232,7 @@ public struct ThreadScreenView: View {
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }
                 Button(ArtifactWords.title, systemImage: Symbol.document.rawValue) { shell?.push(.artifacts(thread: thread)) }
+                Button(ComputerPageWords.title, systemImage: Symbol.computer.rawValue) { shell?.push(.computer(thread: thread)) }
             } label: { BarSymbol.more.image }
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")

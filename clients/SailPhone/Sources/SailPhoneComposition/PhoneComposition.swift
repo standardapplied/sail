@@ -2,6 +2,7 @@ import SailAPI
 import SailPanels
 import SailPhoneAgents
 import SailPhoneChannels
+import SailPhoneComputer
 import SailPhoneInbox
 import SailPhoneSession
 import SailPhoneShell
@@ -18,6 +19,8 @@ public struct AppLaunch: Equatable, Sendable {
     public var agents: AgentsLaunch
     /// A sign-in's sheet up over the app once someone is signed in, as its launch asks.
     public var signIn: GuidedSignInLaunch?
+    /// What a thread's computer's pages open with.
+    public var computer = ComputerLaunch()
 
     public init(
         phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch(),
@@ -44,11 +47,17 @@ public struct PhoneComposition {
     let terminals: TerminalsHub
     /// The sign-ins to harnesses a row offers: on a sheet where the server drives them, else in a terminal.
     let signIns: SignInDoors
+    /// Each thread's one visit to its files, shared by its pages.
+    let files: ThreadFilesHub
 
-    /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default.
+    /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default;
+    /// `filesDoor`, the way a thread's files are.
     public init(
         environment: PhoneEnvironment, launch: AppLaunch = AppLaunch(),
-        terminalLinks: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any TerminalLinks = { LiveTerminalLinks(current: $0) }
+        terminalLinks: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any TerminalLinks = { LiveTerminalLinks(current: $0) },
+        filesDoor: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any ThreadFilesDoor = { reach in
+            LiveThreadFilesDoor { reach().map { (handle: $0.handle, client: $0.client) } }
+        }
     ) {
         let app = PhoneApp(environment: environment, launch: launch.phone)
         let terminals = TerminalsHub(app: app, links: terminalLinks)
@@ -68,6 +77,9 @@ public struct PhoneComposition {
         AgentsPhone.install(
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
         )
+        let files = ThreadFilesHub(door: filesDoor(Self.reach(app)), shell: app.shell)
+        ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, launch: launch.computer)
+        self.files = files
         self.app = app
         self.terminals = terminals
         signIns = SignInDoors(app: app, terminals: terminals)
@@ -77,6 +89,34 @@ public struct PhoneComposition {
 }
 
 extension PhoneComposition {
+    /// Who is signed in now and the API as them, as the app's account says it; nil while no one is.
+    static func reach(_ app: PhoneApp) -> @MainActor @Sendable () -> Reach? {
+        { [weak app] in
+            guard let app, let standing = app.flow.standing, let client = app.flow.client() else { return nil }
+            return Reach(handle: (try? standing.whoami.get())?.fde ?? standing.fde, client: client)
+        }
+    }
+
+    /// What a thread's computer's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one
+    /// started where it has none), shown pushed over the page.
+    static func terminals(_ hub: TerminalsHub, shell: PhoneShellModel) -> ComputerTerminals {
+        ComputerTerminals(
+            count: { [weak hub] thread in hub.flatMap { $0.isListed ? $0.list.group(thread)?.rows.count ?? 0 : nil } },
+            opening: { [weak hub] thread in hub?.creating == thread },
+            failure: { [weak hub] in hub?.creationFailure },
+            open: { [weak hub] thread, shown in
+                guard let hub else { return }
+                hub.creationFailure = nil
+                if let newest = hub.list.group(thread)?.rows.max(by: { $0.createdAt < $1.createdAt }) {
+                    shown(newest.id)
+                } else {
+                    hub.startSession(in: thread, shown: shown)
+                }
+            },
+            list: { [weak shell] in shell?.select(.terminals) }
+        )
+    }
+
     /// What the person may do on the agents' pages, as their sign-in's `whoami` says it, read each time a page draws (so a sign-in read
     /// again is followed); where it could not be read, nothing is offered and the refusal's words say why.
     @MainActor

@@ -30,6 +30,13 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case agents
     /// One company agent's page, by its routine's id, over the Agents page or a thread.
     case agent(String)
+    /// A thread's computer, by the thread's id: pushed over the thread from its More menu or its activity sheet.
+    case computer(thread: String)
+    /// A thread's files, by the thread's id: its computer's folder (`folder` nil), or one folder under it by its path's key, pushed over
+    /// the folder it was opened from.
+    case threadFiles(thread: String, folder: String?)
+    /// One file of a thread's computer, by its path's key, read over the folder or the list it was opened from.
+    case threadFile(thread: String, path: String)
 
     public var id: Self { self }
 
@@ -67,6 +74,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .artifact: "Artifact"
         case .agents: "Agents"
         case .agent: "Agent"
+        case .computer: "Computer"
+        case .threadFiles: "Files"
+        case .threadFile: "File"
         }
     }
 
@@ -83,6 +93,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .working: .home
         case .artifacts, .artifact: .document
         case .agents, .agent: .agent
+        case .computer: .computer
+        case .threadFiles: .folder
+        case .threadFile: .document
         }
     }
 

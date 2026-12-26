@@ -42,6 +42,9 @@ public struct PlaceholderScreens: PhoneScreens {
         case .artifact: "One artifact, shown."
         case .agents: "The company's agents and what they are doing."
         case .agent: "One agent: what it does and when it runs."
+        case .computer: "This thread’s computer."
+        case .threadFiles: "This thread’s files."
+        case .threadFile: "One file of this thread’s computer."
         }
     }
 }

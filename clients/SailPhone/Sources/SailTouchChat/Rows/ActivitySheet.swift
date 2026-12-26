@@ -148,6 +148,8 @@ public struct ActivitySheetActions {
     public var open: @MainActor (String) -> Void = { _ in }
     public var more: @MainActor () -> Void = {}
     public var retryChildren: @MainActor () -> Void = {}
+    /// Opens the thread's computer's page.
+    public var computer: @MainActor () -> Void = {}
 
     public init() {}
 }
@@ -212,7 +214,11 @@ public struct ActivitySheetView: View {
                         SheetSectionHead(ActivitySheetWords.next)
                         ForEach(facts.next) { waiting in WaitingRow(waiting: waiting) { actions.queue(waiting.id, $0) } }
                     case .children: children
-                    case .computer: if let computer = facts.computer { SheetSectionHead(ActivitySheetWords.computer); ComputerRow(computer: computer) }
+                    case .computer:
+                        if let computer = facts.computer {
+                            SheetSectionHead(ActivitySheetWords.computer)
+                            ComputerRow(computer: computer, open: actions.computer)
+                        }
                     }
                 }
             }
@@ -473,19 +479,28 @@ private struct ChildRow: View {
 
 private struct ComputerRow: View {
     let computer: ActivitySheetFacts.Computer
+    let open: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
-        SheetRow(title: computer.title) {
-            Image(systemName: "apple.terminal")
-                .sailSymbol(.xl)
-                .foregroundStyle(Color(look.textSecondary))
-                .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
-        } detail: {
-            Detail(words: computer.detail)
-        } trail: {
-            EmptyView()
+        Button(action: open) {
+            SheetRow(title: computer.title) {
+                Image(systemName: "apple.terminal")
+                    .sailSymbol(.xl)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
+            } detail: {
+                Detail(words: computer.detail)
+            } trail: {
+                Image(systemName: Symbol.chevronTrailing.rawValue)
+                    .sailSymbol(.xs, weight: .semibold)
+                    .foregroundStyle(Color(look.textTertiary))
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the thread’s computer")
+        .accessibilityIdentifier("thread-activity-computer")
     }
 }
