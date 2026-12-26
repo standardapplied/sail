@@ -59,6 +59,7 @@ extension SessionStore {
         recent = [:]
         readChildrenAgain()
         readArtifactsAgain()
+        readFoundationsAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {

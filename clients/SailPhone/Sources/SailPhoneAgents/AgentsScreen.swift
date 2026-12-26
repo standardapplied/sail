@@ -159,13 +159,18 @@ final class HeldAgentsFeed {
 }
 
 /// A group's head: its name in the small style at full weight and how many it holds, in the quiet ink, a section's air above it; a
-/// header to VoiceOver. The channel page's head, the same family.
-struct AgentsHead: View {
+/// header to VoiceOver. The channel page's head, the same family; Configure's pages' too.
+public struct AgentsHead: View {
     let title: String
     let count: Int?
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(title: String, count: Int?) {
+        self.title = title
+        self.count = count
+    }
+
+    public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
             Text(title).sailText(.small.weighted(.semibold))
             if let count { Text(count.formatted()).sailText(.small.weighted(.medium)).monospacedDigit() }
@@ -261,12 +266,17 @@ private struct AgentsNote: View {
 }
 
 /// The server's refusal of what the person asked, in its words and the error ink, with a quiet close that lets it go.
-struct RefusalLine: View {
+public struct RefusalLine: View {
     let words: String
     let dismiss: () -> Void
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(words: String, dismiss: @escaping () -> Void) {
+        self.words = words
+        self.dismiss = dismiss
+    }
+
+    public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.xs) {
             Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

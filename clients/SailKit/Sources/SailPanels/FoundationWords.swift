@@ -19,7 +19,7 @@ public enum FoundationWords {
     /// A channel's Environment, read on the phone and changed on the Mac.
     public static let changeOnMac = "Change the Environment on the Mac."
     public static let current = "Current", building = "Building", editing = "Being edited", noTemplate = "No template yet"
-    public static let noTemplates = "No templates", size = "Size", template = "Template"
+    public static let noTemplates = "No templates", size = "Size", template = "Template", readingEnvironment = "Reading the Environment"
 
     /// Why a page's list could not be read: "Sail can’t read the computers."
     public static func unread(_ what: String) -> String {

@@ -2,6 +2,7 @@ import SailAPI
 import SailPanels
 import SailPhoneAgents
 import SailPhoneChannels
+import SailPhoneConfigure
 import SailPhoneInbox
 import SailPhoneSession
 import SailPhoneShell
@@ -16,6 +17,7 @@ public struct AppLaunch: Equatable, Sendable {
     public var inbox: InboxLaunch
     public var terminals: TerminalsLaunch
     public var agents: AgentsLaunch
+    public var configure = ConfigureLaunch()
     /// A sign-in's sheet up over the app once someone is signed in, as its launch asks.
     public var signIn: GuidedSignInLaunch?
 
@@ -68,6 +70,7 @@ public struct PhoneComposition {
         AgentsPhone.install(
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
         )
+        ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
         self.app = app
         self.terminals = terminals
         signIns = SignInDoors(app: app, terminals: terminals)

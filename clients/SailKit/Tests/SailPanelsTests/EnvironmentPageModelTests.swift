@@ -38,12 +38,10 @@ import Testing
         #expect(page.repositories == [EnvironmentPageModel.Row(title: "github.com/acme/app", detail: "app")])
         #expect(page.size == EnvironmentPageModel.Row(title: "4 cores · 8 GB memory", detail: "50 GB disk"))
         #expect(page.sizeNotes.isEmpty)
-        #expect(page.template == [
-            EnvironmentPageModel.Row(title: "v3", detail: "Saved Today at 08:30 by Sam"),
-            EnvironmentPageModel.Row(title: "Added the toolchain.", detail: "Note"),
-        ])
+        #expect(page.template == EnvironmentPageModel.Row(title: "v3", detail: "Saved Today at 08:30 by Sam"))
+        #expect(page.note == "Added the toolchain.")
         let mine = EnvironmentPageModel(try facts(try environment(), me: sam))
-        #expect(mine.template.first?.detail == "Saved Today at 08:30 by you")
+        #expect(mine.template?.detail == "Saved Today at 08:30 by you")
         let stale = EnvironmentPageModel(try facts(try environment { body in
             var template = body["template"] as? [String: Any] ?? [:]
             template["stale"] = true
@@ -71,7 +69,7 @@ import Testing
 
     @Test func aChannelWithNoEnvironmentSaysSoAndAReadSaysWhereItStands() throws {
         let none = EnvironmentPageModel(try facts(try environment("environment-not-set-up")))
-        #expect(none.state == .notSetUp && none.head == nil && none.repositories.isEmpty && none.size == nil)
+        #expect(none.state == .notSetUp && none.head == nil && none.repositories.isEmpty && none.size == nil && none.template == nil)
         #expect(EnvironmentPageModel(try facts(nil)).state == .reading)
         var failed = try facts(nil)
         failed.failed = .unreachable("down")

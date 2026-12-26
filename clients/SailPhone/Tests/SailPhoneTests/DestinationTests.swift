@@ -4,8 +4,27 @@ import SailDesign
 import Testing
 
 struct DestinationTests {
-    @Test func theSideColumnListsInboxThenTerminalsThenAgents() {
-        #expect(PhoneDestination.listed == [.inbox, .terminals, .agents])
+    @Test func theSideColumnListsInboxThenTerminalsThenAgentsThenConfigure() {
+        #expect(PhoneDestination.listed == [.inbox, .terminals, .agents, .configure(.home)])
+        #expect(PhoneDestination.listed.map(\.title) == ["Inbox", "Terminals", "Agents", "Configure"])
+    }
+
+    /// Configure, reached from the drawer or the side column, stands chosen while it or a page it opens shows; a channel's Environment
+    /// is only for a channel the person is in, pushed over Home.
+    @MainActor
+    @Test func configureStandsChosenWhileItsPagesShowAndAnEnvironmentNeedsItsChannel() {
+        let me = Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [Channel(id: "c", name: "deals", agentsPaused: false, unread: nil)], inboxOpen: 0)
+        let model = PhoneShellModel(phase: .signedIn(me))
+        model.select(.configure(.home))
+        model.push(.configure(.skills))
+        model.push(.configure(.skill("s")))
+        #expect(model.isListed(.configure(.home)) && !model.isListed(.agents))
+        #expect(model.pushedOverFirst == [.configure(.skills), .configure(.skill("s"))])
+        model.select(.environment("gone"))
+        #expect(model.isListed(.configure(.home)), "an Environment of a channel the person is not in opens nothing")
+        model.select(.environment("c"))
+        #expect(!model.isListed(.configure(.home)) && model.firstPage == .environment("c"))
+        #expect(PhoneDestination.configure(.skill("s")).title == "Skill" && PhoneDestination.environment("c").symbol == .environment)
     }
 
     /// A regular width reaches the Agents page from its side column, which stands chosen while the page, or an agent's over it, shows.

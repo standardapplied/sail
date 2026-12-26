@@ -18,6 +18,9 @@ struct DrawerView: View {
                     model.select(.agents)
                 }
                 .padding(.top, Look.Space.l)
+                DrawerPlace(title: PhoneDestination.configure(.home).title, symbol: PhoneDestination.configure(.home).symbol, identifier: "drawer-configure") {
+                    model.select(.configure(.home))
+                }
                 recent
             }
                 .padding(.horizontal, Look.Space.m)

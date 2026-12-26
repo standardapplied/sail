@@ -108,6 +108,22 @@ import Testing
         bench.store.hideFoundations(token)
     }
 
+    /// The stream back after a break may have missed a change: every kind shown is read again behind the person's read, kept shown.
+    @Test func afterABreakEveryKindShownIsReadAgain() async throws {
+        let (bench, stream, token) = try await shown()
+        bench.store.hideFoundations(bench.store.showFoundations([.integrations]))
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 9))
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let again = try await bench.asked(together: [runnersLine, skillsLine, integrationsLine])
+        #expect(bench.store.foundations.runners?.value?.count == 2, "shown meanwhile as it was")
+        again[runnersLine]?.answer(try Wire.answer("runners-empty", seq: 9))
+        await bench.until { bench.store.foundations.runners?.value?.isEmpty == true }
+        bench.store.hideFoundations(token)
+    }
+
     @Test func anAnswerLandingAfterItsLastPageWentIsNotHeld() async throws {
         let bench = Bench()
         _ = try await bench.launch()

@@ -67,24 +67,28 @@ public struct EnvironmentPageModel: Equatable, Sendable {
     public let size: Row?
     /// What is said of the size under it: one being applied, workspaces that kept their old one.
     public let sizeNotes: [String]
-    public let template: [Row]
+    /// The template's version, who saved it and when; nil where it has none.
+    public let template: Row?
+    /// What was said of the version saved.
+    public let note: String?
 
     public init(_ facts: EnvironmentFacts) {
         guard let environment = facts.environment else {
             state = facts.failed.map { .failed($0.description, mayTryAgain: $0.mayTryAgain) } ?? .reading
-            (head, repositories, size, sizeNotes, template) = (nil, [], nil, [], [])
+            (head, repositories, size, sizeNotes, template, note) = (nil, [], nil, [], nil, nil)
             return
         }
         repositories = environment.repositories.map { Row(title: EnvironmentWords.address($0.url), detail: $0.path) }
         size = environment.computer.map { Row(title: FoundationWords.size(cpu: $0.cpu, memory: $0.memory), detail: FoundationWords.disk($0.disk)) }
         sizeNotes = Self.notes(environment.computer)
         guard environment.setUp else {
-            (state, head, template) = (.notSetUp, nil, [])
+            (state, head, template, note) = (.notSetUp, nil, nil, nil)
             return
         }
         state = .shown
         head = Self.head(environment.template, built: facts.built, facts: facts)
-        template = Self.rows(environment.template, facts: facts)
+        template = Self.version(environment.template, facts: facts)
+        note = environment.template?.note.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func notes(_ computer: ChannelEnvironment.Computer?) -> [String] {
@@ -121,14 +125,12 @@ public struct EnvironmentPageModel: Equatable, Sendable {
         }
     }
 
-    /// The template's version, who saved it and when, and its note: each a row where the wire says it.
-    static func rows(_ template: ChannelEnvironment.Template?, facts: EnvironmentFacts) -> [Row] {
-        guard let template else { return [] }
-        let saved = template.savedAt.map { EnvironmentWords.day($0, now: facts.now, timeZone: facts.timeZone) }
-        let by = template.savedBy.map { "by " + facts.named($0) }
+    /// The template's version, and who saved it and when where the wire says it.
+    static func version(_ template: ChannelEnvironment.Template?, facts: EnvironmentFacts) -> Row? {
+        guard let version = template?.version else { return nil }
+        let saved = template?.savedAt.map { EnvironmentWords.day($0, now: facts.now, timeZone: facts.timeZone) }
+        let by = template?.savedBy.map { "by " + facts.named($0) }
         let when = [saved, by].compactMap(\.self).joined(separator: " ")
-        let version = template.version.map { Row(title: $0, detail: when.isEmpty ? nil : EnvironmentWords.saved + " " + when) }
-        let note = template.note.flatMap { $0.isEmpty ? nil : Row(title: $0, detail: EnvironmentWords.note) }
-        return [version, note].compactMap(\.self)
+        return Row(title: version, detail: when.isEmpty ? nil : EnvironmentWords.saved + " " + when)
     }
 }

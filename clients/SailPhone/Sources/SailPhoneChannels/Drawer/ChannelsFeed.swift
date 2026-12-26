@@ -106,9 +106,9 @@ public final class ChannelsFeed {
     /// The channel chosen and the row of the thread open that a place stands for.
     static func chosen(for destination: PhoneDestination, in store: SessionStore) -> (channel: String?, open: String?) {
         switch destination {
-        case let .channel(id): (id, nil)
+        case let .channel(id), let .environment(id): (id, nil)
         case let .thread(id), let .subthread(id), let .artifacts(thread: id): (store.held(thread: id)?.channelID, id)
-        case .home, .inbox, .terminals, .terminal, .account, .newThread, .search, .working, .artifact, .agents, .agent: (nil, nil)
+        case .home, .inbox, .terminals, .terminal, .account, .newThread, .search, .working, .artifact, .agents, .agent, .configure: (nil, nil)
         }
     }
 

@@ -3,6 +3,7 @@ import SailAPI
 import SailPanels
 import SailPhoneAgents
 import SailPhoneChannels
+import SailPhoneConfigure
 import SailPhoneComposition
 import SailPhoneInbox
 import SailPhoneSession
@@ -87,6 +88,16 @@ import SailTouchChat
 ///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
 ///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
 ///                                 answering the first search and never a later one
+///     -place configure            Configure, from the drawer; configure:computers, configure:skills, configure:integrations its
+///                                 pages over it, configure:skill:ID a skill's page over Skills (the demo's skills are
+///                                 skill_demo_1 to skill_demo_5, ``DemoFoundations``); environment the first channel's Environment
+///                                 over its page
+///     -fake-foundations full|empty|failed|loading   the demo's computers, skills and integrations: a company's worth, none, refused,
+///                                 never answered (default full)
+///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
+///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none
+///     -configure-find TEXT        Skills opens with TEXT in its find field
+///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -132,6 +143,11 @@ public struct DemoLaunch: Equatable, Sendable {
     public var artifactBytes = DemoArtifacts.Bytes.arrive
     /// `-fake-search`: how the demo server searches.
     public var search = DemoSearch.Mode.found
+    /// `-fake-foundations`, `-fake-environment`, `-fake-spend`: the demo's computers, skills and integrations, its Environments and
+    /// the day's spend.
+    public var foundations = DemoFoundations.Mode.full
+    public var environments = DemoFoundations.Environment.current
+    public var spend = DemoFoundations.Spend.recorded
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -198,6 +214,11 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-search-recents": app.channels.searchRecents = Self.searches
             case "-search-open": app.channels.searchOpens = true
             case "-fake-search": search = arguments.next().flatMap(DemoSearch.Mode.init(rawValue:)) ?? .found
+            case "-fake-foundations": foundations = arguments.next().flatMap(DemoFoundations.Mode.init(rawValue:)) ?? .full
+            case "-fake-environment": environments = arguments.next().flatMap(DemoFoundations.Environment.init(rawValue:)) ?? .current
+            case "-fake-spend": spend = arguments.next().flatMap(DemoFoundations.Spend.init(rawValue:)) ?? .capped
+            case "-configure-find": app.configure.finding = arguments.next()
+            case "-configure-pause-all": app.configure.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -256,6 +277,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "working": .destination(.working)
         case "agents": .destination(.agents)
         case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
+        case _ where name == "configure" || name.hasPrefix("configure:"): configure(String(name.dropFirst("configure".count)))
+        case "environment": .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel))
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
@@ -282,6 +305,15 @@ public struct DemoLaunch: Equatable, Sendable {
             "outreach": DemoAgents.Known.outreach, "close": DemoAgents.Known.close,
         ]
         return .agent(known[name] ?? name)
+    }
+
+    /// `configure`, or `configure:PAGE` a page of it over Configure, or `configure:skill:ID` a skill's page over Skills.
+    private static func configure(_ page: String) -> PhoneLaunch.Place? {
+        let skill = ":skill:"
+        if page.hasPrefix(skill) { return .over(.configure(.skills), .configure(.skill(String(page.dropFirst(skill.count))))) }
+        let pages: [String: ConfigurePlace] = ["": .home, ":computers": .computers, ":skills": .skills, ":integrations": .integrations]
+        guard let place = pages[page] else { return nil }
+        return place == .home ? .destination(.configure(.home)) : .over(.configure(.home), .configure(place))
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -312,6 +344,7 @@ public struct DemoLaunch: Equatable, Sendable {
             HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
+        scripts.append(DemoFoundations(mode: foundations, environment: environments, spend: spend))
         if refuses { scripts.append(InboxRefusals()) }
         if manyMembers { scripts.append(ManyMembers()) }
         if hangsMembers { scripts.append(HangingMembers()) }
