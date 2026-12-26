@@ -1,49 +1,286 @@
+import SailAPI
 import SailDesign
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// The quiet field at the top of Home: the magnifier and "Search" in the body's size and the tertiary ink on the well, as tall as the
-/// app's other fields on the phone (a bar, 44) with a box's corners. It is a button: Search opens over Home with its field focused.
-struct HomeSearchField: View {
+/// The measures of Home's parts: a tile's width and its gap to the next; a section head's height and its fold's target.
+enum HomeMeasure {
+    static let tileWidth = 112.0
+    static let tileGap = Look.Space.s
+    static let tileGlyphRow = 22.0
+    static let headHeight = 52.0
+    static let foldTarget = Look.Size.bar
+    /// A mark in a one-line row's leading slot: an agent's square.
+    static let rowMark = Look.Size.tileS
+}
+
+/// One of Home's tiles: its glyph (with the flare dot where it wants the person), its name and its count, in a box; a 44-point
+/// target and more, one element, a button. Its count is a quiet bar while it is not known. It grows with the type, never clips.
+struct HomeTileView: View {
+    let tile: HomeFacts.Tile
+    /// Its count in words; nil while it is not known.
+    let count: String?
+    let lit: Bool
     let open: () -> Void
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
+    @ScaledMetric(relativeTo: .body) private var width = HomeMeasure.tileWidth
+    @ScaledMetric(relativeTo: .body) private var glyphRow = HomeMeasure.tileGlyphRow
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Look.Space.s) {
-                Image(systemName: Symbol.lens.rawValue).sailSymbol(.s, weight: .medium)
-                Text(HomeWords.search).sailText(.body)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Color(look.textTertiary))
-            .padding(.horizontal, Look.Space.m)
-            .frame(minHeight: height)
-            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-            .padding(.horizontal, Look.Space.l)
-            .padding(.vertical, Look.Space.xs)
-            .contentShape(Rectangle())
+        Button(action: open) { face }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(HomeWords.title(of: tile) + ", " + (count ?? HomeWords.loading))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("home-tile-" + tile.rawValue)
+    }
+
+    private var face: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Corner.box)
+        let ground = lit ? Color(look.fillWell) : Color(look.surface)
+        return VStack(alignment: .leading, spacing: 0) {
+            mark
+            name
+            counted
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(HomeWords.search)
-        .accessibilityAddTraits(.isSearchField)
-        .accessibilityIdentifier("home-search")
+        .padding(Look.Space.m)
+        .frame(width: width, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(ground, in: shape)
+        .overlay { edge }
+        .contentShape(shape)
+    }
+
+    /// The glyph, and the flare dot after it where the tile wants the person.
+    private var mark: some View {
+        let ink = lit ? Color(look.text) : Color(look.textSecondary)
+        return HStack(spacing: Look.Space.xs + 2) {
+            Image(systemName: Self.symbol(tile).rawValue).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
+            if lit { Circle().fill(Color(look.accent)).frame(width: 8, height: 8) }
+        }
+        .frame(height: glyphRow)
+    }
+
+    private var name: some View {
+        Text(HomeWords.title(of: tile))
+            .sailText(lit ? .label.weighted(.semibold) : .label)
+            .foregroundStyle(Color(look.text))
+            .padding(.top, Look.Space.s)
+    }
+
+    /// Its count, or while it is not known a quiet bar where it will stand.
+    @ViewBuilder
+    private var counted: some View {
+        if let count {
+            Text(count).sailText(.small).foregroundStyle(Color(look.textSecondary)).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        } else {
+            let bar = RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: 56, height: 10)
+            Text(" ").sailText(.small).overlay(alignment: .leading) { bar }
+        }
+    }
+
+    /// A hairline round a tile that is not lit; a lit one stands on its well alone.
+    @ViewBuilder
+    private var edge: some View {
+        if !lit { RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+    }
+
+    static func symbol(_ tile: HomeFacts.Tile) -> Symbol {
+        switch tile {
+        case .needsYou: .inbox
+        case .working: .agent
+        case .unread: .bubble
+        case .recent: .clock
+        }
     }
 }
 
-/// The line that stands in place of Needs you when nothing does: calm, in the secondary ink, a section's air above it.
-struct HomeQuietLine: View {
-    let words: String
+/// A section's head: its glyph and title, which open its whole page where it has one (a small chevron after the title says so),
+/// and at its end the fold, a 44-point target whose chevron points up while the section is open and down while it is folded. A
+/// section with no page of its own folds from its title too.
+struct HomeSectionHead: View {
+    let section: HomeFacts.Section
+    let folded: Bool
+    /// Opens the section's page; nil where it has none.
+    let open: (() -> Void)?
+    let fold: () -> Void
+    @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+    @ScaledMetric(relativeTo: .body) private var height = HomeMeasure.headHeight
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: open ?? fold) {
+                HStack(spacing: Look.Space.m) {
+                    Image(systemName: Self.symbol(section).rawValue)
+                        .sailSymbol(.l, weight: .medium)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .frame(width: slot)
+                    HStack(spacing: Look.Space.xs) {
+                        Text(HomeWords.title(of: section)).sailText(.labelStrong).foregroundStyle(Color(look.text))
+                        if open != nil {
+                            Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, Look.Space.xl)
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(HomeWords.title(of: section))
+            .accessibilityAddTraits(open == nil ? [.isHeader] : [.isHeader, .isButton])
+            .accessibilityIdentifier("home-section-" + section.rawValue)
+            Button(action: fold) {
+                Image(systemName: Symbol.chevronDown.rawValue)
+                    .sailSymbol(.s, weight: .semibold)
+                    .foregroundStyle(Color(look.textTertiary))
+                    .rotationEffect(.degrees(folded ? 0 : 180))
+                    .animation(TouchMotion.step(reduced: reduced), value: folded)
+                    .frame(width: HomeMeasure.foldTarget, height: HomeMeasure.foldTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, Look.Space.s)
+            .accessibilityLabel(HomeWords.fold(section, folded: folded))
+            .accessibilityIdentifier("home-fold-" + section.rawValue)
+        }
+    }
+
+    static func symbol(_ section: HomeFacts.Section) -> Symbol {
+        switch section {
+        case .channels: .hash
+        case .agents: .agent
+        case .artifacts: .document
+        }
+    }
+}
+
+/// A one-line row of a section: what leads it in the marks' slot, its name, and what stands at its end; a bar high, one element.
+private struct HomeLine<Lead: View, Trail: View>: View {
+    let name: String
+    var strong = false
+    let said: String
+    @ViewBuilder let lead: Lead
+    @ViewBuilder let trail: Trail
+    @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+
+    var body: some View {
+        HStack(spacing: Look.Space.m) {
+            lead.frame(width: slot, height: slot)
+            Text(name)
+                .sailText(strong ? .body.weighted(.semibold) : .body)
+                .foregroundStyle(Color(look.text))
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trail.fixedSize()
+        }
+        .padding(.horizontal, Look.Space.xl)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(said)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The flare dot at a row's end: something in it needs the person.
+private struct NeedsDot: View {
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var side = 8.0
+
+    var body: some View {
+        Circle().fill(Color(look.accent)).frame(width: side, height: side)
+    }
+}
+
+/// A channel on Home: the channel's sign in the marks' slot; its name, at full weight while it holds something unread or needs the
+/// person; and at its end the flare dot where something in it needs them, or how many of its threads are at work.
+struct HomeChannelRow: View, Equatable {
+    let line: HomeFacts.ChannelLine
     @Environment(\.look) private var look
 
     var body: some View {
+        HomeLine(name: line.name, strong: line.unread || line.needsYou, said: line.said) {
+            Text(ChannelRow.sign).sailText(.body).foregroundStyle(Color(look.textTertiary))
+        } trail: {
+            if line.needsYou {
+                NeedsDot()
+            } else if line.working > 0 {
+                Text(HomeFacts.counted(line.working) + " working").sailText(.small).foregroundStyle(Color(look.textTertiary)).monospacedDigit()
+            }
+        }
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.line == rhs.line
+    }
+}
+
+/// A company agent on Home: its mark, its name, and where it stands at its end.
+struct HomeAgentRow: View, Equatable {
+    let line: HomeFacts.AgentLine
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HomeLine(name: line.name, said: line.said) {
+            AgentMark(letters: line.letters, side: HomeMeasure.rowMark)
+        } trail: {
+            switch line.stands {
+            case .needsYou: NeedsDot()
+            case .working:
+                HStack(spacing: Look.Space.xs) {
+                    StatusGlyphView(glyph: .working).scaleEffect(0.8)
+                    Text(HomeWords.working).sailText(.small)
+                }
+                .foregroundStyle(Color(look.textSecondary))
+            case let .quiet(words?): Text(words).sailText(.small).foregroundStyle(Color(look.textTertiary))
+            case .quiet(nil): EmptyView()
+            }
+        }
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.line == rhs.line
+    }
+}
+
+/// An artifact on Home: its kind's glyph, its title, and its kind in words at its end.
+struct HomeArtifactRow: View, Equatable {
+    let line: HomeFacts.ArtifactLine
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HomeLine(name: line.title, said: line.title + ", " + line.kindName) {
+            Image(systemName: ArtifactGlyph.symbol(line.kind).rawValue).sailSymbol(.m, weight: .medium).foregroundStyle(Color(look.textSecondary))
+        } trail: {
+            Text(line.kindName).sailText(.small).foregroundStyle(Color(look.textTertiary))
+        }
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.line == rhs.line
+    }
+}
+
+/// The line that stands in a section that holds nothing: calm, in the secondary ink, where its rows' names stand.
+struct HomeQuietLine: View {
+    let words: String
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+
+    var body: some View {
         Text(words)
-            .sailText(.body)
+            .sailText(.small)
             .foregroundStyle(Color(look.textSecondary))
-            .padding(.horizontal, Look.Space.xl)
-            .padding(.top, Look.Space.l)
+            .padding(.leading, Look.Space.xl + slot + Look.Space.m)
+            .padding(.trailing, Look.Space.xl)
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
-            .accessibilityIdentifier("home-nothing-needs-you")
     }
 }
 
@@ -53,15 +290,17 @@ struct HomeFailedRow: View {
     let action: String?
     let retry: () -> Void
     @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
 
     var body: some View {
         Button(action: retry) {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-                Text(words).sailText(.small).foregroundStyle(Color(look.error)).lineLimit(2)
+                Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(2)
                 if let action { Text(action).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text)).fixedSize() }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Look.Space.xl)
+            .padding(.leading, Look.Space.xl + slot + Look.Space.m)
+            .padding(.trailing, Look.Space.xl)
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -71,7 +310,7 @@ struct HomeFailedRow: View {
     }
 }
 
-/// The foot of a section that holds more than it shows: Show all and how many, in the secondary ink, where the titles stand.
+/// The foot of a section that holds more than it shows: Show all and how many, in the secondary ink, where the names stand.
 struct HomeShowAllRow: View {
     let words: String
     let action: () -> Void
@@ -82,7 +321,7 @@ struct HomeShowAllRow: View {
         Button(action: action) {
             HStack(spacing: Look.Space.xs) {
                 Text(words).sailText(.small.weighted(.medium))
-                Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(.xs, weight: .semibold)
+                Image(systemName: Symbol.chevronDown.rawValue).sailSymbol(.xs, weight: .semibold)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Color(look.textSecondary))
@@ -95,50 +334,7 @@ struct HomeShowAllRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words)
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// A channel on Home: the channel's sign in the marks' slot, or the flare dot where something in it needs the person; its name, at
-/// full weight while it holds something unread; and how many of its threads are at work. One line, a bar high, one element.
-struct HomeChannelRow: View, Equatable {
-    let line: HomeFacts.ChannelLine
-    @Environment(\.look) private var look
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
-
-    var body: some View {
-        HStack(spacing: Look.Space.m) {
-            Group {
-                if line.needsYou {
-                    ThreadMarkView(mark: .needsYou)
-                } else {
-                    Text(ChannelRow.sign).sailText(.body).foregroundStyle(Color(look.textTertiary))
-                }
-            }
-            .frame(width: slot, height: slot)
-            Text(line.name)
-                .sailText(line.unread || line.needsYou ? .body.weighted(.semibold) : .body)
-                .foregroundStyle(Color(look.text))
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if line.working > 0 {
-                HStack(spacing: Look.Space.xs) {
-                    StatusGlyphView(glyph: .working).scaleEffect(0.8)
-                    Text(HomeFacts.counted(line.working)).sailText(.micro).monospacedDigit()
-                }
-                .foregroundStyle(Color(look.textSecondary))
-                .fixedSize()
-            }
-        }
-        .padding(.horizontal, Look.Space.xl)
-        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(line.said)
-    }
-
-    nonisolated static func == (lhs: HomeChannelRow, rhs: HomeChannelRow) -> Bool {
-        lhs.line == rhs.line
+        .accessibilityIdentifier("home-show-all-channels")
     }
 }
 
@@ -172,12 +368,10 @@ struct HomeMessage: View {
     }
 }
 
-/// Skeleton rows in the shape of Home's: a head's short bar, then two-line rows (the mark's disc, the title's bar, the line's bar under
-/// it, the time's at the end), nothing for ``Look/Timing/skeletonDelay`` so a fast read shows none, then fading in and pulsing, still
-/// under Reduce Motion. VoiceOver hears it as one element.
-struct HomeSkeleton: View {
+/// Skeleton one-line rows in a section's shape (a mark's square, a name's bar), nothing for ``Look/Timing/skeletonDelay`` so a fast
+/// read shows none, then fading in and pulsing, still under Reduce Motion. VoiceOver hears them as one element.
+struct HomeSkeletonRows: View {
     var rows = 3
-    var sections = 2
     @State private var since: Date?
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -187,15 +381,8 @@ struct HomeSkeleton: View {
         TimelineView(.animation(paused: since == nil || reduced)) { context in
             let elapsed = since.map { context.date.timeIntervalSince($0) }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(0 ..< sections, id: \.self) { section in
-                    bar(width: 72, height: 10)
-                        .padding(.horizontal, Look.Space.xl)
-                        .padding(.top, Look.Space.l + Look.Space.xs)
-                        .padding(.bottom, Look.Space.s)
-                    ForEach(0 ..< rows, id: \.self) { index in
-                        row(index + section * rows)
-                            .opacity(reduced ? 1 : elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1)
-                    }
+                ForEach(0 ..< rows, id: \.self) { index in
+                    row(index).opacity(reduced ? 1 : elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1)
                 }
             }
         }
@@ -210,22 +397,12 @@ struct HomeSkeleton: View {
     }
 
     private func row(_ index: Int) -> some View {
-        HStack(alignment: .top, spacing: Look.Space.m) {
-            Circle().fill(Color(look.fillWellStrong)).frame(width: slot * 0.6, height: slot * 0.6).frame(width: slot, height: slot)
-            VStack(alignment: .leading, spacing: Look.Space.s) {
-                bar(width: [168, 132, 196, 148][index % 4], height: 12)
-                bar(width: [220, 184, 240, 200][index % 4], height: 10)
-            }
-            .padding(.top, Look.Space.xs)
+        HStack(spacing: Look.Space.m) {
+            RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: slot * 0.7, height: slot * 0.7).frame(width: slot)
+            RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: [132, 104, 156, 118][index % 4], height: 11)
             Spacer(minLength: 0)
-            bar(width: 32, height: 10).padding(.top, Look.Space.xs + 1)
         }
         .padding(.horizontal, Look.Space.xl)
-        .padding(.vertical, Look.Space.s)
-        .frame(minHeight: Look.Size.rowTwoLine + Look.Space.s)
-    }
-
-    private func bar(width: Double, height: Double) -> some View {
-        RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: width, height: height)
+        .frame(minHeight: Look.Size.bar)
     }
 }

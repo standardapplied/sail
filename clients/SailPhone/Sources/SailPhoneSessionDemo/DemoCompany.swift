@@ -3,8 +3,8 @@ import Foundation
 /// The company the demo is: the recorded `me` with a name for the server, the person's name from `whoami`, and the channels a
 /// phone's drawer is worth seeing with, each a copy of the recorded channel under another name and with other flags. Every one of
 /// them is answered, when it is asked for, as the recorded channel is (``canonical(_:)``).
-public struct DemoCompany: Sendable {
-    public struct Channel: Sendable {
+public struct DemoCompany: Equatable, Sendable {
+    public struct Channel: Equatable, Sendable {
         public let name: String
         public let unread: Bool
         public let needsYou: Bool
@@ -43,6 +43,11 @@ public struct DemoCompany: Sendable {
         self.first = first
         self.channels = channels
     }
+
+    /// A company of many channels, for Home's Show all.
+    public static let many = DemoCompany(channels: DemoCompany().channels + [
+        "billing", "growth", "hiring", "legal", "mobile", "ops", "research", "security", "web",
+    ].map { Channel($0) })
 
     /// The id of the `index`-th added channel.
     static func id(_ index: Int) -> String {

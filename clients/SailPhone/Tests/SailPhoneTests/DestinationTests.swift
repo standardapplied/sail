@@ -4,8 +4,26 @@ import SailDesign
 import Testing
 
 struct DestinationTests {
-    @Test func theSideColumnListsInboxThenTerminalsThenAgents() {
-        #expect(PhoneDestination.listed == [.inbox, .terminals, .agents])
+    @Test func theSideColumnListsInboxThenTerminalsThenSearchThenAgents() {
+        #expect(PhoneDestination.listed == [.inbox, .terminals, .search(channel: nil), .agents])
+    }
+
+    /// Search is a tab of its own: chosen, it shows its root; a channel's search is still a page over Home.
+    @MainActor
+    @Test func searchIsATabAndAChannelsSearchIsAPageOverHome() {
+        let me = Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [.init(id: "c", name: "sail", agentsPaused: false, unread: false)], inboxOpen: 0)
+        let model = PhoneShellModel(phase: .signedIn(me))
+        model.select(.search(channel: nil))
+        #expect(model.tab == .search && model.path(of: .search).isEmpty && model.selection == .search(channel: nil))
+        #expect(model.isListed(.search(channel: nil)))
+        model.push(.thread("t"))
+        #expect(model.path(of: .search) == [.thread("t")])
+        model.selectTab(.search)
+        #expect(model.path(of: .search).isEmpty, "the tab chosen again comes back to its root")
+        model.select(.search(channel: "c"))
+        #expect(model.tab == .home && model.path(of: .home) == [.search(channel: "c")])
+        model.select(.unread)
+        #expect(model.tab == .home && model.path(of: .home) == [.unread])
     }
 
     /// A regular width reaches the Agents page from its side column, which stands chosen while the page, or an agent's over it, shows.
@@ -29,10 +47,11 @@ struct DestinationTests {
         #expect(PhoneDestination.account.symbol == .person)
     }
 
-    @Test func theThreeTabsAreHomeInboxAndTerminalsEachWithItsRoot() {
-        #expect(PhoneTab.allCases == [.home, .inbox, .terminals])
-        #expect(PhoneTab.allCases.map(\.root) == [.home, .inbox, .terminals])
-        #expect(PhoneTab.allCases.map(\.title) == ["Home", "Inbox", "Terminals"])
+    @Test func theFourTabsAreHomeInboxTerminalsAndSearchEachWithItsRoot() {
+        #expect(PhoneTab.allCases == [.home, .inbox, .terminals, .search])
+        #expect(PhoneTab.allCases.map(\.root) == [.home, .inbox, .terminals, .search(channel: nil)])
+        #expect(PhoneTab.allCases.map(\.title) == ["Home", "Inbox", "Terminals", "Search"])
+        #expect(PhoneTab.search.symbol == .lens)
         #expect(PhoneTab.home.symbol == .home)
     }
 

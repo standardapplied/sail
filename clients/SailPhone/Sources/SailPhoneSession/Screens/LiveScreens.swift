@@ -31,8 +31,11 @@ public struct LiveScreens: PhoneScreens {
         public var search: @MainActor (String?, Context) -> AnyView
         /// Every thread at work across the person's channels, pushed over Home.
         public var working: @MainActor (Context) -> AnyView
-        /// A thread's artifacts, by the thread's id; one artifact's preview, by its id.
-        public var artifacts: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
+        /// The person's unread threads across every channel; the threads they last opened.
+        public var unread: @MainActor (Context) -> AnyView = { Self.placeholder(.unread, $0) }
+        public var recent: @MainActor (Context) -> AnyView = { Self.placeholder(.recent, $0) }
+        /// A thread's artifacts, by the thread's id, or with none every artifact the person may see; one artifact's preview, by its id.
+        public var artifacts: @MainActor (String?, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
         public var artifact: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifact($0), $1) }
         /// The company's agents, from the drawer.
         public var agents: @MainActor (Context) -> AnyView
@@ -95,7 +98,8 @@ public struct LiveScreens: PhoneScreens {
         switch destination {
         case .account:
             AccountScreen(app: app)
-        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent:
+        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent,
+             .unread, .recent:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -110,6 +114,8 @@ public struct LiveScreens: PhoneScreens {
                 case let .newThread(channel): destinations.newThread(channel, context)
                 case let .search(channel): destinations.search(channel, context)
                 case .working: destinations.working(context)
+                case .unread: destinations.unread(context)
+                case .recent: destinations.recent(context)
                 case let .artifacts(thread): destinations.artifacts(thread, context)
                 case let .artifact(id): destinations.artifact(id, context)
                 case .agents: destinations.agents(context)

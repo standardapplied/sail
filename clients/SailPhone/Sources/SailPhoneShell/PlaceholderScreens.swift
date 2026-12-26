@@ -38,6 +38,8 @@ public struct PlaceholderScreens: PhoneScreens {
         case .newThread: "The first message of a new thread."
         case .search: "Threads, messages and people."
         case .working: "Every thread at work."
+        case .unread: "Every unread thread."
+        case .recent: "The threads you opened last."
         case .artifacts: "What the agents of this thread published."
         case .artifact: "One artifact, shown."
         case .agents: "The company's agents and what they are doing."

@@ -180,9 +180,11 @@ public struct DemoArtifacts: DemoScript {
         }
     }
 
-    /// The artifacts whose title or file name hold every word of the query (`GET /v1/artifacts?q=`), newest change first, 20 a page.
+    /// The artifacts whose title or file name hold every word of the query (`GET /v1/artifacts?q=`), newest change first, 20 a page;
+    /// with no query, every artifact, as the thread's list holds them (Home's).
     private func found(query: String) -> HTTPResponse? {
         let items = URLComponents(string: "https://demo/?" + query)?.queryItems ?? []
+        guard items.contains(where: { $0.name == "q" }) else { return list(query: query) }
         let words = (items.first { $0.name == "q" }?.value ?? "").lowercased().split(separator: " ").map(String.init)
         let matching = all.filter { artifact in words.allSatisfy { (artifact.title + " " + artifact.filename).lowercased().contains($0) } }
             .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }

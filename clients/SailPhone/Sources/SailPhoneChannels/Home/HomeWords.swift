@@ -2,19 +2,61 @@
 enum HomeWords {
     static let needsYou = "Needs you"
     static let working = "Working"
+    static let unread = "Unread"
     static let recent = "Recent"
     static let channels = "Channels"
-    static let search = "Search"
-    static let nothingNeedsYou = "Nothing needs you."
+    static let agents = "Agents"
+    static let artifacts = "Artifacts"
     static let noChannels = "No channels yet"
     static let noChannelsBody = "When someone adds you to a channel, its threads show here."
+    static let noAgents = "No agents yet."
+    static let noArtifacts = "Nothing published yet."
     static let loading = "Loading Home"
-    /// Before why the server paused a company agent.
-    static let paused = "Paused: "
     static let cannotLoad = "Sail can’t load Home"
+    /// A tile's count while it is not known yet.
+    static let counting = " "
+    static let account = "Account"
 
-    /// The foot of a section that holds more than it shows.
-    static func showAll(_ count: String?) -> String {
-        count.map { "Show all \($0)" } ?? "Show all"
+    static func title(of tile: HomeFacts.Tile) -> String {
+        switch tile {
+        case .needsYou: needsYou
+        case .working: working
+        case .unread: unread
+        case .recent: recent
+        }
+    }
+
+    static func title(of section: HomeFacts.Section) -> String {
+        switch section {
+        case .channels: channels
+        case .agents: agents
+        case .artifacts: artifacts
+        }
+    }
+
+    static func waiting(_ count: Int) -> String {
+        count == 0 ? "Nothing waiting" : HomeFacts.counted(count) + " waiting"
+    }
+
+    static func agents(_ count: Int) -> String {
+        count == 0 ? "None at work" : count == 1 ? "1 agent" : HomeFacts.counted(count) + " agents"
+    }
+
+    static func unreadIn(_ channels: Int) -> String {
+        channels == 0 ? "All read" : channels == 1 ? "In 1 channel" : "In " + HomeFacts.counted(channels) + " channels"
+    }
+
+    static func threads(_ count: Int) -> String {
+        count == 0 ? "None yet" : count == 1 ? "1 thread" : HomeFacts.counted(count) + " threads"
+    }
+
+    /// The foot of the channels' section while it holds more than it shows.
+    static func showAll(_ count: Int) -> String {
+        "Show all " + HomeFacts.counted(count)
+    }
+
+    /// A section's fold, to VoiceOver.
+    static func fold(_ section: HomeFacts.Section, folded: Bool) -> String {
+        (folded ? "Show " : "Hide ") + title(of: section)
     }
 }

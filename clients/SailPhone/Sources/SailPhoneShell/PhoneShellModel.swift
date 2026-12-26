@@ -35,6 +35,7 @@ public final class PhoneShellModel {
     private var homePath: [PhoneDestination] = []
     private var inboxPath: [PhoneDestination] = []
     private var terminalsPath: [PhoneDestination] = []
+    private var searchPath: [PhoneDestination] = []
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var scope: String?
     /// The scope of a person whose session ended without them signing out: kept for their return, forgotten if another comes.
@@ -52,6 +53,12 @@ public final class PhoneShellModel {
         if case .signedIn = phase { select(selection) }
     }
 
+    /// Where what is kept for the person on this device is kept; nil keeps nothing. A screen keeps its own choices there too (Home's
+    /// folds).
+    public var keeping: UserDefaults? {
+        defaults
+    }
+
     /// Who is signed in, nil while nobody is.
     public var me: Me? {
         if case let .signedIn(me) = phase { me } else { nil }
@@ -65,6 +72,7 @@ public final class PhoneShellModel {
         case .home: homePath
         case .inbox: inboxPath
         case .terminals: terminalsPath
+        case .search: searchPath
         }
     }
 
@@ -74,6 +82,7 @@ public final class PhoneShellModel {
         case .home: homePath = path
         case .inbox: inboxPath = path
         case .terminals: terminalsPath = path
+        case .search: searchPath = path
         }
     }
 
@@ -170,10 +179,11 @@ public final class PhoneShellModel {
         presented = nil
         settledFrom = nil
         switch destination {
-        case .home, .inbox, .terminals:
+        case .home, .inbox, .terminals, .search(channel: nil):
             // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
             if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
         case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent: show(.home, over: [destination])
+        case .unread, .recent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
         case .account: break
         }
@@ -392,6 +402,7 @@ extension PhoneDestination {
         switch self {
         case .inbox: .inbox
         case .terminals, .terminal: .terminals
+        case .search(channel: nil): .search
         default: .home
         }
     }

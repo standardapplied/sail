@@ -18,12 +18,17 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
     /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
     case newThread(channel: String?)
-    /// Search across the person's channels, pushed over Home; or in one channel, by its id, pushed over that channel's page.
+    /// Search across the person's channels, the Search tab's root; or in one channel, by its id, pushed over that channel's page.
     case search(channel: String?)
-    /// Every thread at work across the person's channels, pushed over Home from its Working section.
+    /// Every thread at work across the person's channels, pushed over Home from its Working tile.
     case working
-    /// A thread's artifacts, by the thread's id: pushed over the thread from its More menu.
-    case artifacts(thread: String)
+    /// The person's unread threads across every channel, pushed over Home from its Unread tile.
+    case unread
+    /// The threads the person last opened on this device, pushed over Home from its Recent tile.
+    case recent
+    /// A thread's artifacts, by the thread's id, pushed over the thread from its More menu; with none, every artifact the person may
+    /// see, pushed over Home from its Artifacts section.
+    case artifacts(thread: String?)
     /// One artifact's preview, by its id: pushed over the list or the conversation it was opened from.
     case artifact(String)
     /// The company's agents, from the drawer: who works on what, who runs next, who is paused.
@@ -35,7 +40,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
 
     /// The destinations the regular width's side column lists above the channels, in order: the compact width's tabs, then the
     /// company's agents, which the compact width reaches from its drawer.
-    public static let listed: [PhoneDestination] = [.inbox, .terminals, .agents]
+    public static let listed: [PhoneDestination] = [.inbox, .terminals, .search(channel: nil), .agents]
 
     /// Whether its page is a list with what it opens beside it: such a page wants the width the side column would take.
     public var holdsItsOwnList: Bool {
@@ -63,6 +68,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .newThread: "New thread"
         case .search: "Search"
         case .working: "Working"
+        case .unread: "Unread"
+        case .recent: "Recent"
         case .artifacts: "Artifacts"
         case .artifact: "Artifact"
         case .agents: "Agents"
@@ -81,6 +88,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .newThread: .compose
         case .search: .lens
         case .working: .home
+        case .unread: .bubble
+        case .recent: .clock
         case .artifacts, .artifact: .document
         case .agents, .agent: .agent
         }
@@ -95,9 +104,10 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     }
 }
 
-/// The three tabs of a compact width: where the person browses. Each owns a stack of pages whose path the shell's model holds.
+/// The four tabs of a compact width: where the person browses. Each owns a stack of pages whose path the shell's model holds.
 public enum PhoneTab: String, CaseIterable, Sendable {
     case home, inbox, terminals
+    case search
 
     /// The page at the bottom of the tab's stack.
     public var root: PhoneDestination {
@@ -105,6 +115,7 @@ public enum PhoneTab: String, CaseIterable, Sendable {
         case .home: .home
         case .inbox: .inbox
         case .terminals: .terminals
+        case .search: .search(channel: nil)
         }
     }
 

@@ -107,8 +107,9 @@ public final class ChannelsFeed {
     static func chosen(for destination: PhoneDestination, in store: SessionStore) -> (channel: String?, open: String?) {
         switch destination {
         case let .channel(id): (id, nil)
-        case let .thread(id), let .subthread(id), let .artifacts(thread: id): (store.held(thread: id)?.channelID, id)
+        case let .thread(id), let .subthread(id), let .artifacts(thread: id?): (store.held(thread: id)?.channelID, id)
         case .home, .inbox, .terminals, .terminal, .account, .newThread, .search, .working, .artifact, .agents, .agent: (nil, nil)
+        case .unread, .recent, .artifacts(thread: nil): (nil, nil)
         }
     }
 
