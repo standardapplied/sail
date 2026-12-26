@@ -16,9 +16,9 @@ import Testing
     @Test func aVisitAsksOneTicketAndListsWhatChangedUnderTheComputersFolder() async throws {
         let (visit, door, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open })
+        #expect(await eventually { visit.connection == .open })
         #expect(door.opened == 1)
-        #expect(await Support.until { if case .listed = visit.changes { true } else { false } })
+        #expect(await eventually { if case .listed = visit.changes { true } else { false } })
         guard case let .listed(changed, cut, failures) = visit.changes else { Issue.record("no changes"); return }
         #expect(changed.map(\.name) == ["README.md", "pricing.md", "renewal-note.md", "notes.txt"])
         #expect(changed.map(\.folder) == ["", "docs/northwind", "docs/northwind", "~"])
@@ -32,10 +32,10 @@ import Testing
     @Test func aFolderIsListedWhileShownAndLetGoAfter() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.items(in: FileName(Self.root)) != nil })
+        #expect(await eventually { visit.items(in: FileName(Self.root)) != nil })
         let docs = FileName(Self.root + "/docs")
         visit.show(folder: docs)
-        #expect(await Support.until { visit.items(in: docs) != nil })
+        #expect(await eventually { visit.items(in: docs) != nil })
         #expect(visit.items(in: docs)?.map(\.kind) == [.folder, .file])
         visit.hide(folder: docs)
         #expect(visit.items(in: docs) == nil)
@@ -45,17 +45,17 @@ import Testing
     @Test func aTextFileIsReadWholeAndNotTextIsSaidWithItsSize() async throws {
         let (visit, _, _) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
+        #expect(await eventually { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
         let text = visit.read(FileName(Self.root + "/README.md"))
-        #expect(await Support.until { if case .text = text.state { true } else { false } })
+        #expect(await eventually { if case .text = text.state { true } else { false } })
         let file = try #require(text.file)
         #expect(try String(contentsOf: file, encoding: .utf8) == "# Northwind\n")
         #expect(file.lastPathComponent == "README.md", "Share names it as the computer does")
         let binary = visit.read(FileName(Self.root + "/logo.bin"))
-        #expect(await Support.until { binary.file != nil })
+        #expect(await eventually { binary.file != nil })
         #expect(binary.state == .notText("logo.bin isn’t text · 4 bytes", try #require(binary.file)))
         let missing = visit.read(FileName(Self.root + "/gone.md"))
-        #expect(await Support.until { missing.state == .refused("gone.md is not there.") })
+        #expect(await eventually { missing.state == .refused("gone.md is not there.") })
         visit.close()
         #expect(!FileManager.default.fileExists(atPath: file.path), "a visit's files go with it")
     }
@@ -63,7 +63,7 @@ import Testing
     @Test func findMatchesEveryWordOverABoundedWalkLeavingOutWhatBuildsLeave() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
+        #expect(await eventually { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
         let found = await visit.find("north pric")
         #expect(found.map(\.relative) == ["docs/northwind/pricing.md"])
         let listedModules = files.sent.contains { if case let .filesList(_, path) = $0 { path.shown.contains("node_modules") } else { false } }
@@ -76,7 +76,7 @@ import Testing
     @Test func theAtListFindsFilesByTheirPathUnderTheWorkspaceMarkedWhereTheyChangedAndNoFolder() async throws {
         let (visit, _, _) = Self.visit()
         visit.start()
-        #expect(await Support.until { if case .listed = visit.changes { true } else { false } })
+        #expect(await eventually { if case .listed = visit.changes { true } else { false } })
         let found = await visit.findReferences("north", cap: 20)
         #expect(found == [ReferenceFile(path: "docs/northwind/pricing.md", changed: true), ReferenceFile(path: "docs/northwind/renewal-note.md", changed: true)])
         #expect(await visit.findReferences("guide", cap: 20) == [ReferenceFile(path: "docs/guide.md")])
@@ -85,9 +85,9 @@ import Testing
     @Test func aDroppedConnectionIsSaidOnceAndTryAgainAsksAgain() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open })
+        #expect(await eventually { visit.connection == .open })
         files.say(.phase(.unreachable("The runner did not answer.")))
-        #expect(await Support.until { visit.connection == .lost("The runner did not answer.") })
+        #expect(await eventually { visit.connection == .lost("The runner did not answer.") })
         visit.tryAgain()
         #expect(files.reconnects == 1)
     }
@@ -95,13 +95,13 @@ import Testing
     @Test func aComputerStoppedUnderTheVisitIsOpenedAgainOnceItRuns() async throws {
         let (visit, door, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open })
+        #expect(await eventually { visit.connection == .open })
         files.say(.phase(.stopped("This thread's computer is stopped: start it to open its files.")))
-        #expect(await Support.until { if case .stopped = visit.connection { true } else { false } })
+        #expect(await eventually { if case .stopped = visit.connection { true } else { false } })
         visit.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.starting)))
         #expect(door.opened == 1, "nothing is asked of a computer that does not run")
         visit.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)))
-        #expect(await Support.until { door.opened == 2 && visit.connection == .open })
+        #expect(await eventually { door.opened == 2 && visit.connection == .open })
         #expect(files.closed && !door.files.closed, "the stopped connection is let go and a new one opened")
     }
 
@@ -110,13 +110,13 @@ import Testing
         let door = FakeDoor(files: FakeFiles(), refusal: .refused(refusal))
         let visit = ThreadFilesVisit(thread: "t1", door: door, clock: { 0 })
         visit.start()
-        #expect(await Support.until { visit.connection == .refused(refusal.message) })
+        #expect(await eventually { visit.connection == .refused(refusal.message) })
     }
 
     @Test func closingEndsTheConnection() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()
-        #expect(await Support.until { visit.connection == .open })
+        #expect(await eventually { visit.connection == .open })
         visit.close()
         #expect(files.closed)
     }
