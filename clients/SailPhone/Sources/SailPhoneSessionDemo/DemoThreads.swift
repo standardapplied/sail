@@ -137,6 +137,7 @@ public struct DemoThreads: Sendable {
         let parts = path[0].split(separator: "/").map(String.init)
         let query = path.count > 1 ? path[1] : ""
         if request.method == .get, parts == ["v1", "running"] { return try? ok(running(query: query)) }
+        if request.method == .get, parts == ["v1", "threads"], query.contains("filter=unread") { return try? ok(unread(query: query)) }
         guard parts.count >= 3, parts[0] == "v1" else { return nil }
         do {
             switch (request.method, parts[1], parts.count) {
@@ -229,6 +230,12 @@ public struct DemoThreads: Sendable {
     /// activity first, paged as a channel's threads are.
     private func running(query: String) -> ThreadPage {
         Self.page(all.filter { $0.turn != nil }, query: query)
+    }
+
+    /// The person's unread root threads across every channel (`GET /v1/threads?filter=unread`, WIRE.md 4zl): each with a message past
+    /// their read mark, the newest activity first, paged as a channel's threads are.
+    private func unread(query: String) -> ThreadPage {
+        Self.page(all.filter { $0.parentThreadID == nil && $0.last.seq > ($0.lastReadSeq ?? 0) }, query: query)
     }
 
     /// `threads` the newest activity first, then by id, and the page of them after `before` in `query` (an offset, as the demo's

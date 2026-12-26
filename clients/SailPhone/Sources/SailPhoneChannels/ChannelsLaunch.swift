@@ -2,6 +2,8 @@
 public struct ChannelsLaunch: Equatable, Sendable {
     /// Home starts at the end of its list.
     public var homeScrolled: Bool
+    /// Home starts with every section folded, kept for that showing alone.
+    public var homeFolded = false
     /// A channel's page or a thread opens with People and agents up.
     public var members: Bool
     /// People and agents opens at its large height.

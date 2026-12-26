@@ -8,26 +8,32 @@ import SailTouchLook
 import SwiftUI
 
 /// A thread's artifacts, pushed over it from its More menu: what its agents and people published, newest change first, a page at a
-/// time as the person reaches the end. A row opens its preview, pushed; held, it offers Copy link where it was exported and Delete to
+/// time as the person reaches the end. With no thread, every artifact the person may see across the company, pushed over Home from
+/// its Artifacts section, the same list of the same rows. A row opens its preview, pushed; held, it offers Copy link where it was exported and Delete to
 /// its owner, asked of the server, whose refusal is said in its words. Skeleton rows while the first page is read; the server's
 /// words and Try again where it failed; a line when there are none.
 public struct ArtifactsScreenView: View {
     let session: PhoneSession
-    let thread: String
+    let thread: String?
     @State private var deleting: ArtifactRow?
     /// The page's hold of the thread's list, taken while it shows (``PairedHold``).
     @State private var hold: PairedHold<String>?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    public init(session: PhoneSession, thread: String) {
+    public init(session: PhoneSession, thread: String?) {
         self.session = session
         self.thread = thread
     }
 
+    /// The list the store holds it under.
+    private var key: String {
+        thread ?? SessionStore.everyArtifact
+    }
+
     public var body: some View {
         Watching(session, [.artifacts, .connection]) { store in
-            content(store.artifactsScreen(thread: thread))
+            content(store.artifactsScreen(thread: key))
         }
         .background(Color(look.surface))
         .barTitle(ArtifactWords.title)
@@ -45,7 +51,7 @@ public struct ArtifactsScreenView: View {
         if let hold { return hold }
         let store = session.store
         let made = PairedHold<String>(take: { store.list(artifactsOf: $0) }, give: { store.unlist(artifactsOf: $0) })
-        made.want(thread)
+        made.want(key)
         hold = made
         return made
     }
@@ -54,7 +60,7 @@ public struct ArtifactsScreenView: View {
     private func content(_ screen: ArtifactsScreen) -> some View {
         switch (screen.rows, screen.failed) {
         case (nil, let error?):
-            ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { session.store.retry(.artifacts(thread)) } : nil)
+            ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { session.store.retry(.artifacts(key)) } : nil)
         case (nil, nil):
             TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: "Waiting for the server", said: "Loading artifacts")
                 .padding(.horizontal, Look.Space.xl)
@@ -78,7 +84,7 @@ public struct ArtifactsScreenView: View {
                         .contextMenu { menu(row) }
                 }
                 if failed != nil {
-                    Button { session.store.retry(.artifacts(thread)) } label: {
+                    Button { session.store.retry(.artifacts(key)) } label: {
                         HStack {
                             Text(ArtifactWords.readFailed).sailText(.small).foregroundStyle(Color(look.error))
                             Text(Said.tryAgain).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text))
@@ -89,12 +95,12 @@ public struct ArtifactsScreenView: View {
                 } else if more {
                     TouchSkeletonRows([.page(glyph: true), .page(glyph: true)])
                         .padding(.horizontal, Look.Space.xl)
-                        .task(id: next) { session.store.moreArtifacts(of: thread) }
+                        .task(id: next) { session.store.moreArtifacts(of: key) }
                 }
             }
             .padding(.vertical, Look.Space.s)
         }
-        .refreshable { session.store.retry(.artifacts(thread)) }
+        .refreshable { session.store.retry(.artifacts(key)) }
     }
 
     @ViewBuilder

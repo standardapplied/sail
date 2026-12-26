@@ -39,6 +39,8 @@ import SailTouchChat
 ///     -desk-folded                that desk at rest folding six quiet checks before its wake and two since
 ///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
 ///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
+///     -home-folded                Home starts with every section folded (kept for that launch alone)
+///     -home-channels-many         the demo company has fifteen channels, for Home's Show all
 ///     -home busy|quiet|loading|failed|long   Home's reads across channels as ``HomeScript`` plays them: the demo's own, nothing
 ///                                 needing the person or at work, never answered, refused by the server, or 120 at work with long titles
 ///     -drawer                     opens with the drawer out (a compact width)
@@ -145,6 +147,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var guided: GuidedSignInScript?
     /// `-home`: how the demo plays Home's reads across channels.
     public var home = HomeScript.Mode.busy
+    /// `-home-channels-many`: the demo company, of its few channels or of many.
+    public var company = DemoCompany()
     /// `-fake-agents`: the demo's company agents.
     public var agents = DemoAgents.Mode.busy
     /// The state of the demo's Terminals list.
@@ -182,6 +186,8 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-drawer": app.phone.drawer = true
             case "-fake-recents": recents = true
             case "-home-scrolled": app.channels.homeScrolled = true
+            case "-home-folded": app.channels.homeFolded = true
+            case "-home-channels-many": company = .many
             case "-home": home = arguments.next().flatMap(HomeScript.Mode.init(rawValue:)) ?? .busy
             case "-fake-inbox": inbox = arguments.next().flatMap(DemoInbox.Mode.init(rawValue:)) ?? .full
             case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
@@ -297,6 +303,9 @@ public struct DemoLaunch: Equatable, Sendable {
         case "newthread": .newThread(inChannelNamed: nil)
         case "search": .destination(.search(channel: nil))
         case "working": .destination(.working)
+        case "unread": .destination(.unread)
+        case "recent": .destination(.recent)
+        case "every-artifact": .destination(.artifacts(thread: nil))
         case "agents": .destination(.agents)
         case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
         case _ where name == "configure" || name.hasPrefix("configure:"): configure(String(name.dropFirst("configure".count)))
@@ -374,7 +383,7 @@ public struct DemoLaunch: Equatable, Sendable {
             fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
         }
         return PhoneEnvironment.demo(
-            goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: scripts,
+            goldens: goldens, health: health, launch: launch, signedOut: signedOut, company: company, inbox: DemoInbox(inbox), scripts: scripts,
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()
         ).environment

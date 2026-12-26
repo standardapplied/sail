@@ -56,6 +56,9 @@ struct RegularShell<Screens: PhoneScreens>: View {
         case .home:
             detail(of: tab, root: model.firstPage, menu: menu)
                 .id(model.firstPage)
+        case .search:
+            // Search keeps its results and what they open in its one stack, as a compact width's tab does.
+            list(of: tab, menu: menu, beside: false)
         case .inbox, .terminals:
             // One arrangement for both widths of page, so the list is the same view (and its feed the same feed) as the page crosses the
             // fold: beside a page it has the left half, alone it has all of it.

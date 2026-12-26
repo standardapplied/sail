@@ -6,7 +6,7 @@ import SailAPI
 ///
 /// - `busy`: as the demo's threads and inbox hold them (the default; the script answers nothing).
 /// - `quiet`: nothing at work (the inbox is emptied by the launch, `-fake-inbox empty`).
-/// - `loading`: neither read answers, for the skeleton rows.
+/// - `loading`: neither read answers, nor the company's agents nor every artifact, for the skeleton rows.
 /// - `failed`: the server answers both with an error.
 /// - `long`: 120 threads at work, read 50 a page, with titles longer than any row, a quarter of them in the channel with the longest
 ///   name, for the counts, the channel's tag cut at its width, and the Working list.
@@ -25,6 +25,11 @@ public struct HomeScript: DemoScript {
         let path = request.path
         let running = request.method == .get && (path == "/v1/running" || path.hasPrefix("/v1/running?"))
         let inbox = request.method == .get && (path == "/v1/inbox" || path.hasPrefix("/v1/inbox?")) && !path.contains("state=done")
+        let sections = request.method == .get && (path == "/v1/company/agents" || path == "/v1/artifacts" || path.hasPrefix("/v1/artifacts?limit"))
+        if mode == .loading, sections {
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        }
         guard running || inbox else { return nil }
         switch mode {
         case .busy: return nil

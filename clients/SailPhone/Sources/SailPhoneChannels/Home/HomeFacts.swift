@@ -1,38 +1,31 @@
 import Foundation
 import SailAPI
 import SailDesign
+import SailPanels
 import SailPhoneShell
 import SailSession
 
-/// What Home shows, apart from how it draws: what needs the person, what is at work and where they were, across every channel, then
-/// their channels. A pure function of the store, the places the person last opened and the time, worked out once each time one of
-/// them changes and never while the page scrolls.
+/// What Home shows, apart from how it draws: a row of tiles, each a count that opens its list, then the person's channels, the
+/// company's agents and its newest artifacts, each a section the person may fold. A pure function of the store, the places the
+/// person last opened and the time, worked out once each time one of them changes and never while the page scrolls.
 ///
-/// - **Needs you**: each thread something in the person's open inbox waits on them in (an ask, an approval, a task that waits on
-///   them, a mention, an agent paused: the Inbox's own Needs you, so the count is the icon's), once each, newest first. A review
-///   is the Inbox's alone. Home routes: a row opens its thread, and the Inbox answers.
-/// - **Working**: each thread an agent's turn is open in, the first of the threads at work across channels in the server's own order
-///   (the newest activity first): a step the agent moves to changes its row in place; a message moves its thread up, as the server
-///   moves it. A thread that needs the person stands in Needs you alone.
-/// - **Recent**: the threads the person last opened, as the drawer keeps them, but those above and those the store learned are gone;
-///   said as the store holds them where it does (two lines: its state's or its newest message's), else their title over their
-///   channel as they were last read.
-///
-/// Neither of the first two says it is empty while pages are left: it reads on (``reads``) until it has its handful or none is left.
-/// - **Channels**: the person's channels, each with its needs-you dot, its unread weight and how many threads of it are at work.
-///
-/// Each section shows at most ``shown`` rows, and Show all where it holds more.
-struct HomeFacts: Equatable {
-    /// How many rows a section shows before Show all.
-    static let shown = 5
-    /// The most pages a section reads past its first to find its handful: past them it says how many the server counts, or "N+".
-    static let pagesReadOn = 4
-    /// The most a section holds before it stops reading on: its first page and ``pagesReadOn`` more.
-    @MainActor static var mostHeld: Int { (1 + pagesReadOn) * SessionStore.page }
+/// - **Tiles**: Needs you (the server's own count of what needs the person, the Inbox's), Working (the server's count of threads an
+///   agent's turn is open in), Unread (how many of the person's channels hold something unread: the server counts no unread threads
+///   across channels) and Recent (the threads last opened on this device). Each is said from what the store holds: no tile asks
+///   anything of the server to be drawn.
+/// - **Channels**: each with its needs-you dot, its unread weight and how many threads of it are at work; a handful, then Show all.
+/// - **Agents**: the company's agents that need the person first, then those at work, then the rest, as the Agents page groups them;
+///   a few.
+/// - **Artifacts**: the newest few the person may see across the company.
+struct HomeFacts: Equatable, Sendable {
+    /// How many channels show before Show all.
+    static let channelsShown = 8
+    /// How many agents and artifacts their sections show: the rest are a tap on the section's title away.
+    static let fewShown = 3
     /// The largest count said in full; above it, "99+".
     static let mostCounted = 99
 
-    enum Phase: Equatable {
+    enum Phase: Equatable, Sendable {
         /// The person is not read yet.
         case loading
         /// The person could not be read: why, in the store's words, and whether Try again may help.
@@ -42,34 +35,58 @@ struct HomeFacts: Equatable {
         case ready
     }
 
-    /// One of the two sections read across every channel.
-    struct Part: Equatable {
-        enum State: Equatable {
+    /// The tiles, in their order.
+    enum Tile: String, CaseIterable, Identifiable, Sendable {
+        case needsYou, working, unread, recent
+
+        var id: String {
+            rawValue
+        }
+    }
+
+    /// A tile as it stands: its count in words, and whether it wants the person (the flare dot, Needs you's alone).
+    struct TileLine: Equatable, Identifiable, Sendable {
+        let tile: Tile
+        let count: String
+        let lit: Bool
+
+        var id: String {
+            tile.id
+        }
+
+        /// One element's words.
+        var said: String {
+            HomeWords.title(of: tile) + ", " + count
+        }
+    }
+
+    /// The folding sections, in their order.
+    enum Section: String, CaseIterable, Sendable {
+        case channels, agents, artifacts
+    }
+
+    /// A section read apart from the person: being read, why it could not be, or its rows and how many it holds.
+    struct Listing<Row: Equatable & Sendable>: Equatable, Sendable {
+        enum State: Equatable, Sendable {
             case reading
             case failed(String, again: Bool)
             case read
         }
 
         var state: State
-        /// The rows shown, at most ``HomeFacts/shown``.
-        var rows: [ChannelThreadLine]
-        /// How many it holds, said in its head; "50+" where pages are left, "99+" past ``HomeFacts/mostCounted``.
-        var count: String?
-        /// Whether Show all follows the rows.
-        var more: Bool
-        /// What Try again asks again, while it failed: the first page, or the next.
-        var retry: SessionStore.Scope?
+        var rows: [Row]
 
-        static let reading = Part(state: .reading, rows: [], count: nil, more: false, retry: nil)
+        static var reading: Self {
+            Self(state: .reading, rows: [])
+        }
 
-        /// Nothing in it, and nothing left to read.
-        var isEmpty: Bool {
-            state == .read && rows.isEmpty && !more
+        static func failed(_ error: SailError) -> Self {
+            Self(state: .failed(error.description, again: error.mayTryAgain), rows: [])
         }
     }
 
     /// A channel as Home lists it.
-    struct ChannelLine: Equatable, Identifiable {
+    struct ChannelLine: Equatable, Identifiable, Sendable {
         let id: String
         let name: String
         let unread: Bool
@@ -84,180 +101,152 @@ struct HomeFacts: Equatable {
         }
     }
 
-    var phase: Phase
-    var needsYou: Part
-    var working: Part
-    var recent: [ChannelThreadLine]
-    var channels: [ChannelLine]
-    /// Which of the two sections reads its next page: it shows fewer than its handful while pages are left.
-    var reads = Reads()
+    /// A company agent as Home lists it: its mark's letters, its name, and at its end where it stands: needing the person (the flare
+    /// dot), at work, or the quiet fact the Agents page says (when it runs next, paused).
+    struct AgentLine: Equatable, Identifiable, Sendable {
+        enum Stands: Equatable, Sendable {
+            case needsYou, working
+            case quiet(String?)
+        }
 
-    struct Reads: Equatable {
-        var needing = false
-        var running = false
+        let id: String
+        let letters: String
+        let name: String
+        let stands: Stands
+        /// One element's words, the Agents page's.
+        let said: String
     }
 
-    static let loading = HomeFacts(phase: .loading, needsYou: .reading, working: .reading, recent: [], channels: [])
+    /// An artifact as Home lists it: its kind's glyph, its title and its kind in words.
+    struct ArtifactLine: Equatable, Identifiable, Sendable {
+        let id: String
+        let kind: Artifact.Kind
+        let title: String
+        let kindName: String
+    }
 
-    /// Home as `store` holds it at `now`, with the places the person last opened.
+    var phase: Phase
+    var tiles: [TileLine]
+    var channels: [ChannelLine]
+    var agents: Listing<AgentLine>
+    var artifacts: Listing<ArtifactLine>
+
+    static let loading = HomeFacts(phase: .loading, tiles: [], channels: [], agents: .reading, artifacts: .reading)
+
+    init(phase: Phase, tiles: [TileLine], channels: [ChannelLine], agents: Listing<AgentLine>, artifacts: Listing<ArtifactLine>) {
+        self.phase = phase
+        self.tiles = tiles
+        self.channels = channels
+        self.agents = agents
+        self.artifacts = artifacts
+    }
+
+    /// Home as `store` holds it, with the places the person last opened, and the agents' and artifacts' sections as worked out apart
+    /// (``agents(_:now:)``, ``artifacts(_:)``), which change on their own kinds of change alone.
     @MainActor
-    init(store: SessionStore, recents: [Recent], now: Date, calendar: Calendar = .current) {
+    init(store: SessionStore, recents: [Recent], agents: Listing<AgentLine>, artifacts: Listing<ArtifactLine>) {
         guard let me = store.me else {
             let failure: SailError? = store.connection == .signedOut ? .signIn(.ended) : store.failed[.me]
-            self = failure.map { Self(phase: .failed($0.description, again: $0.mayTryAgain), needsYou: .reading, working: .reading, recent: [], channels: []) } ?? .loading
+            self = failure.map { Self(phase: .failed($0.description, again: $0.mayTryAgain), tiles: [], channels: [], agents: .reading, artifacts: .reading) } ?? .loading
             return
         }
-        let names = Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let (needing, readsNeeding) = Self.needing(store, names: names, now: now)
-        let shownNeeds = Set(needing.rows.map(\.id))
-        let (working, atWork, readsRunning) = Self.working(store, names: names, without: shownNeeds, now: now)
-        let above = shownNeeds.union(atWork.map(\.id))
-        let ids = Dictionary(me.channels.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
-        let recent = recents.lazy.filter { $0.kind == .thread && !above.contains($0.place) && !store.forgot(thread: $0.place) }
-            .prefix(Self.shown).map { Self.recent($0, store, ids: ids, names: names, now: now, calendar: calendar) }
+        let atWork = Self.atWork(store)
         let counts = Dictionary(grouping: atWork, by: \.channelID).mapValues(\.count)
         let channels = store.sidebar().compactMap { entry -> ChannelLine? in
             guard case let .channel(channel) = entry else { return nil }
             return ChannelLine(id: channel.id, name: channel.name, unread: channel.unread, needsYou: channel.needsYou, working: counts[channel.id] ?? 0)
         }
-        self.init(phase: channels.isEmpty ? .noChannels : .ready, needsYou: needing, working: working, recent: Array(recent), channels: channels)
-        reads = Reads(needing: readsNeeding, running: readsRunning)
+        // The server's count, but never fewer than the threads at work held, which a count told before them may be behind.
+        let held = store.runningThreads?.isRead == true ? atWork.count : nil
+        let working = me.runningTurns.map { max($0, held ?? 0) } ?? held
+        let recent = recents.filter { $0.kind == .thread && !store.forgot(thread: $0.place) }.count
+        let tiles = Self.tiles(needsYou: me.inboxNeedsYou ?? 0, working: working, unread: channels.filter(\.unread).count, recent: recent)
+        self.init(phase: channels.isEmpty ? .noChannels : .ready, tiles: tiles, channels: channels, agents: agents, artifacts: artifacts)
     }
 
-    init(phase: Phase, needsYou: Part, working: Part, recent: [ChannelThreadLine], channels: [ChannelLine]) {
-        self.phase = phase
-        self.needsYou = needsYou
-        self.working = working
-        self.recent = recent
-        self.channels = channels
+    /// The tiles, given what each counts; Working's count is nil until it is known.
+    static func tiles(needsYou: Int, working: Int?, unread: Int, recent: Int) -> [TileLine] {
+        [
+            TileLine(tile: .needsYou, count: HomeWords.waiting(needsYou), lit: needsYou > 0),
+            TileLine(tile: .working, count: working.map(HomeWords.agents) ?? HomeWords.counting, lit: false),
+            TileLine(tile: .unread, count: HomeWords.unreadIn(unread), lit: false),
+            TileLine(tile: .recent, count: HomeWords.threads(recent), lit: false),
+        ]
     }
 
-    /// `count` as a head says it: "99+" past ``mostCounted``, and with a "+" where pages are left to read.
-    static func counted(_ count: Int, more: Bool = false) -> String {
-        count > mostCounted ? "\(mostCounted)+" : more ? "\(count)+" : "\(count)"
+    /// The channels the section shows: a handful, unless the person asked for every one (Show all) or only one more is left, and
+    /// whether Show all follows them.
+    func shownChannels(every: Bool) -> (lines: [ChannelLine], more: Bool) {
+        every || channels.count <= Self.channelsShown + 1 ? (channels, false) : (Array(channels.prefix(Self.channelsShown)), true)
     }
 
-    // MARK: Needs you
-
-    /// The kinds that need the person, as the Inbox's Needs you lists them: every kind but a review.
-    static func needs(_ item: InboxItem) -> Bool {
-        guard item.state == .known(.open), case let .known(kind) = item.kind else { return false }
-        return kind != .review
+    /// `count` as a tile or a foot says it: "99+" past ``mostCounted``.
+    static func counted(_ count: Int) -> String {
+        count > mostCounted ? "\(mostCounted)+" : "\(count)"
     }
 
-    /// Needs you, and whether it reads its next page: each thread once (a thread may hold two items, an ask and a mention). The server's
-    /// own count of what needs the person (`inbox_needs_you`, reviews left out) says how many while pages are left; it reads on only
-    /// while it holds fewer than a handful, fewer than that count, and fewer than ``mostHeld`` items (reviews among them, which it
-    /// leaves out), so a list of reviews costs one read.
+    /// The threads at work that an agent's turn is open in, in the server's order as the store holds it.
     @MainActor
-    private static func needing(_ store: SessionStore, names: [String: String], now: Date) -> (Part, Bool) {
-        guard let held = store.needing, held.isRead else { return (failedOrReading(store.failed[.needing], .needing), false) }
-        var seen = Set<String>(), items: [InboxItem] = []
-        for item in held.items where needs(item) && seen.insert(item.threadID).inserted {
-            items.append(item)
-        }
-        let told = store.me?.inboxNeedsYou ?? 0
-        let reads = held.more && items.count < shown && items.count < told && held.items.count < mostHeld
-        if items.isEmpty, reads { return (failedOrReading(store.failed[.needingPage], .needingPage), reads) }
-        let unheld = held.more && told > items.count
-        let rows = items.prefix(shown).map { line(of: $0, store, channel: names[$0.channelID], now: now) }
-        return (Part(state: .read, rows: rows, count: counted(unheld ? told : items.count), more: items.count > rows.count || unheld, retry: nil), reads)
+    static func atWork(_ store: SessionStore) -> [ChannelThread] {
+        (store.runningThreads?.threads ?? []).filter { $0.turn != nil }
     }
 
-    /// A section with no rows yet: why the read of `scope` failed, or reading.
-    private static func failedOrReading(_ failure: SailError?, _ scope: SessionStore.Scope) -> Part {
-        failure.map { Part(state: .failed($0.description, again: $0.mayTryAgain), rows: [], count: nil, more: false, retry: scope) } ?? .reading
-    }
+    // MARK: Agents
 
-    /// The row of the thread `item` is about: as the store holds the thread where it does and it needs the person there (so it says
-    /// what the channel's page says: the agent and what it asks), else as the item says it.
+    /// The agents' section from the store's agents' list (the one the Agents page reads): the company's own agents, grouped as the
+    /// Agents page groups them (needs you, working, scheduled, paused, idle), the first ``fewShown``.
     @MainActor
-    private static func line(of item: InboxItem, _ store: SessionStore, channel: String?, now: Date) -> ChannelThreadLine {
-        let time = Ago.short(now.timeIntervalSince(item.at))
-        if let thread = held(item.threadID, in: item.channelID, store) {
-            let facts = store.row(of: thread, now: now)
-            if case let .needsYou(by, asks)? = facts.lead, by != nil || asks != nil {
-                return ChannelThreadLine(timed(facts, time, new: item.unread == true), in: .needsYou, channel: channel)
+    static func agents(_ store: SessionStore, now: Date) -> Listing<AgentLine> {
+        switch store.companyAgents {
+        case nil, .reading?: return .reading
+        case let .failed(error)?: return .failed(error)
+        case let .read(list)?:
+            var facts = AgentsFacts()
+            facts.agents = list
+            facts.me = store.me
+            facts.now = now
+            let model = AgentsPanelModel(facts, whole: Set(AgentsPanelModel.Group.allCases))
+            var rows: [AgentLine] = []
+            for section in model.sections where section.group != .coding {
+                for row in section.rows where rows.count < fewShown { rows.append(line(row, in: section.group)) }
             }
+            return Listing(state: .read, rows: rows)
         }
-        let kind: InboxKind? = if case let .known(kind) = item.kind { kind } else { nil }
-        let words = TwoLineRow.oneLine(store.preview(item.text, in: item.channelID))
-        let lead: ThreadRowFacts.Lead = switch kind {
-        case .ask?, .approval?: .needsYou(by: item.approval.flatMap(agent), asks: words)
-        case .agentPaused?: .needsYou(by: item.paused?.routineName, asks: item.paused?.reason.map { HomeWords.paused + $0 } ?? words)
-        case .mention?: .needsYou(by: nil, asks: words)
-        case .waits?, .limit?, .review?, nil: .needsYou(by: nil)
+    }
+
+    private static func line(_ row: AgentsPanelModel.Row, in group: AgentsPanelModel.Group) -> AgentLine {
+        let letters: String
+        switch row.face {
+        case let .company(initials): letters = initials
+        case let .harness(_, name): letters = String(name.prefix(2))
         }
-        let title = item.threadTitle.map(ThreadWords.title) ?? words
-        let row = TwoLineRow(title: title, time: time, detail: "", new: item.unread == true, status: Status(.needsYou, said: HomeWords.needsYou), keepsGlyphSlot: true)
-        return ChannelThreadLine(ThreadRowFacts(key: .thread(item.threadID), row: row, lead: lead), in: .needsYou, channel: channel)
-    }
-
-    /// Who asks for leave, as an approval names them: the company agent, else the harness.
-    private static func agent(_ approval: Approval) -> String? {
-        approval.routineName ?? approval.agent.map(EnvironmentWords.agent)
-    }
-
-    // MARK: Working
-
-    /// The threads at work that an agent's turn is open in, in the server's order as the store holds it, but those that need the
-    /// person.
-    @MainActor
-    static func atWork(_ store: SessionStore, without: Set<String> = []) -> [ChannelThread] {
-        (store.runningThreads?.threads ?? []).filter { $0.turn != nil && !without.contains($0.id) }
-    }
-
-    /// Thread `id` of `channel` where the store holds it for free: among the threads at work, or in its channel's list; never a scan of
-    /// every channel.
-    @MainActor
-    private static func held(_ id: String, in channel: String?, _ store: SessionStore) -> ChannelThread? {
-        store.runningThreads?.threads.first { $0.id == id } ?? channel.flatMap { store.threads[$0]?.first { $0.id == id } }
-            ?? (store.thread?.id == id ? store.thread : nil)
-    }
-
-    /// A thread at work's row: as its channel's page says it, its time how long its turn has run.
-    @MainActor
-    static func working(_ thread: ChannelThread, _ store: SessionStore, channel: String?, now: Date) -> ChannelThreadLine {
-        let facts = store.row(of: thread, now: now)
-        let since = thread.turn.map { Ago.short(now.timeIntervalSince($0.since)) } ?? facts.row.time
-        return ChannelThreadLine(timed(facts, since, new: facts.row.new), in: .working, channel: channel)
-    }
-
-    /// Working, the threads at work it counts, and whether it reads its next page. Its count is exact once every page is read; while
-    /// pages are left it says how many are held with a "+" (the server's own count, `me.running`, counts computers too).
-    @MainActor
-    private static func working(_ store: SessionStore, names: [String: String], without: Set<String>, now: Date) -> (Part, [ChannelThread], Bool) {
-        guard let held = store.runningThreads, held.isRead else { return (failedOrReading(store.failed[.running], .running), [], false) }
-        let threads = atWork(store, without: without)
-        let reads = held.more && threads.count < shown && held.threads.count < mostHeld
-        if threads.isEmpty, reads { return (failedOrReading(store.failed[.runningPage], .runningPage), threads, reads) }
-        let rows = threads.prefix(shown).map { working($0, store, channel: names[$0.channelID], now: now) }
-        return (Part(state: .read, rows: rows, count: threads.isEmpty ? nil : counted(threads.count, more: held.more), more: threads.count > rows.count || held.more, retry: nil), threads, reads)
-    }
-
-    // MARK: Recent
-
-    /// A place the person last opened: as the store holds its thread where it does (its state, its unread weight, a desk's quiet
-    /// checks), else its title and channel as they were last read.
-    @MainActor
-    private static func recent(_ recent: Recent, _ store: SessionStore, ids: [String: String], names: [String: String], now: Date, calendar: Calendar) -> ChannelThreadLine {
-        let named = recent.subtitle.hasPrefix(ChannelRow.sign + " ") ? String(recent.subtitle.dropFirst(2)) : nil
-        guard let thread = held(recent.place, in: named.flatMap { ids[$0] }, store) else {
-            let row = TwoLineRow(title: recent.title.isEmpty ? ThreadWords.untitled : recent.title, time: "", detail: "", keepsGlyphSlot: true)
-            return ChannelThreadLine(ThreadRowFacts(key: .thread(recent.place), row: row), in: .recent, otherwise: recent.subtitle.isEmpty ? nil : recent.subtitle)
+        let stands: AgentLine.Stands = switch group {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .paused: .quiet(group.title)
+        case .scheduled, .idle, .coding: .quiet(row.trailing)
         }
-        let facts = store.row(of: thread, now: now)
-        let desk = facts.routine.flatMap { RoutineWords.state(of: $0, now: now, calendar: calendar) }
-        return ChannelThreadLine(facts, in: desk == nil ? .recent : nil, routine: desk, channel: names[thread.channelID], otherwise: facts.row.detail)
+        return AgentLine(id: row.id, letters: letters, name: row.name, stands: stands, said: row.said)
     }
 
-    /// `facts` with its row's time `time` and its weight `new`.
-    private static func timed(_ facts: ThreadRowFacts, _ time: String, new: Bool) -> ThreadRowFacts {
-        let row = facts.row
-        return ThreadRowFacts(
-            key: facts.key, row: TwoLineRow(title: row.title, time: time, detail: row.detail, new: new, status: row.status, keepsGlyphSlot: row.keepsGlyphSlot),
-            offer: facts.offer, done: facts.done, marking: facts.marking, children: facts.children, agent: facts.agent, lead: facts.lead, routine: facts.routine,
-            at: facts.at
-        )
+    // MARK: Artifacts
+
+    /// The artifacts' section from every artifact the store holds for the person (``SessionStore/everyArtifact``): the newest
+    /// ``fewShown``.
+    @MainActor
+    static func artifacts(_ store: SessionStore) -> Listing<ArtifactLine> {
+        let key = SessionStore.everyArtifact
+        guard let held = store.artifacts[key] else { return store.failed[.artifacts(key)].map(Listing.failed) ?? .reading }
+        let rows = held.prefix(fewShown).map { artifact in
+            ArtifactLine(id: artifact.id, kind: artifact.kind.known ?? .file, title: Shown(artifact.title).text, kindName: ArtifactWords.name(of: artifact.kind))
+        }
+        return Listing(state: .read, rows: Array(rows))
+    }
+}
+
+extension Open {
+    /// The word this client knows, nil for one a newer server sent.
+    fileprivate var known: Known? {
+        if case let .known(known) = self { known } else { nil }
     }
 }

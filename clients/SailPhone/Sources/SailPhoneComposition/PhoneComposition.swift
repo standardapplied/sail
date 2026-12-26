@@ -70,7 +70,7 @@ public struct PhoneComposition {
         destinations.inbox = { place in AnyView(InboxScreen(session: place.session, launch: launch.inbox)) }
         destinations.empty = { tab in
             switch tab {
-            case .home: nil
+            case .home, .search: nil
             case .inbox: AnyView(InboxEmptyDetail())
             case .terminals: AnyView(TerminalsEmptyDetail())
             }

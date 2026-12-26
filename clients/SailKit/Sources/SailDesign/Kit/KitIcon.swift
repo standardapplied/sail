@@ -27,6 +27,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case document = "doc"
     case globe
     case clock
+    /// Unread threads.
+    case bubble = "bubble.left"
     case bell
     case archive = "archivebox"
     case leave = "rectangle.portrait.and.arrow.right"

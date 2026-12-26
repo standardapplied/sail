@@ -75,11 +75,12 @@ public struct SearchScreen: View {
         model.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
     }
 
-    /// The first arrival focuses the field; coming Back from what a result opened leaves the keyboard down and the list where it was.
+    /// The first arrival of a channel's search focuses the field; the Search tab's root waits for a tap on it, so the keyboard does not
+    /// cover the tab bar the person came by. Coming Back from what a result opened leaves the keyboard down and the list where it was.
     private func arrive() {
         guard !launched else { return }
         launched = true
-        focused = true
+        focused = channel != nil || launch.search != nil
         for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
         if let scope = launch.searchScope.flatMap(SearchModel.Scope.init(rawValue:)) { model.choose(scope) }
         if let query = launch.search {
