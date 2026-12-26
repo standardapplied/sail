@@ -66,6 +66,10 @@ private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSec
 /// The routine whose quiet runs were recorded (WIRE.md 4v, K3g).
 private let quietRoutine = "00000000-0000-7000-8000-000000000072"
 private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:00Z")) ?? .distantPast
+/// The recorded thread whose workspace was listed, found in, kept, restored and diffed (WIRE.md 4zr W5, W6), and its checkpoint.
+private let (kept, keptPoint) = ("00000000-0000-7000-8000-000000000164", "cp_00000000-0000-7000-8000-000000000165")
+/// The recorded thread whose stop did nothing (W7), and the one whose computer runs on a remote runner (W8).
+private let (stillRunning, remote) = ("00000000-0000-7000-8000-000000000169", "00000000-0000-7000-8000-000000000098")
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
@@ -129,6 +133,16 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-holdings": { try wrote(try await $0.send(.computerHoldings(ended))) },
     "thread-computer-delete": { try wrote(try await $0.send(try .deleteComputer(ended, confirm: try sent("thread-computer-delete", "confirm")))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
+    "thread-computer-ended": { try wrote(try await $0.send(.threadComputer(stillRunning))) },
+    "thread-computer-remote-runner": { try wrote(try await $0.send(.thread(remote))) },
+    "thread-documents": { try wrote(try await $0.send(.documents(thread: kept))) },
+    "thread-documents-search": { try wrote(try await $0.send(.documents(thread: kept, matching: "app", limit: 2))) },
+    "thread-document-diff": { try wrote(try await $0.send(.documentDiff(thread: kept, path: "src/App.swift"))) },
+    "thread-checkpoints": { try wrote(try await $0.send(.checkpoints(thread: kept))) },
+    "thread-checkpoint-created": { try wrote(try await $0.send(try .keepCheckpoint(thread: kept, label: try sent("thread-checkpoint-created", "label")))) },
+    "thread-checkpoint-restored": { try wrote(try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept))) },
+    "thread-checkpoint-restored-interrupt": { try wrote(try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept, interrupt: true))) },
+    "thread-checkpoint-deleted": { try wrote(try await $0.send(.deleteCheckpoint(keptPoint, thread: kept))) },
     "channel-renamed": { try wrote(try await $0.send(try .renameChannel(menued, to: "platform"))) },
     "channel-read-all": { try wrote(try await $0.send(try .readEveryThread(of: menued))) },
     "channel-notifications": { try wrote(try await $0.send(try .notify(.needsYou, channel: menued))) },
@@ -268,6 +282,11 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-computer-start-over-cap": (.conflict, { _ = try await $0.send(.startComputer(capped)) }),
     "refusal-computer-stop-not-owner": (.forbidden, { _ = try await $0.send(.stopComputer(ended)) }),
     "refusal-computer-delete-holds-work": (.workspaceHoldsWork, { _ = try await $0.send(try .deleteComputer(ended, confirm: nil)) }),
+    "refusal-checkpoint-not-owner": (.forbidden, { _ = try await $0.send(.checkpoints(thread: kept)) }),
+    "refusal-checkpoint-not-found": (.notFound, { _ = try await $0.send(.deleteCheckpoint("cp_missing", thread: kept)) }),
+    "refusal-checkpoint-turn-open": (.turnOpen, { _ = try await $0.send(try .restoreCheckpoint(keptPoint, thread: kept)) }),
+    "refusal-checkpoint-not-running": (.conflict, { _ = try await $0.send(try .keepCheckpoint(thread: kept, label: try sent("refusal-checkpoint-not-running", "label"))) }),
+    "refusal-document-diff-too-large": (.requestTooLarge, { _ = try await $0.send(.documentDiff(thread: kept, path: "data/huge.txt")) }),
     "refusal-task-claimed": (.conflict, { _ = try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-2"))) }),
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
     "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),

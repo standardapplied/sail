@@ -166,9 +166,36 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         #expect(computer(bench) == ThreadComputerFacts(state: .stopped), "stopped already: nothing more is told, nothing waits")
     }
 
+    /// B3: a stop that came back with the computer running still is asked why, once, by its owner, and said in the server's words
+    /// while the computer stands so; the computer moving on, or another stop asked, lets it go; a stop that stopped asks nothing.
+    @Test func aStopThatDidNothingIsSaidWhyInTheServersWordsWhileTheComputerStandsSo() async throws {
+        let since = "2026-11-27T09:00:00.000Z"
+        let why = "An agent is working in this thread's computer: stop its turn first."
+        let (bench, stream) = try await opened(computer: ["kind": "workspace", "state": "running", "since": since])
+        bench.store.stopComputer(thread: turnThread)
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop").answer(try Wire.answer("thread-computer-stop", seq: 20))
+        stream.write(try changed("running", id: 21) { $0["since"] = since })
+        try await bench.asked("GET /v1/threads/\(turnThread)/computer").answer(try Wire.answer("thread-computer-ended", seq: 21))
+        await bench.until { computer(bench)?.ended == why }
+        #expect(bench.store.outcome(ofComputerEnd: turnThread) == nil)
+        stream.write(try changed("stopped", id: 22) { $0["since"] = "2026-11-27T10:00:00.000Z" })
+        await bench.until { computer(bench)?.state == .stopped }
+        #expect(computer(bench)?.ended == nil, "the computer moved on")
+
+        stream.write(try changed("running", id: 23) { $0["since"] = since })
+        await bench.until { computer(bench)?.state == .running }
+        bench.store.stopComputer(thread: turnThread)
+        try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop").answer(try Wire.answer("thread-computer-stop", seq: 24) { body in
+            body["computer"] = ["kind": "workspace", "state": "stopped"]
+        })
+        await bench.until { bench.store.computerEnds.isEmpty }
+        #expect(bench.desk.asked.count == 0 && computer(bench)?.ended == nil, "a stop that stopped asks nothing")
+    }
+
     /// The computer told before the stop's answer came ends the stop once the answer comes only when it was told above that answer:
     /// one told below it, a template's move re-telling every computer say, is not the stop's, which waits on. One told above it as
-    /// it was, a stop the server could not do, ends it and leaves Stop offered again.
+    /// it was, a stop the server could not do, ends it, leaves Stop offered again, and asks why it did nothing; told before the answer
+    /// came from above it, the answer ends it and asks why.
     @Test func theComputerToldBeforeTheAnswerEndsTheStopOnceItComesOnlyFromAboveIt() async throws {
         let (bench, stream) = try await opened()
         bench.store.stopComputer(thread: turnThread)
@@ -180,6 +207,8 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         #expect(bench.store.outcome(ofComputerEnd: turnThread) == .underWay, "a change told below the answer is not the stop's")
         stream.write(try changed("running", id: 21))
         await bench.until { bench.store.computerEnds.isEmpty }
+        try await bench.asked("GET /v1/threads/\(turnThread)/computer").answer(try Wire.answer("thread-computer", seq: 21))
+        await bench.until { bench.store.asking.isEmpty }
 
         bench.store.stopComputer(thread: turnThread)
         let stop = try await bench.asked("POST /v1/threads/\(turnThread)/computer:stop")
@@ -187,7 +216,9 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         await bench.until { bench.store.computerEnds[turnThread]?.heard == Cursor(23) }
         stop.answer(try Wire.answer("thread-computer-stop", seq: 22))
         await bench.until { bench.store.computerEnds.isEmpty }
-        #expect(computer(bench) == ThreadComputerFacts(state: .running))
+        try await bench.asked("GET /v1/threads/\(turnThread)/computer").answer(try Wire.answer("thread-computer-ended", seq: 23))
+        await bench.until { computer(bench)?.ended != nil }
+        #expect(computer(bench) == ThreadComputerFacts(state: .running, ended: "An agent is working in this thread's computer: stop its turn first."))
     }
 
     /// A read again after a break ends a stop answered below the person's read, whose telling may have come in the break, and keeps

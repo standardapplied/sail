@@ -7,12 +7,15 @@ import SailSession
 import SailTerminal
 import SailTerminalWire
 
-/// What opens a thread's files connection, asked by the thread alone (WIRE.md 4k): the place its ticket names and the source its frames
-/// come from. The live one asks one `files:ticket` and reaches the runner's door with the thread's tickets (``LiveThreadFilesDoor``); a
-/// test's or a demo's answers from what it holds.
+/// What reaches a thread's files, asked by the thread alone: its files connection (WIRE.md 4k), the place its ticket names and the
+/// source its frames come from; and the server's find of its workspace's files (4zr W5). The live one asks one `files:ticket` and
+/// reaches the runner's door with the thread's tickets, and asks the server for a find (``LiveThreadFilesDoor``); a test's or a demo's
+/// answers from what it holds.
 @MainActor
 public protocol ThreadFilesDoor: AnyObject {
     func open(thread: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource)
+    /// Thread `thread`'s workspace files whose path holds every one of `words`, closest first, changed ones first, at most `limit`.
+    func documents(thread: String, matching words: String, limit: Int) async throws(SailError) -> ThreadDocuments
     /// The store tells thread `thread`'s computer as it holds it now: answers whether it newly runs with no ask waiting for it.
     func told(_ computer: ChannelThread.Computer?, thread: String) -> Bool
     /// The visit to thread `thread`'s files closed: what the door kept for it goes.
@@ -43,6 +46,11 @@ public final class LiveThreadFilesDoor: ThreadFilesDoor {
         return (answer.place, source)
     }
 
+    public func documents(thread: String, matching words: String, limit: Int) async throws(SailError) -> ThreadDocuments {
+        guard let reached = current() else { throw .signIn(.signedOut) }
+        return try await reached.client.send(.documents(thread: thread, matching: words, limit: limit))
+    }
+
     public func told(_ computer: ChannelThread.Computer?, thread: String) -> Bool {
         watches[thread]?.tell(computer) ?? false
     }
@@ -63,8 +71,8 @@ public final class LiveThreadFilesDoor: ThreadFilesDoor {
 ///   each changed), asked at each admission and when asked again.
 /// - **The tree**, a folder at a time (``FileTree``): a folder is listed and watched while a page shows it, and let go after.
 /// - **A file**, read whole up to ``FileRead/limit`` into a file of the app's own for the reader and Share (``FileRead``).
-/// - **Find**: paths under the computer's folder matching typed words, from what it has listed and a bounded walk of the rest
-///   (``find(_:cap:)``), capped, and cancelled with the task that asks.
+/// - **Find**: the files under the computer's folder whose paths hold typed words, as the server finds them (``find(_:cap:)``), with
+///   or without the connection.
 ///
 /// A dropped connection is tried again by the session's own waits; past them it says so once, with Try again, never a spinner for ever.
 /// A refusal is said in the host's or the server's words.
@@ -119,23 +127,10 @@ public final class ThreadFilesVisit {
     @ObservationIgnored private var nextRead: Int32 = ThreadFilesVisit.readIDs
     /// Reads asked while the connection opens, sent once it is admitted.
     @ObservationIgnored private var unsent: [Frame] = []
-    /// The walk's listings under way, by their ids, each awaited.
-    @ObservationIgnored private var walking: [Int32: (path: FileName, entries: [FileEntry], answer: CheckedContinuation<[FileEntry]?, Never>)] = [:]
-    @ObservationIgnored private var nextWalk: Int32 = ThreadFilesVisit.walkIDs
-    /// Every folder's entries listed so far, by the walk or a page: what Find matches against.
-    @ObservationIgnored private var listed: [FileName: [FileEntry]] = [:]
-    /// The folders the walk has still to list, and whether it has listed all it may.
-    @ObservationIgnored private var unwalked: [(path: FileName, depth: Int)] = []
-    @ObservationIgnored private var walked = 0
-    @ObservationIgnored private var walkBegun = false
     @ObservationIgnored private var folderViews: [FileName: Int] = [:]
 
-    /// Request ids, apart from the tree's (which count from 1): changes, a bounded walk's listings, reads.
-    static let changesIDs: Int32 = 1 << 27, walkIDs: Int32 = 1 << 28, readIDs: Int32 = 1 << 29
-    /// The most folders a walk lists, and how deep it goes under the computer's folder.
-    public static let walkCap = 400, walkDepth = 8
-    /// Folders a walk never enters: what a build, a dependency install or git leaves, which no person names in a message.
-    public static let unwalkedNames: Set<String> = ["node_modules", "target", "build", "dist", "DerivedData", "Pods", "vendor", "__pycache__"]
+    /// Request ids, apart from the tree's (which count from 1): changes, reads.
+    static let changesIDs: Int32 = 1 << 27, readIDs: Int32 = 1 << 29
 
     /// `clock` is the caller's seconds, which the tree's liveness is counted in.
     public init(thread: String, door: any ThreadFilesDoor, clock: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime }) {
@@ -203,7 +198,7 @@ public final class ThreadFilesVisit {
     }
 
     /// A refused or failed open in the server's words, or the failure's own.
-    static func words(failing error: SailError) -> String {
+    public static func words(failing error: SailError) -> String {
         ChatWords.refusal(error) ?? error.description
     }
 
@@ -284,8 +279,6 @@ public final class ThreadFilesVisit {
         tree.disconnected()
         changesAsked = nil
         changesHeard = []
-        for (_, walk) in walking { walk.answer.resume(returning: nil) }
-        walking = [:]
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
         unsent = []
@@ -323,8 +316,6 @@ public final class ThreadFilesVisit {
         tree.disconnected()
         changesAsked = nil
         changesHeard = []
-        for (_, walk) in walking { walk.answer.resume(returning: nil) }
-        walking = [:]
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
         unsent = []
@@ -341,22 +332,15 @@ public final class ThreadFilesVisit {
         case let .filesData(id, _, bytes, eof, _, digest):
             reads[id]?.arrived(bytes, last: !digest.isEmpty, eof: eof)
             if reads[id]?.isOver == true { reads[id] = nil }
-        case let .filesListing(listing) where walking[listing.id] != nil:
-            heardWalk(listing)
         case let .filesRefused(id, _, message):
             if id == changesAsked {
                 changesAsked = nil
                 changes = .failed(message)
             } else if let read = reads.removeValue(forKey: id) {
                 read.refused(message)
-            } else if let walk = walking.removeValue(forKey: id) {
-                walk.answer.resume(returning: [])
             } else {
                 toTree(frame)
             }
-        case .filesListing:
-            toTree(frame)
-            for (path, folder) in tree.folders { listed[path] = folder.entries }
         default:
             toTree(frame)
         }
@@ -447,90 +431,17 @@ public final class ThreadFilesVisit {
 
     // MARK: Find
 
-    /// Paths under the computer's folder whose path holds every typed word, the closest first (a name that begins with the words, then
-    /// one that holds them, then a folder that does), at most `cap`: from every folder listed so far, then from a walk of the rest, at
-    /// most ``walkCap`` folders, ``walkDepth`` deep, leaving out hidden folders and what builds leave (``unwalkedNames``). Changed
-    /// files come first among equals. The walk is kept for the visit, so the next words find at once. Cancelled with the task that
-    /// asks; nothing is found while the connection is not open.
-    public func find(_ typed: String, cap: Int = 20) async -> [FoundFile] {
-        let words = FoundFile.words(typed)
-        guard !words.isEmpty, cap > 0 else { return [] }
-        var found = matches(words, cap: cap)
-        guard found.count < cap else { return found }
-        if !walkBegun {
-            walkBegun = true
-            unwalked = [(tree.root, 0)]
-        }
-        while found.count < cap, !Task.isCancelled, admitted, walked < Self.walkCap, !unwalked.isEmpty {
-            let next = unwalked.removeFirst()
-            walked += 1
-            let known = listed[next.path]
-            let entries: [FileEntry]
-            if let known {
-                entries = known
-            } else {
-                guard let answered = await list(next.path) else {
-                    unwalked.insert(next, at: 0)
-                    walked -= 1
-                    break
-                }
-                entries = answered
-                listed[next.path] = answered
-                found += hits(in: next.path, entries, words: words)
-            }
-            for entry in entries where FileItem.isFolder(entry) && next.depth < Self.walkDepth && Self.walks(entry.name) {
-                unwalked.append((next.path.appending(entry.name), next.depth + 1))
-            }
-        }
-        found.sort(by: FoundFile.ranks)
-        return Array(found.prefix(cap))
-    }
-
-    private static func walks(_ name: FileName) -> Bool {
-        let shown = name.shown
-        return !shown.hasPrefix(".") && !unwalkedNames.contains(shown)
-    }
-
-    /// The paths matching `words` among every folder listed so far, ranked.
-    private func matches(_ words: [String], cap: Int) -> [FoundFile] {
-        var found: [FoundFile] = []
-        for (folder, entries) in listed { found += hits(in: folder, entries, words: words) }
-        found.sort(by: FoundFile.ranks)
-        return Array(found.prefix(cap))
-    }
-
-    /// The entries of `folder` whose path holds every one of `words`.
-    private func hits(in folder: FileName, _ entries: [FileEntry], words: [String]) -> [FoundFile] {
-        var changed: Set<FileName> = []
-        if case let .listed(files, _, _) = changes { changed = Set(files.map(\.path)) }
-        var found: [FoundFile] = []
-        for entry in entries {
-            let path = folder.appending(entry.name)
-            guard let hit = FoundFile(path: path, entry: entry, under: tree.root, words: words, changed: changed.contains(path)) else { continue }
-            found.append(hit)
-        }
-        return found
-    }
-
-    private func list(_ path: FileName) async -> [FileEntry]? {
-        guard admitted else { return nil }
-        nextWalk += 1
-        let id = nextWalk
-        return await withCheckedContinuation { (answer: CheckedContinuation<[FileEntry]?, Never>) in
-            walking[id] = (path, [], answer)
-            send([.filesList(id: id, path: path)])
-        }
-    }
-
-    private func heardWalk(_ listing: FileListing) {
-        guard var walk = walking[listing.id] else { return }
-        walk.entries += listing.entries
-        guard !listing.more else {
-            walking[listing.id] = walk
-            return
-        }
-        walking[listing.id] = nil
-        walk.answer.resume(returning: walk.entries)
+    /// The files under the computer's folder whose path holds every typed word, as the server finds them (WIRE.md 4zr W5): changed
+    /// files first, then a name that begins with the first word, then one that holds them all, then the shorter path; at most `cap`,
+    /// and whether more matched than it lists. Asked of the server alone, so it finds while the connection opens or is lost; the
+    /// server's refusal (the computer not running, the person not its owner) is thrown in its words.
+    public func find(_ typed: String, cap: Int = 20) async throws(SailError) -> FoundFiles {
+        let words = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !words.isEmpty, cap > 0 else { return FoundFiles(files: [], more: false) }
+        let found = try await door.documents(thread: thread, matching: words, limit: cap)
+        let root = tree.root
+        let files = found.documents.compactMap { (document: ThreadDocument) -> FoundFile? in FoundFile(document: document, under: root) }
+        return FoundFiles(files: files, more: found.truncated)
     }
 }
 
@@ -634,15 +545,23 @@ public struct ChangedFile: Equatable, Identifiable, Sendable {
     }
 }
 
-/// A path Find found: its name, the folder holding it under the computer's folder, and whether it is a folder.
+/// What Find found: the files, closest first, and whether more matched than the server lists.
+public struct FoundFiles: Equatable, Sendable {
+    public let files: [FoundFile]
+    public let more: Bool
+
+    public init(files: [FoundFile], more: Bool) {
+        self.files = files
+        self.more = more
+    }
+}
+
+/// A file Find found: its name, the folder holding it under the computer's folder, and whether it differs from the last commit.
 public struct FoundFile: Equatable, Identifiable, Sendable {
     public let path: FileName
     public let name: String
     public let folder: String
-    public let isFolder: Bool
-    /// How close a match it is: lower is closer.
-    let rank: Int
-    let changed: Bool
+    public let changed: Bool
 
     public var id: String {
         path.key
@@ -653,37 +572,15 @@ public struct FoundFile: Equatable, Identifiable, Sendable {
         folder.isEmpty ? name : folder + "/" + name
     }
 
-    init?(path: FileName, entry: FileEntry, under root: FileName, words: [String], changed: Bool) {
-        guard path.isUnder(root) else { return nil }
-        let relative = String(decoding: path.bytes.dropFirst(root.slashed.count), as: UTF8.self).lowercased()
-        guard words.allSatisfy({ relative.contains($0) }) else { return nil }
-        self.path = path
-        name = entry.name.shown
-        folder = ChangedFile.folder(of: path, under: root, home: FileTree.workspaceHome)
-        isFolder = FileItem.isFolder(entry)
-        self.changed = changed
-        let lower = name.lowercased()
-        if let first = words.first, lower.hasPrefix(first) {
-            rank = 0
-        } else if words.allSatisfy({ lower.contains($0) }) {
-            rank = 1
-        } else {
-            rank = 2
-        }
-    }
-
-    /// The typed words, lowercased, split at spaces.
-    static func words(_ typed: String) -> [String] {
-        typed.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-    }
-
-    /// Closer first; among equals a changed file, then a file before a folder, then the shorter path, then by path.
-    static func ranks(_ one: FoundFile, _ other: FoundFile) -> Bool {
-        if one.rank != other.rank { return one.rank < other.rank }
-        if one.changed != other.changed { return one.changed }
-        if one.isFolder != other.isFolder { return !one.isFolder }
-        if one.relative.count != other.relative.count { return one.relative.count < other.relative.count }
-        return one.relative < other.relative
+    /// The server's `document`, its path under the computer's folder `root`; none for a path that is not one under it (empty, or
+    /// climbing out with `..`).
+    init?(document: ThreadDocument, under root: FileName) {
+        let parts = document.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !document.path.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }), let leaf = parts.last else { return nil }
+        path = parts.reduce(root) { (folder: FileName, part: Substring) -> FileName in folder.appending(FileName(String(part))) }
+        name = String(leaf)
+        folder = parts.dropLast().joined(separator: "/")
+        changed = document.changed
     }
 }
 

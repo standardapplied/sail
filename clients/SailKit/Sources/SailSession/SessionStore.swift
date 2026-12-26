@@ -271,6 +271,9 @@ public final class SessionStore {
     /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
     /// reason while it is read, or when its read failed.
     var whyFailed: (thread: String, since: Date?, reason: String?)?
+    /// Why the owner's last stop or delete of the open thread's computer did nothing, as their read of it said once that end came back
+    /// with the computer unmoved (``readWhyEnded(_:of:)``); kept for the computer as it stood then.
+    var whyEnded: EndedWhy?
     /// The person's inbox a screen shows, one of its lists (``openInbox(_:)``).
     public internal(set) var inbox: Inbox? {
         didSet { letGoSettled() }
@@ -774,6 +777,7 @@ public final class SessionStore {
         unmarked = unmarked.filter { !$0.value.again }
         (readTo, readRise, remarked, firstUnheard) = ([:], [:], [:], nil)
         if whyFailed?.reason == nil { whyFailed = nil }
+        if whyEnded?.reason == nil { whyEnded = nil }
     }
 
     /// The threads, members and pages held of channel `id` are let go, and what failed of their reads.
@@ -813,6 +817,7 @@ public final class SessionStore {
         (steps, stepsReads) = ([:], [:])
         threadAt = nil
         whyFailed = nil
+        whyEnded = nil
     }
 
     func readThread(_ id: String) async throws(SailError) -> ((ChannelThread, MessagePage), Cursor) {

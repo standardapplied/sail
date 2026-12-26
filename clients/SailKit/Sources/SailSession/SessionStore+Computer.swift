@@ -59,6 +59,21 @@ public struct ComputerLook: Equatable, Sendable {
     public internal(set) var failed: SailError?
 }
 
+/// Why a stop or delete of a thread's computer its owner asked did nothing (WIRE.md 4m, B3: the owner's read of the computer says the
+/// last such end, `ended`, until the computer next moves): read once, as that end came back with the computer as it was, and said
+/// while the computer stands as it did then, its state entered at `since`. No reason while it is read, or where the read gave none.
+struct EndedWhy: Equatable, Sendable {
+    let thread: String
+    let state: Open<ChannelThread.Computer.State>
+    let since: Date?
+    var reason: String?
+
+    /// Whether it is said of thread `id`'s computer as it stands now: the same state, entered at the same moment.
+    func holds(for id: String, _ computer: ChannelThread.Computer) -> Bool {
+        thread == id && state == computer.state && since == computer.since
+    }
+}
+
 extension SessionStore {
     /// Starts thread `id`'s computer: makes it from its channel's template, or starts it. Nothing is sent while a start of it is on its
     /// way, or unless the store ``asks``. Its answer places the computer in the open thread, at the answer's `Seq`, as a command's answer
@@ -149,6 +164,7 @@ extension SessionStore {
         let id = asked.thread
         guard asks, computerEnds[id].map({ $0.failed != nil }) ?? true else { return }
         computerEnds[id] = asked
+        if whyEnded?.thread == id { whyEnded = nil }
         if case .delete = asked.verb, computerLook?.thread == id { computerLook = nil }
         onChange(.thread)
         spawn { [self] in
@@ -163,6 +179,7 @@ extension SessionStore {
                     let done = asked.verb == .stop && answer.computer.state != .known(.running)
                     if done || end.heard.map({ $0 > at }) == true {
                         computerEnds[id] = nil
+                        if !done, let held = self.thread, held.id == id { readWhyEnded(asked.verb, of: held.computer) }
                     } else {
                         end.answeredAt = at
                         computerEnds[id] = end
@@ -187,10 +204,12 @@ extension SessionStore {
         let told = try change.object(ChannelThread.Computer.self)
         guard let id = change.threadID, let channel = change.channelID else { return [] }
         var changed: Changed = .computers
+        var ended: ComputerEnd.Verb?
         if var end = computerEnds[id], end.failed == nil {
             if let at = end.answeredAt {
                 if change.id > at {
                     computerEnds[id] = nil
+                    ended = end.verb
                     changed.insert(.thread)
                 }
             } else {
@@ -208,6 +227,7 @@ extension SessionStore {
             readWhy()
             changed.insert(.thread)
         }
+        if let ended, openThread == id { readWhyEnded(ended, of: told) }
         if var board, board.scope.covers(channel), let held = board.threads.first(where: { $0.id == id }), fresh(&board.at, change.id, .card(id)) {
             board.place(held.computed(told))
             self.board = board
@@ -244,6 +264,28 @@ extension SessionStore {
             still: { [self] in whyFailed?.thread == id && whyFailed?.since == since }
         ) { [self] computer, _ in
             whyFailed = (id, since, computer.reason)
+        }
+    }
+
+    /// Why the owner's stop or delete (`verb`) of the open thread's computer did nothing, read once as that end is done with the
+    /// computer, as `computer` tells it, unmoved by it (still running after a stop, still there after a delete): the owner's read of
+    /// the computer (`GET …/computer`, its `ended`), which only they may make, said while it stands so. Never polled; quiet if the read
+    /// fails; nothing is read for an end that did what it was asked.
+    func readWhyEnded(_ verb: ComputerEnd.Verb, of computer: ChannelThread.Computer) {
+        guard let thread, thread.id == openThread, thread.owner == me?.person.id else { return }
+        let unmoved = switch verb {
+        case .stop: computer.state == .known(.running)
+        case .delete: computer.state != .known(.none)
+        }
+        guard unmoved else { return }
+        let id = thread.id
+        let asked = EndedWhy(thread: id, state: computer.state, since: computer.since)
+        whyEnded = asked
+        fetch(
+            .computer(id), failure: { _ in }, { [client] () async throws(SailError) in try await client.read(.threadComputer(id)) },
+            still: { [self] in whyEnded == asked }
+        ) { [self] read, _ in
+            whyEnded?.reason = read.ended?.reason
         }
     }
 

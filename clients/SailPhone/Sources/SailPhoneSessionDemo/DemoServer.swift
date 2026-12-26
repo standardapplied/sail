@@ -9,11 +9,18 @@ public protocol DemoScript: Sendable {
     func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse?
     /// A streamed answer to `request` (an artifact's bytes), or nil for one the script does not know.
     func stream(_ request: HTTPRequest) async -> HTTPStream?
+    /// The frames the server tells every stream a moment after the script answered `request`, as the server tells what an act did once
+    /// it is done: none by default.
+    func told(after request: HTTPRequest) -> [[UInt8]]
 }
 
 public extension DemoScript {
     func stream(_: HTTPRequest) async -> HTTPStream? {
         nil
+    }
+
+    func told(after _: HTTPRequest) -> [[UInt8]] {
+        []
     }
 }
 
@@ -92,7 +99,12 @@ public actor DemoServer: Transport {
         asked.append(request)
         if request.method == .get, request.path == "/v1/health" { return try await healthAnswer() }
         if request.method == .get, request.path == "/v1/me" { try await meWait() }
-        for script in scripts { if let answer = await script.answer(request, goldens: goldens) { return answer } }
+        for script in scripts {
+            if let answer = await script.answer(request, goldens: goldens) {
+                tell(script.told(after: request))
+                return answer
+            }
+        }
         let table = try built()
         let threads = threadsAnswering(table.meSeq)
         if let thread = threads.starting(request), !startedThreads.contains(where: { $0.clientID == thread.clientID }) { startedThreads.append(thread) }
@@ -156,6 +168,15 @@ public actor DemoServer: Transport {
         guard !streams.isEmpty else { return false }
         for stream in streams { for frame in frames { stream.yield(frame) } }
         return true
+    }
+
+    /// `frames` told every stream a moment from now, after the answer they follow has reached the app.
+    private func tell(_ frames: [[UInt8]]) {
+        guard !frames.isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            for frame in frames { await self?.emit(frame) }
+        }
     }
 
     /// Ends every open stream, as the network dropping it does; the store reconnects.

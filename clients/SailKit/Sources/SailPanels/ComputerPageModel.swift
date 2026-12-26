@@ -10,8 +10,9 @@ import SailSession
 /// one line saying whose it is, and is offered nothing the server would refuse them.
 ///
 /// Every state has its words: none yet, starting, running, stopping, stopped, failed (with the server's reason once its owner's read
-/// of it says it), deleting, and deleted from this page. A start, stop or delete on its way is said in place in its own button; one
-/// refused is said in the server's words under the card; one whose answer never came says it is not known. Built from what the store
+/// of it says it), deleting, and deleted from this page; and where it runs, on a runner of its own. A start, stop or delete on its way
+/// is said in place in its own button; one refused is said in the server's words under the card; one whose answer never came says it
+/// is not known; one that came back having done nothing says why, in the server's words, quietly under the card. Built from what the store
 /// holds alone, so it is drawn at once and redrawn by the stream.
 public struct ComputerPageModel: Equatable, Sendable {
     /// Where the computer stands, as the page's card says it.
@@ -63,6 +64,8 @@ public struct ComputerPageModel: Equatable, Sendable {
     public let secondary: Press?
     /// A start, stop or delete the server refused, in its words, or one whose answer never came.
     public let refusal: String?
+    /// Why the owner's last stop or delete did nothing, in the server's words, while the computer stands as it did then.
+    public let ended: String?
     /// Whose computer it is, said to anyone but its owner.
     public let whose: String?
     public let inIt: [InIt]
@@ -89,6 +92,7 @@ public struct ComputerPageModel: Equatable, Sendable {
         primary = owner ? Self.primary(stand, starting: starting) : nil
         secondary = owner ? Self.secondary(stand) : nil
         refusal = owner ? Self.refusal(start: facts?.start, ending: ending, outcome: endOutcome) : nil
+        ended = owner && refusal == nil ? facts?.ended : nil
         inIt = owner && stand == .running ? Self.inIt(computer: computer, terminals: terminals) : []
         foot = owner ? Self.foot(stand) : nil
     }
@@ -127,8 +131,9 @@ public struct ComputerPageModel: Equatable, Sendable {
             return ComputerPageWords.failedBody
         case .running, .stopping, .stopped, .deleting:
             let span = computer.since.map { ComputerPageWords.span(now.timeIntervalSince($0)) }
+            let runner = computer.runnerName.map(ComputerPageWords.on)
             let made = computer.templateVersion.map(ComputerPageWords.made)
-            let said = [span, made].compactMap(\.self).joined(separator: " · ")
+            let said = [span, runner, made].compactMap(\.self).joined(separator: " · ")
             return said.isEmpty ? nil : said
         }
     }
@@ -243,6 +248,11 @@ public enum ComputerPageWords {
     /// How long it has stood so: "For 2 h".
     public static func span(_ seconds: Double) -> String {
         "For " + Ago.span(seconds)
+    }
+
+    /// The runner it runs on, where it is not the server's own: "on studio-mini".
+    public static func on(_ runner: String) -> String {
+        "on \(runner)"
     }
 
     /// The version of its channel's template it was made from: "environment v4".
