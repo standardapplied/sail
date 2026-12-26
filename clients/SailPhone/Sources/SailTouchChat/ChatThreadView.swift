@@ -1,4 +1,5 @@
 import SailDesign
+import SailPanels
 import SailSession
 import SailTouchLook
 import SwiftUI
@@ -25,14 +26,23 @@ public struct ChatThreadView: View {
     private let atEnd: (Bool) -> Void
     private let send: (ComposerMessage) -> Void
     private let stop: () -> Void
+    private let waiting: Bool
+    /// The skeleton showed while the lines were first read: they fade in where it stood.
+    @State private var arrived = false
     @Environment(\.look) private var look
+
+    /// The conversation's shape while its thread is first read: messages of a line or a few, as its rows draw them.
+    public static let skeleton: [SkeletonRow] = [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)]
+    /// What VoiceOver hears while it is.
+    public static let reading = "Reading the thread"
 
     public init(
         thread: String, lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
         composer: ComposerFacts, mentions: MentionSource = .none, references: ReferenceSource = .none, drafts: ComposerDrafts = .none, actions: ChatActions = ChatActions(),
         opening: ConversationView.Opening = .latest, autofocus: Bool = false, loadOlder: @escaping () -> Void = {}, atEnd: @escaping (Bool) -> Void = { _ in },
-        send: @escaping (ComposerMessage) -> Void, stop: @escaping () -> Void = {}
+        send: @escaping (ComposerMessage) -> Void, stop: @escaping () -> Void = {}, waiting: Bool = false
     ) {
+        self.waiting = waiting
         self.thread = thread
         self.lines = lines
         self.quiet = quiet
@@ -55,7 +65,7 @@ public struct ChatThreadView: View {
     }
 
     public var body: some View {
-        ConversationView(lines: lines, quiet: quiet, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
+        conversation
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(thread: thread, facts: composer, mentions: mentions, references: references, drafts: drafts, autofocus: autofocus, send: send, stop: stop) {
                     // Inside the composer's inset, so the conversation's bottom follows the line as it does the composer.
@@ -69,5 +79,21 @@ public struct ChatThreadView: View {
             }
             .barGround()
             .scrollEdgeEffectStyle(.hard, for: .top)
+    }
+
+    /// The lines; while they are first read (`waiting`), their skeleton in their place, the composer under it already where it
+    /// stays, so nothing moves when they come.
+    @ViewBuilder
+    private var conversation: some View {
+        if waiting {
+            TouchLoader(Self.skeleton, waitsOn: PanelWords.waitingForServer, said: Self.reading) { arrived = true }
+                .padding(.horizontal, Look.Space.l)
+                .padding(.top, ConversationMeasure.gap)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Color(look.surface))
+        } else {
+            ConversationView(lines: lines, quiet: quiet, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
+                .transition(TouchLoader.arrival(arrived))
+        }
     }
 }

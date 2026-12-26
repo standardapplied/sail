@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailDesign
 import SailPanels
 import SailPhoneSession
 import SailPhoneShell
@@ -52,6 +53,9 @@ struct AcrossFacts: Equatable {
     var pageFailed: Bool
 
     static let reading = AcrossFacts(phase: .reading, rows: [], next: nil, pageFailed: false)
+    /// The list's shape while it is first read, and under its rows while the next page is: thread rows, each where its row will stand.
+    static let skeleton = [TouchSkeletonRow](repeating: .thread, count: SkeletonMeasure.most)
+    static let paging: [TouchSkeletonRow] = [.thread, .thread]
 
     @MainActor
     init(store: SessionStore, list: AcrossList, now: Date) {
@@ -214,7 +218,7 @@ struct AcrossScreen: View {
     private func content(_ facts: AcrossFacts) -> some View {
         switch facts.phase {
         case .reading:
-            ScrollView { TouchSkeletonRows(Array(repeating: .page(glyph: true), count: 6)).padding(.horizontal, Look.Space.xl).padding(.top, Look.Space.s) }
+            ScrollView { TouchSkeletonRows(rows: AcrossFacts.skeleton).padding(.top, Look.Space.s) }
         case let .failed(why, again):
             HomeMessage(title: HomeWords.cannotLoad, words: why, action: again ? Said.tryAgain : nil) { feed?.retry(list.scopes.first) }
         case .rows:
@@ -227,8 +231,7 @@ struct AcrossScreen: View {
                     if facts.pageFailed {
                         HomeFailedRow(words: PanelWords.readFailed, action: Said.tryAgain) { feed?.retry(list.scopes.next) }
                     } else if let next = facts.next {
-                        TouchSkeletonRows([.page(glyph: true), .page(glyph: true)])
-                            .padding(.horizontal, Look.Space.xl)
+                        TouchSkeletonRows(rows: AcrossFacts.paging)
                             .task(id: next) { feed?.more() }
                     }
                     if facts.rows.isEmpty, facts.next == nil, !facts.pageFailed {

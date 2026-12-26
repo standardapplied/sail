@@ -13,7 +13,6 @@ enum NewChannelWords {
     static let label = "Channel name"
     static let create = "Create channel"
     static let creating = ChannelWords.creating
-    static let keepHint = "Puts this name in the field"
 }
 
 /// What New channel opens with, where the one who composes the app asks for it: a name typed, and Create pressed as it shows.
@@ -28,8 +27,8 @@ public struct NewChannelLaunch: Equatable, Sendable {
 }
 
 /// New channel, up over Home from the plus on its Channels section: under the grabber its head, one field for the name after the
-/// channel's sign, focused as it shows; under it, only where the name breaks the wire's rule, what it breaks and the name that would
-/// keep it, which a press puts in the field; then Create channel, the primary across the width, busy in place while the create is on
+/// channel's sign, focused as it shows, mended as it is typed (lowercase, a space a dash); under it, only where the name breaks what
+/// typing cannot mend of the wire's rule, what it breaks; then Create channel, the primary across the width, busy in place while the create is on
 /// its way. A refusal is said under the field in the server's words, the name kept; while the server cannot be asked, the
 /// connection's word, and nothing is sent. Return creates. The sheet is as tall as what it holds, over the keyboard, and eases as a
 /// line comes or goes. Once the server made the channel the sheet goes and `made` opens it. What it does is ``NewChannelModel``'s.
@@ -61,7 +60,7 @@ struct NewChannelSheet: View {
                 under(facts)
                 createButton(facts)
             }
-            .easesSteps(on: [facts.error, facts.remedy, facts.help])
+            .easesSteps(on: [facts.error, facts.help])
             .padding(.horizontal, RenameMeasure.side)
             .padding(.top, RenameMeasure.underGrabber)
             .padding(.bottom, RenameMeasure.bottom)
@@ -97,7 +96,7 @@ struct NewChannelSheet: View {
                 .sailText(.body)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)
-            TextField(NewChannelWords.placeholder, text: $model.name)
+            TextField(NewChannelWords.placeholder, text: Binding(get: { model.name }, set: { model.type($0) }))
                 .sailText(.body)
                 .foregroundStyle(Color(look.text))
                 .textInputAutocapitalization(.never)
@@ -117,36 +116,22 @@ struct NewChannelSheet: View {
         .opacity(editable ? 1 : Look.dim)
     }
 
-    /// What stands under the field, where anything does: what the name breaks and, after it, the name that keeps it, the line a
-    /// press that puts that name in the field; the server's refusal or that its answer never came, and what Create then does; or why
-    /// nothing can be created now.
+    /// What stands under the field, where anything does, as one quiet line in the error ink: what the name breaks of the rule that
+    /// typing could not mend, the server's refusal, or that its answer never came and what Create then does; else why nothing can
+    /// be created now, in the secondary ink.
     @ViewBuilder
     private func under(_ facts: NewChannelFacts) -> some View {
         if let error = facts.error {
-            if let kept = model.kept, let remedy = facts.remedy {
-                Button { model.name = kept } label: { said(error, then: remedy) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(NewChannelWords.keepHint)
-                    .accessibilityIdentifier("new-channel-kept")
-            } else {
-                said(error, then: facts.remedy)
-            }
+            let words = facts.stage == .unconfirmed ? [error, facts.remedy].compactMap(\.self).joined(separator: " ") : error
+            Text(words)
+                .sailText(.small)
+                .foregroundStyle(Color(look.error))
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
+                .accessibilityIdentifier("new-channel-error")
         } else if let help = facts.help {
             Text(help).sailText(.small).foregroundStyle(Color(look.textSecondary)).transition(.opacity)
         }
-    }
-
-    /// `error` in the error ink, then `remedy` in the ink, strong: one paragraph under the field.
-    private func said(_ error: String, then remedy: String?) -> some View {
-        let wrong = Text(error).foregroundStyle(Color(look.error))
-        let next = Text(remedy ?? "").fontWeight(.semibold).foregroundStyle(Color(look.text))
-        return Text("\(wrong) \(next)")
-            .sailText(.small)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .transition(.opacity)
-            .accessibilityIdentifier("new-channel-error")
     }
 
     private func createButton(_ facts: NewChannelFacts) -> some View {

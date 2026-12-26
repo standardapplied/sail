@@ -1,16 +1,21 @@
 import SailDesign
 import SwiftUI
 
-/// Skeleton rows on their rows' grid (``SkeletonMeasure``), as the Mac draws them: bars, squares and discs in `well-2`, each row
-/// pulsing a stagger after the one above from `since`, or standing still at full strength while `pulses` is false.
+/// Skeleton rows, each on the grid of the row it stands for: the design's on their measures (``SkeletonMeasure``), as the Mac draws
+/// them, bars, squares and discs in `well-2`; the phone's own on their rows' layout (``TouchSkeletonRow``). Each row pulses a stagger
+/// after the one above from `since`, or stands still at full strength while `pulses` is false. At most ``SkeletonMeasure/most``.
 public struct TouchSkeletonRows: View {
-    let rows: [SkeletonRow]
+    let rows: [TouchSkeletonRow]
     let since: Date?
     let pulses: Bool
     @Environment(\.look) private var look
 
     public init(_ rows: [SkeletonRow], since: Date? = nil, pulses: Bool = false) {
-        self.rows = SkeletonMeasure.rows(rows)
+        self.init(rows: rows.map(TouchSkeletonRow.design), since: since, pulses: pulses)
+    }
+
+    public init(rows: [TouchSkeletonRow], since: Date? = nil, pulses: Bool = false) {
+        self.rows = Array(rows.prefix(SkeletonMeasure.most))
         self.since = since
         self.pulses = pulses
     }
@@ -18,21 +23,34 @@ public struct TouchSkeletonRows: View {
     public var body: some View {
         TimelineView(.animation(paused: !pulses || since == nil)) { context in
             let elapsed = since.map { context.date.timeIntervalSince($0) }
-            GeometryReader { room in
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                        self.row(row, index: index, width: Double(room.size.width))
-                            .opacity(pulses ? elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1 : 1)
-                            .padding(.top, index == 0 ? 0 : SkeletonMeasure.gap(row))
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    self.row(row, index: index)
+                        .opacity(pulses ? elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1 : 1)
+                        .padding(.top, index == 0 ? 0 : Self.gap(above: row))
                 }
             }
         }
-        .frame(height: SkeletonMeasure.height(of: rows))
         .accessibilityHidden(true)
     }
 
-    private func row(_ row: SkeletonRow, index: Int, width: Double) -> some View {
+    @ViewBuilder
+    private func row(_ row: TouchSkeletonRow, index: Int) -> some View {
+        switch row {
+        case let .design(design):
+            GeometryReader { room in self.design(design, index: index, width: Double(room.size.width)) }
+                .frame(height: SkeletonMeasure.height(design))
+        case .thread: ThreadRowSkeleton(index: index)
+        case .head: HeadSkeleton()
+        }
+    }
+
+    /// The room over `row` from the one above: a design row's gap; none between the phone's own, which hold their room themselves.
+    private static func gap(above row: TouchSkeletonRow) -> Double {
+        if case let .design(design) = row { SkeletonMeasure.gap(design) } else { 0 }
+    }
+
+    private func design(_ row: SkeletonRow, index: Int, width: Double) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(SkeletonMeasure.bars(row, index: index).enumerated()), id: \.offset) { _, bar in
@@ -53,7 +71,7 @@ public struct TouchSkeletonRows: View {
 /// over `fast`; from ``Look/Timing/slowSaid`` one line under them saying what it waits on. Its pulse stands still under Reduce
 /// Motion. It leaves at once, the content taking its place fading in (``TouchLoader/arrival(_:)``). VoiceOver hears `said`.
 public struct TouchLoader: View {
-    let rows: [SkeletonRow]
+    let rows: [TouchSkeletonRow]
     let waitsOn: String
     let said: String
     let shown: (() -> Void)?
@@ -64,7 +82,12 @@ public struct TouchLoader: View {
 
     /// `shown`: told once, as its skeleton first shows, so the content after it knows to fade in.
     public init(_ rows: [SkeletonRow], waitsOn: String, said: String, shown: (() -> Void)? = nil) {
-        self.rows = SkeletonMeasure.rows(rows)
+        self.init(rows: rows.map(TouchSkeletonRow.design), waitsOn: waitsOn, said: said, shown: shown)
+    }
+
+    /// The same, over the phone's own rows as well as the design's.
+    public init(rows: [TouchSkeletonRow], waitsOn: String, said: String, shown: (() -> Void)? = nil) {
+        self.rows = Array(rows.prefix(SkeletonMeasure.most))
         self.waitsOn = waitsOn
         self.said = said
         self.shown = shown
@@ -72,14 +95,14 @@ public struct TouchLoader: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TouchSkeletonRows(rows, since: showedAt, pulses: Loading.pulses(shown: stage != .quiet, reduced: reduced))
+            TouchSkeletonRows(rows: rows, since: showedAt, pulses: Loading.pulses(shown: stage != .quiet, reduced: reduced))
                 .opacity(stage == .quiet ? 0 : 1)
                 .animation(.linear(duration: Look.Timing.fade), value: stage == .quiet)
             if stage == .slow {
                 Text(waitsOn)
                     .sailText(.small)
                     .foregroundStyle(Color(look.textTertiary))
-                    .padding(.leading, SkeletonMeasure.bars(rows.first ?? .subHead, index: 0).first { $0.shape == .bar }?.x ?? 0)
+                    .padding(.leading, rows.first?.words ?? 0)
                     .frame(height: SkeletonMeasure.slowLine)
                     .transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
             }

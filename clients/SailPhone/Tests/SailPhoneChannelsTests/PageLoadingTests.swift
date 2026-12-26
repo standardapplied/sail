@@ -1,7 +1,12 @@
 import Foundation
 import SailAPI
+import SailChat
 import SailDesign
+import SailTouchChat
+import SailTouchLook
+import SwiftUI
 import Testing
+import UIKit
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
 @testable import SailSession
@@ -18,10 +23,44 @@ struct PageLoadingTests {
     }
 
     @Test func eachPagesSkeletonIsTheShapeOfWhatTakesItsPlace() {
-        #expect(ChannelPage.skeleton == [SkeletonRow](repeating: .page(glyph: true), count: SkeletonMeasure.most))
-        #expect(ChannelPage.paging == [.page(glyph: true), .page(glyph: true)])
-        #expect(ThreadModel.skeleton == [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)])
-        #expect(ThreadModel.skeleton.count <= SkeletonMeasure.most)
+        #expect(ChannelPage.skeleton == [.head, .thread, .thread, .thread, .thread] && ChannelPage.paging == [.thread, .thread])
+        #expect(AcrossFacts.skeleton == [TouchSkeletonRow](repeating: .thread, count: SkeletonMeasure.most) && AcrossFacts.paging == [.thread, .thread])
+        #expect(ChatThreadView.skeleton == [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)])
+        #expect(ChatThreadView.skeleton.count <= SkeletonMeasure.most)
+    }
+
+    /// A thread row's skeleton stands where the row does: its words start where the row's do, and it is as tall as a row of a title
+    /// and its line, at the default type size and at the largest that is not an accessibility one.
+    @Test func aThreadRowsSkeletonStandsWhereItsRowWill() throws {
+        #expect(TouchSkeletonRow.thread.words == ThreadRowMeasure.words(slot: ChannelRowMeasure.markSlot))
+        #expect(ThreadRowMeasure.words(slot: ChannelRowMeasure.markSlot) == Look.Space.xl + StatusGlyph.side + Look.Space.xs + Look.Space.m)
+        // A row starting says its line under its title: a row of two lines, the shape the skeleton draws.
+        let row = ThreadRowFacts(key: .starting(ClientID()), row: .init(title: "Ship the inbox", time: "9 min", detail: "Starting"))
+        let line = ChannelThreadLine(row, in: .recent)
+        try #require(line.detail != nil)
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            let drawn = Self.height(ThreadListRow(line: line).environment(\.dynamicTypeSize, size))
+            let skeleton = Self.height(TouchSkeletonRows(rows: [.thread]).environment(\.dynamicTypeSize, size))
+            #expect(abs(drawn - skeleton) < 0.5, "at \(size) the row stands \(drawn) tall and its skeleton \(skeleton)")
+        }
+        let head = Self.height(ChannelGroupHead(title: "Recent", count: nil))
+        #expect(abs(head - Self.height(TouchSkeletonRows(rows: [.head]))) < 0.5)
+    }
+
+    private static func height(_ view: some View) -> Double {
+        Double(UIHostingController(rootView: view.frame(width: 390)).sizeThatFits(in: CGSize(width: 390, height: 1_000)).height)
+    }
+
+    /// While a thread is first read its page is the conversation's own, its lines' skeleton over the composer, which takes words but
+    /// sends none until the thread is held; the same composer then stays as the lines come.
+    @Test func aThreadFirstReadStandsOverItsComposerWhichSendsNothingYet() async {
+        let session = await session([HangingReads(.thread)])
+        let model = ThreadModel(session: session, id: Support.ship)
+        model.open()
+        let waiting = model.chat(for: nil) { _ in }
+        #expect(waiting.waiting && waiting.lines.isEmpty && !waiting.composer.canPost)
+        #expect(waiting.composer.placeholder == ThreadWords.compactMessage)
+        session.stop()
     }
 
     @Test func aChannelFirstOpenedWaitsInItsSkeletonUntilItsThreadsAreRead() async {

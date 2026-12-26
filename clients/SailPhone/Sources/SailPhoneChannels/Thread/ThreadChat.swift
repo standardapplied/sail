@@ -35,6 +35,8 @@ struct ThreadChat {
     let stop: @MainActor () -> Void
     /// Told whether the newest line is in sight, which marking the thread read waits on.
     let atEnd: @MainActor (Bool) -> Void
+    /// The thread is first being read: its lines' skeleton stands in their place, over the composer.
+    var waiting = false
 }
 
 /// The kit's conversation and composer over a thread: the lines, the line that says what is happening, the composer with its `@`
@@ -58,7 +60,7 @@ private struct Speaking: View {
         ChatThreadView(
             thread: chat.thread, lines: chat.lines, quiet: chat.quiet, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
             composer: chat.composer, mentions: chat.mentions, references: chat.references, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
-            send: chat.send, stop: chat.stop
+            send: chat.send, stop: chat.stop, waiting: chat.waiting
         )
     }
 }

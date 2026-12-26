@@ -50,10 +50,10 @@ struct ChannelPage: Equatable {
         self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now)
     }
 
-    /// The page's shape while its first page of threads is read: thread rows, as Working and Unread draw theirs.
-    static let skeleton = [SkeletonRow](repeating: .page(glyph: true), count: SkeletonMeasure.most)
+    /// The page's shape while its first page of threads is read: a group's head over thread rows, each where its row will stand.
+    static let skeleton: [TouchSkeletonRow] = [.head, .thread, .thread, .thread, .thread]
     /// The rows that stand under Earlier while the next page is read.
-    static let paging = [SkeletonRow](repeating: .page(glyph: true), count: 2)
+    static let paging: [TouchSkeletonRow] = [.thread, .thread]
 }
 
 /// What a channel's page says of its own.
@@ -158,9 +158,7 @@ public struct ChannelScreenView: View {
         switch page.phase {
         case .loading:
             ScrollView {
-                TouchLoader(ChannelPage.skeleton, waitsOn: PanelWords.waitingForServer, said: ChannelPageWords.reading) { arrived = true }
-                    .padding(.horizontal, Look.Space.xl)
-                    .padding(.top, Look.Space.s)
+                TouchLoader(rows: ChannelPage.skeleton, waitsOn: PanelWords.waitingForServer, said: ChannelPageWords.reading) { arrived = true }
             }
         case let .failed(why, again):
             message(PanelWords.cannotList, why, action: again ? Said.tryAgain : nil) { session.store.retry(.channel(channel.id)) }
@@ -182,8 +180,7 @@ public struct ChannelScreenView: View {
                 if page.pageFailed {
                     footer(PanelWords.readFailed, action: Said.tryAgain)
                 } else if page.more, earlierOpen {
-                    TouchSkeletonRows(ChannelPage.paging)
-                        .padding(.horizontal, Look.Space.xl)
+                    TouchSkeletonRows(rows: ChannelPage.paging)
                         .task(id: page.paging) { session.store.more(channel: channel.id) }
                 }
             }

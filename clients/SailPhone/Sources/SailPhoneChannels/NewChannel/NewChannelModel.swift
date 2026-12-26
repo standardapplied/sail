@@ -4,8 +4,8 @@ import SailDesign
 import SailSession
 
 /// What New channel does with the store, apart from how it draws, as the Mac's sheet does it (``NewChannelFacts`` says it for both):
-/// the name typed says what it breaks of the wire's rule (WIRE.md section 2: `[a-z0-9][a-z0-9-]{0,63}`), and Create is off until it
-/// keeps it. Create asks the store to create the channel; while it is on its way the name is off. A refusal in the server's words
+/// the name is mended as it is typed where typing can mend it (``ChannelName/typed(_:)``: lowercase, a space a dash), what is left
+/// of the wire's rule (WIRE.md section 2: `[a-z0-9][a-z0-9-]{0,63}`) that it breaks is said, and Create is off until it keeps it. Create asks the store to create the channel; while it is on its way the name is off. A refusal in the server's words
 /// (nothing was made) is said under the name, which stays; Create again with the same name sends it again under the same client id,
 /// and with another name lets the refused one go and creates anew. An outcome not known (the server may have made it) locks the name,
 /// and Create asks again under the same client id. Once the server made it, ``made`` names it. Put away, it lets its create go to the
@@ -18,14 +18,19 @@ final class NewChannelModel {
         let name: String
     }
 
-    /// The name as typed.
-    var name: String
+    /// The name as typed, mended.
+    private(set) var name: String
     private(set) var sent: Sent?
     @ObservationIgnored private let store: SessionStore
 
     init(store: SessionStore, name: String = "") {
         self.store = store
-        self.name = name
+        self.name = ChannelName.typed(name)
+    }
+
+    /// The person typed `words` in the name: kept mended as typing can mend it.
+    func type(_ words: String) {
+        name = ChannelName.typed(words)
     }
 
     /// The sheet as the store stands: what it says of the create sent with the name as typed (a refusal only while the name is the
@@ -46,12 +51,6 @@ final class NewChannelModel {
     var made: String? {
         guard let sent, case let .made(id)? = store.outcome(of: sent.clientID) else { return nil }
         return id
-    }
-
-    /// The name that keeps the rule, where the one typed breaks it and one can be offered: what "Try …" puts in the field.
-    var kept: String? {
-        guard facts.remedy != nil, facts.stage == .typing else { return nil }
-        return ChannelName.kept(name)
     }
 
     /// Create: nothing unless the facts offer it; the create that failed under this name asked again; else a new one.

@@ -7,7 +7,7 @@ import Testing
 @testable import SailSession
 @testable import SailPhoneSessionDemo
 
-/// New channel over Home: the wire's name rule said only where the name breaks it, with the name that keeps it a press away; Create
+/// New channel over Home: the name mended as it is typed, the wire's rule said only for what typing cannot mend; Create
 /// channel busy while the create is on its way, the name off; a refusal said in the server's words with the name kept and Create on
 /// again; and the channel the server made named, to open.
 @MainActor
@@ -21,21 +21,25 @@ struct NewChannelTests {
         let session = await session()
         let model = NewChannelModel(store: session.store)
         #expect(model.facts == NewChannelFacts(name: ""))
-        #expect(!model.facts.creates && model.facts.error == nil && model.kept == nil)
+        #expect(!model.facts.creates && model.facts.error == nil)
         model.create()
         #expect(model.sent == nil)
         session.stop()
     }
 
-    @Test func aNameThatBreaksTheRuleSaysWhatAndOffersTheOneThatKeepsIt() async {
+    /// Capitals and spaces are mended as they are typed, so the rule is never said for them; what typing cannot mend is said, alone.
+    @Test func aNameIsMendedAsItIsTypedAndOnlyWhatCannotBeMendedIsSaid() async {
         let session = await session()
-        let model = NewChannelModel(store: session.store, name: "Launch Plans")
-        #expect(model.facts.error == "Lowercase letters, digits and dashes only." && model.facts.remedy == "Try launch-plans.")
-        #expect(model.kept == "launch-plans" && !model.facts.creates)
-        model.name = model.kept ?? ""
-        #expect(model.facts.error == nil && model.facts.remedy == nil && model.facts.creates)
-        let long = NewChannelModel(store: session.store, name: String(repeating: "a", count: ChannelName.most + 1))
-        #expect(long.facts.error == "At most 64 characters." && long.kept == nil)
+        let model = NewChannelModel(store: session.store)
+        model.type("Launch Plans")
+        #expect(model.name == "launch-plans" && model.facts.error == nil && model.facts.creates)
+        model.type("launch-plans!")
+        #expect(model.name == "launch-plans!" && model.facts.error == "Lowercase letters, digits and dashes only." && !model.facts.creates)
+        model.type("-ops")
+        #expect(model.facts.error == "Start with a letter or a digit.")
+        model.type(String(repeating: "a", count: ChannelName.most + 1))
+        #expect(model.facts.error == "At most 64 characters.")
+        #expect(NewChannelModel(store: session.store, name: "Q1 Plans").name == "q1-plans", "a launch's words were not mended")
         session.stop()
     }
 
@@ -59,7 +63,7 @@ struct NewChannelTests {
         model.create()
         #expect(model.sent == first && model.facts.stage == .creating, "the same name was not asked again under its client id")
         #expect(await Support.eventually { model.facts.stage != .creating })
-        model.name = "taken-2"
+        model.type("taken-2")
         #expect(model.facts.stage == .typing && model.facts.error == nil, "the refusal stood under another name")
         session.stop()
     }
