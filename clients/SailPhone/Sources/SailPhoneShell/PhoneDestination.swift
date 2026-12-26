@@ -34,6 +34,13 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case configure(ConfigurePlace)
     /// A channel's Environment, read-only, by the channel's id: pushed over its page.
     case environment(String)
+    /// A thread's computer, by the thread's id: pushed over the thread from its More menu or its activity sheet.
+    case computer(thread: String)
+    /// A thread's files, by the thread's id: its computer's folder (`folder` nil), or one folder under it by its path's key, pushed over
+    /// the folder it was opened from.
+    case threadFiles(thread: String, folder: String?)
+    /// One file of a thread's computer, by its path's key, read over the folder or the list it was opened from.
+    case threadFile(thread: String, path: String)
 
     public var id: Self { self }
 
@@ -73,6 +80,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .agent: "Agent"
         case let .configure(place): place.title
         case .environment: "Environment"
+        case .computer: "Computer"
+        case .threadFiles: "Files"
+        case .threadFile: "File"
         }
     }
 
@@ -91,6 +101,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .agents, .agent: .agent
         case let .configure(place): place.symbol
         case .environment: .environment
+        case .computer: .computer
+        case .threadFiles: .folder
+        case .threadFile: .document
         }
     }
 

@@ -44,6 +44,9 @@ public struct PlaceholderScreens: PhoneScreens {
         case .agent: "One agent: what it does and when it runs."
         case .configure: "The company's computers, skills and integrations."
         case .environment: "What this channel's computers start from."
+        case .computer: "This thread’s computer."
+        case .threadFiles: "This thread’s files."
+        case .threadFile: "One file of this thread’s computer."
         }
     }
 }

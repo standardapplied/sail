@@ -5,6 +5,7 @@ import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneConfigure
 import SailPhoneComposition
+import SailPhoneComputerDemo
 import SailPhoneInbox
 import SailPhoneSession
 import SailPhoneSessionDemo
@@ -102,6 +103,13 @@ import SailTouchChat
 ///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
+///     -place computer:THREAD      a thread's computer over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
+///                                 (PATH under the computer's folder) over Files; file:THREAD/PATH a file's reader over its folder (the
+///                                 demo's computer is thread:00000000-0000-7000-8000-000000000725, ``DemoComputer``)
+///     -computer running|stopped|starting|failed|none|behind|other|clean   the demo computer's state (``DemoComputer/Mode``)
+///     -computer-delete            the computer's page opens with Delete computer's sheet up
+///     -files ok|slow|lost         how the demo's files answer: at once, never, or losing the connection once it opened
+///     -files-find TEXT            Files opens with TEXT in Find
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -150,6 +158,9 @@ public struct DemoLaunch: Equatable, Sendable {
     public var foundations = DemoFoundations.Mode.full
     public var environments = DemoFoundations.Environment.current
     public var spend = DemoFoundations.Spend.recorded
+    /// `-computer`, `-files`: the demo thread's computer and how its files answer.
+    public var computer = DemoComputer.Mode.running
+    public var files = DemoFilesDoor.Mode.ok
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -224,6 +235,10 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
+            case "-computer": computer = arguments.next().flatMap(DemoComputer.Mode.init(rawValue:)) ?? .running
+            case "-computer-delete": app.computer.deleting = true
+            case "-files": files = arguments.next().flatMap(DemoFilesDoor.Mode.init(rawValue:)) ?? .ok
+            case "-files-find": app.computer.find = arguments.next()
             default: break
             }
         }
@@ -289,6 +304,7 @@ public struct DemoLaunch: Equatable, Sendable {
             else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
             else if name.hasPrefix("artifacts:") { .over(.thread(String(name.dropFirst("artifacts:".count))), .artifacts(thread: String(name.dropFirst("artifacts:".count)))) }
             else if name.hasPrefix("artifact:") { artifact(String(name.dropFirst("artifact:".count))) }
+            else if let pages = computerPages(name) { pages }
             else { nil }
         }
     }
@@ -298,6 +314,25 @@ public struct DemoLaunch: Equatable, Sendable {
         let parts = ids.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         return .over(.thread(parts[0]), .artifact(parts[1]))
+    }
+
+    /// `computer:THREAD`, `files:THREAD`, `folder:THREAD/PATH`, `file:THREAD/PATH`: a thread's computer's pages, each over the one it
+    /// is opened from.
+    private static func computerPages(_ name: String) -> PhoneLaunch.Place? {
+        let parts = name.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        let place = parts[1].split(separator: "/", maxSplits: 1).map(String.init)
+        guard let thread = place.first else { return nil }
+        let root = "/home/dev/workspace"
+        let under = place.count > 1 ? root + "/" + place[1] : root
+        let pages: [PhoneDestination] = [.computer(thread: thread), .threadFiles(thread: thread, folder: nil)]
+        switch parts[0] {
+        case "computer": return .over(.thread(thread), .computer(thread: thread))
+        case "files": return .pages(.thread(thread), pages)
+        case "folder": return .pages(.thread(thread), pages + [.threadFiles(thread: thread, folder: under)])
+        case "file": return .pages(.thread(thread), pages + [.threadFile(thread: thread, path: under)])
+        default: return nil
+        }
     }
 
     /// `agent:NAME`: the Agents page with that agent's page over it.
@@ -348,6 +383,7 @@ public struct DemoLaunch: Equatable, Sendable {
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
         scripts.append(DemoFoundations(mode: foundations, environment: environments, spend: spend))
+        scripts.append(DemoComputer(mode: computer))
         if refuses { scripts.append(InboxRefusals()) }
         if manyMembers { scripts.append(ManyMembers()) }
         if hangsMembers { scripts.append(HangingMembers()) }
@@ -360,6 +396,7 @@ public struct DemoLaunch: Equatable, Sendable {
     @MainActor
     public func composition() -> PhoneComposition {
         guard fake else { return PhoneComposition(environment: environment(), launch: app) }
-        return PhoneComposition(environment: environment(), launch: app) { _ in DemoTerminalLinks() }
+        let files = files
+        return PhoneComposition(environment: environment(), launch: app, terminalLinks: { _ in DemoTerminalLinks() }, filesDoor: { _ in DemoFilesDoor(mode: files) })
     }
 }

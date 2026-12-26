@@ -61,12 +61,17 @@ struct QuickLookView: UIViewControllerRepresentable {
 
 /// An artifact's words, in the code face, a row at a time so a long file draws only what is on screen; selectable. Read and split off
 /// the main actor (``ArtifactText``): at most its first 256 KB, said under the rows when the file holds more, which Share gives whole.
-struct TextFileView: View {
+public struct TextFileView: View {
     let file: URL
     @State private var text: ArtifactText.Rows?
     @Environment(\.look) private var look
 
-    var body: some View {
+    /// The words of `file`, a file of the app's own.
+    public init(file: URL) {
+        self.file = file
+    }
+
+    public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array((text?.rows ?? []).enumerated()), id: \.offset) { _, row in

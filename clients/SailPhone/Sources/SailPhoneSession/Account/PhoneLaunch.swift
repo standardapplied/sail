@@ -30,6 +30,9 @@ public struct PhoneLaunch: Equatable, Sendable {
         case over(PhoneDestination, PhoneDestination)
         /// A company agent's page, by its routine's id, pushed over the Agents page.
         case agent(String)
+        /// Pages pushed one over another over the place they are opened from: a folder of a thread's files over its Files, over its
+        /// computer, over the thread.
+        case pages(PhoneDestination, [PhoneDestination])
     }
 
     public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = [], markHeld: Double? = nil) {

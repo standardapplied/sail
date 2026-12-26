@@ -289,6 +289,9 @@ public final class PhoneApp: PushHost {
         case let .agent(id)?:
             shell.select(.agents)
             shell.push(.agent(id))
+        case let .pages(under, pages)?:
+            shell.select(under)
+            for page in pages { shell.push(page) }
         case nil: break
         }
         if launch.drawer { shell.openDrawer() }

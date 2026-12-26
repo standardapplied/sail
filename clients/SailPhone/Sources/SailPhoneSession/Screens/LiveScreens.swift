@@ -34,6 +34,11 @@ public struct LiveScreens: PhoneScreens {
         /// A thread's artifacts, by the thread's id; one artifact's preview, by its id.
         public var artifacts: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
         public var artifact: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifact($0), $1) }
+        /// A thread's computer, by the thread's id; its files, a folder of them by its path's key (nil, its computer's folder); one file,
+        /// by its path's key.
+        public var computer: @MainActor (String, Context) -> AnyView = { Self.placeholder(.computer(thread: $0), $1) }
+        public var threadFiles: @MainActor (String, String?, Context) -> AnyView = { Self.placeholder(.threadFiles(thread: $0, folder: $1), $2) }
+        public var threadFile: @MainActor (String, String, Context) -> AnyView = { Self.placeholder(.threadFile(thread: $0, path: $1), $2) }
         /// The company's agents, from the drawer.
         public var agents: @MainActor (Context) -> AnyView
         /// One company agent's page, by its routine's id.
@@ -100,7 +105,7 @@ public struct LiveScreens: PhoneScreens {
         case .account:
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
-             .environment:
+             .environment, .computer, .threadFiles, .threadFile:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -121,6 +126,9 @@ public struct LiveScreens: PhoneScreens {
                 case let .agent(id): destinations.agent(id, context)
                 case let .configure(place): destinations.configure(place, context)
                 case let .environment(channel): destinations.environment(channel, context)
+                case let .computer(thread): destinations.computer(thread, context)
+                case let .threadFiles(thread, folder): destinations.threadFiles(thread, folder, context)
+                case let .threadFile(thread, path): destinations.threadFile(thread, path, context)
                 case .account: EmptyView()
                 }
             }
