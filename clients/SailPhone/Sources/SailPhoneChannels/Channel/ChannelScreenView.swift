@@ -243,18 +243,32 @@ private struct ChannelTitleMenu: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Menu {
-                Button("Environment", systemImage: Symbol.environment.rawValue, action: environment)
-                    .accessibilityIdentifier("channel-environment")
-            } label: {
-                ChannelTitle(name: name)
-            }
-            .accessibilityLabel("# " + name)
-            .accessibilityHint("Shows the channel’s menu")
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("channel-title")
+            ChannelTitleButton(name: name, environment: environment)
         }
         .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// The title's menu as a view of its own: a menu that is a toolbar item's whole content the system turns into a bar button, which
+/// sets its label in its own font and tints every part of it; inside a view, its label keeps the title's ink and the chevron's quiet one.
+private struct ChannelTitleButton: View {
+    let name: String
+    let environment: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("Environment", systemImage: Symbol.environment.rawValue, action: environment)
+                .accessibilityIdentifier("channel-environment")
+        } label: {
+            ChannelTitle(name: name)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityLabel("# " + name)
+        .accessibilityHint("Shows the channel’s menu")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("channel-title")
     }
 }
 
@@ -268,7 +282,7 @@ private struct ChannelTitle: View {
             BarTitle("# " + name)
             Image(systemName: Symbol.chevronDown.rawValue)
                 .sailSymbol(.xs, weight: .semibold)
-                .foregroundStyle(Color(look.textTertiary))
+                .foregroundStyle(Color(look.textSecondary))
         }
         .frame(minHeight: Look.Size.bar)
         .contentShape(Rectangle())
