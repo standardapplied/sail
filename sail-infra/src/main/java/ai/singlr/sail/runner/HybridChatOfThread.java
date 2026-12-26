@@ -6,6 +6,7 @@
 package ai.singlr.sail.runner;
 
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.ThreadAgents;
@@ -236,6 +237,15 @@ public final class HybridChatOfThread {
             "client_id",
             clientId),
         rpcTimeout);
+  }
+
+  /** Verifies that the remote runner assigned to {@code context} is permitted and online. */
+  public void verifyOnline(Context context) {
+    var remote = remoteRunner(context, true);
+    if (remote.isPresent() && !registry.isOnline(remote.get().id())) {
+      throw new MessagingConflictException(
+          "Runner '" + remote.get().name() + "' is currently offline.");
+    }
   }
 
   public void answer(Context context, String session, String requestId, ChatWire.Reply reply)

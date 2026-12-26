@@ -61,6 +61,27 @@ final class ApiExchange {
                           Remedy.of("Check sail API logs."),
                           null,
                           e)));
+    } catch (Error e) {
+      try {
+        ApiLog.unexpected(
+            exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath(), e);
+        if (!(e instanceof OutOfMemoryError)) {
+          abortStream =
+              writeOrAbort(
+                  exchange,
+                  ApiResponse.error(
+                      new Result.Failure<>(
+                          ErrorCode.INTERNAL,
+                          "sail API request failed.",
+                          Remedy.of("Check sail API logs."),
+                          null,
+                          e)));
+        }
+      } finally {
+        if (e instanceof VirtualMachineError) {
+          throw e;
+        }
+      }
     } finally {
       if (!abortStream) {
         exchange.close();
