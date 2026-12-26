@@ -36,9 +36,11 @@ enum ComposerDraft {
     }
 
     private static let idCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    /// A reference's link: its `[` unescaped (after an even run of backslashes, each pair one written backslash, held in the first
+    /// group), so words typed as a link (`\[x](sail-ref:…)` in the draft) stay words.
     // swiftlint:disable:next force_try
     private static let link = try! NSRegularExpression(
-        pattern: #"\[((?:\\.|[^\\\[\]\n])*)\]\(sail-ref:(file|artifact|thread|skill)/([A-Za-z0-9%._~-]+)(?:\?glyph=([A-Za-z0-9._-]+))?\)"#
+        pattern: #"(?<!\\)((?:\\\\)*)\[((?:\\.|[^\\\[\]\n])*)\]\(sail-ref:(file|artifact|thread|skill)/([A-Za-z0-9%._~-]+)(?:\?glyph=([A-Za-z0-9._-]+))?\)"#
     )
 
     /// `markdown` as what a person composed, and the references it holds by the id each one's run mentions.
@@ -81,6 +83,7 @@ enum ComposerDraft {
         for found in link.matches(in: markdown, range: NSRange(location: 0, length: whole.length)) {
             guard let reference = reference(found, in: whole) else { continue }
             out += whole.substring(with: NSRange(location: from, length: found.range.location - from))
+            out += whole.substring(with: found.range(at: 1))
             out += "\(referring)\(references.count)\(closing)"
             references.append(reference)
             from = NSMaxRange(found.range)
@@ -90,10 +93,10 @@ enum ComposerDraft {
     }
 
     private static func reference(_ found: NSTextCheckingResult, in whole: NSString) -> ComposerReference? {
-        let label = whole.substring(with: found.range(at: 1)).replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
-        let kind = Open<MessageRef.Kind>(rawValue: whole.substring(with: found.range(at: 2)))
-        guard let id = whole.substring(with: found.range(at: 3)).removingPercentEncoding, !id.isEmpty else { return nil }
-        let glyph = found.range(at: 4).location == NSNotFound ? nil : Symbol(rawValue: whole.substring(with: found.range(at: 4)))
+        let label = whole.substring(with: found.range(at: 2)).replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
+        let kind = Open<MessageRef.Kind>(rawValue: whole.substring(with: found.range(at: 3)))
+        guard let id = whole.substring(with: found.range(at: 4)).removingPercentEncoding, !id.isEmpty else { return nil }
+        let glyph = found.range(at: 5).location == NSNotFound ? nil : Symbol(rawValue: whole.substring(with: found.range(at: 5)))
         let symbol = glyph ?? ArtifactGlyph.symbol(kind)
         return ComposerReference(ref: MessageRef(kind: kind, id: id, label: label), symbol: symbol)
     }

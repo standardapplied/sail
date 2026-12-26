@@ -123,6 +123,29 @@ struct ComposerReferenceTests {
         #expect(unknown.references == [])
     }
 
+    @Test("words typed as a reference's link stay words through a draft; a backslash before a real one is a backslash")
+    func typedLinks() {
+        let typed = controller("")
+        typed.textView.insertText("See [x](sail-ref:skill/abc) now")
+        let again = controller(typed.draft)
+        #expect(again.references == [])
+        #expect(again.markdown == typed.markdown)
+        let escaped = [#"\[x](sail-ref:skill/abc)"#, #"\\\[x](sail-ref:skill/abc)"#]
+        #expect(escaped.map { ComposerDraft.composed($0, name: { _ in nil }).references.count } == [0, 0], "an odd run of backslashes escapes the [")
+        let doubled = ComposerDraft.composed(#"a\\[x](sail-ref:skill/abc)"#, name: { _ in nil })
+        #expect(doubled.references.map(\.value.ref) == [MessageRef(kind: .known(.skill), id: "abc", label: "x")], "an even run is backslashes alone")
+    }
+
+    @Test("a label's brackets, parentheses and backslashes and a path's slashes, query marks and spaces survive the draft exactly")
+    func draftExact() {
+        let odd = ComposerReference(ref: MessageRef(kind: .known(.file), id: "docs/a b/c?d=1&e#f.md", label: #"a]b)c\d [e"#), symbol: .document)
+        let controller = controller("see @x")
+        #expect(controller.insertReference(odd))
+        let again = self.controller(controller.draft)
+        #expect(again.references == [odd.ref])
+        #expect(again.draft == controller.draft.trimmingCharacters(in: .whitespaces))
+    }
+
     @Test("in a code block a reference is its label's words")
     func inCode() {
         let styled = NSMutableAttributedString(attributedString: ComposerStyle.unit(model, attributes: [ComposerStyle.kind: ComposedText.Kind.code.boxed]))
