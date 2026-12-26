@@ -360,6 +360,10 @@ public final class SessionStore {
     public internal(set) var companyHold: CompanyHold?
     /// The Agents page's hold of the agents' list and its reads in flight.
     var agentsPage = AgentsPageHold()
+    /// The company's computers, skills and integrations, each read as a page of Configure first shows it (``showFoundations(_:)``).
+    public internal(set) var foundations = Foundations()
+    /// The pages that show them, and each kind's reads in flight.
+    var foundationsHold = FoundationsHold()
     /// The pulls to refresh waiting for an agents' read that goes after them, by how many had gone when each asked.
     var agentsRefreshes: [(after: Int, done: CheckedContinuation<Void, Never>)] = []
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
@@ -532,6 +536,7 @@ public final class SessionStore {
         queueWrites = [:]
         (routineResumes, agentAdds) = ([:], [:])
         (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, [:], [:], nil, AgentsPageHold())
+        (foundations, foundationsHold) = (Foundations(), FoundationsHold())
         refreshed(sent: .max)
         letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
