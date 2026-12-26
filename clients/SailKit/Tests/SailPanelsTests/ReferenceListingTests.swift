@@ -126,4 +126,19 @@ import Testing
         #expect(ReferenceListing.label("Two\nlines") == "Two lines")
         #expect(ReferenceListing.label(String(repeating: "x", count: 400)).count == MessageRef.longestLabel)
     }
+
+    /// The server counts a label's 160 in UTF-16 units and refuses any control character in it (`MessageRefs.cleanLabel`): a label
+    /// is cut between characters to fit, every control a space, its ends trimmed.
+    @Test func aLabelFitsTheServersCountAndHoldsNoControlCharacter() {
+        let faces = ReferenceListing.label(String(repeating: "😀", count: 100))
+        #expect(faces.utf16.count == MessageRef.longestLabel && faces == String(repeating: "😀", count: 80))
+        let uneven = ReferenceListing.label("x" + String(repeating: "😀", count: 80))
+        #expect(uneven == "x" + String(repeating: "😀", count: 79), "a character is never cut in two")
+        let families = ReferenceListing.label(String(repeating: "👨‍👩‍👧", count: 21))
+        #expect(families == String(repeating: "👨‍👩‍👧", count: 20) && families.utf16.count == MessageRef.longestLabel)
+        #expect(ReferenceListing.label("Q1\tmodel\u{7}v2\u{85}final\u{2028}draft") == "Q1 model v2 final draft")
+        #expect(ReferenceListing.label("\t pricing.md \r\n") == "pricing.md")
+        #expect(ReferenceListing.label(" \n\t ") == "", "a blank label the server drops, keeping the reference")
+        #expect(ReferenceListing.label(String(repeating: "a", count: 159) + " b") == String(repeating: "a", count: 159), "no space left at a cut")
+    }
 }

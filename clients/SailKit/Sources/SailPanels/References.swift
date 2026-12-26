@@ -271,10 +271,23 @@ public enum ReferenceListing {
         text.range(of: typed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
 
-    /// `words` as a reference's label: one line, at most ``MessageRef/longestLabel`` characters, as the server takes it.
+    /// `words` as a reference's label, as the server takes it (`MessageRefs.cleanLabel`, which refuses the whole message otherwise):
+    /// one line, every control character a space, its ends trimmed, and at most ``MessageRef/longestLabel`` UTF-16 units (Java's
+    /// `String.length()`), cut between characters, never inside one. A label left blank the server drops, and keeps the reference.
     public static func label(_ words: String) -> String {
-        let line = words.components(separatedBy: .newlines).joined(separator: " ")
-        return String(line.prefix(MessageRef.longestLabel))
+        var line = String.UnicodeScalarView()
+        for scalar in words.unicodeScalars {
+            let breaks = scalar.properties.generalCategory == .control || CharacterSet.newlines.contains(scalar)
+            line.append(breaks ? " " : scalar)
+        }
+        var kept = ""
+        var units = 0
+        for character in String(line).trimmingCharacters(in: .whitespaces) {
+            units += character.utf16.count
+            guard units <= MessageRef.longestLabel else { break }
+            kept.append(character)
+        }
+        return kept.trimmingCharacters(in: .whitespaces)
     }
 }
 
