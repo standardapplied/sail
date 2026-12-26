@@ -115,7 +115,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
         ]
         return try wrote(try await $0.send(.startThread(
             channel: "00000000-0000-7000-8000-000000000111", clientID: ClientID(rawValue: "r2-golden-thread"), title: "Review Q1 model",
-            text: "Please review the Q1 model and rollout spec.", visibility: .channel, refs: refs, agent: "none"
+            text: "Please review the Q1 model and rollout spec.", visibility: .channel, refs: refs
         )))
     },
     "message-refs-list": { try wrote(try await $0.send(.messages(thread: "00000000-0000-7000-8000-000000000112"))) },
@@ -212,6 +212,10 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
 private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
+
+/// The keys of a recorded request's body this client never sends, by the golden's name: a new thread's `agent`, as the agent a person
+/// asks for is sent as a mention, and No agent is offered only where the channel has no default to opt out of (WIRE.md 4n).
+private let unsent: [String: [String]] = ["message-refs-create-thread": ["agent"]]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
@@ -347,7 +351,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(request.method.rawValue == exchange.method)
         #expect(request.path == exchange.path)
         #expect(request.headers["Authorization"] == "Bearer tok")
-        #expect(try instantsRead(json(request.body), at: instants[name]) == instantsRead(json(exchange.requestBody), at: instants[name]))
+        let sentAsRecorded = without(unsent[name], in: try json(exchange.requestBody))
+        #expect(try instantsRead(json(request.body), at: instants[name]) == instantsRead(sentAsRecorded, at: instants[name]))
         #expect((200 ..< 300).contains(exchange.status))
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))
@@ -839,6 +844,14 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     private func send(_ exchange: Exchange) async throws -> MemberList {
         try await served(exchange).1.send(.members(channel: channel))
     }
+}
+
+/// `body` without `keys`, which the client does not send.
+private func without(_ keys: [String]?, in body: NSDictionary?) -> NSDictionary? {
+    guard let body, let keys else { return body }
+    var kept = body as? [String: Any] ?? [:]
+    for key in keys { kept[key] = nil }
+    return kept as NSDictionary
 }
 
 /// `body` with the value at each of `keys` read as the instant it names, to the millisecond.
