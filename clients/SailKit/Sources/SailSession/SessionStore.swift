@@ -354,10 +354,6 @@ public final class SessionStore {
     public internal(set) var routineResumes: [String: RoutineResume] = [:]
     /// The company's routines, read whole while the Agents page shows (``showAgents()``), and read again as the stream says they changed.
     public internal(set) var routines: PageRead<[Routine]>?
-    /// The company's skills, which a composer's `@` list offers: read the first time a list asks (``wantSkills()``), then kept.
-    public internal(set) var skills: PageRead<[Skill]>?
-    /// How many reads of the skills were asked: an answer to any but the newest is dropped.
-    var skillsAsked = 0
     /// The recent runs of each company agent whose page shows, by routine (``showRuns(of:limit:)``): one an agent page held, let go
     /// with its last page.
     public internal(set) var routineRuns: [String: RunsShown] = [:]

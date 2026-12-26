@@ -8,7 +8,8 @@ import SailTouchChat
 /// What a composer's `@` list finds to refer to (WIRE.md 4zg), for one page's composer: the thread's own artifacts and the company's
 /// skills as the store holds them, a search of the thread's channel for what is typed (``SearchModel``: nothing under two
 /// characters, one request a pause, the newest answer taken), and the thread's files as the page offers them. Nothing is asked until
-/// the list first opens: then the thread's artifacts are listed (let go as it closes) and the skills asked once for the session.
+/// the list first opens: then the thread's artifacts are listed and the company's skills held (``SessionStore/showFoundations(_:)``),
+/// both let go as it closes; skills read before paint at once the next time it opens.
 @MainActor @Observable
 final class ReferenceFinder {
     @ObservationIgnored private let session: PhoneSession
@@ -19,6 +20,8 @@ final class ReferenceFinder {
     /// The search of the channel it was made for; made again when the channel changes (a new thread's page chooses another).
     private var search: SearchModel?
     @ObservationIgnored private var searched: String?
+    /// The token of the skills' hold while the list is open; nil while it is closed.
+    @ObservationIgnored private var skillsHold: Int?
     @ObservationIgnored private var listing = false
 
     init(session: PhoneSession, thread: String?, channel: @escaping @MainActor () -> String?, files: @escaping @MainActor () -> ReferenceFiles = { .absent }) {
@@ -47,7 +50,7 @@ final class ReferenceFinder {
         if !listing {
             listing = true
             if let thread { store.list(artifactsOf: thread) }
-            store.wantSkills()
+            skillsHold = store.showFoundations([.skills])
         }
         searchOfChannel()?.type(typed)
     }
@@ -56,6 +59,8 @@ final class ReferenceFinder {
         guard listing else { return }
         listing = false
         if let thread { store.unlist(artifactsOf: thread) }
+        store.hideFoundations(skillsHold)
+        skillsHold = nil
         search?.type("")
     }
 
@@ -74,7 +79,7 @@ final class ReferenceFinder {
         _ = session.watch([.artifacts, .skills, .thread, .computers])
         let offered = files()
         let found = search
-        var facts = ReferenceFacts(typed: typed, thread: thread, skills: store.skills, files: offered, held: held)
+        var facts = ReferenceFacts(typed: typed, thread: thread, skills: store.foundations.skills, files: offered, held: held)
         if let thread {
             facts.threadArtifacts = store.artifacts[thread]
             facts.threadArtifactsFailed = store.failed[.artifacts(thread)]?.description

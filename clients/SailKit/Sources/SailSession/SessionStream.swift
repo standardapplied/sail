@@ -267,7 +267,6 @@ extension SessionStore {
                     agentsPageChanged()
                 }
                 if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { routineTold(told.id) }
-                if changed.contains(.skills) { skillsChanged() }
                 foundationsChanged(changed)
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)

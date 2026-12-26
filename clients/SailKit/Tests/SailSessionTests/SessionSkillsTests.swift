@@ -4,47 +4,71 @@ import SailKitTestSupport
 @testable import SailSession
 import Testing
 
-/// The company's skills a composer's `@` list offers (WIRE.md 4p, 4zg): read the first time a list asks and kept, read again after a
-/// failure and as the stream says a skill changed, never once more for a list that opens again.
+/// The company's skills a composer's `@` list offers (WIRE.md 4p, 4zg), held through the foundations while the list is open: read as
+/// it first opens and kept after it closes, painted at once as it opens again, read again after a failure, and read again as the
+/// stream says a skill changed only while a list holds them.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionSkillsTests {
-    @Test func theSkillsAreReadOnceAndKeptForEveryListThatAsksAgain() async throws {
-        let bench = Bench()
-        _ = try await bench.launch()
-        bench.store.wantSkills()
-        #expect(bench.store.skills == .reading)
-        try await bench.asked("GET /v1/skills").answer(try Wire.answer("skills", seq: 1))
-        await bench.until { bench.store.skills?.value != nil }
-        #expect(bench.store.skills?.value?.map(\.slug) == ["release-notes"])
-        bench.store.wantSkills()
-        #expect(bench.gets.filter { $0 == "GET /v1/skills" }.count == 1)
+    private let skillsLine = "GET /v1/skills"
+
+    private func reads(_ bench: Bench) -> Int {
+        bench.gets.filter { $0 == skillsLine }.count
     }
 
-    @Test func aFailedReadIsSaidAndReadAgainWhenAListAsks() async throws {
-        let bench = Bench()
-        _ = try await bench.launch()
-        bench.store.wantSkills()
-        try await bench.asked("GET /v1/skills").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.skills?.failure != nil }
-        bench.store.wantSkills()
-        #expect(bench.store.skills == .reading)
-        try await bench.asked("GET /v1/skills").answer(try Wire.answer("skills-empty", seq: 1))
-        await bench.until { bench.store.skills?.value != nil }
-        #expect(bench.store.skills == .read([]))
+    /// Waits until a read waits out the floor, then lets the floor pass.
+    private func floorPassed(_ bench: Bench) async {
+        while let length = await bench.clock.sleeps.next(), length != SessionStore.agentsFloor {}
+        bench.clock.advance(by: SessionStore.agentsFloor)
     }
 
-    @Test func aSkillChangedIsReadAgainOnlyWhileTheSkillsAreHeld() async throws {
+    @Test func theSkillsAreReadOnceAndKeptForTheNextListThatOpens() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        let list = bench.store.showFoundations([.skills])
+        #expect(bench.store.foundations.skills == .reading)
+        try await bench.asked(skillsLine).answer(try Wire.answer("skills", seq: 1))
+        await bench.until { bench.store.foundations.skills?.value != nil }
+        let other = bench.store.showFoundations([.skills])
+        await bench.until { bench.store.running == 1 }
+        #expect(reads(bench) == 1, "a second list open at once reads nothing more")
+        bench.store.hideFoundations(other)
+        bench.store.hideFoundations(list)
+        #expect(bench.store.foundations.skills?.value?.map(\.slug) == ["release-notes"], "kept after the list closes")
+        let again = bench.store.showFoundations([.skills])
+        #expect(bench.store.foundations.skills?.value?.map(\.slug) == ["release-notes"], "the next list paints them at once")
+        bench.store.hideFoundations(again)
+    }
+
+    @Test func aFailedReadIsSaidAndReadAgainWhenAListOpensAgain() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        let list = bench.store.showFoundations([.skills])
+        try await bench.asked(skillsLine).reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.foundations.skills?.failure != nil }
+        bench.store.hideFoundations(list)
+        let again = bench.store.showFoundations([.skills])
+        #expect(bench.store.foundations.skills == .reading)
+        await floorPassed(bench)
+        try await bench.asked(skillsLine).answer(try Wire.answer("skills-empty", seq: 1))
+        await bench.until { bench.store.foundations.skills?.value != nil }
+        #expect(bench.store.foundations.skills == .read([]))
+        bench.store.hideFoundations(again)
+    }
+
+    @Test func aSkillChangedIsReadAgainOnlyWhileAListHoldsTheSkills() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
         stream.write(try Wire.frame("foundations-changed", id: 3))
         await bench.until { bench.store.cursor == Cursor(3) }
-        #expect(!bench.gets.contains("GET /v1/skills"))
-        bench.store.wantSkills()
-        try await bench.asked("GET /v1/skills").answer(try Wire.answer("skills-empty", seq: 3))
-        await bench.until { bench.store.skills?.value != nil }
+        #expect(reads(bench) == 0, "no list held them: nothing is read")
+        let list = bench.store.showFoundations([.skills])
+        try await bench.asked(skillsLine).answer(try Wire.answer("skills-empty", seq: 3))
+        await bench.until { bench.store.foundations.skills?.value != nil }
         stream.write(try Wire.frame("foundations-changed", id: 4))
-        try await bench.asked("GET /v1/skills").answer(try Wire.answer("skills", seq: 4))
-        await bench.until { bench.store.skills?.value?.isEmpty == false }
-        #expect(bench.store.skills?.value?.map(\.slug) == ["release-notes"])
+        await floorPassed(bench)
+        try await bench.asked(skillsLine).answer(try Wire.answer("skills", seq: 4))
+        await bench.until { bench.store.foundations.skills?.value?.isEmpty == false }
+        #expect(bench.store.foundations.skills?.value?.map(\.slug) == ["release-notes"])
+        bench.store.hideFoundations(list)
     }
 }
