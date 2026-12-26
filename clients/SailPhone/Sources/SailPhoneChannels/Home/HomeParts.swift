@@ -144,6 +144,7 @@ struct HomeSectionHead: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .tip(HomeWords.fold(section, folded: folded))
             .padding(.trailing, Look.Space.s)
             .accessibilityLabel(HomeWords.fold(section, folded: folded))
             .accessibilityIdentifier("home-fold-" + section.rawValue)
