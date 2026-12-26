@@ -13,7 +13,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case subthread(String)
     /// One terminal session, by its row's id.
     case terminal(String)
-    /// Settings: the Account page, presented over the app.
+    /// Settings, presented over the app: its cards, from the person at the foot of the drawer and of the side column.
+    case settings
+    /// The Account page: Settings presented over the app with Account pushed in it.
     case account
     /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
     /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
@@ -68,9 +70,10 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Whether it is presented over the app (a sheet), where every other destination is a page in a tab: Settings alone.
+    /// Whether it is presented over the app (a sheet), where every other destination is a page in a tab: Settings alone, on its
+    /// first page or on Account.
     public var isPresented: Bool {
-        self == .account
+        self == .settings || self == .account
     }
 
     /// The words that name it where the app has no channel to name it by: the page's title.
@@ -80,6 +83,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .inbox: "Inbox"
         case .terminals: "Terminals"
         case .channel: "Channel"
+        case .settings: "Settings"
         case .account: "Account"
         case .thread, .subthread: "Thread"
         case .terminal: "Terminal"
@@ -110,7 +114,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .inbox: .inbox
         case .terminals, .terminal: .terminals
         case .channel, .thread, .subthread: .hash
-        case .account: .person
+        case .settings, .account: .person
         case .newThread: .compose
         case .search: .lens
         case .working: .home

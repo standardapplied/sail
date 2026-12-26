@@ -32,6 +32,7 @@ public struct PlaceholderScreens: PhoneScreens {
         case .inbox: "What needs you, in one place."
         case .terminals: "Your terminals, here and in the cloud."
         case .channel: "The threads of this channel."
+        case .settings: "Your account, notifications and server."
         case .account: "Your account, devices and sign-out."
         case .thread, .subthread: "The conversation of this thread."
         case .terminal: "One terminal session."

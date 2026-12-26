@@ -3,9 +3,10 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The drawer of a compact width, who and where rather than what: the company at the top, its agents (one row, the Agents page),
-/// Recent (the threads and terminals the person last opened, newest first), one line each, and the person floating on glass at the foot, who opens Settings. The list scrolls under
-/// the head and the person, which the system's soft edge sets off. Choosing a place of Recent shows it in its tab with nothing over it.
+/// The drawer of a compact width, who and where rather than what: the company at the top, a card of its places (Agents, Configure),
+/// Recent (the threads and terminals the person last opened, newest first) as a card of one line each, and the person floating on
+/// glass at the foot, who opens Settings. The list scrolls under the head and the person, which the system's soft edge sets off.
+/// Choosing a place of Recent shows it in its tab with nothing over it.
 struct DrawerView: View {
     let model: PhoneShellModel
     let me: Me
@@ -14,13 +15,11 @@ struct DrawerView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                DrawerPlace(title: PhoneDestination.agents.title, symbol: PhoneDestination.agents.symbol, identifier: "drawer-agents") {
-                    model.select(.agents)
+                TouchCardGroup {
+                    DrawerPlace(destination: .agents, identifier: "drawer-agents") { model.select(.agents) }
+                    DrawerPlace(destination: .configure(.home), identifier: "drawer-configure") { model.select(.configure(.home)) }
                 }
                 .padding(.top, Look.Space.l)
-                DrawerPlace(title: PhoneDestination.configure(.home).title, symbol: PhoneDestination.configure(.home).symbol, identifier: "drawer-configure") {
-                    model.select(.configure(.home))
-                }
                 recent
             }
                 .padding(.horizontal, Look.Space.m)
@@ -35,22 +34,19 @@ struct DrawerView: View {
     }
 
     @ViewBuilder private var recent: some View {
-        Text("Recent")
-            .sailText(.small.weighted(.semibold))
-            .foregroundStyle(Color(look.textSecondary))
-            .padding(.horizontal, Look.Space.m)
-            .padding(.top, Look.Space.xl)
-            .padding(.bottom, Look.Space.l)
-            .accessibilityAddTraits(.isHeader)
+        TouchCardHead("Recent")
         if model.recents.isEmpty {
             Text("The threads and terminals you open show here.")
                 .sailText(.body)
                 .foregroundStyle(Color(look.textTertiary))
-                .padding(.horizontal, Look.Space.m)
-                .padding(.vertical, Look.Space.m)
-        }
-        ForEach(model.recents) { recent in
-            DrawerRow(line: DrawerLine(recent), identifier: "drawer-recent-" + recent.place) { model.select(recent.destination) }
+                .padding(.horizontal, TouchCard.lead)
+                .padding(.vertical, Look.Space.s)
+        } else {
+            TouchCardGroup(ruleInset: TouchCard.lead) {
+                ForEach(model.recents) { recent in
+                    DrawerRow(line: DrawerLine(recent), identifier: "drawer-recent-" + recent.place) { model.select(recent.destination) }
+                }
+            }
         }
     }
 }
@@ -88,8 +84,9 @@ private struct DrawerHead: View {
     }
 }
 
-/// A place of Recent as the drawer lists it: one line, its title in the body's ink and where it is after it in the tertiary ink, the
-/// where giving way first where the line is short; a terminal's glyph quiet at the trailing edge. The whole row is the target.
+/// A place of Recent as the drawer lists it, a row of its card: one line, its title in the body's ink and where it is after it in the
+/// tertiary ink, the where giving way first where the line is short; a terminal's glyph quiet at the trailing edge. The whole row is
+/// the target.
 private struct DrawerRow: View {
     let line: DrawerLine
     let identifier: String
@@ -98,7 +95,7 @@ private struct DrawerRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Look.Space.m) {
+            HStack(spacing: TouchCard.gap) {
                 HStack(spacing: Look.Space.s) {
                     Text(line.title)
                         .foregroundStyle(Color(look.text))
@@ -113,53 +110,35 @@ private struct DrawerRow: View {
                 Spacer(minLength: 0)
                 if let glyph = line.glyph {
                     Image(systemName: glyph.rawValue)
-                        .sailSymbol(.l)
+                        .sailSymbol(TouchIcon.row)
                         .foregroundStyle(Color(look.textTertiary))
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.leading, Look.Space.m)
-            .padding(.trailing, Look.Space.l)
-            .frame(minHeight: Look.Size.bar + Look.Space.xs)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
+            .padding(.leading, TouchCard.lead)
+            .padding(.trailing, TouchCard.trail)
+            .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(SidePressStyle())
+        .buttonStyle(TouchCardPress())
         .accessibilityLabel(line.said)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// A place of the company's the drawer leads to, over Recent: its glyph in the secondary ink, its name in the body's ink; the whole
-/// row the target, as a Recent row is.
+/// A place of the company's the drawer leads to, over Recent, a row of its card: its glyph, its name in the body's ink, the chevron of
+/// a page it opens; the whole row the target.
 private struct DrawerPlace: View {
-    let title: String
-    let symbol: Symbol
+    let destination: PhoneDestination
     let identifier: String
     let action: () -> Void
-    @Environment(\.look) private var look
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Look.Space.m) {
-                Image(systemName: symbol.rawValue)
-                    .sailSymbol(.l)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: TouchIcon.tile)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .sailText(.body)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Look.Space.m)
-            .frame(minHeight: Look.Size.bar + Look.Space.xs)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
+            TouchCardRow(destination.title, opens: true) { TouchCardGlyph(destination.symbol) }
         }
-        .buttonStyle(SidePressStyle())
-        .accessibilityLabel(title)
+        .buttonStyle(TouchCardPress())
+        .accessibilityLabel(destination.title)
         .accessibilityIdentifier(identifier)
     }
 }

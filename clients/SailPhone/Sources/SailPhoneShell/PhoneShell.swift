@@ -38,7 +38,8 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
     }
 }
 
-/// Settings presented over the app: in a bar of its own, with the one button that puts it away.
+/// Settings presented over the app: in a bar of its own titled Settings (on Account too, which its screen pushes over its first page),
+/// with the one button that puts it away.
 private struct Presented<Screens: PhoneScreens>: View {
     let model: PhoneShellModel
     let me: Me
@@ -48,7 +49,7 @@ private struct Presented<Screens: PhoneScreens>: View {
     var body: some View {
         NavigationStack {
             screens.screen(for: destination, me: me)
-                .barTitle(destination.title)
+                .barTitle(PhoneDestination.settings.title)
                 .toolbar { SheetClose("Close", id: "presented-dismiss") { model.dismissPresented() } }
         }
         .environment(\.phoneShell, model)

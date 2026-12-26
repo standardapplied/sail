@@ -49,6 +49,7 @@ public final class PhoneApp: PushHost {
     @ObservationIgnored private var landed = false
     @ObservationIgnored private var signingOut = false
     @ObservationIgnored private var continued = false
+    @ObservationIgnored private var settingsLaunchTaken = false
     /// Whether the app's scene is in front: only then is the thread on top looked at.
     @ObservationIgnored private var inFront = false
     @ObservationIgnored private var launching: Task<Void, Never>?
@@ -178,6 +179,20 @@ public final class PhoneApp: PushHost {
         signingOut = true
         defer { signingOut = false }
         return flow.signOut()?.lines(on: device) ?? []
+    }
+
+    /// Change server: signed out as ``signOut()`` signs out, then the welcome asks for the address again with this one in its field,
+    /// as the Mac's Change Server does. A session that was not forgotten leaves no welcome: its lines are returned, none when it was.
+    public func changeServer() -> [String] {
+        let lines = signOut()
+        if lines.isEmpty, phase == .welcome { welcome.change() }
+        return lines
+    }
+
+    /// What the launch asked of Settings, taken once: the first Settings shown opens as it asks, and no later one.
+    public func takeSettingsLaunch() -> SettingsLaunch? {
+        defer { settingsLaunchTaken = true }
+        return settingsLaunchTaken ? nil : launch.settings
     }
 
     // MARK: What the flow says

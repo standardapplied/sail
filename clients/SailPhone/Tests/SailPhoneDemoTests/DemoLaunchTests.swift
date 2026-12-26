@@ -34,6 +34,19 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-mark-held", "0.45"]).app.phone.markHeld == 0.45 && DemoLaunch(arguments: []).app.phone.markHeld == nil)
     }
 
+    /// Settings and Account as frames show them: Sign out's steps, the notifications' permission, the passkeys' read and a session
+    /// ending soon.
+    @Test func settingsAndAccountAreLaunchedInEachState() {
+        #expect(DemoLaunch(arguments: ["-place", "settings"]).app.phone.place == .destination(.settings))
+        #expect(DemoLaunch(arguments: ["-settings", "asking"]).app.phone.settings == SettingsLaunch(signOut: .asking))
+        #expect(DemoLaunch(arguments: ["-settings", "signing-out"]).app.phone.settings == SettingsLaunch(signOut: .underWay))
+        let refused = DemoLaunch(arguments: ["-settings", "refused"])
+        #expect(refused.app.phone.settings == SettingsLaunch(signOut: .pressed) && refused.refusesSignOut)
+        #expect(DemoLaunch(arguments: ["-notices", "on"]).notices == .allowed && DemoLaunch(arguments: []).notices == .denied)
+        #expect(DemoLaunch(arguments: ["-passkeys", "loading"]).passkeys == .loading && DemoLaunch(arguments: ["-passkeys", "failed"]).passkeys == .failed)
+        #expect(DemoLaunch(arguments: ["-session", "ending"]).sessionLasts < 3 * 86_400 && DemoLaunch(arguments: []).sessionLasts == 30 * 86_400)
+    }
+
     @Test func noArgumentsAskNothingOfTheApp() {
         #expect(DemoLaunch(arguments: ["SailPhoneDemo"]).app == AppLaunch())
     }

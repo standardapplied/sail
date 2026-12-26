@@ -42,6 +42,12 @@ public enum Symbol: String, CaseIterable, Sendable {
     case hash = "number"
     case people = "person.2"
     case lock
+    /// A passkey.
+    case key = "key.horizontal"
+    /// An email address.
+    case mail = "envelope"
+    /// The server the app is signed in at.
+    case server = "server.rack"
     case addPerson = "person.badge.plus"
     case company = "building.2"
     case agent = "cpu"

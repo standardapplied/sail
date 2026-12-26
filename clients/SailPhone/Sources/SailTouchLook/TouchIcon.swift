@@ -38,6 +38,8 @@ public enum TouchIcon {
     public static let composerDisc = Look.Size.controlRegular
     /// The company's tile and the person's avatar in the drawer: the rail's tile.
     public static let tile = Look.Size.railTile
+    /// The person's avatar at the head of their Account page, centred over their name.
+    public static let heroAvatar = Look.Space.x3l * 2 + Look.Space.l
 }
 
 /// The shape of a symbol in a bar, which says the size that brings it to ``TouchIcon/barBox``.

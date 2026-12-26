@@ -88,6 +88,11 @@ public final class PhoneNotices {
         }
     }
 
+    /// Whether the person has let Sail notify them, as the system says now: what Settings says, read again each time it shows.
+    public func permission() async -> NoticePermission {
+        await center.permission()
+    }
+
     /// Waits until what the notifications began has ended.
     func settled() async {
         for task in running { await task.value }
