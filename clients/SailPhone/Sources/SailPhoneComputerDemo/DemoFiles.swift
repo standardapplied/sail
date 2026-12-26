@@ -27,6 +27,8 @@ public final class DemoFilesDoor: ThreadFilesDoor {
     public func told(_: ChannelThread.Computer?, thread _: String) -> Bool {
         false
     }
+
+    public func closed(thread _: String) {}
 }
 
 /// A files connection the demo answers itself: listings of its folders, its changes, and each file's bytes.

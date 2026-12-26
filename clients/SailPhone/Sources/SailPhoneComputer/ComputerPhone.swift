@@ -76,8 +76,10 @@ public final class ThreadFilesHub {
     private var holds: [String: Int] = [:]
     private var watches: [any NSObjectProtocol] = []
 
-    /// `door` opens each thread's files connection; `shell` says which pages are on screen.
+    /// `door` opens each thread's files connection; `shell` says which pages are on screen. Made once a launch, it first removes what
+    /// a reader of an earlier launch kept (``FileRead/sweepFiles()``).
     public init(door: any ThreadFilesDoor, shell: PhoneShellModel) {
+        FileRead.sweepFiles()
         self.door = door
         self.shell = shell
         let centre = NotificationCenter.default

@@ -15,6 +15,8 @@ public protocol ThreadFilesDoor: AnyObject {
     func open(thread: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource)
     /// The store tells thread `thread`'s computer as it holds it now: answers whether it newly runs with no ask waiting for it.
     func told(_ computer: ChannelThread.Computer?, thread: String) -> Bool
+    /// The visit to thread `thread`'s files closed: what the door kept for it goes.
+    func closed(thread: String)
 }
 
 /// A thread's files reached through the runner's door, as the Mac reaches them: its first ticket asked once, every one after it (a
@@ -33,6 +35,7 @@ public final class LiveThreadFilesDoor: ThreadFilesDoor {
     public func open(thread: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource) {
         guard let reached = current() else { throw .signIn(.signedOut) }
         let answer = try await reached.client.send(.threadFilesTicket(thread))
+        guard !Task.isCancelled else { throw .unsendable(Self.letGo) }
         let watch = watches[thread] ?? ComputerWatch(current: { false })
         watches[thread] = watch
         let tickets = ThreadTickets(thread: thread, handle: reached.handle, first: answer.terminal, files: true, watch: watch, current: current)
@@ -43,6 +46,13 @@ public final class LiveThreadFilesDoor: ThreadFilesDoor {
     public func told(_ computer: ChannelThread.Computer?, thread: String) -> Bool {
         watches[thread]?.tell(computer) ?? false
     }
+
+    public func closed(thread: String) {
+        watches[thread] = nil
+    }
+
+    /// Why an open ended before it was made: the visit let it go (no one sees it).
+    static let letGo = "The visit let go of its files."
 }
 
 /// One visit to a thread's files (WIRE.md 4k, section 5): one connection, opened once and shared by every page of the visit (the files
@@ -95,6 +105,9 @@ public final class ThreadFilesVisit {
     @ObservationIgnored private var source: (any FilesSource)?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var listening: Task<Void, Never>?
+    /// Which open is the current one: every ``start()`` and every end counts one, so an open that answers after it was ended (the
+    /// app left the front and came back, or Try again began another) is told apart, and its connection closed unheard.
+    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var admitted = false
     /// The changes ask under way and what of its answer has come.
@@ -143,6 +156,8 @@ public final class ThreadFilesVisit {
     public func start() {
         guard !closed, opening == nil, source == nil else { return }
         connection = .opening
+        generation += 1
+        let asked = generation
         opening = Task { [weak self, door, thread] in
             let made: Result<(place: ThreadPlace, source: any FilesSource), SailError>
             do throws(SailError) {
@@ -150,45 +165,62 @@ public final class ThreadFilesVisit {
             } catch {
                 made = .failure(error)
             }
-            self?.opened(made)
+            guard let self else {
+                if case let .success(opened) = made { opened.source.close() }
+                return
+            }
+            self.opened(made, asked: asked)
         }
     }
 
-    private func opened(_ made: Result<(place: ThreadPlace, source: any FilesSource), SailError>) {
+    /// What open `asked` answered: the current open's is the visit's connection, or its failure; a superseded one's connection is
+    /// closed, and nothing of the visit is touched.
+    private func opened(_ made: Result<(place: ThreadPlace, source: any FilesSource), SailError>, asked: Int) {
+        guard asked == generation, !closed else {
+            if case let .success(opened) = made { opened.source.close() }
+            return
+        }
         opening = nil
         switch made {
         case let .success(opened):
-            guard !closed else { return opened.source.close() }
             place = opened.place
             source = opened.source
             let events = opened.source.events
             listening = Task { [weak self] in
                 for await event in events {
-                    guard let self else { return }
+                    guard let self, self.generation == asked else { return }
                     self.heard(event)
                 }
             }
             opened.source.start()
         case let .failure(error):
-            guard !closed else { return }
             connection = Self.connection(failing: error)
+            let why = Self.words(failing: error)
+            for read in reads.values { read.ended(why) }
+            reads = [:]
+            unsent = []
         }
+    }
+
+    /// A refused or failed open in the server's words, or the failure's own.
+    static func words(failing error: SailError) -> String {
+        ChatWords.refusal(error) ?? error.description
     }
 
     /// Where a ticket the server refused leaves the connection: a computer that does not run (stopped, starting, failed, none, gone)
     /// is the page's state to say, with Start; one the person may not read, or a sign-in ended, is refused for good; anything else
     /// (the server out of reach) is lost, with Try again.
     static func connection(failing error: SailError) -> Connection {
-        let words = ChatWords.refusal(error) ?? error.description
+        let said = words(failing: error)
         switch error {
         case let .refused(refusal):
             switch refusal.code {
-            case .known(.workspaceStopped), .known(.conflict): return .stopped(words)
-            case .known(.forbidden), .known(.notFound), .known(.readOnlyCredential): return .refused(words)
-            default: return .lost(words)
+            case .known(.workspaceStopped), .known(.conflict): return .stopped(said)
+            case .known(.forbidden), .known(.notFound), .known(.readOnlyCredential): return .refused(said)
+            default: return .lost(said)
             }
-        case .signIn, .newerThanThisApp: return .refused(words)
-        default: return .lost(words)
+        case .signIn, .newerThanThisApp: return .refused(said)
+        default: return .lost(said)
         }
     }
 
@@ -237,9 +269,11 @@ public final class ThreadFilesVisit {
         for read in reads.values { read.ended(nil) }
         reads = [:]
         FileRead.removeFiles(of: thread)
+        door.closed(thread: thread)
     }
 
     private func end() {
+        generation += 1
         opening?.cancel()
         opening = nil
         listening?.cancel()
@@ -435,7 +469,11 @@ public final class ThreadFilesVisit {
             if let known {
                 entries = known
             } else {
-                guard let answered = await list(next.path) else { break }
+                guard let answered = await list(next.path) else {
+                    unwalked.insert(next, at: 0)
+                    walked -= 1
+                    break
+                }
                 entries = answered
                 listed[next.path] = answered
                 found += hits(in: next.path, entries, words: words)
@@ -744,9 +782,18 @@ public final class FileRead {
         return String(validating: bytes, as: UTF8.self) != nil
     }
 
+    /// The folder every thread's reads keep their files in, each thread's in one of its own, under the app's own temporary folder.
+    public static let root = FileManager.default.temporaryDirectory.appendingPathComponent("sail-files", isDirectory: true)
+
     /// The folder this thread's reads keep their files in.
     static func folder(of thread: String) -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("sail-files", isDirectory: true).appendingPathComponent(thread, isDirectory: true)
+        root.appendingPathComponent(thread, isDirectory: true)
+    }
+
+    /// Removes every file a read of an earlier launch kept (one the system ended with a reader open): called once, at launch, before
+    /// any visit reads.
+    public static func sweepFiles() {
+        try? FileManager.default.removeItem(at: root)
     }
 
     /// Every file this thread's reads kept, removed.

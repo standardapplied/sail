@@ -45,6 +45,15 @@ import Testing
         #expect(hub.visit(Self.thread) !== held)
     }
 
+    /// The app ended by the system with a reader open leaves its file behind: the hub, made once a launch, removes it.
+    @Test func aHubMadeAtLaunchRemovesWhatAReaderOfAnEarlierLaunchKept() throws {
+        let left = FileRead.root.appendingPathComponent("t-earlier", isDirectory: true).appendingPathComponent("read-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try Data("left behind".utf8).write(to: left.appendingPathComponent("notes.md"))
+        _ = ThreadFilesHub(door: CountingDoor(), shell: PhoneShellModel(phase: .signedIn(FakeShell.me)))
+        #expect(!FileManager.default.fileExists(atPath: FileRead.root.path))
+    }
+
     @Test func aPathsKeyNamesTheSameBytes() {
         let plain = FileName("/home/dev/workspace/docs/pricing.md")
         #expect(FileKey.name(plain.key) == plain)
@@ -79,17 +88,19 @@ private final class CountingDoor: ThreadFilesDoor {
     func told(_: ChannelThread.Computer?, thread _: String) -> Bool {
         false
     }
+
+    func closed(thread _: String) {}
 }
 
 @MainActor
 enum Support {
-    /// Whether `condition` holds within `seconds`, asked again after each turn of the main queue.
-    static func until(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { return false }
+    /// Whether `condition` holds within `turns` turns of the main queue, asked again after each: counted in turns, never on the wall
+    /// clock, so a process held up spends none of the wait.
+    static func until(turns: Int = 2000, _ condition: () -> Bool) async -> Bool {
+        for _ in 0 ..< turns {
+            if condition() { return true }
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { done.resume() } }
         }
-        return true
+        return condition()
     }
 }

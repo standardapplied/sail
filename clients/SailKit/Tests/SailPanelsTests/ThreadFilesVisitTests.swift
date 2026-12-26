@@ -121,6 +121,89 @@ import Testing
         #expect(files.closed)
     }
 
+    /// The app left the front and came back while the ticket was asked: the first open's late failure is not the visit's, and starts
+    /// no third open; the second's connection is the visit's.
+    @Test func anOpenEndedBeforeItsTicketFailedLeavesTheNextOpenAlone() async throws {
+        let (visit, door, _) = Self.visit()
+        door.holds = true
+        visit.start()
+        #expect(await eventually { door.waiting == 1 })
+        visit.suspend()
+        visit.resume()
+        #expect(await eventually { door.waiting == 2 })
+        door.answer(with: .failure(.unsendable("cancelled")))
+        #expect(await eventually(turns: 20) { visit.connection != .opening } == false, "the ended open's failure says nothing")
+        visit.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)))
+        visit.tryAgain()
+        #expect(await eventually(turns: 20) { door.opened > 2 } == false, "the open under way is not asked again")
+        door.answer(with: .success((ThreadPlace(project: "acme", workspace: "t-00000001"), door.files)))
+        #expect(await eventually { visit.connection == .open })
+    }
+
+    /// Try again on a stopped connection while an earlier ticket had already answered: the earlier connection is closed and never
+    /// heard; the visit holds the newer one alone.
+    @Test func anOpenEndedAfterItsTicketCameClosesItsConnectionUnheard() async throws {
+        let (visit, door, _) = Self.visit()
+        door.holds = true
+        visit.start()
+        #expect(await eventually { door.waiting == 1 })
+        let earlier = door.files
+        visit.suspend()
+        visit.resume()
+        #expect(await eventually { door.waiting == 2 })
+        let later = door.files
+        let place = ThreadPlace(project: "acme", workspace: "t-00000001")
+        door.answer(with: .success((place, earlier)))
+        #expect(await eventually { earlier.closed })
+        door.answer(with: .success((place, later)))
+        #expect(await eventually { visit.connection == .open })
+        earlier.say(.phase(.unreachable("The earlier runner did not answer.")))
+        #expect(await eventually(turns: 20) { visit.connection != .open } == false, "a superseded connection is never heard")
+        #expect(!later.closed)
+        visit.close()
+        #expect(later.closed)
+    }
+
+    @Test func aReadAskedWhileTheTicketIsAskedEndsWithTheOpensFailure() async throws {
+        let (visit, door, _) = Self.visit()
+        door.holds = true
+        visit.start()
+        #expect(await eventually { door.waiting == 1 })
+        let read = visit.read(FileName(Self.root + "/README.md"))
+        door.answer(with: .failure(.unreachable("The server did not answer.")))
+        #expect(await eventually { if case .lost = visit.connection { true } else { false } })
+        guard case let .lost(why) = visit.connection else { Issue.record("not lost"); return }
+        #expect(read.state == .ended(why), "a read waiting for the connection ends in its words")
+    }
+
+    @Test func aWalkCutByADropListsTheRestOnceTheConnectionIsBack() async throws {
+        let (visit, _, files) = Self.visit()
+        visit.start()
+        #expect(await eventually { visit.connection == .open && visit.items(in: FileName(Self.root)) != nil })
+        files.holdsLists = true
+        let cut = Task { await visit.find("pricing") }
+        let docs = FileName(Self.root + "/docs")
+        #expect(await eventually { files.sent.contains { if case let .filesList(_, path) = $0 { path == docs } else { false } } })
+        files.say(.phase(.reconnecting("The runner went quiet.")))
+        #expect(await cut.value.isEmpty)
+        let root = FileName(Self.root)
+        let rootLists: () -> Int = { files.sent.filter { if case let .filesList(_, path) = $0 { path == root } else { false } }.count }
+        let before = rootLists()
+        files.holdsLists = false
+        files.say(.phase(.connected))
+        files.say(.admitted)
+        #expect(await eventually { rootLists() > before }, "admitted again")
+        #expect(await visit.find("pricing").map(\.relative) == ["docs/northwind/pricing.md"], "the folder the drop cut is walked again")
+    }
+
+    @Test func closingTellsTheDoorTheVisitIsOver() async throws {
+        let (visit, door, _) = Self.visit()
+        visit.start()
+        #expect(await eventually { visit.connection == .open })
+        visit.close()
+        #expect(door.closings == ["t1"])
+    }
+
     private static func visit() -> (ThreadFilesVisit, FakeDoor, FakeFiles) {
         let files = FakeFiles()
         let door = FakeDoor(files: files)
@@ -130,25 +213,50 @@ import Testing
 
 @MainActor
 private final class FakeDoor: ThreadFilesDoor {
+    typealias Opened = (place: ThreadPlace, source: any FilesSource)
+
     /// The source the latest open answered: each open answers a new one, as a new connection is.
     private(set) var files: FakeFiles
     let refusal: SailError?
     private(set) var opened = 0
+    /// The threads whose visit closed, in order.
+    private(set) var closings: [String] = []
+    /// Whether an open waits for the test to answer it (``answer(_:with:)``), as a ticket the server is slow to give does.
+    var holds = false
+    private var held: [CheckedContinuation<Result<Opened, SailError>, Never>] = []
 
     init(files: FakeFiles, refusal: SailError? = nil) {
         self.files = files
         self.refusal = refusal
     }
 
-    func open(thread _: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource) {
+    /// How many opens wait for an answer.
+    var waiting: Int {
+        held.count
+    }
+
+    func open(thread _: String) async throws(SailError) -> Opened {
         opened += 1
         if let refusal { throw refusal }
         if opened > 1 { files = FakeFiles() }
-        return (ThreadPlace(project: "acme", workspace: "t-00000001"), files)
+        let made: Opened = (ThreadPlace(project: "acme", workspace: "t-00000001"), files)
+        guard holds else { return made }
+        let answer = await withCheckedContinuation { (wait: CheckedContinuation<Result<Opened, SailError>, Never>) in held.append(wait) }
+        return try answer.get()
+    }
+
+    /// Answers the oldest open still waiting with `result`.
+    func answer(with result: Result<Opened, SailError>) {
+        guard !held.isEmpty else { return }
+        held.removeFirst().resume(returning: result)
     }
 
     func told(_: ChannelThread.Computer?, thread _: String) -> Bool {
         false
+    }
+
+    func closed(thread: String) {
+        closings.append(thread)
     }
 }
 
@@ -164,6 +272,7 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     private static let bytes: [String: [UInt8]] = [root + "/README.md": Array("# Northwind\n".utf8), root + "/logo.bin": [0x00, 0x01, 0x02, 0x03]]
 
     private let state = Mutex<(sent: [Frame], reconnects: Int, closed: Bool)>(([], 0, false))
+    private let listsHeld = Mutex(false)
     let events: AsyncStream<FilesSession.Event>
     private let sink: AsyncStream<FilesSession.Event>.Continuation
 
@@ -176,6 +285,12 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     var closed: Bool {
         get { state.withLock { $0.closed } }
         set { state.withLock { $0.closed = newValue } }
+    }
+
+    /// Whether a folder's listing is asked and never answered, as over a connection about to drop.
+    var holdsLists: Bool {
+        get { listsHeld.withLock { $0 } }
+        set { listsHeld.withLock { $0 = newValue } }
     }
 
     func say(_ event: FilesSession.Event) {
@@ -204,6 +319,7 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     private func answer(_ frame: Frame) {
         switch frame {
         case let .filesList(id, path):
+            guard !holdsLists else { return }
             let entries = (Self.folders[path.shown] ?? []).map { name, kind in
                 FileEntry(name: FileName(name), kind: .known(kind), target: .known(.none), size: 10, mtimeNanos: 0, mode: 0o644)
             }
