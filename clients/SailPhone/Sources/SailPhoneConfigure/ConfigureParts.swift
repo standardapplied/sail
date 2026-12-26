@@ -1,0 +1,147 @@
+import SailDesign
+import SailPanels
+import SailPhoneSession
+import SailSession
+import SailTouchChat
+import SailTouchLook
+import SwiftUI
+
+/// The measures of Configure's rows: a two-line row's height at the least, its glyph in a tile's square, a row's gap to the words, and
+/// a page's leading inset; a row's words start where its glyph's column ends.
+enum ConfigureMeasure {
+    static let height = Look.Size.rowTwoLine
+    static let tile = Look.Size.tileM
+    static let gap = Look.Space.m
+    static let inset = Look.Space.xl
+    /// The spend's line: as thick as the design's hairline doubled twice, its corner its half.
+    static let meter = 4.0
+}
+
+/// A row of Configure: its glyph in a tile's square (a symbol or a state), its name over its one line, and at its end the quiet word
+/// or count and a chevron where it opens a page; the whole row the target, one element to VoiceOver, a button where it opens.
+struct ConfigureRow<Lead: View>: View {
+    let title: String
+    let detail: String?
+    let note: String?
+    let opens: Bool
+    let lead: Lead
+    let open: () -> Void
+    @Environment(\.look) private var look
+
+    init(title: String, detail: String? = nil, note: String? = nil, opens: Bool, open: @escaping () -> Void = {}, @ViewBuilder lead: () -> Lead) {
+        self.title = title
+        self.detail = detail
+        self.note = note
+        self.opens = opens
+        self.open = open
+        self.lead = lead()
+    }
+
+    var body: some View {
+        HStack(spacing: ConfigureMeasure.gap) {
+            lead.frame(width: ConfigureMeasure.tile, height: ConfigureMeasure.tile)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).sailText(.label.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(2)
+                if let detail { Text(detail).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let note { Text(note).sailText(.small).monospacedDigit().foregroundStyle(Color(look.textTertiary)).lineLimit(1).layoutPriority(1) }
+            if opens {
+                Image(systemName: Symbol.chevronTrailing.rawValue)
+                    .sailSymbol(.xs, weight: .semibold)
+                    .foregroundStyle(Color(look.textTertiary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, ConfigureMeasure.inset)
+        .padding(.vertical, Look.Space.xs)
+        .frame(minHeight: ConfigureMeasure.height)
+        .contentShape(Rectangle())
+        .onTapGesture { if opens { open() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([title, detail, note].compactMap(\.self).joined(separator: ", "))
+        .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityAction { if opens { open() } }
+    }
+}
+
+/// A row's glyph: one of the design's symbols in the secondary ink, centred in its tile.
+struct ConfigureSymbol: View {
+    let symbol: Symbol
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Image(systemName: symbol.rawValue)
+            .sailSymbol(.l)
+            .foregroundStyle(Color(look.textSecondary))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The first read's wait: skeleton rows of the page's shape after the design's delay, the words of what it waits on after three
+/// seconds.
+struct ConfigureLoader: View {
+    let rows: Int
+    let said: String
+    var shown: () -> Void = {}
+
+    var body: some View {
+        TouchLoader(Array(repeating: .page(glyph: true), count: rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
+            .padding(.horizontal, ConfigureMeasure.inset)
+            .padding(.top, Look.Space.s)
+    }
+}
+
+/// What a page says in place of its rows: a list that could not be read (why, in the server's words, and Try again where asking again
+/// may help), or one that holds none, in one line.
+struct ConfigureLack: View {
+    let title: String
+    var words: String?
+    var retry: (() -> Void)?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.s) {
+            Text(title).sailText(.label).foregroundStyle(Color(look.text))
+            if let words { Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
+            if let retry { RowButton(FoundationWords.tryAgain, action: retry).accessibilityIdentifier("configure-try-again") }
+        }
+        .padding(.horizontal, ConfigureMeasure.inset)
+        .padding(.top, Look.Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The holds a page of Configure takes while it shows: of the foundations it lists, and of the agents' list where it counts them;
+/// each taken as it appears and given back as it goes, exactly once.
+@MainActor
+final class ConfigureHolds {
+    private let store: SessionStore
+    private let kinds: Set<Foundation>
+    private let agents: Bool
+    private var token: Int?
+    private var watch: Int?
+
+    init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false) {
+        self.store = store
+        self.kinds = kinds
+        self.agents = agents
+    }
+
+    func appear() {
+        if token == nil { token = store.showFoundations(kinds) }
+        if agents, watch == nil, store.asks { watch = store.watchCompanyAgents() }
+    }
+
+    func disappear() {
+        store.hideFoundations(token)
+        token = nil
+        if let watch { store.unwatchCompanyAgents(watch) }
+        watch = nil
+    }
+
+    isolated deinit {
+        disappear()
+    }
+}

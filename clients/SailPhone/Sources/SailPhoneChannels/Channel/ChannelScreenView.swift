@@ -96,8 +96,10 @@ public struct ChannelScreenView: View {
             content(page)
         }
         .background(Color(look.surface))
-        .barTitle("# " + channel.name)
+        .navigationTitle("# " + channel.name)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ChannelTitleMenu(name: channel.name) { shell?.push(.environment(channel.id)) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { people = true } label: { Watching(session, [.threads, .me]) { PeoplePileLabel(pile: Self.pile(channel.id, in: $0)).equatable() } }
                     .tip(PeopleWords.title)
@@ -230,5 +232,45 @@ public struct ChannelScreenView: View {
         }
         .padding(Look.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The channel's name in the bar, where the system puts a page's title, drawn as ``BarTitle`` with a small chevron after it: pressed,
+/// the channel's menu, which holds what is the channel's own and too rare for the bar (its Environment, read here, changed on the Mac).
+private struct ChannelTitleMenu: ToolbarContent {
+    let name: String
+    let environment: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Menu {
+                Button("Environment", systemImage: Symbol.environment.rawValue, action: environment)
+                    .accessibilityIdentifier("channel-environment")
+            } label: {
+                ChannelTitle(name: name)
+            }
+            .accessibilityLabel("# " + name)
+            .accessibilityHint("Shows the channel’s menu")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("channel-title")
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// The bar's title with the chevron that says it opens a menu, a finger's height.
+private struct ChannelTitle: View {
+    let name: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: Look.Space.xs) {
+            BarTitle("# " + name)
+            Image(systemName: Symbol.chevronDown.rawValue)
+                .sailSymbol(.xs, weight: .semibold)
+                .foregroundStyle(Color(look.textTertiary))
+        }
+        .frame(minHeight: Look.Size.bar)
+        .contentShape(Rectangle())
     }
 }

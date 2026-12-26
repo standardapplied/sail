@@ -69,7 +69,9 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         let body = try await served("skills").send(.skills)
         #expect(body.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000057", slug: "release-notes", name: "Release Notes",
-            description: "Draft user-facing release notes from merged commits.", autoAttach: true
+            description: "Draft user-facing release notes from merged commits.", autoAttach: true,
+            content: "# Release Notes\n\nSummarize user-visible changes concisely.", version: 1, updatedBy: "ada",
+            updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         )])
         #expect(try await served("skills-empty").send(.skills).skills.isEmpty)
     }
@@ -85,10 +87,17 @@ private func served(_ name: String, first list: String, _ change: (inout [String
     @Test func runnersSayWhereAndHowFull() async throws {
         let body = try await served("runners").send(.runners)
         #expect(body.runners == [
-            CompanyRunner(id: "run_00000000000070008000000000000001", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.offline), activeComputers: 0, maxComputers: 16),
-            CompanyRunner(id: "run_00000000000070008000000000000002", name: "ada-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2),
+            CompanyRunner(id: "run_00000000000070008000000000000001", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.offline), activeComputers: 0, maxComputers: 16, os: "", arch: ""),
+            CompanyRunner(id: "run_00000000000070008000000000000002", name: "ada-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, os: "", arch: ""),
         ])
         #expect(try await served("runners-empty").send(.runners).runners.isEmpty)
+        let told = try #require(try Goldens.object("wire/stream-runner-changed.json")["data"] as? [String: Any])
+        let object = try JSONSerialization.data(withJSONObject: try #require(told["object"]))
+        let runner = try SailJSON.decode(CompanyRunner.self, from: object, route: "runner.changed")
+        #expect(runner == CompanyRunner(
+            id: "run_00000000000070008000000000000001", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.online), activeComputers: 1, maxComputers: 16,
+            os: "linux", arch: "amd64", lastSeen: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
+        ))
     }
 
     /// `foundations.changed` names the kind that changed and which one (WIRE.md 4p); a kind a newer server sends is kept as it came.

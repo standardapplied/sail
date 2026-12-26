@@ -30,12 +30,16 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case agents
     /// One company agent's page, by its routine's id, over the Agents page or a thread.
     case agent(String)
+    /// Configure, from the drawer, and the pages it opens: the company's computers, skills and integrations.
+    case configure(ConfigurePlace)
+    /// A channel's Environment, read-only, by the channel's id: pushed over its page.
+    case environment(String)
 
     public var id: Self { self }
 
     /// The destinations the regular width's side column lists above the channels, in order: the compact width's tabs, then the
     /// company's agents, which the compact width reaches from its drawer.
-    public static let listed: [PhoneDestination] = [.inbox, .terminals, .agents]
+    public static let listed: [PhoneDestination] = [.inbox, .terminals, .agents, .configure(.home)]
 
     /// Whether its page is a list with what it opens beside it: such a page wants the width the side column would take.
     public var holdsItsOwnList: Bool {
@@ -67,6 +71,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .artifact: "Artifact"
         case .agents: "Agents"
         case .agent: "Agent"
+        case let .configure(place): place.title
+        case .environment: "Environment"
         }
     }
 
@@ -83,6 +89,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .working: .home
         case .artifacts, .artifact: .document
         case .agents, .agent: .agent
+        case let .configure(place): place.symbol
+        case .environment: .environment
         }
     }
 
@@ -91,6 +99,32 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         switch self {
         case let .thread(id), let .subthread(id): id
         default: nil
+        }
+    }
+}
+
+/// A page of Configure: its first, or one it opens.
+public enum ConfigurePlace: Hashable, Sendable {
+    case home, computers, skills, integrations
+    /// One skill's page, by its id.
+    case skill(String)
+
+    public var title: String {
+        switch self {
+        case .home: "Configure"
+        case .computers: "Computers"
+        case .skills: "Skills"
+        case .integrations: "Integrations"
+        case .skill: "Skill"
+        }
+    }
+
+    public var symbol: Symbol {
+        switch self {
+        case .home: .configure
+        case .computers: .computer
+        case .skills, .skill: .skill
+        case .integrations: .integration
         }
     }
 }

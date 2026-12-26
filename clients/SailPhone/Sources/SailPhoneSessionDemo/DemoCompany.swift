@@ -30,7 +30,7 @@ public struct DemoCompany: Sendable {
     public let first: Channel
 
     /// The recorded channel and its id, which the goldens' threads and messages belong to.
-    static let recordedChannel = "00000000-0000-7000-8000-000000000001"
+    public static let recordedChannel = "00000000-0000-7000-8000-000000000001"
 
     public init(
         name: String = "Harbor Works", first: Channel = Channel("app", unread: true, needsYou: true, defaultAgent: "claude-code"),

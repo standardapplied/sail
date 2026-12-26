@@ -59,6 +59,7 @@ extension SessionStore {
         recent = [:]
         readChildrenAgain()
         readArtifactsAgain()
+        readFoundationsAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
@@ -267,6 +268,7 @@ extension SessionStore {
                 }
                 if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { routineTold(told.id) }
                 if changed.contains(.skills) { skillsChanged() }
+                foundationsChanged(changed)
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break

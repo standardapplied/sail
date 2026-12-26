@@ -437,25 +437,40 @@ public struct Skills: Codable, Equatable, Sendable {
     }
 }
 
-/// A company skill as Configure lists it: its name, what it is for, and whether every channel takes it.
+/// A company skill as Configure lists it: its name, what it is for, and whether every channel takes it; and, for its own page, what
+/// it says to an agent (its Markdown), its version, and who changed it last and when.
 public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let slug: String
     public let name: String
     public let description: String?
     public let autoAttach: Bool
+    public let content: String?
+    public let version: Int?
+    public let updatedBy: String?
+    public let updatedAt: Date?
 
-    public init(id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool) {
+    public init(
+        id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool, content: String? = nil, version: Int? = nil,
+        updatedBy: String? = nil, updatedAt: Date? = nil
+    ) {
         self.id = id
         self.slug = slug
         self.name = name
         self.description = description
         self.autoAttach = autoAttach
+        self.content = content
+        self.version = version
+        self.updatedBy = updatedBy
+        self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, slug, name, description
+        case id, slug, name, description, version
         case autoAttach = "auto_attach"
+        case content = "content_md"
+        case updatedBy = "updated_by"
+        case updatedAt = "updated_at"
     }
 }
 
@@ -519,20 +534,32 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
     public let status: Open<Status>
     public let activeComputers: Int
     public let maxComputers: Int
+    /// Its system and architecture as the runner reported them; empty until it connected once.
+    public let os: String?
+    public let arch: String?
+    /// When it was last heard from; none before its first heartbeat.
+    public let lastSeen: Date?
 
-    public init(id: String, name: String, kind: Open<Kind>, status: Open<Status>, activeComputers: Int, maxComputers: Int) {
+    public init(
+        id: String, name: String, kind: Open<Kind>, status: Open<Status>, activeComputers: Int, maxComputers: Int, os: String? = nil, arch: String? = nil,
+        lastSeen: Date? = nil
+    ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.status = status
         self.activeComputers = activeComputers
         self.maxComputers = maxComputers
+        self.os = os
+        self.arch = arch
+        self.lastSeen = lastSeen
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, status
+        case id, name, kind, status, os, arch
         case activeComputers = "active_computers"
         case maxComputers = "max_computers"
+        case lastSeen = "last_seen"
     }
 }
 

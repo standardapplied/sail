@@ -38,6 +38,10 @@ public struct LiveScreens: PhoneScreens {
         public var agents: @MainActor (Context) -> AnyView
         /// One company agent's page, by its routine's id.
         public var agent: @MainActor (String, Context) -> AnyView
+        /// Configure and the pages it opens.
+        public var configure: @MainActor (ConfigurePlace, Context) -> AnyView = { Self.placeholder(.configure($0), $1) }
+        /// A channel's Environment, by the channel's id.
+        public var environment: @MainActor (String, Context) -> AnyView = { Self.placeholder(.environment($0), $1) }
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
         /// What a regular width shows beside a tab's list while none of its pages is open; nil, the shell's own line.
@@ -95,7 +99,8 @@ public struct LiveScreens: PhoneScreens {
         switch destination {
         case .account:
             AccountScreen(app: app)
-        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent:
+        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
+             .environment:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -114,6 +119,8 @@ public struct LiveScreens: PhoneScreens {
                 case let .artifact(id): destinations.artifact(id, context)
                 case .agents: destinations.agents(context)
                 case let .agent(id): destinations.agent(id, context)
+                case let .configure(place): destinations.configure(place, context)
+                case let .environment(channel): destinations.environment(channel, context)
                 case .account: EmptyView()
                 }
             }

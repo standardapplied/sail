@@ -1,0 +1,101 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+import SailPanels
+import SailSession
+import Testing
+
+/// Configure on the phone drawn from the recorded wire: how many each page of the company lists, once read; the day's spend against
+/// its cap; whether the company's agents run, how many and how many work, and the hold an admin may ask, busy while it is on its way
+/// and refused in the server's words.
+@Suite struct ConfigurePanelModelTests {
+    static func read<Value>(_ endpoint: Endpoint<Value>, _ name: String, in folder: String = "wire", _ change: (inout [String: Any]) -> Void = { _ in }) throws -> Value {
+        let exchange = try Exchange(name, in: folder)
+        var body = try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any] ?? [:]
+        change(&body)
+        return try endpoint.decode(HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: body)))
+    }
+
+    /// The recorded person and server, every agent held where `held`, with the day's cap `budget` (none for nil).
+    private func facts(held: Bool = false, budget: Int? = 10000, admin: Bool = true) throws -> ConfigureFacts {
+        var facts = ConfigureFacts()
+        facts.me = try Self.read(.me, "me-server-paused-and-spend") { body in
+            var server = body["server"] as? [String: Any] ?? [:]
+            server["agents_paused"] = held ? true : nil
+            server["daily_budget_cents"] = budget
+            body["server"] = server
+        }
+        facts.admin = admin
+        facts.locale = Locale(identifier: "en_US")
+        return facts
+    }
+
+    @Test func eachRowSaysHowManyOnceItsListIsRead() throws {
+        var facts = try facts()
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == [nil, nil, nil], "nothing is said until a list is read")
+        facts.foundations = Foundations(
+            runners: .read(try Self.read(.runners, "runners").runners), skills: .read(try Self.read(.skills, "skills").skills),
+            integrations: .read(try Self.read(.integrations, "integrations-empty").integrations)
+        )
+        let panel = ConfigurePanelModel(facts)
+        #expect(panel.rows.map(\.page) == [.computers, .skills, .integrations])
+        #expect(panel.rows.map(\.count) == ["Offline", "1", "0"], "both recorded computers are offline")
+        #expect(panel.rows.map(\.said) == ["Computers, Offline", "Skills, 1", "Integrations, 0"])
+        facts.foundations.runners = .read(try Self.read(.runners, "runners") { body in
+            body["runners"] = (body["runners"] as? [[String: Any]] ?? []).map { runner in
+                var runner = runner
+                runner["status"] = "online"
+                return runner
+            }
+        }.runners)
+        #expect(ConfigurePanelModel(facts).rows.first?.count == "2 online")
+        facts.foundations.skills = .failed(.unreachable("down"))
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, "0"], "a list that could not be read says no count")
+    }
+
+    @Test func theDaysSpendIsSaidAgainstItsCapWithTheShareSpent() throws {
+        let capped = ConfigurePanelModel(try facts()).spend
+        #expect(capped.said == "$3.42 of $100.00")
+        #expect(capped.share == 0.0342)
+        let open = ConfigurePanelModel(try facts(budget: nil)).spend
+        #expect(open.said == "$3.42" && open.share == nil, "no cap set reads as the amount alone, and draws no line")
+        #expect(ConfigurePanelModel(try facts(budget: 100)).spend.share == 1, "a share past the cap is drawn full")
+    }
+
+    @Test func whetherTheAgentsRunSaysHowManyWorkAndOffersAnAdminTheHold() throws {
+        var facts = try facts()
+        facts.agents = .read(try Self.read(.companyAgents, "company-agents-harness-auth") { body in
+            var agents = body["company_agents"] as? [[String: Any]] ?? []
+            if !agents.isEmpty { agents[0]["status"] = "working" }
+            body["company_agents"] = agents
+        })
+        let running = ConfigurePanelModel(facts).running
+        #expect(running.title == "Agents are running" && running.detail == "3 agents · 1 working now" && running.glyph == .working)
+        #expect(running.hold == CompanyHoldOffer(held: false, hold: nil, offers: true))
+        #expect(running.hold.act == .pauseAll && !running.hold.busy && running.hold.refusal == nil)
+        facts.admin = false
+        #expect(ConfigurePanelModel(facts).running.hold.act == nil, "one who is no admin is offered nothing")
+        facts.admin = true
+        facts.standingUnread = "Sail can’t check what you may change."
+        #expect(ConfigurePanelModel(facts).running.hold.act == nil && ConfigurePanelModel(facts).standingUnread != nil)
+        facts.agents = nil
+        facts.standingUnread = nil
+        #expect(ConfigurePanelModel(facts).running.detail == nil, "how many is said only once the agents are read")
+    }
+
+    @Test func everyAgentHeldSaysSoAndOffersResumeAllBusyAndRefused() throws {
+        var facts = try facts(held: true)
+        facts.agents = .read(try Self.read(.companyAgents, "company-agents-harness-auth"))
+        var running = ConfigurePanelModel(facts).running
+        #expect(running.title == "All agents are paused" && running.glyph == .paused && running.detail == "3 agents")
+        #expect(running.hold.act == .resumeAll && !running.hold.busy)
+        facts.companyHold = CompanyHold(paused: false)
+        running = ConfigurePanelModel(facts).running
+        #expect(running.hold.busy && running.hold.refusal == nil, "Resume all on its way")
+        facts.companyHold = CompanyHold(paused: false, failed: .unreachable("down"))
+        running = ConfigurePanelModel(facts).running
+        #expect(!running.hold.busy && running.hold.refusal == SailError.unreachable("down").description)
+        facts.companyHold = CompanyHold(paused: true)
+        #expect(!ConfigurePanelModel(facts).running.hold.busy, "a hold already made is not under way")
+    }
+}

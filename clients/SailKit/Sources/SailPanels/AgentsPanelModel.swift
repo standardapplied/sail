@@ -245,12 +245,11 @@ public struct AgentsPanelModel: Equatable, Sendable {
     public init(_ facts: AgentsFacts, whole: Set<Group> = []) {
         let company = facts.agents?.companyAgents ?? []
         let held = facts.me?.server.agentsPaused == true
-        let hold = facts.companyHold
-        let words = hold?.failed.map { ChatWords.refusal($0) ?? $0.description }
         let offers = facts.admin && facts.writes && facts.standingUnread == nil
-        banner = held ? Banner(resumes: offers, busy: hold != nil && hold?.failed == nil && hold?.paused == false, refusal: hold?.paused == false ? words : nil) : nil
+        let hold = CompanyHoldOffer(held: held, hold: facts.companyHold, offers: offers)
+        banner = held ? Banner(resumes: offers, busy: hold.busy, refusal: hold.refusal) : nil
         pausesAll = !held && offers
-        pauseAll = hold?.paused == true && !held ? PauseAll(busy: hold?.failed == nil, refusal: words) : nil
+        pauseAll = !held && facts.companyHold?.paused == true ? PauseAll(busy: hold.busy, refusal: hold.refusal) : nil
         routinesUnread = facts.agents == nil ? nil : facts.routinesFailed?.description
         standingUnread = facts.standingUnread
         guard let agents = facts.agents else {

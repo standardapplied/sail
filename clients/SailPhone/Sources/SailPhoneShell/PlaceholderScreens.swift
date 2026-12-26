@@ -42,6 +42,8 @@ public struct PlaceholderScreens: PhoneScreens {
         case .artifact: "One artifact, shown."
         case .agents: "The company's agents and what they are doing."
         case .agent: "One agent: what it does and when it runs."
+        case .configure: "The company's computers, skills and integrations."
+        case .environment: "What this channel's computers start from."
         }
     }
 }

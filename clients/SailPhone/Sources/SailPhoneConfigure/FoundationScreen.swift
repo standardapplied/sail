@@ -1,0 +1,156 @@
+import SailAPI
+import SailDesign
+import SailPanels
+import SailPhoneAgents
+import SailPhoneSession
+import SailPhoneShell
+import SailSession
+import SailTouchLook
+import SwiftUI
+
+/// A page Configure opens (``FoundationPage``): the company's computers, its skills or its integrations, read-only, each section
+/// under its head with how many it holds, its rows lazily; Skills with a field over the list that narrows what is held as it is
+/// typed, and a row that opens the skill's page. It holds its list while it shows, painted at once from what the store holds and
+/// kept live by the stream; its first read draws skeleton rows of its shape, a failure the server's words with Try again, a list of
+/// none one line. A pull reads it again.
+struct FoundationScreen: View {
+    let session: PhoneSession
+    let page: ConfigurePanelModel.Page
+    @State private var holds: ConfigureHolds
+    @State private var finding: String
+    /// The skeleton of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
+    @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+
+    init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "") {
+        self.session = session
+        self.page = page
+        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: [page.foundation]))
+        _finding = State(initialValue: finding)
+    }
+
+    var body: some View {
+        Watching(session, page.foundation.changed) { store in
+            content(Self.drawn(page, store.foundations, finding: finding))
+        }
+        .background(Color(look.surface).ignoresSafeArea())
+        .barTitle(page.title)
+        .refreshable { session.store.readFoundationsAgain() }
+        .onAppear { holds.appear() }
+        .onDisappear { holds.disappear() }
+        .accessibilityIdentifier("configure-page-" + page.rawValue)
+    }
+
+    static func drawn(_ page: ConfigurePanelModel.Page, _ foundations: Foundations, finding: String) -> FoundationPage {
+        switch page {
+        case .computers: FoundationPage.computers(foundations.runners)
+        case .skills: FoundationPage.skills(foundations.skills, query: finding)
+        case .integrations: FoundationPage.integrations(foundations.integrations)
+        }
+    }
+
+    private func content(_ drawn: FoundationPage) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if page == .skills, drawn.state == .listed { FindField(text: $finding, prompt: FoundationWords.findSkill) }
+                switch drawn.state {
+                case .reading:
+                    if page == .skills { FindField(text: $finding, prompt: FoundationWords.findSkill).disabled(true) }
+                    ConfigureLoader(rows: 4, said: FoundationWords.reading(page.title)) { arrived = true }
+                case let .failed(words, again):
+                    ConfigureLack(title: FoundationWords.unread(page.title), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
+                        .transition(TouchLoader.arrival(arrived))
+                case let .empty(words):
+                    ConfigureLack(title: words, words: Self.emptySaid(page)).transition(TouchLoader.arrival(arrived))
+                case .listed:
+                    Group { listed(drawn) }.transition(TouchLoader.arrival(arrived))
+                }
+            }
+            .padding(.bottom, Look.Space.xxl)
+        }
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    @ViewBuilder private func listed(_ drawn: FoundationPage) -> some View {
+        ForEach(drawn.sections) { section in
+            AgentsHead(title: section.title, count: section.count)
+            ForEach(section.rows) { row in
+                ConfigureRow(title: row.title, detail: row.detail, note: row.note, opens: row.opens, open: { shell?.push(.configure(.skill(row.id))) }) {
+                    if let glyph = row.glyph { StatusGlyphView(glyph: glyph) } else { ConfigureSymbol(symbol: page.symbol) }
+                }
+                .accessibilityIdentifier("configure-row-" + row.id)
+            }
+        }
+        if let none = drawn.noMatch {
+            Text(none)
+                .sailText(.body)
+                .foregroundStyle(Color(look.textTertiary))
+                .padding(.horizontal, ConfigureMeasure.inset)
+                .padding(.vertical, Look.Space.m)
+                .accessibilityIdentifier("configure-no-match")
+        }
+    }
+
+    static func emptySaid(_ page: ConfigurePanelModel.Page) -> String {
+        switch page {
+        case .computers: FoundationWords.noComputersSaid
+        case .skills: FoundationWords.noSkillsSaid
+        case .integrations: FoundationWords.noIntegrationsSaid
+        }
+    }
+}
+
+/// The field over a list that narrows what is held as it is typed: the lens, the words, and a clear button while there are any; a
+/// bar high, a box's corners, on the well. Nothing is asked of the server.
+struct FindField: View {
+    @Binding var text: String
+    let prompt: String
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
+
+    var body: some View {
+        HStack(spacing: Look.Space.s) {
+            Image(systemName: Symbol.lens.rawValue)
+                .sailSymbol(.s, weight: .medium)
+                .foregroundStyle(Color(look.textTertiary))
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .sailText(.body)
+                .foregroundStyle(Color(look.text))
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("configure-find")
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: Symbol.close.rawValue)
+                        .font(TouchFont.symbol(points: FindFieldMeasure.cross, weight: .semibold))
+                        .foregroundStyle(Color(look.surface))
+                        .frame(width: FindFieldMeasure.disc, height: FindFieldMeasure.disc)
+                        .background(Color(look.textTertiary), in: Circle())
+                        .frame(width: Look.Size.bar, height: Look.Size.bar)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .tip(FindFieldMeasure.clear)
+                .accessibilityLabel(FindFieldMeasure.clear)
+                .accessibilityIdentifier("configure-find-clear")
+            }
+        }
+        .padding(.leading, Look.Space.m)
+        .padding(.trailing, text.isEmpty ? Look.Space.m : 0)
+        .frame(minHeight: height)
+        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .padding(.horizontal, Look.Space.l)
+        .padding(.top, Look.Space.xs)
+        .padding(.bottom, Look.Space.xs)
+    }
+}
+
+/// The clear button's disc and its cross, as Search's field and the system draw them, and what it says.
+enum FindFieldMeasure {
+    static let disc = 16.0
+    static let cross = 8.0
+    static let clear = "Clear"
+}

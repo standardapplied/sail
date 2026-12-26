@@ -1,6 +1,7 @@
 import SailPanels
 import SailPhoneChannels
 import SailPhoneComposition
+import SailPhoneConfigure
 import SailPhoneInbox
 import SailPhoneSession
 import SailPhoneSessionDemo
@@ -41,6 +42,18 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-place", "home"]).app.phone.place == .destination(.home))
         #expect(DemoLaunch(arguments: ["-place", "thread:a"]).app.phone.place == .destination(.thread("a")))
         #expect(DemoLaunch(arguments: ["-place", "thread:a/b"]).app.phone.place == .subthread(of: "a", "b"))
+    }
+
+    @Test func theLaunchNamesConfigureItsPagesAndAnEnvironment() {
+        #expect(DemoLaunch(arguments: ["-place", "configure"]).app.phone.place == .destination(.configure(.home)))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skills"]).app.phone.place == .over(.configure(.home), .configure(.skills)))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skill:s1"]).app.phone.place == .over(.configure(.skills), .configure(.skill("s1"))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:nowhere"]).app.phone.place == nil)
+        #expect(DemoLaunch(arguments: ["-place", "environment"]).app.phone.place == .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel)))
+        let launch = DemoLaunch(arguments: ["-fake", "-fake-foundations", "empty", "-fake-environment", "not-set-up", "-fake-spend", "open", "-configure-find", "tax", "-configure-pause-all"])
+        #expect(launch.foundations == .empty && launch.environments == .notSetUp && launch.spend == .open)
+        #expect(launch.app.configure == ConfigureLaunch(finding: "tax", pausesAll: true))
+        #expect(DemoLaunch(arguments: ["-fake"]).spend == .recorded, "the person's spend is as recorded unless asked")
     }
 
     @Test func theLaunchNamesAThreadAndANewThread() {
