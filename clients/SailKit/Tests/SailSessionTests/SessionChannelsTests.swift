@@ -138,6 +138,15 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         #expect(ChannelName.kept("Design Team_2!") == "design-team-2" && ChannelName.kept("--Ops") == "ops" && ChannelName.kept(String(repeating: "b", count: 70)).count == 64)
         #expect(ChannelName.kept("design ") == "design" && ChannelName.kept("Design !") == "design" && ChannelName.kept("ops-") == "ops-")
     }
+
+    /// As it is typed, a name is mended where typing can mend it, its end left open for the next word; what has no mend stays for
+    /// the rule to say.
+    @Test func aNameTypedIsMendedWhereTypingCanMendIt() {
+        #expect(ChannelName.typed("Launch Plans") == "launch-plans" && ChannelName.typed("launch ") == "launch-" && ChannelName.typed("Q1_Plan") == "q1-plan")
+        #expect(ChannelName.typed("dé!") == "dé!" && ChannelName.broken(ChannelName.typed("dé!")) == .characters)
+        #expect(ChannelName.typed("-ops") == "-ops" && ChannelName.broken(ChannelName.typed("-ops")) == .start)
+        #expect(ChannelName.kept("Design Team_2!") == ChannelName.kept(ChannelName.typed("Design Team_2!")))
+    }
 }
 
 private let app = SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false)

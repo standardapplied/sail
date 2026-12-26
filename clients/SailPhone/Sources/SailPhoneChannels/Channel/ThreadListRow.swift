@@ -18,10 +18,10 @@ struct ThreadListRow: View, Equatable {
     var body: some View {
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
-            HStack(alignment: .center, spacing: Look.Space.m) {
+            HStack(alignment: .center, spacing: ThreadRowMeasure.markGap) {
                 ThreadMarkView(mark: line.mark).frame(width: slot, height: slot)
                 Text(line.title)
-                    .sailText(line.strong ? .body.weighted(.semibold) : .body)
+                    .sailText(line.strong ? ThreadRowMeasure.title.weighted(.semibold) : ThreadRowMeasure.title)
                     .foregroundStyle(Color(look.text))
                     .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -30,24 +30,24 @@ struct ThreadListRow: View, Equatable {
             if let detail = line.detail {
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
                     Text(detail)
-                        .sailText(.small)
+                        .sailText(ThreadRowMeasure.detail)
                         .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(stacked ? 3 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !stacked, let channel = line.channel { tag(channel) }
                 }
-                .padding(.leading, slot + Look.Space.m)
+                .padding(.leading, slot + ThreadRowMeasure.markGap)
             }
             if stacked, line.channel != nil || line.facts.children > 0 || !line.facts.row.time.isEmpty {
                 HStack(spacing: Look.Space.s) {
                     if let channel = line.channel { tag(channel) }
                     cluster
                 }
-                .padding(.leading, slot + Look.Space.m)
+                .padding(.leading, slot + ThreadRowMeasure.markGap)
             }
         }
-        .padding(.horizontal, Look.Space.xl)
-        .padding(.vertical, Look.Space.s)
+        .padding(.horizontal, ThreadRowMeasure.inset)
+        .padding(.vertical, ThreadRowMeasure.vertical)
         .frame(minHeight: Look.Size.bar)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -87,7 +87,7 @@ struct ThreadListRow: View, Equatable {
                     Text("\(line.facts.children)").sailText(.micro)
                 }
             }
-            if !line.facts.row.time.isEmpty { Text(line.facts.row.time).sailText(.micro) }
+            if !line.facts.row.time.isEmpty { Text(line.facts.row.time).sailText(ThreadRowMeasure.time) }
         }
         .foregroundStyle(Color(look.textSecondary))
         .fixedSize()
@@ -117,8 +117,8 @@ private struct CappedWidth: Layout {
 /// A channel page's own measures, from the board: the mark's slot (the design's glyph box at 20 pt, its glyph 16 inside it), and the
 /// gap between a title and its line, so a row of two lines stands about 60 pt at the default type size.
 enum ChannelRowMeasure {
-    static let markSlot = StatusGlyph.side + Look.Space.xs
-    static let between = 2.0
+    static let markSlot = ThreadRowMeasure.markSlot
+    static let between = ThreadRowMeasure.between
     /// The widest a thread's channel stands at its row's end on a list of many channels (Home), at the default type size: a name
     /// longer is cut short.
     static let channelTag = 96.0

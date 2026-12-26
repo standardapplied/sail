@@ -92,10 +92,15 @@ final class InboxFeed {
             panel.choose(first.id)
         }
         if let launch, launch.pressesFirst || launch.editsFirst, let first = panel.rows.first(where: { $0.ask != nil }) {
-            self.launch = nil
+            self.launch?.pressesFirst = false
+            self.launch?.editsFirst = false
             let actions = first.ask?.actions.main ?? []
             if launch.pressesFirst, let primary = actions.first { act(primary.does, on: first) }
             if launch.editsFirst, let edit = actions.first(where: { if case .edit = $0.does { true } else { false } }) { act(edit.does, on: first) }
+        }
+        if launch?.answersFirst == true, let first = panel.rows.first(where: { !$0.answers.isEmpty }), let given = first.answers.first {
+            launch?.answersFirst = false
+            answer(given, on: first.id)
         }
     }
 

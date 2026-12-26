@@ -150,7 +150,9 @@ public struct ThreadScreenView: View {
 
     @ViewBuilder
     private func content(_ screen: ThreadScreen?) -> some View {
-        if let screen {
+        // While the thread is first read the same conversation view stands, its lines' skeleton over the composer, so the composer
+        // is where it stays from the first frame and the lines come in over it.
+        if screen != nil || model.lack == .reading {
             ThreadChatView(
                 chat: model.chat(
                     for: screen, shown: still, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent, opens: open
@@ -159,7 +161,7 @@ public struct ThreadScreenView: View {
             )
         } else {
             switch model.lack {
-            case .reading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
+            case .reading: EmptyView()
             case let .failed(error): ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { model.tryAgain() } : nil)
             case .needsUpdate: ThreadLack(title: ChannelConnection.needsUpdate.said ?? "", words: nil, again: nil)
             case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)

@@ -26,6 +26,7 @@ import Testing
     @Test func aDoneItemIsReopenedAndAPendingOneOffersNothing() {
         #expect(Self.item(.mention, done: true, snoozes: []).acts == [.reopen])
         #expect(Self.item(.mention, pending: true).acts.isEmpty && Self.item(.mention, pending: true).menu.isEmpty)
+        #expect(Self.item(.mention, pending: true).offeredActs == Self.item(.mention).acts, "a row holding its buttons through a write lost them")
     }
 
     @Test func itsSecondLineLeadsWithItsChannel() {

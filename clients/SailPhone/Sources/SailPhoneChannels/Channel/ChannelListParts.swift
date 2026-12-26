@@ -20,13 +20,13 @@ struct ChannelGroupHead: View, Equatable {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-            Text(title).sailText(.small.weighted(.semibold))
+            Text(title).sailText(ThreadRowMeasure.headStyle)
             if let count { Text(count).sailText(.small.weighted(.medium)).monospacedDigit() }
         }
         .foregroundStyle(Color(look.textSecondary))
-        .padding(.horizontal, Look.Space.xl)
-        .padding(.top, Look.Space.l)
-        .padding(.bottom, Look.Space.xs)
+        .padding(.horizontal, ThreadRowMeasure.inset)
+        .padding(.top, ThreadRowMeasure.headTop)
+        .padding(.bottom, ThreadRowMeasure.headBottom)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)

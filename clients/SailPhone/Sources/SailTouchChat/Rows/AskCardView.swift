@@ -157,12 +157,7 @@ public struct AskCardView: View {
                         .disabled(!enabled)
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .sailSymbol(.l, weight: .semibold)
-                    .foregroundStyle(Color(look.text))
-                    .frame(width: Look.Size.bar, height: Look.Size.bar)
-                    .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-                    .contentShape(Rectangle())
+                MoreAnswersLabel(busy: more.contains { sending($0.decision) }, edged: true)
             }
             .disabled(!enabled)
             .tip("More answers")
@@ -171,16 +166,15 @@ public struct AskCardView: View {
     }
 
     private func button(_ action: AskActions.Action) -> some View {
-        let sending: Bool = if case let .sending(decision) = facts.state { decision == action.decision } else { false }
         let ready = enabled && (action.decision != .answer || draft.answer(questions) != nil)
-        return Button {
-            send(action.decision)
-        } label: {
-            BusyLabel(action.title, busy: sending).frame(maxWidth: .infinity)
-        }
-        .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
-        .disabled(!ready)
-        .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
+        return AnswerButton(action.title, primary: action.primary, sending: sending(action.decision), fills: true) { send(action.decision) }
+            .disabled(!ready)
+            .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
+    }
+
+    /// Whether the answer of `decision` is the one on its way.
+    private func sending(_ decision: ChatDecision) -> Bool {
+        if case let .sending(sent) = facts.state { sent == decision } else { false }
     }
 
     private func send(_ decision: ChatDecision) {

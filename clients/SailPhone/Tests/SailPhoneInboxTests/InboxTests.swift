@@ -1,4 +1,5 @@
 import SailAPI
+import SailChat
 import SailDesign
 import SailPanels
 @testable import SailPhoneSession
@@ -6,6 +7,7 @@ import SailSession
 import SwiftUI
 import Testing
 @testable import SailPhoneInbox
+import SailTouchChat
 @testable import SailPhoneSessionDemo
 
 @MainActor
@@ -134,12 +136,15 @@ import Testing
 
     // MARK: Row facts
 
-    private func facts(_ kind: InboxKind?, done: Bool = false, pending: Bool = false, outcome: WriteOutcome? = nil, unread: Bool = false, options: [Open<ChatDecision>]? = nil) -> InboxRowFacts {
+    private func facts(
+        _ kind: InboxKind?, done: Bool = false, pending: Bool = false, outcome: WriteOutcome? = nil, unread: Bool = false, options: [Open<ChatDecision>]? = nil,
+        settling: InboxWrite.Kind? = nil
+    ) -> InboxRowFacts {
         InboxRowFacts(
             id: "i", channel: "c", thread: "t", kind: kind,
             line: InboxLine(kind: kind, thread: "Title", text: "Words", channel: "app", snoozed: nil, time: "9 min"),
             done: done, unread: unread, snoozes: done ? [] : Snooze.allCases, pending: pending, outcome: outcome,
-            answers: InboxAnswer.offered(kind: kind, options: options)
+            answers: InboxAnswer.offered(kind: kind, options: options), settling: settling
         )
     }
 
@@ -179,17 +184,45 @@ import Testing
         #expect(done.swipe.snoozes.isEmpty)
     }
 
-    @Test func aRowCarriesTheAnswersOfItsAskAndLosesThemWhilePending() {
+    /// A row's answers stand under it while one is on its way, as the thread's card holds its own: the one sent busy, none to press
+    /// (nor in its menu, its swipe or VoiceOver's actions); refused, they are on again with the server's words under them.
+    @Test func aRowHoldsTheAnswersOfItsAskInPlaceWhileOneIsOnItsWay() throws {
         let options: [Open<ChatDecision>] = [.known(.allow), .known(.deny)]
-        #expect(InboxRowLook(facts(.approval, options: options)).answers.map(\.title) == ["Allow", "Don’t allow"])
-        #expect(InboxRowLook(facts(.approval, pending: true, options: options)).answers.isEmpty)
-        #expect(InboxRowLook(facts(.approval)).answers.isEmpty)
+        let open = InboxRowLook(facts(.approval, options: options))
+        #expect(open.answers.map(\.title) == ["Allow", "Don’t allow"] && open.shownAnswers == open.answers && open.holdsButtons)
+        let allow = try #require(open.shownAnswers.first), deny = try #require(open.shownAnswers.last)
+        #expect(!open.sends(allow) && !open.sends(deny))
+        let sending = InboxRowLook(facts(.approval, pending: true, options: options, settling: .answer(.allow, ask: "t.2", thread: "t", clientID: ClientID())))
+        #expect(sending.shownAnswers.map(\.title) == ["Allow", "Don’t allow"] && sending.answers.isEmpty && sending.pending && sending.holdsButtons)
+        #expect(sending.sends(allow) && !sending.sends(deny))
+        let refused = InboxRowLook(facts(.approval, outcome: .refused("Sam answered this already."), options: options))
+        #expect(!refused.pending && refused.answers == refused.shownAnswers && !refused.sends(allow) && refused.note == .refused("Sam answered this already."))
+        #expect(InboxRowLook(facts(.approval)).shownAnswers.isEmpty)
     }
 
-    @Test func aRowWithAWriteUnderWayOffersNothing() {
-        let row = InboxRowLook(facts(.waits, pending: true))
-        #expect(row.pending)
-        #expect(row.acts.isEmpty && row.inline.isEmpty && row.swipe.firm == nil && row.swipe.snoozes.isEmpty)
+    /// A row settled from its buttons keeps them while its write is on its way: Mark done busy, or Snooze where a snooze is; nothing
+    /// offered elsewhere meanwhile. A row with no buttons is dimmed instead.
+    @Test func aRowsActsStandInPlaceWhileOneIsOnItsWayAndOthersOfferNothing() {
+        let done = InboxRowLook(facts(.waits, pending: true, settling: .done))
+        #expect(done.pending && done.acts.isEmpty && done.swipe.firm == nil && done.swipe.snoozes.isEmpty)
+        #expect(done.inline == [.done] && done.inlineSnoozes == Snooze.allCases.map(InboxAct.snooze) && done.holdsButtons)
+        #expect(done.sends(.done) && !done.snoozing)
+        let snoozing = InboxRowLook(facts(.limit, pending: true, settling: .snooze(.nextReply)))
+        #expect(snoozing.snoozing && snoozing.sends(.snooze(.hour)) && !snoozing.sends(.done))
+        let mention = InboxRowLook(facts(.mention, pending: true, settling: .done))
+        #expect(!mention.holdsButtons && mention.inline.isEmpty)
+    }
+
+    @Test func anAnswersBusyWordsSayTheWorkUnderWay() {
+        let titles = [
+            ChatWords.allow, ChatWords.alwaysAllow, ChatWords.dontAllow, ChatWords.answer, ChatWords.approve, ApprovalWords.approveAndSend, ApprovalWords.editFirst,
+            ApprovalWords.deny, ApprovalWords.start, ApprovalWords.notNow, InboxWords.resume, InboxWords.markDone, InboxWords.snooze, ApprovalWords.alwaysAllow(in: "sales"),
+        ]
+        #expect(titles.map(AnswerWords.busy) == [
+            "Allowing", "Allowing", "Denying", "Sending", "Approving", "Sending", "Sending", "Denying", "Starting", "Declining", "Resuming", "Marking done",
+            "Snoozing", "Allowing",
+        ])
+        #expect(AnswerWords.busy("Something new") == "Sending")
     }
 
     @Test func aFailedWriteIsSaidWithWhatToDoAboutIt() {

@@ -214,7 +214,7 @@ final class ThreadModel {
     /// `activity` opens the sheet of what is happening, `editFirst` the screen's Edit first over an ask's post, `parent` goes to the
     /// thread a sub-thread was started from, `push` opens a sub-thread.
     func chat(
-        for screen: ThreadScreen, shown: StillShown = StillShown(), atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
+        for screen: ThreadScreen?, shown: StillShown = StillShown(), atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
         editFirst: @escaping @MainActor (EditFirst) -> Void = { _ in }, parent: @escaping @MainActor () -> Void = {},
         opens: @escaping @MainActor (ThreadRef.Opens) -> Void = { _ in }, push: @escaping @MainActor (String) -> Void
     ) -> ThreadChat {
@@ -238,18 +238,27 @@ final class ThreadModel {
         actions.openRef = opens
         actions.thread = id
         actions.shown = shown
-        let working = screen.members?.agents.first { $0.state == .working }?.name
-        let queueing = screen.composer.sendOrQueue
+        let working = screen?.members?.agents.first { $0.state == .working }?.name
+        let queueing = screen?.composer.sendOrQueue ?? false
+        let lines = screen?.lines.filter { $0.key != .speaking } ?? []
+        let activity = screen.flatMap { self.activity(for: $0) }
         return ThreadChat(
-            thread: id, lines: screen.lines.filter { $0.key != .speaking }, quiet: screen.quiet, speaking: { [session] in
+            thread: id, lines: lines, quiet: screen?.quiet, speaking: { [session] in
                 session.watch(.spoken)
                 return session.store.speakingLine()
-            }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), activity: self.activity(for: screen), composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
+            }, working: working, older: screen?.older ?? false, olderFailed: Self.olderFailure(screen?.failed), activity: activity, composer: composerFacts(for: screen), mentions: mentions(),
             references: finder.source, drafts: ComposerDrafts(drafts), actions: actions,
             loadOlder: { [id] in if store.failed[.thread(id)] != nil { store.retry(.thread(id)) } else { store.older() } },
             send: { [weak self] (message: ComposerMessage) -> Void in self?.send(message.markdown, queueing: queueing, refs: message.refs) },
-            stop: { store.interrupt() }, atEnd: atEnd
+            stop: { store.interrupt() }, atEnd: atEnd, waiting: screen == nil
         )
+    }
+
+    /// The composer as `screen` offers it; while the thread is first read (none), the same one-line box, its words kept in the
+    /// thread's draft as they are typed, and Send off: a post goes to a thread the store holds, and it holds none yet.
+    func composerFacts(for screen: ThreadScreen?) -> ComposerFacts {
+        guard let screen else { return ComposerFacts(placeholder: ThreadWords.compactMessage, canPost: false) }
+        return ComposerFacts(composerSpec(for: screen))
     }
 
     /// What the conversation says at its top when the read of older messages failed: the Mac's words (a title, then why).

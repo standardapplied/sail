@@ -159,12 +159,17 @@ public enum ChannelName {
         return name.count > most ? .length : nil
     }
 
-    /// `name` as near as it can keep the rule: its ends' spaces trimmed, lowercased, a space or an underscore a dash, any other
-    /// character the rule does not take left out, its leading dashes too, cut at ``most``, and a trailing dash it did not end in left
-    /// out.
+    /// `name` as it is typed, mended where typing can mend it: lowercased, a space or an underscore a dash. What the rule takes no
+    /// mend for (another character, a leading dash, a name too long) is left for ``broken(_:)`` to say.
+    public static func typed(_ name: String) -> String {
+        String(name.lowercased().map { $0 == " " || $0 == "_" ? "-" : $0 })
+    }
+
+    /// `name` as near as it can keep the rule: its ends' spaces trimmed, mended as typed (``typed(_:)``), any other character the
+    /// rule does not take left out, its leading dashes too, cut at ``most``, and a trailing dash it did not end in left out.
     public static func kept(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dashed = trimmed.lowercased().map { $0 == " " || $0 == "_" ? "-" : $0 }
+        let dashed = typed(trimmed)
         let taken = String(dashed.filter { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }.drop { $0 == "-" }.prefix(most))
         guard !trimmed.hasSuffix("-") else { return taken }
         return String(taken.reversed().drop { $0 == "-" }.reversed())

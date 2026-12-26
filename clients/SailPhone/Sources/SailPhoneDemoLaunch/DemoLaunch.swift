@@ -51,6 +51,15 @@ import SailTouchChat
 ///     -members-many               every channel holds 128 members, for a pile whose count passes two digits
 ///     -members-hang               the demo server never answers a channel's members, for People and agents while they are read
 ///     -inbox-refuses              the demo server refuses every answer to an ask and every resume, in the recorded refusal's words
+///     -inbox-answer               the Inbox's first row that answers an agent's ask itself has its first answer pressed
+///     -inbox-hangs                the demo server never answers what settles an item from its row, for a frame of a busy button
+///     -newchannel                 Home opens with New channel up
+///     -newchannel-name TEXT       ... with TEXT typed in its name
+///     -newchannel-create          ... and Create channel pressed as it shows
+///     -newchannel-hangs           the demo server never answers a new channel; -newchannel-refuses refuses it in the recorded
+///                                 words of a name another channel holds (type "taken")
+///     -reads-hang channel|thread  the demo server never answers the first read of a channel's threads, or of a thread, for a
+///                                 frame of the page's skeleton
 ///     -members                    a channel's page or a thread opens with People and agents up
 ///     -members-large              ... at its large height
 ///     -channel-earlier            a channel's page opens with its Earlier threads shown
@@ -135,6 +144,12 @@ public struct DemoLaunch: Equatable, Sendable {
     public var quietFolds = false
     /// `-inbox-refuses`: the demo server refuses every answer to an ask and every resume.
     public var refuses = false
+    /// `-inbox-hangs`: the demo server never answers what settles an item from its row.
+    public var hangsInbox = false
+    /// `-newchannel-hangs`, `-newchannel-refuses`: how the demo server answers a new channel, where not as recorded.
+    public var newChannel: NewChannelScript.Mode?
+    /// `-reads-hang`: the first read the demo server never answers.
+    public var hangsReads: HangingReads.Mode?
     /// `-members-many`: every channel holds 128 members.
     public var manyMembers = false
     /// `-members-hang`: the demo server never answers a channel's members.
@@ -208,6 +223,14 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-press": app.inbox.pressesFirst = true
             case "-inbox-edit": app.inbox.editsFirst = true
             case "-inbox-refuses": refuses = true
+            case "-inbox-answer": app.inbox.answersFirst = true
+            case "-inbox-hangs": hangsInbox = true
+            case "-newchannel": app.channels.newChannel = app.channels.newChannel ?? NewChannelLaunch()
+            case "-newchannel-name": app.channels.newChannel = NewChannelLaunch(typed: arguments.next() ?? "", creates: app.channels.newChannel?.creates == true)
+            case "-newchannel-create": app.channels.newChannel = NewChannelLaunch(typed: app.channels.newChannel?.typed ?? "", creates: true)
+            case "-newchannel-hangs": newChannel = .hangs
+            case "-newchannel-refuses": newChannel = .refuses
+            case "-reads-hang": hangsReads = arguments.next().flatMap(HangingReads.Mode.init(rawValue:))
             case "-members-many": manyMembers = true
             case "-members-hang": hangsMembers = true
             case "-members": app.channels.members = true
@@ -405,6 +428,9 @@ public struct DemoLaunch: Equatable, Sendable {
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer))
         if refuses { scripts.append(InboxRefusals()) }
+        if hangsInbox { scripts.append(InboxHangs()) }
+        if let newChannel { scripts.append(NewChannelScript(newChannel)) }
+        if let hangsReads { scripts.append(HangingReads(hangsReads)) }
         if manyMembers { scripts.append(ManyMembers()) }
         if hangsMembers { scripts.append(HangingMembers()) }
         if refusesThreads { scripts.append(ThreadStartRefusals()) }

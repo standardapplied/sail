@@ -33,6 +33,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var searchRecents: [String] = []
     /// A channel's page opens its search, narrowed to it, as it shows.
     public var searchOpens = false
+    /// Home opens with New channel up, as this says.
+    public var newChannel: NewChannelLaunch?
 
     public enum Activity: Equatable, Sendable {
         case medium, large

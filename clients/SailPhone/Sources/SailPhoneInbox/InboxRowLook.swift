@@ -1,5 +1,6 @@
 import SailDesign
 import SailPanels
+import SailSession
 
 /// What a row of the Inbox says and offers, as the phone draws it: the model's ``InboxRowFacts`` read once into the words and acts a
 /// row view shows, so the view holds no rule of its own. A row that settles what its item asks (``InboxAsk``) says it as the board
@@ -12,16 +13,23 @@ struct InboxRowLook: Equatable {
     let status: Status?
     /// The title at full weight: something in its thread the person has not read.
     let unread: Bool
-    /// A write of it is under way: dimmed, and nothing offered.
+    /// A write of it is under way: its buttons off, the one on its way busy; a row with none dimmed; nothing offered elsewhere.
     let pending: Bool
     /// The row asks the person: its glyph is the one flare.
     let asks: Bool
-    /// Buttons under the row, for what can be settled without opening its thread: the acts its kind allows.
+    /// Buttons under the row, for what can be settled without opening its thread: the firm acts its kind allows, and Snooze with
+    /// its ways; held in place while a write of it is under way.
     let inline: [InboxAct]
+    let inlineSnoozes: [InboxAct]
     /// Under a swipe from the trailing edge: Mark done or Reopen, and Snooze where it has its ways.
     let swipe: Swipe
-    /// The answers of its ask its row gives itself, as the ask's card words them; none where it is answered in its thread.
+    /// The answers of its ask its row gives itself, as the ask's card words them, while they may be pressed; none where it is
+    /// answered in its thread.
     let answers: [InboxAnswer]
+    /// Those answers as its buttons stand under it, held in place while a write of it is under way.
+    let shownAnswers: [InboxAnswer]
+    /// The write under way, or taken and waiting for the item to leave: which of its buttons is busy.
+    let settling: InboxWrite.Kind?
     /// Every act, for the long press and for VoiceOver.
     let acts: [InboxAct]
     /// What became of a write of it that failed, to say under it.
@@ -42,6 +50,30 @@ struct InboxRowLook: Equatable {
         let sending: InboxAskAction?
         /// Whether its actions may be pressed: none is on its way or taken.
         let open: Bool
+    }
+
+    /// Whether the row holds buttons in place, which say a write under way themselves; a row with none is dimmed through one.
+    var holdsButtons: Bool {
+        ask != nil || !shownAnswers.isEmpty || !inline.isEmpty || !inlineSnoozes.isEmpty
+    }
+
+    /// Whether `answer` is the one on its way.
+    func sends(_ answer: InboxAnswer) -> Bool {
+        if case let .answer(sent, _, _, _)? = settling { sent == answer.answer } else { false }
+    }
+
+    /// Whether `act` is the one on its way: Mark done or Reopen, or a snooze, whichever way.
+    func sends(_ act: InboxAct) -> Bool {
+        switch (act, settling) {
+        case (.done, .done?), (.reopen, .reopen?): true
+        case (.snooze, _): snoozing
+        default: false
+        }
+    }
+
+    /// Whether a snooze of it is on its way, which its Snooze menu says.
+    var snoozing: Bool {
+        if case .snooze? = settling { true } else { false }
     }
 
     struct Swipe: Equatable {
@@ -81,7 +113,11 @@ struct InboxRowLook: Equatable {
         acts = facts.acts
         answers = facts.answers
         swipe = Swipe(firm: acts.first { $0.snooze == nil }, snoozes: acts.filter { $0.snooze != nil })
-        inline = [.waits, .limit].contains(facts.kind) ? acts.filter { $0.snooze == nil } : []
+        let settledInline = [.waits, .limit].contains(facts.kind) ? facts.offeredActs : []
+        inline = settledInline.filter { $0.snooze == nil }
+        inlineSnoozes = settledInline.filter { $0.snooze != nil }
+        shownAnswers = facts.offeredAnswers
+        settling = facts.settling
         ask = facts.ask.map { ask in
             let actions = ask.actions
             return Ask(

@@ -252,9 +252,13 @@ private extension View {
     }
 }
 
-/// The top of a conversation with older lines to read: a spinner while they are asked for, and where the read failed its reason and
-/// Try again, which asks once more.
+/// The top of a conversation with older lines to read: two messages' skeleton while they are asked for, standing still, and where
+/// the read failed its reason and Try again, which asks once more.
 private struct OlderRow: View {
+    /// The shape that stands for the older lines on their way.
+    static let reading: [SkeletonRow] = [.message(lines: 1), .message(lines: 2)]
+    static let said = "Reading older messages"
+
     let failed: String?
     let retry: () -> Void
     @Environment(\.look) private var look
@@ -274,8 +278,10 @@ private struct OlderRow: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+            TouchSkeletonRows(Self.reading)
+                .padding(.top, ConversationMeasure.gap)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.said)
         }
     }
 }

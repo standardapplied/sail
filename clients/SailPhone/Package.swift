@@ -191,6 +191,7 @@ let package = Package(
             name: "SailPhoneInboxTests",
             dependencies: [
                 "SailPhoneInbox", "SailPhoneSession", "SailPhoneSessionDemo", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession"),
+                "SailTouchChat", kit("SailChat"),
             ],
             swiftSettings: strict
         ),

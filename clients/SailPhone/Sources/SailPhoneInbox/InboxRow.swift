@@ -49,9 +49,9 @@ struct InboxRow: View {
                         .padding(.top, 2)
                     AskActs(ask: ask, settle: settle)
                         .padding(.top, Look.Space.s)
-                } else if !row.inline.isEmpty || !row.answers.isEmpty, !row.pending {
-                    InlineActs(answers: row.answers, acts: row.inline, snoozes: row.swipe.snoozes, act: act, answer: answer)
-                        .padding(.top, Look.Space.xs)
+                } else if row.holdsButtons {
+                    InlineActs(row: row, act: act, answer: answer)
+                        .padding(.top, Look.Space.s)
                 }
                 if let note = row.note {
                     Note(note: note, id: row.id) { resolve(note) }
@@ -63,7 +63,7 @@ struct InboxRow: View {
         .padding(.horizontal, Look.Space.l)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(selected ? Color(look.fillChosen) : .clear)
-        .opacity(row.pending && row.ask == nil ? Look.dim : 1)
+        .opacity(row.pending && !row.holdsButtons ? Look.dim : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(row.voice)
@@ -86,11 +86,10 @@ struct InboxRow: View {
 
 /// The actions of a row that settles what its item asks: the primary in ink and the next outlined, side by side, the rest under a
 /// ⋯ at the trailing end; the primary on a line of its own where they do not fit. Each is off while one is on its way, and the one on
-/// its way shows a spinner.
+/// its way is busy in place, the ⋯ where it is one of those it holds (``AnswerButton``, the thread's card's own).
 private struct AskActs: View {
     let ask: InboxRowLook.Ask
     let settle: (InboxAskAction.Does) -> Void
-    @Environment(\.look) private var look
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -107,12 +106,9 @@ private struct AskActs: View {
     }
 
     private func button(_ action: InboxAskAction) -> some View {
-        Button { settle(action.does) } label: {
-            BusyLabel(action.title, busy: ask.sending == action)
-        }
-        .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
-        .disabled(!ask.open)
-        .accessibilityIdentifier("inbox.ask." + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
+        AnswerButton(action.title, primary: action.primary, sending: ask.sending == action) { settle(action.does) }
+            .disabled(!ask.open)
+            .accessibilityIdentifier("inbox.ask." + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
 
     @ViewBuilder private var more: some View {
@@ -120,11 +116,7 @@ private struct AskActs: View {
             Menu {
                 ForEach(ask.more) { action in Button(action.title) { settle(action.does) } }
             } label: {
-                Image(systemName: "ellipsis")
-                    .sailSymbol(.l, weight: .semibold)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: Look.Size.bar, height: Look.Size.bar)
-                    .contentShape(Rectangle())
+                MoreAnswersLabel(busy: ask.more.contains { $0 == ask.sending }, edged: false)
             }
             .disabled(!ask.open)
             .tip(InboxWords.more)
@@ -133,47 +125,42 @@ private struct AskActs: View {
     }
 }
 
-/// The buttons under a row that can be settled there: each firm act, and Snooze with its ways in a menu.
+/// The buttons under a row that can be settled there: the answers of its ask, the one to give in ink as its card in the thread has
+/// it, then each firm act, outlined, and Snooze with its ways in a menu. While a write of it is on its way they stand where they
+/// are, off, and the one on its way is busy in place; refused, they are on again.
 private struct InlineActs: View {
-    let answers: [InboxAnswer]
-    let acts: [InboxAct]
-    let snoozes: [InboxAct]
+    let row: InboxRowLook
     let act: (InboxAct) -> Void
     let answer: (InboxAnswer) -> Void
     @Environment(\.look) private var look
 
     var body: some View {
-        buttons
-    }
-
-    private var buttons: some View {
         Wrapping(spacing: Look.Space.s) {
-            ForEach(answers) { one in
-                Button { answer(one) } label: {
-                    Text(one.title).sailText(.label).lineLimit(1).fixedSize().foregroundStyle(Color(look.text)).padding(.horizontal, Look.Space.m).frame(minHeight: 36)
-                }
-                .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("inbox.answer.\(one.id)")
+            ForEach(row.shownAnswers) { one in
+                AnswerButton(one.title, primary: one.decision == .allow, sending: row.sends(one)) { answer(one) }
+                    .accessibilityIdentifier("inbox.answer.\(one.id)")
             }
-            ForEach(acts, id: \.id) { one in
-                Button { act(one) } label: {
-                    Text(one.title).sailText(.label).lineLimit(1).fixedSize().foregroundStyle(Color(look.text)).padding(.horizontal, Look.Space.m).frame(minHeight: 36)
-                }
-                .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("inbox.act.\(one.id)")
+            ForEach(row.inline, id: \.id) { one in
+                AnswerButton(one.title, primary: false, sending: row.sends(one)) { act(one) }
+                    .accessibilityIdentifier("inbox.act.\(one.id)")
             }
-            if !snoozes.isEmpty {
+            if !row.inlineSnoozes.isEmpty {
                 Menu {
-                    ForEach(snoozes, id: \.id) { way in Button(way.title) { act(way) } }
+                    ForEach(row.inlineSnoozes, id: \.id) { way in Button(way.title) { act(way) } }
                 } label: {
-                    Text(InboxWords.snooze).sailText(.label).lineLimit(1).fixedSize().foregroundStyle(Color(look.textSecondary)).padding(.horizontal, Look.Space.m).frame(minHeight: 36)
+                    BusyLabel(InboxWords.snooze, busy: row.snoozing, saying: AnswerWords.busy(InboxWords.snooze))
+                        .sailText(.label)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .tint(Color(look.textSecondary))
+                        .padding(.horizontal, Look.Space.m)
+                        .frame(minHeight: Look.Size.bar)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("inbox.snooze")
             }
         }
-        .buttonStyle(.borderless)
+        .disabled(row.pending)
     }
 }
 
