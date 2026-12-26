@@ -47,7 +47,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case skill = "book"
     case integration = "puzzlepiece.extension"
     case environment = "shippingbox"
-    case computer = "desktopcomputer"
+    /// A computer: a screen on a stand, its face cleared where it is drawn (``shadesItsFace``).
+    case computer = "display"
     case subThreads = "arrow.triangle.branch"
     /// An artifact by its kind (WIRE.md section 4za): a document is ``document``, a page ``globe``.
     case docText = "doc.text"
@@ -60,6 +61,12 @@ public enum Symbol: String, CaseIterable, Sendable {
     case share = "square.and.arrow.up"
     case link
     case trash
+
+    /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
+    /// that layer is cleared, so it is an outline as every other symbol is.
+    public var shadesItsFace: Bool {
+        self == .computer
+    }
 
     /// Points along the line, so it is mirrored right to left.
     public var mirrors: Bool {

@@ -127,3 +127,12 @@ public enum TouchBar {
         bar.compactScrollEdgeAppearance = dressed
     }()
 }
+
+public extension View {
+    /// A kit symbol drawn in `ink`, an outline as every symbol is: one that shades its face (``Symbol/shadesItsFace``) has that layer
+    /// cleared, any other is drawn in the one colour.
+    func symbolInk(_ symbol: Symbol, _ ink: Color) -> some View {
+        symbolRenderingMode(symbol.shadesItsFace ? .palette : .monochrome)
+            .foregroundStyle(ink, symbol.shadesItsFace ? Color.clear : ink)
+    }
+}

@@ -485,9 +485,9 @@ private struct ComputerRow: View {
     var body: some View {
         Button(action: open) {
             SheetRow(title: computer.title) {
-                Image(systemName: "apple.terminal")
+                Image(systemName: Symbol.computer.rawValue)
                     .sailSymbol(.xl)
-                    .foregroundStyle(Color(look.textSecondary))
+                    .symbolInk(.computer, Color(look.textSecondary))
                     .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
             } detail: {
                 Detail(words: computer.detail)

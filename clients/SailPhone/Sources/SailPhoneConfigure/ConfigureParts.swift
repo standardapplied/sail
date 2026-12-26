@@ -73,7 +73,7 @@ struct ConfigureSymbol: View {
     var body: some View {
         Image(systemName: symbol.rawValue)
             .sailSymbol(.l)
-            .foregroundStyle(Color(look.textSecondary))
+            .symbolInk(symbol, Color(look.textSecondary))
             .accessibilityHidden(true)
     }
 }
