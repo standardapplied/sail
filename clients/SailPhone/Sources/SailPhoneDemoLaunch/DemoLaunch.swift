@@ -93,7 +93,8 @@ import SailTouchChat
 ///                                 answering the first search and never a later one
 ///     -refs-files found|stopped|starting|none   the demo computer's thread's `@` list (thread:00000000-0000-7000-8000-000000000725)
 ///                                 finds the demo's files (``DemoFilesDoor``) as its computer runs; offers Start as it is stopped,
-///                                 busy as it starts; or no files, as a person who is not its owner sees it
+///                                 busy as it starts; or no files, as a person who is not its owner sees it. It sets the demo
+///                                 computer's state as -computer does: of the two, the later flag wins
 ///     -place configure            Configure, from the drawer; configure:computers, configure:skills, configure:integrations its
 ///                                 pages over it, configure:skill:ID a skill's page over Skills (the demo's skills are
 ///                                 skill_demo_1 to skill_demo_5, ``DemoFoundations``); environment the first channel's Environment
@@ -101,7 +102,8 @@ import SailTouchChat
 ///     -fake-foundations full|empty|failed|loading   the demo's computers, skills and integrations: a company's worth, none, refused,
 ///                                 never answered (default full)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
-///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none
+///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none; with neither (or any
+///                                 other word), the day's spend as the server recorded it
 ///     -configure-find TEXT        Skills opens with TEXT in its find field
 ///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
@@ -109,7 +111,8 @@ import SailTouchChat
 ///     -place computer:THREAD      a thread's computer over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
 ///                                 (PATH under the computer's folder) over Files; file:THREAD/PATH a file's reader over its folder (the
 ///                                 demo's computer is thread:00000000-0000-7000-8000-000000000725, ``DemoComputer``)
-///     -computer running|stopped|starting|failed|none|behind|other|clean   the demo computer's state (``DemoComputer/Mode``)
+///     -computer running|stopped|starting|failed|none|behind|other|clean   the demo computer's state (``DemoComputer/Mode``);
+///                                 the later of it and -refs-files wins
 ///     -computer-delete            the computer's page opens with Delete computer's sheet up
 ///     -files ok|slow|lost         how the demo's files answer: at once, never, or losing the connection once it opened
 ///     -files-find TEXT            Files opens with TEXT in Find
@@ -237,7 +240,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-search": search = arguments.next().flatMap(DemoSearch.Mode.init(rawValue:)) ?? .found
             case "-fake-foundations": foundations = arguments.next().flatMap(DemoFoundations.Mode.init(rawValue:)) ?? .full
             case "-fake-environment": environments = arguments.next().flatMap(DemoFoundations.Environment.init(rawValue:)) ?? .current
-            case "-fake-spend": spend = arguments.next().flatMap(DemoFoundations.Spend.init(rawValue:)) ?? .capped
+            case "-fake-spend": spend = arguments.next().flatMap(DemoFoundations.Spend.init(rawValue:)) ?? .recorded
             case "-configure-find": app.configure.finding = arguments.next()
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
