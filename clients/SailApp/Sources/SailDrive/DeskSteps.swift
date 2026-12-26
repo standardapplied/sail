@@ -38,7 +38,7 @@ actor GoldenDesk: Transport {
     static let wire: [(route: String, name: String)] = {
         let channel = "/v1/channels/00000000-0000-7000-8000-000000000001", thread = "/v1/threads/00000000-0000-7000-8000-000000000002"
         return [
-            ("GET /v1/me", "me"), ("GET \(channel)/threads?limit=50", "channel-threads-first-page"), ("GET \(channel)/threads?before=MjU&limit=50", "channel-threads-next-page"),
+            ("GET /v1/me", "me"), ("GET \(channel)/threads?limit=50", "channel-threads-first-page"), ("GET \(channel)/threads?before=MzE&limit=50", "channel-threads-next-page"),
             ("GET \(channel)/members", "channel-members"), ("GET \(thread)", "thread"), ("GET \(thread)/messages?limit=50", "thread-messages"),
             ("POST \(thread)/messages", "message-posted"), ("POST \(channel)/threads", "thread-created"),
         ]
