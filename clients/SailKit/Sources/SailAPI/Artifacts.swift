@@ -13,7 +13,7 @@ public struct Artifact: Codable, Equatable, Sendable, Identifiable {
     public let kind: Open<Kind>
     public let mimeType: String
     public let filename: String
-    /// The SHA-256 of its bytes, which its content's `ETag` is: the bytes of an artifact never change.
+    /// The SHA-256 of its bytes, which its content's `ETag` is (immutable for standard artifacts; widget artifacts may be updated in place with `Cache-Control: private, no-cache`).
     public let contentHash: String
     public let sizeBytes: Int
     public let scope: Open<Scope>
@@ -53,7 +53,7 @@ public struct Artifact: Codable, Equatable, Sendable, Identifiable {
         self.updatedAt = updatedAt
     }
 
-    /// The kinds the server files an artifact under (`artifacts.kind`).
+    /// The kinds the server files an artifact under (`artifacts.kind`). Newer kinds such as `"widget"` decode as `.unknown("widget")` until the UI adopts them.
     public enum Kind: String, CaseIterable, Sendable {
         case doc, sheet, slides, pdf, html, code, image, data, file
     }
@@ -126,6 +126,116 @@ public struct ArtifactDeleted: Codable, Equatable, Sendable {
     }
 }
 
+/// Persisted JSON state of a sandboxed interactive HTML widget (WIRE.md section 4zq, R1), as `GET` and `PUT /v1/artifacts/{id}/state` answer it.
+public struct WidgetState: Codable, Equatable, Sendable {
+    public let artifactID: String
+    public let version: Int64
+    public let state: [String: JSONValue]
+    public let updatedBy: String
+    public let updatedAt: Date
+
+    public init(artifactID: String, version: Int64, state: [String: JSONValue], updatedBy: String, updatedAt: Date) {
+        self.artifactID = artifactID
+        self.version = version
+        self.state = state
+        self.updatedBy = updatedBy
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, state
+        case artifactID = "artifact_id"
+        case updatedBy = "updated_by"
+        case updatedAt = "updated_at"
+    }
+}
+
+/// What `widget.state.changed` tells an artifact's audience (WIRE.md section 4zq, R1).
+public struct WidgetStateChanged: Codable, Equatable, Sendable {
+    public let artifactID: String
+    public let channelID: String?
+    public let threadID: String?
+    public let version: Int64
+    public let state: [String: JSONValue]
+    public let updatedBy: String
+    public let updatedAt: Date
+
+    public init(
+        artifactID: String, channelID: String? = nil, threadID: String? = nil, version: Int64,
+        state: [String: JSONValue], updatedBy: String, updatedAt: Date
+    ) {
+        self.artifactID = artifactID
+        self.channelID = channelID
+        self.threadID = threadID
+        self.version = version
+        self.state = state
+        self.updatedBy = updatedBy
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, state
+        case artifactID = "artifact_id"
+        case channelID = "channel_id"
+        case threadID = "thread_id"
+        case updatedBy = "updated_by"
+        case updatedAt = "updated_at"
+    }
+}
+
+/// What a `409 Conflict` from `PUT /v1/artifacts/{id}/state` carries alongside the refusal: the server's current `version` and `state`.
+public struct WidgetStateConflict: Decodable, Equatable, Sendable {
+    public let error: Refusal
+    public let version: Int64
+    public let state: [String: JSONValue]
+
+    public init(error: Refusal, version: Int64, state: [String: JSONValue]) {
+        self.error = error
+        self.version = version
+        self.state = state
+    }
+}
+
+/// The outcome of `PUT /v1/artifacts/{id}/state`: the saved state at its cursor, or a `409 Conflict` with the server's current version and state.
+public enum WidgetStateUpdateResult: Equatable, Sendable {
+    case updated(WidgetState, cursor: Cursor)
+    case conflict(WidgetStateConflict)
+}
+
+private struct WidgetStateReplaceBody: Encodable {
+    let expectedVersion: Int64?
+    let state: [String: JSONValue]
+
+    private enum CodingKeys: String, CodingKey {
+        case state
+        case expectedVersion = "expected_version"
+    }
+}
+
+private struct WidgetStatePatchBody: Encodable {
+    let expectedVersion: Int64?
+    let patch: [String: JSONValue]
+
+    private enum CodingKeys: String, CodingKey {
+        case patch
+        case expectedVersion = "expected_version"
+    }
+}
+
+private struct WidgetActionBody: Encodable {
+    let clientID: ClientID
+    let action: String
+    let text: String?
+    let payload: [String: JSONValue]?
+    let when: Delivery?
+    let mentions: [String]?
+
+    private enum CodingKeys: String, CodingKey {
+        case action, text, payload, when, mentions
+        case clientID = "client_id"
+    }
+}
+
 extension Route {
     package static let artifacts = ["v1", "artifacts"]
 
@@ -133,8 +243,49 @@ extension Route {
         artifacts + [id]
     }
 
+    package static func widgetState(_ id: String) -> [String] {
+        artifact(id) + ["state"]
+    }
+
     package static func artifacts(thread id: String) -> [String] {
         thread(id) + ["artifacts"]
+    }
+}
+
+extension Endpoint where Response == WidgetState {
+    /// Reads the persisted JSON state of widget `id`.
+    public static func widgetState(_ id: String) -> Self {
+        Self(.get, Route.widgetState(id))
+    }
+
+    /// Replaces the persisted JSON state of widget `id`, optionally guarded by `expectedVersion`.
+    public static func replaceWidgetState(
+        _ id: String, state: [String: JSONValue], expectedVersion: Int64? = nil
+    ) throws(SailError) -> Self {
+        let body = WidgetStateReplaceBody(expectedVersion: expectedVersion, state: state)
+        return Self(.put, Route.widgetState(id), body: try SailJSON.encode(body))
+    }
+
+    /// Applies an RFC 7396 JSON Merge Patch to the persisted state of widget `id`, optionally guarded by `expectedVersion`.
+    public static func patchWidgetState(
+        _ id: String, patch: [String: JSONValue], expectedVersion: Int64? = nil
+    ) throws(SailError) -> Self {
+        let body = WidgetStatePatchBody(expectedVersion: expectedVersion, patch: patch)
+        return Self(.put, Route.widgetState(id), body: try SailJSON.encode(body))
+    }
+}
+
+extension Endpoint where Response == PostAnswer {
+    /// Posts a structured `widget_action` message from widget `id` into its thread, waking the thread's agent when permitted.
+    public static func widgetAction(
+        _ id: String, clientID: ClientID, action: String, text: String? = nil,
+        payload: [String: JSONValue]? = nil, when: Delivery? = nil, mentions: [String] = []
+    ) throws(SailError) -> Self {
+        let body = WidgetActionBody(
+            clientID: clientID, action: action, text: text, payload: payload, when: when,
+            mentions: mentions.isEmpty ? nil : mentions
+        )
+        return Self(.post, Route.artifact(id), action: "action", body: try SailJSON.encode(body))
     }
 }
 
@@ -160,6 +311,24 @@ extension Endpoint where Response == NoContent {
 }
 
 extension SailClient {
+    /// Replaces or patches widget `id`'s state via `endpoint`, returning `.conflict` on `409` with the server's current `version` and `state`.
+    public func updateWidgetState(_ endpoint: Endpoint<WidgetState>) async throws(SailError) -> WidgetStateUpdateResult {
+        let answer = try await transport.send(authorized(endpoint.request))
+        if answer.status == 409 {
+            return .conflict(try SailJSON.decode(WidgetStateConflict.self, from: answer.body, route: endpoint.request.route))
+        }
+        do throws(SailError) {
+            let saved = try endpoint.decode(answer)
+            guard let cursor = answer.position.flatMap(Cursor.init(header:)) else {
+                throw .undecodable(Undecodable(route: endpoint.request.route, field: "Seq", reason: "the header is missing or not a number"))
+            }
+            return .updated(saved, cursor: cursor)
+        } catch {
+            try sessionEnded(by: error)
+            throw error
+        }
+    }
+
     /// The most bytes of one artifact the server holds (`ArtifactStore.MAX_ARTIFACT_BYTES`), past which no download goes on.
     public static let artifactCeiling = 50 * 1024 * 1024
 

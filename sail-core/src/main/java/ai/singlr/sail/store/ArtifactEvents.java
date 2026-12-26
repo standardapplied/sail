@@ -119,7 +119,7 @@ final class ArtifactEvents {
 
   static long emitDeleted(
       Sqlite db, StreamLog streamLog, ArtifactStore.Artifact existing, Instant now) {
-    var audience = audienceForDelete(db, existing);
+    var audience = audienceForArtifact(db, existing);
     var scope = existing.scope();
     var payload = new LinkedHashMap<String, Object>();
     payload.put("id", existing.id());
@@ -134,7 +134,14 @@ final class ArtifactEvents {
     return streamLog.append(audience, StreamLog.EventType.ARTIFACT_DELETED, payload, now);
   }
 
-  private static StreamLog.Audience audienceForDelete(Sqlite db, ArtifactStore.Artifact existing) {
+  static long emitUpdated(
+      Sqlite db, StreamLog streamLog, ArtifactStore.Artifact updated, Instant now) {
+    var audience = audienceForArtifact(db, updated);
+    return streamLog.append(
+        audience, StreamLog.EventType.ARTIFACT_PUBLISHED, updated.toWire(), now);
+  }
+
+  static StreamLog.Audience audienceForArtifact(Sqlite db, ArtifactStore.Artifact existing) {
     if (existing.scope() == ArtifactKinds.Scope.PERSON) {
       return StreamLog.Audience.personOnly(existing.ownerId());
     }

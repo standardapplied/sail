@@ -26,7 +26,8 @@ public final class CompanySkill {
       - `%s` — list owner's Inbox
       - `%s` — list connectors & tools
       - `%s [--json '<args>'] [--workspace-file <f> | --artifact <id>] [--in <f>] [--out <f>]` — invoke connector (writes gate in Inbox)
-      - `%s <path> --title <t> [--scope thread|channel|company|person]` — publish artifact
+      - `%s <path> --title <t> [--kind widget] [--artifact-id <id>] [--state-file <f>] [--reset-state] [--scope thread|channel|company|person]` — publish artifact or interactive HTML widget
+      - `%s` — read a widget's persisted JSON state
       - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child thread (depth <= 2)
       - `%s [--mention <id>...]` — post message (cross-thread gates in Inbox)
       - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
@@ -42,6 +43,7 @@ public final class CompanySkill {
               OperatorCommand.client("company connectors"),
               OperatorCommand.client("company connector call <connector> <tool>"),
               OperatorCommand.client("company artifact publish"),
+              OperatorCommand.client("company widget state <artifact_id>"),
               OperatorCommand.client("company spawn"),
               OperatorCommand.client("company post <thread_id> <text>"),
               OperatorCommand.client("company task set <thread_id>"),

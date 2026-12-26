@@ -81,6 +81,20 @@ public final class MessagingLimits {
     return requireUuid(token, "Claim token");
   }
 
+  public static ThreadMessages.ReplyWhen requireReplyWhen(ThreadMessages.ReplyWhen when) {
+    if (when == null) {
+      throw new IllegalArgumentException("Reply when is required.");
+    }
+    return when;
+  }
+
+  public static String requireOptionalDetail(String detailJson) {
+    if (detailJson != null && detailJson.length() > DETAIL_MAX) {
+      throw new IllegalArgumentException("Message detail exceeds maximum length.");
+    }
+    return detailJson;
+  }
+
   public static long requireLimitCents(long cents) {
     if (cents < TASK_LIMIT_CENTS_MIN || cents > TASK_LIMIT_CENTS_MAX) {
       throw new IllegalArgumentException(

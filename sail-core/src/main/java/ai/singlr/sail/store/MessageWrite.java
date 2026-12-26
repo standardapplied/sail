@@ -167,4 +167,18 @@ final class MessageWrite {
             payload, read.channelId(), access.channelUnread(read.channelId(), personId)),
         now);
   }
+
+  static boolean samePosted(
+      ThreadMessages.Message prior,
+      String text,
+      ThreadMessages.ReplyWhen when,
+      List<String> mentions,
+      List<MessageRefs.Ref> refs,
+      String detailJson) {
+    return java.util.Objects.equals(prior.text(), text)
+        && prior.replyWhen() == when
+        && prior.mentions().equals(mentions)
+        && prior.refs().equals(refs)
+        && java.util.Objects.equals(prior.detail(), detailJson);
+  }
 }

@@ -18,6 +18,11 @@ public final class JsonBody {
   private JsonBody() {}
 
   public static Map<String, Object> readMap(HttpExchange exchange) throws IOException {
+    return readMap(exchange, MAX_BYTES);
+  }
+
+  public static Map<String, Object> readMap(HttpExchange exchange, int maxBytes)
+      throws IOException {
     var contentType = exchange.getRequestHeaders().getFirst("Content-Type");
     if (contentType != null && !contentType.toLowerCase().startsWith("application/json")) {
       throw new ApiException(
@@ -25,8 +30,8 @@ public final class JsonBody {
           "Requests with a body must use application/json.",
           "Set Content-Type to application/json.");
     }
-    var bytes = exchange.getRequestBody().readNBytes(MAX_BYTES + 1);
-    if (bytes.length > MAX_BYTES) {
+    var bytes = exchange.getRequestBody().readNBytes(maxBytes + 1);
+    if (bytes.length > maxBytes) {
       throw new ApiException(
           ErrorCode.REQUEST_TOO_LARGE, "Request body is too large.", "Send a smaller JSON body.");
     }

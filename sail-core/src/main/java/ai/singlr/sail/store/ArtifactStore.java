@@ -30,6 +30,7 @@ import java.util.Optional;
 public final class ArtifactStore {
 
   public static final long MAX_ARTIFACT_BYTES = 50L * 1024 * 1024;
+  public static final long MAX_WIDGET_BYTES = 2L * 1024 * 1024;
   public static final int DEFAULT_LIMIT = 50;
   public static final int MAX_LIMIT = 100;
   private static final int MAX_TITLE_CHARS = 240;
@@ -158,19 +159,43 @@ public final class ArtifactStore {
     return blobs;
   }
 
+  /** Returns a {@link WidgetStateStore} bound to this store's database, stream log, and clock. */
+  public WidgetStateStore widgets() {
+    return new WidgetStateStore(db, this, streamLog, clock);
+  }
+
   /**
    * Streams {@code content} (bounded to {@value #MAX_ARTIFACT_BYTES}) into {@link BlobStore} under
    * a retention scope, inserts the {@code artifacts} row, and emits {@code artifact.published}
    * atomically in the same write transaction.
    */
   public Positioned<Artifact> publish(PublishRequest req, InputStream content) {
+    return publish(req, content, null);
+  }
+
+  /**
+   * Streams {@code content} (bounded to {@value #MAX_ARTIFACT_BYTES}, or {@value #MAX_WIDGET_BYTES}
+   * for widgets) into {@link BlobStore} under a retention scope, inserts the {@code artifacts} row,
+   * optionally initializes widget state, and emits events atomically in the same write transaction.
+   */
+  public Positioned<Artifact> publish(
+      PublishRequest req, InputStream content, Map<String, Object> initialState) {
     Objects.requireNonNull(req, "req");
     Objects.requireNonNull(content, "content");
     MessagingLimits.requirePersonId(req.ownerId(), "Owner id");
     var createdBy = Strings.isBlank(req.createdBy()) ? req.ownerId() : req.createdBy().strip();
     var filename = ArtifactKinds.sanitizeFilename(req.filename());
-    var mimeType = ArtifactKinds.sanitizeMimeType(req.mimeType(), filename);
-    var kind = req.kind() != null ? req.kind() : ArtifactKinds.inferKind(filename, mimeType);
+    var rawMime = ArtifactKinds.sanitizeMimeType(req.mimeType(), filename);
+    var kind = req.kind() != null ? req.kind() : ArtifactKinds.inferKind(filename, rawMime);
+    if (initialState != null && kind != ArtifactKinds.Kind.WIDGET) {
+      throw new IllegalArgumentException("initial_state is only supported for widget artifacts.");
+    }
+    WidgetStateStore.validateState(initialState);
+    var mimeType =
+        kind == ArtifactKinds.Kind.WIDGET
+            ? ArtifactKinds.normalizeWidgetMimeType(rawMime)
+            : rawMime;
+    var maxBytes = kind == ArtifactKinds.Kind.WIDGET ? MAX_WIDGET_BYTES : MAX_ARTIFACT_BYTES;
     var title = normalizeTitle(req.title(), filename);
     var scope = Objects.requireNonNull(req.scope(), "scope");
     var metaJson =
@@ -179,7 +204,7 @@ public final class ArtifactStore {
     var sourceUrl = ArtifactKinds.sanitizeSourceUrl(req.sourceUrl());
 
     try (var retention = blobs.retain()) {
-      var bounded = new BoundedInputStream(content, MAX_ARTIFACT_BYTES);
+      var bounded = new BoundedInputStream(content, maxBytes);
       var hash = blobs.put(bounded);
       var size = bounded.bytesRead();
       return db.transaction(
@@ -223,6 +248,12 @@ public final class ArtifactStore {
                         id)
                     .orElseThrow();
             var seq = ArtifactEvents.emitPublished(db, streamLog, projected, resolved, now);
+            if (kind == ArtifactKinds.Kind.WIDGET && initialState != null) {
+              seq =
+                  widgets()
+                      .initializeOrResetInTx(projected, req.ownerId(), initialState, false)
+                      .seq();
+            }
             return new Positioned<>(projected, seq);
           });
     }
@@ -376,6 +407,132 @@ public final class ArtifactStore {
                   .orElseThrow();
           return new Positioned<>(updated, streamLog.position());
         });
+  }
+
+  /**
+   * Replaces the HTML bundle of an existing {@link ArtifactKinds.Kind#WIDGET} artifact in place,
+   * preserving its {@code widget_states} row while emitting an updated {@code artifact.published}
+   * event to its visibility audience.
+   */
+  public Positioned<Artifact> updateWidgetContent(
+      String personId,
+      String artifactId,
+      String rawTitle,
+      String rawFilename,
+      String rawMimeType,
+      String rawWorkspacePath,
+      InputStream content,
+      boolean isAdmin) {
+    return updateWidgetContent(
+        personId,
+        artifactId,
+        rawTitle,
+        rawFilename,
+        rawMimeType,
+        rawWorkspacePath,
+        content,
+        isAdmin,
+        null,
+        false);
+  }
+
+  /**
+   * Replaces the HTML bundle of an existing {@link ArtifactKinds.Kind#WIDGET} artifact in place,
+   * optionally initializing or resetting its {@code widget_states} row atomically in the same write
+   * transaction. Pre-checks visibility, widget kind, and modify authorization before ingesting
+   * bytes into {@link BlobStore}.
+   */
+  public Positioned<Artifact> updateWidgetContent(
+      String personId,
+      String artifactId,
+      String rawTitle,
+      String rawFilename,
+      String rawMimeType,
+      String rawWorkspacePath,
+      InputStream content,
+      boolean isAdmin,
+      Map<String, Object> initialState,
+      boolean resetState) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    if (Strings.isBlank(artifactId)) {
+      throw MessagingNotFoundException.artifact();
+    }
+    Objects.requireNonNull(content, "content");
+    WidgetStateStore.validateState(initialState);
+    var filename = ArtifactKinds.sanitizeFilename(rawFilename);
+    var mimeType =
+        ArtifactKinds.normalizeWidgetMimeType(
+            ArtifactKinds.sanitizeMimeType(rawMimeType, filename));
+    var workspacePath = Strings.isBlank(rawWorkspacePath) ? null : rawWorkspacePath.strip();
+    var id = artifactId.strip();
+
+    db.read(() -> requireModifiableWidget(personId, id, isAdmin));
+
+    try (var retention = blobs.retain()) {
+      var bounded = new BoundedInputStream(content, MAX_WIDGET_BYTES);
+      var hash = blobs.put(bounded);
+      var size = bounded.bytesRead();
+      return db.transaction(
+          () -> {
+            var existing = requireModifiableWidget(personId, id, isAdmin);
+            var title =
+                Strings.isBlank(rawTitle) ? existing.title() : normalizeTitle(rawTitle, filename);
+            var effectiveWorkspacePath =
+                workspacePath != null ? workspacePath : existing.workspacePath();
+            var now = clock.instant();
+            db.execute(
+                """
+                UPDATE artifacts
+                   SET title = ?1,
+                       mime_type = ?2,
+                       filename = ?3,
+                       content_hash = ?4,
+                       size_bytes = ?5,
+                       workspace_path = ?6,
+                       updated_at = ?7
+                 WHERE id = ?8
+                """,
+                title,
+                mimeType,
+                filename,
+                hash,
+                size,
+                effectiveWorkspacePath,
+                now.toEpochMilli(),
+                id);
+            var updated =
+                db.queryOne(
+                        SELECT_VISIBLE_COLS + "WHERE a.id = ?2",
+                        ArtifactStore::mapRow,
+                        personId,
+                        id)
+                    .orElseThrow();
+            var seq = ArtifactEvents.emitUpdated(db, streamLog, updated, now);
+            if (resetState || initialState != null) {
+              seq =
+                  widgets()
+                      .initializeOrResetInTx(updated, personId, initialState, resetState)
+                      .seq();
+            }
+            return new Positioned<>(updated, seq);
+          });
+    }
+  }
+
+  private Artifact requireModifiableWidget(String personId, String id, boolean isAdmin) {
+    var existing =
+        db.queryOne(
+                SELECT_VISIBLE_COLS + "WHERE a.id = ?2 AND" + VISIBILITY_CLAUSE,
+                ArtifactStore::mapRow,
+                personId,
+                id)
+            .orElseThrow(MessagingNotFoundException::artifact);
+    if (existing.kind() != ArtifactKinds.Kind.WIDGET) {
+      throw new IllegalArgumentException(
+          "Only widget artifacts can be updated in place via artifact_id.");
+    }
+    requireCanModify(personId, existing, isAdmin);
+    return existing;
   }
 
   public Positioned<Boolean> delete(String personId, String artifactId, boolean isAdmin) {

@@ -330,13 +330,24 @@ public final class ThreadMessages {
       ReplyWhen when,
       List<String> mentions,
       List<MessageRefs.Ref> refs) {
+    return postMessage(personId, threadId, clientId, text, when, mentions, refs, null);
+  }
+
+  public Created<Message> postMessage(
+      String personId,
+      String threadId,
+      String clientId,
+      String text,
+      ReplyWhen when,
+      List<String> mentions,
+      List<MessageRefs.Ref> refs,
+      String detailJson) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requireClientId(clientId);
     MessagingLimits.requireText(text);
-    if (when == null) {
-      throw new IllegalArgumentException("Reply when is required.");
-    }
+    MessagingLimits.requireReplyWhen(when);
+    MessagingLimits.requireOptionalDetail(detailJson);
     var cleanMentions = Mentions.clean(mentions);
     var cleanRefs = MessageRefs.clean(refs);
     return db.transaction(
@@ -351,10 +362,7 @@ public final class ThreadMessages {
                   clientId);
           if (existing.isPresent()) {
             var prior = existing.get();
-            if (Objects.equals(prior.text(), text)
-                && prior.replyWhen() == when
-                && prior.mentions().equals(cleanMentions)
-                && prior.refs().equals(cleanRefs)) {
+            if (MessageWrite.samePosted(prior, text, when, cleanMentions, cleanRefs, detailJson)) {
               return new Created<>(prior, false, streamLog.position());
             }
             throw new MessagingConflictException(
@@ -407,7 +415,7 @@ public final class ThreadMessages {
                   null,
                   null,
                   null,
-                  null,
+                  detailJson,
                   0L,
                   directed,
                   cleanRefs);

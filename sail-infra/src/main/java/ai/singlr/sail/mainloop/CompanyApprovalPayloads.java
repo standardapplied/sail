@@ -125,7 +125,14 @@ final class CompanyApprovalPayloads {
   }
 
   static Map<String, Object> artifactPublish(
-      CompanyActionScope scope, String filePath, String title, String kind, String artifactScope) {
+      CompanyActionScope scope,
+      String filePath,
+      String title,
+      String kind,
+      String artifactScope,
+      String artifactId,
+      String stateFile,
+      boolean resetState) {
     var approval = base("artifact_publish", scope);
     approval.put("file_path", filePath);
     if (title != null) {
@@ -135,6 +142,15 @@ final class CompanyApprovalPayloads {
       approval.put("kind", kind);
     }
     approval.put("artifact_scope", artifactScope);
+    if (artifactId != null) {
+      approval.put("artifact_id", artifactId);
+    }
+    if (stateFile != null) {
+      approval.put("state_file", stateFile);
+    }
+    if (resetState) {
+      approval.put("reset_state", true);
+    }
     return approval;
   }
 

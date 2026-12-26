@@ -131,7 +131,8 @@ class SchemaManagerTest {
             "threads_fts_idx",
             "threads_fts_map",
             "webauthn_challenges",
-            "webauthn_credentials"),
+            "webauthn_credentials",
+            "widget_states"),
         tables);
   }
 
@@ -276,7 +277,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L, 1049L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -431,7 +432,8 @@ class SchemaManagerTest {
             Map.entry(1046, "a6c6956b2862b6cbce2efdce22cfaeda6b1c410f38dbeb32109d0f0ed921d394"),
             Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2"),
             Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151"),
-            Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc")),
+            Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc"),
+            Map.entry(1050, "5cc120dba1673d689354d47521aae88e84cd76ad90d3efae4dd149784aefc9ef")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1815,6 +1817,67 @@ class SchemaManagerTest {
     var cols = columns(db, "routines");
     assertTrue(cols.contains("paused_at"), "routines.paused_at present: " + cols);
     assertTrue(cols.contains("paused_by"), "routines.paused_by present: " + cols);
+  }
+
+  @Test
+  void migration1050AddsWidgetKindWidgetStatesCascadeAndUsesPrimaryKeyLookup() {
+    stageReleaseThrough(1049);
+    db.execute(
+        """
+        INSERT INTO artifacts (
+            id, title, kind, mime_type, filename, content_hash, size_bytes,
+            scope, channel_id, thread_id, owner_id, created_by, created_at, updated_at)
+        VALUES (
+            'art-pre-1050', 'Pre Report', 'doc', 'text/plain', 'pre.txt', 'hash0', 10,
+            'company', NULL, NULL, 'p1', 'p1', 1, 1)
+        """);
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of("artifact_id", "version", "state_json", "updated_by", "updated_at"),
+        columns(db, "widget_states"));
+    // Existing artifact preserved and FTS index stays intact.
+    assertEquals(
+        1L,
+        db.queryOne(
+                "SELECT COUNT(*) FROM artifacts_fts WHERE artifacts_fts MATCH 'Report'",
+                r -> r.integer(0))
+            .orElseThrow());
+    db.execute("INSERT INTO artifacts_fts(artifacts_fts) VALUES('integrity-check')");
+
+    // New 'widget' kind accepted and widget_states cascades on delete.
+    db.execute(
+        """
+        INSERT INTO artifacts (
+            id, title, kind, mime_type, filename, content_hash, size_bytes,
+            scope, channel_id, thread_id, owner_id, created_by, created_at, updated_at)
+        VALUES (
+            'art-widget-1', 'Calc', 'widget', 'text/html; charset=utf-8', 'calc.html', 'hash1', 42,
+            'company', NULL, NULL, 'p1', 'p1', 2, 2)
+        """);
+    db.execute(
+        "INSERT INTO widget_states (artifact_id, version, state_json, updated_by, updated_at)"
+            + " VALUES ('art-widget-1', 1, '{\"a\":1}', 'p1', 2)");
+    var plan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT version, state_json FROM widget_states"
+                + " WHERE artifact_id = 'art-widget-1'",
+            r -> r.text(3));
+    assertTrue(
+        plan.stream().anyMatch(p -> p.contains("SEARCH widget_states USING PRIMARY KEY")),
+        "Expected PK lookup on widget_states, got: " + plan);
+    assertTrue(
+        plan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("AUTOMATIC")),
+        "Unexpected SCAN/AUTOMATIC plan: " + plan);
+
+    db.execute("DELETE FROM artifacts WHERE id = 'art-widget-1'");
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT COUNT(*) FROM widget_states WHERE artifact_id = 'art-widget-1'",
+                r -> r.integer(0))
+            .orElseThrow());
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

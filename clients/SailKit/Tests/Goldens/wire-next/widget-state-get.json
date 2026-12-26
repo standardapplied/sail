@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts/00000000-0000-7000-8000-000000000160/state"
+  },
+  "response": {
+    "body": {
+      "artifact_id": "00000000-0000-7000-8000-000000000160",
+      "schema_version": 1,
+      "state": {},
+      "updated_at": "2026-11-27T09:00:00.000Z",
+      "updated_by": "fde_00000000000000000000000000000001",
+      "version": 0
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}
