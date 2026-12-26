@@ -70,9 +70,7 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(body.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000057", slug: "release-notes", name: "Release Notes",
             description: "Draft user-facing release notes from merged commits.", autoAttach: true,
-            content: "# Release Notes
-
-Summarize user-visible changes concisely.", version: 1, updatedBy: "ada", updatedByName: "Ada Lovelace",
+            content: "# Release Notes\n\nSummarize user-visible changes concisely.", version: 1, updatedBy: "ada", updatedByName: "Ada Lovelace",
             updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         )])
         #expect(try await served("skills-empty").send(.skills).skills.isEmpty)
@@ -121,19 +119,22 @@ Summarize user-visible changes concisely.", version: 1, updatedBy: "ada", update
             kind: .known(.connector), id: "00000000-0000-7000-8000-000000000162"
         ))
 
+        let recordedAt = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         #expect(Endpoint.personalSkills.request.route == "GET /v1/me/skills")
         let emptySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills-empty", in: "wire-next")]), token: "tok").send(.personalSkills)
         #expect(emptySkills.skills.isEmpty)
         let mySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills", in: "wire-next")]), token: "tok").send(.personalSkills)
         #expect(mySkills.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000163", slug: "pr-checklist", name: "PR Checklist",
-            description: "Personal review checks before merging.", autoAttach: false, updatedByName: "Bob"
+            description: "Personal review checks before merging.", autoAttach: false,
+            content: "Verify tests, query plans, and wire compatibility.", version: 1, updatedBy: "fde_00000000000000000000000000000002",
+            updatedByName: "Bob", updatedAt: recordedAt
         )])
 
         let draining = try await SailClient(transport: RecordedServer([try Exchange("runners-draining", in: "wire-next")]), token: "tok").send(.runners)
         #expect(draining.runners == [CompanyRunner(
             id: "run_00000000000070008000000000000010", name: "cloud-eu-2", kind: .known(.cloud),
-            status: .unknown("draining"), activeComputers: 2, maxComputers: 8
+            status: .unknown("draining"), activeComputers: 2, maxComputers: 8, os: "linux", arch: "x86_64", lastSeen: recordedAt
         )])
 
         let endedExchange = try Exchange("thread-computer-ended", in: "wire-next")
