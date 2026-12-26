@@ -170,6 +170,7 @@ public final class RunnerWorker implements RunnerClient.RpcHandler, AutoCloseabl
           "docs.read_current",
           "docs.read_git_head",
           "docs.read_snapshot",
+          "docs.snapshot_changes",
           "docs.git_head",
           "checkpoint.create",
           "checkpoint.restore",

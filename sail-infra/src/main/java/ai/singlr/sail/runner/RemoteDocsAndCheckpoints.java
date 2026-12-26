@@ -13,12 +13,7 @@ import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.store.RunnerStore;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,7 +27,6 @@ import java.util.Set;
 public final class RemoteDocsAndCheckpoints {
 
   private static final int MAX_READ_CAP = 10 * 1024 * 1024;
-  private static final int MAX_CHANGED_PATHS_BYTES = 256 * 1024;
 
   private final RunnerStore.Kind kind;
   private final RunnerComputerExecutor computers;
@@ -68,6 +62,7 @@ public final class RemoteDocsAndCheckpoints {
       case "docs.read_current" -> handleReadCurrent(project, workspace, container, params);
       case "docs.read_git_head" -> handleReadGitHead(project, workspace, container, params);
       case "docs.read_snapshot" -> handleReadSnapshot(container, params);
+      case "docs.snapshot_changes" -> handleSnapshotChanges(container, params);
       case "docs.git_head" -> handleGitHead(project, workspace, container);
       case "checkpoint.create" -> handleCheckpointCreate(container, params);
       case "checkpoint.restore" -> handleCheckpointRestore(container, params);
@@ -81,17 +76,7 @@ public final class RemoteDocsAndCheckpoints {
         incusDocs != null
             ? incusDocs.listListeningPorts(container)
             : LocalListeningPorts.list(shell);
-    var ports =
-        discovered.stream()
-            .map(
-                p -> {
-                  var m = new LinkedHashMap<String, Object>();
-                  m.put("port", p.port());
-                  m.put("process", p.process());
-                  return (Map<String, Object>) m;
-                })
-            .toList();
-    return Map.of("ports", ports);
+    return RemoteDocsPayloads.encodePorts(discovered);
   }
 
   private Map<String, Object> handleList(
@@ -109,39 +94,10 @@ public final class RemoteDocsAndCheckpoints {
           new DocumentBackend.WorkspaceListing(
               files,
               status.map(GitPorcelainParser.Status::changedPaths).orElse(Set.of()),
-              status.map(GitPorcelainParser.Status::totalEntries));
+              status.map(GitPorcelainParser.Status::totalEntries),
+              status.map(GitPorcelainParser.Status::pathStatuses).orElse(Map.of()));
     }
-    var presentPaths = HashSet.<String>newHashSet(listing.files().size());
-    var out =
-        listing.files().stream()
-            .map(
-                f -> {
-                  presentPaths.add(f.relativePath());
-                  var m = new LinkedHashMap<String, Object>();
-                  m.put("path", f.relativePath());
-                  m.put("size_bytes", f.sizeBytes());
-                  m.put("modified_ms", f.modifiedAt().toEpochMilli());
-                  return (Map<String, Object>) m;
-                })
-            .toList();
-    var boundedChanged = new ArrayList<String>();
-    var changedBytes = 0;
-    for (var path : listing.changedPaths()) {
-      if (!presentPaths.contains(path)) {
-        continue;
-      }
-      var pathBytes = path.getBytes(StandardCharsets.UTF_8).length + 4;
-      if (changedBytes + pathBytes > MAX_CHANGED_PATHS_BYTES) {
-        break;
-      }
-      changedBytes += pathBytes;
-      boundedChanged.add(path);
-    }
-    var body = new LinkedHashMap<String, Object>();
-    body.put("files", out);
-    body.put("changed_files", boundedChanged);
-    listing.changedCount().ifPresent(count -> body.put("changed_count", count));
-    return body;
+    return RemoteDocsPayloads.encodeListing(listing);
   }
 
   private Map<String, Object> handleReadCurrent(
@@ -153,7 +109,7 @@ public final class RemoteDocsAndCheckpoints {
         incusDocs != null
             ? incusDocs.readCurrentFile(container, path, maxBytes)
             : LocalWorkspaceFiles.readCurrent(computers, project, workspace, path, maxBytes);
-    return encodeRead(read);
+    return RemoteDocsPayloads.encodeRead(read);
   }
 
   private Map<String, Object> handleReadGitHead(
@@ -165,7 +121,7 @@ public final class RemoteDocsAndCheckpoints {
         incusDocs != null
             ? incusDocs.readGitHeadFile(container, path, maxBytes)
             : LocalWorkspaceFiles.readGitHead(computers, project, workspace, path, maxBytes);
-    return encodeRead(read);
+    return RemoteDocsPayloads.encodeRead(read);
   }
 
   private Map<String, Object> handleReadSnapshot(String container, Map<String, Object> params)
@@ -176,7 +132,22 @@ public final class RemoteDocsAndCheckpoints {
     var snapshot = requireString(params, "snapshot");
     var path = requireSafeRelativePath(requireString(params, "path"));
     var maxBytes = Math.clamp(intParam(params, "max_bytes", 1024 * 1024), 1, MAX_READ_CAP);
-    return encodeRead(incusDocs.readSnapshotFile(container, snapshot, path, maxBytes));
+    return RemoteDocsPayloads.encodeRead(
+        incusDocs.readSnapshotFile(container, snapshot, path, maxBytes));
+  }
+
+  private Map<String, Object> handleSnapshotChanges(String container, Map<String, Object> params)
+      throws Exception {
+    if (incusDocs == null) {
+      return Map.of("status", "missing");
+    }
+    var snapshot = requireSafeLabel(requireString(params, "snapshot"));
+    var maxDepth = Math.clamp(intParam(params, "max_depth", 6), 1, 16);
+    var maxFiles = Math.clamp(intParam(params, "max_files", 4_001), 1, 5_000);
+    return incusDocs
+        .listChangesSinceSnapshot(container, snapshot, maxDepth, maxFiles)
+        .map(RemoteDocsPayloads::encodeSnapshotChanges)
+        .orElseGet(() -> Map.of("status", "missing"));
   }
 
   private Map<String, Object> handleGitHead(String project, String workspace, String container) {
@@ -215,16 +186,6 @@ public final class RemoteDocsAndCheckpoints {
     if (kind != RunnerStore.Kind.CLOUD_INCUS || snapshots == null) {
       throw new IllegalStateException("ZFS checkpoints require a Cloud Incus runner.");
     }
-  }
-
-  private static Map<String, Object> encodeRead(DocumentBackend.FileRead read) {
-    return switch (read) {
-      case DocumentBackend.FileRead.Present(var bytes) ->
-          Map.of("status", "present", "b64", Base64.getEncoder().encodeToString(bytes));
-      case DocumentBackend.FileRead.TooLarge(var size) ->
-          Map.of("status", "too_large", "size_bytes", size);
-      case DocumentBackend.FileRead.Missing ignored -> Map.of("status", "missing");
-    };
   }
 
   private static String requireString(Map<String, Object> params, String key) {

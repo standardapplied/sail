@@ -146,6 +146,7 @@ public final class ThreadTurnsOnTheBox {
                     new CompositeSnapshotBackend(
                         new SnapshotManager(shell), stores.runners(), runnerRegistry),
                     documentBackend,
+                    stores.streamLog(),
                     stores.clock()))
             : machines;
     var compositeMachines =

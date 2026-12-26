@@ -344,6 +344,7 @@ extension SessionStore {
             me = me?.serving(server)
             return .me
         case "terminal.sessions.changed": return .terminals
+        case "checkpoints.changed": return .checkpoints
         case "foundations.changed":
             return switch try change.object(FoundationChange.self).kind {
             case .known(.routine): .routines

@@ -5,13 +5,12 @@
 
 package ai.singlr.sail.engine;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -169,52 +168,10 @@ public final class IncusDocumentBackend implements DocumentBackend {
   @Override
   public List<WorkspaceFile> listWorkspaceFiles(String containerName, int maxDepth, int maxFiles)
       throws IOException {
-    var cmd =
-        ContainerExec.asDevUser(
-            containerName,
-            List.of(
-                "find",
-                ContainerExec.DEV_WORKSPACE,
-                "-maxdepth",
-                Integer.toString(maxDepth),
-                "(",
-                "-name",
-                ".git",
-                "-o",
-                "-name",
-                "node_modules",
-                "-o",
-                "-name",
-                ".venv",
-                "-o",
-                "-name",
-                "target",
-                "-o",
-                "-name",
-                "build",
-                "-o",
-                "-name",
-                "dist",
-                ")",
-                "-prune",
-                "-o",
-                "-type",
-                "f",
-                "-printf",
-                "%P\\t%s\\t%T@\\n"));
-    var collected = new StringBuilder();
-    var lineCount = 0;
-    try (var reader =
-        new BufferedReader(new InputStreamReader(shell.stream(cmd), StandardCharsets.UTF_8))) {
-      String line;
-      while (lineCount < maxFiles
-          && collected.length() < MAX_LISTING_BYTES
-          && (line = reader.readLine()) != null) {
-        collected.append(line).append('\n');
-        lineCount++;
-      }
-    }
-    return WorkspaceParsers.parseWorkspaceFiles(collected.toString(), maxFiles);
+    return WorkspaceParsers.parseWorkspaceFiles(
+        IncusWorkspaceFind.readOutput(shell, containerName, maxDepth, maxFiles, MAX_LISTING_BYTES)
+            .stdout(),
+        maxFiles);
   }
 
   @Override
@@ -353,6 +310,24 @@ public final class IncusDocumentBackend implements DocumentBackend {
   }
 
   @Override
+  public Optional<SnapshotChanges> listChangesSinceSnapshot(
+      String containerName, String snapshotName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
+    var snapWalkOpt = snapshotReader.listFiles(containerName, snapshotName, maxDepth, maxFiles);
+    if (snapWalkOpt.isEmpty()) {
+      return Optional.empty();
+    }
+    var snapWalk = snapWalkOpt.get();
+    var currOut =
+        IncusWorkspaceFind.readOutput(shell, containerName, maxDepth, maxFiles, MAX_LISTING_BYTES);
+    var currentFiles = SnapshotDiff.parseFindOutputMillis(currOut.stdout(), maxFiles);
+    var cap = maxFiles > 1 ? maxFiles - 1 : maxFiles;
+    var diff = SnapshotDiff.compare(snapWalk.files(), currentFiles, cap);
+    var truncated = snapWalk.truncated() || currOut.truncated() || diff.truncated();
+    return Optional.of(new SnapshotChanges(diff.changes(), truncated));
+  }
+
+  @Override
   public Optional<String> gitHead(String containerName) {
     try {
       var result =
@@ -388,7 +363,8 @@ public final class IncusDocumentBackend implements DocumentBackend {
     return new WorkspaceListing(
         files,
         status.map(GitPorcelainParser.Status::changedPaths).orElse(Set.of()),
-        status.map(GitPorcelainParser.Status::totalEntries));
+        status.map(GitPorcelainParser.Status::totalEntries),
+        status.map(GitPorcelainParser.Status::pathStatuses).orElse(Map.of()));
   }
 
   private Optional<GitPorcelainParser.Status> readGitStatus(String containerName) {

@@ -10,6 +10,8 @@ import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.EnvironmentObjects;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.RunnerStore;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -29,6 +31,7 @@ final class CheckpointService {
 
   static final String NOT_OWNER = "Only this thread's owner may manage its checkpoints.";
   static final String NOT_RUNNING = "This thread's computer is not running.";
+  static final String REQUIRES_CLOUD_INCUS = "ZFS checkpoints require a Cloud Incus computer.";
   static final Duration DEFAULT_INTERRUPT_WAIT = Duration.ofSeconds(10);
   static final Duration DEFAULT_INTERRUPT_POLL = Duration.ofMillis(50);
 
@@ -78,6 +81,7 @@ final class CheckpointService {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var threadId = params.get("thread");
     var owned = stores.computers().owned(personId, threadId, NOT_OWNER);
+    requireCloudIncusComputer(owned.value().computer());
     var items = checkpoints.list(threadId).stream().map(CheckpointStore.Checkpoint::toMap).toList();
     return MessagingViews.positioned(Map.of("checkpoints", items), owned.seq());
   }
@@ -91,6 +95,8 @@ final class CheckpointService {
     turns.underLock(
         threadId,
         () -> {
+          requireCloudIncusComputer(
+              stores.computers().owned(personId, threadId, NOT_OWNER).value().computer());
           var running =
               PortalsAndDocs.requireRunning(
                   stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
@@ -110,6 +116,8 @@ final class CheckpointService {
                   null,
                   personId));
           stores.computers().setChangedFiles(threadId, 0);
+          CheckpointStore.announceChanged(
+              stores.streamLog(), threadId, personId, stores.clock().instant());
         });
     return MessagingViews.at(
         ApiResponse.created(Map.of("checkpoint", created.get().toMap())),
@@ -122,6 +130,8 @@ final class CheckpointService {
     var interrupt = parseInterrupt(JsonBody.readMap(exchange));
     var threadId = params.get("thread");
     var id = params.get("id");
+    requireCloudIncusComputer(
+        stores.computers().owned(personId, threadId, NOT_OWNER).value().computer());
     var preCheck =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
     requireCheckpoint(threadId, id);
@@ -151,8 +161,9 @@ final class CheckpointService {
         threadId,
         () -> {
           var owned = stores.computers().owned(personId, threadId, NOT_OWNER);
-          var target = requireCheckpoint(threadId, id);
           var computer = owned.value().computer();
+          requireCloudIncusComputer(computer);
+          var target = requireCheckpoint(threadId, id);
           if (computer != null && computer.present()) {
             if (!turns.holds(
                 personId,
@@ -163,7 +174,10 @@ final class CheckpointService {
             }
             ops.deleteSnapshot(PortalsAndDocs.containerName(computer), target.snapshotName());
           }
-          checkpoints.delete(threadId, id);
+          if (checkpoints.delete(threadId, id)) {
+            CheckpointStore.announceChanged(
+                stores.streamLog(), threadId, personId, stores.clock().instant());
+          }
         });
     return MessagingViews.positioned(Map.of("id", id), stores.streamLog().position());
   }
@@ -173,10 +187,27 @@ final class CheckpointService {
       SnapshotBackend snapshots,
       DocumentBackend backend,
       InstantSource clock) {
-    return CheckpointSnapshots.autoHook(checkpoints, snapshots, backend, clock);
+    return autoHook(checkpoints, snapshots, backend, null, clock);
+  }
+
+  static TurnComputers.PreTurnHook autoHook(
+      CheckpointStore checkpoints,
+      SnapshotBackend snapshots,
+      DocumentBackend backend,
+      StreamLog streamLog,
+      InstantSource clock) {
+    return CheckpointSnapshots.autoHook(checkpoints, snapshots, backend, streamLog, clock);
+  }
+
+  private static void requireCloudIncusComputer(ThreadStore.Computer computer) {
+    if (computer != null && RunnerStore.Kind.PERSONAL_MAC.wire().equals(computer.runnerKind())) {
+      throw new MessagingConflictException(REQUIRES_CLOUD_INCUS);
+    }
   }
 
   private RestoreResult restoreLocked(String personId, String threadId, String id) {
+    requireCloudIncusComputer(
+        stores.computers().owned(personId, threadId, NOT_OWNER).value().computer());
     var running =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
     var target = requireCheckpoint(threadId, id);
@@ -202,6 +233,8 @@ final class CheckpointService {
                 + " (safety checkpoint "
                 + safety.snapshotName()
                 + ").");
+    CheckpointStore.announceChanged(
+        stores.streamLog(), threadId, personId, stores.clock().instant());
     return new RestoreResult(target, safety);
   }
 

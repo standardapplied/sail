@@ -35,10 +35,15 @@ final class TurnComputers implements ComputerDoors {
   /** Soft hook invoked under the thread computer's exclusive lock right before an agent turn. */
   @FunctionalInterface
   interface PreTurnHook {
-    PreTurnHook NONE = (threadId, project, workspace, ownerId, turnId) -> {};
+    PreTurnHook NONE = (threadId, project, workspace, ownerId, turnId, agent) -> {};
 
     void beforeTurn(
-        String threadId, String project, String workspace, String ownerId, String turnId);
+        String threadId,
+        String project,
+        String workspace,
+        String ownerId,
+        String turnId,
+        String agent);
   }
 
   /** Prefix of {@code user.sail.thread} labels on reusable per-person sign-in containers. */
@@ -349,7 +354,12 @@ final class TurnComputers implements ComputerDoors {
   }
 
   void beforeTurn(
-      String threadId, String project, String workspace, String ownerId, String turnId) {
-    preTurn.beforeTurn(threadId, project, workspace, ownerId, turnId);
+      String threadId,
+      String project,
+      String workspace,
+      String ownerId,
+      String turnId,
+      String agent) {
+    preTurn.beforeTurn(threadId, project, workspace, ownerId, turnId, agent);
   }
 }

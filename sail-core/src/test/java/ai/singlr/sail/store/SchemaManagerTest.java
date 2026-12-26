@@ -277,7 +277,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -433,7 +433,8 @@ class SchemaManagerTest {
             Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2"),
             Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151"),
             Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc"),
-            Map.entry(1050, "5cc120dba1673d689354d47521aae88e84cd76ad90d3efae4dd149784aefc9ef")),
+            Map.entry(1050, "5cc120dba1673d689354d47521aae88e84cd76ad90d3efae4dd149784aefc9ef"),
+            Map.entry(1051, "40e4dcb27aa2eb5227f4f2e9c7948e736968f60d42b5ecaadd6df8d022af9e0a")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -698,7 +699,8 @@ class SchemaManagerTest {
             "git_head",
             "turn_id",
             "created_by",
-            "created_at"),
+            "created_at",
+            "agent"),
         columns(db, "thread_checkpoints"));
     var indexes =
         db.query(
@@ -1892,6 +1894,65 @@ class SchemaManagerTest {
                 "SELECT COUNT(*) FROM widget_states WHERE artifact_id = 'art-widget-1'",
                 r -> r.integer(0))
             .orElseThrow());
+  }
+
+  @Test
+  void migration1051AddsCheckpointAgentBackfillsAutoPreTurnAndUsesIndexes() {
+    stageReleaseThrough(1050);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'eng', 'c-eng', 'fde_ada', 1)");
+    db.execute(
+        """
+        INSERT INTO threads (id, channel_id, title, visibility, owner_id, last_seq,
+                             last_author_id, last_text, last_at, activity, created_at)
+        VALUES ('t_1', 'ch_1', 'Work', 'channel', 'fde_ada', 1, 'fde_ada', 'Hi', 1, 1, 1)""");
+    db.execute(
+        """
+        INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)
+        VALUES ('t_1', 1, 'claude-code', 'sess-1', 0, 1, 1)""");
+    db.execute(
+        """
+        INSERT INTO thread_checkpoints
+            (id, thread_id, snapshot_name, kind, label, git_head, turn_id, created_by, created_at)
+        VALUES ('cp_auto', 't_1', 'cp-20261226000001-aaaa', 'auto_pre_turn', '', 'sha1',
+                't_1.1', 'fde_ada', 10),
+               ('cp_manual', 't_1', 'cp-20261226000002-bbbb', 'manual', 'Saved', 'sha1',
+                NULL, 'fde_ada', 20)""");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertTrue(columns(db, "thread_checkpoints").contains("agent"));
+    assertEquals(
+        "claude-code",
+        db.queryOne("SELECT agent FROM thread_checkpoints WHERE id = 'cp_auto'", row -> row.text(0))
+            .orElseThrow());
+    assertTrue(
+        db.queryOne(
+                "SELECT agent FROM thread_checkpoints WHERE id = 'cp_manual'", row -> row.isNull(0))
+            .orElseThrow());
+
+    var listPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT tc.id, tc.agent, r.name
+            FROM thread_checkpoints tc
+            LEFT JOIN routines r ON r.id = tc.agent
+            WHERE tc.thread_id = 't_1'
+            ORDER BY tc.created_at DESC, tc.id DESC""",
+            row -> row.text(3));
+    assertTrue(
+        listPlan.stream().anyMatch(p -> p.contains("idx_thread_checkpoints_thread")),
+        "Expected idx_thread_checkpoints_thread, got: " + listPlan);
+    assertTrue(
+        listPlan.stream()
+            .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE") || p.contains("AUTO")),
+        "Unexpected scan/temp/automatic plan: " + listPlan);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
@@ -23,13 +24,30 @@ public interface DocumentBackend {
 
   record WorkspaceFile(String relativePath, long sizeBytes, Instant modifiedAt) {}
 
-  /** Workspace file listing paired with uncommitted/untracked paths and optional entry count. */
+  /**
+   * Workspace file listing paired with uncommitted/untracked paths, optional total entry count, and
+   * optional per-path status ({@code added}, {@code modified}, {@code deleted}).
+   */
   record WorkspaceListing(
-      List<WorkspaceFile> files, Set<String> changedPaths, Optional<Integer> changedCount) {
+      List<WorkspaceFile> files,
+      Set<String> changedPaths,
+      Optional<Integer> changedCount,
+      Map<String, String> changedStatuses) {
     public WorkspaceListing(List<WorkspaceFile> files, Set<String> changedPaths) {
-      this(files, changedPaths, Optional.empty());
+      this(files, changedPaths, Optional.empty(), Map.of());
+    }
+
+    public WorkspaceListing(
+        List<WorkspaceFile> files, Set<String> changedPaths, Optional<Integer> changedCount) {
+      this(files, changedPaths, changedCount, Map.of());
     }
   }
+
+  /** One file added, modified, or deleted since a checkpoint snapshot (Y1). */
+  record SnapshotChange(String relativePath, String status, long sizeBytes, Instant modifiedAt) {}
+
+  /** Bounded set of files changed since a checkpoint snapshot (Y1). */
+  record SnapshotChanges(List<SnapshotChange> changes, boolean truncated) {}
 
   sealed interface FileRead {
 
@@ -107,6 +125,17 @@ public interface DocumentBackend {
         listWorkspaceFiles(containerName, maxDepth, maxFiles),
         changedFiles(containerName),
         changedFileCount(containerName));
+  }
+
+  /**
+   * Lists workspace files that were added, modified, or deleted since {@code snapshotName} (Y1).
+   * Returns empty when the snapshot is unavailable (for example, on {@code personal_mac} runners or
+   * if the snapshot was removed out of band).
+   */
+  default Optional<SnapshotChanges> listChangesSinceSnapshot(
+      String containerName, String snapshotName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
+    return Optional.empty();
   }
 
   /**

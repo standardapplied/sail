@@ -457,11 +457,14 @@ class CheckpointServiceTest {
 
     for (var i = 1; i <= 22; i++) {
       bench.clock.advance(Duration.ofSeconds(1));
-      hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-" + i);
+      hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-" + i, "claude-code");
     }
 
     assertEquals(
         20, bench.checkpoints.countByKind(bench.threadId, CheckpointStore.Kind.AUTO_PRE_TURN));
+    var latestAuto = bench.checkpoints.list(bench.threadId).getFirst();
+    assertEquals("claude-code", latestAuto.agent());
+    assertEquals("Claude Code", latestAuto.agentName());
     assertEquals(2, deletedSnaps.size());
     assertTrue(
         seenTimeouts.stream().allMatch(CheckpointSnapshots.AUTO_TIMEOUT::equals),
@@ -538,7 +541,8 @@ class CheckpointServiceTest {
 
     deleteError.set("storage busy");
     bench.clock.advance(Duration.ofSeconds(1));
-    hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-prune-fail");
+    hook.beforeTurn(
+        bench.threadId, "acme", "main", bench.ownerId, "turn-prune-fail", "claude-code");
     assertEquals(
         21,
         bench.checkpoints.countByKind(bench.threadId, CheckpointStore.Kind.AUTO_PRE_TURN),
@@ -546,14 +550,15 @@ class CheckpointServiceTest {
 
     deleteError.set("Error: Snapshot not found");
     bench.clock.advance(Duration.ofSeconds(1));
-    hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-prune-gone");
+    hook.beforeTurn(
+        bench.threadId, "acme", "main", bench.ownerId, "turn-prune-gone", "claude-code");
     assertEquals(
         20,
         bench.checkpoints.countByKind(bench.threadId, CheckpointStore.Kind.AUTO_PRE_TURN),
         "removes DB row when snapshot is already not found");
 
     failAll.set(true);
-    hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-fail-soft");
+    hook.beforeTurn(bench.threadId, "acme", "main", bench.ownerId, "turn-fail-soft", "claude-code");
     assertEquals(
         20, bench.checkpoints.countByKind(bench.threadId, CheckpointStore.Kind.AUTO_PRE_TURN));
     assertEquals("acme", PortalsAndDocs.containerName(computer));

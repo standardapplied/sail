@@ -149,4 +149,22 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         let computer = try SailJSON.decode(ChannelThread.Computer.self, from: changedObj, route: "computer.changed")
         #expect(computer.runnerID == "run_00000000000070008000000000000011" && computer.runnerName == "studio-mini" && computer.runnerKind == "personal_mac")
     }
+
+    /// Section Y (`Y5`): recorded `POST /v1/channels` refusals (`409 conflict` and `422 invalid_request`) decode cleanly.
+    @Test func y5ChannelCreateRefusalsDecodeAsConflictAndInvalidRequest() async throws {
+        let cases: [(name: String, channel: String, clientID: String, code: ErrorCode)] = [
+            ("refusal-channel-create-taken", "app", "ch-app-dup", .conflict),
+            ("refusal-channel-create-invalid", "Bad Name!", "ch-bad-name", .invalidRequest),
+        ]
+        for item in cases {
+            let exchange = try Exchange(item.name, in: "wire-next")
+            let client = SailClient(transport: RecordedServer([exchange]), token: "tok")
+            do {
+                _ = try await client.send(.createChannel(item.channel, clientID: ClientID(rawValue: item.clientID)))
+                Issue.record("\(item.name) was not refused")
+            } catch let SailError.refused(refusal) {
+                #expect(refusal.code == .known(item.code) && !refusal.message.isEmpty)
+            }
+        }
+    }
 }

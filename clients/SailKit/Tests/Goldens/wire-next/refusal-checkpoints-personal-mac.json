@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000177/computer/checkpoints"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "ZFS checkpoints require a Cloud Incus computer."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

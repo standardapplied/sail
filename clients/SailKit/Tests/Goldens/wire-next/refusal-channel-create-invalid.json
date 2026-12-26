@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ch-bad-name",
+      "name": "Bad Name!"
+    },
+    "method": "POST",
+    "path": "/v1/channels"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Channel name must be 1 to 64 lowercase letters, digits or hyphens starting with a letter or digit."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}
