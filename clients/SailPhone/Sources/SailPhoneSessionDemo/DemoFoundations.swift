@@ -2,13 +2,14 @@ import Foundation
 import SailAPI
 
 /// The demo server's foundations, for frames of Configure, its pages and a channel's Environment (`-fake-foundations MODE`,
-/// `-fake-environment MODE`): the company's computers (`GET /v1/runners`), skills (`GET /v1/skills`) and integrations
-/// (`GET /v1/integrations`), the day's spend on the person's server, and every channel's Environment, in the shapes the server's
-/// goldens record (`runners`, `skills`, `integrations`, `me-server-paused-and-spend`, `environment`,
+/// `-fake-personal-skills none`, `-fake-environment MODE`): the company's computers (`GET /v1/runners`), skills (`GET /v1/skills`)
+/// and the person's own (`GET /v1/me/skills`), integrations (`GET /v1/integrations`) and connectors (`GET /v1/connectors`), the day's
+/// spend on the person's server, and every channel's Environment, in the shapes the server's goldens record (`runners`,
+/// `runners-draining`, `skills`, `me-skills`, `integrations`, `connectors-list`, `me-server-paused-and-spend`, `environment`,
 /// `stream-environment-changed-building`, `stream-environment-changed-editing`, `environment-not-set-up`), its names and numbers
 /// plainly made up.
 public struct DemoFoundations: DemoScript {
-    /// What the three lists hold: a company's worth; none; refused; never answered.
+    /// What the lists hold: a company's worth; none; refused; never answered.
     public enum Mode: String, Sendable {
         case full, empty, failed, loading
     }
@@ -28,12 +29,17 @@ public struct DemoFoundations: DemoScript {
     }
 
     let mode: Mode
+    /// The person has skills of their own (in a mode that lists any).
+    let personal: Bool
     let environment: Environment
     let spend: Spend
     let company: DemoCompany
 
-    public init(mode: Mode = .full, environment: Environment = .current, spend: Spend = .recorded, company: DemoCompany = DemoCompany()) {
+    public init(
+        mode: Mode = .full, personal: Bool = true, environment: Environment = .current, spend: Spend = .recorded, company: DemoCompany = DemoCompany()
+    ) {
         self.mode = mode
+        self.personal = personal
         self.environment = environment
         self.spend = spend
         self.company = company
@@ -50,8 +56,12 @@ public struct DemoFoundations: DemoScript {
             return await list { Runners(runners: mode == .empty ? [] : Self.runners) }
         case ["v1", "skills"]:
             return await list { Skills(skills: mode == .empty ? [] : Self.skills) }
+        case ["v1", "me", "skills"]:
+            return await list { Skills(skills: mode == .empty || !personal ? [] : Self.personalSkills) }
         case ["v1", "integrations"]:
             return await list { Integrations(integrations: mode == .empty ? [] : Self.integrations) }
+        case ["v1", "connectors"]:
+            return await list { Connectors(connectors: mode == .empty ? [] : Self.connectors) }
         case let route where route.count == 4 && route[1] == "channels" && route[3] == "environment":
             return await environment(of: route[2], goldens: goldens)
         default:
@@ -129,7 +139,7 @@ public struct DemoFoundations: DemoScript {
     static let runners = [
         CompanyRunner(id: "run_demo_1", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.online), activeComputers: 6, maxComputers: 16, os: "linux", arch: "amd64"),
         CompanyRunner(id: "run_demo_2", name: "cloud-us-2", kind: .known(.cloud), status: .known(.online), activeComputers: 2, maxComputers: 16, os: "linux", arch: "arm64"),
-        CompanyRunner(id: "run_demo_3", name: "cloud-us-3", kind: .known(.cloud), status: .unknown("draining"), activeComputers: 1, maxComputers: 8, os: "linux", arch: "amd64"),
+        CompanyRunner(id: "run_demo_3", name: "cloud-us-3", kind: .known(.cloud), status: .known(.draining), activeComputers: 1, maxComputers: 8, os: "linux", arch: "amd64"),
         CompanyRunner(id: "run_demo_4", name: "uday-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, os: "macos", arch: "arm64"),
     ]
 
@@ -141,11 +151,35 @@ public struct DemoFoundations: DemoScript {
 
         - Keep the author's styles; never flatten a template.
         - Save a copy beside the original before you edit it.
-        """, version: 4, updatedBy: "fde_00000000000000000000000000000001", updatedAt: Date(timeIntervalSinceNow: -86_400 * 3)),
+        """, version: 4, updatedBy: "fde_00000000000000000000000000000001", updatedByName: "Ada Lovelace", updatedAt: Date(timeIntervalSinceNow: -86_400 * 3)),
         Skill(id: "skill_demo_2", slug: "release-notes", name: "Release notes", description: "Writes the changelog from merged work", autoAttach: false, content: "# Release notes\n\nSummarise user-visible changes, newest first.", version: 2),
         Skill(id: "skill_demo_3", slug: "tax", name: "North America tax rules", description: "Sales tax by state and province", autoAttach: false, content: "# Tax rules\n\nLook the rate up; never guess it.", version: 1),
         Skill(id: "skill_demo_4", slug: "brand-voice", name: "Brand voice", description: "How Harbor Works writes to customers", autoAttach: true, content: "# Brand voice\n\nPlain, warm, short.", version: 7),
         Skill(id: "skill_demo_5", slug: "incident-review", name: "Incident review", description: "Timeline, cause and follow-ups", autoAttach: false, content: "# Incident review\n\nTimeline first.", version: 1),
+    ]
+
+    /// The person's own: theirs alone, never attached by themselves.
+    static let personalSkills = [
+        Skill(
+            id: "skill_demo_mine_1", slug: "pr-checklist", name: "PR checklist", description: "My checks before I merge", autoAttach: false,
+            content: "# PR checklist\n\n- Tests pass.\n- Query plans read.\n- Wire unchanged.", version: 2, updatedBy: "fde_demo_me", updatedByName: "Uday",
+            updatedAt: Date(timeIntervalSinceNow: -3600 * 5)
+        ),
+        Skill(id: "skill_demo_mine_2", slug: "standup-notes", name: "Standup notes", description: "Yesterday, today, blocked", autoAttach: false, content: "# Standup notes", version: 1),
+    ]
+
+    /// The company's connectors and those of two of the person's channels, one waiting for a sign-in again.
+    static let connectors = [
+        Connector(id: "con_demo_1", slug: "google", name: "Google Workspace", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.connected)),
+        Connector(id: "con_demo_2", slug: "stripe", name: "Stripe", provider: .known(.httpAPI), scope: .known(.company), status: .known(.connected)),
+        Connector(
+            id: "con_demo_3", slug: "pricing", name: "Pricing API", provider: .known(.httpAPI), scope: .known(.channel), channelID: DemoCompany.recordedChannel,
+            status: .known(.connected)
+        ),
+        Connector(
+            id: "con_demo_4", slug: "sharepoint", name: "Ops SharePoint", provider: .known(.microsoft365), scope: .known(.channel), channelID: DemoCompany.id(0),
+            status: .known(.needsReauth)
+        ),
     ]
 
     static let integrations = [

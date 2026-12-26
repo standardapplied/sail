@@ -105,12 +105,15 @@ public struct ReferenceFacts: Equatable, Sendable {
     public var searching: Bool
     public var searchFailed: String?
     public var skills: PageRead<[Skill]>?
+    /// The person's own skills, where the list may offer them (a thread they own and direct alone, or a new one); nil elsewhere.
+    public var personalSkills: PageRead<[Skill]>?
     public var files: ReferenceFiles
     public var held: Int
 
     public init(
         typed: String, thread: String? = nil, threadArtifacts: [Artifact]? = nil, threadArtifactsFailed: String? = nil, search: SearchModel.Results? = nil,
-        searchCurrent: Bool = false, searching: Bool = false, searchFailed: String? = nil, skills: PageRead<[Skill]>? = nil, files: ReferenceFiles = .absent, held: Int = 0
+        searchCurrent: Bool = false, searching: Bool = false, searchFailed: String? = nil, skills: PageRead<[Skill]>? = nil,
+        personalSkills: PageRead<[Skill]>? = nil, files: ReferenceFiles = .absent, held: Int = 0
     ) {
         self.typed = typed
         self.thread = thread
@@ -121,6 +124,7 @@ public struct ReferenceFacts: Equatable, Sendable {
         self.searching = searching
         self.searchFailed = searchFailed
         self.skills = skills
+        self.personalSkills = personalSkills
         self.files = files
         self.held = held
     }
@@ -132,7 +136,8 @@ public struct ReferenceFacts: Equatable, Sendable {
 /// - Typed: Artifacts, Threads, Files and Skills, in that order, ``few`` of each, the typed words marked as Search marks them. The
 ///   thread's own artifacts that match stand first among the artifacts, at once; the search's (asked from two characters, scoped to
 ///   the thread's channel, as the server expands no artifact or thread of another channel) follow, the thread itself left out of the
-///   threads. The skills are the company's, matched here by name and slug at any length.
+///   threads. The skills are the person's own, where offered, then the company's, matched here by name and slug at any length; a
+///   person's skill whose slug a company skill has too is left out, as the company's wins that slug (WIRE.md 4x).
 /// - A group being read is skeleton rows; one not read says so in one line and leaves the others standing; a group with nothing
 ///   to offer is not drawn.
 /// - Once the words hold ``MessageRef/most`` references, no group is offered: ``isFull`` says why.
@@ -247,23 +252,33 @@ public enum ReferenceListing {
         }
     }
 
-    /// The company's skills whose name or slug holds `typed`; a skill is sent by its id, which the server resolves as it does a slug.
-    /// None while they were never asked (the store asks nothing offline).
+    /// The person's own skills, where offered, then the company's, whose name or slug holds `typed`, a person's skill of a slug the
+    /// company has too left out; a skill is sent by its id (WIRE.md 4zg), which the server finds among the person's own and the
+    /// company's. Being read while either list is; not read where either could not be. None while the company's were never asked
+    /// (the store asks nothing offline).
     private static func skills(_ facts: ReferenceFacts, typed: String) -> ReferenceGroup? {
-        switch facts.skills {
-        case nil: return nil
-        case .reading?: return ReferenceGroup(kind: .skills, state: .loading(1))
-        case let .failed(error)?: return ReferenceGroup(kind: .skills, state: .failed(error.description))
-        case let .read(skills)?:
-            let rows = skills.filter { matches($0.name, typed) || matches($0.slug, typed) }.prefix(few).map { skill in
-                let name = Shown(skill.name, otherwise: skill.slug).text
-                return ReferenceOption(
-                    ref: MessageRef(kind: .known(.skill), id: skill.id, label: label(name)), title: name, marks: SearchMarks.ranges(in: name, query: typed),
-                    detail: ReferenceWords.companySkill
-                )
-            }
-            return rows.isEmpty ? nil : ReferenceGroup(kind: .skills, state: .rows(Array(rows)))
+        guard let company = facts.skills else { return nil }
+        let personal = facts.personalSkills
+        if company == .reading || personal == .reading { return ReferenceGroup(kind: .skills, state: .loading(1)) }
+        if let failed = company.failure ?? personal?.failure { return ReferenceGroup(kind: .skills, state: .failed(failed.description)) }
+        let companySkills = company.value ?? []
+        let taken = Set(companySkills.map(\.slug))
+        let yours = (personal?.value ?? []).filter { !taken.contains($0.slug) }
+        var offered: [(skill: Skill, detail: String)] = yours.map { (skill: Skill) in (skill, ReferenceWords.yourSkill) }
+        offered += companySkills.map { (skill: Skill) in (skill, ReferenceWords.companySkill) }
+        let matching = offered.filter { matches($0.skill.name, typed) || matches($0.skill.slug, typed) }
+        let rows = matching.prefix(few).map { (offer: (skill: Skill, detail: String)) -> ReferenceOption in
+            skillOption(offer.skill, detail: offer.detail, typed: typed)
         }
+        return rows.isEmpty ? nil : ReferenceGroup(kind: .skills, state: .rows(Array(rows)))
+    }
+
+    private static func skillOption(_ skill: Skill, detail: String, typed: String) -> ReferenceOption {
+        let name = Shown(skill.name, otherwise: skill.slug).text
+        return ReferenceOption(
+            ref: MessageRef(kind: .known(.skill), id: skill.id, label: label(name)), title: name, marks: SearchMarks.ranges(in: name, query: typed),
+            detail: detail
+        )
     }
 
     /// Whether `text` holds `typed`, case and accents aside.
@@ -294,6 +309,7 @@ public enum ReferenceListing {
 /// What the `@` list says of its things, the Mac's and the phone's alike.
 public enum ReferenceWords {
     public static let companySkill = "Company skill"
+    public static let yourSkill = "Your skill"
     public static let full = "A message holds 20 references at most."
     public static let startComputer = "Start the computer to attach files"
     public static let start = "Start"

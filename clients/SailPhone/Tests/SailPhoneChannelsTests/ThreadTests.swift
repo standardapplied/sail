@@ -43,6 +43,19 @@ struct ComposerSpecTests {
         #expect(facts.label == "Message Claude Code, or @ someone else")
     }
 
+    /// W2: the person's own skills are offered where the server hands them to the agent: a thread they own and direct alone.
+    @Test func yourOwnSkillsAreOfferedOnlyInAThreadYouOwnAndDirectAlone() {
+        let mine = thread(agent: "claude-code")
+        #expect(ReferenceFinder.offersPersonalSkills(in: mine, me: "me"))
+        #expect(!ReferenceFinder.offersPersonalSkills(in: mine, me: "bob"), "another's thread")
+        let shared = ChannelThread(
+            id: "t", channelID: "c", title: "T", visibility: .known(.channel), owner: "me", participants: ["me"], last: .init(seq: 1, author: "me", text: "x", at: Date()),
+            lastReadSeq: 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Date(), direct: .known(.participants)
+        )
+        #expect(!ReferenceFinder.offersPersonalSkills(in: shared, me: "me"), "directed by its participants")
+        #expect(!ReferenceFinder.offersPersonalSkills(in: nil, me: "me"), "not held yet")
+    }
+
     @Test func aThreadNotReadYetSaysReply() {
         #expect(ThreadComposerSpec.placeholder(thread: nil, channel: nil, members: [], me: "me", commentsOnly: false) == ThreadWords.reply)
     }

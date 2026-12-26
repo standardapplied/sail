@@ -4,12 +4,13 @@ import SailKitTestSupport
 @testable import SailSession
 import Testing
 
-/// The company's computers, skills and integrations as Configure's pages hold them: each kind read once as a page first shows it,
+/// The company's computers, skills (and the person's own), integrations and connectors as Configure's pages hold them: each kind read once as a page first shows it,
 /// read again as the stream says it changed (no closer than the floor) only while a page shows it, kept for the next page after the
 /// last goes; a failure said only where nothing of it is held; Try again reading every kind shown once.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionFoundationsTests {
     private let runnersLine = "GET /v1/runners", skillsLine = "GET /v1/skills", integrationsLine = "GET /v1/integrations"
+    private let mineLine = "GET /v1/me/skills", connectorsLine = "GET /v1/connectors"
 
     private func count(_ bench: Bench, _ line: String) -> Int {
         bench.desk.requests.withLock { $0.filter { $0 == line }.count }
@@ -21,12 +22,16 @@ import Testing
         let stream = try await bench.launch()
         let token = bench.store.showFoundations(Set(Foundation.allCases))
         #expect(bench.store.foundations.runners == .reading && bench.store.foundations.skills == .reading)
-        let reads = try await bench.asked(together: [runnersLine, skillsLine, integrationsLine])
+        let reads = try await bench.asked(together: [runnersLine, skillsLine, mineLine, integrationsLine, connectorsLine])
         reads[runnersLine]?.answer(try Wire.answer("runners", seq: 1))
         reads[skillsLine]?.answer(try Wire.answer("skills", seq: 1))
+        reads[mineLine]?.answer(try Wire.answer("me-skills", seq: 1))
         reads[integrationsLine]?.answer(try Wire.answer("integrations", seq: 1))
+        reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 1))
         await bench.until {
-            bench.store.foundations.runners?.value != nil && bench.store.foundations.skills?.value != nil && bench.store.foundations.integrations?.value != nil
+            let held = bench.store.foundations
+            return held.runners?.value != nil && held.skills?.value != nil && held.integrations?.value != nil && held.personalSkills?.value != nil
+                && held.connectors?.value != nil
         }
         return (bench, stream, token)
     }
@@ -44,6 +49,8 @@ import Testing
         let (bench, _, configure) = try await shown()
         #expect(bench.store.foundations.runners?.value?.map(\.name) == ["cloud-eu-1", "ada-macbook"])
         #expect(bench.store.foundations.skills?.value?.map(\.name) == ["Release Notes"])
+        #expect(bench.store.foundations.personalSkills?.value?.map(\.name) == ["PR Checklist"], "the person's own, beside the company's")
+        #expect(bench.store.foundations.connectors?.value?.map(\.name) == ["Ops Linear", "Company Stripe"])
         let skills = bench.store.showFoundations([.skills])
         bench.store.hideFoundations(configure)
         bench.store.hideFoundations(configure)
@@ -71,14 +78,16 @@ import Testing
         stream.write(try Wire.frame("runner-changed", id: 20))
         for event in 0 ..< 5 { stream.write(try Wire.frame("foundations-changed", id: 21 + event)) }
         await bench.until { bench.store.cursor == Cursor(25) }
-        #expect(await floorsWaited(bench, 2), "each kind waits out the floor")
+        #expect(await floorsWaited(bench, 3), "each kind waits out the floor")
         #expect(bench.desk.asked.count == 0, "nothing is read before the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
-        let reads = try await bench.asked(together: [runnersLine, skillsLine])
+        let reads = try await bench.asked(together: [runnersLine, skillsLine, mineLine])
         reads[runnersLine]?.answer(try Wire.answer("runners-empty", seq: 30))
         reads[skillsLine]?.answer(try Wire.answer("skills", seq: 30))
+        reads[mineLine]?.answer(try Wire.answer("me-skills-empty", seq: 30))
         await bench.until { bench.store.foundations.runners?.value?.isEmpty == true && bench.store.running == 1 }
-        #expect(count(bench, skillsLine) == 2 && count(bench, integrationsLine) == 1, "five events of skills, one read; integrations untold")
+        #expect(count(bench, skillsLine) == 2 && count(bench, mineLine) == 2, "five events of a skill, whose the event does not say: one read of each")
+        #expect(count(bench, integrationsLine) == 1 && count(bench, connectorsLine) == 1, "integrations and connectors untold")
         bench.store.hideFoundations(token)
         stream.write(try Wire.frame("runner-changed", id: 40))
         await bench.until { bench.store.cursor == Cursor(40) }
@@ -117,10 +126,23 @@ import Testing
         bench.store.reconnectNow()
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 9))
         bench.clock.advance(by: SessionStore.agentsFloor)
-        let again = try await bench.asked(together: [runnersLine, skillsLine, integrationsLine])
+        let again = try await bench.asked(together: [runnersLine, skillsLine, mineLine, integrationsLine, connectorsLine])
         #expect(bench.store.foundations.runners?.value?.count == 2, "shown meanwhile as it was")
         again[runnersLine]?.answer(try Wire.answer("runners-empty", seq: 9))
         await bench.until { bench.store.foundations.runners?.value?.isEmpty == true }
+        bench.store.hideFoundations(token)
+    }
+
+    /// W1: a connector's `foundations.changed` reads the connectors again, and nothing else, while a page shows them.
+    @Test func aConnectorChangedReadsTheConnectorsAgain() async throws {
+        let (bench, stream, token) = try await shown()
+        stream.write(try Wire.frame("foundations-changed-connector", id: 50))
+        await bench.until { bench.store.cursor == Cursor(50) }
+        #expect(await floorsWaited(bench, 1))
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.asked(connectorsLine).answer(try Wire.answer("connectors-list", seq: 51) { $0["connectors"] = [] })
+        await bench.until { bench.store.foundations.connectors?.value?.isEmpty == true && bench.store.running == 1 }
+        #expect(count(bench, integrationsLine) == 1 && count(bench, skillsLine) == 1 && count(bench, runnersLine) == 1)
         bench.store.hideFoundations(token)
     }
 

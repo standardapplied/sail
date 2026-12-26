@@ -350,7 +350,8 @@ extension SessionStore {
             case .known(.skill): .skills
             case .known(.integration): .integrations
             case .known(.agent): .agents
-            case .known(.connector), .unknown: []
+            case .known(.connector): .connectors
+            case .unknown: []
             }
         // The person's own sign-in of a harness came or went (WIRE.md 4u, K2b): the agents' list a screen shows says it per caller,
         // so it is read again (``agentsChanged()``) rather than written over from the event.

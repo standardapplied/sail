@@ -66,7 +66,7 @@ import Testing
         let before = Seen(bench.store)
         let ignored: Set<String> = [
             "stream-hello", "stream-live", "stream-words", "stream-terminal-sessions-changed", "stream-foundations-changed", "stream-runner-changed",
-            "stream-person-changed",
+            "stream-person-changed", "stream-foundations-changed-connector",
         ]
         opened.write(try Wire.frame(String(name.dropFirst(Goldens.streamFramePrefix.count))))
         if name == "stream-reset" {

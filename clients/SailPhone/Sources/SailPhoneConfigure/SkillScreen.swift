@@ -9,8 +9,8 @@ import SwiftUI
 
 /// One skill's page, pushed from Skills (``SkillPageModel``), read-only: its name in the title's serif and what it is for, Every
 /// channel takes it where it attaches by itself, what it says to an agent as it is written (its Markdown, in the code face, in a
-/// well), and its version and when it last changed at the foot. It holds the skills while it shows, so an edit on the server reaches
-/// it; one deleted says so.
+/// well), and at the foot its version, when it last changed and who changed it, where the server names them. It holds the company's
+/// skills and the person's own while it shows, so an edit on the server reaches it; one deleted says so.
 struct SkillScreen: View {
     let session: PhoneSession
     let skill: String
@@ -20,12 +20,12 @@ struct SkillScreen: View {
     init(session: PhoneSession, skill: String) {
         self.session = session
         self.skill = skill
-        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: [.skills]))
+        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.skills.foundations))
     }
 
     var body: some View {
         Watching(session, .skills) { store in
-            content(SkillPageModel(skill, read: store.foundations.skills, now: Date()))
+            content(SkillPageModel(skill, read: store.foundations.skills, personal: store.foundations.personalSkills, now: Date()))
         }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(ConfigurePlace.skill(skill).title)
@@ -81,7 +81,9 @@ struct SkillScreen: View {
                 .sailText(.small)
                 .foregroundStyle(Color(look.textTertiary))
                 .padding(.horizontal, ConfigureMeasure.inset)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Look.Space.m)
+                .accessibilityIdentifier("configure-skill-version")
         }
     }
 }
@@ -89,5 +91,5 @@ struct SkillScreen: View {
 /// What a skill's page says where the skill is gone.
 enum SkillWords {
     static let gone = "This skill is gone"
-    static let goneSaid = "An admin deleted it."
+    static let goneSaid = "It was deleted on the server."
 }

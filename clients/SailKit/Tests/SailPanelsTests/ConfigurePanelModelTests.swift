@@ -37,10 +37,13 @@ import Testing
             runners: .read(try Self.read(.runners, "runners").runners), skills: .read(try Self.read(.skills, "skills").skills),
             integrations: .read(try Self.read(.integrations, "integrations-empty").integrations)
         )
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["Offline", nil, nil], "Skills and Integrations count two lists each, once both are read")
+        facts.foundations.personalSkills = .read(try Self.read(.personalSkills, "me-skills").skills)
+        facts.foundations.connectors = .read(try Self.read(.connectors, "connectors-list").connectors)
         let panel = ConfigurePanelModel(facts)
         #expect(panel.rows.map(\.page) == [.computers, .skills, .integrations])
-        #expect(panel.rows.map(\.count) == ["Offline", "1", "0"], "both recorded computers are offline")
-        #expect(panel.rows.map(\.said) == ["Computers, Offline", "Skills, 1", "Integrations, 0"])
+        #expect(panel.rows.map(\.count) == ["Offline", "2", "2"], "both recorded computers are offline; a skill of each, two connectors")
+        #expect(panel.rows.map(\.said) == ["Computers, Offline", "Skills, 2", "Integrations, 2"])
         facts.foundations.runners = .read(try Self.read(.runners, "runners") { body in
             body["runners"] = (body["runners"] as? [[String: Any]] ?? []).map { runner in
                 var runner = runner
@@ -50,7 +53,9 @@ import Testing
         }.runners)
         #expect(ConfigurePanelModel(facts).rows.first?.count == "2 online")
         facts.foundations.skills = .failed(.unreachable("down"))
-        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, "0"], "a list that could not be read says no count")
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, "2"], "a list that could not be read says no count")
+        #expect(ConfigurePanelModel.Page.skills.foundations == [.skills, .personalSkills] && ConfigurePanelModel.Page.skills.changed == .skills)
+        #expect(ConfigurePanelModel.Page.integrations.changed == [.integrations, .connectors])
     }
 
     @Test func theDaysSpendIsSaidAgainstItsCapWithTheShareSpent() throws {

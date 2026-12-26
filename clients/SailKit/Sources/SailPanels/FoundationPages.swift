@@ -72,6 +72,14 @@ public struct FoundationPage: Equatable, Sendable {
         }
     }
 
+    /// The state of a page drawn from two reads: read while either is, so it has its whole shape when it draws; failed where either
+    /// failed, in the first one's words; nil once both hold a list.
+    static func unlisted<First, Second>(_ first: PageRead<First>?, _ second: PageRead<Second>?) -> State? {
+        let states = [unlisted(first), unlisted(second)]
+        if states.contains(State.reading) { return .reading }
+        return states.compactMap(\.self).first
+    }
+
     /// Computers: the company's Cloud computers, then the person's own Macs, each by name, with how many of its computers run, its
     /// system where it reported one, and whether it is reached.
     public static func computers(_ read: PageRead<[CompanyRunner]>?) -> Self {
@@ -91,44 +99,88 @@ public struct FoundationPage: Equatable, Sendable {
         let glyph: StatusGlyph = switch runner.status {
         case .known(.online): .running
         case .known(.offline): .ready
+        case .known(.draining): .paused
         case .unknown: .stopped
         }
         return Row(id: runner.id, title: runner.name, detail: detail, note: FoundationWords.status(runner.status), glyph: glyph)
     }
 
-    /// Skills: the company's, by name, each with what it is for and Auto where every channel takes it; narrowed to those whose name or
-    /// line holds `query`, the count of the section still all it holds. Each opens its page.
-    public static func skills(_ read: PageRead<[Skill]>?, query: String = "") -> Self {
-        if let state = unlisted(read) { return Self(state: state) }
-        let skills = (read?.value ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard !skills.isEmpty else { return Self(state: .empty(FoundationWords.noSkills)) }
+    /// Skills: the person's own under Yours, drawn only where they have any, then the company's, each by name with what it is for and
+    /// Auto where every channel takes it; narrowed to those whose name or line holds `query`, each section's count still all it holds.
+    /// Each opens its page. It is read until both lists are.
+    public static func skills(_ read: PageRead<[Skill]>?, personal: PageRead<[Skill]>?, query: String = "") -> Self {
+        if let state = unlisted(read, personal) { return Self(state: state) }
+        let company = byName(read?.value ?? [])
+        let yours = byName(personal?.value ?? [])
+        guard !company.isEmpty || !yours.isEmpty else { return Self(state: .empty(FoundationWords.noSkills)) }
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sections = [skillSection(FoundationWords.yours, yours, typed: typed), skillSection(FoundationWords.company, company, typed: typed)]
+        let drawn = sections.compactMap(\.self)
+        let none = drawn.allSatisfy(\.rows.isEmpty)
+        return Self(state: .listed, sections: none ? [] : drawn, noMatch: none ? FoundationWords.noMatch(typed) : nil)
+    }
+
+    /// The skills of one section, by name.
+    private static func byName(_ skills: [Skill]) -> [Skill] {
+        skills.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// A section of `skills` narrowed to `typed`; none where it holds no skill at all, an empty one where none matches.
+    private static func skillSection(_ title: String, _ skills: [Skill], typed: String) -> Section? {
+        guard !skills.isEmpty else { return nil }
         let shown = typed.isEmpty ? skills : skills.filter { matches($0, typed) }
-        let rows = shown.map { skill in
+        let rows = shown.map { (skill: Skill) -> Row in
             Row(id: skill.id, title: skill.name, detail: oneLine(skill.description), note: skill.autoAttach ? FoundationWords.auto : nil, opens: true)
         }
-        let section = Section(title: FoundationWords.company, rows: rows, count: skills.count)
-        return Self(state: .listed, sections: [section], noMatch: rows.isEmpty ? FoundationWords.noMatch(typed) : nil)
+        return Section(title: title, rows: rows, count: skills.count)
     }
 
     private static func matches(_ skill: Skill, _ typed: String) -> Bool {
         skill.name.localizedStandardContains(typed) || skill.description?.localizedStandardContains(typed) == true || skill.slug.localizedStandardContains(typed)
     }
 
-    /// Integrations: the company's, by name, each with how an agent reaches it and Off where it is not on.
-    public static func integrations(_ read: PageRead<[Integration]>?) -> Self {
-        if let state = unlisted(read) { return Self(state: state) }
-        let integrations = (read?.value ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard !integrations.isEmpty else { return Self(state: .empty(FoundationWords.noIntegrations)) }
-        let rows = integrations.map { integration in
-            let reached = switch integration.kind {
-            case .known(.mcpStdio): FoundationWords.byACommand
-            case .known(.mcpHTTP): FoundationWords.overHTTP
-            case let .unknown(word): word
-            }
-            return Row(id: integration.id, title: integration.name, detail: reached, note: integration.enabled ? nil : FoundationWords.off)
+    /// Integrations: the company's MCP integrations and connectors under Company, then the connectors of the person's channels under
+    /// Channels, each by name with what it reaches (and a channel's connector its channel, by `channelNames`), Off where an integration
+    /// is not on, and a connector's state where it is not connected. It is read until both lists are.
+    public static func integrations(
+        _ read: PageRead<[Integration]>?, connectors: PageRead<[Connector]>?, channelNames: [String: String] = [:]
+    ) -> Self {
+        if let state = unlisted(read, connectors) { return Self(state: state) }
+        let integrations = read?.value ?? []
+        let connected = connectors?.value ?? []
+        guard !integrations.isEmpty || !connected.isEmpty else { return Self(state: .empty(FoundationWords.noIntegrations)) }
+        let ofChannels = connected.filter { $0.scope == .known(.channel) }
+        let ofCompany = connected.filter { $0.scope != .known(.channel) }
+        let company = integrations.map(integration) + ofCompany.map { connector($0, channel: nil) }
+        let channels = ofChannels.map { connector($0, channel: $0.channelID.flatMap { channelNames[$0] }) }
+        let sections = [
+            Section(title: FoundationWords.company, rows: rowsByName(company), count: company.count),
+            Section(title: FoundationWords.channels, rows: rowsByName(channels), count: channels.count),
+        ]
+        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
+    }
+
+    private static func rowsByName(_ rows: [Row]) -> [Row] {
+        rows.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    static func integration(_ integration: Integration) -> Row {
+        let reached = switch integration.kind {
+        case .known(.mcpStdio): FoundationWords.byACommand
+        case .known(.mcpHTTP): FoundationWords.overHTTP
+        case let .unknown(word): word
         }
-        return Self(state: .listed, sections: [Section(title: FoundationWords.company, rows: rows, count: rows.count)])
+        return Row(id: integration.id, title: integration.name, detail: reached, note: integration.enabled ? nil : FoundationWords.off)
+    }
+
+    /// A connector's row: what it reaches, unless its name says just that ("Google Workspace"), then its channel's name where it is
+    /// a channel's.
+    static func connector(_ connector: Connector, channel: String?) -> Row {
+        let provider = FoundationWords.provider(connector.provider)
+        let reached = provider.caseInsensitiveCompare(connector.name) == .orderedSame ? nil : provider
+        let parts = [reached, channel.map { "# " + $0 }].compactMap(\.self)
+        let detail = parts.isEmpty ? nil : parts.joined(separator: FoundationWords.between)
+        return Row(id: connector.id, title: connector.name, detail: detail, note: FoundationWords.status(connector.status))
     }
 
     /// A text's first line, or nil where it says nothing.
@@ -138,8 +190,9 @@ public struct FoundationPage: Equatable, Sendable {
     }
 }
 
-/// One skill's page, read-only: its name, what it is for, whether every channel takes it, what it says to an agent, and its version
-/// and when it last changed. A skill no longer among the company's is gone.
+/// One skill's page, read-only: its name, what it is for, whether every channel takes it, what it says to an agent, and its version,
+/// when it last changed and who changed it, by name, where the server knows (W4). A skill no longer among the company's or the
+/// person's own is gone.
 public struct SkillPageModel: Equatable, Sendable {
     public enum State: Equatable, Sendable {
         case reading
@@ -155,9 +208,12 @@ public struct SkillPageModel: Equatable, Sendable {
     public let content: String?
     public let version: String?
 
-    public init(_ id: String, read: PageRead<[Skill]>?, now: Date, timeZone: TimeZone = .current) {
-        let skill = read?.value?.first { $0.id == id }
-        state = FoundationPage.unlisted(read).map { state in
+    /// Skill `id` among the company's (`read`) and the person's own (`personal`): shown as soon as either list holds it, else read
+    /// while either is, failed where either failed, and gone once both are read without it.
+    public init(_ id: String, read: PageRead<[Skill]>?, personal: PageRead<[Skill]>?, now: Date, timeZone: TimeZone = .current) {
+        let skill = read?.value?.first { $0.id == id } ?? personal?.value?.first { $0.id == id }
+        let unlisted = skill == nil ? FoundationPage.unlisted(read, personal) : nil
+        state = unlisted.map { state in
             if case let .failed(words, again) = state { .failed(words, mayTryAgain: again) } else { .reading }
         } ?? (skill == nil ? .gone : .shown)
         name = skill?.name ?? ""
@@ -165,6 +221,6 @@ public struct SkillPageModel: Equatable, Sendable {
         auto = skill?.autoAttach == true
         content = skill?.content.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         let changed = skill?.updatedAt.map { EnvironmentWords.day($0, now: now, timeZone: timeZone) }
-        version = skill.flatMap { FoundationWords.version($0.version, changed: changed) }
+        version = skill.flatMap { FoundationWords.version($0.version, changed: changed, by: $0.updatedByName) }
     }
 }

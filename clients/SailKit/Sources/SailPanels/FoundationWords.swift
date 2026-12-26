@@ -6,9 +6,12 @@ import SailAPI
 public enum FoundationWords {
     public static let configure = "Configure", company = "Company", agents = "Agents"
     public static let computers = "Computers", skills = "Skills", integrations = "Integrations", environment = "Environment"
-    public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline"
+    public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
+    public static let yours = "Yours", channels = "Channels"
     public static let auto = "Auto", off = "Off", everyChannel = "Every channel takes it"
     public static let byACommand = "MCP, a command its computer runs", overHTTP = "MCP, over HTTP"
+    public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
+    public static let signInAgain = "Sign in again"
     public static let running = "Agents are running", findSkill = "Find a skill"
     public static let noComputers = "No computers yet", noSkills = "No skills yet", noIntegrations = "No integrations yet"
     public static let noComputersSaid = "Cloud computers and your Macs that run the work show here."
@@ -52,8 +55,35 @@ public enum FoundationWords {
         switch status {
         case .known(.online): online
         case .known(.offline): offline
-        case let .unknown(word): word.prefix(1).uppercased() + word.dropFirst().replacingOccurrences(of: "_", with: " ")
+        case .known(.draining): draining
+        case let .unknown(word): told(word)
         }
+    }
+
+    /// A connector's state, at its row's end: nothing while it is connected, Sign in again once its grant lapsed, one the app does not
+    /// know of capitalised ("Disabled").
+    public static func status(_ status: Open<Connector.Status>) -> String? {
+        switch status {
+        case .known(.connected): nil
+        case .known(.needsReauth): signInAgain
+        case let .unknown(word): told(word)
+        }
+    }
+
+    /// What a connector reaches: "Google Workspace", "MCP, over HTTP"; a provider the app does not know of as the server names it.
+    public static func provider(_ provider: Open<Connector.Provider>) -> String {
+        switch provider {
+        case .known(.httpAPI): httpAPI
+        case .known(.googleWorkspace): googleWorkspace
+        case .known(.microsoft365): microsoft365
+        case .known(.customMCP): overHTTP
+        case let .unknown(word): told(word)
+        }
+    }
+
+    /// A word of the wire this app does not know, as a person reads it: "needs_review" as "Needs review".
+    static func told(_ word: String) -> String {
+        word.prefix(1).uppercased() + word.dropFirst().replacingOccurrences(of: "_", with: " ")
     }
 
     /// The company's agents, at the Agents row's foot: "9 agents · 2 working now"; "9 agents" where none works.
@@ -62,9 +92,12 @@ public enum FoundationWords {
         return working > 0 ? all + between + "\(working.formatted()) working now" : all
     }
 
-    /// A skill's version and when it last changed: "Version 3 · changed Today at 09:00".
-    public static func version(_ version: Int?, changed: String?) -> String? {
-        let parts = [version.map { "Version \($0)" }, changed.map { "changed " + $0 }].compactMap(\.self)
+    /// A skill's version, when it last changed and who changed it, where each is known: "Version 3 · changed Today at 09:00 by Ada".
+    public static func version(_ version: Int?, changed: String?, by name: String? = nil) -> String? {
+        let who = name.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        let when = [changed, who.map { "by " + $0 }].compactMap(\.self)
+        let change = when.isEmpty ? nil : "changed " + when.joined(separator: " ")
+        let parts = [version.map { "Version \($0)" }, change].compactMap(\.self)
         guard !parts.isEmpty else { return nil }
         let line = parts.joined(separator: between)
         return line.prefix(1).uppercased() + line.dropFirst()

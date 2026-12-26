@@ -212,6 +212,8 @@ package enum ConfigureRows {
             let status = switch runner.status {
             case .known(.online): ConfigureWords.online
             case .known(.offline): ConfigureWords.offline
+            // Draining (W3) is said as the server's word, as the Mac said it while the kit did not know it.
+            case .known(.draining): CompanyRunner.Status.draining.rawValue
             case let .unknown(word): word
             }
             let detail = kind + ConfigureWords.between + ConfigureWords.running(runner.activeComputers, of: runner.maxComputers)

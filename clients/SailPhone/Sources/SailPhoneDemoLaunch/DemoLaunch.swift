@@ -101,6 +101,7 @@ import SailTouchChat
 ///                                 over its page
 ///     -fake-foundations full|empty|failed|loading   the demo's computers, skills and integrations: a company's worth, none, refused,
 ///                                 never answered (default full)
+///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
 ///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none; with neither (or any
 ///                                 other word), the day's spend as the server recorded it
@@ -166,6 +167,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var foundations = DemoFoundations.Mode.full
     public var environments = DemoFoundations.Environment.current
     public var spend = DemoFoundations.Spend.recorded
+    /// `-fake-personal-skills none`: the person has no skills of their own.
+    public var personalSkills = true
     /// `-computer`, `-files`: the demo thread's computer and how its files answer.
     public var computer = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
@@ -241,6 +244,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-foundations": foundations = arguments.next().flatMap(DemoFoundations.Mode.init(rawValue:)) ?? .full
             case "-fake-environment": environments = arguments.next().flatMap(DemoFoundations.Environment.init(rawValue:)) ?? .current
             case "-fake-spend": spend = arguments.next().flatMap(DemoFoundations.Spend.init(rawValue:)) ?? .recorded
+            case "-fake-personal-skills": personalSkills = arguments.next() != "none"
             case "-configure-find": app.configure.finding = arguments.next()
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
@@ -398,7 +402,7 @@ public struct DemoLaunch: Equatable, Sendable {
             HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
-        scripts.append(DemoFoundations(mode: foundations, environment: environments, spend: spend))
+        scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer))
         if refuses { scripts.append(InboxRefusals()) }
         if manyMembers { scripts.append(ManyMembers()) }

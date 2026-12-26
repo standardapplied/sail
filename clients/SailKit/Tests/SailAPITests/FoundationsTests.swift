@@ -113,7 +113,7 @@ private func served(_ name: String, first list: String, _ change: (inout [String
     /// Section W (`W1`–`W8`): connector `foundations.changed`, `GET /v1/me/skills`, draining runner,
     /// `updated_by_name`, computer `ended`, and remote-runner `runner_name` on `computer.changed`.
     @Test func w1ToW8RecordedPhoneEngineeringViewsDecodeCleanly() async throws {
-        let connFrame = try #require(try Goldens.object("wire-next/stream-foundations-changed-connector.json")["data"] as? [String: Any])
+        let connFrame = try #require(try Goldens.object("wire/stream-foundations-changed-connector.json")["data"] as? [String: Any])
         let connObj = try JSONSerialization.data(withJSONObject: try #require(connFrame["object"]))
         #expect(try SailJSON.decode(FoundationChange.self, from: connObj, route: "foundations.changed") == FoundationChange(
             kind: .known(.connector), id: "00000000-0000-7000-8000-000000000162"
@@ -121,9 +121,9 @@ private func served(_ name: String, first list: String, _ change: (inout [String
 
         let recordedAt = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         #expect(Endpoint.personalSkills.request.route == "GET /v1/me/skills")
-        let emptySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills-empty", in: "wire-next")]), token: "tok").send(.personalSkills)
+        let emptySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills-empty", in: "wire")]), token: "tok").send(.personalSkills)
         #expect(emptySkills.skills.isEmpty)
-        let mySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills", in: "wire-next")]), token: "tok").send(.personalSkills)
+        let mySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills", in: "wire")]), token: "tok").send(.personalSkills)
         #expect(mySkills.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000163", slug: "pr-checklist", name: "PR Checklist",
             description: "Personal review checks before merging.", autoAttach: false,
@@ -131,10 +131,10 @@ private func served(_ name: String, first list: String, _ change: (inout [String
             updatedByName: "Bob", updatedAt: recordedAt
         )])
 
-        let draining = try await SailClient(transport: RecordedServer([try Exchange("runners-draining", in: "wire-next")]), token: "tok").send(.runners)
+        let draining = try await SailClient(transport: RecordedServer([try Exchange("runners-draining", in: "wire")]), token: "tok").send(.runners)
         #expect(draining.runners == [CompanyRunner(
             id: "run_00000000000070008000000000000010", name: "cloud-eu-2", kind: .known(.cloud),
-            status: .unknown("draining"), activeComputers: 2, maxComputers: 8, os: "linux", arch: "x86_64", lastSeen: recordedAt
+            status: .known(.draining), activeComputers: 2, maxComputers: 8, os: "linux", arch: "x86_64", lastSeen: recordedAt
         )])
 
         let endedExchange = try Exchange("thread-computer-ended", in: "wire-next")

@@ -8,9 +8,9 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// A page Configure opens (``FoundationPage``): the company's computers, its skills or its integrations, read-only, each section
-/// under its head with how many it holds, its rows lazily; Skills with a field over the list that narrows what is held as it is
-/// typed, and a row that opens the skill's page. It holds its list while it shows, painted at once from what the store holds and
+/// A page Configure opens (``FoundationPage``): the company's computers, its skills (the person's own under Yours above them, where
+/// they have any) or its integrations and connectors, read-only, each section under its head with how many it holds, its rows
+/// lazily; Skills with a field over the list that narrows what is held as it is typed, and a row that opens the skill's page. It holds its list while it shows, painted at once from what the store holds and
 /// kept live by the stream; its first read draws skeleton rows of its shape, a failure the server's words with Try again, a list of
 /// none one line. A pull reads it again.
 struct FoundationScreen: View {
@@ -26,13 +26,13 @@ struct FoundationScreen: View {
     init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "") {
         self.session = session
         self.page = page
-        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: [page.foundation]))
+        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: page.foundations))
         _finding = State(initialValue: finding)
     }
 
     var body: some View {
-        Watching(session, page.foundation.changed) { store in
-            content(Self.drawn(page, store.foundations, finding: finding))
+        Watching(session, Self.watched(page)) { store in
+            content(Self.drawn(page, store.foundations, finding: finding, channelNames: Self.channelNames(store)))
         }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(page.title)
@@ -42,12 +42,23 @@ struct FoundationScreen: View {
         .accessibilityIdentifier("configure-page-" + page.rawValue)
     }
 
-    static func drawn(_ page: ConfigurePanelModel.Page, _ foundations: Foundations, finding: String) -> FoundationPage {
+    /// What redraws it: its lists, and for Integrations the person's channels, whose names its channels' connectors carry.
+    static func watched(_ page: ConfigurePanelModel.Page) -> SessionStore.Changed {
+        page == .integrations ? page.changed.union(.me) : page.changed
+    }
+
+    static func drawn(_ page: ConfigurePanelModel.Page, _ foundations: Foundations, finding: String, channelNames: [String: String] = [:]) -> FoundationPage {
         switch page {
         case .computers: FoundationPage.computers(foundations.runners)
-        case .skills: FoundationPage.skills(foundations.skills, query: finding)
-        case .integrations: FoundationPage.integrations(foundations.integrations)
+        case .skills: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills, query: finding)
+        case .integrations: FoundationPage.integrations(foundations.integrations, connectors: foundations.connectors, channelNames: channelNames)
         }
+    }
+
+    /// The person's channels' names, by id.
+    static func channelNames(_ store: SessionStore) -> [String: String] {
+        let channels = store.me?.channels ?? []
+        return Dictionary(channels.map { (channel: Channel) in (channel.id, channel.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func content(_ drawn: FoundationPage) -> some View {

@@ -137,6 +137,8 @@ public final class SessionStore {
         public static let artifacts = Self(rawValue: 1_048_576)
         /// The bytes of an artifact a screen shows, as they arrive (``downloads``): apart, so their progress redraws that screen alone.
         public static let downloads = Self(rawValue: 2_097_152)
+        /// The company's and the person's channels' connectors (`foundations.changed` of kind `connector`, WIRE.md 4zr W1).
+        public static let connectors = Self(rawValue: 4_194_304)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 
@@ -365,7 +367,8 @@ public final class SessionStore {
     public internal(set) var companyHold: CompanyHold?
     /// The Agents page's hold of the agents' list and its reads in flight.
     var agentsPage = AgentsPageHold()
-    /// The company's computers, skills and integrations, each read as a page of Configure first shows it (``showFoundations(_:)``).
+    /// The company's computers, skills (and the person's own), integrations and connectors, each read as a page of Configure first shows
+    /// it (``showFoundations(_:)``).
     public internal(set) var foundations = Foundations()
     /// The pages that show them, and each kind's reads in flight.
     var foundationsHold = FoundationsHold()

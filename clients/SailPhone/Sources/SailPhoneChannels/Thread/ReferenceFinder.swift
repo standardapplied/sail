@@ -5,11 +5,11 @@ import SailPhoneSession
 import SailSession
 import SailTouchChat
 
-/// What a composer's `@` list finds to refer to (WIRE.md 4zg), for one page's composer: the thread's own artifacts and the company's
-/// skills as the store holds them, a search of the thread's channel for what is typed (``SearchModel``: nothing under two
+/// What a composer's `@` list finds to refer to (WIRE.md 4zg), for one page's composer: the thread's own artifacts, the company's
+/// skills and, where the server would hand them to the agent, the person's own (``offersPersonalSkills``), as the store holds them, a search of the thread's channel for what is typed (``SearchModel``: nothing under two
 /// characters, one request a pause, the newest answer taken), and the thread's files as its owner is offered them (``ReferenceFilesJoin``;
 /// none on a new thread's page, which has no computer). Nothing is asked until
-/// the list first opens: then the thread's artifacts are listed and the company's skills held (``SessionStore/showFoundations(_:)``),
+/// the list first opens: then the thread's artifacts are listed and the skills held (``SessionStore/showFoundations(_:)``),
 /// both let go as it closes; skills read before paint at once the next time it opens.
 @MainActor @Observable
 final class ReferenceFinder {
@@ -52,7 +52,7 @@ final class ReferenceFinder {
         if !listing {
             listing = true
             if let thread { store.list(artifactsOf: thread) }
-            skillsHold = store.showFoundations([.skills])
+            skillsHold = store.showFoundations([.skills, .personalSkills])
         }
         searchOfChannel()?.type(typed)
     }
@@ -82,6 +82,7 @@ final class ReferenceFinder {
         let offered = files?.offer ?? .absent
         let found = search
         var facts = ReferenceFacts(typed: typed, thread: thread, skills: store.foundations.skills, files: offered, held: held)
+        if offersPersonalSkills { facts.personalSkills = store.foundations.personalSkills }
         if let thread {
             facts.threadArtifacts = store.artifacts[thread]
             facts.threadArtifactsFailed = store.failed[.artifacts(thread)]?.description
@@ -98,6 +99,20 @@ final class ReferenceFinder {
         let asked = typed.trimmingCharacters(in: .whitespaces)
         let nothing = groups.isEmpty && !full && asked.unicodeScalars.count >= SearchModel.least ? ReferenceWords.nothing(asked) : nil
         return ReferenceList(groups: groups, hint: hint, full: full, nothing: nothing)
+    }
+
+    /// Whether the person's own skills are offered: the server hands a personal skill to the agent only on a turn of a thread its
+    /// author owns and directs alone (WIRE.md 4zg), which a new thread is, its author its owner and every new thread directed by its
+    /// owner alone (WIRE.md 4); elsewhere it would reach the agent as unavailable.
+    var offersPersonalSkills: Bool {
+        guard let thread else { return true }
+        return Self.offersPersonalSkills(in: store.held(thread: thread), me: store.me?.person.id)
+    }
+
+    /// Whether a thread written in, as held, takes the person's own skills: theirs, directed by them alone; none not held yet.
+    nonisolated static func offersPersonalSkills(in held: ChannelThread?, me: String?) -> Bool {
+        guard let held, let me else { return false }
+        return held.owner == me && held.direct != .known(.participants)
     }
 
     private func startComputer() {

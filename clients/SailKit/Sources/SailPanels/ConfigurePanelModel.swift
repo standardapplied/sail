@@ -43,9 +43,10 @@ public struct ConfigureFacts: Equatable, Sendable {
     public init() {}
 }
 
-/// Configure's first page, reached from the drawer: **Company**, a row each for Computers, Skills and Integrations with how many at
-/// its end where they are read; **Agents**, the day's spend against its cap with a line of how much, and whether the company's
-/// agents run, how many and how many work now, with Pause all or Resume all for an admin.
+/// Configure's first page, reached from the drawer: **Company**, a row each for Computers, Skills (the company's and the person's own)
+/// and Integrations (with the connectors) with how many at its end where they are read; **Agents**, the day's spend against its cap
+/// with a line of how much, and whether the company's agents run, how many and how many work now, with Pause all or Resume all for an
+/// admin.
 public struct ConfigurePanelModel: Equatable, Sendable {
     public enum Page: String, CaseIterable, Sendable {
         case computers, skills, integrations
@@ -66,12 +67,18 @@ public struct ConfigurePanelModel: Equatable, Sendable {
             }
         }
 
-        public var foundation: Foundation {
+        /// The foundations it lists: Skills the company's and the person's own, Integrations the MCP integrations and the connectors.
+        public var foundations: Set<Foundation> {
             switch self {
-            case .computers: .runners
-            case .skills: .skills
-            case .integrations: .integrations
+            case .computers: [.runners]
+            case .skills: [.skills, .personalSkills]
+            case .integrations: [.integrations, .connectors]
             }
+        }
+
+        /// What tells it changed.
+        public var changed: SessionStore.Changed {
+            foundations.reduce(into: SessionStore.Changed()) { $0.formUnion($1.changed) }
         }
     }
 
@@ -133,8 +140,14 @@ public struct ConfigurePanelModel: Equatable, Sendable {
         case .computers:
             let runners = foundations.runners?.value
             return runners.map { FoundationWords.online($0.filter { $0.status == .known(.online) }.count, of: $0.count) }
-        case .skills: return foundations.skills?.value.map { $0.count.formatted() }
-        case .integrations: return foundations.integrations?.value.map { $0.count.formatted() }
+        case .skills: return sum(foundations.skills?.value, foundations.personalSkills?.value)
+        case .integrations: return sum(foundations.integrations?.value, foundations.connectors?.value)
         }
+    }
+
+    /// How many two lists hold together; nil until both are read.
+    private static func sum<First, Second>(_ first: [First]?, _ second: [Second]?) -> String? {
+        guard let first, let second else { return nil }
+        return (first.count + second.count).formatted()
     }
 }

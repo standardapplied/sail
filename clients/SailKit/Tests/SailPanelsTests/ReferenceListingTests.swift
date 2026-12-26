@@ -105,6 +105,30 @@ import Testing
         #expect(skillsFailed.first.map { if case .failed = $0.state { true } else { false } } == true)
     }
 
+    /// W2: the person's own skills, where offered, stand before the company's, said as theirs; one of a slug the company has too is
+    /// left out, as the company's wins that slug (WIRE.md 4x); each is sent by its id.
+    @Test func yourOwnSkillsAreOfferedFirstAndTheCompanysWinASlug() throws {
+        let mine: PageRead<[Skill]> = .read([
+            Skill(id: "me_1", slug: "release-notes", name: "Release notes (mine)", autoAttach: false),
+            Skill(id: "me_2", slug: "release-checklist", name: "Release checklist", autoAttach: false),
+        ])
+        let facts = ReferenceFacts(typed: "release", search: found("release"), skills: skills, personalSkills: mine)
+        let group = try #require(ReferenceListing.groups(facts).first { $0.kind == .skills })
+        #expect(group.options.map(\.title) == ["Release checklist", "Release notes"])
+        #expect(group.options.map(\.detail) == ["Your skill", "Company skill"])
+        #expect(group.options.map(\.ref) == [
+            MessageRef(kind: .known(.skill), id: "me_2", label: "Release checklist"), MessageRef(kind: .known(.skill), id: "sk_2", label: "Release notes"),
+        ])
+        let unoffered = ReferenceFacts(typed: "release", search: found("release"), skills: skills)
+        #expect(ReferenceListing.groups(unoffered).first { $0.kind == .skills }?.options.map(\.ref.id) == ["sk_2"], "not offered, none of the person's")
+        var reading = facts
+        reading.personalSkills = .reading
+        #expect(ReferenceListing.groups(reading).first { $0.kind == .skills }?.state == .loading(1))
+        var failed = facts
+        failed.personalSkills = .failed(.unreachable("gone"))
+        #expect(ReferenceListing.groups(failed).first { $0.kind == .skills }?.state == .failed(SailError.unreachable("gone").description))
+    }
+
     @Test func theFilesAreOfferedOnlyAsThePageSays() {
         let base = ReferenceFacts(typed: "pri", search: found("pri"), skills: .read([]))
         var stopped = base

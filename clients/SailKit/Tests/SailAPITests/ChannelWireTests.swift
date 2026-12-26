@@ -180,10 +180,14 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "server-paused-and-spend": { try wrote(try await $0.send(try .changeServer(agentsPaused: true, dailyBudgetCents: 10000))) },
     "skills": { try wrote(try await $0.send(.skills)) },
     "skills-empty": { try wrote(try await $0.send(.skills)) },
+    "me-skills": { try wrote(try await $0.send(.personalSkills)) },
+    "me-skills-empty": { try wrote(try await $0.send(.personalSkills)) },
+    "connectors-list": { try wrote(try await $0.send(.connectors)) },
     "integrations": { try wrote(try await $0.send(.integrations)) },
     "integrations-empty": { try wrote(try await $0.send(.integrations)) },
     "runners": { try wrote(try await $0.send(.runners)) },
     "runners-empty": { try wrote(try await $0.send(.runners)) },
+    "runners-draining": { try wrote(try await $0.send(.runners)) },
     "task-put": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(limit: .init(usd: 5, seconds: 3600))))) },
     "task-changed": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview)))) },
     "task-claimed": { try wrote(try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-1")))) },
@@ -225,13 +229,16 @@ private let unkept: [String: [String]] = [
 ]
 
 /// The keys of each object of a list an answer holds that this client does not keep, by the golden's name: what Configure does not
-/// say of a routine, a skill, an integration or a runner (WIRE.md 4o, 4p).
+/// say of a routine, a skill, an integration, a connector or a runner (WIRE.md 4o, 4p, 4x, 4y).
 private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
     "skills": ("skills", ["content_sha256", "created_by", "created_at"]),
     "integrations": ("integrations", ["transport", "secret_keys", "tool_policies", "auto_attach", "created_by", "created_at", "updated_by", "updated_at"]),
     "runners": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
+    "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
+    "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
+    "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.

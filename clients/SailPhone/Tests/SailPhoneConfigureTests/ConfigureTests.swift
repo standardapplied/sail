@@ -27,11 +27,12 @@ import Testing
         holds.appear()
         holds.appear()
         await Self.until(session) {
-            session.store.foundations.integrations?.value != nil && session.store.foundations.runners?.value != nil
-                && session.store.foundations.skills?.value != nil && session.store.companyAgents?.list != nil
+            let held = session.store.foundations
+            return held.integrations?.value != nil && held.runners?.value != nil && held.skills?.value != nil && held.personalSkills?.value != nil
+                && held.connectors?.value != nil && session.store.companyAgents?.list != nil
         }
         let panel = ConfigurePanelModel(ConfigureScreen.facts(session.store, standing: AgentsStanding(admin: true, writes: true)))
-        #expect(panel.rows.map(\.count) == ["2 online", "5", "3"])
+        #expect(panel.rows.map(\.count) == ["2 online", "7", "7"], "the company's skills and the person's; integrations and connectors")
         #expect(panel.spend.said == AgentWords.spend(4180, of: 12000) && panel.spend.share == 4180.0 / 12000.0)
         #expect(panel.running.hold.act == .pauseAll)
         holds.disappear()
@@ -50,13 +51,50 @@ import Testing
 
     @Test func skillsAreNarrowedByWhatIsTypedAndOpenTheirPage() async {
         let session = await started()
-        let holds = ConfigureHolds(store: session.store, kinds: [.skills])
+        let holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.skills.foundations)
         holds.appear()
-        await Self.until(session) { session.store.foundations.skills?.value != nil }
+        await Self.until(session) { session.store.foundations.skills?.value != nil && session.store.foundations.personalSkills?.value != nil }
         let page = FoundationScreen.drawn(.skills, session.store.foundations, finding: "tax")
         #expect(page.sections.flatMap(\.rows).map(\.id) == ["skill_demo_3"])
-        let skill = SkillPageModel("skill_demo_1", read: session.store.foundations.skills, now: Date())
+        let all = FoundationScreen.drawn(.skills, session.store.foundations, finding: "")
+        #expect(all.sections.map(\.title) == [FoundationWords.yours, FoundationWords.company])
+        #expect(all.sections.first?.rows.map(\.id) == ["skill_demo_mine_1", "skill_demo_mine_2"])
+        let foundations = session.store.foundations
+        let skill = SkillPageModel("skill_demo_1", read: foundations.skills, personal: foundations.personalSkills, now: Date())
         #expect(skill.state == .shown && skill.auto && skill.content?.hasPrefix("# Office documents") == true)
+        #expect(skill.version?.hasSuffix("by Ada Lovelace") == true)
+        let mine = SkillPageModel("skill_demo_mine_1", read: foundations.skills, personal: foundations.personalSkills, now: Date())
+        #expect(mine.state == .shown && mine.name == "PR checklist")
+        holds.disappear()
+    }
+
+    @Test func withoutSkillsOfTheirOwnSkillsDrawsNoYours() async {
+        let session = await started(DemoFoundations(personal: false))
+        let holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.skills.foundations)
+        holds.appear()
+        await Self.until(session) { session.store.foundations.skills?.value != nil && session.store.foundations.personalSkills?.value != nil }
+        #expect(FoundationScreen.drawn(.skills, session.store.foundations, finding: "").sections.map(\.title) == [FoundationWords.company])
+        holds.disappear()
+    }
+
+    @Test func integrationsListTheConnectorsWithTheirChannelsAndComputersSayDraining() async {
+        let session = await started()
+        let holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.integrations.foundations.union([.runners]))
+        holds.appear()
+        await Self.until(session) {
+            let held = session.store.foundations
+            return held.integrations?.value != nil && held.connectors?.value != nil && held.runners?.value != nil
+        }
+        let names = FoundationScreen.channelNames(session.store)
+        let page = FoundationScreen.drawn(.integrations, session.store.foundations, finding: "", channelNames: names)
+        #expect(page.sections.map(\.title) == [FoundationWords.company, FoundationWords.channels])
+        let channels = page.sections.last?.rows ?? []
+        #expect(channels.map(\.title) == ["Ops SharePoint", "Pricing API"])
+        #expect(channels.map(\.detail) == ["Microsoft 365 · # infra", "An API, over HTTP · # app"])
+        #expect(channels.map(\.note) == ["Sign in again", nil])
+        #expect(FoundationScreen.watched(.integrations) == [.integrations, .connectors, .me])
+        let computers = FoundationScreen.drawn(.computers, session.store.foundations, finding: "").sections.flatMap(\.rows)
+        #expect(computers.first { $0.id == "run_demo_3" }?.note == FoundationWords.draining)
         holds.disappear()
     }
 
