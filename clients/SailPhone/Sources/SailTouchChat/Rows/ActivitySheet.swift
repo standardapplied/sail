@@ -500,6 +500,7 @@ private struct ComputerRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .tip([computer.title, computer.detail].joined(separator: ", "))
         .accessibilityHint("Opens the thread’s computer")
         .accessibilityIdentifier("thread-activity-computer")
     }

@@ -37,6 +37,7 @@ struct FilesScreen: View {
     @State private var arrived = false
     @FocusState private var finding: Bool
     @Environment(\.look) private var look
+    @Environment(\.threadIsOnTop) private var onTop
     @Environment(\.phoneShell) private var shell
 
     init(session: PhoneSession, thread: String, folder: FileName?, hub: ThreadFilesHub, find: String? = nil) {
@@ -76,6 +77,10 @@ struct FilesScreen: View {
         }
         .onAppear { if runs { take() } }
         .onChange(of: computer) { _, computer in visit?.told(computer) }
+        // Opened where the store holds no such thread (a launch straight to this page): the thread under it would have.
+        .onChange(of: onTop, initial: true) { _, top in
+            if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
+        }
         .onDisappear {
             // A page covered by one pushed over it is still in the path: its folder stays listed for the way back.
             let page = PhoneDestination.threadFiles(thread: thread, folder: folder?.key)
@@ -174,7 +179,8 @@ struct FilesScreen: View {
 
     @ViewBuilder
     private func entries(_ visit: ThreadFilesVisit, at path: FileName) -> some View {
-        if folder == nil { SectionHead(title: FilesWords.all) }
+        let shows = visit.items(in: path) != nil || visit.refusal(of: path) != nil || visit.connection == .open || visit.connection == .opening
+        if folder == nil, shows { SectionHead(title: FilesWords.all) }
         if let refusal = visit.refusal(of: path) {
             PageLine(words: refusal, error: true)
         } else if let items = visit.items(in: path) {
@@ -187,6 +193,7 @@ struct FilesScreen: View {
                         .transition(TouchLoader.arrival(arrived))
                 }
             }
+            .padding(.top, folder == nil ? 0 : Look.Space.s)
             if visit.cut(path) { PageLine(words: FileTree.truncatedNote(items.count)) }
         } else if visit.connection == .open || visit.connection == .opening {
             TouchLoader(Array(repeating: .list(level: 0, glyph: true), count: 5), waitsOn: FilesWords.waitingOn, said: FilesWords.reading) { arrived = true }
@@ -380,6 +387,7 @@ private struct FindField: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .tip(FilesWords.clear)
                 .accessibilityLabel(FilesWords.clear)
             }
         }

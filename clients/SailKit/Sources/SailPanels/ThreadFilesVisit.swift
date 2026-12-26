@@ -104,6 +104,8 @@ public final class ThreadFilesVisit {
     /// The reads under way, by their ids, and the next id a read takes.
     @ObservationIgnored private var reads: [Int32: FileRead] = [:]
     @ObservationIgnored private var nextRead: Int32 = ThreadFilesVisit.readIDs
+    /// Reads asked while the connection opens, sent once it is admitted.
+    @ObservationIgnored private var unsent: [Frame] = []
     /// The walk's listings under way, by their ids, each awaited.
     @ObservationIgnored private var walking: [Int32: (path: FileName, entries: [FileEntry], answer: CheckedContinuation<[FileEntry]?, Never>)] = [:]
     @ObservationIgnored private var nextWalk: Int32 = ThreadFilesVisit.walkIDs
@@ -252,6 +254,7 @@ public final class ThreadFilesVisit {
         walking = [:]
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
+        unsent = []
     }
 
     private func heard(_ event: FilesSession.Event) {
@@ -261,6 +264,8 @@ public final class ThreadFilesVisit {
             admitted = true
             send(tree.admitted())
             askChanges()
+            send(unsent)
+            unsent = []
         case let .frame(frame): take(frame)
         }
     }
@@ -288,6 +293,7 @@ public final class ThreadFilesVisit {
         walking = [:]
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
+        unsent = []
     }
 
     private func send(_ frames: [Frame]) {
@@ -387,13 +393,14 @@ public final class ThreadFilesVisit {
     /// Reads file `path` whole, up to ``FileRead/limit``: its bytes kept in a file of the app's own while the visit lasts.
     public func read(_ path: FileName) -> FileRead {
         let read = FileRead(path: path, thread: thread)
-        guard admitted else {
+        guard source != nil || opening != nil else {
             read.ended(FileReadWords.notConnected)
             return read
         }
         nextRead += 1
         reads[nextRead] = read
-        send([.filesRead(id: nextRead, path: path, offset: 0, length: FileRead.limit + 1)])
+        let frame = Frame.filesRead(id: nextRead, path: path, offset: 0, length: FileRead.limit + 1)
+        if admitted { send([frame]) } else { unsent.append(frame) }
         return read
     }
 

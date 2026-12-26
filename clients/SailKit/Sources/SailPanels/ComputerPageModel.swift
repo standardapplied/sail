@@ -140,7 +140,8 @@ public struct ComputerPageModel: Equatable, Sendable {
         case .failed:
             Press(act: .start, words: Said.tryAgain, busyWords: ThreadWords.startingWord, busy: starting, enabled: !starting)
         case .starting:
-            Press(act: .start, words: ThreadWords.startComputer, busyWords: ThreadWords.startingWord, busy: true, enabled: false)
+            // Its mark says it is starting; the button stands only where the person's own start is on its way, busy in place.
+            starting ? Press(act: .start, words: ThreadWords.startComputer, busyWords: ThreadWords.startingWord, busy: true, enabled: false) : nil
         case .running, .stopping:
             Press(act: .openTerminal, words: ComputerPageWords.openTerminal, busyWords: ComputerPageWords.opening, busy: false, enabled: stand == .running)
         case .deleting:

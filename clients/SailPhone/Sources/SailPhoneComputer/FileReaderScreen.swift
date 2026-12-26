@@ -24,6 +24,7 @@ struct FileReaderScreen: View {
     @State private var read: FileRead?
     @State private var arrived = false
     @Environment(\.look) private var look
+    @Environment(\.threadIsOnTop) private var onTop
 
     var body: some View {
         Group {
@@ -46,6 +47,10 @@ struct FileReaderScreen: View {
             }
         }
         .onAppear { visit = visit ?? hub.visit(thread) }
+        // Opened where the store holds no such thread (a launch straight to this page): the thread under it would have.
+        .onChange(of: onTop, initial: true) { _, top in
+            if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
+        }
         .onChange(of: visit?.connection == .open, initial: true) { _, open in
             if open { readIfNeeded() }
         }
