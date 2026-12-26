@@ -214,9 +214,9 @@ private let unkept: [String: [String]] = [
 private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
-    "skills": ("skills", ["content_md", "content_sha256", "version", "created_by", "created_at", "updated_by", "updated_at"]),
+    "skills": ("skills", ["content_sha256", "created_by", "created_at"]),
     "integrations": ("integrations", ["transport", "secret_keys", "tool_policies", "auto_attach", "created_by", "created_at", "updated_by", "updated_at"]),
-    "runners": ("runners", ["owner_id", "os", "arch", "capabilities_json", "created_by", "created_at"]),
+    "runners": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.
