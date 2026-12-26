@@ -23,6 +23,12 @@ import java.util.Set;
 final class ArtifactsContent {
 
   private static final String CACHE_CONTROL = "private, max-age=3600, immutable";
+  private static final String WIDGET_CACHE_CONTROL = "private, no-cache";
+  static final String WIDGET_CSP =
+      "sandbox allow-scripts; default-src 'none'; base-uri 'none';"
+          + " script-src 'unsafe-inline'; style-src 'unsafe-inline';"
+          + " img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none';"
+          + " frame-ancestors 'none'";
   private static final Set<String> INLINE_SAFE_MIMES =
       Set.of(
           "application/pdf",
@@ -49,9 +55,11 @@ final class ArtifactsContent {
       HttpExchange exchange,
       boolean forceDownload) {
     var etag = "\"" + artifact.contentHash() + "\"";
+    var cacheControl =
+        artifact.kind() == ArtifactKinds.Kind.WIDGET ? WIDGET_CACHE_CONTROL : CACHE_CONTROL;
     if (etagMatches(exchange.getRequestHeaders().getFirst("If-None-Match"), etag)) {
       return new ApiResponse(
-          304, Map.of(), Map.of("ETag", etag, "Cache-Control", CACHE_CONTROL), null);
+          304, Map.of(), Map.of("ETag", etag, "Cache-Control", cacheControl), null);
     }
     var rangeHeader = exchange.getRequestHeaders().getFirst("Range");
     var size = artifact.sizeBytes();
@@ -68,17 +76,24 @@ final class ArtifactsContent {
             null);
       }
       var headers =
-          contentHeaders(artifact.mimeType(), artifact.filename(), parsed.length(), forceDownload);
+          contentHeaders(
+              artifact.kind(),
+              artifact.mimeType(),
+              artifact.filename(),
+              parsed.length(),
+              forceDownload);
       headers.put("ETag", etag);
-      headers.put("Cache-Control", CACHE_CONTROL);
+      headers.put("Cache-Control", cacheControl);
       headers.put("Accept-Ranges", "bytes");
       headers.put("Content-Range", "bytes " + parsed.start() + "-" + parsed.end() + "/" + size);
       var stream = store.blobs().openRange(artifact.contentHash(), parsed.start(), parsed.length());
       return new ApiResponse(206, Map.of(), headers, stream);
     }
-    var headers = contentHeaders(artifact.mimeType(), artifact.filename(), size, forceDownload);
+    var headers =
+        contentHeaders(
+            artifact.kind(), artifact.mimeType(), artifact.filename(), size, forceDownload);
     headers.put("ETag", etag);
-    headers.put("Cache-Control", CACHE_CONTROL);
+    headers.put("Cache-Control", cacheControl);
     headers.put("Accept-Ranges", "bytes");
     return new ApiResponse(200, Map.of(), headers, store.blobs().open(artifact.contentHash()));
   }
@@ -128,23 +143,34 @@ final class ArtifactsContent {
     var slash = path.lastIndexOf('/');
     var filename = ArtifactKinds.sanitizeFilename(slash >= 0 ? path.substring(slash + 1) : path);
     var mimeType = ArtifactKinds.inferMimeType(filename);
-    var headers = contentHeaders(mimeType, filename, present.sizeBytes(), forceDownload);
+    var headers = contentHeaders(null, mimeType, filename, present.sizeBytes(), forceDownload);
     headers.put("Cache-Control", "no-store");
     return new ApiResponse(200, Map.of(), headers, present.stream());
   }
 
   private static Map<String, String> contentHeaders(
-      String mimeType, String filename, long contentLength, boolean forceDownload) {
+      ArtifactKinds.Kind kind,
+      String mimeType,
+      String filename,
+      long contentLength,
+      boolean forceDownload) {
     var headers = new LinkedHashMap<String, String>();
     headers.put("Content-Type", mimeType);
     headers.put("Content-Length", Long.toString(contentLength));
     headers.put("X-Content-Type-Options", "nosniff");
-    headers.put("Content-Security-Policy", "sandbox");
+    var isInlineWidget = kind == ArtifactKinds.Kind.WIDGET && !forceDownload;
+    headers.put("Content-Security-Policy", isInlineWidget ? WIDGET_CSP : "sandbox");
+    if (isInlineWidget) {
+      headers.put("Referrer-Policy", "no-referrer");
+      headers.put("Cross-Origin-Resource-Policy", "same-origin");
+    }
     var semi = mimeType.indexOf(';');
     var baseMime =
         (semi >= 0 ? mimeType.substring(0, semi) : mimeType).strip().toLowerCase(Locale.ROOT);
     var disposition =
-        forceDownload || !INLINE_SAFE_MIMES.contains(baseMime) ? "attachment" : "inline";
+        isInlineWidget || (!forceDownload && INLINE_SAFE_MIMES.contains(baseMime))
+            ? "inline"
+            : "attachment";
     var safeName = filename.replace("\"", "_").replace("\\", "_");
     headers.put("Content-Disposition", disposition + "; filename=\"" + safeName + "\"");
     return headers;

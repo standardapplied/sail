@@ -43,6 +43,7 @@ import picocli.CommandLine.ScopeType;
       CompanyCommand.Connectors.class,
       CompanyCommand.ConnectorGroup.class,
       CompanyCommand.ArtifactGroup.class,
+      CompanyCommand.WidgetGroup.class,
       CompanyCommand.Spawn.class,
       CompanyCommand.Post.class,
       CompanyCommand.TaskGroup.class,
@@ -479,7 +480,8 @@ public final class CompanyCommand implements Runnable {
     @Option(
         names = "--kind",
         paramLabel = "<k>",
-        description = "Optional kind: doc, sheet, slides, pdf, html, code, image, data, file.")
+        description =
+            "Optional kind: doc, sheet, slides, pdf, html, code, image, data, file, widget.")
     private String kind;
 
     @Option(
@@ -487,6 +489,23 @@ public final class CompanyCommand implements Runnable {
         paramLabel = "<s>",
         description = "Optional visibility scope: thread (default), channel, company, person.")
     private String scope;
+
+    @Option(
+        names = "--artifact-id",
+        paramLabel = "<id>",
+        description = "Optional existing widget artifact id to update in place.")
+    private String artifactId;
+
+    @Option(
+        names = "--state-file",
+        paramLabel = "<json_file>",
+        description = "Optional workspace-relative JSON file initializing a widget's state.")
+    private String stateFile;
+
+    @Option(
+        names = "--reset-state",
+        description = "Reset persisted widget state when updating an existing widget.")
+    private boolean resetState;
 
     @Override
     public Integer call() {
@@ -501,7 +520,56 @@ public final class CompanyCommand implements Runnable {
       if (scope != null) {
         args.put("scope", scope);
       }
+      if (artifactId != null) {
+        args.put("artifact_id", artifactId);
+      }
+      if (stateFile != null) {
+        args.put("state_file", stateFile);
+      }
+      if (resetState) {
+        args.put("reset_state", true);
+      }
       return parent.invoke("artifact_publish", args, CompanySocketClient.UPLOAD_TIMEOUT);
+    }
+  }
+
+  @Command(
+      name = "widget",
+      description = "Inspect persisted state of interactive HTML widgets.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR,
+      subcommands = {CompanyCommand.WidgetState.class})
+  static final class WidgetGroup implements Runnable {
+
+    @ParentCommand private CompanyCommand parent;
+
+    @Override
+    public void run() {
+      CommandLine.usage(this, System.out);
+    }
+
+    int invoke(String action, Map<String, Object> args) {
+      return parent.invoke(action, args);
+    }
+  }
+
+  @Command(
+      name = "state",
+      description = "Read the current persisted JSON state of a visible widget artifact.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR)
+  static final class WidgetState implements Callable<Integer> {
+
+    @ParentCommand private WidgetGroup parent;
+
+    @Parameters(index = "0", paramLabel = "<artifact_id>", description = "Widget artifact ID.")
+    private String artifactId;
+
+    @Override
+    public Integer call() {
+      return parent.invoke("widget_state", Map.of("artifact_id", artifactId));
     }
   }
 

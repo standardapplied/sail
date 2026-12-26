@@ -157,6 +157,7 @@ public final class SailCompanyActions {
                 stores, scope, this, workspaceContainer, safeArgs);
         case "artifact_publish" ->
             CompanyArtifactActions.publish(stores, scope, this, workspaceContainer, safeArgs);
+        case "widget_state" -> CompanyArtifactActions.widgetState(stores, scope, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
         case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);

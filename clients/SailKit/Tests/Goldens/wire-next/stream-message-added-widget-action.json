@@ -1,0 +1,28 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000159",
+    "object": {
+      "action": "submit_quote",
+      "artifact_id": "00000000-0000-7000-8000-000000000160",
+      "at": "2026-11-27T09:00:00.000Z",
+      "author": "fde_00000000000000000000000000000001",
+      "client_id": "r1-widget-act-1",
+      "event": 12,
+      "id": "00000000-0000-7000-8000-000000000161.3",
+      "kind": "text",
+      "payload": {
+        "seats": 25,
+        "tier": "enterprise"
+      },
+      "reason": "widget_action",
+      "seq": 3,
+      "text": "Submitted Q1 quote for 25 seats",
+      "thread_id": "00000000-0000-7000-8000-000000000161"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000161",
+    "type": "message.added"
+  },
+  "event": "change",
+  "id": 12
+}

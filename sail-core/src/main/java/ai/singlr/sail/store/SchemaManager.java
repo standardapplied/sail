@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1049;
+  public static final int CURRENT_VERSION = 1050;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2021,7 +2021,104 @@ public final class SchemaManager {
               1049,
               List.of(
                   "ALTER TABLE routines ADD COLUMN paused_at INTEGER",
-                  "ALTER TABLE routines ADD COLUMN paused_by TEXT")));
+                  "ALTER TABLE routines ADD COLUMN paused_by TEXT")),
+          new Migration(
+              1050,
+              List.of(
+                  "DROP TRIGGER IF EXISTS artifacts_fts_ai",
+                  "DROP TRIGGER IF EXISTS artifacts_fts_ad",
+                  "DROP TRIGGER IF EXISTS artifacts_fts_au",
+                  "DROP VIEW IF EXISTS artifacts_fts_source",
+                  """
+                  CREATE TABLE artifacts_v1050 (
+                      id TEXT PRIMARY KEY,
+                      title TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK (
+                          kind IN (
+                              'doc','sheet','slides','pdf','html',
+                              'code','image','data','file','widget'
+                          )
+                      ),
+                      mime_type TEXT NOT NULL,
+                      filename TEXT NOT NULL,
+                      content_hash TEXT NOT NULL,
+                      size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+                      scope TEXT NOT NULL CHECK (
+                          scope IN ('thread','channel','company','person')
+                      ),
+                      channel_id TEXT,
+                      thread_id TEXT,
+                      owner_id TEXT NOT NULL,
+                      created_by TEXT NOT NULL,
+                      workspace_path TEXT,
+                      source_url TEXT,
+                      meta_json TEXT NOT NULL DEFAULT '{}',
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      CHECK (
+                          (scope = 'thread' AND thread_id IS NOT NULL)
+                          OR (scope = 'channel' AND channel_id IS NOT NULL)
+                          OR scope IN ('company', 'person')
+                      )
+                  )""",
+                  """
+                  INSERT INTO artifacts_v1050 (
+                      id, title, kind, mime_type, filename, content_hash, size_bytes,
+                      scope, channel_id, thread_id, owner_id, created_by,
+                      workspace_path, source_url, meta_json, created_at, updated_at)
+                  SELECT id, title, kind, mime_type, filename, content_hash, size_bytes,
+                      scope, channel_id, thread_id, owner_id, created_by,
+                      workspace_path, source_url, meta_json, created_at, updated_at
+                  FROM artifacts""",
+                  "DROP TABLE artifacts",
+                  "ALTER TABLE artifacts_v1050 RENAME TO artifacts",
+                  "CREATE INDEX IF NOT EXISTS idx_artifacts_updated"
+                      + " ON artifacts(updated_at DESC, id DESC)",
+                  "CREATE INDEX IF NOT EXISTS idx_artifacts_thread"
+                      + " ON artifacts(thread_id, updated_at DESC, id DESC)"
+                      + " WHERE thread_id IS NOT NULL",
+                  "CREATE INDEX IF NOT EXISTS idx_artifacts_channel"
+                      + " ON artifacts(channel_id, updated_at DESC, id DESC)"
+                      + " WHERE channel_id IS NOT NULL",
+                  "CREATE INDEX IF NOT EXISTS idx_artifacts_owner"
+                      + " ON artifacts(owner_id, updated_at DESC, id DESC)",
+                  "CREATE INDEX IF NOT EXISTS idx_artifacts_hash ON artifacts(content_hash)",
+                  """
+                  CREATE VIEW IF NOT EXISTS artifacts_fts_source AS
+                  SELECT f.fts_rowid, a.title, a.filename, a.kind
+                  FROM artifacts_fts_map f
+                  JOIN artifacts a ON a.id = f.artifact_id""",
+                  """
+                  CREATE TRIGGER IF NOT EXISTS artifacts_fts_ai AFTER INSERT ON artifacts BEGIN
+                      INSERT INTO artifacts_fts_map (artifact_id) VALUES (NEW.id);
+                      INSERT INTO artifacts_fts (rowid, title, filename, kind)
+                      VALUES (last_insert_rowid(), NEW.title, NEW.filename, NEW.kind);
+                  END""",
+                  """
+                  CREATE TRIGGER IF NOT EXISTS artifacts_fts_ad AFTER DELETE ON artifacts BEGIN
+                      INSERT INTO artifacts_fts (artifacts_fts, rowid, title, filename, kind)
+                      SELECT 'delete', fts_rowid, OLD.title, OLD.filename, OLD.kind
+                      FROM artifacts_fts_map WHERE artifact_id = OLD.id;
+                      DELETE FROM artifacts_fts_map WHERE artifact_id = OLD.id;
+                  END""",
+                  """
+                  CREATE TRIGGER IF NOT EXISTS artifacts_fts_au
+                  AFTER UPDATE OF title, filename, kind ON artifacts BEGIN
+                      INSERT INTO artifacts_fts (artifacts_fts, rowid, title, filename, kind)
+                      SELECT 'delete', fts_rowid, OLD.title, OLD.filename, OLD.kind
+                      FROM artifacts_fts_map WHERE artifact_id = OLD.id;
+                      INSERT INTO artifacts_fts (rowid, title, filename, kind)
+                      SELECT fts_rowid, NEW.title, NEW.filename, NEW.kind
+                      FROM artifacts_fts_map WHERE artifact_id = OLD.id;
+                  END""",
+                  """
+                  CREATE TABLE IF NOT EXISTS widget_states (
+                      artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+                      version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                      state_json TEXT NOT NULL DEFAULT '{}',
+                      updated_by TEXT NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  ) WITHOUT ROWID""")));
 
   private final Sqlite db;
 

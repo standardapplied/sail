@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import com.sun.net.httpserver.HttpExchange;
@@ -22,6 +23,7 @@ public final class ArtifactsRouter implements HttpHandler, RouteTable {
 
   private static final String GET = "GET";
   private static final String POST = "POST";
+  private static final String PUT = "PUT";
   private static final String DELETE = "DELETE";
 
   private final ArtifactsService service;
@@ -77,6 +79,8 @@ public final class ArtifactsRouter implements HttpHandler, RouteTable {
             throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
           } catch (MessagingRefusedException e) {
             throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
+          } catch (MessagingConflictException e) {
+            throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
           }
         });
   }
@@ -87,6 +91,9 @@ public final class ArtifactsRouter implements HttpHandler, RouteTable {
     return List.of(
         new Route<>(GET, "/v1/artifacts", membership, service::list),
         new Route<>(POST, "/v1/artifacts/{id}:export", writes, service::exportArtifact),
+        new Route<>(POST, "/v1/artifacts/{id}:action", writes, service::widgetAction),
+        new Route<>(GET, "/v1/artifacts/{id}/state", membership, service::getWidgetState),
+        new Route<>(PUT, "/v1/artifacts/{id}/state", writes, service::putWidgetState),
         new Route<>(GET, "/v1/artifacts/{id}/content", membership, service::content),
         new Route<>(GET, "/v1/artifacts/{id}", membership, service::get),
         new Route<>(DELETE, "/v1/artifacts/{id}", writes, service::delete));
