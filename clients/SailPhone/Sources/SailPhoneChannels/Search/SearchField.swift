@@ -6,7 +6,7 @@ import SwiftUI
 /// Search's field, Home's quiet field come alive: the lens, which turns to the busy ring while a query is read (past the design's
 /// 150 ms, so a fast answer shows none: a wait that belongs to a control is drawn in the control, DESIGN-SYSTEM.md 3.6); the channel
 /// the search is narrowed to, as a token that lets go when tapped; the words; and a clear button while there are any. A bar high,
-/// a box's corners, on the well. It is the page's head: beside it, at its end, the cross that closes the search, a bar's round glass.
+/// a capsule of the bar's own glass. It is the page's head: beside it, at its end, the cross that closes the search, a bar's round glass.
 struct SearchField: View {
     @Binding var text: String
     /// A query's read is in flight: the lens turns, and VoiceOver hears it. Not while typing waits out its pause.
@@ -69,7 +69,8 @@ struct SearchField: View {
         .padding(.leading, Look.Space.m)
         .padding(.trailing, text.isEmpty ? Look.Space.m : 0)
         .frame(minHeight: height)
-        .background(Color(look.fillWell), in: Capsule())
+        .contentShape(Capsule())
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private var glass: some View {

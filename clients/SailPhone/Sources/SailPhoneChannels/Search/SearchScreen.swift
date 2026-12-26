@@ -69,6 +69,9 @@ public struct SearchScreen: View {
         .onChange(of: text) { _, typed in model.type(typed) }
         .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
         .onAppear(perform: arrive)
+        .onChange(of: shell?.tab) { _, tab in
+            if tab == .search, channel == nil, text.isEmpty { focused = true }
+        }
         .accessibilityIdentifier("search-screen")
     }
 
@@ -77,12 +80,12 @@ public struct SearchScreen: View {
         model.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
     }
 
-    /// The first arrival of a channel's search focuses the field; the Search tab's root waits for a tap on it, so the keyboard does not
-    /// cover the tab bar the person came by. Coming Back from what a result opened leaves the keyboard down and the list where it was.
+    /// Search comes with its keyboard up whenever its field is empty: the Search tab each time it is chosen, a channel's search as it
+    /// is pushed. Coming Back from what a result opened leaves the keyboard down and the list where it was, its words still there.
     private func arrive() {
+        if text.isEmpty, channel != nil || shell?.tab == .search { focused = true }
         guard !launched else { return }
         launched = true
-        focused = channel != nil || launch.search != nil
         for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
         if let scope = launch.searchScope.flatMap(SearchModel.Scope.init(rawValue:)) { model.choose(scope) }
         if let query = launch.search {
