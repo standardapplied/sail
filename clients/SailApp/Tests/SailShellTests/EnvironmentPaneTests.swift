@@ -44,7 +44,7 @@ import Testing
         return opened
     }
 
-    static func facts(_ bench: Bench) throws -> EnvironmentFacts {
+    static func facts(_ bench: Bench) throws -> SailShell.EnvironmentFacts {
         guard case let .shown(facts) = bench.view.environment.shows else { throw Unshown(shows: bench.view.environment.shows) }
         return facts
     }
