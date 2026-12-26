@@ -11,7 +11,7 @@ import SwiftUI
 /// words in each title marked as Search marks them. A group being read stands as skeleton rows of its rows' height; one not read says
 /// so in one quiet line and leaves the rest. No line between rows, no box inside the card.
 ///
-/// As tall as what it holds, to ``AtListMeasure/rows`` rows and a half, past which it scrolls (the half row says there is more); its
+/// As tall as what it holds, to ``AtListMeasure/rows`` rows and a half (never past ``AtListMeasure/tallest``), past which it scrolls (the half row says there is more); its
 /// height eases as groups arrive or go, at once under Reduce Motion. VoiceOver hears each row as one element, its words then its kind.
 struct AtList: View {
     let people: [MentionCandidate]
@@ -22,12 +22,13 @@ struct AtList: View {
     let startComputer: () -> Void
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var tall: Double?
     /// What the list says quietly after an agent's name.
     static let agent = "Agent"
 
     var body: some View {
-        let most = row * AtListMeasure.rows
+        let most = min(row * AtListMeasure.rows, AtListMeasure.tallest)
         ScrollView {
             content
                 .onGeometryChange(for: Double.self) { $0.size.height } action: { measured in fit(measured) }
@@ -64,6 +65,11 @@ struct AtList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// A name or a title is one line, and up to three at the accessibility sizes, which wrap rather than cut.
+    private var lines: Int {
+        typeSize.isAccessibilitySize ? 3 : 1
+    }
+
     private func fit(_ measured: Double) {
         guard tall != nil else { return tall = measured }
         guard abs((tall ?? 0) - measured) > 0.5 else { return }
@@ -77,7 +83,7 @@ struct AtList: View {
                 Text(member.name)
                     .sailText(.body)
                     .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 Spacer(minLength: 0)
                 if member.agent { trail(Self.agent) }
             }
@@ -128,7 +134,7 @@ struct AtList: View {
                     .frame(width: AtListMeasure.lead, height: AtListMeasure.lead)
                 VStack(alignment: .leading, spacing: ArtifactRowMeasure.between) {
                     MarkedWords(text: option.title, marks: option.marks, style: .body, ink: look.text, marking: look.text)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                     if !oneLine, let detail = option.detail {
                         Text(detail)
                             .sailText(.small)
@@ -184,6 +190,8 @@ enum AtListMeasure {
     /// How many members the list shows, a few as of each kind of thing: past them, typing finds the rest.
     static let members = 3
     static let rows = 7.5
+    /// The most it stands at the largest text sizes, where its rows grow and the room over the keyboard does not.
+    static let tallest = 340.0
 }
 
 /// A group's head: its words small and quiet, sentence case, more room over it than under, as the design's section heads.
