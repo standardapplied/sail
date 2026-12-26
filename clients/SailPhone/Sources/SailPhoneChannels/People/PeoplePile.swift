@@ -134,7 +134,7 @@ private struct PileFace: View {
         Group {
             switch face {
             case let .person(name)?:
-                Text(PersonDisc.initials(name)).font(Font(TouchFont.sans(.labelStrong, size: side * 0.38)))
+                Text(Initials.of(name)).font(Initials.font(side: side))
             case let .agent(name, harness)?:
                 Text(Self.letters(ProgramMark.of(harness: harness), name: name)).font(Font(TouchFont.mono(.key.weighted(.semibold), size: side * 0.4)))
             case let .companyAgent(name)?:

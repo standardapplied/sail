@@ -62,8 +62,8 @@ public struct PersonDisc: View {
 
     public var body: some View {
         let side = side * scale, mark = look.avatarInitials
-        Text(Self.initials(name))
-            .font(Font(TouchFont.sans(.labelStrong, size: side * 0.38)))
+        Text(Initials.of(name))
+            .font(Initials.font(side: side))
             .foregroundStyle(Color(mark.ink))
             .frame(width: side, height: side)
             .background(mark.fill.map { Color($0) } ?? .clear, in: Circle())
@@ -71,7 +71,7 @@ public struct PersonDisc: View {
     }
 
     public static func initials(_ name: String) -> String {
-        String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)).uppercased()
+        Initials.of(name)
     }
 }
 

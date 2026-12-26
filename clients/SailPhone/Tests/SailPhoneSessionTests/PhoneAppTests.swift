@@ -222,6 +222,15 @@ struct PhoneAppTests {
         #expect(!model.offersSignInAgain)
     }
 
+    /// The passkeys' read resolves where there is no one to ask as: no rows, never a skeleton that stands forever.
+    @Test func thePasskeysReadResolvesWhereNoOneIsSignedIn() async {
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, signedOut: true, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite())
+        let app = PhoneApp(environment: environment)
+        let model = AccountScreenModel(app: app)
+        await model.load()
+        #expect(!model.passkeys.waiting && model.passkeyRows.isEmpty && model.passkeys.failure == nil)
+    }
+
     /// A session that ends within three days is said in the error ink's words and offers Sign in again.
     @Test func aSessionEndingSoonOffersSignInAgain() async {
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite(), lasts: 2 * 86_400 + 60)
@@ -238,36 +247,77 @@ struct PhoneAppTests {
         "sh.standardapplied.sail.demo.test.\(UUID().uuidString)"
     }
 
-    private func settings(notices: NoticePermission = .denied, refusesSignOut: Bool = false) async -> SettingsModel {
+    /// Settings over the app as signed in on the demo, its notifications `center`'s, on a build that takes pushes where `pushes`; open
+    /// over the app where `open`.
+    private func settings(
+        center: any NoticeCenter = NoNoticeCenter(), pushes: Bool = true, refusesSignOut: Bool = false, open: Bool = true
+    ) async -> SettingsModel {
         let (environment, _) = PhoneEnvironment.demo(
-            goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite(), refusesSignOut: refusesSignOut, notices: notices
+            goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite(), refusesSignOut: refusesSignOut, notices: center,
+            pushEnvironment: pushes ? .development : nil
         )
         let app = PhoneApp(environment: environment)
         await app.launchApp()
         _ = await Support.eventually { app.shell.me != nil }
+        if open { app.shell.openSettings() }
         return SettingsModel(app: app, version: "0.84.22")
     }
 
     /// Settings' rows say who is signed in, where, the app's version, and the notifications as the system allows them: nothing until
-    /// it has said, then On or Off.
+    /// it has said; On or Off, which open the system's settings of Sail's; Off where the system has not asked yet, which asks in
+    /// place; and Unavailable, no button, where the build takes no pushes at all.
     @Test func settingsRowsSayWhoWhereTheVersionAndTheNotifications() async {
-        let model = await settings(notices: .allowed)
+        let model = await settings(center: NoNoticeCenter(permission: .allowed))
         #expect(model.app.shell.me != nil)
         #expect(model.name == model.app.flow.menuContent.name && !model.name.isEmpty)
         #expect(model.host == DemoServer.host && model.version == "0.84.22")
-        #expect(model.notices == nil, "nothing is said before the system says")
+        #expect(model.notices == nil && model.noticeTap == .nothing, "nothing is said before the system says")
         await model.readPermission()
-        #expect(model.notices == "On")
-        let off = await settings(notices: .denied)
+        #expect(model.notices == .on && model.noticeTap == .openSettings)
+        let off = await settings(center: NoNoticeCenter(permission: .denied))
         await off.readPermission()
-        #expect(off.notices == "Off")
-        #expect([NoticePermission.notDetermined, .denied, .allowed].map(SettingsModel.said) == ["Off", "Off", "On"])
+        #expect(off.notices == .off && off.noticeTap == .openSettings)
+        let notAsked = await settings(center: NoNoticeCenter(permission: .notDetermined))
+        await notAsked.readPermission()
+        #expect(notAsked.notices == .notAsked && notAsked.noticeTap == .ask)
+        let unavailable = await settings(center: NoNoticeCenter(permission: .allowed), pushes: false)
+        await unavailable.readPermission()
+        #expect(unavailable.notices == .unavailable && unavailable.noticeTap == .nothing)
+        let said = [SettingsModel.Notices.notAsked, .off, .on, .unavailable].map(SettingsModel.said)
+        #expect(said == ["Off", "Off", "On", "Unavailable"])
         #expect(SettingsModel.noticeSettings != nil)
+    }
+
+    /// Where the system has not asked, a tap asks in place through the notifications (which ask for a token once allowed), busy while
+    /// the system asks, then says what the person chose.
+    @Test func notificationsNotAskedAskInPlaceThenSayWhatWasChosen() async {
+        let center = FakeNoticeCenter()
+        center.grants = false
+        let model = await settings(center: center)
+        _ = await Support.eventually { center.asked > 0 }
+        center.permissionNow = .notDetermined
+        center.grants = true
+        await model.readPermission()
+        #expect(model.notices == .notAsked)
+        let gate = Gate()
+        let ask = model.askSystem
+        model.askSystem = {
+            await gate.wait()
+            return await ask()
+        }
+        let asking = Task { await model.askToNotify() }
+        #expect(await Support.eventually { model.askingSystem })
+        let tokensAsked = center.remoteAsked
+        gate.open()
+        await asking.value
+        #expect(!model.askingSystem && model.notices == .on && model.noticeTap == .openSettings)
+        #expect(center.remoteAsked == tokensAsked + 1, "allowed, the phone asks for its push token as at sign-in")
     }
 
     /// Sign out asks first; while it is under way it is busy and nothing else leaves; it signs out, and Settings goes with the shell.
     @Test func signOutAsksThenIsBusyWhileUnderWayThenSignsOut() async {
         let model = await settings()
+        #expect(model.app.shell.presented == .settings)
         let gate = Gate()
         let leave = model.leave
         model.leave = { way in
@@ -283,23 +333,27 @@ struct PhoneAppTests {
         #expect(model.asking == nil, "nothing else leaves while Sign out is under way")
         gate.open()
         await confirmed.value
-        #expect(model.leaving == nil && model.refusal.isEmpty)
+        #expect(model.leaving == nil && model.refusal.isEmpty && model.refused == nil)
         #expect(model.app.phase == .welcome && model.app.shell.presented == nil)
     }
 
-    /// A sign-out the device refuses is said under its card in the vault's words, and the person stays signed in.
-    @Test func aSignOutRefusedIsSaidAndThePersonStays() async {
+    /// A way out the device refuses is said under its own card in the vault's words, and the person stays signed in with Settings up.
+    @Test func aWayOutRefusedIsSaidUnderItsOwnCardAndThePersonStays() async {
         let model = await settings(refusesSignOut: true)
         await model.confirm(.signOut)
-        #expect(model.leaving == nil && model.refusal.first?.isEmpty == false)
-        #expect(model.app.phase == .signedIn && model.app.shell.me != nil)
+        #expect(model.leaving == nil && model.refused == .signOut && model.refusal.first?.isEmpty == false)
+        #expect(model.app.phase == .signedIn && model.app.shell.me != nil && model.app.shell.presented == .settings)
+        await model.confirm(.changeServer)
+        #expect(model.refused == .changeServer && model.refusal.first?.isEmpty == false)
+        #expect(model.app.shell.presented == .settings)
     }
 
-    /// Change server signs out and the welcome asks for the address again, this server's in its field.
+    /// Change server signs out, Settings goes with the shell, and the welcome asks for the address again, this server's in its field.
     @Test func changeServerSignsOutAndAsksForTheAddressAgain() async {
         let model = await settings()
+        #expect(model.app.shell.presented == .settings)
         await model.confirm(.changeServer)
-        #expect(model.refusal.isEmpty && model.app.phase == .welcome)
+        #expect(model.refusal.isEmpty && model.app.phase == .welcome && model.app.shell.presented == nil)
         #expect(model.app.welcome.welcome.screen == .address && model.app.welcome.address == DemoServer.host)
     }
 

@@ -140,7 +140,8 @@ import SailTouchChat
 ///     -place settings             Settings over the app; -place account, Account pushed in it
 ///     -settings asking|signing-out|refused   Settings opens with Sign out's question up, under way, or pressed on a device that
 ///                                 will not forget the session, which refuses it in the vault's words
-///     -notices on|off             whether the person let Sail notify them (default off)
+///     -notices on|off|not-asked|unavailable   whether the person let Sail notify them, has not been asked, or the build takes
+///                                 no pushes (default off)
 ///     -passkeys loading|failed    the demo server never answers the person's passkeys, or cannot be reached for them
 ///     -session ending             the session signed in ends in two days, which the Account page says ends soon
 ///
@@ -207,9 +208,9 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-kept`, `-kept-restore`: the demo computer's kept points and how a restore of one answers.
     public var kept = DemoComputer.Kept.loaded
     public var restore = DemoComputer.Restore.done
-    /// Whether the person let Sail notify them (`-notices on|off`), how long the session signed in lasts (`-session ending`), whether
+    /// Whether the person let Sail notify them, nil where the build takes no pushes (`-notices on|off|not-asked|unavailable`), how long the session signed in lasts (`-session ending`), whether
     /// the device refuses to forget it (`-settings refused`), and how the demo server answers the person's passkeys (`-passkeys`).
-    public var notices = NoticePermission.denied
+    public var notices: NoticePermission? = .denied
     public var sessionLasts: TimeInterval = 30 * 86_400
     public var refusesSignOut = false
     public var passkeys: DemoPasskeysRead.Mode?
@@ -307,7 +308,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-kept-restore": restore = arguments.next().flatMap(DemoComputer.Restore.init(rawValue:)) ?? .done
             case "-kept-sheet": app.computer.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
             case "-settings": settings(arguments.next())
-            case "-notices": notices = arguments.next() == "on" ? .allowed : .denied
+            case "-notices": notices = Self.notices[arguments.next() ?? ""] ?? .denied
             case "-passkeys": passkeys = arguments.next().flatMap(DemoPasskeysRead.Mode.init(rawValue:))
             case "-session": if arguments.next() == "ending" { sessionLasts = Self.endingSoon }
             default: break
@@ -352,6 +353,9 @@ public struct DemoLaunch: Equatable, Sendable {
         default: break
         }
     }
+
+    /// What `-notices` names: the person's leave, or nil for a build that takes no pushes.
+    static let notices: [String: NoticePermission?] = ["on": .allowed, "off": .denied, "not-asked": .notDetermined, "unavailable": nil]
 
     /// How long `-session ending` leaves of the session: two days and an hour, which the Account page says ends soon.
     static let endingSoon: TimeInterval = 2 * 86_400 + 3600
@@ -480,7 +484,8 @@ public struct DemoLaunch: Equatable, Sendable {
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, company: company, inbox: DemoInbox(inbox), scripts: scripts,
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
-            device: Device.current(), lasts: sessionLasts, refusesSignOut: refusesSignOut, notices: notices
+            device: Device.current(), lasts: sessionLasts, refusesSignOut: refusesSignOut,
+            notices: NoNoticeCenter(permission: notices ?? .denied), pushEnvironment: notices == nil ? nil : .development
         ).environment
     }
 

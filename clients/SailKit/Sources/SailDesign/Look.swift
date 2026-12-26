@@ -290,6 +290,9 @@ public struct Look: Equatable, Sendable {
         public static let box = 12.0
         /// The chat box, the one floating card a page is written in.
         public static let chatBox = 14.0
+        /// A card of rows on the iPhone (its drawer, Settings, Account), continuous: half its row less a hair, so a card of one row still
+        /// reads as a card and not a pill (DESIGN-SYSTEM.md, "Cards on the iPhone").
+        public static let touchCard = 24.0
         /// A state mark under 12 pt, where a mark's own corner would make a disc of it; it goes with
         /// the state mark, which the state glyphs are replacing.
         public static let stateMark = mark / 2
@@ -377,6 +380,10 @@ public struct Look: Equatable, Sendable {
         public static let head = 28.0, menuHead = 24.0, menuSeparator = 9.0
         /// The main surface's one-line list row.
         public static let rowLine = 32.0
+        /// The iPhone's card rows (DESIGN-SYSTEM.md, "Cards on the iPhone"), beside the design's table and not in it: the box a row's
+        /// glyph stands in, and the avatar that leads a row in its place; a row of one line of words and no glyph; the person's avatar
+        /// at the head of their Account page; and the gap between a row's title and its quiet second line.
+        public static let touchGlyphBox = 24.0, touchRowAvatar = 24.0, touchLine = 48.0, touchHeroAvatar = 80.0, touchLineGap = 2.0
 
         /// Every size under the name the design gives it.
         public static let named: [(name: String, value: Double)] = [

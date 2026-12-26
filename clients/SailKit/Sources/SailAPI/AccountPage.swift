@@ -196,6 +196,11 @@ public enum AccountPage {
             value != nil && failure != nil
         }
 
+        /// The call could not be made at all (no session the vault would give up): said in the words of why, and awaited no more.
+        public mutating func failed(saying lines: [String]) {
+            failure = lines
+        }
+
         /// The call's answer, a failure said in the server's words or as the control plane at
         /// `place` failing.
         public mutating func take(_ answer: Result<Value, SailError>, at place: String) {
