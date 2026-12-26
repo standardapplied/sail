@@ -95,7 +95,7 @@ struct KeptScreen: View {
         case let .listed(points):
             let list = CheckpointList(points, showsAll: showsAll, now: Date())
             if list.isEmpty {
-                EmptyKept()
+                PageLine(words: CheckpointWords.empty).padding(.top, Look.Space.s).accessibilityIdentifier("kept-empty")
             } else {
                 rows(list, points: points)
             }
@@ -165,23 +165,6 @@ struct KeptPoint: Identifiable, Equatable {
 
     var id: String {
         checkpoint.id
-    }
-}
-
-/// None kept yet: one quiet title and one line, under the bar.
-private struct EmptyKept: View {
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(CheckpointWords.empty).sailText(.panelTitle).foregroundStyle(Color(look.text))
-            Text(CheckpointWords.emptyBody).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Look.Space.xl)
-        .padding(.top, Look.Space.l)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("kept-empty")
     }
 }
 
@@ -327,7 +310,7 @@ struct PointSheet: View {
         }
         HStack(spacing: Look.Space.s) {
             Button(CheckpointWords.delete) { confirming = true }
-                .buttonStyle(CardButtonStyle(kind: .destructive, look: look, outlined: true))
+                .buttonStyle(CardButtonStyle(kind: .destructive, look: look))
                 .disabled(restore == .underWay)
                 .accessibilityIdentifier("point-delete")
             Button { visit.restore(point.checkpoint.id) } label: {

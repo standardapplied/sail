@@ -46,7 +46,7 @@ struct DiffScreen: View {
         let facts = Self.facts(held, path: path, since: pointName(base))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Meta(summary: facts?.summary, menu: menu)
+                Meta(summary: facts?.summary, reading: facts == nil, menu: menu)
                 switch facts?.body {
                 case let .hunks(hunks)?:
                     ForEach(hunks) { HunkView(hunk: $0) }
@@ -156,6 +156,7 @@ struct DiffScreen: View {
 /// How the file changed, quiet under the bar: its words, then the base's menu, which a file too large to diff still offers.
 private struct Meta<Menu: View>: View {
     let summary: String?
+    let reading: Bool
     let menu: Menu
     @Environment(\.look) private var look
 
@@ -165,7 +166,7 @@ private struct Meta<Menu: View>: View {
                 .sailText(.small)
                 .foregroundStyle(Color(look.textSecondary))
                 .lineLimit(2)
-                .redacted(reason: summary == nil ? .placeholder : [])
+                .redacted(reason: reading ? .placeholder : [])
                 .accessibilityIdentifier("diff-summary")
             menu
         }
@@ -174,9 +175,11 @@ private struct Meta<Menu: View>: View {
     }
 }
 
-/// One hunk: the lines it spans, quiet in the code face, then its lines, which scroll sideways together.
+/// One hunk: the lines it spans, quiet in the code face, then its lines, which scroll sideways together, each as wide as the widest
+/// and the page at the least, so an added line's fill runs the width.
 private struct HunkView: View {
     let hunk: DiffFacts.Hunk
+    @State private var width = 0.0
     @Environment(\.look) private var look
 
     var body: some View {
@@ -191,11 +194,13 @@ private struct HunkView: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(width: width, height: 0)
                     ForEach(hunk.lines) { DiffLineView(line: $0, digits: digits) }
                 }
-                .frame(minWidth: 0, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onGeometryChange(for: Double.self) { (proxy: GeometryProxy) -> Double in proxy.size.width } action: { (seen: Double) in width = seen }
             .scrollIndicators(.hidden)
         }
         .accessibilityIdentifier("diff-hunk")
@@ -251,7 +256,7 @@ private struct OpenFileFoot: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        Button(DiffWords.openFile, action: press)
+        Button(action: press) { Text(DiffWords.openFile).frame(maxWidth: .infinity) }
             .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
             .padding(.horizontal, Look.Space.xl)
             .padding(.vertical, Look.Space.s)

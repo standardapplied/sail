@@ -174,7 +174,7 @@ public enum CheckpointWords {
     public static let restore = "Restore", restoring = "Restoring", stopAndRestore = "Stop and restore"
     public static let delete = "Delete", deleting = "Deleting"
     public static let untitled = "Kept point", beforeTurn = "Before a turn", beforeRestore = "Before a restore"
-    public static let empty = "Nothing kept yet", emptyBody = "Keep a point before a big change to come back to it."
+    public static let empty = "Nothing kept yet."
     public static let restoreNote = "Restoring puts every file back to this point. Sail keeps the present first, so you can come back."
     public static let interruptNote = "Restoring now stops its turn. What it has written since this point is kept as “Before a restore”."
     public static let seeChanges = "See what changed since", openFile = "Open file"
