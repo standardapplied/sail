@@ -122,8 +122,16 @@ final class ChatWriter {
    * patience; one still waiting then is taken for going.
    */
   boolean wrote(long place) {
+    return wrote(place, patience);
+  }
+
+  /**
+   * Whether the line at {@code place} was taken, waiting at most {@code wait}, never under the
+   * guard; one still waiting then is taken for going.
+   */
+  boolean wrote(long place, Duration wait) {
     synchronized (this) {
-      ProcessEnd.await(this, patience, () -> settled(place));
+      ProcessEnd.await(this, wait, () -> settled(place));
       return !refuses(place);
     }
   }

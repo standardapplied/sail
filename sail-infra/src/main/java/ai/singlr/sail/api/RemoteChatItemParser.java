@@ -83,7 +83,7 @@ final class RemoteChatItemParser {
               parseDecision(str(item, "decision")),
               str(item, "message"),
               parseAnswers(item.get("answers")),
-              str(item, "edited_text"));
+              str(item, "by"));
       case "turn_ended" ->
           new ChatItem.TurnEnded(
               nullableDouble(item.get("cost_usd")),

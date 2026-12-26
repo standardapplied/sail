@@ -92,22 +92,31 @@ final class ThreadAsks {
    */
   ChannelStore.Flagged<Created<ThreadMessages.Message>> answer(
       String personId, String threadId, String messageId, String clientId, ChatWire.Reply reply) {
-    var seq = ThreadWorkspaces.messageSeqOf(threadId, messageId);
-    if (seq.isEmpty()) {
-      stores.threads().thread(personId, threadId);
-      throw MessagingNotFoundException.ask();
+    var startedAt = System.nanoTime();
+    var outcome = "error";
+    try {
+      var seq = ThreadWorkspaces.messageSeqOf(threadId, messageId);
+      if (seq.isEmpty()) {
+        stores.threads().thread(personId, threadId);
+        throw MessagingNotFoundException.ask();
+      }
+      var askSeq = seq.getAsLong();
+      var ask = asks.ask(personId, threadId, askSeq);
+      if (!ask.to().equals(personId)) {
+        throw new MessagingRefusedException("Only " + ask.ownerName() + " answers this.");
+      }
+      var made =
+          asks.priorAnswer(personId, threadId, askSeq, clientId, reply)
+              .orElseGet(
+                  () ->
+                      tell(
+                          ask, new Answering(personId, threadId, askSeq, clientId, reply, held())));
+      outcome = made.created() ? "created" : "replayed";
+      return stores.channels().flagged(personId, () -> made, answer -> answer.value().threadId());
+    } finally {
+      ApiLog.askAnswer(
+          threadId, messageId, clientId, outcome, (System.nanoTime() - startedAt) / 1_000_000L);
     }
-    var askSeq = seq.getAsLong();
-    var ask = asks.ask(personId, threadId, askSeq);
-    if (!ask.to().equals(personId)) {
-      throw new MessagingRefusedException("Only " + ask.ownerName() + " answers this.");
-    }
-    var made =
-        asks.priorAnswer(personId, threadId, askSeq, clientId, reply)
-            .orElseGet(
-                () ->
-                    tell(ask, new Answering(personId, threadId, askSeq, clientId, reply, held())));
-    return stores.channels().flagged(personId, () -> made, answer -> answer.value().threadId());
   }
 
   /**
@@ -118,17 +127,18 @@ final class ThreadAsks {
   void record(Instant at) {
     if (ANSWERING.isBound()) {
       var answering = ANSWERING.get();
-      answering
-          .made()
-          .set(
-              asks.answered(
-                  answering.personId(),
-                  answering.threadId(),
-                  answering.askSeq(),
-                  answering.clientId(),
-                  answering.reply(),
-                  at));
-      policy.onAskAnswered(answering.threadId());
+      var recorded =
+          asks.answered(
+              answering.personId(),
+              answering.threadId(),
+              answering.askSeq(),
+              answering.clientId(),
+              answering.reply(),
+              at);
+      answering.made().set(recorded);
+      if (recorded.created()) {
+        policy.onAskAnswered(answering.threadId());
+      }
     }
   }
 
@@ -138,12 +148,14 @@ final class ThreadAsks {
 
   /**
    * Tells the harness {@code answering}'s reply to {@code ask}. An ask the harness no longer waits
-   * on is refused in the chat's own words; so is an answer the chat logged and its process then did
-   * not take, which the thread, as the chat's log, keeps as given, the turn's cut saying why.
+   * on is refused in the chat's own words; once the answer is durably logged and handed to the
+   * writer or remote runner, this method returns promptly and any asynchronous delivery failure is
+   * reported on the thread stream (turn cut for local processes, thread note for remote runners).
    */
   private Created<ThreadMessages.Message> tell(AskStore.Ask ask, Answering answering) {
     if (ask.answered()) {
-      throw new MessagingConflictException(ask.ownerName() + " answered this already.");
+      return retryOrThrow(
+          answering, new MessagingConflictException(ask.ownerName() + " answered this already."));
     }
     if (ask.withdrawn() != null) {
       throw new MessagingConflictException(ask.withdrawn());
@@ -155,13 +167,41 @@ final class ThreadAsks {
       throw new IllegalArgumentException(
           "edited_text is only supported for outbound post_message approvals.");
     }
+    var agent = asks.sessionAgent(ask.session()).orElse(null);
     try {
       ScopedValue.where(ANSWERING, answering)
-          .run(() -> seam.answer(ask.session(), ask.requestId(), answering.reply()));
-    } catch (ApiException refused) {
-      throw new MessagingConflictException(refused.reason());
+          .run(
+              () ->
+                  seam.answer(
+                      ask.session(),
+                      ask.requestId(),
+                      answering.reply(),
+                      failure -> postDeliveryFailureNote(answering.threadId(), agent, failure)));
+    } catch (ApiException | MessagingConflictException refused) {
+      var conflict =
+          refused instanceof MessagingConflictException existing
+              ? existing
+              : new MessagingConflictException(((ApiException) refused).reason());
+      return retryOrThrow(answering, conflict);
     }
     return Objects.requireNonNull(answering.made().get(), "the chat logged no answer");
+  }
+
+  private void postDeliveryFailureNote(String threadId, String agent, String failure) {
+    if (agent != null) {
+      stores.messages().note(threadId, agent, failure);
+    }
+  }
+
+  private Created<ThreadMessages.Message> retryOrThrow(
+      Answering answering, MessagingConflictException conflict) {
+    return asks.priorAnswer(
+            answering.personId(),
+            answering.threadId(),
+            answering.askSeq(),
+            answering.clientId(),
+            answering.reply())
+        .orElseThrow(() -> conflict);
   }
 
   private Created<ThreadMessages.Message> answerCompanyAsk(AskStore.Ask ask, Answering answering) {

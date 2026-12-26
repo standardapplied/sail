@@ -17,8 +17,48 @@ final class ApiLog {
 
   private ApiLog() {}
 
-  static void unexpected(String context, Exception e) {
+  private static final int MAX_LOG_TOKEN_LENGTH = 64;
+
+  static void unexpected(String context, Throwable e) {
     System.err.println("  [api] Unexpected error handling " + context + ":");
     e.printStackTrace();
+  }
+
+  static void askAnswer(
+      String threadId, String messageId, String clientId, String outcome, long durationMs) {
+    System.err.println(
+        "  [ask-answer] thread="
+            + safeLogToken(threadId)
+            + " message="
+            + safeLogToken(messageId)
+            + " client_id="
+            + safeLogToken(clientId)
+            + " outcome="
+            + safeLogToken(outcome)
+            + " duration_ms="
+            + durationMs);
+  }
+
+  static String safeLogToken(String raw) {
+    if (raw == null || raw.isEmpty()) {
+      return "-";
+    }
+    var limit = Math.min(raw.length(), MAX_LOG_TOKEN_LENGTH);
+    var out = new StringBuilder(limit);
+    for (var i = 0; i < limit; i++) {
+      var c = raw.charAt(i);
+      out.append(isSafeLogChar(c) ? c : '_');
+    }
+    return out.toString();
+  }
+
+  private static boolean isSafeLogChar(char c) {
+    return (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '.'
+        || c == '_'
+        || c == '-'
+        || c == ':';
   }
 }

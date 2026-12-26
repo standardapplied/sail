@@ -592,21 +592,23 @@ class ThreadAsksTest {
     var brokenFake = bench.chat.says(INIT, ASKS);
     var brokenAskId = latestMessage(brokenThread, "sam").get("id").toString();
     brokenFake.breaksStdin();
-    var stdinRefused =
+    var stdinAccepted =
         answerAsk(
             brokenThread, brokenAskId, "sam", Map.of("client_id", "c-brk", "decision", "allow"));
     over(brokenFake);
     bench.executor.quiesce();
-    assertEquals(409, stdinRefused.statusCode());
-    assertEquals(
-        "Claude Code no longer waits for this answer, so it was not sent.",
-        errorMessage(stdinRefused));
+    assertEquals(201, stdinAccepted.statusCode());
     var brokenAsk = mapOf(findMessage(brokenThread, brokenAskId, "sam"), "ask");
     assertEquals(
         bench.samId,
         mapOf(brokenAsk, "answered").get("by"),
         "the thread keeps the answer its owner gave, as the chat's log does");
     assertNull(brokenAsk.get("withdrawn"));
+    var brokenLatest = latestMessage(brokenThread, "sam");
+    assertEquals("note", brokenLatest.get("kind"));
+    assertTrue(
+        brokenLatest.get("text").toString().contains("did not get your answer"),
+        "expected turn-cut note on broken stdin, got: " + brokenLatest);
 
     var restartThread = startAgentThread("t-wd-restart");
     var restartConn = bench.openStream(bench.samId);
@@ -918,6 +920,71 @@ class ThreadAsksTest {
     assertEquals(
         "An answer to a question names only chosen, its labels, and own, the person's words.",
         refused.getMessage());
+  }
+
+  @Test
+  void stalledHarnessStdinReturnsPromptlyAndConcurrentSameClientIdRetryReturns200()
+      throws Exception {
+    var threadId = startAgentThread("t-stalled-v1");
+    var fake = bench.chat.says(INIT, ASKS);
+    var askId = latestMessage(threadId, "sam").get("id").toString();
+    fake.stopsReading();
+
+    var started = System.nanoTime();
+    var response =
+        answerAsk(threadId, askId, "sam", Map.of("client_id", "c-stalled", "decision", "allow"));
+    var elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+
+    assertEquals(201, response.statusCode());
+    assertTrue(
+        elapsedMs < 3_000L,
+        "Expected :answer to return promptly even with stalled stdin, took " + elapsedMs + "ms");
+    var ask = mapOf(findMessage(threadId, askId, "sam"), "ask");
+    assertEquals(bench.samId, mapOf(ask, "answered").get("by"));
+
+    // Retry with the same client_id returns 200 idempotently even while stdin is still stalled.
+    var retry =
+        answerAsk(threadId, askId, "sam", Map.of("client_id", "c-stalled", "decision", "allow"));
+    assertEquals(200, retry.statusCode());
+    assertEquals(response.body(), retry.body());
+
+    // Release stalled stdin cleanly for teardown.
+    fake.exits(0);
+    over(fake);
+    bench.executor.quiesce();
+
+    // Concurrent same-client_id retry race: multiple simultaneous callers with identical client_id
+    // must receive one 201 and the rest 200, never 409.
+    var raceThread = startAgentThread("t-race-v1");
+    var raceFake = bench.chat.says(INIT, ASKS);
+    var raceAskId = latestMessage(raceThread, "sam").get("id").toString();
+    var startGate = new java.util.concurrent.CountDownLatch(1);
+    var statuses = new java.util.concurrent.CopyOnWriteArrayList<Integer>();
+    try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var i = 0; i < 6; i++) {
+        pool.submit(
+            () -> {
+              startGate.await();
+              var res =
+                  answerAsk(
+                      raceThread,
+                      raceAskId,
+                      "sam",
+                      Map.of("client_id", "c-race-same", "decision", "allow"));
+              statuses.add(res.statusCode());
+              return null;
+            });
+      }
+      startGate.countDown();
+    }
+    assertEquals(6, statuses.size());
+    assertEquals(1L, statuses.stream().filter(s -> s == 201).count());
+    assertEquals(5L, statuses.stream().filter(s -> s == 200).count());
+    var deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+    while (controlResponses(raceFake).isEmpty() && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+    assertEquals(1, controlResponses(raceFake).size());
   }
 
   /**

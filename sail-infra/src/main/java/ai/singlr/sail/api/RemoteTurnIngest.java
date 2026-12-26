@@ -197,6 +197,10 @@ final class RemoteTurnIngest {
       } else if (parsed instanceof ChatItem.Interrupted) {
         log.cut(null);
         turnCompleted = true;
+      } else if (parsed instanceof ChatWire.Answered answered) {
+        if (log.about(answered.request()).stream().noneMatch(ChatLog::answers)) {
+          log.log(answered);
+        }
       } else {
         log.log(parsed);
       }
