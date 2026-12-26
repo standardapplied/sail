@@ -109,7 +109,7 @@ struct HomeTests {
         let me = try #require(session.store.me)
         let unread = me.channels.filter { $0.unread == true }.count
         #expect(home.facts.tiles.map(\.tile) == HomeFacts.Tile.allCases)
-        #expect(home.facts.tiles.map(\.count) == HomeFacts.tiles(needsYou: me.inboxNeedsYou ?? 0, working: me.runningTurns ?? HomeFacts.atWork(session.store).count, unread: unread, recent: 2).map(\.count))
+        #expect(home.facts.tiles.map(\.count) == HomeFacts.tiles(needsYou: me.inboxNeedsYou ?? 0, working: max(me.runningTurns ?? 0, HomeFacts.atWork(session.store).count), unread: unread, recent: 2).map(\.count))
         session.stop()
     }
 

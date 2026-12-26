@@ -294,11 +294,12 @@ struct HomeFailedRow: View {
 
     var body: some View {
         Button(action: retry) {
-            HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-                Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(2)
-                if let action { Text(action).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text)).fixedSize() }
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if let action { Text(action).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text)) }
             }
+            .padding(.vertical, Look.Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, Look.Space.xl + slot + Look.Space.m)
             .padding(.trailing, Look.Space.xl)
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)

@@ -52,7 +52,11 @@ struct HomeScreen: View {
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
         if let me = shell.me {
-            BarTitleItem(me.server.name ?? PhoneDestination.home.title)
+            // Beside the menu, where a tab's root keeps no centred title: the company's name, with no glass under it.
+            ToolbarItem(placement: .topBarLeading) {
+                BarTitle(me.server.name ?? PhoneDestination.home.title).fixedSize().accessibilityAddTraits(.isHeader)
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button { shell.select(.newThread(channel: nil)) } label: { BarSymbol.newThread.image }
                     .tip("New thread")

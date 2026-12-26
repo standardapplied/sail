@@ -156,7 +156,9 @@ struct HomeFacts: Equatable, Sendable {
             guard case let .channel(channel) = entry else { return nil }
             return ChannelLine(id: channel.id, name: channel.name, unread: channel.unread, needsYou: channel.needsYou, working: counts[channel.id] ?? 0)
         }
-        let working = me.runningTurns ?? (store.runningThreads?.isRead == true ? atWork.count : nil)
+        // The server's count, but never fewer than the threads at work held, which a count told before them may be behind.
+        let held = store.runningThreads?.isRead == true ? atWork.count : nil
+        let working = me.runningTurns.map { max($0, held ?? 0) } ?? held
         let recent = recents.filter { $0.kind == .thread && !store.forgot(thread: $0.place) }.count
         let tiles = Self.tiles(needsYou: me.inboxNeedsYou ?? 0, working: working, unread: channels.filter(\.unread).count, recent: recent)
         self.init(phase: channels.isEmpty ? .noChannels : .ready, tiles: tiles, channels: channels, agents: agents, artifacts: artifacts)
