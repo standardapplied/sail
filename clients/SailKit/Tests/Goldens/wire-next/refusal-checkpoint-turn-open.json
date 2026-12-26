@@ -1,0 +1,19 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000164/computer/checkpoints/cp_00000000-0000-7000-8000-000000000165:restore"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Pass interrupt: true to interrupt the turn before restoring.",
+        "code": "turn_open",
+        "field_errors": [],
+        "message": "An agent turn is currently running in this thread."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

@@ -166,6 +166,9 @@ final class CapabilitiesViews {
     map.put("auto_attach", s.autoAttach());
     map.put("created_by", s.createdBy());
     map.put("updated_by", s.updatedBy());
+    if (s.updatedByName() != null) {
+      map.put("updated_by_name", s.updatedByName());
+    }
     map.put("created_at", DateTimeUtils.format(s.createdAt()));
     map.put("updated_at", DateTimeUtils.format(s.updatedAt()));
     return map;

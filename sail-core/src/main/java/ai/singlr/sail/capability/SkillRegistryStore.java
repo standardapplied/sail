@@ -388,7 +388,7 @@ public final class SkillRegistryStore {
                   + " JOIN skills s ON s.id = cs.skill_id"
                   + " WHERE cs.channel_id = ?1 AND s.scope = 'company'"
                   + " ORDER BY s.slug ASC",
-              row -> new ChannelSkill(SkillCodec.mapSkill(row), row.text(14), row.instant(15)),
+              row -> new ChannelSkill(SkillCodec.mapSkill(row), row.text(15), row.instant(16)),
               channelId);
         });
   }
