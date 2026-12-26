@@ -2,10 +2,10 @@ import SailAPI
 import SailPhoneShell
 import SwiftUI
 
-/// The screens the app target hands the shell: the sign-in and Account are this target's; Home, Inbox, Terminals, a channel and what they open are what
+/// The screens the app target hands the shell: the sign-in, Settings and Account are this target's; Home, Inbox, Terminals, a channel and what they open are what
 /// the feature builders fill, by the ``Destinations`` they are handed, each given the live ``PhoneSession`` and the person.
 public struct LiveScreens: PhoneScreens {
-    /// What is shown where the person is, other than Account: one closure for each, called when the shell asks for the screen (so
+    /// What is shown where the person is, other than Settings and Account: one closure for each, called when the shell asks for the screen (so
     /// a closure is where a feature's screen is made, and it reads what it shows from the session's feed).
     public struct Destinations {
         public struct Context {
@@ -108,8 +108,10 @@ public struct LiveScreens: PhoneScreens {
     @ViewBuilder
     public func screen(for destination: PhoneDestination, me: Me) -> some View {
         switch destination {
+        case .settings:
+            SettingsScreen(app: app)
         case .account:
-            AccountScreen(app: app)
+            SettingsScreen(app: app, opensAccount: true)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
              .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff:
             if let session = app.session {
@@ -139,7 +141,7 @@ public struct LiveScreens: PhoneScreens {
                 case let .threadFile(thread, path): destinations.threadFile(thread, path, context)
                 case let .kept(thread): destinations.kept(thread, context)
                 case let .threadDiff(thread, path, base): destinations.threadDiff(thread, path, base, context)
-                case .account: EmptyView()
+                case .settings, .account: EmptyView()
                 }
             }
         }

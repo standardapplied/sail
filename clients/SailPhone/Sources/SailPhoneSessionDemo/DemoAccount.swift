@@ -38,11 +38,15 @@ public final class DemoPasskeys: PasskeyAuthenticator {
     private static let bytes = Data("demo".utf8)
 }
 
-/// A vault that holds sessions in memory only: the demo's, and a test's.
+/// A vault that holds sessions in memory only: the demo's, and a test's. One given `refusing` will not forget a session, refusing as
+/// a Keychain does, for a frame of a sign-out refused.
 public final class MemoryVault: TokenVault {
     private let held = Mutex<[ControlPlane: PasskeySession]>([:])
+    private let refusing: VaultFailure?
 
-    public init() {}
+    public init(refusing: VaultFailure? = nil) {
+        self.refusing = refusing
+    }
 
     public func holding(_ session: PasskeySession, at plane: ControlPlane) -> Self {
         held.withLock { $0[plane] = session }
@@ -58,6 +62,7 @@ public final class MemoryVault: TokenVault {
     }
 
     public func forget(_ controlPlane: ControlPlane) throws(VaultFailure) {
+        if let refusing { throw refusing }
         held.withLock { $0[controlPlane] = nil }
     }
 }

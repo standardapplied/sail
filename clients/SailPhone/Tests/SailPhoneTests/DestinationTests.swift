@@ -63,7 +63,8 @@ struct DestinationTests {
         #expect(PhoneDestination.inbox.symbol == .inbox)
         #expect(PhoneDestination.terminals.symbol == .terminals)
         #expect(PhoneDestination.channel("x").symbol == .hash)
-        #expect(PhoneDestination.account.symbol == .person)
+        #expect(PhoneDestination.account.symbol == .person && PhoneDestination.settings.symbol == .person)
+        #expect(PhoneDestination.settings.title == "Settings")
     }
 
     @Test func theFourTabsAreHomeInboxTerminalsAndSearchEachWithItsRoot() {
@@ -75,7 +76,7 @@ struct DestinationTests {
     }
 
     @Test func onlySettingsIsPresented() {
-        let presented: [PhoneDestination] = [.account]
+        let presented: [PhoneDestination] = [.settings, .account]
         let pages: [PhoneDestination] = [.home, .inbox, .terminals, .channel("c"), .thread("t"), .subthread("t"), .terminal("x"), .newThread(channel: nil)]
         #expect(presented.allSatisfy { $0.isPresented })
         #expect(!pages.contains { $0.isPresented })

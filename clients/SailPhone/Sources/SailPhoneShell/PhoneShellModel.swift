@@ -15,7 +15,7 @@ public final class PhoneShellModel {
 
     public private(set) var phase: Phase
     public private(set) var tab = PhoneTab.home
-    /// What is presented over the app: Settings.
+    /// What is presented over the app: Settings (on Account, where that was asked).
     public private(set) var presented: PhoneDestination?
     /// Whether the drawer is drawn over the page, as a phone's compact width draws it. A regular width has its side column always.
     public private(set) var isDrawerOpen = false
@@ -187,7 +187,7 @@ public final class PhoneShellModel {
         case .kept, .threadDiff: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
-        case .account: break
+        case .settings, .account: break
         }
     }
 
@@ -267,9 +267,9 @@ public final class PhoneShellModel {
         isDrawerOpen = true
     }
 
-    /// Settings, from the person at the foot of the drawer or of the side column: the Account page, presented over the app.
+    /// Settings, from the person at the foot of the drawer or of the side column: presented over the app.
     public func openSettings() {
-        select(.account)
+        select(.settings)
     }
 
     public func closeDrawer() {

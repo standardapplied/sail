@@ -214,13 +214,106 @@ struct PhoneAppTests {
         let model = AccountScreenModel(app: app)
         await model.load()
         #expect(model.passkeyRows.map(\.label) == ["Sail for iPhone", "Sail for Mac"])
-        #expect(model.passkeyRows.first?.said.hasPrefix("This iPhone") == true)
+        #expect(model.passkeyRows.map(\.trailing) == ["This iPhone", nil])
+        #expect(model.passkeyRows.allSatisfy { $0.added.hasPrefix("Added ") })
+        #expect(model.passkeysAsked != nil && !model.passkeys.waiting)
         #expect(model.subtitle == "@uday · Admin")
         #expect(model.ending?.said.hasPrefix("Signed in · 29 days") == true)
         #expect(!model.offersSignInAgain)
-        model.signOut()
-        #expect(model.signOutLines.isEmpty)
-        #expect(app.phase == .welcome)
+    }
+
+    /// A session that ends within three days is said in the error ink's words and offers Sign in again.
+    @Test func aSessionEndingSoonOffersSignInAgain() async {
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite(), lasts: 2 * 86_400 + 60)
+        let app = PhoneApp(environment: environment)
+        await app.launchApp()
+        #expect(await Support.eventually { app.shell.me != nil })
+        let model = AccountScreenModel(app: app)
+        #expect(model.ending?.soon == true && model.offersSignInAgain)
+    }
+
+    // MARK: Settings
+
+    private func suite() -> String {
+        "sh.standardapplied.sail.demo.test.\(UUID().uuidString)"
+    }
+
+    private func settings(notices: NoticePermission = .denied, refusesSignOut: Bool = false) async -> SettingsModel {
+        let (environment, _) = PhoneEnvironment.demo(
+            goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite(), refusesSignOut: refusesSignOut, notices: notices
+        )
+        let app = PhoneApp(environment: environment)
+        await app.launchApp()
+        _ = await Support.eventually { app.shell.me != nil }
+        return SettingsModel(app: app, version: "0.84.22")
+    }
+
+    /// Settings' rows say who is signed in, where, the app's version, and the notifications as the system allows them: nothing until
+    /// it has said, then On or Off.
+    @Test func settingsRowsSayWhoWhereTheVersionAndTheNotifications() async {
+        let model = await settings(notices: .allowed)
+        #expect(model.app.shell.me != nil)
+        #expect(model.name == model.app.flow.menuContent.name && !model.name.isEmpty)
+        #expect(model.host == DemoServer.host && model.version == "0.84.22")
+        #expect(model.notices == nil, "nothing is said before the system says")
+        await model.readPermission()
+        #expect(model.notices == "On")
+        let off = await settings(notices: .denied)
+        await off.readPermission()
+        #expect(off.notices == "Off")
+        #expect([NoticePermission.notDetermined, .denied, .allowed].map(SettingsModel.said) == ["Off", "Off", "On"])
+        #expect(SettingsModel.noticeSettings != nil)
+    }
+
+    /// Sign out asks first; while it is under way it is busy and nothing else leaves; it signs out, and Settings goes with the shell.
+    @Test func signOutAsksThenIsBusyWhileUnderWayThenSignsOut() async {
+        let model = await settings()
+        let gate = Gate()
+        let leave = model.leave
+        model.leave = { way in
+            await gate.wait()
+            return await leave(way)
+        }
+        model.ask(.signOut)
+        #expect(model.asking == .signOut && model.leaving == nil)
+        let confirmed = Task { await model.confirm(.signOut) }
+        #expect(await Support.eventually { model.leaving == .signOut })
+        #expect(model.asking == nil && !model.canLeave)
+        model.ask(.changeServer)
+        #expect(model.asking == nil, "nothing else leaves while Sign out is under way")
+        gate.open()
+        await confirmed.value
+        #expect(model.leaving == nil && model.refusal.isEmpty)
+        #expect(model.app.phase == .welcome && model.app.shell.presented == nil)
+    }
+
+    /// A sign-out the device refuses is said under its card in the vault's words, and the person stays signed in.
+    @Test func aSignOutRefusedIsSaidAndThePersonStays() async {
+        let model = await settings(refusesSignOut: true)
+        await model.confirm(.signOut)
+        #expect(model.leaving == nil && model.refusal.first?.isEmpty == false)
+        #expect(model.app.phase == .signedIn && model.app.shell.me != nil)
+    }
+
+    /// Change server signs out and the welcome asks for the address again, this server's in its field.
+    @Test func changeServerSignsOutAndAsksForTheAddressAgain() async {
+        let model = await settings()
+        await model.confirm(.changeServer)
+        #expect(model.refusal.isEmpty && model.app.phase == .welcome)
+        #expect(model.app.welcome.welcome.screen == .address && model.app.welcome.address == DemoServer.host)
+    }
+
+    /// The launch's step of Settings is taken once: a frame of it, and no later Settings.
+    @Test func theLaunchsStepOfSettingsIsTakenOnce() async {
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: suite())
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(settings: SettingsLaunch(signOut: .asking)))
+        #expect(app.takeSettingsLaunch() == SettingsLaunch(signOut: .asking))
+        #expect(app.takeSettingsLaunch() == nil)
+        await app.launchApp()
+        _ = await Support.eventually { app.shell.me != nil }
+        let model = SettingsModel(app: app)
+        model.show(SettingsLaunch(signOut: .underWay))
+        #expect(model.leaving == .signOut)
     }
 
     // MARK: The thread looked at
@@ -389,5 +482,23 @@ struct PhoneAppTests {
         app.becameActive()
         await app.launchApp()
         #expect(app.phase == .launching, "the welcome showed with a session held")
+    }
+}
+
+/// A wait a test holds shut until it opens it: what a way out of the server awaits, so the test sees it under way.
+@MainActor
+private final class Gate {
+    private var opened = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !opened else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        opened = true
+        for continuation in waiting { continuation.resume() }
+        waiting = []
     }
 }

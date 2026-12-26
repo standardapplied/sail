@@ -91,6 +91,19 @@ import Testing
         #expect(onIPhone.map(\.said) == ["This iPhone · last used today", "Added 11 November"])
     }
 
+    /// The phone's row of a passkey says when it was added under its label, and at its end the device on this one's own; when it was last
+    /// used is said apart, so the added day is never said twice.
+    @Test func aPhoneRowSaysWhenAddedUnderItsLabelAndTheDeviceOrLastUseAtItsEnd() throws {
+        let passkeys = try Self.decoded(.passkeys, "passkeys").passkeys
+        let rows = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-11T18:00:00Z"), clock: Self.clock, on: .iPhone(.faceID))
+        #expect(rows.map(\.added) == ["Added 11 November", "Added 11 November"])
+        #expect(rows.map(\.trailing) == ["This iPhone", nil])
+        let later = AccountPage.passkeyRows(passkeys, now: try Self.instant("2027-01-02T09:00:00Z"), clock: Self.clock, on: .mac)
+        #expect(later.map(\.added) == ["Added 11 November 2026", "Added 11 November 2026"])
+        #expect(later.map(\.trailing) == ["This Mac", nil])
+        #expect(later.map(\.used) == ["Last used 11 November 2026", nil])
+    }
+
     /// Removing a passkey asks first, naming it: Remove is the server's to refuse.
     @Test func removingAPasskeyAsksNamingIt() throws {
         let row = try #require(AccountPage.passkeyRows(try Self.decoded(.passkeys, "passkeys").passkeys, now: .now, clock: Self.clock, on: .mac).last)

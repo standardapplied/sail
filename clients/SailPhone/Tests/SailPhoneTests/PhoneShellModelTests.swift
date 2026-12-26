@@ -197,12 +197,15 @@ struct PhoneShellModelTests {
         #expect(model.presented == nil)
     }
 
-    @Test func theirNameAtTheFootOpensTheAccountSheetAndPutsTheDrawerAway() {
+    @Test func theirNameAtTheFootOpensSettingsAndPutsTheDrawerAway() {
         let model = signedIn()
         model.openDrawer()
         model.openSettings()
-        #expect(model.presented == .account)
+        #expect(model.presented == .settings)
         #expect(!model.isDrawerOpen)
+        model.dismissPresented()
+        model.select(.account)
+        #expect(model.presented == .account, "Account, which a place may still ask for, is Settings on Account")
     }
 
     // MARK: The person's side

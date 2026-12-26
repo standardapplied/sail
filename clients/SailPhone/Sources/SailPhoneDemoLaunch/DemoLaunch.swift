@@ -137,6 +137,12 @@ import SailTouchChat
 ///     -kept-restore done|working|hangs     how a restore answers: done, refused as an agent works, never
 ///     -kept-sheet keep|point|deleting|restoring   Kept opens with Keep's sheet up, or the newest point's, its delete asked or its
 ///                                 restore pressed
+///     -place settings             Settings over the app; -place account, Account pushed in it
+///     -settings asking|signing-out|refused   Settings opens with Sign out's question up, under way, or pressed on a device that
+///                                 will not forget the session, which refuses it in the vault's words
+///     -notices on|off             whether the person let Sail notify them (default off)
+///     -passkeys loading|failed    the demo server never answers the person's passkeys, or cannot be reached for them
+///     -session ending             the session signed in ends in two days, which the Account page says ends soon
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -201,6 +207,12 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-kept`, `-kept-restore`: the demo computer's kept points and how a restore of one answers.
     public var kept = DemoComputer.Kept.loaded
     public var restore = DemoComputer.Restore.done
+    /// Whether the person let Sail notify them (`-notices on|off`), how long the session signed in lasts (`-session ending`), whether
+    /// the device refuses to forget it (`-settings refused`), and how the demo server answers the person's passkeys (`-passkeys`).
+    public var notices = NoticePermission.denied
+    public var sessionLasts: TimeInterval = 30 * 86_400
+    public var refusesSignOut = false
+    public var passkeys: DemoPasskeysRead.Mode?
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -294,6 +306,10 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-kept": kept = arguments.next().flatMap(DemoComputer.Kept.init(rawValue:)) ?? .loaded
             case "-kept-restore": restore = arguments.next().flatMap(DemoComputer.Restore.init(rawValue:)) ?? .done
             case "-kept-sheet": app.computer.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
+            case "-settings": settings(arguments.next())
+            case "-notices": notices = arguments.next() == "on" ? .allowed : .denied
+            case "-passkeys": passkeys = arguments.next().flatMap(DemoPasskeysRead.Mode.init(rawValue:))
+            case "-session": if arguments.next() == "ending" { sessionLasts = Self.endingSoon }
             default: break
             }
         }
@@ -325,6 +341,20 @@ public struct DemoLaunch: Equatable, Sendable {
             (app.signIn, guided) = (GuidedSignInLaunch(harness: claude.0, named: claude.1), GuidedSignInScript())
         }
     }
+
+    /// `-settings STEP`: Settings opens with Sign out's question up (`asking`), under way (`signing-out`), or pressed as it shows on a
+    /// device that will not forget the session (`refused`).
+    private mutating func settings(_ step: String?) {
+        switch step {
+        case "asking": app.phone.settings = SettingsLaunch(signOut: .asking)
+        case "signing-out": app.phone.settings = SettingsLaunch(signOut: .underWay)
+        case "refused": (app.phone.settings, refusesSignOut) = (SettingsLaunch(signOut: .pressed), true)
+        default: break
+        }
+    }
+
+    /// How long `-session ending` leaves of the session: two days and an hour, which the Account page says ends soon.
+    static let endingSoon: TimeInterval = 2 * 86_400 + 3600
 
     /// The searches `-search-recents` lists as made before, newest first.
     /// What `-kept-sheet` names.
@@ -362,6 +392,7 @@ public struct DemoLaunch: Equatable, Sendable {
         case "inbox": .destination(.inbox)
         case "terminals": .destination(.terminals)
         case "account": .destination(.account)
+        case "settings": .destination(.settings)
         case "newthread": .newThread(inChannelNamed: nil)
         case "search": .destination(.search(channel: nil))
         case "working": .destination(.working)
@@ -449,7 +480,7 @@ public struct DemoLaunch: Equatable, Sendable {
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, company: company, inbox: DemoInbox(inbox), scripts: scripts,
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
-            device: Device.current()
+            device: Device.current(), lasts: sessionLasts, refusesSignOut: refusesSignOut, notices: notices
         ).environment
     }
 
@@ -469,6 +500,7 @@ public struct DemoLaunch: Equatable, Sendable {
         if hangsMembers { scripts.append(HangingMembers()) }
         if refusesThreads { scripts.append(ThreadStartRefusals()) }
         if refusesRenames { scripts.append(ThreadRenameRefusals()) }
+        if let passkeys { scripts.append(DemoPasskeysRead(passkeys)) }
         return scripts
     }
 

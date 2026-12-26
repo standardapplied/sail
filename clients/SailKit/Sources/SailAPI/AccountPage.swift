@@ -80,11 +80,21 @@ public enum AccountPage {
         public let label: String
         public let current: Bool
         public let detail: String
+        /// When it was added ("Added 12 November"), which the phone's row says under its label.
+        public let added: String
+        /// When it was last used ("Last used today"), nil before its first use.
+        public let used: String?
         let device: Device
 
         /// Its detail as its row says it: "This Mac · last used today" on this Mac's own.
         public var said: String {
             current ? "\(device.thisAtStart) · \(AccountPage.lowered(detail))" : detail
+        }
+
+        /// What the phone's row says at its end, under which its added day stands: "This iPhone" on this device's own, else when it
+        /// was last used; nothing for one never used.
+        public var trailing: String? {
+            current ? device.thisAtStart : used
         }
 
         public var removing: Question {
@@ -101,9 +111,9 @@ public enum AccountPage {
         let calendar = clock.calendar
         let day = { (date: Date) in clock.day(date, year: calendar.component(.year, from: date) != calendar.component(.year, from: now)) }
         return passkeys.map { passkey in
-            let used = passkey.lastUsedAt.map { last in calendar.isDate(last, inSameDayAs: now) ? "today" : day(last) }
-            let detail = used.map { "Last used \($0)" } ?? "Added \(day(passkey.createdAt))"
-            return PasskeyRow(id: passkey.id, label: passkey.label, current: passkey.current, detail: detail, device: device)
+            let used = passkey.lastUsedAt.map { last in "Last used " + (calendar.isDate(last, inSameDayAs: now) ? "today" : day(last)) }
+            let added = "Added \(day(passkey.createdAt))"
+            return PasskeyRow(id: passkey.id, label: passkey.label, current: passkey.current, detail: used ?? added, added: added, used: used, device: device)
         }
     }
 

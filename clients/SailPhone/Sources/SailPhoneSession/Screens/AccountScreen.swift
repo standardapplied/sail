@@ -11,9 +11,10 @@ import SwiftUI
 @MainActor @Observable
 final class AccountScreenModel {
     private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
-    /// Why Sign out was refused, said under the button; nothing while it was not asked or it worked.
-    private(set) var signOutLines: [String] = []
-    var confirmingSignOut = false
+    /// Why Sign in again was refused, said under the card; nothing while it was not asked or it worked.
+    private(set) var signInAgainLines: [String] = []
+    /// When the passkeys began to be read, for their skeleton's pulse.
+    private(set) var passkeysAsked: Date?
 
     @ObservationIgnored let app: PhoneApp
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
@@ -57,6 +58,7 @@ final class AccountScreenModel {
     /// Reads the person's passkeys again; the last answer stays, dimmed, while a call fails.
     func load() async {
         guard let client = app.flow.client() else { return }
+        if passkeysAsked == nil { passkeysAsked = now() }
         loads += 1
         let load = loads
         let answer: Result<[OwnPasskey], SailError>
@@ -74,15 +76,14 @@ final class AccountScreenModel {
     }
 
     func signInAgain() {
-        app.flow.signInAgain { [weak self] refusal in self?.signOutLines = refusal.lines(on: self?.app.device ?? .mac) }
-    }
-
-    func signOut() {
-        signOutLines = app.signOut()
+        signInAgainLines = []
+        app.flow.signInAgain { [weak self] refusal in self?.signInAgainLines = refusal.lines(on: self?.app.device ?? .mac) }
     }
 }
 
-/// Who is signed in, at which server, with which passkeys, and the way out. Sign out asks first.
+/// Who is signed in, at which server and until when, and with which passkeys: pushed in Settings. The person large at its head; a card
+/// of their email, the server and the session's end (and Sign in again as it ends); the passkeys on a card of their own. Sign out is
+/// Settings'.
 struct AccountScreen: View {
     @State private var model: AccountScreenModel
     @Environment(\.look) private var look
@@ -94,20 +95,29 @@ struct AccountScreen: View {
     var body: some View {
         let _ = model.app.flowRevision
         ScrollView {
-            VStack(alignment: .leading, spacing: Look.Space.xxl) {
+            VStack(spacing: 0) {
                 person
-                serverGroup
-                passkeysGroup
-                signOut
+                details.padding(.top, TouchCard.apart)
+                TouchCardLines(model.planeLines + model.signInAgainLines)
+                if !model.planeLines.isEmpty { tryAgain }
+                TouchCardHead(AccountPage.passkeysHead)
+                passkeys
             }
-            .padding(.horizontal, Look.Space.l)
-            .padding(.top, Look.Space.l)
+            .padding(.horizontal, TouchCard.side)
             .padding(.bottom, Look.Space.x3l)
             .frame(maxWidth: Look.readableWidth)
             .frame(maxWidth: .infinity)
+            .easesSteps(on: model.planeLines + model.signInAgainLines)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.panel).ignoresSafeArea())
+        // The person stands at the page's head: the bar names the page only to VoiceOver and Back's menu.
+        .navigationTitle(UserMenuContent.Item.account.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 0, height: 0).accessibilityHidden(true) }
+                .sharedBackgroundVisibility(.hidden)
+        }
         .task { await model.load() }
         .refreshable {
             await model.tryAgain()
@@ -116,203 +126,117 @@ struct AccountScreen: View {
         .accessibilityIdentifier("account")
     }
 
-    // MARK: Person
+    // MARK: The person
 
     private var person: some View {
-        HStack(spacing: Look.Space.l) {
-            PersonAvatar(name: model.content.name, side: 56)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.content.name)
-                    .sailTitle(.title)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(2)
+        VStack(spacing: 0) {
+            PersonAvatar(name: model.content.name, side: TouchIcon.heroAvatar)
+                .padding(.bottom, Look.Space.m)
+            Text(model.content.name)
+                .sailText(.panelTitle)
+                .foregroundStyle(Color(look.text))
+                .multilineTextAlignment(.center)
+            if !model.subtitle.isEmpty {
                 Text(model.subtitle)
                     .sailText(.small)
                     .foregroundStyle(Color(look.textSecondary))
-                if let email = model.email {
-                    Text(email)
-                        .sailText(.small)
-                        .foregroundStyle(Color(look.textTertiary))
-                }
+                    .multilineTextAlignment(.center)
+                    .padding(.top, TouchCard.between)
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Look.Space.s)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    // MARK: Server
+    // MARK: Email, server, the session
 
-    private var serverGroup: some View {
-        AccountGroup(AccountPage.controlPlane) {
-            VStack(spacing: 0) {
-                DetailRow(title: "Address", detail: model.host)
-                if let ending = model.ending {
-                    Rule()
-                    DetailRow(title: ending.said, detail: nil, emphasised: ending.soon)
-                }
-                if !model.planeLines.isEmpty {
-                    Rule()
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(model.planeLines.enumerated()), id: \.offset) { place, words in
-                            Text(words).sailText(.small).foregroundStyle((place == 0 ? Color(look.error) : Color(look.textSecondary)))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Look.Space.m)
-                    Rule()
-                    HStack(spacing: Look.Space.l) {
-                        LinkButton(model.trying ? AccountPage.trying : "Try again", id: "account-try-again") { Task { await model.tryAgain() } }
-                            .disabled(model.trying)
-                    }
-                    .padding(.horizontal, Look.Space.m)
-                }
-                if model.offersSignInAgain {
-                    Rule()
-                    HStack {
-                        LinkButton("Sign in again", id: "account-sign-in-again") { model.signInAgain() }.disabled(model.isActing)
-                    }
-                    .padding(.horizontal, Look.Space.m)
-                }
+    private var details: some View {
+        TouchCardGroup {
+            if let email = model.email {
+                TouchCardRow(AccountWords.email, value: email) { TouchCardGlyph(.mail) }
+                    .accessibilityElement(children: .combine)
             }
+            TouchCardRow(AccountPage.controlPlane, value: model.host) { TouchCardGlyph(.server) }
+                .accessibilityElement(children: .combine)
+            if let ending = model.ending {
+                TouchCardRow(ending.said, tone: ending.soon ? .destructive : .plain) { TouchCardGlyph(.clock) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(ending.said)
+                    .accessibilityValue(ending.until ?? "")
+            }
+            if model.offersSignInAgain { signInAgain }
         }
+    }
+
+    private var signInAgain: some View {
+        let busy = model.isActing
+        return Button { model.signInAgain() } label: {
+            TouchCardRow(busy ? AccountWords.signingIn : AccountWords.signInAgain) {
+                if busy { ProgressView().controlSize(.small) } else { TouchCardGlyph(.key) }
+            }
+            .animation(.linear(duration: Look.Timing.fade), value: busy)
+        }
+        .buttonStyle(TouchCardPress())
+        // Under way it stands at full strength, its words saying the work; the flow starts nothing more until it ends.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(busy ? AccountWords.signingIn : AccountWords.signInAgain)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("account-sign-in-again")
+    }
+
+    /// Try again, under the server's refusal: busy in place while the check is under way.
+    private var tryAgain: some View {
+        Button { Task { await model.tryAgain() } } label: {
+            BusyLabel(AccountWords.tryAgain, busy: model.trying, saying: AccountPage.trying)
+                .sailText(.label)
+                .foregroundStyle(Color(look.text))
+                .tint(Color(look.text))
+                .padding(.horizontal, TouchCard.lead)
+                .frame(minHeight: Look.Size.bar)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.trying)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("account-try-again")
     }
 
     // MARK: Passkeys
 
-    private var passkeysGroup: some View {
-        AccountGroup(AccountPage.passkeysHead) {
-            VStack(spacing: 0) {
-                if model.passkeys.waiting {
-                    DetailRow(title: "Loading", detail: nil, quiet: true)
-                } else {
-                    ForEach(Array(model.passkeyRows.enumerated()), id: \.element.id) { place, row in
-                        if place > 0 { Rule() }
-                        DetailRow(title: row.label, detail: row.said)
-                    }
-                    if model.passkeyRows.isEmpty, model.passkeys.failure == nil { DetailRow(title: "No passkeys", detail: nil, quiet: true) }
-                    if let failure = model.passkeys.failure {
-                        if !model.passkeyRows.isEmpty { Rule() }
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(Array(failure.enumerated()), id: \.offset) { place, words in
-                                Text(words).sailText(.small).foregroundStyle((place == 0 ? Color(look.error) : Color(look.textSecondary)))
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Look.Space.m)
-                    }
+    @ViewBuilder private var passkeys: some View {
+        let answered = model.passkeys
+        if answered.waiting {
+            TouchCardGroup {
+                ForEach(0 ..< AccountWords.skeletonRows, id: \.self) { index in
+                    TouchCardRowSkeleton(index: index, since: model.passkeysAsked)
                 }
             }
-            .opacity(model.passkeys.dimmed ? Look.dim : 1)
-        }
-    }
-
-    // MARK: Sign out
-
-    private var signOut: some View {
-        VStack(alignment: .leading, spacing: Look.Space.s) {
-            Button { model.confirmingSignOut = true } label: {
-                Text(UserMenuContent.Item.signOut.rawValue)
-                    .sailText(.labelStrong)
-                    .foregroundStyle(Color(look.error))
-                    .frame(maxWidth: .infinity, minHeight: Look.Size.bar + 8)
-                    .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline))
-                    .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isActing)
-            .accessibilityIdentifier("account-sign-out")
-            ForEach(Array(model.signOutLines.enumerated()), id: \.offset) { place, words in
-                Text(words).sailText(.small).foregroundStyle((place == 0 ? Color(look.error) : Color(look.textSecondary)))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AccountWords.readingPasskeys)
+        } else {
+            VStack(spacing: 0) {
+                if !model.passkeyRows.isEmpty || answered.failure == nil {
+                    TouchCardGroup {
+                        ForEach(model.passkeyRows, id: \.id) { row in
+                            TouchCardRow(row.label, detail: row.added, value: row.trailing) { TouchCardGlyph(.key) }
+                                .accessibilityElement(children: .combine)
+                        }
+                        if model.passkeyRows.isEmpty { TouchCardRow(AccountWords.noPasskeys, tone: .quiet) { TouchCardGlyph(.key) } }
+                    }
+                    .opacity(answered.dimmed ? Look.dim : 1)
+                }
+                TouchCardLines(answered.failure ?? [])
             }
         }
-        .confirmationDialog("Sign out of \(model.host)?", isPresented: $model.confirmingSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { model.signOut() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("What you started on the server keeps running. Sign in again with a passkey.")
-        }
     }
 }
 
-/// A group of the page: a small head over a well of rows.
-private struct AccountGroup<Content: View>: View {
-    let title: String
-    let content: Content
-    @Environment(\.look) private var look
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.s) {
-            Text(title.uppercased())
-                .sailMono(.eyebrow)
-                .foregroundStyle(Color(look.textTertiary))
-                .padding(.horizontal, Look.Space.xs)
-                .accessibilityAddTraits(.isHeader)
-            content
-                .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-                .clipShape(RoundedRectangle(cornerRadius: Look.Corner.box))
-        }
-    }
-}
-
-/// A row of a group: a title, and what it says beside or under it.
-private struct DetailRow: View {
-    let title: String
-    let detail: String?
-    var emphasised = false
-    var quiet = false
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .sailText(.label)
-                .foregroundStyle((quiet ? Color(look.textTertiary) : emphasised ? Color(look.error) : Color(look.text)))
-            if let detail {
-                Text(detail)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-        .padding(.horizontal, Look.Space.m)
-        .padding(.vertical, Look.Space.s)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct Rule: View {
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
-    }
-}
-
-private struct LinkButton: View {
-    let title: String
-    let id: String
-    let action: () -> Void
-    @Environment(\.look) private var look
-
-    init(_ title: String, id: String, action: @escaping () -> Void) {
-        self.title = title
-        self.id = id
-        self.action = action
-    }
-
-    var body: some View {
-        Button(title, action: action)
-            .sailText(.label)
-            .foregroundStyle(Color(look.text))
-            .frame(minHeight: 44)
-            .accessibilityIdentifier(id)
-    }
+/// What the Account page says that the kit's words do not.
+enum AccountWords {
+    static let email = "Email", signInAgain = "Sign in again", signingIn = "Signing in", tryAgain = "Try again"
+    static let noPasskeys = "No passkeys", readingPasskeys = "Reading your passkeys"
+    /// How many rows stand for the passkeys while they are read: most people hold one on each of two devices.
+    static let skeletonRows = 2
 }
