@@ -50,6 +50,8 @@ import Testing
         #expect(since.count == 3 && !since.partial && !since.isEmpty)
         let cut = ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 1_240))
         #expect(cut.count == 1_240 && cut.partial && !cut.isEmpty && ChangedSince(ThreadDocuments(documents: [], changedCount: 0)).isEmpty)
+        #expect(cut.said == "1,240+ files changed since" && cut.counted == "1,240+", "a partial count is a floor")
+        #expect(since.said == "3 files changed since" && since.counted == "3")
         #expect(CheckpointWords.changed(0) == "Nothing changed since" && CheckpointWords.changed(1) == "1 file changed since")
         #expect(CheckpointWords.changed(1_240) == "1,240 files changed since")
     }
@@ -63,6 +65,13 @@ import Testing
         #expect(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)).keepsPoints, "the server's own computer")
         let cloud = ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), runnerID: "r", runnerName: "box", runnerKind: "cloud_incus")
         #expect(cloud.keepsPoints)
+    }
+
+    /// A partial scan that counted nothing never says nothing changed: its count covers only what the server looked through.
+    @Test func aPartialListThatCountedNoneIsNotNothingChanged() {
+        let scanned = ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 0))
+        #expect(!scanned.isEmpty, "a partial scan said nothing changed")
+        #expect(scanned.said == nil)
     }
 
     @Test func sailsPointsAreNamedByTheirKindNewestFirstAndFoldedPastAFew() {

@@ -14,7 +14,7 @@ import SwiftUI
 /// read, asking nothing first; rows of the list's shape while it is read; one quiet line where nothing changed; a failure in the
 /// server's words, with Try again. Told the thread's checkpoints changed, it reads again, what it shows standing until the answer.
 struct KeptChangesScreen: View {
-    private static let kinds: SessionStore.Changed = [.thread, .threads, .connection, .checkpoints]
+    private static let kinds: SessionStore.Changed = [.thread, .threads, .connection]
 
     let session: PhoneSession
     let thread: String
@@ -36,7 +36,7 @@ struct KeptChangesScreen: View {
                 switch held {
                 case let .read(since)?: listed(since)
                 case let .failed(words)?: failed(words)
-                case .reading?, nil: loading
+                case .reading?, .gone?, nil: loading
                 }
             }
             .padding(.bottom, Look.Space.xxl)
@@ -46,13 +46,14 @@ struct KeptChangesScreen: View {
         .background(Color(look.surface).ignoresSafeArea())
         .pageHead(CheckpointWords.changedTitle, thread: pointName)
         .onAppear {
+            hub.watch(session)
             let read = changes ?? hub.changes(thread)
             changes = read
             points = points ?? hub.points(thread)
             read.read(checkpoint)
         }
-        .onChange(of: session.store.checkpointsTold[thread]) { _, count in
-            if let count { hub.told(thread, count: count) }
+        .onChange(of: Self.gone(held, from: points?.list, checkpoint: checkpoint)) { _, gone in
+            if gone { shell?.pop(.keptChanges(thread: thread, checkpoint: checkpoint)) }
         }
         .onChange(of: onTop, initial: true) { _, top in
             if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
@@ -66,8 +67,16 @@ struct KeptChangesScreen: View {
         switch held {
         case let .read(since)?: since.isEmpty ? 1 : 0
         case .failed?: 2
-        case .reading?, nil: 3
+        case .reading?, .gone?, nil: 3
         }
+    }
+
+    /// Whether the point is gone (deleted elsewhere): the server no longer has it, or its thread's list read again no longer holds it.
+    /// The page then goes, quietly, as the point's sheet does.
+    static func gone(_ held: CheckpointChangesRead.State?, from list: ThreadCheckpointsVisit.List?, checkpoint: String) -> Bool {
+        if held == .gone { return true }
+        guard case let .listed(points)? = list else { return false }
+        return !points.contains { $0.id == checkpoint }
     }
 
     /// The point's name as Kept lists it, nil until its list is read (the bar holds its line meanwhile).
@@ -81,7 +90,7 @@ struct KeptChangesScreen: View {
         if since.isEmpty {
             PageLine(words: CheckpointWords.nothingChanged).padding(.top, Look.Space.s).accessibilityIdentifier("kept-changes-none")
         } else {
-            SectionHead(title: FilesWords.changed, count: since.count)
+            if !since.files.isEmpty { SectionHead(title: FilesWords.changed, counted: since.counted) }
             ForEach(since.files) { file in
                 SinceRow(file: file) { shell?.push(.threadDiff(thread: thread, path: file.path, base: checkpoint)) }
                     .transition(TouchLoader.arrival(arrived))

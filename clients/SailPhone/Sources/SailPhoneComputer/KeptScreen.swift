@@ -10,10 +10,10 @@ import SwiftUI
 /// A thread's kept points (``ThreadCheckpointsVisit``), pushed over its computer: Keep in the bar; the person's own points, then Sail's
 /// (before a turn, before a restore), each newest first, Sail's folded past a few with Show more. A row opens its point's sheet. Rows of
 /// the list's shape while it is read; one quiet line where there are none; the server's refusal in its words, with Try again, or alone
-/// where the server keeps no points of this computer (a Mac's own). Told the thread's checkpoints changed (`checkpoints.changed`), it
-/// reads them again, what it shows standing until the answer; a point deleted elsewhere while its sheet is up closes the sheet.
+/// where the server keeps no points of this computer (a Mac's own). Told the thread's checkpoints changed (`checkpoints.changed`, which
+/// the hub hears), it reads them again, what it shows standing until the answer; a point deleted elsewhere while its sheet is up closes the sheet.
 struct KeptScreen: View {
-    private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection, .checkpoints]
+    private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection]
 
     let session: PhoneSession
     let thread: String
@@ -70,13 +70,13 @@ struct KeptScreen: View {
                 PointSheet(session: session, thread: thread, visit: visit, hub: hub, point: point, launch: launch) { seeChanges(since: point) }
             }
         }
-        .onAppear { visit = visit ?? hub.points(thread) }
+        .onAppear {
+            hub.watch(session)
+            visit = visit ?? hub.points(thread)
+        }
         .onChange(of: visit?.list) { _, list in
             openLaunched(list)
             closeGone(list)
-        }
-        .onChange(of: session.store.checkpointsTold[thread]) { _, count in
-            if let count { hub.told(thread, count: count) }
         }
         .onChange(of: onTop, initial: true) { _, top in
             if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
@@ -455,11 +455,13 @@ struct PointSince: Equatable {
     init(_ state: CheckpointChangesRead.State?) {
         switch state {
         case let .read(since)?:
-            words = CheckpointWords.changed(since.count)
+            words = since.said
             reading = false
             offersChanges = !since.isEmpty
         case .failed?:
             (words, reading, offersChanges) = (nil, false, true)
+        case .gone?:
+            (words, reading, offersChanges) = (nil, false, false)
         case .reading?, nil:
             (words, reading, offersChanges) = (CheckpointWords.changed(12), true, true)
         }

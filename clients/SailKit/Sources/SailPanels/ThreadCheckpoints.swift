@@ -7,7 +7,7 @@ import SailChat
 /// the person's acts on it, each said where it stands (under way, done, refused in the server's words, or not known), one of a kind
 /// at a time. What an act the server answers makes or takes away is placed in the list at once (the checkpoint kept, the one the
 /// server kept of the present before a restore, the one deleted), so nothing is read again for it; a list read that an act's answer
-/// overtook, and an act whose answer never came, read the list once more. Told the checkpoints changed elsewhere (`checkpoints.changed`,
+/// overtook is not taken but asked again, and an act whose answer never came reads the list once more. Told the checkpoints changed elsewhere (`checkpoints.changed`,
 /// 4zt Y2: an agent's turn kept one, another device deleted one), ``refresh()`` reads the list again, what it holds shown until the
 /// answer; one read at a time, a change told while a read is on its way read once more after it. A computer the server keeps no points
 /// of (a Mac's own, 4zt Y4: `409 conflict`) is said so in its words (``List/unkept(_:)``), with nothing to try again.
@@ -56,9 +56,13 @@ public final class ThreadCheckpointsVisit {
     @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var nextTask = 0
     @ObservationIgnored private var closed = false
-    /// The read under way, and how many acts changed the list when it was asked: an act answered since overtakes it.
-    @ObservationIgnored private var reading: (task: Int, changes: Int)?
-    @ObservationIgnored private var changes = 0
+    /// The read under way, and how many of the person's own acts had changed the list when it was asked: an act answered since
+    /// overtakes it, and its answer is not taken (the list stands as the act left it) but read again.
+    @ObservationIgnored private var reading: (task: Int, acts: Int)?
+    @ObservationIgnored private var acts = 0
+    /// The checkpoints were told changed elsewhere while the read under way was asked: one more read follows it. Apart from the
+    /// person's acts, so changes told again and again never keep an answer from being taken.
+    @ObservationIgnored private var owed = false
     /// Every answer that came, taken or dropped: what a test waits on.
     @ObservationIgnored package private(set) var heard = 0
 
@@ -94,12 +98,11 @@ public final class ThreadCheckpointsVisit {
     }
 
     /// The thread's checkpoints changed elsewhere: the list is read again, what it holds standing until the answer; a read on its way
-    /// is followed by one more. A list of a computer that keeps none is not read again.
+    /// is taken, then followed by one more. A list of a computer that keeps none is not read again.
     public func refresh() {
         guard !closed else { return }
         if case .unkept = list { return }
-        changes += 1
-        if reading == nil { read() }
+        if reading == nil { read() } else { owed = true }
     }
 
     /// Keeps a checkpoint of the workspace as it is now, named `label` where one is given (trimmed; none when blank).
@@ -169,7 +172,8 @@ public final class ThreadCheckpointsVisit {
             }
             self?.readAnswered(result)
         }
-        reading = (id, changes)
+        reading = (id, acts)
+        owed = false
     }
 
     private func readAnswered(_ result: Result<ThreadCheckpoints, SailError>) {
@@ -179,8 +183,10 @@ public final class ThreadCheckpointsVisit {
         reading = nil
         switch result {
         case let .success(answer):
+            // An act of the person's answered since the read was asked: the list holds what it placed, which this answer may not.
+            guard asked.acts == acts else { return read() }
             list = .listed(answer.checkpoints)
-            if asked.changes != changes { read() }
+            if owed { read() }
         case let .failure(error):
             guard !Task.isCancelled else { return }
             if case .listed = list { return }
@@ -250,13 +256,13 @@ public final class ThreadCheckpointsVisit {
             return .refused(words)
         }
         guard !error.tookNothing else { return .refused(words) }
-        changes += 1
+        acts += 1
         if reading == nil { read() }
         return .unconfirmed(words)
     }
 
     private func place(_ answer: Answer) {
-        changes += 1
+        acts += 1
         guard case var .listed(held) = list else { return }
         switch answer {
         case let .kept(made), let .restored(made):

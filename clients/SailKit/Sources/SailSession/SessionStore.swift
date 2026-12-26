@@ -268,9 +268,17 @@ public final class SessionStore {
     public internal(set) var computerEnds: [String: ComputerEnd] = [:]
     /// The look at what a thread's stopped computer holds its owner asked before they delete it, until they confirm or cancel.
     public internal(set) var computerLook: ComputerLook?
-    /// How many times the stream told each thread's computer's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt Y2), by thread:
-    /// a page of them that sees its thread's count move reads them again. Told the owner alone; nothing else is held of them.
-    public internal(set) var checkpointsTold: [String: Int] = [:]
+    /// The threads whose computer's checkpoints the stream told changed (`checkpoints.changed`, WIRE.md 4zt Y2) since they were last
+    /// taken (``takeCheckpointsTold()``), and whether the stream came back after a break, in which such a change may have gone untold.
+    /// Told the owner alone; nothing else is held of them, and a thread removed leaves the set.
+    public internal(set) var checkpointsTold = CheckpointsTold()
+
+    /// What the stream told of checkpoints since this was last asked: the threads whose checkpoints changed, or that any may have
+    /// (`afterBreak`). Taken, it is let go, so it holds no more than what changed between two asks.
+    public func takeCheckpointsTold() -> CheckpointsTold {
+        defer { checkpointsTold = CheckpointsTold() }
+        return checkpointsTold
+    }
     /// How many looks were asked: the newest answers for itself alone.
     var lookAsked = 0
     /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
@@ -555,7 +563,7 @@ public final class SessionStore {
         (foundations, foundationsHold) = (Foundations(), FoundationsHold())
         refreshed(sent: .max)
         letGoMembersRead()
-        (computerEnds, computerLook, checkpointsTold) = ([:], nil, [:])
+        (computerEnds, computerLook, checkpointsTold) = ([:], nil, CheckpointsTold())
         letGoDownloads()
         set(.stopped)
     }
@@ -953,4 +961,17 @@ public final class SessionStore {
 extension SailError {
     /// What a thread taken away says in place of a server's refusal, in the words one says: the thread is not found.
     static let threadGone = SailError.refused(Refusal(code: .known(.notFound), message: ThreadWords.gone))
+}
+
+/// What the stream told of a thread computer's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).
+public struct CheckpointsTold: Equatable, Sendable {
+    /// The threads whose checkpoints changed.
+    public var threads: Set<String> = []
+    /// The stream came back after a break: a change of any thread's may have gone untold.
+    public var afterBreak = false
+
+    public init(threads: Set<String> = [], afterBreak: Bool = false) {
+        self.threads = threads
+        self.afterBreak = afterBreak
+    }
 }
