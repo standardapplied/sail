@@ -7,12 +7,10 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.engine.ChatWire;
-import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.LoginStore;
 import ai.singlr.sail.store.RunnerStore;
-import ai.singlr.sail.store.ThreadAgents;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,7 +23,7 @@ import java.util.function.Predicate;
  * workspace, that {@link ChatHost} holds as it holds any chat (one process, one lock, the same
  * admission and start) and that none of a person's own chat routes answers for. When wired with
  * {@link #withRemote}, threads assigned to a remote runner route through {@link
- * HybridChatOfThread}.
+ * RemoteChatDispatch}.
  */
 final class ChatOfThread {
 
@@ -34,11 +32,6 @@ final class ChatOfThread {
   interface Hand {
     ChatHost.Sent to(
         String session, String said, String clientId, List<String> attachments, ApiException ended);
-  }
-
-  @FunctionalInterface
-  private interface RemoteCall<T> {
-    T run() throws Exception;
   }
 
   /** One page of a turn's items, and the seq to read on from when more remain, else null. */
@@ -51,11 +44,7 @@ final class ChatOfThread {
   private final Predicate<String> stop;
   private final Consumer<String> finish;
   private final ChatAnswers answers;
-  private final RunnerStore runners;
-  private final HybridChatOfThread hybrid;
-  private final LoginStore logins;
-  private final ChatLogs logs;
-  private final boolean remoteCompanySocket;
+  private final RemoteChatDispatch remote;
 
   ChatOfThread(
       ChatStore store,
@@ -65,7 +54,7 @@ final class ChatOfThread {
       Predicate<String> stop,
       Consumer<String> finish,
       ChatAnswers answers) {
-    this(store, launch, timing, hand, stop, finish, answers, null, null, null, null, false);
+    this(store, launch, timing, hand, stop, finish, answers, null);
   }
 
   private ChatOfThread(
@@ -76,11 +65,7 @@ final class ChatOfThread {
       Predicate<String> stop,
       Consumer<String> finish,
       ChatAnswers answers,
-      RunnerStore runners,
-      RunnerRegistry registry,
-      LoginStore logins,
-      ChatLogs logs,
-      boolean remoteCompanySocket) {
+      RemoteChatDispatch remote) {
     this.store = Objects.requireNonNull(store, "store");
     this.launch = Objects.requireNonNull(launch, "launch");
     this.timing = Objects.requireNonNull(timing, "timing");
@@ -88,19 +73,11 @@ final class ChatOfThread {
     this.stop = Objects.requireNonNull(stop, "stop");
     this.finish = Objects.requireNonNull(finish, "finish");
     this.answers = Objects.requireNonNull(answers, "answers");
-    this.runners = runners;
-    this.logins = logins;
-    this.logs = logs;
-    this.remoteCompanySocket = remoteCompanySocket;
-    this.hybrid =
-        runners != null && registry != null
-            ? new HybridChatOfThread(
-                HybridChatOfThread.LocalDelegate.REMOTE_ONLY, runners, registry)
-            : null;
+    this.remote = remote;
   }
 
   /**
-   * Returns a view of this seam that routes runner-assigned threads via {@link HybridChatOfThread}.
+   * Returns a view of this seam that routes runner-assigned threads via {@link RemoteChatDispatch}.
    */
   ChatOfThread withRemote(RunnerStore runners, RunnerRegistry registry) {
     return withRemote(runners, registry, null, null, false);
@@ -120,11 +97,7 @@ final class ChatOfThread {
         stop,
         finish,
         answers,
-        Objects.requireNonNull(runners, "runners"),
-        Objects.requireNonNull(registry, "registry"),
-        logins,
-        logs,
-        remoteCompanySocket);
+        new RemoteChatDispatch(runners, registry, logins, logs, remoteCompanySocket));
   }
 
   /** Thread {@code thread}'s open conversation with {@code harness}, if it has one. */
@@ -166,23 +139,7 @@ final class ChatOfThread {
     if (isRemote(thread)) {
       var mode = launch.firstMode(harness);
       var inside = !stored && launch.signsInInside(harness);
-      var loginEnv =
-          stored
-              ? RemoteTurnIngest.resolveLoginEnv(logins, owner, harness)
-              : Map.<String, String>of();
-      var session =
-          callRemote(
-              () ->
-                  hybrid.open(
-                      remoteContext(thread, owner, owner),
-                      project,
-                      workspace,
-                      harness,
-                      mode,
-                      null,
-                      stored,
-                      loginEnv,
-                      remoteCompanySocket));
+      var session = remote.open(thread, owner, project, workspace, harness, mode, stored);
       store.open(
           new ChatStore.Chat(
               session,
@@ -233,21 +190,7 @@ final class ChatOfThread {
   void say(String session, String text, String clientId) {
     var chat = threadChat(session);
     if (isRemote(chat.thread())) {
-      callRemote(
-          () -> {
-            hybrid.say(
-                remoteContext(chat.thread(), chat.opener(), chat.opener()),
-                session,
-                text,
-                clientId);
-            return null;
-          });
-      if (logs != null
-          && (clientId == null || store.byClientId(session, ChatLog.MESSAGE, clientId).isEmpty())) {
-        var log = logs.of(session);
-        var localSeq = log.opens(new ChatWire.Message(text, false, clientId, null));
-        log.handed(localSeq);
-      }
+      remote.say(store, chat, session, text, clientId);
       return;
     }
     launch.asPerson(
@@ -262,17 +205,14 @@ final class ChatOfThread {
   }
 
   void answer(String session, String requestId, ChatWire.Reply reply) {
+    answer(session, requestId, reply, null);
+  }
+
+  void answer(
+      String session, String requestId, ChatWire.Reply reply, Consumer<String> onRemoteFailure) {
     var chat = threadChat(session);
     if (isRemote(chat.thread())) {
-      callRemote(
-          () -> {
-            hybrid.answer(
-                remoteContext(chat.thread(), chat.opener(), chat.opener()),
-                session,
-                requestId,
-                reply);
-            return null;
-          });
+      remote.answer(() -> threadChat(session), launch, session, requestId, reply, onRemoteFailure);
       return;
     }
     launch.asPerson(chat.opener(), () -> answers.answerThread(session, requestId, reply));
@@ -297,26 +237,19 @@ final class ChatOfThread {
 
   /** Stops conversation {@code session}'s open turn; whether one is stopping. */
   boolean stop(String session) {
-    var remote = remoteChat(session);
-    if (remote.isPresent()) {
-      var chat = remote.get();
-      return callRemote(
-          () -> hybrid.stop(remoteContext(chat.thread(), chat.opener(), null), session));
+    var chat = remoteChat(session);
+    if (chat.isPresent()) {
+      return remote.stop(chat.get(), session);
     }
     return stop.test(session);
   }
 
   /** Ends conversation {@code session} and its process: Sail's own doing, no person's. */
   void end(String session) {
-    var remote = remoteChat(session);
-    if (remote.isPresent()) {
-      var chat = remote.get();
+    var chat = remoteChat(session);
+    if (chat.isPresent()) {
       try {
-        callRemote(
-            () -> {
-              hybrid.end(remoteContext(chat.thread(), chat.opener(), null), session);
-              return null;
-            });
+        remote.end(chat.get(), session);
       } finally {
         store.ended(session, timing.clock().get());
       }
@@ -344,30 +277,15 @@ final class ChatOfThread {
   }
 
   private boolean isRemote(String threadId) {
-    return hybrid != null && runners.runnerOfThread(threadId).isPresent();
+    return remote != null && remote.isRemote(threadId);
   }
 
   private Optional<ChatStore.Chat> remoteChat(String session) {
-    if (hybrid == null) {
+    if (remote == null) {
       return Optional.empty();
     }
     return store
         .find(session)
-        .filter(chat -> chat.thread() != null && runners.runnerOfThread(chat.thread()).isPresent());
-  }
-
-  private HybridChatOfThread.Context remoteContext(String thread, String owner, String actor) {
-    var direct = runners.threadDirect(thread).orElse(ThreadAgents.Direct.OWNER);
-    return new HybridChatOfThread.Context(thread, owner, actor, direct);
-  }
-
-  private static <T> T callRemote(RemoteCall<T> call) {
-    try {
-      return call.run();
-    } catch (RuntimeException e) {
-      throw e;
-    } catch (Exception e) {
-      throw new ApiException(ErrorCode.INTERNAL, e.getMessage());
-    }
+        .filter(chat -> chat.thread() != null && remote.isRemote(chat.thread()));
   }
 }

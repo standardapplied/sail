@@ -176,6 +176,129 @@ final class ArtifactsWireGoldens {
     }
   }
 
+  /**
+   * Records R1 (Sandboxed Interactive HTML Widgets) {@code wire-next/} goldens in an isolated
+   * fixture appended after all pre-existing goldens so earlier golden UUIDs stay byte-identical.
+   */
+  static void recordWidgets(
+      Path dir, WireGoldensTest.Recorder recorder, String adaPin, String bobPin) throws Exception {
+    Files.createDirectories(dir);
+    var wait = Duration.ofSeconds(10);
+    try (var bench = new ThreadBench(dir);
+        var http = new ThreadHttp(bench, TurnWireGoldens.door())) {
+      recorder.pinId(
+          new DatabaseCatalog(bench.stores.db()).id(), "00000000000000000000000000000001");
+      recorder.pinId(bench.samId, adaPin);
+      recorder.pinId(bench.tomId, bobPin);
+      var sam = http.tokenFor("sam");
+      var tom = http.tokenFor("tom");
+
+      var channelId = bench.acmeChannel.id();
+      recorder.canonicalId(channelId);
+      http.send("POST", "/v1/channels/" + channelId + "/members", sam, Map.of("id", bench.tomId));
+
+      var threadId =
+          YamlUtil.parseMap(
+                  http.send(
+                          "POST",
+                          "/v1/channels/" + channelId + "/threads",
+                          sam,
+                          Map.of(
+                              "client_id",
+                              "r1-widgets-th-1",
+                              "title",
+                              "Q1 pricing workbench",
+                              "text",
+                              "Interactive calculator widget.",
+                              "visibility",
+                              "channel",
+                              "agent",
+                              "none"))
+                      .body())
+              .get("id")
+              .toString();
+
+      var clock = new ManualClock(bench.stores.clock().instant(), Duration.ofMinutes(1));
+      var artifacts =
+          new ArtifactStore(
+              bench.stores.db(), new BlobStore(bench.stores.db()), bench.stores.streamLog(), clock);
+
+      try (var live = http.openStream("/v1/stream", sam)) {
+        live.live(wait);
+
+        var widget =
+            artifacts
+                .publish(
+                    new ArtifactStore.PublishRequest(
+                        "Q1 pricing calculator",
+                        ArtifactKinds.Kind.WIDGET,
+                        "text/html; charset=utf-8",
+                        "pricing-calc.html",
+                        ArtifactKinds.Scope.THREAD,
+                        channelId,
+                        threadId,
+                        bench.samId,
+                        bench.samId,
+                        "widgets/pricing-calc.html",
+                        null,
+                        Map.of()),
+                    new ByteArrayInputStream(
+                        "<!doctype html><html><body><h1>Pricing</h1></body></html>"
+                            .getBytes(StandardCharsets.UTF_8)))
+                .value();
+        nextOfType(live, "message.added", wait);
+        nextOfType(live, "artifact.published", wait);
+
+        recorder.record(
+            http::send,
+            "widget-state-get",
+            "GET",
+            "/v1/artifacts/" + widget.id() + "/state",
+            sam,
+            null);
+
+        recorder.record(
+            http::send,
+            "widget-state-put",
+            "PUT",
+            "/v1/artifacts/" + widget.id() + "/state",
+            sam,
+            Map.of("expected_version", 0, "state", Map.of("seats", 25, "tier", "enterprise")));
+
+        var widgetStateFrame = nextOfType(live, "widget.state.changed", wait);
+        assertEquals("widget.state.changed", widgetStateFrame.json().get("type"));
+        recorder.recordFrame("stream-widget-state-changed", widgetStateFrame);
+
+        recorder.record(
+            http::send,
+            "widget-state-conflict",
+            "PUT",
+            "/v1/artifacts/" + widget.id() + "/state",
+            tom,
+            Map.of("expected_version", 0, "patch", Map.of("seats", 50)));
+
+        recorder.record(
+            http::send,
+            "widget-action",
+            "POST",
+            "/v1/artifacts/" + widget.id() + ":action",
+            sam,
+            Map.of(
+                "client_id",
+                "r1-widget-act-1",
+                "action",
+                "submit_quote",
+                "text",
+                "Submitted Q1 quote for 25 seats",
+                "payload",
+                Map.of("seats", 25, "tier", "enterprise")));
+
+        var actionNoteFrame = nextOfType(live, "message.added", wait);
+        recorder.recordFrame("stream-message-added-widget-action", actionNoteFrame);
+      }
+    }
+  }
+
   private static MessagingServerFixture.SseFrame nextOfType(
       MessagingServerFixture.SseStream stream, String type, Duration wait) throws Exception {
     for (var i = 0; i < 16; i++) {

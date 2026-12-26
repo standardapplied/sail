@@ -49,11 +49,13 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     /// were none (WIRE.md section 4zh, O1).
     public let quietBefore: ChannelThread.Desk.QuietBefore?
     /// On the note of an artifact's publication (``ArtifactPublished/reason``): the artifact's id, title, kind and size in bytes;
-    /// nil on any other message.
+    /// on a widget action message (``WidgetAction/reason``): the widget's `artifactID`, `action` and optional `payload`.
     public let artifactID: String?
     public let artifactTitle: String?
     public let artifactKind: Open<Artifact.Kind>?
     public let artifactSizeBytes: Int?
+    public let action: String?
+    public let payload: [String: JSONValue]?
     /// The things its words refer to (WIRE.md section 4zg): files, artifacts, threads and skills, in the order sent; absent when none.
     public let refs: [MessageRef]?
 
@@ -62,7 +64,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
         answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil,
-        signedOut: SignedOut? = nil, refs: [MessageRef]? = nil, artifactPublished: ArtifactPublished? = nil
+        signedOut: SignedOut? = nil, refs: [MessageRef]? = nil, artifactPublished: ArtifactPublished? = nil,
+        widgetAction: WidgetAction? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -86,6 +89,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
             ?? woke.map { _ in Woke.reason }
             ?? signedOut.map { _ in SignedOut.reason }
             ?? artifactPublished.map { _ in ArtifactPublished.reason }
+            ?? widgetAction.map { _ in WidgetAction.reason }
         agent = signedOut?.agent
         forPerson = signedOut?.forPerson
         childThreadID = spawned?.thread
@@ -94,11 +98,36 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         triggerKind = woke?.trigger
         triggerLabel = woke?.label
         quietBefore = woke?.quietBefore
-        artifactID = artifactPublished?.id
+        artifactID = artifactPublished?.id ?? widgetAction?.artifactID
         artifactTitle = artifactPublished?.title
         artifactKind = artifactPublished?.kind
         artifactSizeBytes = artifactPublished?.sizeBytes
+        action = widgetAction?.action
+        payload = widgetAction?.payload
         self.refs = refs
+    }
+
+    /// The widget action a `text` message was posted by (`reason: "widget_action"`, WIRE.md section 4zq, R1); nil for any other message.
+    public var widgetAction: WidgetAction? {
+        guard kind == .known(.text), reason == WidgetAction.reason, let artifactID, !artifactID.isEmpty,
+              let action, !action.isEmpty else { return nil }
+        return WidgetAction(artifactID: artifactID, action: action, payload: payload)
+    }
+
+    /// A structured action triggered from an interactive widget (`reason: "widget_action"`): the widget's id, action name, and optional payload.
+    public struct WidgetAction: Equatable, Sendable {
+        /// What the message's `reason` says.
+        public static let reason = "widget_action"
+
+        public let artifactID: String
+        public let action: String
+        public let payload: [String: JSONValue]?
+
+        public init(artifactID: String, action: String, payload: [String: JSONValue]? = nil) {
+            self.artifactID = artifactID
+            self.action = action
+            self.payload = payload
+        }
     }
 
     /// The artifact a `note` says was published into this thread (`reason: "artifact_published"`, WIRE.md section 4zn, R1);
@@ -294,7 +323,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent, refs
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent, refs, action, payload
         case billingSource = "billing_source"
         case costCents = "cost_cents"
         case forPerson = "for_person"

@@ -18,20 +18,21 @@ public final class CompanySkill {
   public static final String SKILL_MD =
       """
       # Sail Company CLI
-      Scoped to owner's Sail permissions over `$SAIL_COMPANY_SOCKET` (zero tokens):
-      - `%s` — list channels
-      - `%s [--channel <id>]` — list threads
-      - `%s` — read thread & messages
-      - `%s [--mine]` — list tasks
-      - `%s` — list owner's Inbox
-      - `%s` — list connectors & tools
-      - `%s [--json '<args>'] [--workspace-file <f> | --artifact <id>] [--in <f>] [--out <f>]` — invoke connector (writes gate in Inbox)
-      - `%s <path> --title <t> [--scope thread|channel|company|person]` — publish artifact
-      - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child thread (depth <= 2)
-      - `%s [--mention <id>...]` — post message (cross-thread gates in Inbox)
+      Scoped to owner's permissions via `$SAIL_COMPANY_SOCKET`:
+      - `%s` — channels
+      - `%s [--channel <id>]` — threads
+      - `%s` — read thread
+      - `%s [--mine]` — tasks
+      - `%s` — Inbox
+      - `%s` — connectors & tools
+      - `%s [--json '<args>'] [--workspace-file <f>|--artifact <id>] [--in <f>] [--out <f>]` — call connector (writes gate)
+      - `%s <path> --title <t> [--kind widget] [--artifact-id <id>] [--state-file <f>] [--reset-state] [--scope thread|channel|company|person]` — publish artifact/widget
+      - `%s` — widget state
+      - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child (depth<=2)
+      - `%s [--mention <id>...]` — post (cross-thread gates)
       - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
-      - `%s [--option <o>...]` — ask owner in Inbox
-      JSON stdout (`{"ok":true,"data":...}` or `{"ok":false,"status":"approval_required",...}`). Exit `0` ok, `2` approval_required, `1` error.
+      - `%s [--option <o>...]` — ask Inbox
+      JSON stdout. Exit `0` ok, `2` approval_required, `1` error.
       """
           .formatted(
               OperatorCommand.client("company channels"),
@@ -42,6 +43,7 @@ public final class CompanySkill {
               OperatorCommand.client("company connectors"),
               OperatorCommand.client("company connector call <connector> <tool>"),
               OperatorCommand.client("company artifact publish"),
+              OperatorCommand.client("company widget state <artifact_id>"),
               OperatorCommand.client("company spawn"),
               OperatorCommand.client("company post <thread_id> <text>"),
               OperatorCommand.client("company task set <thread_id>"),

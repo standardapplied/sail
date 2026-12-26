@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "expected_version": 0,
+      "patch": {
+        "seats": 50
+      }
+    },
+    "method": "PUT",
+    "path": "/v1/artifacts/00000000-0000-7000-8000-000000000160/state"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Widget state version conflict: expected a different version (current is 1)."
+      },
+      "schema_version": 1,
+      "state": {
+        "seats": 25,
+        "tier": "enterprise"
+      },
+      "version": 1
+    },
+    "status": 409
+  }
+}

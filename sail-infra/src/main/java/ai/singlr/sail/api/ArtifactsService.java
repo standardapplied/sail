@@ -38,6 +38,7 @@ final class ArtifactsService {
   private final DocumentBackend backend;
   private final ArtifactStore artifacts;
   private final ConnectorRouter connectorRouter;
+  private final WidgetEndpoints widgets;
 
   ArtifactsService(
       MessagingRouter.Stores stores,
@@ -50,6 +51,8 @@ final class ArtifactsService {
     this.backend = Objects.requireNonNull(backend, "backend");
     this.artifacts = Objects.requireNonNull(artifacts, "artifacts");
     this.connectorRouter = Objects.requireNonNull(connectorRouter, "connectorRouter");
+    this.widgets =
+        new WidgetEndpoints(this.stores, this.turns, this.artifacts, this.artifacts.widgets());
   }
 
   ApiResponse list(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -95,6 +98,20 @@ final class ArtifactsService {
     return ArtifactsExport.exportArtifact(artifacts, connectorRouter, personId, exchange, params);
   }
 
+  ApiResponse getWidgetState(String personId, HttpExchange exchange, Map<String, String> params) {
+    return widgets.getState(personId, exchange, params);
+  }
+
+  ApiResponse putWidgetState(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    return widgets.putState(personId, exchange, params);
+  }
+
+  ApiResponse widgetAction(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    return widgets.action(personId, exchange, params);
+  }
+
   ApiResponse listThreadArtifacts(
       String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
@@ -134,7 +151,7 @@ final class ArtifactsService {
       String personId, HttpExchange exchange, String threadId, Map<String, String> query)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(query, Set.of());
-    var body = JsonBody.readMap(exchange);
+    var body = JsonBody.readMap(exchange, WidgetEndpoints.MAX_STATE_BODY_BYTES);
     var workspacePath =
         ai.singlr.sail.engine.BoundedFileStream.requireSafeWorkspacePath(
             MessagingRequest.requireString(body, "workspace_path"));
@@ -143,20 +160,42 @@ final class ArtifactsService {
     var thread = stores.threads().thread(personId, threadId).value();
     var slash = workspacePath.lastIndexOf('/');
     var filename = slash >= 0 ? workspacePath.substring(slash + 1) : workspacePath;
-    var opened = openWorkspaceFile(running.container(), workspacePath);
+    var opts = WidgetRequests.parseWorkspaceOptions(body);
+    var maxBytes =
+        opts.isWidget() ? ArtifactStore.MAX_WIDGET_BYTES : ArtifactStore.MAX_ARTIFACT_BYTES;
+    var opened = openWorkspaceFile(running.container(), workspacePath, maxBytes);
     return switch (opened) {
       case DocumentBackend.FileStream.Missing ignored ->
           throw new ApiException(
               ErrorCode.NOT_FOUND, "Workspace file '" + workspacePath + "' not found.");
       case DocumentBackend.FileStream.TooLarge ignored ->
           throw new ApiException(
-              ErrorCode.REQUEST_TOO_LARGE, "Workspace file exceeds the 50 MiB artifact limit.");
+              ErrorCode.REQUEST_TOO_LARGE,
+              opts.isWidget()
+                  ? "Workspace widget exceeds the 2 MiB widget limit."
+                  : "Workspace file exceeds the 50 MiB artifact limit.");
       case DocumentBackend.FileStream.Present present -> {
         try (present) {
+          if (opts.isUpdate()) {
+            var updated =
+                artifacts.updateWidgetContent(
+                    personId,
+                    opts.artifactId(),
+                    MessagingRequest.optionalString(body, "title"),
+                    filename,
+                    ArtifactKinds.inferMimeType(filename),
+                    workspacePath,
+                    present.stream(),
+                    ArtifactsExport.isAdmin(),
+                    opts.initialState(),
+                    opts.resetState());
+            yield MessagingViews.positioned(
+                Map.of("artifact", updated.value().toWire()), updated.seq());
+          }
           var req =
               new ArtifactStore.PublishRequest(
                   MessagingRequest.optionalString(body, "title"),
-                  ArtifactsExport.parseKind(MessagingRequest.optionalString(body, "kind")),
+                  opts.kind(),
                   ArtifactKinds.inferMimeType(filename),
                   filename,
                   ArtifactsExport.parseScopeOrDefault(
@@ -168,7 +207,10 @@ final class ArtifactsService {
                   workspacePath,
                   null,
                   Map.of());
-          yield createdPositioned(artifacts.publish(req, present.stream()));
+          var published = artifacts.publish(req, present.stream(), opts.initialState());
+          yield createdPositioned(published);
+        } catch (ArtifactStore.TooLargeException large) {
+          throw new ApiException(ErrorCode.REQUEST_TOO_LARGE, large.getMessage());
         }
       }
     };
@@ -186,17 +228,24 @@ final class ArtifactsService {
     if (Strings.isBlank(filename)) {
       throw new IllegalArgumentException("filename query parameter is required for raw uploads.");
     }
+    var kind = ArtifactsExport.parseKind(query.get("kind"));
+    var maxBytes =
+        kind == ArtifactKinds.Kind.WIDGET
+            ? ArtifactStore.MAX_WIDGET_BYTES
+            : ArtifactStore.MAX_ARTIFACT_BYTES;
     var clHeader = exchange.getRequestHeaders().getFirst("Content-Length");
     if (!Strings.isBlank(clHeader)
         && clHeader.strip().matches("\\d{1,15}")
-        && Long.parseLong(clHeader.strip()) > ArtifactStore.MAX_ARTIFACT_BYTES) {
-      throw new ApiException(ErrorCode.REQUEST_TOO_LARGE, "Artifact exceeds the 50 MiB limit.");
+        && Long.parseLong(clHeader.strip()) > maxBytes) {
+      throw new ApiException(
+          ErrorCode.REQUEST_TOO_LARGE,
+          "Artifact exceeds the " + (maxBytes / (1024 * 1024)) + " MiB limit.");
     }
     var thread = stores.threads().thread(personId, threadId).value();
     var req =
         new ArtifactStore.PublishRequest(
             ArtifactsExport.blankToNull(query.get("title")),
-            ArtifactsExport.parseKind(query.get("kind")),
+            kind,
             ArtifactKinds.sanitizeMimeType(contentType, filename),
             filename,
             ArtifactsExport.parseScopeOrDefault(query.get("scope")),
@@ -214,9 +263,10 @@ final class ArtifactsService {
     }
   }
 
-  private DocumentBackend.FileStream openWorkspaceFile(String container, String workspacePath) {
+  private DocumentBackend.FileStream openWorkspaceFile(
+      String container, String workspacePath, long maxBytes) {
     try {
-      return backend.openCurrentFile(container, workspacePath, ArtifactStore.MAX_ARTIFACT_BYTES);
+      return backend.openCurrentFile(container, workspacePath, maxBytes);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ApiException(ErrorCode.CONTAINER_ERROR, "Interrupted reading workspace file.", e);

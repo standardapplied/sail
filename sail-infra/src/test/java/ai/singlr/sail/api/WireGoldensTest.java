@@ -256,6 +256,7 @@ class WireGoldensTest {
       CompanyAgentsSWireGoldens.record(
           turnDir.resolve("company-agents-s"), recorder, ADA_ID, BOB_ID);
       SearchTWireGoldens.record(turnDir.resolve("search-t"), recorder, ADA_ID, BOB_ID);
+      ArtifactsWireGoldens.recordWidgets(turnDir.resolve("widgets-r1"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -536,6 +537,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.FOUNDATIONS_CHANGED
           || type == StreamLog.EventType.ARTIFACT_PUBLISHED
           || type == StreamLog.EventType.ARTIFACT_DELETED
+          || type == StreamLog.EventType.WIDGET_STATE_CHANGED
           || type.wire().startsWith("inbox.")
           || type.wire().startsWith("runner.")) {
         continue;

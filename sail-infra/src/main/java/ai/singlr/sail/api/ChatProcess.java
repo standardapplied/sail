@@ -470,11 +470,11 @@ final class ChatProcess {
   }
 
   /**
-   * Whether the harness took the line at {@code place}: waited for holding no lock, at most the
-   * writer's patience, one still waiting then taken for going.
+   * Whether the harness took the line at {@code place}: waited for holding no lock, at most {@code
+   * wait} (or the writer's patience when null), one still waiting then taken for going.
    */
-  boolean wrote(long place) {
-    return writer.wrote(place);
+  boolean wrote(long place, Duration wait) {
+    return wait == null ? writer.wrote(place) : writer.wrote(place, wait);
   }
 
   /** Waits, holding no lock, at most the writer's patience, for every line handed so far. */

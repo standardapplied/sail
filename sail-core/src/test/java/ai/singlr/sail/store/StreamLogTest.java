@@ -473,6 +473,21 @@ class StreamLogTest {
               StreamLog.EventType.ARTIFACT_DELETED,
               Map.of("id", "00000000-0000-7000-8000-000000000002", "scope", "company"),
               DateTimeUtils.now());
+          log.append(
+              StreamLog.Audience.company(),
+              StreamLog.EventType.WIDGET_STATE_CHANGED,
+              Map.of(
+                  "artifact_id",
+                  "00000000-0000-7000-8000-000000000003",
+                  "version",
+                  1L,
+                  "state",
+                  Map.of("ok", true),
+                  "updated_by",
+                  ada,
+                  "updated_at",
+                  "2026-12-26T00:00:00Z"),
+              DateTimeUtils.now());
         });
     log.appendBadgeChanged(ada, 2L, 1L, 1L, DateTimeUtils.now());
 

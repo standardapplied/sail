@@ -11,6 +11,7 @@ import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ChatStore;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -39,6 +40,9 @@ final class ChatAnswers {
 
   private static final DateTimeFormatter TIME =
       DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC);
+
+  /** Maximum time a thread ask answer waits for the harness's stdin write before returning. */
+  private static final Duration THREAD_ANSWER_WRITE_WAIT = Duration.ofMillis(250);
 
   /** What a route here reaches of a chat's host: nothing that starts a process. */
   @FunctionalInterface
@@ -94,19 +98,22 @@ final class ChatAnswers {
     if (!Harness.isSafeSessionId(request)) {
       throw new IllegalArgumentException("A request's id is the one its item in the chat names.");
     }
-    return deliver(session, request, reply(body), true);
+    return deliver(session, request, reply(body), true, true);
   }
 
   /**
    * Answers request {@code request} of thread conversation {@code session} with {@code reply},
-   * skipping the per-person {@code yours} check while using the exact lock, delivery and refusal
-   * path of {@link #answer}.
+   * skipping the per-person {@code yours} check while using the exact lock, logging and refusal
+   * path of {@link #answer}. Returns promptly once the answer is durably logged and handed to the
+   * writer (waiting at most {@link #THREAD_ANSWER_WRITE_WAIT}), so a stalled or broken harness pipe
+   * reports its outcome on the stream instead of timing out the HTTP request.
    */
   Mappable answerThread(String session, String request, ChatWire.Reply reply) {
-    return deliver(session, request, reply, false);
+    return deliver(session, request, reply, false, false);
   }
 
-  private Mappable deliver(String session, String request, ChatWire.Reply reply, boolean ownOnly) {
+  private Mappable deliver(
+      String session, String request, ChatWire.Reply reply, boolean ownOnly, boolean requireWrite) {
     var by = Actor.current().handle();
     return held.under(
         session,
@@ -121,8 +128,12 @@ final class ChatAnswers {
                       : process.answer(request, reply, by, withdrawn(chat)))
                   .orElseThrow(() -> unanswerable(chat, log.about(request), request));
           return () -> {
-            if (!process.wrote(answered.line())) {
-              throw withdrawn(chat);
+            if (requireWrite) {
+              if (!process.wrote(answered.line(), null)) {
+                throw withdrawn(chat);
+              }
+            } else {
+              process.wrote(answered.line(), THREAD_ANSWER_WRITE_WAIT);
             }
             return new Logged(answered.seq());
           };

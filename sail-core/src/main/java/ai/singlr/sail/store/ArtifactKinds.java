@@ -26,7 +26,8 @@ public final class ArtifactKinds {
     CODE("code"),
     IMAGE("image"),
     DATA("data"),
-    FILE("file");
+    FILE("file"),
+    WIDGET("widget");
 
     private final String wire;
 
@@ -50,7 +51,7 @@ public final class ArtifactKinds {
               () ->
                   new IllegalArgumentException(
                       "Artifact kind must be one of: doc, sheet, slides, pdf, html, code, image,"
-                          + " data, file."));
+                          + " data, file, widget."));
     }
   }
 
@@ -214,6 +215,20 @@ public final class ArtifactKinds {
       }
     }
     return trimmed;
+  }
+
+  /**
+   * Validates that a widget artifact's MIME type is {@code text/html} and normalizes it to {@code
+   * text/html; charset=utf-8}.
+   */
+  public static String normalizeWidgetMimeType(String mimeType) {
+    var safe = Strings.isBlank(mimeType) ? "text/html; charset=utf-8" : mimeType.strip();
+    var semi = safe.indexOf(';');
+    var base = (semi >= 0 ? safe.substring(0, semi) : safe).strip().toLowerCase(Locale.ROOT);
+    if (!"text/html".equals(base)) {
+      throw new IllegalArgumentException("Widget artifacts must have MIME type text/html.");
+    }
+    return "text/html; charset=utf-8";
   }
 
   /**

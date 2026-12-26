@@ -286,6 +286,57 @@ private final class Arrived: Sendable {
             id: aid, scope: .known(.thread), channelID: "00000000-0000-7000-8000-000000000140", threadID: tid
         ))
     }
+
+    @Test func recordedWidgetEndpointsAndEventsDecodeCleanly() async throws {
+        let got = try Exchange("widget-state-get", in: "wire-next")
+        let put = try Exchange("widget-state-put", in: "wire-next")
+        let conflict = try Exchange("widget-state-conflict", in: "wire-next")
+        let acted = try Exchange("widget-action", in: "wire-next")
+        let wid = "00000000-0000-7000-8000-000000000160"
+
+        let (initial, seq0) = try await SailClient(transport: RecordedServer([got]), token: "tok").read(.widgetState(wid))
+        #expect(initial.artifactID == wid && initial.version == 0 && initial.state.isEmpty && seq0 > Cursor(0))
+
+        let savedState: [String: JSONValue] = ["seats": .integer(25), "tier": .string("enterprise")]
+        let updateOutcome = try await SailClient(transport: RecordedServer([put]), token: "tok").updateWidgetState(
+            .replaceWidgetState(wid, state: savedState, expectedVersion: 0)
+        )
+        guard case let .updated(updated, seq1) = updateOutcome else {
+            Issue.record("expected .updated from replaceWidgetState")
+            return
+        }
+        #expect(updated.version == 1 && updated.state == savedState && seq1 > seq0)
+
+        let conflictOutcome = try await SailClient(transport: RecordedServer([conflict]), token: "tok").updateWidgetState(
+            .patchWidgetState(wid, patch: ["seats": .integer(50)], expectedVersion: 0)
+        )
+        guard case let .conflict(conflictBody) = conflictOutcome else {
+            Issue.record("expected .conflict from stale expected_version")
+            return
+        }
+        #expect(conflictBody.error.code == .known(.conflict) && conflictBody.version == 1 && conflictBody.state == savedState)
+
+        let answer = try await SailClient(transport: RecordedServer([acted]), token: "tok").send(
+            .widgetAction(
+                wid, clientID: ClientID(rawValue: "r1-widget-act-1"), action: "submit_quote",
+                text: "Submitted Q1 quote for 25 seats", payload: savedState
+            )
+        )
+        let action = try #require(answer.message.widgetAction)
+        #expect(action == ChannelMessage.WidgetAction(artifactID: wid, action: "submit_quote", payload: savedState))
+        #expect(answer.message.artifactPublished == nil && answer.message.spawned == nil)
+
+        let stateFrame = try Goldens.object("wire-next/stream-widget-state-changed.json")
+        let stateObject = try #require((stateFrame["data"] as? [String: Any])?["object"])
+        let stateChanged = try SailJSON.decode(WidgetStateChanged.self, from: JSONSerialization.data(withJSONObject: stateObject), route: "stream")
+        #expect(stateChanged.artifactID == wid && stateChanged.version == 1 && stateChanged.state == savedState)
+        #expect(stateChanged.channelID == "00000000-0000-7000-8000-000000000159" && stateChanged.threadID == "00000000-0000-7000-8000-000000000161")
+
+        let msgFrame = try Goldens.object("wire-next/stream-message-added-widget-action.json")
+        let msgObject = try #require((msgFrame["data"] as? [String: Any])?["object"])
+        let msg = try SailJSON.decode(ChannelMessage.self, from: JSONSerialization.data(withJSONObject: msgObject), route: "stream")
+        #expect(msg.widgetAction == action)
+    }
 }
 
 /// A message's references to things (WIRE.md section 4zg), from the server's recorded examples: read as sent, and sent as recorded.
