@@ -110,31 +110,14 @@ extension SessionStore {
             default: break
             }
         }
-        var needingRead = false
         if let list = inbox?.list {
-            let opening = opens[.inbox(list)], needingOpening = opens[.needing]
+            let opening = opens[.inbox(list)]
             switch await again(asked, { [self] () async throws(SailError) in try await readInbox(list) }) {
-            case let .success((page, at))? where unchanged(.inbox(list), since: opening):
-                hold(page, of: list, at: at)
-                if list == .active, needing != nil, unchanged(.needing, since: needingOpening) {
-                    hold(needing: page, at: at)
-                    needingRead = true
-                }
+            case let .success((page, at))? where unchanged(.inbox(list), since: opening): hold(page, of: list, at: at)
             case .failure(.refused)? where unchanged(.inbox(list), since: opening): letGoInbox()
             case let .failure(error)? where fails(.inbox(list), since: opening):
                 (failed[.inbox(list)], failed[.inboxPage(list)]) = (error, nil)
                 inbox?.at = nil
-            case nil: return
-            default: break
-            }
-        }
-        if needing != nil, !needingRead {
-            let opening = opens[.needing]
-            switch await again(asked, { [self] () async throws(SailError) in try await readInbox(.active) }) {
-            case let .success((page, at))? where unchanged(.needing, since: opening): hold(needing: page, at: at)
-            case let .failure(error)? where fails(.needing, since: opening):
-                (failed[.needing], failed[.needingPage]) = (error, nil)
-                needing?.at = nil
             case nil: return
             default: break
             }
@@ -161,7 +144,6 @@ extension SessionStore {
         case let .board(scope): board?.scope == scope
         case let .environment(id): environment?.channel == id
         case let .inbox(list): inbox?.list == list
-        case .needing: needing != nil
         case .running: runningThreads != nil
         default: false
         }
@@ -180,7 +162,6 @@ extension SessionStore {
         case .board: board?.at == nil
         case .environment: environment?.at == nil
         case .inbox: inbox?.at == nil
-        case .needing: needing?.at == nil
         case .running: runningThreads?.at == nil
         default: true
         }

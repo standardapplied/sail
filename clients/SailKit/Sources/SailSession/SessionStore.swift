@@ -144,8 +144,8 @@ public final class SessionStore {
     /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
     /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`),
-    /// each of the list it reads, and the threads at work across channels (`running` and `runningPage`). What needs the person, as
-    /// Home lists it, is asked as `needing`: the active inbox's first page, read for itself. A thread's sub-threads are asked by the thread (`children`), their next page as a channel's is.
+    /// each of the list it reads, and the threads at work across channels (`running` and `runningPage`). A thread's sub-threads are
+    /// asked by the thread (`children`), their next page as a channel's is.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
@@ -160,8 +160,6 @@ public final class SessionStore {
         case card(String)
         case computer(String)
         case environment(String)
-        case needing
-        case needingPage
         case running
         case runningPage
         /// A thread's artifacts, their first page or the next; one artifact read alone, by its id.
@@ -183,7 +181,6 @@ public final class SessionStore {
             case .board, .cards, .card: .board
             case .inbox, .inboxPage: .inbox
             case .environment: .environment
-            case .needing, .needingPage: .inbox
             case .running, .runningPage: .running
             case .artifacts, .artifact: .artifacts
             case .unread, .unreadPage: .threads
@@ -277,9 +274,6 @@ public final class SessionStore {
         didSet { letGoSettled() }
     }
 
-    /// What needs the person across every channel, as Home lists it: the active inbox's first page, held for itself whatever list
-    /// the Inbox shows, and kept true by the same events (``watchNeeding()``).
-    public internal(set) var needing: Inbox?
     /// The threads at work across every channel the person sees, as Home lists them (``watchRunning()``).
     public internal(set) var runningThreads: RunningThreads?
     /// The person's unread threads across every channel, as a screen lists them (``listUnread()``), and how many screens do.
@@ -541,7 +535,7 @@ public final class SessionStore {
         focusing.closed()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
-        (needing, runningThreads) = (nil, nil)
+        runningThreads = nil
         inboxAnswered = [:]
         (channelWrites, threadDoneWrites, threadRenames) = ([:], [:], [:])
         queueWrites = [:]
@@ -651,8 +645,6 @@ public final class SessionStore {
         case let .inbox(list): openInbox(list)
         case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
-        case .needing: watchNeeding()
-        case .needingPage: moreNeeding()
         case .running: watchRunning()
         case .runningPage: moreRunning()
         case let .artifacts(id) where artifactsAt[id] != nil: moreArtifacts(of: id)

@@ -86,9 +86,8 @@ private func held(_ bench: Bench) -> [String] {
     bench.store.runningThreads?.threads.map(\.id) ?? []
 }
 
-/// Home's two reads across every channel: the threads at work (`GET /v1/running`), paged and kept true by each thread's own events,
-/// and what needs the person (the active inbox's first page), held apart from the inbox the Inbox shows and kept true by the same
-/// inbox events. Each is read once, stays held for a screen shown again, and is read again after a break.
+/// Home's read across every channel of the threads at work (`GET /v1/running`): paged and kept true by each thread's own events, read
+/// once, held for a screen shown again, and read again after a break.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionRunningTests {
     @Test func theThreadsAtWorkAreReadOncePagedAndKeptInTheServersOrder() async throws {
@@ -138,33 +137,6 @@ private func held(_ bench: Bench) -> [String] {
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30) { $0["channels"] = [["id": channelID, "name": "app", "agents_paused": false, "unread": false]] })
         try await bench.asked(first).answer(try runningPage([try atWork(other, activity: 14)], seq: 30))
         await bench.until { held(bench) == [other] }
-    }
-
-    /// What needs the person is read for Home whatever the Inbox shows; the inbox's events keep both; the Inbox's own active list,
-    /// held already, is taken with no request.
-    @Test func whatNeedsThePersonIsHeldApartFromTheInboxAndKeptByItsEvents() async throws {
-        let bench = Bench()
-        let stream = try await bench.launch()
-        try await openInbox(bench, items: [try inboxItem(item1, at: 1)], open: 1)
-        bench.store.watchNeeding()
-        #expect(bench.store.needing?.items.map(\.id) == [item1] && bench.desk.asked.count == 0, "the Inbox's active list, as it stands")
-        bench.store.closeInbox()
-        stream.write(try inboxEvent("added", try inboxItem(item2, at: 3), open: 2, at: 12))
-        await bench.until { bench.store.needing?.items.map(\.id) == [item2, item1] }
-        stream.write(try inboxRemoved(item1, open: 1, at: 13))
-        await bench.until { bench.store.needing?.items.map(\.id) == [item2] }
-        #expect(bench.store.inbox == nil && inboxOpen(bench) == 1)
-    }
-
-    @Test func whatNeedsThePersonIsReadForItselfWhileTheInboxShowsItsDoneList() async throws {
-        let bench = Bench()
-        _ = try await bench.launch()
-        bench.store.openInbox(.done)
-        try await bench.asked("GET /v1/inbox?state=done&limit=50").answer(try Wire.answer("inbox-done-page", seq: 9))
-        bench.store.watchNeeding()
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item3, at: 2)], open: 1, seq: 10))
-        await bench.until { bench.store.needing?.isRead == true }
-        #expect(bench.store.needing?.items.map(\.id) == [item3] && bench.store.inbox?.list == .done)
     }
 
     // MARK: Events during a read, joins, messages, counts and computers
@@ -327,51 +299,6 @@ private func held(_ bench: Bench) -> [String] {
         await bench.until { bench.store.forgot(thread: late) }
         stream.write(try changed(try atWork(late, activity: 6), at: 6))
         await bench.until { !bench.store.forgot(thread: late) }
-    }
-
-    /// The Inbox opened on its active list after Home takes what Home holds; a reconnect reads the active list once for both.
-    @Test func theActiveListIsReadOnceForHomeAndTheInbox() async throws {
-        let bench = Bench()
-        let stream = try await bench.launch()
-        bench.store.watchNeeding()
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 1, seq: 10))
-        await bench.until { bench.store.needing?.isRead == true }
-        bench.store.openInbox()
-        #expect(items(bench) == [item1] && bench.desk.asked.count == 0)
-        try await breakStream(bench, stream)
-        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item2, at: 2)], open: 1, seq: 30))
-        await bench.until { bench.store.needing?.items.map(\.id) == [item2] && items(bench) == [item2] }
-        let next = try #require(await bench.desk.opened.next())
-        next.write(Wire.hello(), Wire.live(cursor: 30))
-        await bench.until { bench.store.connection == .live && bench.store.reading == 0 }
-        #expect(bench.desk.asked.count == 0)
-    }
-
-    @Test func whatNeedsThePersonPagesOn() async throws {
-        let bench = Bench()
-        _ = try await bench.launch()
-        bench.store.watchNeeding()
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item3, at: 3)], next: "Ng", open: 2, seq: 10))
-        await bench.until { bench.store.needing?.more == true }
-        bench.store.moreNeeding()
-        try await bench.asked("GET /v1/inbox?before=Ng&limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 2, seq: 11))
-        await bench.until { bench.store.needing?.items.map(\.id) == [item3, item1] && bench.store.needing?.more == false }
-    }
-
-    /// The Inbox's pull to refresh reads the active list from the server, once, for the Inbox and for Home, though Home holds it.
-    @Test func aRefreshReadsTheListOnceForBoth() async throws {
-        let bench = Bench()
-        _ = try await bench.launch()
-        bench.store.watchNeeding()
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item1, at: 1)], open: 1, seq: 10))
-        await bench.until { bench.store.needing?.isRead == true }
-        bench.store.openInbox()
-        var done = 0
-        bench.store.refreshInbox(.active) { done += 1 }
-        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([try inboxItem(item2, at: 2)], open: 1, seq: 11))
-        await bench.until { done == 1 }
-        #expect(items(bench) == [item2] && bench.store.needing?.items.map(\.id) == [item2] && bench.desk.asked.count == 0)
     }
 
     /// A newer `counts.changed` `running_turns` is preserved when a stale `/v1/me` response arrives at an earlier cursor.

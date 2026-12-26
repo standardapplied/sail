@@ -116,24 +116,6 @@ import Testing
         #expect(session.store.inbox?.isRead == true)
     }
 
-    /// Once Home holds the active list, the Inbox opened on it takes that list with no read, and a pull to refresh still reads it
-    /// from the server, once, for both.
-    @Test func aPullToRefreshReadsFromTheServerThoughHomeHoldsTheList() async throws {
-        let server = DemoServer(goldens: Goldens.root)
-        let session = PhoneSession(client: SailClient(transport: server, token: "demo"))
-        session.start()
-        await Self.until(session) { session.store.me != nil }
-        session.store.watchNeeding()
-        await Self.until(session) { session.store.needing?.isRead == true }
-        let feed = InboxFeed(session: session)
-        feed.start()
-        await Self.until(session) { !feed.panel.rows.isEmpty }
-        let before = await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count
-        await feed.refresh()
-        #expect(await server.asked.filter { $0.route.hasPrefix("GET /v1/inbox") }.count == before + 1)
-        #expect(session.store.needing?.isRead == true && session.store.inbox?.isRead == true)
-    }
-
     /// Home's Show all asks for the open list: a feed showing Done turns to Open, a feed made after the ask shows Open, and an ask is
     /// honoured once, so the person may choose another list after it.
     @Test func theOpenListAskedForIsTheListShownWhenTheInboxIsMadeBeforeOrAfter() {
