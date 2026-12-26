@@ -113,7 +113,7 @@ public struct LiveScreens: PhoneScreens {
         case .settings:
             SettingsScreen(app: app)
         case .account:
-            SettingsScreen(app: app, opensAccount: true)
+            AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
              .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges:
             if let session = app.session {

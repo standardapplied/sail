@@ -171,6 +171,14 @@ import Testing
 
     /// A group shows the drawing mark until its first answer; a failed call is said in place, the
     /// last answer kept and dimmed; an answer after it is shown whole again.
+    /// A group whose call could not be made at all (no session the vault would give up) is answered in the words of why, and waits
+    /// no more.
+    @Test func aGroupWhoseCallCouldNotBeMadeSaysWhy() {
+        var group = AccountPage.Answered<[String]>()
+        group.failed(saying: ["Sail could not read your sign-in.", "Sign in again."])
+        #expect(!group.waiting && !group.dimmed && group.failure == ["Sail could not read your sign-in.", "Sign in again."])
+    }
+
     @Test func aGroupKeepsItsLastAnswerAndDimsOnlyWhenItsCallFailed() throws {
         var group = AccountPage.Answered<[String]>()
         #expect(group.waiting && !group.dimmed && group.value == nil)

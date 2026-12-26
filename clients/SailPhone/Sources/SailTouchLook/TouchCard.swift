@@ -6,17 +6,19 @@ import SwiftUI
 /// continuous; a row leads with a glyph in one optical box, its title a row's gap after the box, and a hairline between rows starts
 /// where the titles do and runs to the card's edge, never under a glyph. Dividers stand only here: a pick list has none.
 public enum TouchCard {
-    /// The card's corner: half a row less a hair, so a card of one row still reads as a card and not a pill.
-    public static let corner = Look.Space.xxl
+    /// The card's corner, continuous.
+    public static let corner = Look.Corner.touchCard
     /// A row of a glyph and words, at the default type size: it grows with its words.
     public static let row = Look.Size.rowTwoLine
     /// A row of one line of words and no glyph (the drawer's Recent).
-    public static let line = Look.Size.bar + Look.Space.xs
+    public static let line = Look.Size.touchLine
     /// The room before a row's glyph (or its words, where it has none) and after its last mark.
     public static let lead = Look.Space.l, trail = Look.Space.l
     /// The box a row's glyph or avatar stands in, and the symbol drawn in it: a symbol about as tall as wide at the larger step, a wide
-    /// one (an envelope, a server, the way out) a step down, so each reads the same size in the box, as a bar's glyphs do.
-    public static let glyphBox = Look.Size.controlRow + Look.Space.xs
+    /// one (an envelope, a server, the way out) a step down, so each reads the same size in the box, as a bar's glyphs do. A symbol
+    /// does not follow Dynamic Type (``TouchFont/symbol(_:weight:)``, as the design has it), so neither does its box nor the rule's
+    /// inset that the box sets: at every type size the glyph stands centred in the same box and the rule starts where the words do.
+    public static let glyphBox = Look.Size.touchGlyphBox
     public static let glyph = TouchFont.SymbolSize.xl, wideGlyph = TouchFont.SymbolSize.l
     static let wide: Set<Symbol> = [.mail, .server, .leave]
 
@@ -25,13 +27,13 @@ public enum TouchCard {
         wide.contains(symbol) ? wideGlyph : glyph
     }
     /// The avatar that leads a row (Settings' Account), inside the glyph's box.
-    public static let avatar = Look.Size.controlRow + Look.Space.xs
+    public static let avatar = Look.Size.touchRowAvatar
     /// Between the glyph's box and the words, and between the words and what trails them.
     public static let gap = Look.Space.m
     /// Where a row's words start in a row with a glyph, from the card's edge: where its rule starts too.
     public static let words = lead + glyphBox + gap
     /// Between a row's title and its quiet second line.
-    public static let between = 2.0
+    public static let between = Look.Size.touchLineGap
     /// Between one card and the next, and between a card and a page's edge on the phone.
     public static let apart = Look.Space.xxl, side = Look.Space.l
     /// A label over a card ("Recent", "Passkeys"): the air above it and under it to its card.
@@ -61,9 +63,9 @@ public struct TouchCardGroup<Content: View>: View {
     public var body: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
-                ForEach(rows.indices, id: \.self) { index in
-                    if index > 0 { TouchCardRule(inset: ruleInset) }
-                    rows[index]
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id { TouchCardRule(inset: ruleInset) }
+                    row
                 }
             }
         }
@@ -92,7 +94,8 @@ public struct TouchCardRule: View {
 }
 
 /// What a card's row says. A title in the body's ink (the error ink for a row that destroys); under it, where there is one, a quiet
-/// line; at its end, where there is one, a value in the secondary ink, which gives way (cut at its end) before the title ever does;
+/// line; at its end, where there is one, a value in the secondary ink, which gives way (cut where `cut` says: at its end, or in its
+/// middle for an address whose both ends say whose it is) before the title ever does;
 /// and a chevron where the row opens a page. At the accessibility type sizes the value goes under the title, wrapped, never cut.
 public struct TouchCardRow<Leading: View>: View {
     public enum Tone: Sendable {
@@ -103,6 +106,7 @@ public struct TouchCardRow<Leading: View>: View {
     let detail: String?
     let value: String?
     let valueTone: Tone
+    let cut: Text.TruncationMode
     let tone: Tone
     let opens: Bool
     let leading: Leading
@@ -112,10 +116,11 @@ public struct TouchCardRow<Leading: View>: View {
 
     /// A row: `leading` stands in the glyph's box (``TouchCard/glyphBox``).
     public init(
-        _ title: String, detail: String? = nil, value: String? = nil, valueTone: Tone = .plain, tone: Tone = .plain, opens: Bool = false,
-        height: Double = TouchCard.row, @ViewBuilder leading: () -> Leading
+        _ title: String, detail: String? = nil, value: String? = nil, valueTone: Tone = .plain, cut: Text.TruncationMode = .tail, tone: Tone = .plain,
+        opens: Bool = false, height: Double = TouchCard.row, @ViewBuilder leading: () -> Leading
     ) {
         self.title = title
+        self.cut = cut
         self.detail = detail
         self.value = value
         self.valueTone = valueTone
@@ -178,7 +183,7 @@ public struct TouchCardRow<Leading: View>: View {
         Text(value)
             .sailText(.body)
             .foregroundStyle(ink(valueTone, quiet: look.textTertiary, plain: look.textSecondary))
-            .truncationMode(.tail)
+            .truncationMode(cut)
     }
 
     private func ink(_ tone: Tone, quiet: Tint, plain: Tint? = nil) -> Color {
@@ -193,10 +198,10 @@ public struct TouchCardRow<Leading: View>: View {
 public extension TouchCardRow where Leading == EmptyView {
     /// A row of words alone, no glyph before them.
     init(
-        _ title: String, detail: String? = nil, value: String? = nil, valueTone: Tone = .plain, tone: Tone = .plain, opens: Bool = false,
-        height: Double = TouchCard.row
+        _ title: String, detail: String? = nil, value: String? = nil, valueTone: Tone = .plain, cut: Text.TruncationMode = .tail, tone: Tone = .plain,
+        opens: Bool = false, height: Double = TouchCard.row
     ) {
-        self.init(title, detail: detail, value: value, valueTone: valueTone, tone: tone, opens: opens, height: height) { EmptyView() }
+        self.init(title, detail: detail, value: value, valueTone: valueTone, cut: cut, tone: tone, opens: opens, height: height) { EmptyView() }
     }
 }
 

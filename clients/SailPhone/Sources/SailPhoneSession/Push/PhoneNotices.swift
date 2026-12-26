@@ -93,6 +93,20 @@ public final class PhoneNotices {
         await center.permission()
     }
 
+    /// Whether this build takes pushes at all: one that does not (its profile has no Push capability, the simulator) has no
+    /// notifications to offer.
+    public var takesPushes: Bool {
+        registration.takesPushes
+    }
+
+    /// The person asked, from Settings, to be notified where the system has not asked them yet: the system asks them now, and once
+    /// they allow it the phone asks for its push token, as after a sign-in. What they chose.
+    public func askToNotify() async -> NoticePermission {
+        asked = true
+        await allowAndRegister()
+        return await center.permission()
+    }
+
     /// Waits until what the notifications began has ended.
     func settled() async {
         for task in running { await task.value }

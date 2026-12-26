@@ -1,6 +1,7 @@
 import SailAPI
 import SailDesign
 @testable import SailPhoneShell
+import SailTouchLook
 import Testing
 
 struct DestinationTests {
@@ -89,9 +90,16 @@ struct DestinationTests {
     }
 
     @Test func initialsAreTheFirstLettersOfTheFirstTwoWords() {
-        #expect(PersonAvatar.initials("Maya Okafor") == "MO")
-        #expect(PersonAvatar.initials("maya") == "M")
-        #expect(PersonAvatar.initials("Maya van der Berg") == "MV")
-        #expect(PersonAvatar.initials("") == "")
+        #expect(Initials.of("Maya Okafor") == "MO")
+        #expect(Initials.of("maya") == "M")
+        #expect(Initials.of("Maya van der Berg") == "MV")
+        #expect(Initials.of("") == "")
+    }
+
+    /// A disc's initials are set at the ramp's step that fills it, one way for every disc: the drawer's person keeps the small step's
+    /// 13, a row's avatar and a message's author the ramp's least, the Account page's head the hero's 28.
+    @Test func initialsAreSetAtTheRampsStepThatFillsTheirDisc() {
+        let sides = [Look.Size.touchRowAvatar, Look.Size.avatar, TouchIcon.tile, TouchIcon.heroAvatar]
+        #expect(sides.map(Initials.points) == [11, 11, 13, 28])
     }
 }

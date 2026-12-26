@@ -43,6 +43,7 @@ struct DemoLaunchTests {
         let refused = DemoLaunch(arguments: ["-settings", "refused"])
         #expect(refused.app.phone.settings == SettingsLaunch(signOut: .pressed) && refused.refusesSignOut)
         #expect(DemoLaunch(arguments: ["-notices", "on"]).notices == .allowed && DemoLaunch(arguments: []).notices == .denied)
+        #expect(DemoLaunch(arguments: ["-notices", "not-asked"]).notices == .notDetermined && DemoLaunch(arguments: ["-notices", "unavailable"]).notices == nil)
         #expect(DemoLaunch(arguments: ["-passkeys", "loading"]).passkeys == .loading && DemoLaunch(arguments: ["-passkeys", "failed"]).passkeys == .failed)
         #expect(DemoLaunch(arguments: ["-session", "ending"]).sessionLasts < 3 * 86_400 && DemoLaunch(arguments: []).sessionLasts == 30 * 86_400)
     }

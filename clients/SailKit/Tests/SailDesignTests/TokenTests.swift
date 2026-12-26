@@ -122,6 +122,13 @@ import Testing
         #expect([TilePaint.side, TilePaint.large] == [Look.Size.tileS, Look.Size.tileM])
     }
 
+    /// The phone's own steps for its cards (DESIGN-SYSTEM.md, "Cards on the iPhone"), named beside the design's table.
+    @Test func thePhonesCardStepsAreTheSpecs() {
+        #expect(Look.Corner.touchCard == 24)
+        let sizes = [Look.Size.touchGlyphBox, Look.Size.touchRowAvatar, Look.Size.touchLine, Look.Size.touchHeroAvatar, Look.Size.touchLineGap]
+        #expect(sizes == [24, 24, 48, 80, 2])
+    }
+
     @Test func everyTypeStyleIsTheTables() {
         let serif = TextStyle<TextFace.Serif>.named.map { "\($0.name) serif \(Self.said($0.style))" }
         let sans = TextStyle<TextFace.Sans>.named.map { "\($0.name) sans \(Self.said($0.style))" }

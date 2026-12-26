@@ -55,10 +55,21 @@ final class AccountScreenModel {
         passkeys.value.map { AccountPage.passkeyRows($0, now: now(), clock: clock, on: app.device) } ?? []
     }
 
-    /// Reads the person's passkeys again; the last answer stays, dimmed, while a call fails.
+    /// Reads the person's passkeys again; the last answer stays, dimmed, while a call fails. With no one to ask as, the read is answered
+    /// at once: no passkeys where no one is signed in, the vault's words where it would not give the session up.
     func load() async {
-        guard let client = app.flow.client() else { return }
         if passkeysAsked == nil { passkeysAsked = now() }
+        let held: SailClient?
+        do throws(AccountRefusal) {
+            held = try app.flow.signedInClient()
+        } catch {
+            passkeys.failed(saying: error.lines(on: app.device))
+            return
+        }
+        guard let client = held else {
+            passkeys.take(.success([]), at: host)
+            return
+        }
         loads += 1
         let load = loads
         let answer: Result<[OwnPasskey], SailError>
@@ -81,9 +92,10 @@ final class AccountScreenModel {
     }
 }
 
-/// Who is signed in, at which server and until when, and with which passkeys: pushed in Settings. The person large at its head; a card
-/// of their email, the server and the session's end (and Sign in again as it ends); the passkeys on a card of their own. Sign out is
-/// Settings'.
+/// Who is signed in, at which server and until when, and with which passkeys: pushed in Settings, or the sheet's first page, with its
+/// close, where a place asks for Account itself. The person large at its head, so the bar names the page only to VoiceOver and Back's
+/// menu; a card of their email, the server and the session's end (and Sign in again as it ends); the passkeys on a card of their own.
+/// Sign out is Settings'.
 struct AccountScreen: View {
     @State private var model: AccountScreenModel
     @Environment(\.look) private var look
@@ -111,7 +123,6 @@ struct AccountScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(look.panel).ignoresSafeArea())
-        // The person stands at the page's head: the bar names the page only to VoiceOver and Back's menu.
         .navigationTitle(UserMenuContent.Item.account.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -155,10 +166,10 @@ struct AccountScreen: View {
     private var details: some View {
         TouchCardGroup {
             if let email = model.email {
-                TouchCardRow(AccountWords.email, value: email) { TouchCardGlyph(.mail) }
+                TouchCardRow(AccountWords.email, value: email, cut: .middle) { TouchCardGlyph(.mail) }
                     .accessibilityElement(children: .combine)
             }
-            TouchCardRow(AccountPage.controlPlane, value: model.host) { TouchCardGlyph(.server) }
+            TouchCardRow(AccountPage.controlPlane, value: model.host, cut: .middle) { TouchCardGlyph(.server) }
                 .accessibilityElement(children: .combine)
             if let ending = model.ending {
                 TouchCardRow(ending.said, tone: ending.soon ? .destructive : .plain) { TouchCardGlyph(.clock) }
@@ -170,6 +181,8 @@ struct AccountScreen: View {
         }
     }
 
+    /// Sign in again, busy in place while under way at full strength, its words saying the work; the flow starts nothing more until
+    /// it ends.
     private var signInAgain: some View {
         let busy = model.isActing
         return Button { model.signInAgain() } label: {
@@ -179,7 +192,6 @@ struct AccountScreen: View {
             .animation(.linear(duration: Look.Timing.fade), value: busy)
         }
         .buttonStyle(TouchCardPress())
-        // Under way it stands at full strength, its words saying the work; the flow starts nothing more until it ends.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(busy ? AccountWords.signingIn : AccountWords.signInAgain)
         .accessibilityAddTraits(.isButton)

@@ -104,14 +104,19 @@ public final class UserNoticeCenter: NoticeCenter {
     }
 }
 
-/// No notification center: the demo's, which says nothing to the device and lets the app notify no one.
+/// No notification center: the demo's, which says nothing to the device and notifies no one. It says the person's leave is
+/// `permission` (refused, by default), and asking them changes nothing: the demo's person never answers.
 @MainActor
 public final class NoNoticeCenter: NoticeCenter {
-    public init() {}
+    private let allowed: NoticePermission
+
+    public init(permission: NoticePermission = .denied) {
+        allowed = permission
+    }
 
     public func setBadge(_: Int) async {}
-    public func permission() async -> NoticePermission { .denied }
-    public func requestPermission() async -> Bool { false }
+    public func permission() async -> NoticePermission { allowed }
+    public func requestPermission() async -> Bool { allowed == .allowed }
     public func registerForRemoteNotifications() {}
     public func unregisterForRemoteNotifications() {}
     public func setCategories(_: [PushCategory]) {}
