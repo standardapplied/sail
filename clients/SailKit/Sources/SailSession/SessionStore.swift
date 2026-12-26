@@ -139,6 +139,8 @@ public final class SessionStore {
         public static let downloads = Self(rawValue: 2_097_152)
         /// The company's and the person's channels' connectors (`foundations.changed` of kind `connector`, WIRE.md 4zr W1).
         public static let connectors = Self(rawValue: 4_194_304)
+        /// A thread computer's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt): apart, so an open Kept page re-reads once.
+        public static let checkpoints = Self(rawValue: 8_388_608)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 

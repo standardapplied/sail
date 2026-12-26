@@ -124,22 +124,61 @@ final class DocumentDiffService {
 
   ApiResponse listDocuments(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
-    MessagingRequest.rejectUnknownQuery(query, Set.of("q", "limit"));
+    MessagingRequest.rejectUnknownQuery(query, Set.of("q", "limit", "base"));
     var tokens = DocumentSearch.parseQuery(query.get("q"));
     var limit = DocumentSearch.parseLimit(query.get("limit"));
+    var hasBase = query.containsKey("base");
+    var base = hasBase ? requireBaseParam(query.get("base")) : null;
     var threadId = params.get("thread");
     var running =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
-    var listing = readListing(running.container());
-    PortalsAndDocs.updateChangedFiles(stores, threadId, listing.changedCount());
-    var body =
-        DocumentSearch.listBody(
-            listing, tokens, limit, MAX_SCAN_FILES, path -> DocumentKind.classify(path).wire());
+    Map<String, Object> body;
+    if (hasBase) {
+      body = listDocumentsSinceBase(running.container(), threadId, base, tokens, limit);
+    } else {
+      var listing = readListing(running.container());
+      PortalsAndDocs.updateChangedFiles(stores, threadId, listing.changedCount());
+      body =
+          DocumentSearch.listBody(
+              listing, tokens, limit, MAX_SCAN_FILES, path -> DocumentKind.classify(path).wire());
+    }
     var latest = checkpoints.list(threadId);
     if (!latest.isEmpty()) {
       body.put("latest_checkpoint", latest.getFirst().toMap());
     }
     return MessagingViews.positioned(body, running.seq());
+  }
+
+  private static String requireBaseParam(String raw) {
+    if (Strings.isBlank(raw)) {
+      throw new IllegalArgumentException("base must not be blank.");
+    }
+    return raw.strip();
+  }
+
+  private Map<String, Object> listDocumentsSinceBase(
+      String container, String threadId, String base, List<String> tokens, int limit) {
+    if ("HEAD".equals(base)) {
+      var listing = readListing(container);
+      return DocumentSearch.changedHeadBody(
+          listing, tokens, limit, MAX_SCAN_FILES, path -> DocumentKind.classify(path).wire());
+    }
+    var checkpoint =
+        checkpoints
+            .find(threadId, base)
+            .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Checkpoint not found."));
+    var changes =
+        runBackend(
+                "list changes since checkpoint",
+                () ->
+                    backend.listChangesSinceSnapshot(
+                        container, checkpoint.snapshotName(), MAX_DEPTH, MAX_SCAN_FILES + 1))
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        ErrorCode.NOT_FOUND, "Checkpoint snapshot is no longer available."));
+    return DocumentSearch.baseListBody(
+        base, changes, tokens, limit, path -> DocumentKind.classify(path).wire());
   }
 
   ApiResponse diffDocument(String personId, HttpExchange exchange, Map<String, String> params) {

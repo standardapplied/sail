@@ -7,16 +7,12 @@ package ai.singlr.sail.runner;
 
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.GitPorcelainParser;
+import ai.singlr.sail.engine.WorkspaceTreeWalker;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -26,9 +22,6 @@ final class LocalWorkspaceFiles {
 
   private static final Duration GIT_TIMEOUT = Duration.ofSeconds(15);
   private static final int MAX_HEAD_BYTES = 1024;
-  private static final int MAX_LISTING_BYTES = 1024 * 1024;
-  private static final Set<String> EXCLUDED_DIRS =
-      Set.of(".git", ".sail", "node_modules", ".venv", "target", "build", "dist");
 
   private LocalWorkspaceFiles() {}
 
@@ -40,46 +33,11 @@ final class LocalWorkspaceFiles {
       int maxFiles)
       throws IOException {
     var rootOpt = computers.workspaceDirectory(project, workspace);
-    if (rootOpt.isEmpty() || !Files.isDirectory(rootOpt.get(), LinkOption.NOFOLLOW_LINKS)) {
+    if (rootOpt.isEmpty()) {
       return List.of();
     }
-    var root = rootOpt.get().toRealPath();
-    var out = new ArrayList<DocumentBackend.WorkspaceFile>();
-    var totalPathBytes = new int[] {0};
-    Files.walkFileTree(
-        root,
-        Set.of(),
-        maxDepth,
-        new SimpleFileVisitor<>() {
-          @Override
-          public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-            if (!dir.equals(root)) {
-              var name = dir.getFileName().toString();
-              if (EXCLUDED_DIRS.contains(name) || Files.isSymbolicLink(dir)) {
-                return FileVisitResult.SKIP_SUBTREE;
-              }
-            }
-            return FileVisitResult.CONTINUE;
-          }
-
-          @Override
-          public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-            if (out.size() >= maxFiles || totalPathBytes[0] >= MAX_LISTING_BYTES) {
-              return FileVisitResult.TERMINATE;
-            }
-            if (!Files.isSymbolicLink(file) && attrs.isRegularFile()) {
-              var rel = root.relativize(file).toString().replace('\\', '/');
-              if (!".sail-thread".equals(rel)) {
-                totalPathBytes[0] += rel.length() + 32;
-                out.add(
-                    new DocumentBackend.WorkspaceFile(
-                        rel, attrs.size(), attrs.lastModifiedTime().toInstant()));
-              }
-            }
-            return FileVisitResult.CONTINUE;
-          }
-        });
-    return out;
+    return WorkspaceTreeWalker.listFiles(
+        rootOpt.get(), maxDepth, maxFiles, WorkspaceTreeWalker.DEFAULT_MAX_LISTING_BYTES);
   }
 
   static DocumentBackend.FileRead readCurrent(
@@ -159,7 +117,7 @@ final class LocalWorkspaceFiles {
               rootOpt.get(),
               List.of("status", "--porcelain=v1", "--untracked-files=all", "-z"),
               GIT_TIMEOUT,
-              MAX_LISTING_BYTES);
+              WorkspaceTreeWalker.DEFAULT_MAX_LISTING_BYTES);
       if (res.ok() && !res.truncated()) {
         return Optional.of(GitPorcelainParser.parseStatus(res.bytes()));
       }

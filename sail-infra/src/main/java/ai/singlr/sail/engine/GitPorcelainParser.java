@@ -6,14 +6,25 @@
 package ai.singlr.sail.engine;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 /** Pure parser for NUL-delimited {@code git status --porcelain=v1 --untracked-files=all -z}. */
 public final class GitPorcelainParser {
 
-  /** Parsed changed worktree paths together with total porcelain status entries. */
-  public record Status(Set<String> changedPaths, int totalEntries) {}
+  /**
+   * Parsed changed worktree paths, total porcelain status entries, and per-path status ({@code
+   * added}, {@code modified}, or {@code deleted}, including worktree-deleted files).
+   */
+  public record Status(
+      Set<String> changedPaths, int totalEntries, Map<String, String> pathStatuses) {
+
+    public Status(Set<String> changedPaths, int totalEntries) {
+      this(changedPaths, totalEntries, Map.of());
+    }
+  }
 
   private GitPorcelainParser() {}
 
@@ -27,13 +38,14 @@ public final class GitPorcelainParser {
 
   /**
    * Parses NUL-delimited {@code git status --porcelain=v1 --untracked-files=all -z} output into
-   * both present changed paths and total status entry count.
+   * present changed paths, total status entry count, and per-path statuses.
    */
   public static Status parseStatus(byte[] raw) {
     if (raw == null || raw.length == 0) {
-      return new Status(Set.of(), 0);
+      return new Status(Set.of(), 0, Map.of());
     }
     var changed = new LinkedHashSet<String>();
+    var statuses = new LinkedHashMap<String, String>();
     var totalEntries = 0;
     var i = 0;
     while (i < raw.length) {
@@ -56,12 +68,23 @@ public final class GitPorcelainParser {
         i++;
       }
       totalEntries++;
-      if (isWorktreeDeleted(x, y) || path.isEmpty()) {
+      if (path.isEmpty()) {
+        continue;
+      }
+      if (isWorktreeDeleted(x, y)) {
+        statuses.put(path, SnapshotDiff.STATUS_DELETED);
         continue;
       }
       changed.add(path);
+      statuses.put(path, classifyStatus(x, y));
     }
-    return new Status(Set.copyOf(changed), totalEntries);
+    return new Status(Set.copyOf(changed), totalEntries, Map.copyOf(statuses));
+  }
+
+  private static String classifyStatus(char x, char y) {
+    return (x == '?' || x == 'A' || y == 'A')
+        ? SnapshotDiff.STATUS_ADDED
+        : SnapshotDiff.STATUS_MODIFIED;
   }
 
   private static boolean isWorktreeDeleted(char x, char y) {

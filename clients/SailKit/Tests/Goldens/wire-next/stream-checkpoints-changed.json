@@ -1,0 +1,12 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "thread_id": "00000000-0000-7000-8000-000000000177"
+    },
+    "schema_version": 1,
+    "type": "checkpoints.changed"
+  },
+  "event": "change",
+  "id": 18
+}

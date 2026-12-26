@@ -57,7 +57,8 @@ public final class StreamLog {
     FOUNDATIONS_CHANGED("foundations.changed"),
     ARTIFACT_PUBLISHED("artifact.published"),
     ARTIFACT_DELETED("artifact.deleted"),
-    WIDGET_STATE_CHANGED("widget.state.changed");
+    WIDGET_STATE_CHANGED("widget.state.changed"),
+    CHECKPOINTS_CHANGED("checkpoints.changed");
 
     private final String wire;
 

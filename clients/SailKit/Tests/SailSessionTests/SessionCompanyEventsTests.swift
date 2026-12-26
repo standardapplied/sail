@@ -56,6 +56,9 @@ import Testing
         stream.write(try Wire.frame("foundations-changed", id: 20) { $0["object"] = ["kind": "portal", "id": "p1"] })
         await bench.until { bench.store.cursor == Cursor(20) }
         #expect(bench.said.last == [], "a kind this app does not know touches nothing")
+        stream.write(try Wire.frame("checkpoints-changed", in: "wire-next", id: 21))
+        await bench.until { bench.store.cursor == Cursor(21) }
+        #expect(bench.said.last == .checkpoints)
     }
 
     /// A channel joined or left changes which agents the person's channels offer (WIRE.md 4n): each is said to touch them.

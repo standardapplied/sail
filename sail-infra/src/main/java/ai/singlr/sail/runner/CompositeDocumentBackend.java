@@ -116,11 +116,24 @@ public final class CompositeDocumentBackend implements DocumentBackend {
         }
       }
     }
+    var changedStatuses = new java.util.LinkedHashMap<String, String>();
+    if (res.get("changed_statuses") instanceof Map<?, ?> statusMap) {
+      statusMap.forEach(
+          (k, v) -> {
+            if (k instanceof String path
+                && !path.isEmpty()
+                && v instanceof String st
+                && !st.isEmpty()) {
+              changedStatuses.put(path, st);
+            }
+          });
+    }
     var changedCount =
         res.get("changed_count") instanceof Number n
             ? Optional.of(Math.max(0, n.intValue()))
             : Optional.<Integer>empty();
-    return new WorkspaceListing(out, Set.copyOf(changed), changedCount);
+    return new WorkspaceListing(
+        out, Set.copyOf(changed), changedCount, Map.copyOf(changedStatuses));
   }
 
   @Override
@@ -181,6 +194,52 @@ public final class CompositeDocumentBackend implements DocumentBackend {
       return local.readSnapshotFile(containerName, snapshotName, relativePath, maxBytes);
     }
     return readRemote(assigned.get(), "docs.read_snapshot", snapshotName, relativePath, maxBytes);
+  }
+
+  @Override
+  public Optional<SnapshotChanges> listChangesSinceSnapshot(
+      String containerName, String snapshotName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
+    var assigned = runners.findAssignedByContainer(containerName);
+    if (assigned.isEmpty()) {
+      return local.listChangesSinceSnapshot(containerName, snapshotName, maxDepth, maxFiles);
+    }
+    var target = assigned.get();
+    var res =
+        call(
+            target,
+            "docs.snapshot_changes",
+            Map.of(
+                "project",
+                target.project(),
+                "workspace",
+                target.workspace(),
+                "snapshot",
+                snapshotName,
+                "max_depth",
+                maxDepth,
+                "max_files",
+                maxFiles));
+    if (!"ok".equals(res.get("status"))) {
+      return Optional.empty();
+    }
+    var changes = new ArrayList<SnapshotChange>();
+    if (res.get("changes") instanceof List<?> list) {
+      for (var entry : list) {
+        if (entry instanceof Map<?, ?> map
+            && map.get("path") instanceof String path
+            && map.get("status") instanceof String status) {
+          var size = map.get("size_bytes") instanceof Number n ? n.longValue() : 0L;
+          var mtime =
+              map.get("modified_ms") instanceof Number n
+                  ? Instant.ofEpochMilli(n.longValue())
+                  : Instant.EPOCH;
+          changes.add(new SnapshotChange(path, status, size, mtime));
+        }
+      }
+    }
+    var truncated = Boolean.TRUE.equals(res.get("truncated"));
+    return Optional.of(new SnapshotChanges(List.copyOf(changes), truncated));
   }
 
   @Override

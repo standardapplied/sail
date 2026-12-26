@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ch-app-dup",
+      "name": "app"
+    },
+    "method": "POST",
+    "path": "/v1/channels"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Channel name 'app' is already taken."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

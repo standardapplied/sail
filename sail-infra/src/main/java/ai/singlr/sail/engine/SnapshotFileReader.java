@@ -61,6 +61,20 @@ final class SnapshotFileReader {
     return readConfinedFile(root.get(), relativePath, maxBytes);
   }
 
+  Optional<WorkspaceTreeWalker.WalkResult> listFiles(
+      String containerName, String snapshotName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
+    NameValidator.requireValidProjectName(containerName);
+    requireSafeName(snapshotName, "Invalid checkpoint snapshot name.");
+    var root = resolver.resolveWorkspaceRoot(containerName, snapshotName);
+    if (root.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        WorkspaceTreeWalker.walk(
+            root.get(), maxDepth, maxFiles, WorkspaceTreeWalker.DEFAULT_MAX_LISTING_BYTES));
+  }
+
   private static Optional<Path> resolveOnHost(
       ShellExec shell, Path storagePoolsRoot, String containerName, String snapshotName)
       throws IOException, InterruptedException, TimeoutException {
@@ -77,33 +91,48 @@ final class SnapshotFileReader {
       throw new IOException("Invalid storage pool name: " + pool);
     }
     var poolDir = storagePoolsRoot.resolve(pool);
-    var zfsWorkspace =
+    var zfsRootfs =
         poolDir
             .resolve("containers")
             .resolve(containerName)
             .resolve(".zfs")
             .resolve("snapshot")
             .resolve("snapshot-" + snapshotName)
-            .resolve("rootfs")
-            .resolve("home")
-            .resolve("dev")
-            .resolve("workspace");
-    if (Files.isDirectory(zfsWorkspace, LinkOption.NOFOLLOW_LINKS)) {
-      return Optional.of(zfsWorkspace);
+            .resolve("rootfs");
+    var zfsWorkspace = resolveConfinedWorkspace(zfsRootfs);
+    if (zfsWorkspace.isPresent()) {
+      return zfsWorkspace;
     }
-    var dirWorkspace =
+    var dirRootfs =
         poolDir
             .resolve("containers-snapshots")
             .resolve(containerName)
             .resolve(snapshotName)
-            .resolve("rootfs")
-            .resolve("home")
-            .resolve("dev")
-            .resolve("workspace");
-    if (Files.isDirectory(dirWorkspace, LinkOption.NOFOLLOW_LINKS)) {
-      return Optional.of(dirWorkspace);
+            .resolve("rootfs");
+    return resolveConfinedWorkspace(dirRootfs);
+  }
+
+  /**
+   * Resolves {@code rootfs/home/dev/workspace} rejecting symlinks at any segment inside the
+   * container rootfs so a malicious container cannot redirect host-side reads onto the host FS.
+   */
+  private static Optional<Path> resolveConfinedWorkspace(Path rootfs) throws IOException {
+    if (!Files.isDirectory(rootfs, LinkOption.NOFOLLOW_LINKS)) {
+      return Optional.empty();
     }
-    return Optional.empty();
+    var canonicalRootfs = rootfs.toRealPath();
+    var current = canonicalRootfs;
+    for (var seg : List.of("home", "dev", "workspace")) {
+      current = current.resolve(seg);
+      if (Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        return Optional.empty();
+      }
+    }
+    var canonicalWorkspace = current.toRealPath();
+    if (!canonicalWorkspace.startsWith(canonicalRootfs)) {
+      return Optional.empty();
+    }
+    return Optional.of(canonicalWorkspace);
   }
 
   private static DocumentBackend.FileRead readConfinedFile(
