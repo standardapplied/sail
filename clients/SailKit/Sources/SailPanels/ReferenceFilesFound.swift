@@ -22,8 +22,8 @@ extension ThreadFilesVisit: ReferenceFilesVisit {
 }
 
 extension ReferenceFile {
-    /// The names a reference's path may not hold anywhere, as the server refuses them: git's, and Sail's own.
-    static let refusedNames: Set<Substring> = [".git", ".sail", ".sail-thread"]
+    /// The names a reference's path may not hold anywhere, as the server refuses them in any case: git's, and Sail's own.
+    static let refusedNames: Set<String> = [".git", ".sail", ".sail-thread"]
 
     /// A file Find found as a reference names it: by its path under the computer's folder, marked where it changed in the thread's
     /// work; none for a folder, or a path the server would refuse (``workspacePath(_:)``).
@@ -32,15 +32,38 @@ extension ReferenceFile {
         self.init(path: path, changed: found.changed)
     }
 
-    /// `relative` as a file reference's `id`, where the server takes it (WIRE.md 4zg, `requireSafeWorkspacePath`): relative to the
-    /// workspace, at most 1024 bytes, no leading `/`, no `\`, no control characters, no empty, `.` or `..` part, and nothing
-    /// under `.git`, `.sail` or `.sail-thread`. A refused one would refuse the whole message, so none is offered.
+    /// `relative` as a file reference's `id`, where the server takes it (WIRE.md 4zg; `WorkspaceFiles.requireSafeWorkspacePath`, which
+    /// refuses the whole message otherwise), its rule exactly: not blank (Java's `isBlank`, every character whitespace by
+    /// `Character.isWhitespace`); at most ``longestPath`` UTF-16 units (`String.length()`); no leading `/`; no `\` anywhere; no
+    /// control character (`isISOControl`, U+0000-U+001F and U+007F-U+009F); and, split at every `/`, no empty part (so no `//` and no
+    /// `/` at the end), no `.` or `..`, and no part that is `.git`, `.sail` or `.sail-thread` in any case (`toLowerCase(Locale.ROOT)`).
     public static func workspacePath(_ relative: String) -> String? {
-        guard !relative.isEmpty, relative.utf8.count <= 1024, !relative.hasPrefix("/"), !relative.contains("\\") else { return nil }
+        guard !isBlank(relative), relative.utf16.count <= longestPath, !relative.hasPrefix("/"), !relative.contains("\\") else { return nil }
         guard !relative.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
         let parts = relative.split(separator: "/", omittingEmptySubsequences: false)
-        let safe = parts.allSatisfy { part in !part.isEmpty && part != "." && part != ".." && !refusedNames.contains(part) }
+        let safe = parts.allSatisfy { (part: Substring) -> Bool in
+            !part.isEmpty && part != "." && part != ".." && !refusedNames.contains(part.lowercased())
+        }
         return safe ? relative : nil
+    }
+
+    /// The longest path the server takes, in UTF-16 units (`WorkspaceFiles.MAX_PATH_LENGTH`).
+    public static let longestPath = 1024
+
+    /// Whether every character of `text` is whitespace as Java's `Character.isWhitespace` says it: a space, line or paragraph
+    /// separator but the no-break ones (U+00A0, U+2007, U+202F), or U+0009-U+000D, U+001C-U+001F. Empty is blank.
+    static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { (scalar: Unicode.Scalar) -> Bool in
+            switch scalar.value {
+            case 0x09 ... 0x0D, 0x1C ... 0x1F: return true
+            case 0xA0, 0x2007, 0x202F: return false
+            default: break
+            }
+            switch scalar.properties.generalCategory {
+            case .spaceSeparator, .lineSeparator, .paragraphSeparator: return true
+            default: return false
+            }
+        }
     }
 }
 

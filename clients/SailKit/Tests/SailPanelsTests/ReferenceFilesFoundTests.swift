@@ -21,6 +21,18 @@ import Testing
         #expect(ReferenceFile.workspacePath(String(repeating: "a", count: 1_024)) != nil)
     }
 
+    /// The server lowercases each part before it refuses git's and Sail's names, refuses a blank path by Java's `isBlank`, and counts
+    /// its 1024 in UTF-16 units (`WorkspaceFiles.requireSafeWorkspacePath`).
+    @Test func aPathIsRefusedAsTheServerRefusesItInAnyCaseBlankOrLong() {
+        let refused = [
+            ".GIT/config", "src/.Git/HEAD", ".SAIL/state.json", "notes/.Sail-Thread/a.md", " ", "\u{2003}\u{2028}", "a\u{85}b.md", "a\u{7F}b.md",
+            String(repeating: "é", count: 1_025), String(repeating: "😀", count: 513),
+        ]
+        #expect(refused.compactMap(ReferenceFile.workspacePath).isEmpty)
+        let taken = [" a.md", "\u{A0}", "docs/ notes.md", ".gitignore", "a.git/b", String(repeating: "😀", count: 512), String(repeating: "é", count: 1_024)]
+        #expect(taken.compactMap(ReferenceFile.workspacePath) == taken)
+    }
+
     @Test func noneIsOfferedToAnyoneButTheOwnerOfAComputerTheAppKnows() {
         #expect(ReferenceFiles.offered(facts: nil, connection: .open, found: [pricing]) == .absent)
     }
