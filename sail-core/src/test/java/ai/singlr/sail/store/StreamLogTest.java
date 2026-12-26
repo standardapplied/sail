@@ -515,6 +515,7 @@ class StreamLogTest {
               DateTimeUtils.now());
         });
     log.appendBadgeChanged(ada, 2L, 1L, 1L, DateTimeUtils.now());
+    CheckpointStore.announceChanged(log, open.id(), ada, DateTimeUtils.now());
 
     var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
     var personalTypes =
@@ -527,7 +528,8 @@ class StreamLogTest {
             StreamLog.EventType.INBOX_REMOVED,
             StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
             StreamLog.EventType.AGENT_AUTH_CHANGED,
-            StreamLog.EventType.BADGE_CHANGED);
+            StreamLog.EventType.BADGE_CHANGED,
+            StreamLog.EventType.CHECKPOINTS_CHANGED);
 
     for (var item : published) {
       var event = item.event();

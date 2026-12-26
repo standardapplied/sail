@@ -169,7 +169,12 @@ final class TurnRunner {
     var clientId = ThreadWorkspaces.clientIdOf(claimed.turnId());
     var computer = target.computer();
     computers.beforeTurn(
-        threadId, computer.project(), computer.workspace(), waiting.ownerId(), claimed.turnId());
+        threadId,
+        computer.project(),
+        computer.workspace(),
+        waiting.ownerId(),
+        claimed.turnId(),
+        waiting.agent());
     tap.policy()
         .onTurnStarting(
             threadId, target.session(), computer.project() + "-" + computer.workspace());

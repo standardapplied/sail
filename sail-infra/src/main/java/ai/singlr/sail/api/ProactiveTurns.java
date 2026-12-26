@@ -89,7 +89,8 @@ public final class ProactiveTurns {
                 computer.project(),
                 computer.workspace(),
                 thread.ownerId(),
-                claimed.turnId());
+                claimed.turnId(),
+                claimed.agent());
           }
           tap.policy().onTurnStarting(thread.id(), claimed.session(), container);
           try {

@@ -313,6 +313,67 @@ class IncusDocumentBackendTest {
   }
 
   @Test
+  void listsChangesSinceSnapshotWithMillisecondPrecisionAndMissingSnapshotEmpty() throws Exception {
+    var pools = Files.createDirectories(tempDir.resolve("snap-diff-pools"));
+    var snapWs =
+        Files.createDirectories(
+            pools.resolve(
+                "default/containers/acme-ws1/.zfs/snapshot/snapshot-cp-20261226100000-0001"
+                    + "/rootfs/home/dev/workspace"));
+    var unchanged = snapWs.resolve("same.txt");
+    Files.writeString(unchanged, "same");
+    Files.setLastModifiedTime(
+        unchanged,
+        java.nio.file.attribute.FileTime.from(Instant.parse("2026-12-26T10:00:00.250Z")));
+    var modified = snapWs.resolve("a.txt");
+    Files.writeString(modified, "hello");
+    Files.setLastModifiedTime(
+        modified, java.nio.file.attribute.FileTime.from(Instant.parse("2026-12-26T10:00:00.000Z")));
+    var gone = snapWs.resolve("gone.txt");
+    Files.writeString(gone, "bye");
+    Files.setLastModifiedTime(
+        gone, java.nio.file.attribute.FileTime.from(Instant.parse("2026-12-26T10:00:00.000Z")));
+
+    var shell =
+        new ScriptedShellExecutor()
+            .onOk("incus config device get acme-ws1 root pool", "default\n")
+            .onOk(
+                "find /home/dev/workspace",
+                "same.txt\t4\t1798279200.250\n"
+                    + "a.txt\t6\t1798279201.000\n"
+                    + "new.txt\t4\t1798279201.000\n");
+    var backend = new IncusDocumentBackend(shell, pools);
+    var changes =
+        backend
+            .listChangesSinceSnapshot("acme-ws1", "cp-20261226100000-0001", 6, 100)
+            .orElseThrow();
+    assertEquals(3, changes.changes().size());
+    assertEquals("a.txt", changes.changes().get(0).relativePath());
+    assertEquals("modified", changes.changes().get(0).status());
+    assertEquals("gone.txt", changes.changes().get(1).relativePath());
+    assertEquals("deleted", changes.changes().get(1).status());
+    assertEquals("new.txt", changes.changes().get(2).relativePath());
+    assertEquals("added", changes.changes().get(2).status());
+
+    // Missing snapshot returns Optional.empty().
+    assertEquals(
+        Optional.empty(),
+        backend.listChangesSinceSnapshot("acme-ws1", "cp-20261226100000-missing", 6, 100));
+
+    // Symlinked intermediate segment inside rootfs (home/dev -> host dir) is rejected.
+    var evilSnapRootfs =
+        Files.createDirectories(
+            pools.resolve(
+                "default/containers/acme-ws1/.zfs/snapshot/snapshot-cp-20261226100000-evil/rootfs/home"));
+    var hostTarget = Files.createDirectories(tempDir.resolve("host-target/workspace"));
+    Files.writeString(hostTarget.resolve("secret.txt"), "nope");
+    Files.createSymbolicLink(evilSnapRootfs.resolve("dev"), tempDir.resolve("host-target"));
+    assertEquals(
+        Optional.empty(),
+        backend.listChangesSinceSnapshot("acme-ws1", "cp-20261226100000-evil", 6, 100));
+  }
+
+  @Test
   void throwsWhenPortCommandFails() {
     var shell = new ScriptedShellExecutor().onFail("ss -ltnpH", "err");
     var backend = new IncusDocumentBackend(shell);

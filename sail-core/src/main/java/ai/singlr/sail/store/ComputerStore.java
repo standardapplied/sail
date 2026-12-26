@@ -614,8 +614,10 @@ public final class ComputerStore {
           if (db.changes() == 0) {
             return false;
           }
+          var deletedCheckpoints = false;
           if (to == State.GONE) {
             db.execute("DELETE FROM thread_checkpoints WHERE thread_id = ?1", threadId);
+            deletedCheckpoints = db.changes() > 0;
             db.execute("DELETE FROM terminal_session_titles WHERE thread_id = ?1", threadId);
           }
           var flippedViewers =
@@ -630,6 +632,11 @@ public final class ComputerStore {
           var computer =
               db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId).orElseThrow();
           tell(threadId, computer, now);
+          if (deletedCheckpoints) {
+            db.queryOne("SELECT owner_id FROM threads WHERE id = ?1", row -> row.text(0), threadId)
+                .ifPresent(
+                    ownerId -> CheckpointStore.announceChanged(streamLog, threadId, ownerId, now));
+          }
           if (from.up() != to.up()) {
             CountsChanged.announceForComputerChangeAndPeople(
                 db, streamLog, threadId, flippedViewers, now);

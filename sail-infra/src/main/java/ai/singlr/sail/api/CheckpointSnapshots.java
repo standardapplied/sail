@@ -10,6 +10,7 @@ import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.StreamLog;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -99,14 +100,25 @@ final class CheckpointSnapshots {
       CheckpointStore checkpoints,
       SnapshotBackend snapshots,
       DocumentBackend backend,
+      StreamLog streamLog,
       InstantSource clock) {
     Objects.requireNonNull(checkpoints, "checkpoints");
     Objects.requireNonNull(snapshots, "snapshots");
     Objects.requireNonNull(backend, "backend");
     Objects.requireNonNull(clock, "clock");
-    return (threadId, project, workspace, ownerId, turnId) ->
+    return (threadId, project, workspace, ownerId, turnId, agent) ->
         captureAutoPreTurn(
-            checkpoints, snapshots, backend, clock, threadId, project, workspace, ownerId, turnId);
+            checkpoints,
+            snapshots,
+            backend,
+            streamLog,
+            clock,
+            threadId,
+            project,
+            workspace,
+            ownerId,
+            turnId,
+            agent);
   }
 
   static void captureAutoPreTurn(
@@ -119,6 +131,32 @@ final class CheckpointSnapshots {
       String workspace,
       String ownerId,
       String turnId) {
+    captureAutoPreTurn(
+        checkpoints,
+        snapshots,
+        backend,
+        null,
+        clock,
+        threadId,
+        project,
+        workspace,
+        ownerId,
+        turnId,
+        null);
+  }
+
+  static void captureAutoPreTurn(
+      CheckpointStore checkpoints,
+      SnapshotBackend snapshots,
+      DocumentBackend backend,
+      StreamLog streamLog,
+      InstantSource clock,
+      String threadId,
+      String project,
+      String workspace,
+      String ownerId,
+      String turnId,
+      String agent) {
     var container = PortalsAndDocs.containerName(project, workspace);
     var snapName = nextSnapshotName(clock);
     var created = false;
@@ -127,7 +165,14 @@ final class CheckpointSnapshots {
       created = true;
       var gitHead = backend.gitHead(container).orElse(null);
       checkpoints.insert(
-          threadId, snapName, CheckpointStore.Kind.AUTO_PRE_TURN, "", gitHead, turnId, ownerId);
+          threadId,
+          snapName,
+          CheckpointStore.Kind.AUTO_PRE_TURN,
+          "",
+          gitHead,
+          turnId,
+          agent,
+          ownerId);
       created = false;
       pruneExcess(
           checkpoints,
@@ -137,6 +182,7 @@ final class CheckpointSnapshots {
           CheckpointStore.Kind.AUTO_PRE_TURN,
           CheckpointStore.MAX_AUTO_PRE_TURN,
           AUTO_TIMEOUT);
+      CheckpointStore.announceChanged(streamLog, threadId, ownerId, clock.instant());
     } catch (MessagingConflictException unsupported) {
       // Personal Mac runners intentionally have no ZFS checkpoints; skip quietly.
       var unused = unsupported;

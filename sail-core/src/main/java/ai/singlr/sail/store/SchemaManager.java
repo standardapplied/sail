@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1050;
+  public static final int CURRENT_VERSION = 1051;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2118,7 +2118,19 @@ public final class SchemaManager {
                       state_json TEXT NOT NULL DEFAULT '{}',
                       updated_by TEXT NOT NULL,
                       updated_at INTEGER NOT NULL
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1051,
+              List.of(
+                  "ALTER TABLE thread_checkpoints ADD COLUMN agent TEXT",
+                  """
+                  UPDATE thread_checkpoints
+                  SET agent = (
+                      SELECT tt.agent FROM thread_turns tt
+                      WHERE tt.thread_id = thread_checkpoints.thread_id
+                        AND thread_checkpoints.turn_id = tt.thread_id || '.' || tt.turn
+                  )
+                  WHERE kind = 'auto_pre_turn' AND agent IS NULL AND turn_id IS NOT NULL""")));
 
   private final Sqlite db;
 
