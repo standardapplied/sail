@@ -65,7 +65,7 @@ let package = Package(
         .target(name: "SailSession", dependencies: ["SailAPI", "SailChat", "SailDesign", "SailEvents", "SailTerminal"], swiftSettings: strict),
         .target(
             name: "SailPanels",
-            dependencies: ["SailAPI", "SailAccount", "SailChat", "SailDesign", "SailSession", "SailTerminal", "SailVT"],
+            dependencies: ["SailAPI", "SailAccount", "SailChat", "SailDesign", "SailFiles", "SailSession", "SailTerminal", "SailTerminalWire", "SailVT"],
             swiftSettings: strict
         ),
         .executableTarget(
@@ -91,7 +91,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailPanelsTests",
-            dependencies: ["SailPanels", "SailAPI", "SailChat", "SailDesign", "SailSession", "SailKitTestSupport"],
+            dependencies: ["SailPanels", "SailAPI", "SailChat", "SailDesign", "SailFiles", "SailSession", "SailTerminalWire", "SailKitTestSupport"],
             swiftSettings: strict
         ),
         .testTarget(

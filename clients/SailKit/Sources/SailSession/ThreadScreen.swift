@@ -225,6 +225,13 @@ extension SessionStore {
         })
     }
 
+    /// Thread `id`'s computer as its owner's pages say it (where it stands, why it failed, their start of it), read from the thread
+    /// wherever the store holds it, with no screen laid out; nil for anyone but its owner, a thread not held, or a computer this app
+    /// does not know. Why it failed is known only while it is the open thread (``readWhy()``).
+    public func computerFacts(of id: String) -> ThreadComputerFacts? {
+        held(thread: id).flatMap { computer(of: $0, me: me?.person.id) }
+    }
+
     /// The open thread's computer as its owner's Terminal and Files say it; nil for anyone else, or for a computer this app does not
     /// know.
     private func computer(of thread: ChannelThread, me: String?) -> ThreadComputerFacts? {
