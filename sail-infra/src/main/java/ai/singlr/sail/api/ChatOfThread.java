@@ -205,7 +205,7 @@ final class ChatOfThread {
   }
 
   void answer(String session, String requestId, ChatWire.Reply reply) {
-    answer(session, requestId, reply, ignored -> {});
+    answer(session, requestId, reply, null);
   }
 
   void answer(

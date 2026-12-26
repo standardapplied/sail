@@ -696,6 +696,7 @@ class RemoteApiTurnsCoverageTest {
         var stream = bench.openStream(sam);
         bench.drain(stream);
         var askId = threadId + ".2";
+        var staleOpenAsk = turnStore.asks().ask(sam, threadId, 2L);
 
         // Concurrent same-client_id answers on a remote session: exactly 1 created, rest replayed,
         // and only 1 turn.answer RPC sent, returning before releaseRpc unblocks.
@@ -751,6 +752,14 @@ class RemoteApiTurnsCoverageTest {
             assertThrows(
                 ApiException.class, () -> remoteSeam.answer(sessionId, "req-rem-1", reply));
         assertEquals(ErrorCode.REQUEST_ANSWERED.code(), dup.code());
+
+        // Deterministic concurrent-retry coverage: stale unanswered ask snapshot hitting
+        // REQUEST_ANSWERED and answered ask snapshot both resolve to 200 replay via retryOrThrow.
+        var staleReplay = remoteAsks.tell(staleOpenAsk, sam, "cid-rem-1", reply);
+        assertFalse(staleReplay.created());
+        var answeredSnap = turnStore.asks().ask(sam, threadId, 2L);
+        var answeredReplay = remoteAsks.tell(answeredSnap, sam, "cid-rem-1", reply);
+        assertFalse(answeredReplay.created());
 
         // Runner echoing an unanswered request logs it normally.
         ingest.onTurnEvent(
@@ -847,6 +856,32 @@ class RemoteApiTurnsCoverageTest {
           Thread.sleep(20);
         }
         assertTrue(foundNote, "Expected async remote answer failure to post a thread NOTE");
+
+        // 3-arg remoteSeam.answer with null onRemoteFailure also handles async failure cleanly.
+        ingest.onTurnEvent(
+            runnerId,
+            Map.of(
+                "session",
+                sessionId,
+                "seq",
+                7,
+                "item",
+                Map.of(
+                    "type",
+                    "permission",
+                    "id",
+                    "req-rem-fail-noop",
+                    "kind",
+                    "command",
+                    "words",
+                    "Run failing command 2")));
+        var beforeRpcCount = rpcCount.get();
+        remoteSeam.answer(sessionId, "req-rem-fail-noop", reply);
+        var noopDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (rpcCount.get() == beforeRpcCount && System.nanoTime() < noopDeadline) {
+          Thread.sleep(20);
+        }
+        assertTrue(rpcCount.get() > beforeRpcCount);
 
         // Ended remote chat refuses answer cleanly.
         chatStore.ended(sessionId, stores.clock().instant());

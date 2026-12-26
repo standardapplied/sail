@@ -194,11 +194,13 @@ final class RemoteChatDispatch {
       hybrid.answer(context, session, requestId, reply);
     } catch (Exception failed) {
       ApiLog.unexpected("remote turn.answer " + session + "/" + requestId, failed);
-      var agentName = Harnesses.of(chat.harness()).displayName();
-      onRemoteFailure.accept(
-          agentName
-              + " did not get your answer on the remote runner; send a follow-up message or"
-              + " interrupt the turn to continue.");
+      if (onRemoteFailure != null) {
+        var agentName = Harnesses.of(chat.harness()).displayName();
+        onRemoteFailure.accept(
+            agentName
+                + " did not get your answer on the remote runner; send a follow-up message or"
+                + " interrupt the turn to continue.");
+      }
     }
   }
 

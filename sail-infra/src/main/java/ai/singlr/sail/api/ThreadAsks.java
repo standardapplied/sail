@@ -152,6 +152,11 @@ final class ThreadAsks {
    * writer or remote runner, this method returns promptly and any asynchronous delivery failure is
    * reported on the thread stream (turn cut for local processes, thread note for remote runners).
    */
+  Created<ThreadMessages.Message> tell(
+      AskStore.Ask ask, String personId, String clientId, ChatWire.Reply reply) {
+    return tell(ask, new Answering(personId, ask.threadId(), ask.seq(), clientId, reply, held()));
+  }
+
   private Created<ThreadMessages.Message> tell(AskStore.Ask ask, Answering answering) {
     if (ask.answered()) {
       return retryOrThrow(
