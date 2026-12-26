@@ -374,6 +374,9 @@ public struct MessageRef: Codable, Hashable, Sendable {
         case file, artifact, thread, skill
     }
 
+    /// How many a message refers to at most, and the most characters of a label, which is one line (the server refuses more).
+    public static let most = 20, longestLabel = 160
+
     public let kind: Open<Kind>
     public let id: String
     /// At most 160 characters on one line; absent where the sender gave none.

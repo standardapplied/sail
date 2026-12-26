@@ -15,7 +15,7 @@ import Testing
     }
 
     @Test func searchAllWithArtifactsCarriesAuthorInfoMoreFlagsAndExactMatchRanges() async throws {
-        let exchange = try Exchange("search-all-with-artifacts", in: "wire-next")
+        let exchange = try Exchange("search-all-with-artifacts", in: "wire")
         let (results, seq) = try await SailClient(transport: RecordedServer([exchange]), token: "tok").read(.search("Northwind", limit: 1))
         #expect(seq > Cursor(0))
         #expect(results.query == "Northwind")

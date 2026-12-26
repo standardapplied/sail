@@ -60,16 +60,21 @@ public final class SearchModel {
         public internal(set) var messages: [SearchMessage]
         public internal(set) var people: [SearchPerson]
         public internal(set) var artifacts: [Artifact]
+        /// The artifacts `GET /v1/search` found beside the rest (WIRE.md 4zp, T2), a first few, which a composer's `@` list offers; the
+        /// search page asks the Artifacts scope for its own, so none of its counts or sections read these.
+        public internal(set) var artifactHits: [SearchArtifact]
         public internal(set) var next: String?
 
         public init(
-            key: Key, threads: [SearchThread] = [], messages: [SearchMessage] = [], people: [SearchPerson] = [], artifacts: [Artifact] = [], next: String? = nil
+            key: Key, threads: [SearchThread] = [], messages: [SearchMessage] = [], people: [SearchPerson] = [], artifacts: [Artifact] = [],
+            artifactHits: [SearchArtifact] = [], next: String? = nil
         ) {
             self.key = key
             self.threads = threads
             self.messages = messages
             self.people = people
             self.artifacts = artifacts
+            self.artifactHits = artifactHits
             self.next = next
         }
 
@@ -381,7 +386,9 @@ public final class SearchModel {
         }
         let limit = scope == .all ? allLimit : scope == .people ? peopleLimit : pageLimit
         let found = try await client.send(.search(key.query, scope: scope, channel: key.channel, limit: limit, before: cursor))
-        return Results(key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], next: scope.pages ? found.next : nil)
+        return Results(
+            key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], artifactHits: found.artifacts, next: scope.pages ? found.next : nil
+        )
     }
 }
 

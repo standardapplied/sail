@@ -65,6 +65,9 @@ public final class SessionStore {
         public let into: Into
         /// Whom a post or a new thread names, as sent: every send under its client id names the same, as the wire requires.
         public let mentions: [String]
+        /// What a post or a new thread refers to, as sent (WIRE.md 4zg): every send under its client id refers to the same, as the
+        /// server refuses other refs under one client id.
+        public let refs: [MessageRef]
         /// When it was sent, on the store's clock (``SessionStore/uptime``): its row says how long ago, pending or failed.
         public let sent: Duration
         public internal(set) var failed: SailError?
@@ -80,11 +83,12 @@ public final class SessionStore {
         /// comes before the next.
         var resends = 0
 
-        init(clientID: ClientID, text: String, into: Into, mentions: [String] = [], sent: Duration, failed: SailError? = nil) {
+        init(clientID: ClientID, text: String, into: Into, mentions: [String] = [], refs: [MessageRef] = [], sent: Duration, failed: SailError? = nil) {
             self.clientID = clientID
             self.text = text
             self.into = into
             self.mentions = mentions
+            self.refs = refs
             self.sent = sent
             self.failed = failed
         }
@@ -350,6 +354,10 @@ public final class SessionStore {
     public internal(set) var routineResumes: [String: RoutineResume] = [:]
     /// The company's routines, read whole while the Agents page shows (``showAgents()``), and read again as the stream says they changed.
     public internal(set) var routines: PageRead<[Routine]>?
+    /// The company's skills, which a composer's `@` list offers: read the first time a list asks (``wantSkills()``), then kept.
+    public internal(set) var skills: PageRead<[Skill]>?
+    /// How many reads of the skills were asked: an answer to any but the newest is dropped.
+    var skillsAsked = 0
     /// The recent runs of each company agent whose page shows, by routine (``showRuns(of:limit:)``): one an agent page held, let go
     /// with its last page.
     public internal(set) var routineRuns: [String: RunsShown] = [:]

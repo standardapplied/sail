@@ -80,6 +80,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "channel-threads-next-page": { try wrote(try await $0.send(.threads(channel: channel, before: "MjU", limit: 1))) },
     "running-paged": { try wrote(try await $0.send(.running(limit: 1))) },
     "search-all": { try wrote(try await $0.send(.search("Northwind"))) },
+    "search-all-with-artifacts": { try wrote(try await $0.send(.search("Northwind", limit: 1))) },
     "search-messages-paged": { try wrote(try await $0.send(.search("Northwind", scope: .messages, limit: 1))) },
     "thread": { try wrote(try await $0.send(.thread(thread))) },
     "thread-created": {
@@ -105,6 +106,16 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
         return try wrote(try await $0.send(.postMessage(
             "Cross-check against the baseline thread.", thread: "00000000-0000-7000-8000-000000000112", clientID: ClientID(rawValue: "r2-golden-post"),
             when: .afterThisStep, refs: refs
+        )))
+    },
+    "message-refs-create-thread": {
+        let refs = [
+            MessageRef(kind: .known(.file), id: "src/App.java", label: "App.java"),
+            MessageRef(kind: .known(.skill), id: "office-tools", label: "Office Tools"),
+        ]
+        return try wrote(try await $0.send(.startThread(
+            channel: "00000000-0000-7000-8000-000000000111", clientID: ClientID(rawValue: "r2-golden-thread"), title: "Review Q1 model",
+            text: "Please review the Q1 model and rollout spec.", visibility: .channel, refs: refs, agent: "none"
         )))
     },
     "message-refs-list": { try wrote(try await $0.send(.messages(thread: "00000000-0000-7000-8000-000000000112"))) },

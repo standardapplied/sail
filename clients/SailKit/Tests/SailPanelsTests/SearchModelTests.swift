@@ -21,12 +21,17 @@ import Testing
         var cancelled = 0
         /// The pages a paged scope has, and the cursor of each next one.
         var pages = 3
-        let recorded: Data
+        var recorded: Data
         let paged: Data
 
         init() throws {
             recorded = try Exchange("search-all", in: "wire").body
             paged = try Exchange("search-messages-paged", in: "wire").body
+        }
+
+        /// Every search answered from the recorded one that found artifacts too.
+        func findArtifacts() throws {
+            recorded = try Exchange("search-all-with-artifacts", in: "wire").body
         }
 
         func hold(_ queries: String..., cursor: String? = nil) {
@@ -182,6 +187,15 @@ import Testing
         #expect(request.path == "/v1/search?q=northwind&limit=4")
         #expect(model.current)
         #expect(model.shown?.threads.count == 2 && model.shown?.messages.count == 2)
+    }
+
+    /// What All finds of artifacts beside the rest is kept apart from the Artifacts scope's own (what a composer's `@` list offers), so
+    /// the page's counts are as they were.
+    @Test func allKeepsTheArtifactsTheSearchFoundApartFromTheArtifactsScope() async throws {
+        try await server.findArtifacts()
+        #expect(await typed("northwind"))
+        #expect(model.shown?.artifactHits.map(\.title) == ["Northwind Q4 board model"])
+        #expect(model.shown?.artifacts == [] && model.shown?.count(.all) == model.shown.map { $0.threads.count + $0.messages.count + $0.people.count })
     }
 
     @Test func returnAsksAtOnceWithoutWaitingOutThePauseAndThePauseThenAsksNoMore() async {

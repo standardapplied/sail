@@ -359,7 +359,8 @@ extension SessionStore {
         }
         for post in outgoing {
             let sending: MessageFacts.Sending = post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending
-            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: ago((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me), names: post.text)
+            let mine = MessageFacts.mine(by: me.map(named) ?? Self.someone, at: ago((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me)
+            add(.mine(post.clientID), mine, names: post.text, refs: post.refs.isEmpty ? nil : post.refs)
             said = me
         }
         return spawnBlocks(in: lines, me: me, now: now)

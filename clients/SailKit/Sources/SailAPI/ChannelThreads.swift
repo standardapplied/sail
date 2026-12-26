@@ -422,9 +422,11 @@ private struct NewThread: Encodable {
     let text: String
     let visibility: ChannelThread.Visibility?
     let mentions: [String]?
+    let refs: [MessageRef]?
+    let agent: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, text, visibility, mentions
+        case title, text, visibility, mentions, refs, agent
         case clientID = "client_id"
     }
 }
@@ -494,13 +496,18 @@ extension Endpoint where Response == ChannelThread {
         Self(.get, Route.thread(id))
     }
 
-    /// A thread in `channel` that begins with `text`, naming `mentions` as a post does (an agent the person may add joins it).
-    /// Sent again with the same `clientID` and body it answers the thread it made.
+    /// A thread in `channel` that begins with `text`, naming `mentions` as a post does (an agent the person may add joins it), and
+    /// referring to `refs` as a post does (WIRE.md 4zg; none sends no key). `agent` asks for one agent to answer in place of the
+    /// channel's default, or `"none"` for none (WIRE.md 4n); nil, the default answers. Sent again with the same `clientID` and body it
+    /// answers the thread it made, and refuses other refs under that `clientID` as a conflict.
     public static func startThread(
         channel id: String, clientID: ClientID, title: String? = nil, text: String, visibility: ChannelThread.Visibility? = nil,
-        mentions: [String] = []
+        mentions: [String] = [], refs: [MessageRef] = [], agent: String? = nil
     ) throws(SailError) -> Self {
-        let thread = NewThread(clientID: clientID, title: title, text: text, visibility: visibility, mentions: mentions.isEmpty ? nil : mentions)
+        let thread = NewThread(
+            clientID: clientID, title: title, text: text, visibility: visibility, mentions: mentions.isEmpty ? nil : mentions, refs: refs.isEmpty ? nil : refs,
+            agent: agent
+        )
         return Self(.post, Route.threads(channel: id), body: try SailJSON.encode(thread))
     }
 
