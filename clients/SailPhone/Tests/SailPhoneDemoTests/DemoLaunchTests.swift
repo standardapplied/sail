@@ -105,6 +105,17 @@ struct DemoLaunchTests {
         #expect(acting.app.inbox == InboxLaunch(pressesFirst: true, editsFirst: true) && acting.refuses && !DemoLaunch(arguments: []).refuses)
     }
 
+    @Test func theLaunchOpensNewChannelTypedAndCreatingAndHoldsWhatTheServerAnswers() {
+        #expect(DemoLaunch(arguments: ["-fake", "-newchannel"]).app.channels.newChannel == NewChannelLaunch())
+        let creating = DemoLaunch(arguments: ["-fake", "-newchannel-name", "launch", "-newchannel-create", "-newchannel-hangs"])
+        #expect(creating.app.channels.newChannel == NewChannelLaunch(typed: "launch", creates: true) && creating.newChannel == .hangs)
+        #expect(DemoLaunch(arguments: ["-fake", "-newchannel-refuses"]).newChannel == .refuses)
+        #expect(DemoLaunch(arguments: ["-fake"]).app.channels.newChannel == nil && DemoLaunch(arguments: ["-fake"]).newChannel == nil)
+        #expect(DemoLaunch(arguments: ["-fake", "-reads-hang", "thread"]).hangsReads == .thread)
+        let answering = DemoLaunch(arguments: ["-fake", "-inbox-answer", "-inbox-hangs"])
+        #expect(answering.app.inbox == InboxLaunch(answersFirst: true) && answering.hangsInbox)
+    }
+
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {
         let launch = DemoLaunch(arguments: ["-fake", "-home-scrolled", "-members", "-draft", "@cl"])
         #expect(launch.app.channels == ChannelsLaunch(homeScrolled: true, members: true, draft: "@cl"))

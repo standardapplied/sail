@@ -49,6 +49,17 @@ struct ChannelPage: Equatable {
     init(_ screen: ChannelScreen?, name: String, now: Date = Date()) {
         self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now)
     }
+
+    /// The page's shape while its first page of threads is read: thread rows, as Working and Unread draw theirs.
+    static let skeleton = [SkeletonRow](repeating: .page(glyph: true), count: SkeletonMeasure.most)
+    /// The rows that stand under Earlier while the next page is read.
+    static let paging = [SkeletonRow](repeating: .page(glyph: true), count: 2)
+}
+
+/// What a channel's page says of its own.
+enum ChannelPageWords {
+    /// What VoiceOver hears while the first page of threads is read.
+    static let reading = "Reading the threads"
 }
 
 /// A channel's page, where its name is chosen in the drawer: a routine's desk pinned first, then its threads in the groups of what they
@@ -63,6 +74,8 @@ public struct ChannelScreenView: View {
     @State private var people = false
     @State private var earlierOpen = false
     @State private var anchor: String?
+    /// The skeleton showed while the threads were first read: the rows fade in where it stood.
+    @State private var arrived = false
     /// The day the rows' times are said on, moved on as it turns (``DayTurn``).
     @State private var day = DayTurn.today()
     @Environment(\.look) private var look
@@ -144,13 +157,20 @@ public struct ChannelScreenView: View {
     private func content(_ page: ChannelPage) -> some View {
         switch page.phase {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading threads")
+            ScrollView {
+                TouchLoader(ChannelPage.skeleton, waitsOn: PanelWords.waitingForServer, said: ChannelPageWords.reading) { arrived = true }
+                    .padding(.horizontal, Look.Space.xl)
+                    .padding(.top, Look.Space.s)
+            }
         case let .failed(why, again):
             message(PanelWords.cannotList, why, action: again ? Said.tryAgain : nil) { session.store.retry(.channel(channel.id)) }
+                .transition(TouchLoader.arrival(arrived))
         case .empty:
             message(PanelWords.noThreads, "Start one with the pencil.", action: "New thread") { shell?.push(.newThread(channel: channel.id)) }
+                .transition(TouchLoader.arrival(arrived))
         case .rows:
             list(page)
+                .transition(TouchLoader.arrival(arrived))
         }
     }
 
@@ -162,8 +182,8 @@ public struct ChannelScreenView: View {
                 if page.pageFailed {
                     footer(PanelWords.readFailed, action: Said.tryAgain)
                 } else if page.more, earlierOpen {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+                    TouchSkeletonRows(ChannelPage.paging)
+                        .padding(.horizontal, Look.Space.xl)
                         .task(id: page.paging) { session.store.more(channel: channel.id) }
                 }
             }

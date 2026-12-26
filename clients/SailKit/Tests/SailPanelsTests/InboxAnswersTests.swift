@@ -41,8 +41,11 @@ import Testing
         #expect(row(nil, ["allow", "deny"]).answers.isEmpty)
     }
 
+    /// Under way, no answer is offered, yet the row still holds them, for a row that keeps its buttons in place through the write.
     @Test func aRowWithAWriteUnderWayOffersNoAnswer() {
         #expect(row(.approval, ["allow", "deny"], pending: true).answers.isEmpty)
+        #expect(row(.approval, ["allow", "deny"], pending: true).offeredAnswers.map(\.decision) == [.allow, .deny])
+        #expect(row(.approval, ["allow", "deny"]).offeredAnswers == row(.approval, ["allow", "deny"]).answers)
     }
 
     @Test func answersDoNotJoinTheActsTheMacShows() {

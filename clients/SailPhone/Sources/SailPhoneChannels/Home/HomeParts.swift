@@ -104,6 +104,8 @@ struct HomeSectionHead: View {
     let folded: Bool
     /// Opens the section's page; nil where it has none.
     let open: (() -> Void)?
+    /// Makes a new one of what the section lists, from the plus before the fold; nil where it offers none.
+    var add: (() -> Void)?
     let fold: () -> Void
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -134,6 +136,19 @@ struct HomeSectionHead: View {
             .accessibilityLabel(HomeWords.title(of: section))
             .accessibilityAddTraits(open == nil ? [.isHeader] : [.isHeader, .isButton])
             .accessibilityIdentifier("home-section-" + section.rawValue)
+            if let add {
+                Button(action: add) {
+                    Image(systemName: Symbol.plus.rawValue)
+                        .sailSymbol(.s, weight: .semibold)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .frame(width: HomeMeasure.foldTarget, height: HomeMeasure.foldTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .tip(HomeWords.add(section))
+                .accessibilityLabel(HomeWords.add(section))
+                .accessibilityIdentifier("home-add-" + section.rawValue)
+            }
             Button(action: fold) {
                 Image(systemName: Symbol.chevronDown.rawValue)
                     .sailSymbol(.s, weight: .semibold)

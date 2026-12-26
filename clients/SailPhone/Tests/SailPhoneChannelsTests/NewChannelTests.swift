@@ -1,0 +1,87 @@
+import Foundation
+import SailAPI
+import SailDesign
+import Testing
+@testable import SailPhoneChannels
+@testable import SailPhoneSession
+@testable import SailSession
+@testable import SailPhoneSessionDemo
+
+/// New channel over Home: the wire's name rule said only where the name breaks it, with the name that keeps it a press away; Create
+/// channel busy while the create is on its way, the name off; a refusal said in the server's words with the name kept and Create on
+/// again; and the channel the server made named, to open.
+@MainActor
+struct NewChannelTests {
+    private func session(_ scripts: [any DemoScript] = []) async -> PhoneSession {
+        let (session, _) = await Support.session(flaky: Flaky(DemoServer(goldens: Support.goldens, scripts: scripts)))
+        return session
+    }
+
+    @Test func anEmptyNameSaysNothingAndCreatesNothing() async {
+        let session = await session()
+        let model = NewChannelModel(store: session.store)
+        #expect(model.facts == NewChannelFacts(name: ""))
+        #expect(!model.facts.creates && model.facts.error == nil && model.kept == nil)
+        model.create()
+        #expect(model.sent == nil)
+        session.stop()
+    }
+
+    @Test func aNameThatBreaksTheRuleSaysWhatAndOffersTheOneThatKeepsIt() async {
+        let session = await session()
+        let model = NewChannelModel(store: session.store, name: "Launch Plans")
+        #expect(model.facts.error == "Lowercase letters, digits and dashes only." && model.facts.remedy == "Try launch-plans.")
+        #expect(model.kept == "launch-plans" && !model.facts.creates)
+        model.name = model.kept ?? ""
+        #expect(model.facts.error == nil && model.facts.remedy == nil && model.facts.creates)
+        let long = NewChannelModel(store: session.store, name: String(repeating: "a", count: ChannelName.most + 1))
+        #expect(long.facts.error == "At most 64 characters." && long.kept == nil)
+        session.stop()
+    }
+
+    @Test func aCreateOnItsWayIsBusyAndHoldsTheName() async {
+        let session = await session([NewChannelScript(.hangs)])
+        let model = NewChannelModel(store: session.store, name: "launch")
+        model.create()
+        #expect(model.facts.stage == .creating && !model.facts.editable && !model.facts.creates && model.made == nil)
+        model.end()
+        session.stop()
+    }
+
+    @Test func aRefusalIsSaidInTheServersWordsAndCreateAsksAgainUnderTheSameName() async throws {
+        let session = await session([NewChannelScript(.refuses)])
+        let model = NewChannelModel(store: session.store, name: "taken")
+        model.create()
+        #expect(await Support.eventually { model.facts.stage != .creating })
+        #expect(model.facts.stage == .refused("Channel name 'taken' is already taken.") && model.facts.error == "Channel name 'taken' is already taken.")
+        #expect(model.facts.editable && model.facts.creates && model.made == nil)
+        let first = try #require(model.sent)
+        model.create()
+        #expect(model.sent == first && model.facts.stage == .creating, "the same name was not asked again under its client id")
+        #expect(await Support.eventually { model.facts.stage != .creating })
+        model.name = "taken-2"
+        #expect(model.facts.stage == .typing && model.facts.error == nil, "the refusal stood under another name")
+        session.stop()
+    }
+
+    @Test func theChannelTheServerMadeIsNamedToOpenAndLetGoOnceTheSheetGoes() async throws {
+        let session = await session()
+        let model = NewChannelModel(store: session.store, name: "app")
+        model.create()
+        #expect(await Support.eventually { model.made != nil })
+        #expect(model.made == Support.app && session.store.me?.channels.contains { $0.id == Support.app } == true)
+        let sent = try #require(model.sent)
+        model.end()
+        #expect(session.store.outcome(of: sent.clientID) == nil && model.sent == nil)
+        session.stop()
+    }
+
+    @Test func nothingIsCreatedWhileTheServerCannotBeAsked() async {
+        let session = await session()
+        session.stop()
+        let model = NewChannelModel(store: session.store, name: "launch")
+        #expect(model.facts.help != nil && !model.facts.creates)
+        model.create()
+        #expect(model.sent == nil)
+    }
+}

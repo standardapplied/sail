@@ -30,6 +30,9 @@ final class ThreadModel {
         case gone
     }
 
+    /// The conversation's shape while the thread is first read: messages of a line or a few, as its rows draw them.
+    static let skeleton: [SkeletonRow] = [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)]
+
     let session: PhoneSession
     let id: String
     let drafts: SessionDrafts

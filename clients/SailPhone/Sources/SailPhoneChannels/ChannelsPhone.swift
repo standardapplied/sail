@@ -15,7 +15,7 @@ public enum ChannelsPhone {
     /// `files` reaches each thread's files for its `@` list; none, the list offers none.
     public static func destinations(shell: PhoneShellModel, launch: ChannelsLaunch = ChannelsLaunch(), files: ThreadFilesReach? = nil) -> LiveScreens.Destinations {
         var destinations = LiveScreens.Destinations()
-        destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session, atEnd: launch.homeScrolled, folded: launch.homeFolded)) }
+        destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session, atEnd: launch.homeScrolled, folded: launch.homeFolded, newChannelLaunch: launch.newChannel)) }
         destinations.channel = { channel, context in AnyView(ChannelScreenView(session: context.session, channel: channel, launch: launch)) }
         destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch, files: files)) }
         destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch, files: files)) }

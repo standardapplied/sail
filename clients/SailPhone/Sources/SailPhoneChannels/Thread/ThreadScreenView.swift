@@ -52,6 +52,8 @@ public struct ThreadScreenView: View {
     @State private var still = StillShown()
     /// Its hold of the agents' list while a note of its may offer Sign in (``SessionStore/watchCompanyAgents()``).
     @State private var agents: Int?
+    /// The skeleton showed while the thread was first read: the conversation fades in where it stood.
+    @State private var arrived = false
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -157,12 +159,19 @@ public struct ThreadScreenView: View {
                 ) { shell?.push(.subthread($0)) },
                 autofocus: autofocus
             )
+            .transition(TouchLoader.arrival(arrived))
         } else {
             switch model.lack {
-            case .reading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
-            case let .failed(error): ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { model.tryAgain() } : nil)
+            case .reading:
+                TouchLoader(ThreadModel.skeleton, waitsOn: PanelWords.waitingForServer, said: ThreadPageWords.reading) { arrived = true }
+                    .padding(.horizontal, Look.Space.l)
+                    .padding(.top, ConversationMeasure.gap)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            case let .failed(error):
+                ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { model.tryAgain() } : nil)
+                    .transition(TouchLoader.arrival(arrived))
             case .needsUpdate: ThreadLack(title: ChannelConnection.needsUpdate.said ?? "", words: nil, again: nil)
-            case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)
+            case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil).transition(TouchLoader.arrival(arrived))
             }
         }
     }
@@ -239,6 +248,12 @@ public struct ThreadScreenView: View {
                 .accessibilityIdentifier("thread-more")
         }
     }
+}
+
+/// What a thread's page says of its own.
+enum ThreadPageWords {
+    /// What VoiceOver hears while the thread is first read.
+    static let reading = "Reading the thread"
 }
 
 /// The bar's head: the thread's title and, under it, its channel (a sub-thread's parent), each one line, their room held from the first

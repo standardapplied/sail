@@ -92,17 +92,19 @@ public struct InboxRowFacts: Equatable, Sendable {
     public let settling: InboxWrite.Kind?
     /// The answers of the ask it is for that its row may give itself (``InboxAnswer/offered(kind:options:)``), while no write of it is under way.
     public var answers: [InboxAnswer] {
-        pending ? [] : choices
+        pending ? [] : offeredAnswers
     }
 
-    private let choices: [InboxAnswer]
+    /// Those answers whether or not a write of it is under way: a row that holds its buttons in place draws them through one, each
+    /// off, the one on its way busy (``settling``).
+    public let offeredAnswers: [InboxAnswer]
 
     public init(
         id: String, channel: String, thread: String, kind: InboxKind?, line: InboxLine, snoozed: Bool = false, done: Bool = false, unread: Bool = false,
         snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil, answers: [InboxAnswer] = [], ask: InboxAsk? = nil,
         settling: InboxWrite.Kind? = nil
     ) {
-        choices = answers
+        offeredAnswers = answers
         self.ask = ask
         self.settling = settling
         self.id = id
@@ -158,8 +160,12 @@ public struct InboxRowFacts: Equatable, Sendable {
     /// What may be done with it now (DESIGN-SYSTEM.md section 6, Inbox): Mark done where it may be, Reopen where it was, then each
     /// way it may be snoozed; nothing while a write of it is under way.
     public var acts: [InboxAct] {
-        guard !pending else { return [] }
-        return (marksDone ? [.done] : []) + (reopens ? [.reopen] : []) + snoozes.map(InboxAct.snooze)
+        pending ? [] : offeredActs
+    }
+
+    /// Those acts whether or not a write of it is under way, for a row that holds its buttons in place through one.
+    public var offeredActs: [InboxAct] {
+        (marksDone ? [.done] : []) + (reopens ? [.reopen] : []) + snoozes.map(InboxAct.snooze)
     }
 
     /// Its acts as a menu's rows: Mark done or Reopen, then the snoozes apart.

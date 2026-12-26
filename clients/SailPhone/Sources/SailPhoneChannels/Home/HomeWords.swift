@@ -54,6 +54,15 @@ enum HomeWords {
         "Show all " + HomeFacts.counted(count)
     }
 
+    /// A section's plus, to VoiceOver and as its tip: a new one of what it lists.
+    static func add(_ section: HomeFacts.Section) -> String {
+        switch section {
+        case .channels: "New channel"
+        case .agents: "New agent"
+        case .artifacts: "New artifact"
+        }
+    }
+
     /// A section's fold, to VoiceOver.
     static func fold(_ section: HomeFacts.Section, folded: Bool) -> String {
         (folded ? "Show " : "Hide ") + title(of: section)

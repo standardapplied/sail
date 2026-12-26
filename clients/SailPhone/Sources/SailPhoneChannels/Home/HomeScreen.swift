@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
@@ -19,7 +20,12 @@ struct HomeScreen: View {
     var atEnd = false
     /// Every section starts folded, kept for this showing alone, where the one who composes the app asks for it.
     var folded = false
+    /// New channel is up as Home first shows, as the one who composes the app asks.
+    var newChannelLaunch: NewChannelLaunch?
     @State private var feed: HomeFeed?
+    /// New channel is up, with what it opens with: the launch's, the one time Home first shows, else nothing typed.
+    @State private var newChannel: NewChannelAsk?
+    @State private var launched = false
     @Environment(\.look) private var look
 
     var body: some View {
@@ -46,6 +52,14 @@ struct HomeScreen: View {
             }
         }
         .onChange(of: shell.recents) { _, _ in feed?.draw() }
+        .sheet(item: $newChannel) { ask in
+            NewChannelSheet(session: session, launch: ask.launch) { id in shell.push(.channel(id)) }
+        }
+        .onAppear {
+            guard !launched else { return }
+            launched = true
+            if let newChannelLaunch { newChannel = NewChannelAsk(launch: newChannelLaunch) }
+        }
         .accessibilityIdentifier("home")
     }
 
@@ -93,7 +107,7 @@ struct HomeScreen: View {
             HomeMessage(title: HomeWords.cannotLoad, words: why, action: again ? Said.tryAgain : nil) { feed?.retry(.me) }
         case .noChannels:
             tiles(facts)
-            HomeMessage(title: HomeWords.noChannels, words: HomeWords.noChannelsBody, action: nil) {}
+            HomeMessage(title: HomeWords.noChannels, words: HomeWords.noChannelsBody, action: ChannelWords.createAChannel) { newChannel = NewChannelAsk() }
         case .ready:
             tiles(facts)
             channels(facts, folded: folds.holds(.channels))
@@ -132,7 +146,7 @@ struct HomeScreen: View {
 
     @ViewBuilder
     private func channels(_ facts: HomeFacts, folded: Bool) -> some View {
-        HomeSectionHead(section: .channels, folded: folded, open: nil) { feed?.toggle(.channels) }
+        HomeSectionHead(section: .channels, folded: folded, open: nil, add: { newChannel = NewChannelAsk() }) { feed?.toggle(.channels) }
         if !folded {
             let shown = facts.shownChannels(every: feed?.everyChannel == true)
             ForEach(shown.lines) { channel in
@@ -179,6 +193,12 @@ struct HomeScreen: View {
         case .read: ForEach(listing.rows) { row($0) }
         }
     }
+}
+
+/// One showing of New channel over Home, and what it opens with.
+private struct NewChannelAsk: Identifiable {
+    let id = UUID()
+    var launch = NewChannelLaunch()
 }
 
 extension HomeFacts {
