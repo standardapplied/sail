@@ -81,6 +81,22 @@ private let route = "/v1/threads/\(since)/documents?base=\(point)"
         #expect(count(changes) == 3)
     }
 
+    /// A point read again that the server no longer has (deleted elsewhere: `not_found`) is gone, and later changes read it no more.
+    @Test func aPointTheServerNoLongerHasIsGoneAndNotReadAgain() async throws {
+        let (changes, desk) = read()
+        changes.read(point)
+        try await next(desk).answer(try Wire.answer("thread-documents-base-checkpoint", seq: 18))
+        #expect(await eventually { count(changes) == 3 })
+        changes.refresh()
+        try await next(desk).answer(try Wire.answer("refusal-checkpoint-not-found", seq: 0))
+        #expect(await eventually { changes.heard == 2 })
+        #expect(count(changes) == nil, "a point that is gone still shows what changed since it")
+        #expect(changes.points[point] == .gone)
+        changes.refresh()
+        changes.read(point)
+        #expect(!changes.asking(point) && desk.requests.withLock { $0.count } == 2, "a point gone was read again")
+    }
+
     @Test func aPointLetGoDropsItsAnswerAndAClosedReadTakesNothing() async throws {
         let (changes, desk) = read()
         changes.read(point)

@@ -61,19 +61,43 @@ import Testing
         #expect(bench.said.last == .checkpoints)
     }
 
-    /// A thread's checkpoints told changed (`checkpoints.changed`, WIRE.md 4zt Y2) are counted by its thread, for a page of them to read
-    /// them again; another thread's count does not move.
-    @Test func aThreadsCheckpointsToldChangedAreCountedByItsThread() async throws {
+    /// A thread's checkpoints told changed (`checkpoints.changed`, WIRE.md 4zt Y2) are held by their thread until taken, for the pages
+    /// of them to read them again; taken, nothing is held; a thread removed leaves them.
+    @Test func aThreadsCheckpointsToldChangedAreHeldByItsThreadUntilTaken() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
         let recorded = "00000000-0000-7000-8000-000000000177"
-        #expect(bench.store.checkpointsTold.isEmpty)
+        #expect(bench.store.takeCheckpointsTold() == CheckpointsTold())
         stream.write(try Wire.frame("checkpoints-changed", id: 21))
-        await bench.until { bench.store.cursor == Cursor(21) }
         stream.write(try Wire.frame("checkpoints-changed", id: 22))
         stream.write(try Wire.frame("checkpoints-changed", id: 23) { $0["object"] = ["thread_id": "t-other"] })
         await bench.until { bench.store.cursor == Cursor(23) }
-        #expect(bench.store.checkpointsTold == [recorded: 2, "t-other": 1])
+        #expect(bench.store.takeCheckpointsTold() == CheckpointsTold(threads: [recorded, "t-other"]))
+        #expect(bench.store.takeCheckpointsTold() == CheckpointsTold(), "taken, it is let go")
+        stream.write(try Wire.frame("checkpoints-changed", id: 24))
+        await bench.until { bench.store.cursor == Cursor(24) }
+        stream.write(try Wire.frame("thread-removed", id: 25) { (data: inout [String: Any]) in
+            var thread = data["object"] as? [String: Any] ?? [:]
+            thread["id"] = recorded
+            data["object"] = thread
+        })
+        await bench.until { bench.store.cursor == Cursor(25) }
+        #expect(bench.store.checkpointsTold == CheckpointsTold(), "a thread removed leaves the set")
+    }
+
+    /// The stream back after a break says a change of any thread's checkpoints may have gone untold (nothing replays the break's
+    /// events once the person is read again), once.
+    @Test func theStreamBackAfterABreakSaysCheckpointsMayHaveChanged() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        #expect(bench.store.checkpointsTold == CheckpointsTold(), "the first connection is no break")
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 9))
+        await bench.until { bench.store.checkpointsTold.afterBreak }
+        #expect(bench.said.contains(.checkpoints))
+        #expect(bench.store.takeCheckpointsTold() == CheckpointsTold(afterBreak: true) && !bench.store.checkpointsTold.afterBreak)
     }
 
     /// A channel joined or left changes which agents the person's channels offer (WIRE.md 4n): each is said to touch them.

@@ -3,9 +3,11 @@ import SailAPI
 import SailFiles
 import SailPanels
 @testable import SailPhoneComputer
+import SailPhoneSession
 import SailPhoneSessionDemo
 import SailPhoneShell
 import SailPhoneShellDemo
+import SailSession
 import SailTerminalWire
 import Testing
 
@@ -136,28 +138,102 @@ import Testing
         #expect(await eventually { await asked(server, "/v1/threads/\(thread)/documents") == 2 })
     }
 
-    /// The stream's count of a thread's checkpoint changes moving reads its points, and what changed since each held, once for each
-    /// count however many pages tell it.
-    @Test func aChangeToldIsReadOnceHoweverManyPagesTellIt() async {
+    /// A started session over `server`, live.
+    private func session(_ server: DemoServer) async -> PhoneSession {
+        let store = SessionStore(client: SailClient(transport: server, token: "demo"))
+        let session = PhoneSession(store: store, drafts: SessionDrafts(defaults: nil) { nil })
+        session.start()
+        _ = await eventually { session.store.connection == .live }
+        return session
+    }
+
+    /// `checkpoints.changed` of thread `thread`, as the server tells it, at event `id`.
+    private func told(_ thread: String, id: Int) -> [UInt8] {
+        DemoServer.sse("change", id: id, ["type": "checkpoints.changed", "channel_id": "", "object": ["thread_id": thread], "schema_version": 1])
+    }
+
+    /// Lets every read on its way answer: turns enough for an extra read to have been asked, which the counts after it would show.
+    private func settle() async {
+        for _ in 0 ..< 2000 { await Task.yield() }
+    }
+
+    /// The hub hears the session itself: a thread's checkpoints told changed read that thread's points and what changed since each
+    /// held once, however many pages watch, and a later change of another thread's reads nothing of this one. Counted once every read
+    /// on its way has answered.
+    @Test func aChangeToldReadsItsThreadOnceHoweverManyPagesWatchAndNoOtherThread() async {
         let (hub, shell, server) = served(kept: .loaded)
         let thread = DemoComputer.thread
+        let session = await session(server)
+        hub.watch(session)
+        hub.watch(session)
         shell.push(.computer(thread: thread))
         let points = hub.points(thread)
-        let changes = hub.changes(thread)
-        changes.read("cp_demo_1")
+        hub.changes(thread).read("cp_demo_1")
         let route = "/v1/threads/\(thread)/computer/checkpoints", since = "/v1/threads/\(thread)/documents"
         #expect(await eventually { if case .listed = points.list { true } else { false } })
         #expect(await eventually { await asked(server, since) == 1 })
-        hub.told(thread, count: 1)
-        hub.told(thread, count: 1)
+        await settle()
+        await server.emit(told(thread, id: 1_001))
         #expect(await eventually { await asked(server, route) == 2 })
         #expect(await eventually { await asked(server, since) == 2 })
-        hub.told(thread, count: 2)
-        #expect(await eventually { await asked(server, route) == 3 })
-        #expect(await eventually { await asked(server, since) == 3 })
+        await settle()
+        await server.emit(told("t-other", id: 1_002))
+        await settle()
         let reads = (await asked(server, route), await asked(server, since))
-        #expect(reads.0 == 3 && reads.1 == 3, "one read each for each count")
-        if case let .listed(listed) = points.list { #expect(!listed.isEmpty, "what was listed stood") }
+        #expect(reads.0 == 2 && reads.1 == 2, "one change of this thread's and one of another's were \(reads) reads")
+        await server.emit(told(thread, id: 1_003))
+        #expect(await eventually { await asked(server, route) == 3 })
+        await settle()
+        #expect(await asked(server, route) == 3)
+        session.stop()
+    }
+
+    /// After a break in the stream every thread the hub holds is read again once; nothing is told of a thread it does not hold.
+    @Test func afterABreakEveryThreadHeldIsReadAgainOnce() async {
+        let (hub, shell, server) = served(kept: .loaded)
+        let thread = DemoComputer.thread
+        let session = await session(server)
+        hub.watch(session)
+        shell.push(.computer(thread: thread))
+        let points = hub.points(thread)
+        let route = "/v1/threads/\(thread)/computer/checkpoints"
+        #expect(await eventually { if case .listed = points.list { true } else { false } })
+        await settle()
+        await server.dropStreams()
+        _ = await eventually { session.store.connection == .reconnecting }
+        session.store.reconnectNow()
+        #expect(await eventually { await asked(server, route) == 2 }, "the break's changes were not read")
+        await settle()
+        #expect(await asked(server, route) == 2)
+        session.stop()
+    }
+
+    /// A restore of the person's own lets go of the diffs and reads what changed since each point again.
+    @Test func aRestoreReadsWhatChangedSinceAgain() async {
+        let (hub, shell, server) = served()
+        let thread = DemoComputer.thread
+        shell.push(.kept(thread: thread))
+        let changes = hub.changes(thread)
+        changes.read("cp_demo_1")
+        let since = "/v1/threads/\(thread)/documents"
+        #expect(await eventually { await asked(server, since) == 1 })
+        hub.restored(thread)
+        #expect(await eventually { await asked(server, since) == 2 }, "a restore left what changed since as it was")
+    }
+
+    /// The page of what changed since a point goes once the point is gone: the server no longer has it, or the list no longer holds it.
+    @Test func thePageOfWhatChangedSinceAPointGoesOnceThePointIsGone() {
+        let now = Date(timeIntervalSince1970: 1_795_770_000)
+        let held = Checkpoint(id: "cp_1", snapshotName: "s", kind: .known(.manual), createdAt: now)
+        #expect(KeptChangesScreen.gone(.gone, from: nil, checkpoint: "cp_1"))
+        #expect(!KeptChangesScreen.gone(.reading, from: .listed([held]), checkpoint: "cp_1"))
+        #expect(KeptChangesScreen.gone(.reading, from: .listed([]), checkpoint: "cp_1"), "deleted elsewhere")
+        #expect(!KeptChangesScreen.gone(nil, from: .reading, checkpoint: "cp_1"))
+        #expect(PointSince(.gone) == PointSince(.gone) && !PointSince(.gone).offersChanges)
+        let partial = PointSince(.read(ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 0))))
+        #expect(partial.offersChanges && partial.words == nil, "a partial scan that counted none said nothing changed")
+        let floor = PointSince(.read(ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 12))))
+        #expect(floor.words == "12+ files changed since")
     }
 
     /// The point's sheet says how many files changed since, holding the count's shape while it is read; See what changed since stands
@@ -169,7 +245,7 @@ import Testing
         let none = PointSince(.read(ChangedSince(ThreadDocuments(documents: [], changedCount: 0))))
         #expect(none.words == "Nothing changed since" && !none.offersChanges && !none.reading)
         let some = PointSince(.read(ChangedSince(ThreadDocuments(documents: [], truncated: true, changedCount: 1_240))))
-        #expect(some.words == "1,240 files changed since" && some.offersChanges)
+        #expect(some.words == "1,240+ files changed since" && some.offersChanges, "a cut count is a floor")
         let failed = PointSince(.failed("Checkpoint not found."))
         #expect(failed.words == nil && failed.offersChanges, "its page says why")
         #expect(KeptChangesScreen.step(nil) == KeptChangesScreen.step(.reading))

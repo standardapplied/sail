@@ -43,11 +43,17 @@ extension SessionStore {
     private func readAgain() async throws(SailError) {
         moveOn()
         let asked = generation
+        let resumed = meAt != nil
         switch await again(asked, { [client] () async throws(SailError) in try await client.read(.me) }) {
         case let .success((me, at))?:
             hold(me, at: at)
             (meAt, cursor) = (at, at)
             computerEnds = computerEnds.compactMapValues { $0.readAgain(at: at) }
+            if resumed {
+                // The stream is asked after this read: a checkpoint changed in the break is told by nothing.
+                checkpointsTold.afterBreak = true
+                onChange(.checkpoints)
+            }
         case let .failure(error)?:
             failed[.me] = error
             onChange(.me)
@@ -325,6 +331,7 @@ extension SessionStore {
             let thread = try change.object(ChannelThread.self)
             turnMoved(thread, removed: true)
             remove(thread, at: change.id)
+            checkpointsTold.threads.remove(thread.id)
         case "message.added", "message.changed":
             place(try change.object(ChannelMessage.self), in: change.channelID, at: change.id, added: change.type == "message.added")
         case "member.added", "member.changed":
@@ -345,8 +352,7 @@ extension SessionStore {
             return .me
         case "terminal.sessions.changed": return .terminals
         case "checkpoints.changed":
-            let thread = try change.object(CheckpointsChange.self).threadID
-            checkpointsTold[thread, default: 0] += 1
+            checkpointsTold.threads.insert(try change.object(CheckpointsChange.self).threadID)
             return .checkpoints
         case "foundations.changed":
             return switch try change.object(FoundationChange.self).kind {

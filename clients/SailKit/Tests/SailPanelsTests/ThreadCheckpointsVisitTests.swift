@@ -176,6 +176,59 @@ private let route = "/v1/threads/\(kept)/computer/checkpoints"
         #expect(desk.requests.withLock { $0.count } == 3, "two changes told meanwhile were one read")
     }
 
+    /// A read asked before the person's own act is overtaken by it: its answer, which may not hold what the act placed, is not taken
+    /// (the list stands as the act left it, so a sheet of the point kept is not closed) but read again (WIRE.md 4zt Y2).
+    @Test func aReadAskedBeforeTheirKeepIsNotTakenSoThePointKeptStands() async throws {
+        let (visit, desk) = visit()
+        visit.start()
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 13) { $0["checkpoints"] = [] })
+        #expect(await eventually { listed(visit) == [] })
+        visit.refresh()
+        let stale = try await next(desk, "GET \(route)")
+        visit.keep(label: "Before widget refactor")
+        try await next(desk, "POST \(route)").answer(try Wire.answer("thread-checkpoint-created", seq: 14))
+        #expect(await eventually { listed(visit) == [point] })
+        stale.answer(try Wire.answer("thread-checkpoints", seq: 13) { $0["checkpoints"] = [] })
+        #expect(await eventually { visit.heard == 3 })
+        #expect(listed(visit) == [point], "the overtaken answer was taken: the point kept left the list")
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 15))
+        #expect(await eventually { visit.heard == 4 })
+        #expect(listed(visit) == [point])
+    }
+
+    /// The same of a delete: a point the person deleted does not come back from a read asked before it.
+    @Test func aReadAskedBeforeTheirDeleteIsNotTakenSoThePointDoesNotComeBack() async throws {
+        let (visit, desk) = visit()
+        visit.start()
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 13))
+        #expect(await eventually { listed(visit) == [point] })
+        visit.refresh()
+        let stale = try await next(desk, "GET \(route)")
+        visit.delete(point)
+        try await next(desk, "DELETE \(route)/\(point)").answer(try Wire.answer("thread-checkpoint-deleted", seq: 17))
+        #expect(await eventually { listed(visit) == [] })
+        stale.answer(try Wire.answer("thread-checkpoints", seq: 13))
+        #expect(await eventually { visit.heard == 3 })
+        #expect(listed(visit) == [], "the deleted point came back")
+        try await next(desk, "GET \(route)").answer(try Wire.answer("thread-checkpoints", seq: 18) { $0["checkpoints"] = [] })
+        #expect(await eventually { visit.heard == 4 })
+        #expect(listed(visit) == [])
+    }
+
+    /// Changes told while a read is on its way never keep its answer from being taken: they are one more read after it.
+    @Test func changesToldOverAndOverDoNotKeepTheAnswerFromBeingTaken() async throws {
+        let (visit, desk) = visit()
+        visit.start()
+        let first = try await next(desk, "GET \(route)")
+        visit.refresh()
+        first.answer(try Wire.answer("thread-checkpoints", seq: 13))
+        #expect(await eventually { listed(visit) == [point] }, "the answer was taken though a change was told meanwhile")
+        let second = try await next(desk, "GET \(route)")
+        visit.refresh()
+        second.answer(try Wire.answer("thread-checkpoints", seq: 14) { $0["checkpoints"] = [] })
+        #expect(await eventually { listed(visit) == [] })
+    }
+
     /// A Mac's own computer keeps no points (WIRE.md 4zt Y4): the server's words, with nothing to try again or read again.
     @Test func aComputerTheServerKeepsNoPointsOfIsSaidSoWithNothingToTryAgain() async throws {
         let (visit, desk) = visit()

@@ -16,7 +16,7 @@ import SwiftUI
 /// where the server keeps them (not on a person's own Mac, as the computer says of itself), and read again as the stream tells them
 /// changed (`checkpoints.changed`).
 struct ComputerScreen: View {
-    private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection, .checkpoints]
+    private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection]
 
     let session: PhoneSession
     let thread: String
@@ -83,9 +83,7 @@ struct ComputerScreen: View {
         .onChange(of: offers, initial: true) { _, offered in
             if offered, points == nil { points = kept.points(thread) }
         }
-        .onChange(of: store.checkpointsTold[thread]) { _, count in
-            if let count { kept.told(thread, count: count) }
-        }
+        .onAppear { kept.watch(session) }
         .onDisappear { kept.leave(thread) }
         .onChange(of: model?.stand == .running && store.writable && store.openThread == thread, initial: true) { _, ready in
             if stops, ready {

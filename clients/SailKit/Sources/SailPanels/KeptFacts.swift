@@ -181,7 +181,7 @@ extension ChannelThread.Computer {
     /// Whether the server keeps points of it to go back to: not of one on a person's own Mac (`runner_kind` `personal_mac`, WIRE.md 4zt
     /// Y4), whose points it refuses; a computer that names no runner is the server's own, which keeps them.
     public var keepsPoints: Bool {
-        runnerKind != "personal_mac"
+        runnerKind != CompanyRunner.Kind.mac.rawValue
     }
 }
 
@@ -233,6 +233,11 @@ public enum CheckpointWords {
         case 1: "1 file changed since"
         default: "\(count.formatted()) files changed since"
         }
+    }
+
+    /// How many files at least changed since a point, where the server's list is partial: "12+ files changed since".
+    public static func changed(atLeast count: Int) -> String {
+        "\(count.formatted())+ files changed since"
     }
 
     /// A point's page under its title: "Kept 40 min ago".

@@ -45,16 +45,19 @@ extension View {
     }
 }
 
-/// A section's head on a page: small and strong in the secondary ink, a count after it where one is said; a heading to VoiceOver.
+/// A section's head on a page: small and strong in the secondary ink, a count after it where one is said (as a number, or in words
+/// such as "12+" for a count that is a floor); a heading to VoiceOver.
 struct SectionHead: View {
     let title: String
     var count: Int?
+    var counted: String?
     @Environment(\.look) private var look
 
     var body: some View {
+        let said = counted ?? count?.formatted()
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
             Text(title).sailText(.small.weighted(.semibold))
-            if let count { Text(count.formatted()).sailText(.small).monospacedDigit() }
+            if let said { Text(said).sailText(.small).monospacedDigit() }
         }
         .foregroundStyle(Color(look.textSecondary))
         .padding(.horizontal, Look.Space.xl)
@@ -62,7 +65,7 @@ struct SectionHead: View {
         .padding(.bottom, Look.Space.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(said.map { "\(title), \($0)" } ?? title)
         .accessibilityAddTraits(.isHeader)
     }
 }

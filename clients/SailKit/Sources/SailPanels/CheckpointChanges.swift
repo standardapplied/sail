@@ -52,22 +52,37 @@ public struct ChangedSince: Equatable, Sendable {
         partial = answer.truncated
     }
 
-    /// Whether nothing changed since the point.
+    /// Whether nothing changed since the point: never said of a partial list, whose count covers only what the server looked through.
     public var isEmpty: Bool {
-        count == 0 && files.isEmpty
+        count == 0 && files.isEmpty && !partial
+    }
+
+    /// How many changed, after when the point was kept: "12 files changed since"; of a partial list, a floor, "12+ files changed
+    /// since" (WIRE.md does not say the count is whole when the list is cut); nil for a partial list that counted none.
+    public var said: String? {
+        guard partial else { return CheckpointWords.changed(count) }
+        return count == 0 ? nil : CheckpointWords.changed(atLeast: count)
+    }
+
+    /// The count a list's head says: "12", or "12+" of a partial list.
+    public var counted: String {
+        partial ? count.formatted() + "+" : count.formatted()
     }
 }
 
 /// What changed since a thread's kept points (WIRE.md 4zt Y1), each point's read once while a sheet or a page of it shows: one read in
 /// flight a point, its answer kept until the point is let go (``letGo(_:)``), which cancels a read under way. Told the thread's
 /// checkpoints changed (``refresh()``), every point held is read again, what it held shown until the answer: a point whose read is
-/// under way is read once more when it answers, never two at once. A failure is said in the server's words, with ``readAgain(_:)``.
+/// under way is read once more when it answers, never two at once. A failure is said in the server's words, with ``readAgain(_:)``;
+/// a point read again that the server no longer has (`not_found`) is gone (``State/gone``), and not read again.
 @MainActor @Observable
 public final class CheckpointChangesRead {
     public enum State: Equatable, Sendable {
         case reading
         case read(ChangedSince)
         case failed(String)
+        /// The server no longer has the point (deleted elsewhere): nothing to read since it.
+        case gone
     }
 
     public let thread: String
@@ -92,7 +107,7 @@ public final class CheckpointChangesRead {
     /// Reads what changed since point `point`: not again while it is read or held.
     public func read(_ point: String) {
         switch points[point] {
-        case .reading?, .read?: return
+        case .reading?, .read?, .gone?: return
         case .failed?, nil: ask(point)
         }
     }
@@ -105,7 +120,7 @@ public final class CheckpointChangesRead {
 
     /// The thread's checkpoints changed (a restore, a point kept or deleted): every point held is read again, quietly.
     public func refresh() {
-        for point in points.keys {
+        for (point, state) in points where state != .gone {
             if tasks[point] != nil {
                 owed.insert(point)
             } else {
@@ -133,6 +148,11 @@ public final class CheckpointChangesRead {
     /// Whether a read of point `point` is on its way, which a test reads.
     package func asking(_ point: String) -> Bool {
         tasks[point] != nil
+    }
+
+    /// Whether the server answered that it has no such point.
+    static func gone(_ error: SailError) -> Bool {
+        if case let .refused(refusal) = error { refusal.code == .known(.notFound) } else { false }
     }
 
     private func ask(_ point: String, quietly: Bool = false) {
@@ -166,8 +186,13 @@ public final class CheckpointChangesRead {
             let read = State.read(ChangedSince(answer))
             if points[point] != read { points[point] = read }
         case let .failure(error):
-            // A quiet read again that failed leaves what was read standing.
-            if case .read? = points[point] { break }
+            if case .read? = points[point] {
+                // Read again, the point the server no longer has is gone; any other failure leaves what was read standing.
+                guard Self.gone(error) else { break }
+                points[point] = .gone
+                owed.remove(point)
+                return
+            }
             points[point] = .failed(ChatWords.refusal(error) ?? error.description)
         }
         if owed.remove(point) != nil { ask(point, quietly: true) }
