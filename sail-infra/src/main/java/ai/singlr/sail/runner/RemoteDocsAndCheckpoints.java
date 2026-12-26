@@ -7,18 +7,22 @@ package ai.singlr.sail.runner;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.DocumentBackend;
+import ai.singlr.sail.engine.GitPorcelainParser;
 import ai.singlr.sail.engine.IncusDocumentBackend;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.store.RunnerStore;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Worker-side handler for {@code docs.*} and {@code checkpoint.*} runner RPCs. Reuses {@link
@@ -28,6 +32,7 @@ import java.util.Optional;
 public final class RemoteDocsAndCheckpoints {
 
   private static final int MAX_READ_CAP = 10 * 1024 * 1024;
+  private static final int MAX_CHANGED_PATHS_BYTES = 256 * 1024;
 
   private final RunnerStore.Kind kind;
   private final RunnerComputerExecutor computers;
@@ -94,14 +99,24 @@ public final class RemoteDocsAndCheckpoints {
       throws Exception {
     var maxDepth = Math.clamp(intParam(params, "max_depth", 8), 1, 16);
     var maxFiles = Math.clamp(intParam(params, "max_files", 500), 1, 5000);
-    List<DocumentBackend.WorkspaceFile> files =
-        incusDocs != null
-            ? incusDocs.listWorkspaceFiles(container, maxDepth, maxFiles)
-            : LocalWorkspaceFiles.list(computers, project, workspace, maxDepth, maxFiles);
+    DocumentBackend.WorkspaceListing listing;
+    if (incusDocs != null) {
+      listing = incusDocs.listWorkspaceWithChanges(container, maxDepth, maxFiles);
+    } else {
+      var files = LocalWorkspaceFiles.list(computers, project, workspace, maxDepth, maxFiles);
+      var status = LocalWorkspaceFiles.gitStatus(computers, project, workspace);
+      listing =
+          new DocumentBackend.WorkspaceListing(
+              files,
+              status.map(GitPorcelainParser.Status::changedPaths).orElse(Set.of()),
+              status.map(GitPorcelainParser.Status::totalEntries));
+    }
+    var presentPaths = HashSet.<String>newHashSet(listing.files().size());
     var out =
-        files.stream()
+        listing.files().stream()
             .map(
                 f -> {
+                  presentPaths.add(f.relativePath());
                   var m = new LinkedHashMap<String, Object>();
                   m.put("path", f.relativePath());
                   m.put("size_bytes", f.sizeBytes());
@@ -109,7 +124,24 @@ public final class RemoteDocsAndCheckpoints {
                   return (Map<String, Object>) m;
                 })
             .toList();
-    return Map.of("files", out);
+    var boundedChanged = new ArrayList<String>();
+    var changedBytes = 0;
+    for (var path : listing.changedPaths()) {
+      if (!presentPaths.contains(path)) {
+        continue;
+      }
+      var pathBytes = path.getBytes(StandardCharsets.UTF_8).length + 4;
+      if (changedBytes + pathBytes > MAX_CHANGED_PATHS_BYTES) {
+        break;
+      }
+      changedBytes += pathBytes;
+      boundedChanged.add(path);
+    }
+    var body = new LinkedHashMap<String, Object>();
+    body.put("files", out);
+    body.put("changed_files", boundedChanged);
+    listing.changedCount().ifPresent(count -> body.put("changed_count", count));
+    return body;
   }
 
   private Map<String, Object> handleReadCurrent(

@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -21,6 +22,14 @@ public interface DocumentBackend {
   record ListeningPort(int port, String process) {}
 
   record WorkspaceFile(String relativePath, long sizeBytes, Instant modifiedAt) {}
+
+  /** Workspace file listing paired with uncommitted/untracked paths and optional entry count. */
+  record WorkspaceListing(
+      List<WorkspaceFile> files, Set<String> changedPaths, Optional<Integer> changedCount) {
+    public WorkspaceListing(List<WorkspaceFile> files, Set<String> changedPaths) {
+      this(files, changedPaths, Optional.empty());
+    }
+  }
 
   sealed interface FileRead {
 
@@ -78,6 +87,27 @@ public interface DocumentBackend {
       throws IOException, InterruptedException, TimeoutException;
 
   Optional<String> gitHead(String containerName);
+
+  /**
+   * Lists relative workspace paths with uncommitted or untracked git changes. Returns an empty set
+   * when the workspace is not a git repo or cannot be inspected cheaply.
+   */
+  default Set<String> changedFiles(String containerName) {
+    return Set.of();
+  }
+
+  /**
+   * Lists workspace files together with their changed-path set and count in a single backend
+   * round-trip where supported.
+   */
+  default WorkspaceListing listWorkspaceWithChanges(
+      String containerName, int maxDepth, int maxFiles)
+      throws IOException, InterruptedException, TimeoutException {
+    return new WorkspaceListing(
+        listWorkspaceFiles(containerName, maxDepth, maxFiles),
+        changedFiles(containerName),
+        changedFileCount(containerName));
+  }
 
   /**
    * Counts modified, staged, or untracked files in {@code containerName}'s workspace (N5). Returns

@@ -58,6 +58,7 @@ class WireGoldensTest {
   private static final Instant AT = Instant.parse("2026-11-11T09:00:00.656Z");
   private static final Pattern UUID =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+  private static final Pattern CHECKPOINT_SNAPSHOT = Pattern.compile("cp-(\\d{14})-[0-9a-f]{8}");
   private static final String ADA_ID = "fde_00000000000000000000000000000001";
   private static final String BOB_ID = "fde_00000000000000000000000000000002";
   private static final String SERVER_ID = "00000000000000000000000000000001";
@@ -257,6 +258,7 @@ class WireGoldensTest {
           turnDir.resolve("company-agents-s"), recorder, ADA_ID, BOB_ID);
       SearchTWireGoldens.record(turnDir.resolve("search-t"), recorder, ADA_ID, BOB_ID);
       ArtifactsWireGoldens.recordWidgets(turnDir.resolve("widgets-r1"), recorder, ADA_ID, BOB_ID);
+      WPhoneEngineeringWireGoldens.record(turnDir.resolve("w-phone-eng"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -629,6 +631,7 @@ class WireGoldensTest {
     private final String realServerId;
     private final Map<String, String> pinned = new LinkedHashMap<>();
     private final Map<String, String> uuids = new LinkedHashMap<>();
+    private final Map<String, String> snapshots = new LinkedHashMap<>();
     private final TreeMap<String, String> goldens = new TreeMap<>();
 
     private Recorder(MessagingServerFixture fixture, String realServerId) {
@@ -729,6 +732,14 @@ class WireGoldensTest {
             renamed.replace(
                 ComputerRules.nameOf(entry.getKey()), ComputerRules.nameOf(entry.getValue()));
       }
+      renamed =
+          CHECKPOINT_SNAPSHOT
+              .matcher(renamed)
+              .replaceAll(
+                  found ->
+                      snapshots.computeIfAbsent(
+                          found.group(),
+                          s -> String.format("cp-%s-%08x", found.group(1), snapshots.size() + 1)));
       return renamed;
     }
   }

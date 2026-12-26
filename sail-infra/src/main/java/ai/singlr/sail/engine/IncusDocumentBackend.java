@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -368,6 +369,51 @@ public final class IncusDocumentBackend implements DocumentBackend {
       return Optional.empty();
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
+      return Optional.empty();
+    }
+  }
+
+  @Override
+  public Set<String> changedFiles(String containerName) {
+    return readGitStatus(containerName)
+        .map(GitPorcelainParser.Status::changedPaths)
+        .orElse(Set.of());
+  }
+
+  @Override
+  public WorkspaceListing listWorkspaceWithChanges(String containerName, int maxDepth, int maxFiles)
+      throws IOException {
+    var files = listWorkspaceFiles(containerName, maxDepth, maxFiles);
+    var status = readGitStatus(containerName);
+    return new WorkspaceListing(
+        files,
+        status.map(GitPorcelainParser.Status::changedPaths).orElse(Set.of()),
+        status.map(GitPorcelainParser.Status::totalEntries));
+  }
+
+  private Optional<GitPorcelainParser.Status> readGitStatus(String containerName) {
+    var cmd =
+        ContainerExec.asDevUser(
+            containerName,
+            List.of(
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.pager=cat",
+                "-C",
+                ContainerExec.DEV_WORKSPACE,
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "-z"));
+    try (var stream = shell.stream(cmd)) {
+      var raw = stream.readNBytes(MAX_LISTING_BYTES + 1);
+      if (raw.length > MAX_LISTING_BYTES) {
+        return Optional.empty();
+      }
+      return Optional.of(GitPorcelainParser.parseStatus(raw));
+    } catch (IOException ignored) {
       return Optional.empty();
     }
   }

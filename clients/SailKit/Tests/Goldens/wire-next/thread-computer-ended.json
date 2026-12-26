@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000169/computer"
+  },
+  "response": {
+    "body": {
+      "ended": {
+        "reason": "An agent is working in this thread's computer: stop its turn first.",
+        "verb": "stop"
+      },
+      "kind": "workspace",
+      "project": "acme",
+      "runner_id": "run_00000000000070008000000000000011",
+      "runner_kind": "personal_mac",
+      "runner_name": "studio-mini",
+      "schema_version": 1,
+      "since": "2026-11-27T09:00:00.000Z",
+      "state": "running",
+      "template_version": "v2",
+      "workspace": "t-00000169"
+    },
+    "headers": {
+      "seq": "14"
+    },
+    "status": 200
+  }
+}

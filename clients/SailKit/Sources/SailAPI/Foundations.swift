@@ -5,6 +5,7 @@ extension Route {
     package static let companyAgents = ["v1", "company", "agents"]
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
+    package static let personalSkills = ["v1", "me", "skills"]
     package static let integrations = ["v1", "integrations"]
     package static let runners = ["v1", "runners"]
 }
@@ -437,8 +438,8 @@ public struct Skills: Codable, Equatable, Sendable {
     }
 }
 
-/// A company skill as Configure lists it: its name, what it is for, and whether every channel takes it; and, for its own page, what
-/// it says to an agent (its Markdown), its version, and who changed it last and when.
+/// A company or personal skill as Configure lists it: its name, what it is for, and whether every channel takes it; and, for its own
+/// page, what it says to an agent (its Markdown), its version, and who changed it last (`updatedByName`, W4) and when.
 public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let slug: String
@@ -448,11 +449,12 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let content: String?
     public let version: Int?
     public let updatedBy: String?
+    public let updatedByName: String?
     public let updatedAt: Date?
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool, content: String? = nil, version: Int? = nil,
-        updatedBy: String? = nil, updatedAt: Date? = nil
+        updatedBy: String? = nil, updatedByName: String? = nil, updatedAt: Date? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -462,6 +464,7 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
         self.content = content
         self.version = version
         self.updatedBy = updatedBy
+        self.updatedByName = updatedByName
         self.updatedAt = updatedAt
     }
 
@@ -470,6 +473,7 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
         case autoAttach = "auto_attach"
         case content = "content_md"
         case updatedBy = "updated_by"
+        case updatedByName = "updated_by_name"
         case updatedAt = "updated_at"
     }
 }
@@ -567,7 +571,7 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
 /// one, so a list of that kind is read again.
 public struct FoundationChange: Codable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case routine, skill, integration, agent
+        case routine, skill, integration, agent, connector
     }
 
     public let kind: Open<Kind>
@@ -644,6 +648,11 @@ extension Endpoint where Response == NoContent {
 extension Endpoint where Response == Skills {
     public static var skills: Self {
         Self(.get, Route.skills)
+    }
+
+    /// The caller's own personal skills (`GET /v1/me/skills`, WIRE.md 4x, W2).
+    public static var personalSkills: Self {
+        Self(.get, Route.personalSkills)
     }
 }
 

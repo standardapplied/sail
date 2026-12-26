@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000164/documents/diff?path=data/huge.txt"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "request_too_large",
+        "field_errors": [],
+        "message": "Document exceeds the 2 MiB diff size limit."
+      },
+      "schema_version": 1
+    },
+    "status": 413
+  }
+}

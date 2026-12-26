@@ -70,7 +70,9 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(body.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000057", slug: "release-notes", name: "Release Notes",
             description: "Draft user-facing release notes from merged commits.", autoAttach: true,
-            content: "# Release Notes\n\nSummarize user-visible changes concisely.", version: 1, updatedBy: "ada",
+            content: "# Release Notes
+
+Summarize user-visible changes concisely.", version: 1, updatedBy: "ada", updatedByName: "Ada Lovelace",
             updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         )])
         #expect(try await served("skills-empty").send(.skills).skills.isEmpty)
@@ -108,5 +110,42 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(try SailJSON.decode(FoundationChange.self, from: object, route: "foundations.changed") == FoundationChange(kind: .known(.skill), id: "00000000-0000-7000-8000-000000000057"))
         #expect(try decode(#"{"kind":"agent","id":"claude-code"}"#) == FoundationChange(kind: .known(.agent), id: "claude-code"))
         #expect(try decode(#"{"kind":"portal","id":"p1"}"#).kind == .unknown("portal"))
+    }
+
+    /// Section W (`W1`–`W8`): connector `foundations.changed`, `GET /v1/me/skills`, draining runner,
+    /// `updated_by_name`, computer `ended`, and remote-runner `runner_name` on `computer.changed`.
+    @Test func w1ToW8RecordedPhoneEngineeringViewsDecodeCleanly() async throws {
+        let connFrame = try #require(try Goldens.object("wire-next/stream-foundations-changed-connector.json")["data"] as? [String: Any])
+        let connObj = try JSONSerialization.data(withJSONObject: try #require(connFrame["object"]))
+        #expect(try SailJSON.decode(FoundationChange.self, from: connObj, route: "foundations.changed") == FoundationChange(
+            kind: .known(.connector), id: "00000000-0000-7000-8000-000000000162"
+        ))
+
+        #expect(Endpoint.personalSkills.request.route == "GET /v1/me/skills")
+        let emptySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills-empty", in: "wire-next")]), token: "tok").send(.personalSkills)
+        #expect(emptySkills.skills.isEmpty)
+        let mySkills = try await SailClient(transport: RecordedServer([try Exchange("me-skills", in: "wire-next")]), token: "tok").send(.personalSkills)
+        #expect(mySkills.skills == [Skill(
+            id: "00000000-0000-7000-8000-000000000163", slug: "pr-checklist", name: "PR Checklist",
+            description: "Personal review checks before merging.", autoAttach: false, updatedByName: "Bob"
+        )])
+
+        let draining = try await SailClient(transport: RecordedServer([try Exchange("runners-draining", in: "wire-next")]), token: "tok").send(.runners)
+        #expect(draining.runners == [CompanyRunner(
+            id: "run_00000000000070008000000000000010", name: "cloud-eu-2", kind: .known(.cloud),
+            status: .unknown("draining"), activeComputers: 2, maxComputers: 8
+        )])
+
+        let endedExchange = try Exchange("thread-computer-ended", in: "wire-next")
+        let ended = try await SailClient(transport: RecordedServer([endedExchange]), token: "tok").send(
+            .threadComputer("00000000-0000-7000-8000-000000000169")
+        )
+        #expect(ended.ended == ThreadComputer.Ended(verb: "stop", reason: "An agent is working in this thread's computer: stop its turn first."))
+        #expect(ended.runnerID == "run_00000000000070008000000000000011" && ended.runnerName == "studio-mini" && ended.runnerKind == "personal_mac")
+
+        let changedFrame = try #require(try Goldens.object("wire-next/stream-computer-changed-remote-runner.json")["data"] as? [String: Any])
+        let changedObj = try JSONSerialization.data(withJSONObject: try #require(changedFrame["object"]))
+        let computer = try SailJSON.decode(ChannelThread.Computer.self, from: changedObj, route: "computer.changed")
+        #expect(computer.runnerID == "run_00000000000070008000000000000011" && computer.runnerName == "studio-mini" && computer.runnerKind == "personal_mac")
     }
 }

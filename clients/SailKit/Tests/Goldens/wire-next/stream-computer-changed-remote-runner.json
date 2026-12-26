@@ -1,0 +1,19 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000168",
+    "object": {
+      "kind": "workspace",
+      "runner_id": "run_00000000000070008000000000000011",
+      "runner_kind": "personal_mac",
+      "runner_name": "studio-mini",
+      "since": "2026-11-27T09:00:00.000Z",
+      "state": "running",
+      "template_version": "v2"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000169",
+    "type": "computer.changed"
+  },
+  "event": "change",
+  "id": 13
+}

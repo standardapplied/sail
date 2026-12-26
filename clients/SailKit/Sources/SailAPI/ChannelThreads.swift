@@ -342,14 +342,24 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         public let templateCurrent: String?
         public let since: Date?
         public let changedFiles: Int?
+        public let runnerID: String?
+        public let runnerName: String?
+        public let runnerKind: String?
 
-        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil, changedFiles: Int? = nil) {
+        public init(
+            kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil,
+            templateCurrent: String? = nil, since: Date? = nil, changedFiles: Int? = nil,
+            runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil
+        ) {
             self.kind = kind
             self.state = state
             self.templateVersion = templateVersion
             self.templateCurrent = templateCurrent
             self.since = since
             self.changedFiles = changedFiles
+            self.runnerID = runnerID
+            self.runnerName = runnerName
+            self.runnerKind = runnerKind
         }
 
         public enum Kind: String, CaseIterable, Sendable {
@@ -366,6 +376,9 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case templateVersion = "template_version"
             case templateCurrent = "template_current"
             case changedFiles = "changed_files"
+            case runnerID = "runner_id"
+            case runnerName = "runner_name"
+            case runnerKind = "runner_kind"
         }
     }
 
@@ -574,6 +587,29 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     public let workspace: String
     public let reason: String?
     public let ended: Ended?
+    public let runnerID: String?
+    public let runnerName: String?
+    public let runnerKind: String?
+
+    public init(
+        kind: Open<ChannelThread.Computer.Kind>, state: Open<ChannelThread.Computer.State>,
+        templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil,
+        project: String, workspace: String, reason: String? = nil, ended: Ended? = nil,
+        runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil
+    ) {
+        self.kind = kind
+        self.state = state
+        self.templateVersion = templateVersion
+        self.templateCurrent = templateCurrent
+        self.since = since
+        self.project = project
+        self.workspace = workspace
+        self.reason = reason
+        self.ended = ended
+        self.runnerID = runnerID
+        self.runnerName = runnerName
+        self.runnerKind = runnerKind
+    }
 
     public struct Ended: Codable, Equatable, Sendable {
         public let verb: String
@@ -593,6 +629,9 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
         case kind, state, since, project, workspace, reason, ended
         case templateVersion = "template_version"
         case templateCurrent = "template_current"
+        case runnerID = "runner_id"
+        case runnerName = "runner_name"
+        case runnerKind = "runner_kind"
     }
 }
 

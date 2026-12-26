@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.LineDiff;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.DocumentBackend;
@@ -31,7 +30,7 @@ final class DocumentDiffService {
   static final String NOT_OWNER = "Only this thread's owner may inspect its documents.";
   static final String NOT_RUNNING = "This thread's computer is not running.";
   static final int MAX_DEPTH = 6;
-  static final int MAX_FILES = 500;
+  static final int MAX_SCAN_FILES = 4_000;
   static final int MAX_DIFF_BYTES = 2 * 1024 * 1024;
   private static final int MAX_PATH_LENGTH = 1024;
 
@@ -65,7 +64,7 @@ final class DocumentDiffService {
     }
 
     static DocumentKind classify(String relativePath) {
-      var name = fileName(relativePath).toLowerCase(Locale.ROOT);
+      var name = DocumentSearch.fileName(relativePath).toLowerCase(Locale.ROOT);
       if (name.equals("dockerfile") || name.equals("makefile")) {
         return CODE;
       }
@@ -124,15 +123,18 @@ final class DocumentDiffService {
   }
 
   ApiResponse listDocuments(String personId, HttpExchange exchange, Map<String, String> params) {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, Set.of("q", "limit"));
+    var tokens = DocumentSearch.parseQuery(query.get("q"));
+    var limit = DocumentSearch.parseLimit(query.get("limit"));
     var threadId = params.get("thread");
     var running =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
-    var listed = readListing(running.container());
-    PortalsAndDocs.refreshChangedFiles(stores, threadId, backend, running.container());
-    var docs = listed.stream().map(DocumentDiffService::fileToMap).toList();
-    var body = new LinkedHashMap<String, Object>();
-    body.put("documents", docs);
+    var listing = readListing(running.container());
+    PortalsAndDocs.updateChangedFiles(stores, threadId, listing.changedCount());
+    var body =
+        DocumentSearch.listBody(
+            listing, tokens, limit, MAX_SCAN_FILES, path -> DocumentKind.classify(path).wire());
     var latest = checkpoints.list(threadId);
     if (!latest.isEmpty()) {
       body.put("latest_checkpoint", latest.getFirst().toMap());
@@ -216,10 +218,10 @@ final class DocumentDiffService {
     };
   }
 
-  private List<DocumentBackend.WorkspaceFile> readListing(String container) {
+  private DocumentBackend.WorkspaceListing readListing(String container) {
     return runBackend(
         "list workspace documents",
-        () -> backend.listWorkspaceFiles(container, MAX_DEPTH, MAX_FILES));
+        () -> backend.listWorkspaceWithChanges(container, MAX_DEPTH, MAX_SCAN_FILES + 1));
   }
 
   private static <T> T runBackend(String action, BackendCall<T> call) {
@@ -295,20 +297,5 @@ final class DocumentDiffService {
       map.put("new_line", line.newLine());
     }
     return map;
-  }
-
-  private static Map<String, Object> fileToMap(DocumentBackend.WorkspaceFile file) {
-    var map = new LinkedHashMap<String, Object>();
-    map.put("path", file.relativePath());
-    map.put("name", fileName(file.relativePath()));
-    map.put("kind", DocumentKind.classify(file.relativePath()).wire());
-    map.put("size_bytes", file.sizeBytes());
-    map.put("modified_at", DateTimeUtils.format(file.modifiedAt()));
-    return map;
-  }
-
-  private static String fileName(String relativePath) {
-    var slash = relativePath.lastIndexOf('/');
-    return slash >= 0 ? relativePath.substring(slash + 1) : relativePath;
   }
 }

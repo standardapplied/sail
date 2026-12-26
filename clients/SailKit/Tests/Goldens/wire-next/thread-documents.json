@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000164/documents"
+  },
+  "response": {
+    "body": {
+      "documents": [
+        {
+          "changed": true,
+          "kind": "code",
+          "modified_at": "2026-11-11T08:55:00.000Z",
+          "name": "App.swift",
+          "path": "src/App.swift",
+          "size_bytes": 240
+        },
+        {
+          "changed": false,
+          "kind": "markdown",
+          "modified_at": "2026-11-11T08:55:00.000Z",
+          "name": "README.md",
+          "path": "README.md",
+          "size_bytes": 128
+        },
+        {
+          "changed": false,
+          "kind": "markdown",
+          "modified_at": "2026-11-11T08:55:00.000Z",
+          "name": "app-guide.md",
+          "path": "docs/app-guide.md",
+          "size_bytes": 512
+        },
+        {
+          "changed": false,
+          "kind": "code",
+          "modified_at": "2026-11-11T08:55:00.000Z",
+          "name": "AppTests.swift",
+          "path": "src/AppTests.swift",
+          "size_bytes": 190
+        },
+        {
+          "changed": false,
+          "kind": "other",
+          "modified_at": "2026-11-11T08:55:00.000Z",
+          "name": "huge.txt",
+          "path": "data/huge.txt",
+          "size_bytes": 3000000
+        }
+      ],
+      "latest_checkpoint": {
+        "created_at": "2026-12-14T22:00:00.000Z",
+        "created_by": "fde_00000000000000000000000000000001",
+        "git_head": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "id": "cp_00000000-0000-7000-8000-000000000165",
+        "kind": "manual",
+        "label": "Before widget refactor",
+        "snapshot_name": "cp-20261214220000-00000001",
+        "thread_id": "00000000-0000-7000-8000-000000000164"
+      },
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

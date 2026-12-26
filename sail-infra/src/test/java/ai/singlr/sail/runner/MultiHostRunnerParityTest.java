@@ -41,6 +41,7 @@ import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -241,6 +242,32 @@ class MultiHostRunnerParityTest {
     var brought = executor.bringUp("acme", "ws-1", threadId, "Test", false, Map.of());
     var wsDir = Path.of((String) brought.get("path"));
     Files.writeString(wsDir.resolve("README.md"), "# Remote Hello\n");
+    Files.createDirectories(wsDir.resolve("node_modules/pkg"));
+    Files.writeString(wsDir.resolve("node_modules/pkg/index.js"), "ignored\n");
+    Files.createDirectories(wsDir.resolve("target"));
+    Files.writeString(wsDir.resolve("target/out.class"), "ignored\n");
+    // Initialize git repo so docs.list exercises real git status -z + changed_count over WS RPC.
+    new ProcessBuilder("git", "init", "-q").directory(wsDir.toFile()).start().waitFor();
+    new ProcessBuilder("git", "config", "user.email", "ada@example.com")
+        .directory(wsDir.toFile())
+        .start()
+        .waitFor();
+    new ProcessBuilder("git", "config", "user.name", "Ada")
+        .directory(wsDir.toFile())
+        .start()
+        .waitFor();
+    Files.writeString(wsDir.resolve(".gitignore"), "node_modules/\ntarget/\n.sail-thread\n");
+    Files.writeString(wsDir.resolve("gone.txt"), "delete me\n");
+    new ProcessBuilder("git", "add", ".gitignore", "README.md", "gone.txt")
+        .directory(wsDir.toFile())
+        .start()
+        .waitFor();
+    new ProcessBuilder("git", "commit", "-q", "-m", "init")
+        .directory(wsDir.toFile())
+        .start()
+        .waitFor();
+    Files.delete(wsDir.resolve("gone.txt"));
+    Files.writeString(wsDir.resolve("notes.md"), "untracked\n");
 
     var chats =
         new LocalRunnerChatExecutor(RunnerStore.Kind.PERSONAL_MAC, executor::workspaceDirectory);
@@ -352,9 +379,12 @@ class MultiHostRunnerParityTest {
             }
           };
       var compositeDocs = new CompositeDocumentBackend(failingLocal, runners, registry);
-      var files = compositeDocs.listWorkspaceFiles("acme-ws-1", 4, 100);
-      assertEquals(1, files.size());
-      assertEquals("README.md", files.getFirst().relativePath());
+      var listing = compositeDocs.listWorkspaceWithChanges("acme-ws-1", 4, 100);
+      var filePaths =
+          listing.files().stream().map(DocumentBackend.WorkspaceFile::relativePath).toList();
+      assertEquals(Set.of(".gitignore", "README.md", "notes.md"), Set.copyOf(filePaths));
+      assertEquals(Set.of("notes.md"), listing.changedPaths());
+      assertEquals(Optional.of(2), listing.changedCount());
       var read = compositeDocs.readCurrentFile("acme-ws-1", "README.md", 4096);
       var present = assertInstanceOf(DocumentBackend.FileRead.Present.class, read);
       assertEquals("# Remote Hello\n", new String(present.bytes(), StandardCharsets.UTF_8));

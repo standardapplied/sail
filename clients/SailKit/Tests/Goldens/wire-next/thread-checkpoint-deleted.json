@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000164/computer/checkpoints/cp_00000000-0000-7000-8000-000000000165"
+  },
+  "response": {
+    "body": {
+      "id": "cp_00000000-0000-7000-8000-000000000165",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "17"
+    },
+    "status": 200
+  }
+}
