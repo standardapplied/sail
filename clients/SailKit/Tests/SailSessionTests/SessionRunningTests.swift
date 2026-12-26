@@ -301,14 +301,15 @@ private func held(_ bench: Bench) -> [String] {
         await bench.until { !bench.store.forgot(thread: late) }
     }
 
-    /// A newer `counts.changed` `running_turns` is preserved when a stale `/v1/me` response arrives at an earlier cursor.
+    /// A newer `counts.changed` `running_turns` and `unread_threads` are preserved when a stale `/v1/me` response arrives at an earlier cursor.
     @Test func countsChangedRunningTurnsSurvivesStaleMeRead() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
-        stream.write(try Wire.frame("counts-changed", id: 22) { $0["object"] = ["running": 2, "running_turns": 1, "tasks_open": 0] })
-        await bench.until { bench.store.me?.runningTurns == 1 && bench.store.me?.running == 2 }
+        stream.write(try Wire.frame("counts-changed", id: 22) { $0["object"] = ["running": 2, "running_turns": 1, "tasks_open": 0, "unread_threads": 4] })
+        await bench.until { bench.store.me?.runningTurns == 1 && bench.store.me?.running == 2 && bench.store.me?.unreadThreads == 4 }
         let staleMe = try SailJSON.decode(Me.self, from: try Exchange("me", in: "wire").body, route: "GET /v1/me")
+        #expect(staleMe.unreadThreads == 1)
         bench.store.hold(staleMe, at: Cursor(10))
-        #expect(bench.store.me?.running == 2 && bench.store.me?.runningTurns == 1)
+        #expect(bench.store.me?.running == 2 && bench.store.me?.runningTurns == 1 && bench.store.me?.unreadThreads == 4)
     }
 }

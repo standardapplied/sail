@@ -71,16 +71,20 @@ private final class Arrived: Sendable {
         #expect(try Endpoint.artifacts(thread: thread).decode(try page(["artifacts": []])).next == nil, "the last page names no next")
     }
 
-    /// Every artifact the person may see, newest change first, is the same route with no query (WIRE.md 4za): its page is the one the
-    /// recorded search answers, read with its next cursor.
-    @Test func everyArtifactIsAskedWithNoQueryAPageAtATime() throws {
+    /// Every artifact the person may see, newest change first, is the same route with no query (WIRE.md 4za, 4zs): its recorded
+    /// first and next pages decode with `next_cursor` and carry company, channel, and thread scopes in `updated_at DESC` order.
+    @Test func everyArtifactIsAskedWithNoQueryAPageAtATime() async throws {
         #expect(Endpoint.artifacts(limit: 50).request.route == "GET /v1/artifacts?limit=50")
         #expect(Endpoint.artifacts(cursor: "1764234000000:art_q1", limit: 50).request.route == "GET /v1/artifacts?limit=50&cursor=1764234000000%3Aart_q1")
-        let recorded = try Exchange("artifacts-search", in: "wire-next")
-        let read = try Endpoint.artifacts().decode(HTTPResponse(status: 200, headers: ["seq": "9"], body: recorded.body))
-        #expect(read.artifacts.map(\.title) == ["Northwind Q4 board model", "Northwind Q4 executive summary"])
-        let next = try Endpoint.artifacts().decode(try page(["artifacts": [artifactJSON()], "next_cursor": "1764234000000:art_q1"]))
-        #expect(next.next == "1764234000000:art_q1")
+        let first = try Exchange("artifacts-first-page", in: "wire-next")
+        let next = try Exchange("artifacts-next-page", in: "wire-next")
+        let (page1, seq1) = try await SailClient(transport: RecordedServer([first]), token: "tok").read(.artifacts(limit: 2))
+        #expect(page1.artifacts.map(\.title) == ["Company style guide", "Q1 revenue forecast"])
+        #expect(page1.artifacts.map(\.scope) == [.known(.company), .known(.channel)] && seq1 > Cursor(0))
+        let cursor = try #require(page1.next)
+        let (page2, seq2) = try await SailClient(transport: RecordedServer([next]), token: "tok").read(.artifacts(cursor: cursor, limit: 2))
+        #expect(page2.artifacts.map(\.title) == ["Launch checklist"] && page2.artifacts.map(\.scope) == [.known(.thread)])
+        #expect(page2.next == nil && seq2 == seq1)
     }
 
     @Test func everyKeyTheServerWritesButItsMetaAndContentURLIsWrittenBack() throws {

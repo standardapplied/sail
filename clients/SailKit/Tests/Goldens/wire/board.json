@@ -11,7 +11,7 @@
             "00000000-0000-7000-8000-000000000021"
           ],
           "thread": {
-            "activity": 7,
+            "activity": 8,
             "channel_id": "00000000-0000-7000-8000-000000000022",
             "client_id": "th-task-2",
             "computer": {
@@ -50,7 +50,7 @@
       "schema_version": 1
     },
     "headers": {
-      "seq": "11"
+      "seq": "13"
     },
     "status": 200
   }

@@ -58,6 +58,7 @@ final class MessagingViews {
     body.put("tasks_open", value.tasksOpen());
     body.put("running", value.running());
     body.put("running_turns", value.runningTurns());
+    body.put("unread_threads", value.unreadThreads());
     return positioned(body, positioned.seq());
   }
 

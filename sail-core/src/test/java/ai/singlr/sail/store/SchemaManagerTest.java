@@ -1532,10 +1532,24 @@ class SchemaManagerTest {
                 "EXPLAIN QUERY PLAN " + CountsChanged.COUNTS_IF_VISIBLE_SQL,
                 row -> row.text(3),
                 "t1",
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.READ_VIEWERS_OF_ROOT_THREAD_SQL,
+                row -> row.text(3),
+                "t1",
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.NEW_CHANNEL_THREAD_VIEWERS_SQL,
+                row -> row.text(3),
+                "c1",
                 "fde_ada"))) {
       assertTrue(
           check.stream()
-              .filter(p -> !p.equals("SCAN active") && !p.equals("SCAN open_tasks"))
+              .filter(
+                  p ->
+                      !p.equals("SCAN active")
+                          && !p.equals("SCAN open_tasks")
+                          && !p.equals("SCAN unread_threads"))
               .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
           "CountsChanged query must not full-scan or temp-sort: " + check);
     }

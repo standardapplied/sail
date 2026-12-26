@@ -59,7 +59,7 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 12,
+          "activity": 14,
           "channel_id": "00000000-0000-7000-8000-000000000091",
           "channel_name": "acme",
           "id": "00000000-0000-7000-8000-000000000092",
@@ -93,7 +93,7 @@
       ]
     },
     "headers": {
-      "seq": "23"
+      "seq": "28"
     },
     "status": 200
   }

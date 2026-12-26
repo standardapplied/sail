@@ -1,0 +1,1 @@
+- **Live unread-thread count and Home wire goldens (`X1–X4`).** Add `unread_threads` (the caller's visible unread root threads across channels, capped at 1,000) to `GET /v1/me` and personal `counts.changed` stream frames, keep `SailKit` in sync, and record `wire-next/` goldens for plain `GET /v1/artifacts` pagination and `GET /v1/threads?filter=unread`.

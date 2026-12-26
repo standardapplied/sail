@@ -5,11 +5,11 @@
   },
   "response": {
     "body": {
-      "next": "MjU",
+      "next": "MzE",
       "schema_version": 1,
       "threads": [
         {
-          "activity": 25,
+          "activity": 31,
           "channel_id": "00000000-0000-7000-8000-000000000001",
           "client_id": "th-2",
           "computer": {
@@ -36,7 +36,7 @@
       ]
     },
     "headers": {
-      "seq": "25"
+      "seq": "32"
     },
     "status": 200
   }

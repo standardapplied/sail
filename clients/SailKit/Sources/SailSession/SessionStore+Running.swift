@@ -132,7 +132,7 @@ extension SessionStore {
         let told = try change.object(Counts.self)
         guard let me, runningAt.map({ change.id > $0 }) ?? true else { return [] }
         runningAt = change.id
-        self.me = me.running(told.running, tasksOpen: told.tasksOpen, runningTurns: told.runningTurns)
+        self.me = me.running(told.running, tasksOpen: told.tasksOpen, runningTurns: told.runningTurns, unreadThreads: told.unreadThreads)
         if let running = runningThreads, running.at != nil, !running.more, running.threads.count != told.running, !asking.contains(Asked(scope: .running)) {
             readRunningFirstPage()
         }
@@ -144,11 +144,13 @@ extension SessionStore {
         let running: Int
         let runningTurns: Int?
         let tasksOpen: Int
+        let unreadThreads: Int?
 
         private enum CodingKeys: String, CodingKey {
             case running
             case runningTurns = "running_turns"
             case tasksOpen = "tasks_open"
+            case unreadThreads = "unread_threads"
         }
     }
 }

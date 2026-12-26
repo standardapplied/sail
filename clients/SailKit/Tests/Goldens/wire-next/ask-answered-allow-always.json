@@ -20,7 +20,7 @@
         "unread": false
       },
       "client_id": "ans-k3-always",
-      "event": 34,
+      "event": 39,
       "id": "00000000-0000-7000-8000-000000000070.5",
       "kind": "answer",
       "schema_version": 1,
@@ -28,7 +28,7 @@
       "thread_id": "00000000-0000-7000-8000-000000000070"
     },
     "headers": {
-      "seq": "40"
+      "seq": "46"
     },
     "status": 201
   }

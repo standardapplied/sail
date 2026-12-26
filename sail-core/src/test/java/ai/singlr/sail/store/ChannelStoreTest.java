@@ -233,7 +233,7 @@ class ChannelStoreTest {
 
     var eventsBeforeRemove = eventCount();
     channels.removeMember(ada, channel.id(), bob);
-    assertEquals(eventsBeforeRemove + 2, eventCount());
+    assertEquals(eventsBeforeRemove + 3, eventCount());
 
     var membersAfterRemove = channels.members(ada, channel.id()).value();
     var expectedMembers =
@@ -255,7 +255,7 @@ class ChannelStoreTest {
     channels.removeMember(ada, channel.id(), bob);
     channels.removeMember(ada, channel.id(), admin);
     assertEquals(
-        eventsBeforeRemove + 2,
+        eventsBeforeRemove + 3,
         eventCount(),
         "removing someone already left or never a member writes nothing");
 
@@ -522,7 +522,7 @@ class ChannelStoreTest {
     var eventsBefore = eventCount();
     var marked = channels.readChannel(bob, channel.id(), position(db));
     assertFalse(marked.value().channel().unread());
-    assertEquals(eventsBefore + 1, eventCount());
+    assertEquals(eventsBefore + 2, eventCount());
     assertFalse(channels.me(bob).value().channels().getFirst().unread());
 
     var listed = threads.threads(bob, channel.id(), null, null).value().threads();
@@ -532,7 +532,9 @@ class ChannelStoreTest {
     assertEquals(t1.id(), listed.get(1).id());
     assertEquals(1L, listed.get(1).lastReadSeq());
 
-    var lastEvent = readEvents().getLast();
+    var channelEvents = readEvents();
+    var lastEvent = channelEvents.get(channelEvents.size() - 2);
+    assertEquals("counts.changed", channelEvents.getLast().get("type"));
     assertEquals("channel.changed", lastEvent.get("type"));
     assertEquals(bob, lastEvent.get("person_id"));
     assertEquals(

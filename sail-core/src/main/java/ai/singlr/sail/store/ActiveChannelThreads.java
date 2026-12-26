@@ -24,6 +24,26 @@ public final class ActiveChannelThreads {
 
   private static final int HYDRATE_BATCH_SIZE = 200;
 
+  /** Cap on server-computed cross-channel {@code unread_threads} counts (X1). */
+  static final int UNREAD_THREADS_COUNT_CAP = 1_000;
+
+  /**
+   * Count of unread root threads across active non-archived channels for person {@code ?1},
+   * matching {@code GET /v1/threads?filter=unread} and capped at {@link #UNREAD_THREADS_COUNT_CAP}.
+   */
+  static final String UNREAD_THREADS_COUNT_SQL =
+      "SELECT COUNT(*) FROM ("
+          + "SELECT 1"
+          + " FROM channel_members m"
+          + " JOIN channels c ON c.id = m.channel_id AND c.archived_at IS NULL"
+          + " JOIN threads t ON t.channel_id = m.channel_id AND t.activity > m.unread_above"
+          + " WHERE m.member_id = ?1 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.unread("?1", "m.read_through")
+          + " LIMIT "
+          + UNREAD_THREADS_COUNT_CAP
+          + ") unread_threads";
+
   static final String UNREAD_FIRST_SQL =
       "SELECT t.id"
           + " FROM channel_members m"

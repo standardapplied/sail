@@ -259,6 +259,7 @@ class WireGoldensTest {
       SearchTWireGoldens.record(turnDir.resolve("search-t"), recorder, ADA_ID, BOB_ID);
       ArtifactsWireGoldens.recordWidgets(turnDir.resolve("widgets-r1"), recorder, ADA_ID, BOB_ID);
       WPhoneEngineeringWireGoldens.record(turnDir.resolve("w-phone-eng"), recorder, ADA_ID, BOB_ID);
+      XHomeCountsAndGoldens.record(turnDir.resolve("x-home-counts"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

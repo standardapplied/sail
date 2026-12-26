@@ -70,14 +70,14 @@ private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:0
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
     "channel-created": { try wrote(try await $0.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))) },
-    "channel-read": { try wrote(try await $0.send(.readChannel(channel, upTo: Cursor(8)))) },
+    "channel-read": { try wrote(try await $0.send(.readChannel(channel, upTo: Cursor(9)))) },
     "channel-members": { try wrote(try await $0.send(.members(channel: channel))) },
     "channel-candidates": { try wrote(try await $0.send(.candidates(channel: channel))) },
     "channel-member-added": { try wrote(try await $0.send(.addMember(bob, channel: channel))) },
     "channel-member-removed": { _ = try await $0.send(.removeMember(bob, channel: channel)); return Data() },
     "channel-threads": { try wrote(try await $0.send(.threads(channel: channel, limit: 50))) },
     "channel-threads-first-page": { try wrote(try await $0.send(.threads(channel: channel, limit: 1))) },
-    "channel-threads-next-page": { try wrote(try await $0.send(.threads(channel: channel, before: "MjU", limit: 1))) },
+    "channel-threads-next-page": { try wrote(try await $0.send(.threads(channel: channel, before: "MzE", limit: 1))) },
     "running-paged": { try wrote(try await $0.send(.running(limit: 1))) },
     "search-all": { try wrote(try await $0.send(.search("Northwind"))) },
     "search-all-with-artifacts": { try wrote(try await $0.send(.search("Northwind", limit: 1))) },
@@ -316,7 +316,7 @@ private let app = Channel(
 private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMessage {
     ChannelMessage(
         id: "\(thread).\(seq)", clientID: ClientID(rawValue: clientID), threadID: thread, seq: seq, author: ada, at: instant,
-        kind: .known(.text), text: text, event: seq == 1 ? 5 : 7
+        kind: .known(.text), text: text, event: seq == 1 ? 5 : 8
     )
 }
 
@@ -392,9 +392,9 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(me == Me(
             person: .init(id: bob, name: "Bob", role: .known(.member)), server: .init(id: "00000000000000000000000000000001"),
             channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true, needsYou: false, notifications: .known(.all), pinned: false)],
-            inboxOpen: 0, tasksOpen: 0, running: 0, inboxNeedsYou: 0, runningTurns: 0
+            inboxOpen: 0, tasksOpen: 0, running: 0, inboxNeedsYou: 0, runningTurns: 0, unreadThreads: 1
         ))
-        #expect(cursor == Cursor(7))
+        #expect(cursor == Cursor(8))
     }
 
     @Test func aMadeOrReadChannelIsTheChannel() async throws {
@@ -402,9 +402,9 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             let (_, client) = served(try recorded(name))
             let made = try await name == "channel-created"
                 ? client.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))
-                : client.send(.readChannel(channel, upTo: Cursor(8)))
+                : client.send(.readChannel(channel, upTo: Cursor(9)))
             #expect(made == (name == "channel-read"
-                ? Channel(id: channel, name: "app", agentsPaused: false, unread: false, readUpTo: 8, needsYou: false, notifications: .known(.all), pinned: false)
+                ? Channel(id: channel, name: "app", agentsPaused: false, unread: false, readUpTo: 9, needsYou: false, notifications: .known(.all), pinned: false)
                 : app), "\(name)")
         }
     }
@@ -440,9 +440,9 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func aPageOfThreadsIsReadWithItsLastAndWhatTheCallerHasRead() async throws {
         let (_, client) = served(try recorded("channel-threads"))
         let (page, cursor) = try await client.read(.threads(channel: channel, limit: 50))
-        #expect(page == ThreadPage(threads: [the(green, read: 0, participants: [ada, bob], activity: 7)]))
+        #expect(page == ThreadPage(threads: [the(green, read: 0, participants: [ada, bob], activity: 8)]))
         #expect(try #require(page.threads.first).isUnread)
-        #expect(cursor == Cursor(7))
+        #expect(cursor == Cursor(8))
     }
 
     @Test func aPageOfThreadsNamesThePageAfterItWhenThereIsOneAndTheNextIsAskedByIt() async throws {
@@ -465,7 +465,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, adding) = served(try recorded("thread-participant-added"))
         #expect(try await adding.send(.addParticipant(bob, thread: thread)) == the(ready, read: 1, participants: [ada, bob], activity: 5))
         let (_, removing) = served(try recorded("thread-participant-removed"))
-        #expect(try await removing.send(.removeParticipant(bob, thread: thread)) == the(green, read: 2, participants: [ada], activity: 7))
+        #expect(try await removing.send(.removeParticipant(bob, thread: thread)) == the(green, read: 2, participants: [ada], activity: 8))
     }
 
     /// A rename answers the thread as its read does, titled anew, with the cursor it is true at; cleared, it is untitled (`""`). A
@@ -473,10 +473,10 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func aRenamedThreadIsTheThreadTitledAnewAndAClearedOneIsUntitled() async throws {
         let (_, renaming) = served(try recorded("thread-renamed"))
         let (titled, at) = try await renaming.read(try .renameThread(renamed, to: "Launch checklist v2", clientID: ClientID(rawValue: "rename-1")))
-        #expect(titled.id == renamed && titled.title == "Launch checklist v2" && titled.lastReadSeq == 1 && at == Cursor(6))
+        #expect(titled.id == renamed && titled.title == "Launch checklist v2" && titled.lastReadSeq == 1 && at == Cursor(7))
         let (_, clearing) = served(try recorded("thread-title-cleared"))
         let (cleared, clearedAt) = try await clearing.read(try .renameThread(renamed, to: nil, clientID: ClientID(rawValue: "rename-2")))
-        #expect(cleared.title.isEmpty && clearedAt == Cursor(7))
+        #expect(cleared.title.isEmpty && clearedAt == Cursor(8))
         let bare = try Endpoint.renameThread(renamed, to: nil).request
         #expect(bare.method == .patch && bare.path == "/v1/threads/\(renamed)")
         #expect(try JSONSerialization.jsonObject(with: bare.body ?? Data()) as? NSDictionary == ["title": NSNull()])
@@ -486,7 +486,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (_, client) = served(try recorded("thread-read"))
         let read = try await client.send(.readThread(thread, through: 1))
         #expect(read.channel == .init(id: channel, unread: true))
-        #expect(read.lastReadSeq == 1 && read.isUnread && read.participants == [ada, bob] && read.activity == 7)
+        #expect(read.lastReadSeq == 1 && read.isUnread && read.participants == [ada, bob] && read.activity == 8)
     }
 
     @Test func aPageOfMessagesIsReadInTheOrderSentWithNoHoleInItsSeq() async throws {
@@ -495,7 +495,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(page == MessagePage(messages: [message(2, "Tests are green.", clientID: "msg-2"), message(1, "Ready to ship.", clientID: "th-1")], lastReadSeq: 0))
         let seqs = page.messages.map(\.seq)
         #expect(zip(seqs, seqs.dropFirst()).allSatisfy { $0 - $1 == 1 } && seqs.last == 1)
-        #expect(cursor == Cursor(7))
+        #expect(cursor == Cursor(8))
     }
 
     @Test func aThreadReadMidTurnCarriesTheTurnWithItsWordsAndTheIndexOfTheNextFrame() async throws {
@@ -503,7 +503,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (read, cursor) = try await client.read(.thread(turned))
         #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, doing: "Print probe-ok", words: "done", nextIndex: 1))
         #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running), since: recordedSince))
-        #expect(cursor == Cursor(12))
+        #expect(cursor == Cursor(13))
     }
 
     /// Its owner asks the thread which workspace its computer is, and for a ticket to its terminal by the thread alone: the
@@ -511,7 +511,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func theOwnerAsksTheThreadForItsComputerAndATerminalTicket() async throws {
         let (_, computerClient) = served(try recorded("thread-computer"))
         let (computer, at) = try await computerClient.read(.threadComputer(turned))
-        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(12))
+        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(13))
         let (_, ticketClient) = served(try recorded("thread-terminal-ticket"))
         let ticket = try await ticketClient.send(try .threadTerminalTicket(turned))
         #expect(ticket.session == "app-shell" && ticket.start == .attach && ticket.place == ThreadPlace(project: "acme", workspace: "try"))
@@ -564,7 +564,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (server, client) = served(try recorded("thread-files-ticket"))
         let (ticket, at) = try await client.read(.threadFilesTicket(turned))
         #expect(ticket.place == ThreadPlace(project: "acme", workspace: "try") && ticket.terminal.ticket == "tkt-golden" && ticket.terminal.address == "127.0.0.1:7900")
-        #expect(at == Cursor(12))
+        #expect(at == Cursor(13))
         let request = try #require(await server.requests.first)
         #expect(request.body == nil && request.path == "/v1/threads/\(turned)/files:ticket")
         let refused: [(String, String, ErrorCode, String)] = [
@@ -585,7 +585,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         for name in ["thread-computer-start", "thread-computer-start-again"] {
             let (server, client) = served(try recorded(name))
             let (started, at) = try await client.read(.startComputer(computing))
-            #expect(started == ComputerAnswer(threadID: computing, computer: starting) && at == Cursor(10), "\(name)")
+            #expect(started == ComputerAnswer(threadID: computing, computer: starting) && at == Cursor(11), "\(name)")
             let request = try #require(await server.requests.first)
             #expect(request.body == nil && request.path == "/v1/threads/\(computing)/computer:start", "\(name)")
         }
@@ -610,13 +610,13 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let stoppedComputer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped), templateVersion: "v4", since: recordedSince)
         let (stopServer, stopClient) = served(try recorded("thread-computer-stop"))
         let (stopping, stopAt) = try await stopClient.read(.stopComputer(ended))
-        #expect(stopping == ComputerAnswer(threadID: ended, computer: running) && stopAt == Cursor(11))
+        #expect(stopping == ComputerAnswer(threadID: ended, computer: running) && stopAt == Cursor(12))
         let stop = try #require(await stopServer.requests.first)
         #expect(stop.method == .post && stop.body == nil && stop.path == "/v1/threads/\(ended)/computer:stop")
 
         let (lookServer, lookClient) = served(try recorded("thread-computer-holdings"))
         let (looked, lookAt) = try await lookClient.read(.computerHoldings(ended))
-        #expect(lookAt == Cursor(13))
+        #expect(lookAt == Cursor(14))
         #expect(looked == ComputerHoldings(
             threadID: ended, computer: stoppedComputer, shared: false,
             repositories: [
@@ -641,7 +641,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
 
         let (deleteServer, deleteClient) = served(try recorded("thread-computer-delete"))
         let (deleting, deleteAt) = try await deleteClient.read(try .deleteComputer(ended, confirm: looked.confirm))
-        #expect(deleting == ComputerAnswer(threadID: ended, computer: stoppedComputer) && deleteAt == Cursor(13))
+        #expect(deleting == ComputerAnswer(threadID: ended, computer: stoppedComputer) && deleteAt == Cursor(14))
         let delete = try #require(await deleteServer.requests.first)
         #expect(try json(delete.body)?["confirm"] as? String == looked.confirm && delete.path == "/v1/threads/\(ended)/computer:delete")
         let told = try #require(try Goldens.object("wire/stream-computer-changed-stopped.json")["data"] as? [String: Any])

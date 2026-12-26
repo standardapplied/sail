@@ -8,7 +8,7 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 17,
+          "activity": 22,
           "agent": {
             "direct": "owner",
             "direct_effective": "owner",
@@ -55,7 +55,7 @@
       ]
     },
     "headers": {
-      "seq": "23"
+      "seq": "29"
     },
     "status": 200
   }

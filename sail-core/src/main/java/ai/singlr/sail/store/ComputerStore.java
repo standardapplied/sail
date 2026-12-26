@@ -618,14 +618,23 @@ public final class ComputerStore {
             db.execute("DELETE FROM thread_checkpoints WHERE thread_id = ?1", threadId);
             db.execute("DELETE FROM terminal_session_titles WHERE thread_id = ?1", threadId);
           }
+          var flippedViewers =
+              note != null
+                  ? CountsChanged.readViewersOfRootThread(db, threadId, "")
+                  : List.<String>of();
           if (note != null) {
-            messages.note(threadId, Actor.SYSTEM_HANDLE, note);
+            var boundedNote = MessagingLimits.truncateChars(note, MessagingLimits.AGENT_TEXT_MAX);
+            MessageWrite.noteInTx(
+                db, streamLog, threadId, Actor.SYSTEM_HANDLE, boundedNote, null, now, null, false);
           }
           var computer =
               db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId).orElseThrow();
           tell(threadId, computer, now);
           if (from.up() != to.up()) {
-            CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
+            CountsChanged.announceForComputerChangeAndPeople(
+                db, streamLog, threadId, flippedViewers, now);
+          } else if (!flippedViewers.isEmpty()) {
+            CountsChanged.announceForPeople(db, streamLog, flippedViewers, now);
           }
           return true;
         });

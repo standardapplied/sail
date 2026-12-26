@@ -8,12 +8,12 @@
       "needs_you": false,
       "notifications": "all",
       "pinned": false,
-      "read_up_to": 20,
+      "read_up_to": 25,
       "unread": false
     },
     "schema_version": 1,
     "type": "channel.changed"
   },
   "event": "change",
-  "id": 21
+  "id": 26
 }

@@ -450,7 +450,9 @@ class ReadStateModelTest {
           "how far the channel is read, answered to " + name(actor));
       assertEquals(
           written ? 1 : 0,
-          heard.size() - heardBefore,
+          heard.subList(heardBefore, heard.size()).stream()
+              .filter(e -> e.type() == StreamLog.EventType.CHANNEL_CHANGED)
+              .count(),
           "a read that reads nothing tells no one, and one that does tells the other devices once");
       return answer.seq();
     }
@@ -484,9 +486,9 @@ class ReadStateModelTest {
 
     void addParticipant(String actor, String thread, String target) {
       said.add(name(actor) + " adds " + name(target) + " to thread " + order.indexOf(thread));
-      threads.addParticipant(actor, thread, target);
+      var added = threads.addParticipant(actor, thread, target);
       participants.get(thread).add(target);
-      since.get(thread).put(target, log.position() - (restricted.get(thread) ? 1L : 0L));
+      since.get(thread).put(target, added.value().activity());
     }
 
     void removeParticipant(String actor, String thread, String target) {
@@ -579,13 +581,17 @@ class ReadStateModelTest {
             expected,
             toldByPage,
             when + ": what a page of each thread says " + name(person) + " read");
-        var unread =
+        var unreadCount =
             expected.entrySet().stream()
-                .anyMatch(thread -> thread.getValue() < lengths.get(thread.getKey()));
+                .filter(thread -> thread.getValue() < lengths.get(thread.getKey()))
+                .count();
+        var me = channels.me(person).value();
         assertEquals(
-            unread,
-            channels.me(person).value().channels().getFirst().unread(),
+            unreadCount > 0,
+            me.channels().getFirst().unread(),
             when + ": whether the channel is unread for " + name(person));
+        assertEquals(
+            unreadCount, me.unreadThreads(), when + ": unread_threads count for " + name(person));
       }
       for (var person : people) {
         for (var thread : order) {

@@ -470,9 +470,12 @@ class InboxItemsTest extends InboxWorld {
     assertEquals(List.of(open.id()), items(bob).stream().map(InboxItem::threadId).toList());
     var bobs = told.toPerson(bob);
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.INBOX_REMOVED),
+        List.of(
+            StreamLog.EventType.THREAD_REMOVED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED),
         bobs.stream().map(each -> each.event().type()).toList());
-    assertEquals(1, InboxHeard.object(bobs.getLast()).get("inbox_open"));
+    assertEquals(1, InboxHeard.object(bobs.get(1)).get("inbox_open"));
     told.clear();
 
     channels.removeMember(ada, channelId, bob);
@@ -481,9 +484,13 @@ class InboxItemsTest extends InboxWorld {
     assertEquals(0L, channels.me(bob).value().inboxOpen());
     var left = told.toPerson(bob);
     assertEquals(
-        List.of(StreamLog.EventType.CHANNEL_REMOVED, StreamLog.EventType.INBOX_REMOVED),
+        List.of(
+            StreamLog.EventType.CHANNEL_REMOVED,
+            StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.COUNTS_CHANGED),
         left.stream().map(each -> each.event().type()).toList());
-    assertEquals(StreamLog.Audience.person(channelId, open.id(), bob), left.getLast().audience());
+    assertEquals(StreamLog.Audience.person(channelId, open.id(), bob), left.get(1).audience());
+    assertEquals(StreamLog.Audience.personOnly(bob), left.get(2).audience());
 
     mention(open, "m2", "Carol too.", carol);
     new FdeStore(db).remove(carol);

@@ -159,6 +159,7 @@ class NeedsYouAndChannelMenuApiTest {
         assertTrue(readAllBody.containsKey("read_up_to"));
         assertEquals("channel.changed", bobs.nextFrame(WAIT).json().get("type"));
         assertEquals("inbox.removed", bobs.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", bobs.nextFrame(WAIT).json().get("type"));
 
         var inboxAfterRead =
             YamlUtil.parseMap(fixture.send("GET", "/v1/inbox", bob.token(), null).body());

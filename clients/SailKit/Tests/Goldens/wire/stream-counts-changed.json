@@ -4,11 +4,12 @@
     "object": {
       "running": 0,
       "running_turns": 0,
-      "tasks_open": 1
+      "tasks_open": 1,
+      "unread_threads": 1
     },
     "schema_version": 1,
     "type": "counts.changed"
   },
   "event": "change",
-  "id": 15
+  "id": 20
 }

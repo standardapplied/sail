@@ -1,7 +1,7 @@
 {
   "request": {
     "body": {
-      "up_to": 8
+      "up_to": 9
     },
     "method": "POST",
     "path": "/v1/channels/00000000-0000-7000-8000-000000000001:read"
@@ -14,12 +14,12 @@
       "needs_you": false,
       "notifications": "all",
       "pinned": false,
-      "read_up_to": 8,
+      "read_up_to": 9,
       "schema_version": 1,
       "unread": false
     },
     "headers": {
-      "seq": "9"
+      "seq": "11"
     },
     "status": 200
   }

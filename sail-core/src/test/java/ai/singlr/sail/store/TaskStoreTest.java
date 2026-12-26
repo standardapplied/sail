@@ -663,7 +663,12 @@ class TaskStoreTest {
     var tail = settledEvents.subList(eventsBeforeSettleClaim, settledEvents.size());
     assertEquals(
         List.of(
-            "message.added", "task.changed", "counts.changed", "task.changed", "counts.changed"),
+            "message.added",
+            "task.changed",
+            "counts.changed",
+            "counts.changed",
+            "task.changed",
+            "counts.changed"),
         tail.stream().map(e -> e.get("type")).toList());
     var noteObj = eventObject(tail.getFirst());
     assertEquals("note", noteObj.get("kind"));
@@ -678,7 +683,7 @@ class TaskStoreTest {
         ChannelStoreTest.readEvents(db)
             .subList(eventsBeforePass, ChannelStoreTest.readEvents(db).size());
     assertEquals(
-        List.of("message.added", "task.changed", "counts.changed"),
+        List.of("message.added", "task.changed", "counts.changed", "counts.changed"),
         passTail.stream().map(e -> e.get("type")).toList());
     var t2Msgs = messages.messages(ada, t2, null, 10).value().messages();
     assertEquals(ThreadMessages.MessageKind.NOTE, t2Msgs.getFirst().kind());
@@ -1236,12 +1241,12 @@ class TaskStoreTest {
 
     assertEquals(1, tasks.lapse());
 
-    assertEquals(3, told.size());
+    assertEquals(4, told.size());
     var sharedLapse = told.stream().filter(a -> a.personId() == null).toList();
     assertEquals(2, sharedLapse.size());
     sharedLapse.forEach(audience -> assertNull(audience.participants()));
     assertEquals(
-        List.of(StreamLog.Audience.personOnly(bob)),
+        List.of(StreamLog.Audience.personOnly(bob), StreamLog.Audience.personOnly(ada)),
         told.stream().filter(a -> a.personId() != null).toList());
   }
 

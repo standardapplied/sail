@@ -422,7 +422,12 @@ public final class ThreadMessages {
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
-          var message = MessageWrite.into(db, streamLog, audience, draft, targetAgents);
+          var flippedViewers =
+              threadAccess.root()
+                  ? CountsChanged.readViewersOfRootThread(db, threadId, personId)
+                  : List.<String>of();
+          var message =
+              MessageWrite.into(db, streamLog, audience, draft, targetAgents, false, personId);
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), message);
           if (!joiningAgents.isEmpty()) {
             var baseJoinedAt = now.toEpochMilli();
@@ -453,6 +458,12 @@ public final class ThreadMessages {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
           }
           InboxItems.mentioned(db, streamLog, message, threadAccess.channelId());
+          if (threadAccess.root() && threadAccess.unread()) {
+            CountsChanged.announceForPerson(db, streamLog, personId, now);
+          }
+          if (!flippedViewers.isEmpty()) {
+            CountsChanged.announceForPeople(db, streamLog, flippedViewers, now);
+          }
           return new Created<>(message, true, streamLog.position());
         });
   }
