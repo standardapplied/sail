@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -130,7 +131,8 @@ public final class ChannelStore {
       long inboxNeedsYou,
       long tasksOpen,
       long running,
-      long runningTurns) {
+      long runningTurns,
+      long unreadThreads) {
 
     public Me(
         Person person,
@@ -162,6 +164,7 @@ public final class ChannelStore {
           inboxNeedsYou,
           tasksOpen,
           running,
+          0L,
           0L);
     }
 
@@ -190,6 +193,7 @@ public final class ChannelStore {
           inboxNeedsYou,
           tasksOpen,
           running,
+          0L,
           0L);
     }
 
@@ -220,6 +224,7 @@ public final class ChannelStore {
           inboxNeedsYou,
           tasksOpen,
           running,
+          0L,
           0L);
     }
   }
@@ -566,6 +571,7 @@ public final class ChannelStore {
           if (target <= held || !before.unread()) {
             return new Positioned<>(new ChannelRead(before, Math.max(held, target)), position);
           }
+          var beforeCounts = CountsChanged.of(db, personId);
           db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, target);
           var read = new ChannelRead(ChannelNeedsYou.channelFor(db, channelId, personId), target);
           var now = DateTimeUtils.now();
@@ -575,6 +581,9 @@ public final class ChannelStore {
               MessagingObjects.channelReadObject(read.channel(), read.upTo()),
               now);
           InboxItems.channelRead(db, streamLog, personId, channelId, target, now);
+          if (beforeCounts != null) {
+            CountsChanged.announceFlips(db, streamLog, Map.of(personId, beforeCounts), now);
+          }
           return new Positioned<>(read, streamLog.position());
         });
   }
@@ -639,6 +648,9 @@ public final class ChannelStore {
                   now);
           db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
           InboxItems.read(db, streamLog, personId, threadId, seq, now);
+          if (thread.parentThreadId() == null && seq == thread.last().seq()) {
+            CountsChanged.announceForPerson(db, streamLog, personId, now);
+          }
           return new Positioned<>(read, streamLog.position());
         });
   }

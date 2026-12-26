@@ -39,7 +39,7 @@ import Testing
     @Test func aBadgeChangedSetsTheIconsCountAndWhatNeedsThePersonInTheInbox() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
-        stream.write(try Wire.frame("badge-changed", in: "wire-next"))
+        stream.write(try Wire.frame("badge-changed", in: "wire-next", id: 7))
         await bench.until { bench.store.cursor == Cursor(7) }
         #expect(bench.store.appBadge == 2 && bench.store.me?.inboxNeedsYou == 1 && bench.said.last == .me)
         stream.write(try Wire.frame("badge-changed", in: "wire-next", id: 8) { frame in

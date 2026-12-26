@@ -282,6 +282,9 @@ public final class ThreadCreation {
               cleanMentions,
               initialAgents,
               cleanRefs);
+          if (vis == ThreadStore.Visibility.CHANNEL) {
+            CountsChanged.announceForNewChannelThread(db, streamLog, channelId, personId, now);
+          }
           return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
   }
@@ -376,6 +379,7 @@ public final class ThreadCreation {
         note,
         List.of(),
         List.of());
+    CountsChanged.announceForPerson(db, streamLog, ownerId, now);
     return draft.withActivity(activity);
   }
 }

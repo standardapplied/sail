@@ -283,14 +283,17 @@ class MentionsTest {
             List.of(ada, "claude-code"));
     assertTrue(joinPost.created());
     assertEquals(List.of(ada, "claude-code"), joinPost.value().mentions());
-    assertEquals(eventsBeforeJoin + 4, ChannelStoreTest.eventCount(db));
+    assertEquals(eventsBeforeJoin + 6, ChannelStoreTest.eventCount(db));
 
     var events = ChannelStoreTest.readEvents(db);
-    var msgEvent = events.get(events.size() - 4);
-    var changedEvent = events.get(events.size() - 3);
-    var readEvent = events.get(events.size() - 2);
-    assertEquals("inbox.added", events.getLast().get("type"), "Ada is mentioned");
-    assertEquals(ada, events.getLast().get("person_id"));
+    var msgEvent = events.get(events.size() - 6);
+    var changedEvent = events.get(events.size() - 5);
+    var readEvent = events.get(events.size() - 4);
+    var inboxEvent = events.get(events.size() - 3);
+    assertEquals("inbox.added", inboxEvent.get("type"), "Ada is mentioned");
+    assertEquals(ada, inboxEvent.get("person_id"));
+    assertEquals("counts.changed", events.get(events.size() - 2).get("type"));
+    assertEquals("counts.changed", events.getLast().get("type"));
     assertEquals("message.added", msgEvent.get("type"));
     assertNull(msgEvent.get("person_id"));
     assertEquals("thread.changed", changedEvent.get("type"));
@@ -422,15 +425,18 @@ class MentionsTest {
     assertEquals("codex", created.value().agent());
     assertEquals(ThreadAgents.Direct.OWNER, created.value().direct());
     assertEquals(
-        eventsBefore + 3,
+        eventsBefore + 5,
         ChannelStoreTest.eventCount(db),
-        "thread.added, message.added and Bob's inbox.added, no thread.changed");
+        "thread.added, message.added, Bob's inbox.added, and two counts.changed, no thread.changed");
 
     var events = ChannelStoreTest.readEvents(db);
-    var threadAdded = events.get(events.size() - 3);
-    var messageAdded = events.get(events.size() - 2);
-    assertEquals("inbox.added", events.getLast().get("type"));
-    assertEquals(bob, events.getLast().get("person_id"));
+    var threadAdded = events.get(events.size() - 5);
+    var messageAdded = events.get(events.size() - 4);
+    var inboxAdded = events.get(events.size() - 3);
+    assertEquals("inbox.added", inboxAdded.get("type"));
+    assertEquals(bob, inboxAdded.get("person_id"));
+    assertEquals("counts.changed", events.get(events.size() - 2).get("type"));
+    assertEquals("counts.changed", events.getLast().get("type"));
     assertEquals("thread.added", threadAdded.get("type"));
     assertEquals("message.added", messageAdded.get("type"));
     @SuppressWarnings("unchecked")

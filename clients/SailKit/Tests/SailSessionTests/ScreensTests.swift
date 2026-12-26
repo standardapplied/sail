@@ -31,7 +31,7 @@ import Testing
             object["agents_paused"] = true
             data["object"] = object
         })
-        await bench.until { bench.store.cursor == Cursor(21) }
+        await bench.until { bench.store.cursor == Cursor(26) }
         #expect(bench.store.sidebar().first == .channel(SidebarChannel(id: channelID, name: "app", unread: false, agentsPaused: true)))
         #expect(bench.gets == asked)
     }
@@ -75,7 +75,7 @@ import Testing
         })
         await bench.until { bench.store.threads[channelID] != nil }
         stream.write(try Wire.frame("member-changed"))
-        await bench.until { bench.store.cursor == Cursor(12) }
+        await bench.until { bench.store.cursor == Cursor(14) }
         let screen = try #require(bench.store.channelScreen(channelID, now: Self.now))
         #expect(screen.rows?.map(\.id) == ["t-new", "t-mid", "t-old"])
         #expect(screen.rows?.map(\.row.detail) == ["Ada Lovelace: Tests are green.", "Bob: Tests are green.", "Someone: Tests are green."])

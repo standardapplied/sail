@@ -96,7 +96,8 @@ final class TaskLapse {
             null,
             null,
             0L);
-    MessageWrite.into(db, streamLog, audience, note, List.of());
+    var flippedViewers = CountsChanged.readViewersOfRootThread(db, threadId, "");
+    MessageWrite.into(db, streamLog, audience, note, List.of(), false, "");
     var ready = task.movedTo(Task.Stage.READY, now, null, null);
     var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(ready, openAskTo));
     streamLog.append(
@@ -104,7 +105,8 @@ final class TaskLapse {
         StreamLog.EventType.TASK_CHANGED,
         MessagingObjects.withPeople(MessagingObjects.taskObject(ready), people),
         now);
-    CountsChanged.announceForTaskChange(db, streamLog, threadId, task, ready, now);
+    CountsChanged.announceForTaskChangeAndPeople(
+        db, streamLog, threadId, task, ready, flippedViewers, now);
     return ready;
   }
 

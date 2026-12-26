@@ -28,7 +28,7 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         stream.write(try Wire.frame("member-changed"))
         await bench.until { bench.store.members[channelID]?.last?.left == true }
         #expect(bench.store.members[channelID]?.count == 2 && bench.store.name(of: bob, in: channelID) == "Bob")
-        stream.write(try Wire.frame("member-added", id: 13) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
+        stream.write(try Wire.frame("member-added", id: 15) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
         await bench.until { bench.store.members[channelID]?.count == 3 }
         #expect(bench.store.name(of: "fde_00000000000000000000000000000003", in: channelID) == "Cy")
     }
@@ -36,9 +36,9 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
     @Test func aMemberEventAtOrBelowTheListsCursorIsNotAppliedAgain() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
-        try await bench.open(channel: channelID, at: 12)
+        try await bench.open(channel: channelID, at: 14)
         stream.write(try Wire.frame("member-changed"))
-        await bench.until { bench.store.cursor == Cursor(12) }
+        await bench.until { bench.store.cursor == Cursor(14) }
         #expect(bench.store.members[channelID]?.last?.left == false)
     }
 
@@ -46,7 +46,7 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         let bench = Bench()
         let stream = try await bench.launch()
         try await bench.open(channel: channelID)
-        stream.write(try Wire.frame("member-added", id: 13) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
+        stream.write(try Wire.frame("member-added", id: 15) { member(&$0, id: "fde_00000000000000000000000000000003", name: "Cy") })
         await bench.until { bench.store.members[channelID]?.count == 3 }
         #expect(await bench.clock.sleeps.next() == SessionStore.silence)
         stream.writer.finish()
@@ -175,7 +175,7 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         bench.store.more(channel: channelID)
         bench.store.more(channel: channelID)
         let first = try recordedThread("channel-threads-first-page")
-        try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MjU&limit=50").answer(try Wire.answer("channel-threads-next-page", seq: 25) { page in
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MzE&limit=50").answer(try Wire.answer("channel-threads-next-page", seq: 25) { page in
             page["threads"] = (page["threads"] as? [[String: Any]] ?? []) + [first]
         })
         await bench.until { bench.store.threads[channelID]?.count == 2 }
@@ -195,7 +195,7 @@ let nextThread = "00000000-0000-7000-8000-000000000004"
         try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try Wire.answer("channel-members", seq: 25))
         await bench.until { bench.store.threads[channelID] != nil }
         bench.store.more(channel: channelID)
-        let page = try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MjU&limit=50")
+        let page = try await bench.asked("GET /v1/channels/\(channelID)/threads?before=MzE&limit=50")
         stream.write(
             try Wire.frame("thread-changed", id: 28) { rename(&$0, threadID, "Renamed", activity: 7) },
             try Wire.frame("thread-changed", id: 30) { rename(&$0, nextThread, "Moved", activity: 25) }

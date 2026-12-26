@@ -8,7 +8,7 @@
   },
   "response": {
     "body": {
-      "activity": 12,
+      "activity": 15,
       "agent": {
         "direct": "owner",
         "direct_effective": "owner",
@@ -68,7 +68,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "15"
+      "seq": "20"
     },
     "status": 200
   }

@@ -38,20 +38,21 @@ class MessagingCeilingsTest {
    */
   static final long INBOX_TOLD_STATEMENTS = 3L;
 
-  static final long POST_MESSAGE_STATEMENTS = 13L;
+  static final long POST_MESSAGE_STATEMENTS = 14L;
 
   /**
    * What a post adds when its author had not read the thread to its end: the thread as they now see
-   * it, their channel's flag, and the {@code thread.read} that tells their other devices.
+   * it, their channel's flag, the {@code thread.read} that tells their other devices, and the
+   * personal {@code counts.changed} updating {@code unread_threads}.
    */
-  static final long POST_READING_MORE_STATEMENTS = 4L;
+  static final long POST_READING_MORE_STATEMENTS = 6L;
 
   static final long CREATE_THREAD_STATEMENTS = 14L;
-  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 13L;
+  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 16L;
   static final long ADD_PARTICIPANT_STATEMENTS = 8L;
-  static final long POST_MENTION_MEMBERS_STATEMENTS = 20L;
-  static final long POST_AGENT_JOIN_STATEMENTS = 21L;
-  static final long POST_AGENT_PRESENT_STATEMENTS = 16L;
+  static final long POST_MENTION_MEMBERS_STATEMENTS = 21L;
+  static final long POST_AGENT_JOIN_STATEMENTS = 22L;
+  static final long POST_AGENT_PRESENT_STATEMENTS = 17L;
   static final long ADD_AGENT_STATEMENTS = 12L;
   static final long REMOVE_AGENT_STATEMENTS = 10L;
   static final long SET_DIRECT_STATEMENTS = 8L;
@@ -61,8 +62,8 @@ class MessagingCeilingsTest {
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 6L;
-  static final long READ_THREAD_STATEMENTS = 10L;
-  static final long READ_CHANNEL_STATEMENTS = 10L;
+  static final long READ_THREAD_STATEMENTS = 12L;
+  static final long READ_CHANNEL_STATEMENTS = 13L;
   static final long REMOVE_PERSON_STATEMENTS = 8L;
 
   /**
@@ -90,7 +91,11 @@ class MessagingCeilingsTest {
    * channel.changed} when {@code channel.needs_you} flips).
    */
   static final long ASK_ASKED_STATEMENTS =
-      15L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+      15L
+          + INBOX_TOLD_STATEMENTS
+          + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS
+          + 1L
+          + COUNTS_CHANGED_STATEMENTS;
 
   static final long ASK_WITHDRAWN_STATEMENTS =
       12L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
@@ -98,7 +103,11 @@ class MessagingCeilingsTest {
       8L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long ASK_READ_STATEMENTS = 4L;
   static final long ASK_ANSWERED_STATEMENTS =
-      27L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+      27L
+          + INBOX_TOLD_STATEMENTS
+          + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS
+          + 1L
+          + COUNTS_CHANGED_STATEMENTS;
   static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L + COUNTS_CHANGED_STATEMENTS;
   static final long TASK_CHANGE_STATEMENTS = 8L;
   static final long TASK_CLAIM_STATEMENTS = 7L;
@@ -112,7 +121,7 @@ class MessagingCeilingsTest {
    */
   static final long TASK_REMOVE_STATEMENTS = 8L + COUNTS_CHANGED_STATEMENTS;
 
-  static final long TASK_LAPSE_ONE_STATEMENTS = 10L;
+  static final long TASK_LAPSE_ONE_STATEMENTS = 10L + 1L + COUNTS_CHANGED_STATEMENTS;
   static final long BOARD_PAGE_STATEMENTS = 5L;
   static final long INBOX_PAGE_STATEMENTS = 5L;
   static final long INBOX_SNOOZE_STATEMENTS = 7L;
@@ -212,13 +221,13 @@ class MessagingCeilingsTest {
         db.statements() - beforeLarge,
         "ada had read 2 of the 5,000: her post reads the rest and tells her other devices");
     assertEquals(5_001L, posted.seq());
-    assertEquals(eventsBeforeLarge + 2, eventCount());
+    assertEquals(eventsBeforeLarge + 3, eventCount());
 
     var beforeRead = db.statements();
     threadMessages.postMessage(
         ada, thread.id(), "m-read", "after 5001", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(POST_MESSAGE_STATEMENTS, db.statements() - beforeRead);
-    assertEquals(eventsBeforeLarge + 3, eventCount(), "read to the end: no thread.read");
+    assertEquals(eventsBeforeLarge + 4, eventCount(), "read to the end: no thread.read");
 
     var restricted =
         threads
@@ -613,7 +622,7 @@ class MessagingCeilingsTest {
     threads.createThread(
         ada, channel.id(), "t1", "", "one", ThreadStore.Visibility.CHANNEL, List.of());
 
-    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
+    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 3L), costOfReadingTheChannel(channel.id()));
 
     var position = new StreamLog(db, StreamLog.Listener.NONE).position();
     db.execute(
@@ -628,10 +637,14 @@ class MessagingCeilingsTest {
             + " VALUES (?1, ?2, 'message.added', '{}', 1)",
         position + 100_000,
         channel.id());
-    assertTrue(channels.me(bob).value().channels().getFirst().unread());
+    var bobMe = channels.me(bob).value();
+    assertTrue(bobMe.channels().getFirst().unread());
+    assertEquals(ActiveChannelThreads.UNREAD_THREADS_COUNT_CAP, bobMe.unreadThreads());
 
-    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 2L), costOfReadingTheChannel(channel.id()));
-    assertFalse(channels.me(bob).value().channels().getFirst().unread());
+    assertEquals(List.of(READ_CHANNEL_STATEMENTS, 3L), costOfReadingTheChannel(channel.id()));
+    var bobMeAfter = channels.me(bob).value();
+    assertFalse(bobMeAfter.channels().getFirst().unread());
+    assertEquals(0L, bobMeAfter.unreadThreads());
     assertEquals(0L, rowsOf("thread_reads", bob));
   }
 
@@ -1775,12 +1788,13 @@ class MessagingCeilingsTest {
             .replace("SCAN CONSTANT ROW", "")
             .replace("SCAN catalog", "")
             .replace("SCAN open_tasks", "")
-            .replace("SCAN active", "");
+            .replace("SCAN active", "")
+            .replace("SCAN unread_threads", "");
     assertTrue(summary.contains("idx_routine_runs_started"), summary);
+    assertTrue(summary.contains("idx_threads_channel_activity"), summary);
     assertFalse(summary.contains("SCAN"), summary);
     assertFalse(summary.contains("USE TEMP B-TREE"), summary);
     assertFalse(summary.contains("AUTOMATIC"), summary);
-    assertFalse(summary.contains("idx_threads_channel_activity"), summary);
 
     // Q1/Q2/Q4/Q5: cross-channel threads, running turns, and inbox needs_you never scan or
     // temp-sort

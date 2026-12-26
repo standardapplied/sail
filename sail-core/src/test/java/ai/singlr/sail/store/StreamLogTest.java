@@ -251,6 +251,7 @@ class StreamLogTest {
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.THREAD_CHANGED,
             StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.THREAD_CHANGED),
         adaEvents.stream().map(StreamLog.Event::type).toList());
@@ -262,9 +263,15 @@ class StreamLogTest {
             StreamLog.EventType.MEMBER_ADDED,
             StreamLog.EventType.THREAD_ADDED,
             StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.THREAD_READ,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.CHANNEL_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
             StreamLog.EventType.THREAD_REMOVED),
         bobEvents.stream().map(StreamLog.Event::type).toList(),
         "bob sees no restricted thread rows once removed, only the targeted thread.removed");
@@ -275,9 +282,17 @@ class StreamLogTest {
     var posAfterRemove = log.position();
     var bobAfterLeave = log.page(bob, start, posAfterRemove);
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.CHANNEL_REMOVED),
+        List.of(
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.THREAD_REMOVED,
+            StreamLog.EventType.CHANNEL_REMOVED),
         bobAfterLeave.stream().map(StreamLog.Event::type).toList(),
-        "left member receives only their own targeted removals");
+        "left member receives only their own targeted removals and personal counts");
 
     fdes.remove(ada);
     assertEquals(
@@ -342,22 +357,32 @@ class StreamLogTest {
     threads.addParticipant(ada, secret.id(), bob);
     var both = Stream.of(ada, bob).sorted().toList();
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_CHANGED, StreamLog.EventType.THREAD_ADDED),
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.THREAD_ADDED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(item -> item.event().type()).toList());
     assertEquals(
         StreamLog.Audience.thread(ch.id(), secret.id(), both), published.get(0).audience());
     assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
+    assertEquals(StreamLog.Audience.personOnly(bob), published.get(2).audience());
 
     published.clear();
     threadMessages.postMessage(
         bob, secret.id(), "m2", "secret reply", ThreadMessages.ReplyWhen.NOW, List.of());
     assertEquals(
-        List.of(StreamLog.EventType.MESSAGE_ADDED, StreamLog.EventType.THREAD_READ),
+        List.of(
+            StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.THREAD_READ,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(item -> item.event().type()).toList(),
         "bob had not read the thread he was added to: his other devices are told his post read it");
     assertEquals(
         StreamLog.Audience.thread(ch.id(), secret.id(), both), published.getFirst().audience());
     assertEquals(StreamLog.Audience.person(ch.id(), secret.id(), bob), published.get(1).audience());
+    assertEquals(StreamLog.Audience.personOnly(bob), published.get(2).audience());
+    assertEquals(StreamLog.Audience.personOnly(ada), published.get(3).audience());
 
     published.clear();
     threads.removeParticipant(ada, secret.id(), bob);

@@ -8,7 +8,7 @@
   },
   "response": {
     "body": {
-      "activity": 33,
+      "activity": 42,
       "agent": {
         "direct": "participants",
         "direct_effective": "participants",
@@ -48,7 +48,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "38"
+      "seq": "47"
     },
     "status": 200
   }

@@ -151,21 +151,21 @@ class MessagingLoadIT {
             counted(
                 db,
                 MessagingCeilingsTest.READ_THREAD_STATEMENTS,
-                () -> channels.readThread(bob, thread, 1)));
+                () -> channels.readThread(bob, thread, perThread + 1)));
       }
       say(
           "POST thread:read: %d statements; %s",
           MessagingCeilingsTest.READ_THREAD_STATEMENTS, spread(reads));
 
       var seen = ChannelStoreTest.position(db);
+      // Bob has 10,000 unread threads across 10 channels (both before and after hit the 1,000 cap),
+      // so readChannel emits channel.changed without a no-op counts.changed (-1 statement).
+      var readChannelStatements = MessagingCeilingsTest.READ_CHANNEL_STATEMENTS - 1L;
       var wholeChannel =
-          counted(
-              db,
-              MessagingCeilingsTest.READ_CHANNEL_STATEMENTS,
-              () -> channels.readChannel(bob, channelId(2), seen));
+          counted(db, readChannelStatements, () -> channels.readChannel(bob, channelId(2), seen));
       say(
           "POST channel:read with %,d unread threads: one mark and one event, %d statements; %s",
-          THREADS / CHANNELS, MessagingCeilingsTest.READ_CHANNEL_STATEMENTS, millis(wholeChannel));
+          THREADS / CHANNELS, readChannelStatements, millis(wholeChannel));
 
       plans(db, ada, channel);
     }

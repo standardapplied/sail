@@ -12,12 +12,12 @@
       "needs_you": false,
       "notifications": "all",
       "pinned": false,
-      "read_up_to": 7,
+      "read_up_to": 8,
       "schema_version": 1,
       "unread": false
     },
     "headers": {
-      "seq": "8"
+      "seq": "10"
     },
     "status": 200
   }

@@ -29,10 +29,11 @@
       "server": {
         "id": "00000000000000000000000000000001"
       },
-      "tasks_open": 0
+      "tasks_open": 0,
+      "unread_threads": 1
     },
     "headers": {
-      "seq": "7"
+      "seq": "8"
     },
     "status": 200
   }

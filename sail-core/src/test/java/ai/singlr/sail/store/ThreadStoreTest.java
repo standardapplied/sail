@@ -85,8 +85,10 @@ class ThreadStoreTest {
     assertEquals(1L, created.lastReadSeq());
 
     var events = readEvents();
-    var threadAdded = events.get(events.size() - 2);
-    var messageAdded = events.getLast();
+    var threadAdded = events.get(events.size() - 4);
+    var messageAdded = events.get(events.size() - 3);
+    assertEquals("counts.changed", events.get(events.size() - 2).get("type"));
+    assertEquals("counts.changed", events.getLast().get("type"));
     assertEquals("thread.added", threadAdded.get("type"));
     assertNull(threadAdded.get("person_id"));
     assertEquals(created.id(), threadAdded.get("thread_id"));
@@ -256,11 +258,12 @@ class ThreadStoreTest {
     var withBob = threads.addParticipant(ada, secret.id(), bob);
     var expectedParticipants = Stream.of(ada, bob).sorted().toList();
     assertEquals(expectedParticipants, withBob.value().participants());
-    assertEquals(eventsBeforeAdd + 2, eventCount());
+    assertEquals(eventsBeforeAdd + 3, eventCount());
 
     var eventsAfterAdd = readEvents();
-    var threadChanged = eventsAfterAdd.get(eventsAfterAdd.size() - 2);
-    var threadAddedForBob = eventsAfterAdd.getLast();
+    var threadChanged = eventsAfterAdd.get(eventsAfterAdd.size() - 3);
+    var threadAddedForBob = eventsAfterAdd.get(eventsAfterAdd.size() - 2);
+    assertEquals("counts.changed", eventsAfterAdd.getLast().get("type"));
     assertEquals("thread.changed", threadChanged.get("type"));
     assertNull(threadChanged.get("person_id"));
     assertEquals("thread.added", threadAddedForBob.get("type"));
@@ -268,7 +271,7 @@ class ThreadStoreTest {
 
     threads.addParticipant(ada, secret.id(), bob);
     assertEquals(
-        eventsBeforeAdd + 2, eventCount(), "adding an existing participant writes nothing");
+        eventsBeforeAdd + 3, eventCount(), "adding an existing participant writes nothing");
 
     assertEquals(
         "Cannot remove the owner of a thread.",
@@ -280,16 +283,18 @@ class ThreadStoreTest {
     var eventsBeforeRemove = eventCount();
     var withoutBob = threads.removeParticipant(ada, secret.id(), bob);
     assertEquals(List.of(ada), withoutBob.value().participants());
-    assertEquals(eventsBeforeRemove + 2, eventCount());
+    assertEquals(eventsBeforeRemove + 3, eventCount());
 
     var eventsAfterRemove = readEvents();
-    assertEquals("thread.changed", eventsAfterRemove.get(eventsAfterRemove.size() - 2).get("type"));
-    assertEquals("thread.removed", eventsAfterRemove.getLast().get("type"));
+    assertEquals("thread.changed", eventsAfterRemove.get(eventsAfterRemove.size() - 3).get("type"));
+    assertEquals("thread.removed", eventsAfterRemove.get(eventsAfterRemove.size() - 2).get("type"));
+    assertEquals(bob, eventsAfterRemove.get(eventsAfterRemove.size() - 2).get("person_id"));
+    assertEquals("counts.changed", eventsAfterRemove.getLast().get("type"));
     assertEquals(bob, eventsAfterRemove.getLast().get("person_id"));
 
     threads.removeParticipant(ada, secret.id(), bob);
     assertEquals(
-        eventsBeforeRemove + 2, eventCount(), "removing absent participant writes nothing");
+        eventsBeforeRemove + 3, eventCount(), "removing absent participant writes nothing");
 
     assertEquals(
         "Thread not found.",
@@ -421,7 +426,9 @@ class ThreadStoreTest {
     assertEquals(2L, fullT1.value().thread().lastReadSeq());
     assertTrue(unreadFor(bob), "t2 is still unread");
 
-    var lastEvent = readEvents().getLast();
+    var eventsAfterFull = readEvents();
+    var lastEvent = eventsAfterFull.get(eventsAfterFull.size() - 2);
+    assertEquals("counts.changed", eventsAfterFull.getLast().get("type"));
     assertEquals("thread.read", lastEvent.get("type"));
     assertEquals(bob, lastEvent.get("person_id"));
     @SuppressWarnings("unchecked")
@@ -767,9 +774,11 @@ class ThreadStoreTest {
                 ThreadStore.Visibility.CHANNEL,
                 List.of())
             .value();
-    assertEquals(2, published.size());
+    assertEquals(4, published.size());
     var openAdded = published.get(0);
     var openFirstMsg = published.get(1);
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(2).type());
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(3).type());
     assertEquals(StreamLog.EventType.THREAD_ADDED, openAdded.type());
     assertEquals(StreamLog.EventType.MESSAGE_ADDED, openFirstMsg.type());
     assertEquals(openAdded.seq(), objectActivity(openAdded));
@@ -842,8 +851,9 @@ class ThreadStoreTest {
 
     published.clear();
     var openRead = new ChannelStore(db, listeningLog).readThread(bob, open.id(), 2L);
-    assertEquals(1, published.size());
+    assertEquals(2, published.size());
     assertEquals(StreamLog.EventType.THREAD_READ, published.getFirst().type());
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(1).type());
     assertEquals(openPostSeq, openRead.value().thread().activity());
     assertEquals(openPostSeq, objectActivity(published.getFirst()));
     assertEquals(openPostSeq, listeningThreads.thread(bob, open.id()).value().activity());
@@ -871,9 +881,10 @@ class ThreadStoreTest {
 
     published.clear();
     var secretWithBob = listeningThreads.addParticipant(ada, secret.id(), bob);
-    assertEquals(2, published.size());
+    assertEquals(3, published.size());
     var sharedChanged = published.get(0);
     var personalAdded = published.get(1);
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(2).type());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, sharedChanged.type());
     assertNull(sharedChanged.personId());
     assertEquals(StreamLog.EventType.THREAD_ADDED, personalAdded.type());
@@ -895,9 +906,10 @@ class ThreadStoreTest {
 
     published.clear();
     var secretWithoutBob = listeningThreads.removeParticipant(ada, secret.id(), bob);
-    assertEquals(2, published.size());
+    assertEquals(3, published.size());
     assertEquals(StreamLog.EventType.THREAD_CHANGED, published.get(0).type());
     assertEquals(StreamLog.EventType.THREAD_REMOVED, published.get(1).type());
+    assertEquals(StreamLog.EventType.COUNTS_CHANGED, published.get(2).type());
     assertEquals(sharedChanged.seq(), secretWithoutBob.value().activity());
     assertEquals(sharedChanged.seq(), objectActivity(published.get(0)));
     assertEquals(sharedChanged.seq(), objectActivity(published.get(1)));

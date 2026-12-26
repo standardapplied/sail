@@ -18,7 +18,7 @@
       },
       "client_id": "msg-comment-1",
       "directed": false,
-      "event": 7,
+      "event": 8,
       "id": "00000000-0000-7000-8000-000000000061.2",
       "kind": "text",
       "schema_version": 1,
@@ -27,7 +27,7 @@
       "thread_id": "00000000-0000-7000-8000-000000000061"
     },
     "headers": {
-      "seq": "8"
+      "seq": "11"
     },
     "status": 201
   }

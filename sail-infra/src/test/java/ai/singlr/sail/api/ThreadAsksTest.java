@@ -99,7 +99,7 @@ class ThreadAsksTest {
 
       var threadId = startAgentThread("t-perm");
       drainEvents(samStream, 4);
-      drainEvents(tomStream, 4);
+      drainEvents(tomStream, 5);
 
       var fake = bench.chat.says(INIT, ASKS);
       var session = ThreadChatSessions.openOf(bench, threadId).id();
@@ -251,7 +251,7 @@ class ThreadAsksTest {
       var tAllow = startAgentThread("t-ans-allow");
       drainEvents(samDev1, 4);
       drainEvents(samDev2, 4);
-      drainEvents(tomDev, 4);
+      drainEvents(tomDev, 5);
 
       var fakeAllow = bench.chat.says(INIT, ASKS);
       var askFrame = samDev1.nextFrame(WAIT);
@@ -282,6 +282,10 @@ class ThreadAsksTest {
       assertEquals("channel.changed", needsYouOn.json().get("type"));
       assertEquals(Boolean.TRUE, objectOf(needsYouOn).get("needs_you"));
       assertEquals(needsYouOn.json(), samDev2.nextFrame(WAIT).json());
+      var unreadOn = samDev1.nextFrame(WAIT);
+      assertEquals("counts.changed", unreadOn.json().get("type"));
+      assertEquals(1, objectOf(unreadOn).get("unread_threads"));
+      assertEquals(unreadOn.json(), samDev2.nextFrame(WAIT).json());
 
       var res =
           answerAsk(tAllow, askId, "sam", Map.of("client_id", "c-allow", "decision", "allow"));

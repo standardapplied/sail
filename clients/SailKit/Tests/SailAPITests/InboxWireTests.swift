@@ -28,7 +28,7 @@ private let mentionOfBob = InboxItem(
 @Suite struct InboxWireTests {
     @Test func aPageOfTheInboxIsItsItemsInTheInboxsOrderWithTheOpenCount() async throws {
         let (page, at) = try await served("inbox").read(.inbox())
-        #expect(page == InboxPage(items: [waitsOnBob, mentionOfBob], inboxOpen: 2, inboxNeedsYou: 2) && at == Cursor(13))
+        #expect(page == InboxPage(items: [waitsOnBob, mentionOfBob], inboxOpen: 2, inboxNeedsYou: 2) && at == Cursor(15))
     }
 
     @Test func aPageNamesThePageAfterItAndTheNextIsAskedByIt() async throws {
@@ -63,24 +63,34 @@ private let mentionOfBob = InboxItem(
         let activePage = try await SailClient(transport: RecordedServer([allActive]), token: "tok").send(.allThreads(filter: "active", limit: 1))
         #expect(activePage.threads.map(\.id) == ["00000000-0000-7000-8000-000000000137"])
         #expect(activePage.next != nil)
+
+        let unread = try Exchange("threads-unread", in: "wire-next")
+        let (unreadPage, unreadAt) = try await SailClient(transport: RecordedServer([unread]), token: "tok").read(.allThreads(filter: "unread"))
+        #expect(unreadPage.threads.map(\.id) == ["00000000-0000-7000-8000-000000000173", "00000000-0000-7000-8000-000000000172"])
+        #expect(unreadPage.threads.map(\.visibility) == [.known(.restricted), .known(.channel)])
+        #expect(unreadPage.threads.allSatisfy(\.isUnread) && unreadPage.next == nil && unreadAt > Cursor(0))
+
+        let unreadEmpty = try Exchange("threads-unread-empty", in: "wire-next")
+        let (emptyPage, emptyAt) = try await SailClient(transport: RecordedServer([unreadEmpty]), token: "tok").read(.allThreads(filter: "unread"))
+        #expect(emptyPage.threads.isEmpty && emptyPage.next == nil && emptyAt > unreadAt)
     }
 
     @Test func aSnoozeIsUntilAnInstantOrTheNextReplyAndAnswersTheItemWithTheOpenCount() async throws {
         let request = try Endpoint.snooze(item: mention, until: .instant(tomorrow)).request
         #expect(request.path == "/v1/inbox/\(mention):snooze" && request.body == Data(#"{"until":"2026-11-12T09:00:00.000Z"}"#.utf8))
         let (snoozed, at) = try await served("inbox-snoozed").read(try .snooze(item: mention, until: .instant(tomorrow)))
-        #expect(snoozed.inboxOpen == 1 && snoozed.inboxNeedsYou == 1 && at == Cursor(14))
+        #expect(snoozed.inboxOpen == 1 && snoozed.inboxNeedsYou == 1 && at == Cursor(16))
         #expect(snoozed.item.state == .known(.snoozed) && snoozed.item.snoozedUntil == .instant(tomorrow) && snoozed.item.text == mentionOfBob.text)
         #expect(try Endpoint.snooze(item: waits, until: .nextReply).request.body == Data(#"{"until":"next_reply"}"#.utf8))
         let (replied, then) = try await served("inbox-snoozed-next-reply").read(try .snooze(item: waits, until: .nextReply))
-        #expect(replied == .init(item: waitsOnBob.snoozed(.nextReply), inboxOpen: 0, inboxNeedsYou: 0) && then == Cursor(15))
+        #expect(replied == .init(item: waitsOnBob.snoozed(.nextReply), inboxOpen: 0, inboxNeedsYou: 0) && then == Cursor(17))
     }
 
     @Test func doneSendsNoBodyAndAnswersTheDoneItemWithTheOpenCount() async throws {
         let request = Endpoint.done(item: mention).request
         #expect(request.method == .post && request.path == "/v1/inbox/\(mention):done" && request.body == nil)
         let (done, at) = try await served("inbox-done").read(.done(item: mention))
-        #expect(done == InboxItem.Counted(item: mentionOfBob.done(at: instant), inboxOpen: 1, inboxNeedsYou: 1) && at == Cursor(18))
+        #expect(done == InboxItem.Counted(item: mentionOfBob.done(at: instant), inboxOpen: 1, inboxNeedsYou: 1) && at == Cursor(20))
     }
 
     /// The items done are read as a list of their own, the latest done first, each saying when it was done; one reopened answers it
@@ -89,11 +99,11 @@ private let mentionOfBob = InboxItem(
         #expect(Endpoint.inbox(.done, before: "t", limit: 50).request.path == "/v1/inbox?state=done&before=t&limit=50")
         #expect(Endpoint.inbox(before: "t").request.path == "/v1/inbox?before=t")
         let (page, at) = try await served("inbox-done-page").read(.inbox(.done))
-        #expect(page == InboxPage(items: [mentionOfBob.done(at: instant)], inboxOpen: 1, inboxNeedsYou: 1) && at == Cursor(18))
+        #expect(page == InboxPage(items: [mentionOfBob.done(at: instant)], inboxOpen: 1, inboxNeedsYou: 1) && at == Cursor(20))
         let request = Endpoint.reopen(item: mention).request
         #expect(request.method == .post && request.path == "/v1/inbox/\(mention):reopen" && request.body == nil)
         let (reopened, then) = try await served("inbox-reopened").read(.reopen(item: mention))
-        #expect(reopened == InboxItem.Counted(item: mentionOfBob, inboxOpen: 2, inboxNeedsYou: 2) && then == Cursor(19))
+        #expect(reopened == InboxItem.Counted(item: mentionOfBob, inboxOpen: 2, inboxNeedsYou: 2) && then == Cursor(21))
     }
 
     /// Another person's item and a gone one are one absence, in the server's words.

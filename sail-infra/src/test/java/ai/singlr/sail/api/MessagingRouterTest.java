@@ -255,19 +255,19 @@ class MessagingRouterTest {
 
     var getThreadBob = fixture.send("GET", "/v1/threads/" + t1Id, bob.token(), null);
     assertEquals(200, getThreadBob.statusCode());
-    assertEquals(Long.toString(start + 12L), seq(getThreadBob));
+    assertEquals(Long.toString(start + 14L), seq(getThreadBob));
     var getThreadBobBody = YamlUtil.parseMap(getThreadBob.body());
     assertEquals(1, getThreadBobBody.get("schema_version"));
     assertEquals(t1Id, getThreadBobBody.get("id"));
     assertEquals(1, getThreadBobBody.get("last_read_seq"));
-    assertEquals((int) (start + 9L), getThreadBobBody.get("activity"));
+    assertEquals((int) (start + 10L), getThreadBobBody.get("activity"));
 
     var getThreadAda = fixture.send("GET", "/v1/threads/" + t1Id, ada.token(), null);
     assertEquals(200, getThreadAda.statusCode());
-    assertEquals(Long.toString(start + 12L), seq(getThreadAda));
+    assertEquals(Long.toString(start + 14L), seq(getThreadAda));
     var getThreadAdaBody = YamlUtil.parseMap(getThreadAda.body());
     assertEquals(2, getThreadAdaBody.get("last_read_seq"));
-    assertEquals((int) (start + 9L), getThreadAdaBody.get("activity"));
+    assertEquals((int) (start + 10L), getThreadAdaBody.get("activity"));
 
     var postThread = fixture.send("POST", "/v1/threads/" + t1Id, ada.token(), Map.of());
     assertEquals(405, postThread.statusCode());
@@ -281,11 +281,11 @@ class MessagingRouterTest {
         fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), upToNow());
     assertEquals(200, readChannel.statusCode());
     assertEquals(false, YamlUtil.parseMap(readChannel.body()).get("unread"));
-    assertEquals((int) (start + 12L), YamlUtil.parseMap(readChannel.body()).get("read_up_to"));
+    assertEquals((int) (start + 14L), YamlUtil.parseMap(readChannel.body()).get("read_up_to"));
 
     var meAfter = fixture.send("GET", "/v1/me", bob.token(), null);
     assertEquals(200, meAfter.statusCode());
-    assertEquals(Long.toString(start + 13L), seq(meAfter));
+    assertEquals(Long.toString(start + 16L), seq(meAfter));
 
     var rmBob =
         fixture.send(
@@ -1500,6 +1500,9 @@ class MessagingRouterTest {
       var gone = replay.nextFrame(wait);
       assertEquals("inbox.removed", gone.json().get("type"));
       assertEquals(0, objectOf(gone).get("inbox_open"));
+      var counts = replay.nextFrame(wait);
+      assertEquals("counts.changed", counts.json().get("type"));
+      assertEquals(0, objectOf(counts).get("unread_threads"));
       assertEquals("live", replay.nextFrame(wait).event());
     }
   }

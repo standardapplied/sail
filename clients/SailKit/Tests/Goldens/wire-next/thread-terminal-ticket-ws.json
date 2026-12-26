@@ -19,7 +19,7 @@
       "ws_url": "wss://sa.sail.standardapplied.com/v1/terminal/ws"
     },
     "headers": {
-      "seq": "9"
+      "seq": "10"
     },
     "status": 201
   }

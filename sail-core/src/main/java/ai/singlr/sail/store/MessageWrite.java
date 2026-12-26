@@ -45,6 +45,20 @@ final class MessageWrite {
       String detailJson,
       Instant now,
       String requiredChannelId) {
+    return noteInTx(
+        db, streamLog, threadId, authorId, text, detailJson, now, requiredChannelId, true);
+  }
+
+  static Optional<ThreadMessages.Message> noteInTx(
+      Sqlite db,
+      StreamLog streamLog,
+      String threadId,
+      String authorId,
+      String text,
+      String detailJson,
+      Instant now,
+      String requiredChannelId,
+      boolean announceUnread) {
     var thread =
         db.queryOne(
                 NOTE_THREAD_SQL,
@@ -78,7 +92,7 @@ final class MessageWrite {
             detailJson,
             0L);
     var audience = StreamLog.Audience.thread(thread.channelId(), threadId, thread.restrictedTo());
-    return Optional.of(into(db, streamLog, audience, message, List.of()));
+    return Optional.of(into(db, streamLog, audience, message, List.of(), announceUnread, ""));
   }
 
   /**
@@ -96,6 +110,21 @@ final class MessageWrite {
       StreamLog.Audience audience,
       ThreadMessages.Message message,
       List<String> targetAgents) {
+    return into(db, streamLog, audience, message, targetAgents, true, "");
+  }
+
+  static ThreadMessages.Message into(
+      Sqlite db,
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      ThreadMessages.Message message,
+      List<String> targetAgents,
+      boolean announceUnread,
+      String excludeAuthorId) {
+    var flippedViewers =
+        announceUnread
+            ? CountsChanged.readViewersOfRootThread(db, message.threadId(), excludeAuthorId)
+            : List.<String>of();
     var preview = message.text() == null ? null : MessagingLimits.preview(message.text());
     var activity =
         streamLog.appendMoving(
@@ -132,6 +161,9 @@ final class MessageWrite {
         MessageRefs.encode(message.refs()));
     if (message.kind() != ThreadMessages.MessageKind.NOTE) {
       InboxItems.replied(db, streamLog, message.threadId(), message.authorId(), message.at());
+    }
+    if (!flippedViewers.isEmpty()) {
+      CountsChanged.announceForPeople(db, streamLog, flippedViewers, message.at());
     }
     return message.at(activity);
   }

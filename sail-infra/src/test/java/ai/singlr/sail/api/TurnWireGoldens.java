@@ -238,6 +238,7 @@ final class TurnWireGoldens {
             "thread.read",
             live.nextFrame(WAIT).json().get("type"),
             "the post read the agent's answer for its author: their other devices are told");
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
         assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
@@ -327,6 +328,7 @@ final class TurnWireGoldens {
     assertEquals("inbox.added", approvalFrame.json().get("type"));
     recorder.recordFrame("stream-inbox-added-approval", approvalFrame);
     assertEquals("channel.changed", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
     var inbox = recorder.record(http::send, "inbox-approval", "GET", "/v1/inbox", sam, null);
     var approval = (Map<?, ?>) ((List<?>) inbox.get("items")).getFirst();
     recorder.record(
@@ -375,6 +377,7 @@ final class TurnWireGoldens {
     assertEquals("thread.read", live.nextFrame(WAIT).json().get("type"));
     assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
     assertEquals("channel.changed", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
     recorder.record(
         http::send,
@@ -390,6 +393,7 @@ final class TurnWireGoldens {
     assertEquals("thread.changed", live.nextFrame(WAIT).json().get("type"));
     assertEquals("inbox.added", live.nextFrame(WAIT).json().get("type"));
     assertEquals("channel.changed", live.nextFrame(WAIT).json().get("type"));
+    assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
     bench.chat.clock.advance(Duration.ofSeconds(1));
     bench.chat.says(CANCELS);

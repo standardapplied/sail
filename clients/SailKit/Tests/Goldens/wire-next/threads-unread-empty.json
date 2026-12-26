@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads?filter=unread"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "threads": []
+    },
+    "headers": {
+      "seq": "25"
+    },
+    "status": 200
+  }
+}

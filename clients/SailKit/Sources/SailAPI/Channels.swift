@@ -14,10 +14,11 @@ public struct Me: Codable, Equatable, Sendable {
     public let tasksOpen: Int?
     public let running: Int?
     public let runningTurns: Int?
+    public let unreadThreads: Int?
 
     public init(
         person: Person, server: Server, channels: [Channel], inboxOpen: Int, tasksOpen: Int? = nil, running: Int? = nil,
-        inboxNeedsYou: Int? = nil, badgeCount: Int? = nil, runningTurns: Int? = nil
+        inboxNeedsYou: Int? = nil, badgeCount: Int? = nil, runningTurns: Int? = nil, unreadThreads: Int? = nil
     ) {
         self.person = person
         self.server = server
@@ -28,6 +29,7 @@ public struct Me: Codable, Equatable, Sendable {
         self.tasksOpen = tasksOpen
         self.running = running
         self.runningTurns = runningTurns
+        self.unreadThreads = unreadThreads
     }
 
     public struct Person: Codable, Equatable, Sendable {
@@ -91,6 +93,7 @@ public struct Me: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case person, server, channels, running
         case runningTurns = "running_turns"
+        case unreadThreads = "unread_threads"
         case inboxOpen = "inbox_open"
         case inboxNeedsYou = "inbox_needs_you"
         case badgeCount = "badge_count"

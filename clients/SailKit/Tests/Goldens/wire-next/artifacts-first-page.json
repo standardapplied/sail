@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts?limit=2"
+  },
+  "response": {
+    "body": {
+      "artifacts": [
+        {
+          "content_hash": "dabe24254991657e94b2f719f297175705552c4de50b0af4e99b2cf8cbed73e9",
+          "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000174/content",
+          "created_at": "2026-11-27T09:00:02.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "filename": "style-guide.pdf",
+          "id": "00000000-0000-7000-8000-000000000174",
+          "kind": "pdf",
+          "mime_type": "application/pdf",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "scope": "company",
+          "size_bytes": 14,
+          "title": "Company style guide",
+          "updated_at": "2026-11-27T09:00:02.000Z"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000170",
+          "content_hash": "9afbf1d5595b045fd235657ed06bd8a49022e2e94b195eb9cfbbc3d5111a2c79",
+          "content_url": "/v1/artifacts/00000000-0000-7000-8000-000000000175/content",
+          "created_at": "2026-11-27T09:00:01.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "filename": "q1-revenue.xlsx",
+          "id": "00000000-0000-7000-8000-000000000175",
+          "kind": "sheet",
+          "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "scope": "channel",
+          "size_bytes": 11,
+          "title": "Q1 revenue forecast",
+          "updated_at": "2026-11-27T09:00:01.000Z"
+        }
+      ],
+      "next_cursor": "1795770001000:00000000-0000-7000-8000-000000000175",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "31"
+    },
+    "status": 200
+  }
+}
