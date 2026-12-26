@@ -106,4 +106,12 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException oauthApp() {
     return new MessagingNotFoundException("OAuth app is not configured for this provider.");
   }
+
+  public static MessagingNotFoundException knowledgeFile() {
+    return new MessagingNotFoundException("Knowledge file not found.");
+  }
+
+  public static MessagingNotFoundException knowledgeRevision() {
+    return new MessagingNotFoundException("Knowledge revision not found.");
+  }
 }

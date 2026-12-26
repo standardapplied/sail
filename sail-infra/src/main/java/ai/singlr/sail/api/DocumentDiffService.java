@@ -315,7 +315,7 @@ final class DocumentDiffService {
     return Arrays.equals(beforeBytes, afterBytes) ? "unchanged" : "modified";
   }
 
-  private static Map<String, Object> hunkToMap(LineDiff.Hunk hunk) {
+  static Map<String, Object> hunkToMap(LineDiff.Hunk hunk) {
     var map = new LinkedHashMap<String, Object>();
     map.put("old_start", hunk.oldStart());
     map.put("old_count", hunk.oldCount());
