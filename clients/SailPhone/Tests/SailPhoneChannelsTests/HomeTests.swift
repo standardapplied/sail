@@ -92,7 +92,7 @@ struct HomeTests {
         #expect(lit.map(\.count) == ["2 waiting", "3 agents", "In 1 channel", "8 threads"])
         #expect(lit.map(\.lit) == [true, false, false, false], "only what needs the person is lit")
         let quiet = HomeFacts.tiles(needsYou: 0, working: 0, unread: 0, recent: 0)
-        #expect(quiet.map(\.count) == ["Nothing waiting", "None at work", "All read", "None yet"])
+        #expect(quiet.map(\.count) == ["All clear", "None at work", "All read", "None yet"])
         #expect(quiet.allSatisfy { !$0.lit })
         #expect(HomeFacts.tiles(needsYou: 120, working: 1, unread: 4, recent: 1).map(\.count) == ["99+ waiting", "1 agent", "In 4 channels", "1 thread"])
         #expect(HomeFacts.tiles(needsYou: 0, working: nil, unread: 0, recent: 0).map(\.count)[1] == HomeWords.counting, "not known yet, said as nothing")

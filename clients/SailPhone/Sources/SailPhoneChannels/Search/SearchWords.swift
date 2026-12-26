@@ -9,6 +9,7 @@ enum SearchWords {
     static let recent = "Recent"
     static let clear = "Clear"
     static let clearSaid = "Clear recent searches"
+    static let close = "Close search"
     static let clearField = "Clear the search"
     static let searching = "Searching"
     static let waiting = "Waiting for the server"

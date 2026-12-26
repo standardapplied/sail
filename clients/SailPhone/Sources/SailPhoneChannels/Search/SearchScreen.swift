@@ -8,8 +8,8 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Search, pushed over Home from its field, or over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za): the
-/// field at the top, focused as the page comes; the scopes under it; then, before two characters are typed, the searches the person
+/// Search, a tab of its own, or pushed over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za): the field is
+/// the page's head, with the cross that closes the search at its end and no bar over it, focused as a channel's page comes; the scopes under it; then, before two characters are typed, the searches the person
 /// made before (kept on the device, ``PhoneShellModel/searches``), and once they are, what the server found, as they type. All shows
 /// a few of each kind and Show all for more, which chooses that kind's scope, a page at a time.
 ///
@@ -32,6 +32,7 @@ public struct SearchScreen: View {
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
+    @Environment(\.dismiss) private var dismiss
 
     /// The search of `session`, narrowed to channel `channel` where one is given (its id).
     public init(session: PhoneSession, channel: String? = nil, launch: ChannelsLaunch = ChannelsLaunch()) {
@@ -46,7 +47,7 @@ public struct SearchScreen: View {
         VStack(spacing: 0) {
             SearchField(
                 text: $text, reading: model.reading, channel: channelName, focused: $focused, submit: submit,
-                everywhere: { model.everywhere() }
+                everywhere: { model.everywhere() }, close: close
             )
             if model.tooLong {
                 Text(SearchWords.tooLong)
@@ -64,6 +65,7 @@ public struct SearchScreen: View {
         }
         .background(Color(look.surface).ignoresSafeArea())
         .barTitle(SearchWords.title)
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: text) { _, typed in model.type(typed) }
         .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
         .onAppear(perform: arrive)
@@ -94,6 +96,14 @@ public struct SearchScreen: View {
     private func typeNext(after key: SearchModel.Key?) {
         guard let next = launch.searchNext, key?.query == launch.search, text != next else { return }
         text = next
+    }
+
+    /// The cross: a channel's search goes back to its channel; the Search tab's is emptied, its keyboard put away, and Home shown.
+    private func close() {
+        focused = false
+        guard channel == nil else { return dismiss() }
+        text = ""
+        shell?.selectTab(.home)
     }
 
     private func submit() {

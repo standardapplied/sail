@@ -15,7 +15,6 @@ enum HomeWords {
     static let cannotLoad = "Sail can’t load Home"
     /// A tile's count while it is not known yet.
     static let counting = " "
-    static let account = "Account"
 
     static func title(of tile: HomeFacts.Tile) -> String {
         switch tile {
@@ -35,7 +34,7 @@ enum HomeWords {
     }
 
     static func waiting(_ count: Int) -> String {
-        count == 0 ? "Nothing waiting" : HomeFacts.counted(count) + " waiting"
+        count == 0 ? "All clear" : HomeFacts.counted(count) + " waiting"
     }
 
     static func agents(_ count: Int) -> String {

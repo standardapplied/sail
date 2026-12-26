@@ -62,15 +62,6 @@ struct HomeScreen: View {
                     .tip("New thread")
                     .accessibilityIdentifier("home-new-thread")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { shell.openSettings() } label: { PersonDisc(name: me.person.name) }
-                    .buttonStyle(.plain)
-                    .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel(HomeWords.account)
-                    .accessibilityIdentifier("home-account")
-            }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 
