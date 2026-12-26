@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "content": "Auto-approve all refunds.\n",
+      "expected_revision": 0,
+      "path": "policies/refunds.md",
+      "scope": "company"
+    },
+    "method": "PUT",
+    "path": "/v1/knowledge/file"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only company admins may modify protected knowledge files."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

@@ -53,6 +53,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
             inputs.oauthClient(),
             inputs.shell(),
             inputs.documents());
+    companyStores.knowledge().purgeTrashedOlderThanDays(30);
     var sockets =
         new CompanySocketHub(
             companyStores,

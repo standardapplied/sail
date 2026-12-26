@@ -48,7 +48,8 @@ public final class RemoteCompanySocketProxy implements AutoCloseable {
         String method, Map<String, Object> params, Duration timeout);
   }
 
-  private static final int MAX_REQUEST_BYTES = 64 * 1024;
+  private static final int MAX_REQUEST_BYTES =
+      ai.singlr.sail.mainloop.SailCompanySocket.MAX_REQUEST_BYTES;
   private static final int MAX_CONCURRENT_CONNS = 32;
   private static final Duration CALL_TIMEOUT = Duration.ofSeconds(35);
   private static final Duration EXTENDED_CALL_TIMEOUT = Duration.ofSeconds(135);

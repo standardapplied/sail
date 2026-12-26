@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1051;
+  public static final int CURRENT_VERSION = 1052;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2130,7 +2130,64 @@ public final class SchemaManager {
                       WHERE tt.thread_id = thread_checkpoints.thread_id
                         AND thread_checkpoints.turn_id = tt.thread_id || '.' || tt.turn
                   )
-                  WHERE kind = 'auto_pre_turn' AND agent IS NULL AND turn_id IS NOT NULL""")));
+                  WHERE kind = 'auto_pre_turn' AND agent IS NULL AND turn_id IS NOT NULL""")),
+          new Migration(
+              1052,
+              List.of(
+                  """
+                  CREATE TABLE IF NOT EXISTS knowledge_files (
+                      id TEXT PRIMARY KEY,
+                      scope TEXT NOT NULL CHECK (scope IN ('company', 'channel', 'person')),
+                      channel_id TEXT NOT NULL DEFAULT '',
+                      owner_id TEXT NOT NULL DEFAULT '',
+                      path TEXT NOT NULL,
+                      content_hash TEXT NOT NULL,
+                      size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+                      line_count INTEGER NOT NULL CHECK (line_count >= 0),
+                      revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+                      protected INTEGER NOT NULL DEFAULT 0 CHECK (protected IN (0, 1)),
+                      created_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_by TEXT NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      deleted_at INTEGER
+                  )""",
+                  """
+                  CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_files_active_path
+                      ON knowledge_files (scope, channel_id, owner_id, path)
+                      WHERE deleted_at IS NULL""",
+                  """
+                  CREATE INDEX IF NOT EXISTS idx_knowledge_files_scope_channel
+                      ON knowledge_files (scope, channel_id, deleted_at, path, id)""",
+                  """
+                  CREATE INDEX IF NOT EXISTS idx_knowledge_files_scope_owner
+                      ON knowledge_files (scope, owner_id, deleted_at, path, id)""",
+                  """
+                  CREATE INDEX IF NOT EXISTS idx_knowledge_files_updated
+                      ON knowledge_files (deleted_at, updated_at DESC, id DESC)""",
+                  """
+                  CREATE TABLE IF NOT EXISTS knowledge_revisions (
+                      file_id TEXT NOT NULL REFERENCES knowledge_files(id) ON DELETE CASCADE,
+                      revision INTEGER NOT NULL CHECK (revision >= 1),
+                      content_hash TEXT NOT NULL,
+                      size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+                      line_count INTEGER NOT NULL CHECK (line_count >= 0),
+                      author_id TEXT NOT NULL,
+                      summary TEXT NOT NULL DEFAULT '',
+                      created_at INTEGER NOT NULL,
+                      PRIMARY KEY (file_id, revision)
+                  ) WITHOUT ROWID""",
+                  """
+                  CREATE TABLE IF NOT EXISTS knowledge_fts_map (
+                      fts_rowid INTEGER PRIMARY KEY,
+                      file_id TEXT NOT NULL UNIQUE REFERENCES knowledge_files(id) ON DELETE CASCADE
+                  )""",
+                  """
+                  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+                      path,
+                      body,
+                      tokenize = 'unicode61 remove_diacritics 2'
+                  )""")));
 
   private final Sqlite db;
 

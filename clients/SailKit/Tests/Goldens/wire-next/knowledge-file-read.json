@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000183"
+  },
+  "response": {
+    "body": {
+      "content": "# Sales Decisions\n\n- Offer annual billing on Team.\n- Ship SSO before Q2 rollout.",
+      "end_line": 4,
+      "file": {
+        "channel_id": "00000000-0000-7000-8000-000000000182",
+        "created_at": "2026-12-26T10:00:00.000Z",
+        "created_by": "fde_00000000000000000000000000000001",
+        "created_by_name": "Ada Lovelace",
+        "id": "knw_00000000-0000-7000-8000-000000000183",
+        "line_count": 4,
+        "path": "decisions.md",
+        "protected": false,
+        "revision": 2,
+        "scope": "channel",
+        "size_bytes": 81,
+        "updated_at": "2026-12-26T10:01:00.000Z",
+        "updated_by": "fde_00000000000000000000000000000002",
+        "updated_by_name": "Bob"
+      },
+      "schema_version": 1,
+      "start_line": 1,
+      "total_lines": 4,
+      "truncated": false
+    },
+    "headers": {
+      "seq": "5"
+    },
+    "status": 200
+  }
+}

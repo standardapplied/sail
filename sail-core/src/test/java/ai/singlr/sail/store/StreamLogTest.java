@@ -516,6 +516,18 @@ class StreamLogTest {
         });
     log.appendBadgeChanged(ada, 2L, 1L, 1L, DateTimeUtils.now());
     CheckpointStore.announceChanged(log, open.id(), ada, DateTimeUtils.now());
+    db.transaction(
+        () ->
+            log.append(
+                StreamLog.Audience.company(),
+                StreamLog.EventType.KNOWLEDGE_CHANGED,
+                Map.of(
+                    "id", "knw_00000000-0000-7000-8000-000000000001",
+                    "scope", "company",
+                    "path", "handbook.md",
+                    "revision", 1,
+                    "deleted", false),
+                DateTimeUtils.now()));
 
     var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
     var personalTypes =
