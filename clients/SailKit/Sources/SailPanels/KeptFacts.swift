@@ -84,6 +84,10 @@ public struct DiffFacts: Equatable, Sendable {
         /// The lines it spans now (before, for one that only removes): "Lines 12–19".
         public let head: String
         public let lines: [Line]
+        /// The most digits a line number of it has: the room its numbers are right-aligned in.
+        public let digits: Int
+        /// Its line of the most characters, which a page measures once for the width every line of it takes.
+        public let widest: Line?
     }
 
     public enum Body: Equatable, Sendable {
@@ -139,11 +143,17 @@ public struct DiffFacts: Equatable, Sendable {
         var made: [Hunk] = []
         for (index, hunk) in hunks.enumerated() {
             var lines: [Line] = []
+            var largest = 0
+            var widest: (line: Line, count: Int)?
             for line in hunk.lines {
-                lines.append(Self.line(line, id: next))
+                let drawn = Self.line(line, id: next)
+                lines.append(drawn)
+                largest = max(largest, drawn.old ?? 0, drawn.new ?? 0)
+                let count = drawn.text.count
+                if count > widest?.count ?? -1 { widest = (drawn, count) }
                 next += 1
             }
-            made.append(Hunk(id: index, head: Self.head(of: hunk), lines: lines))
+            made.append(Hunk(id: index, head: Self.head(of: hunk), lines: lines, digits: String(largest).count, widest: widest?.line))
         }
         return made
     }

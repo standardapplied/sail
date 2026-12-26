@@ -32,11 +32,49 @@ import Testing
         #expect(hub.points(Self.thread) !== points && hub.diffs(Self.thread) !== diffs, "the next visit reads them again")
     }
 
+    @Test func aDiffIsLetGoWhenItsPageGoesAndEveryDiffOnceARestoreIsDone() {
+        let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let hub = KeptHub(reach: { nil }, shell: shell)
+        shell.push(.thread(Self.thread))
+        shell.push(.computer(thread: Self.thread))
+        shell.push(.threadDiff(thread: Self.thread, path: "a.md", base: nil))
+        let diffs = hub.diffs(Self.thread)
+        diffs.read("a.md")
+        diffs.read("b.md")
+        hub.leave(Self.thread, diff: "a.md")
+        #expect(diffs.files["a.md"] != nil, "its page is still on the path")
+        shell.pop(.threadDiff(thread: Self.thread, path: "a.md", base: nil))
+        hub.leave(Self.thread, diff: "a.md")
+        #expect(diffs.files["a.md"] == nil && diffs.files["b.md"] != nil && hub.diffs(Self.thread) === diffs, "one file let go, the visit kept")
+        hub.restored(Self.thread)
+        #expect(diffs.files.isEmpty, "a restore lets every diff go")
+    }
+
+    /// The computer's page takes the thread's points from the hub once it offers them, outside its drawing: one visit, read once.
+    @Test func theComputersPageOffersKeptToItsOwnerOfAComputerThatKeepsPoints() {
+        let now = Date(timeIntervalSince1970: 1_795_770_000)
+        func page(_ state: ChannelThread.Computer.State, owner: String) -> ComputerPageModel {
+            let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(state), since: now)
+            let thread = ChannelThread(
+                id: Self.thread, channelID: "c1", title: "Northwind renewal", visibility: .known(.channel), owner: owner, participants: [owner],
+                last: .init(seq: 1, author: owner, text: "Hi", at: now), lastReadSeq: 1, computer: computer, createdAt: now
+            )
+            return ComputerPageModel(thread: thread, me: "fde_me", facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil, now: now)
+        }
+        #expect(ComputerScreen.offersKept(page(.running, owner: "fde_me")) && ComputerScreen.offersKept(page(.stopped, owner: "fde_me")))
+        #expect(!ComputerScreen.offersKept(page(.running, owner: "fde_ada")) && !ComputerScreen.offersKept(page(.starting, owner: "fde_me")))
+        let hub = KeptHub(reach: { nil }, shell: PhoneShellModel(phase: .signedIn(FakeShell.me)))
+        #expect(hub.points(Self.thread) === hub.points(Self.thread), "the page's second appearance takes the visit the hub holds")
+    }
+
     @Test func aPointsSheetEasesToAnAgentWorkingAndToItsDeleteAskedAgain() {
         #expect(PointStep(restore: nil, delete: nil, confirming: false) == .point)
         #expect(PointStep(restore: .refused("No."), delete: nil, confirming: false) == .point)
         #expect(PointStep(restore: nil, delete: .underWay, confirming: true) == .confirming)
         #expect(PointStep(restore: .turnOpen("An agent turn is currently running in this thread."), delete: nil, confirming: true) == .working)
+        #expect(PointStep(restore: .underWay, delete: nil, confirming: false, interrupting: true) == .working, "Stop and restore stays busy in its step")
+        #expect(PointStep(restore: .underWay, delete: nil, confirming: false) == .point, "a plain restore is busy on the point")
+        #expect(PointStep(restore: .refused("No."), delete: nil, confirming: false, interrupting: true) == .point, "refused, the point says why")
         #expect(KeptWords.working("claude-code") == "Claude Code is working" && KeptWords.working(nil) == "An agent is working")
         #expect(KeptWords.refusal(.refused("Cap reached.")) == "Cap reached." && KeptWords.refusal(.turnOpen("Busy.")) == nil)
         #expect(KeptWords.refusal(.underWay) == nil && KeptWords.refusal(.unconfirmed("Lost.")) == "Lost.")
@@ -51,9 +89,9 @@ import Testing
         #expect(DiffScreen.opens(DocumentDiffRead.Held(base: nil, state: .read(modified))))
         #expect(DiffScreen.opens(DocumentDiffRead.Held(base: nil, state: .tooLarge("Too large."))))
         #expect(!DiffScreen.opens(DocumentDiffRead.Held(base: nil, state: .reading)) && !DiffScreen.opens(nil))
-        #expect(DiffScreen.facts(DocumentDiffRead.Held(base: nil, state: .tooLarge("Too large.")), path: "data/huge.txt", since: nil)?.body == .tooLarge("Too large."))
-        #expect(DiffScreen.facts(DocumentDiffRead.Held(base: nil, state: .failed("No.")), path: "a.md", since: nil) == nil)
-        #expect(DiffScreen.absolute("docs/a.md") == FileName("/home/dev/workspace/docs/a.md"))
+        #expect(DiffScreen.shown(DocumentDiffRead.Held(base: nil, state: .tooLarge("Too large."))) == .tooLarge("Too large."))
+        #expect(DiffScreen.shown(DocumentDiffRead.Held(base: nil, state: .failed("No."))) == nil)
+        #expect(DiffScreen.absolute("docs/a.md", under: FileName("/srv/box/project")) == FileName("/srv/box/project/docs/a.md"), "under the files' own root")
     }
 
     @Test func aChangedFileUnderTheComputersFolderOpensWhatChangedInItEvenDeleted() {

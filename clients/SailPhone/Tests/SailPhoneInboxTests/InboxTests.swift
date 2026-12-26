@@ -213,16 +213,27 @@ import SailTouchChat
         #expect(!mention.holdsButtons && mention.inline.isEmpty)
     }
 
-    @Test func anAnswersBusyWordsSayTheWorkUnderWay() {
-        let titles = [
-            ChatWords.allow, ChatWords.alwaysAllow, ChatWords.dontAllow, ChatWords.answer, ChatWords.approve, ApprovalWords.approveAndSend, ApprovalWords.editFirst,
-            ApprovalWords.deny, ApprovalWords.start, ApprovalWords.notNow, InboxWords.resume, InboxWords.markDone, InboxWords.snooze, ApprovalWords.alwaysAllow(in: "sales"),
-        ]
-        #expect(titles.map(AnswerWords.busy) == [
-            "Allowing", "Allowing", "Denying", "Sending", "Approving", "Sending", "Sending", "Denying", "Starting", "Declining", "Resuming", "Marking done",
-            "Snoozing", "Allowing",
-        ])
-        #expect(AnswerWords.busy("Something new") == "Sending")
+    @Test func anAnswersBusyWordsSayTheWorkOfWhatItDoesNotOfItsWords() throws {
+        #expect([InboxAct.done, .reopen, .snooze(.hour)].map { (act: InboxAct) -> String in AnswerWords.busy(act) } == ["Marking done", "Reopening", "Snoozing"])
+        #expect([ChatDecision.allow, .allowAlways, .deny, .answer].map { (decision: ChatDecision) -> String in CardButton.busy(decision) } == ["Allowing", "Allowing", "Denying", "Sending"])
+        let post = ApprovalFacts.Asks.post(text: "Heads up."), plan = ApprovalFacts.Asks.plan([])
+        #expect([ChatDecision.allow, .deny, .allowAlways].map { (decision: ChatDecision) -> String in AnswerWords.busy(decision, asks: post) } == ["Sending", "Denying", "Allowing"])
+        #expect([ChatDecision.allow, .deny].map { (decision: ChatDecision) -> String in AnswerWords.busy(decision, asks: plan) } == ["Starting", "Declining"])
+        let ask = try #require(InboxRowLook(try self.post()).ask)
+        let busy = (ask.main + ask.more).map { (action: InboxAskAction) -> String in AnswerWords.busy(action.does, asks: ask.asks) }
+        #expect(busy == ["Sending", "Sending", "Denying", "Allowing"], "Approve and send, Edit first, Deny, Always allow")
+        #expect(AnswerWords.busy(.resume, asks: .paused(routine: "r1")) == "Resuming")
+    }
+
+    /// Snooze stands beside the answers of a permission or an answer a row gives itself, as it did before they were held in place.
+    @Test func aRowThatAnswersItsAskInPlaceOffersSnoozeBesideTheAnswers() {
+        let options: [Open<ChatDecision>] = [.known(.allow), .known(.deny)]
+        let open = InboxRowLook(facts(.ask, options: options))
+        #expect(open.shownAnswers.map(\.title) == ["Allow", "Don’t allow"] && open.inline.isEmpty)
+        #expect(open.inlineSnoozes == Snooze.allCases.map(InboxAct.snooze))
+        let sending = InboxRowLook(facts(.approval, pending: true, options: options, settling: .snooze(.nextReply)))
+        #expect(sending.inlineSnoozes == Snooze.allCases.map(InboxAct.snooze) && sending.snoozing, "held in place while its snooze is on its way")
+        #expect(InboxRowLook(facts(.mention)).inlineSnoozes.isEmpty, "nothing settled in place, no Snooze under it")
     }
 
     @Test func aFailedWriteIsSaidWithWhatToDoAboutIt() {

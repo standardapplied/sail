@@ -18,7 +18,7 @@ struct InboxRowLook: Equatable {
     /// The row asks the person: its glyph is the one flare.
     let asks: Bool
     /// Buttons under the row, for what can be settled without opening its thread: the firm acts its kind allows, and Snooze with
-    /// its ways; held in place while a write of it is under way.
+    /// its ways beside them or beside its ask's answers; held in place while a write of it is under way.
     let inline: [InboxAct]
     let inlineSnoozes: [InboxAct]
     /// Under a swipe from the trailing edge: Mark done or Reopen, and Snooze where it has its ways.
@@ -46,6 +46,8 @@ struct InboxRowLook: Equatable {
         let words: String
         let main: [InboxAskAction]
         let more: [InboxAskAction]
+        /// What it asks, which its actions' busy words say the work of.
+        let asks: InboxAsk.Asks
         /// The action on its way, or taken and waiting for the item to leave.
         let sending: InboxAskAction?
         /// Whether its actions may be pressed: none is on its way or taken.
@@ -113,15 +115,16 @@ struct InboxRowLook: Equatable {
         acts = facts.acts
         answers = facts.answers
         swipe = Swipe(firm: acts.first { $0.snooze == nil }, snoozes: acts.filter { $0.snooze != nil })
-        let settledInline = [.waits, .limit].contains(facts.kind) ? facts.offeredActs : []
-        inline = settledInline.filter { $0.snooze == nil }
-        inlineSnoozes = settledInline.filter { $0.snooze != nil }
+        let offered = facts.offeredActs
+        inline = [.waits, .limit].contains(facts.kind) ? offered.filter { $0.snooze == nil } : []
         shownAnswers = facts.offeredAnswers
+        // Snooze stands beside whatever else the row settles in place: its firm acts, or its ask's answers.
+        inlineSnoozes = inline.isEmpty && shownAnswers.isEmpty ? [] : offered.filter { $0.snooze != nil }
         settling = facts.settling
         ask = facts.ask.map { ask in
             let actions = ask.actions
             return Ask(
-                question: ask.question, byline: ask.byline, words: ask.words, main: actions.main, more: actions.more,
+                question: ask.question, byline: ask.byline, words: ask.words, main: actions.main, more: actions.more, asks: ask.asks,
                 sending: (actions.main + actions.more).first { $0.sends(facts.settling) }, open: !facts.pending
             )
         }

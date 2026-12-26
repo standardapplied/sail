@@ -167,7 +167,7 @@ public struct AskCardView: View {
 
     private func button(_ action: AskActions.Action) -> some View {
         let ready = enabled && (action.decision != .answer || draft.answer(questions) != nil)
-        return AnswerButton(action.title, primary: action.primary, sending: sending(action.decision), fills: true) { send(action.decision) }
+        return AnswerButton(action.title, busy: action.busy, primary: action.primary, sending: sending(action.decision), fills: true) { send(action.decision) }
             .disabled(!ready)
             .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
@@ -233,6 +233,8 @@ struct AskActions: Equatable {
         let title: String
         let decision: ChatDecision
         let primary: Bool
+        /// What it says while its answer is on its way.
+        let busy: String
     }
 
     let main: [Action]
@@ -246,10 +248,13 @@ struct AskActions: Equatable {
         guard !facts.buttons.isEmpty else { return AskActions(main: [], more: []) }
         if let approval = facts.approval {
             let always = approval.alwaysAllow.flatMap { title in
-                facts.buttons.contains { $0.decision == .allowAlways } ? Action(title: title, decision: .allowAlways, primary: false) : nil
+                facts.buttons.contains { $0.decision == .allowAlways } ? Action(title: title, decision: .allowAlways, primary: false, busy: CardButton.busy(.allowAlways)) : nil
             }
             return AskActions(
-                main: [Action(title: approval.allow, decision: .allow, primary: true), Action(title: approval.deny, decision: .deny, primary: false)],
+                main: [
+                    Action(title: approval.allow, decision: .allow, primary: true, busy: AnswerWords.busy(.allow, asks: approval.asks)),
+                    Action(title: approval.deny, decision: .deny, primary: false, busy: AnswerWords.busy(.deny, asks: approval.asks)),
+                ],
                 more: always.map { [$0] } ?? []
             )
         }
@@ -258,8 +263,8 @@ struct AskActions: Equatable {
         let main = [lead] + (refuse.map { [$0] } ?? [])
         let rest = facts.buttons.filter { !main.contains($0) }
         return AskActions(
-            main: main.map { Action(title: $0.title, decision: $0.decision, primary: $0 == lead) },
-            more: rest.map { Action(title: $0.title, decision: $0.decision, primary: false) }
+            main: main.map { (button: CardButton) -> Action in Action(title: button.title, decision: button.decision, primary: button == lead, busy: button.busy) },
+            more: rest.map { (button: CardButton) -> Action in Action(title: button.title, decision: button.decision, primary: false, busy: button.busy) }
         )
     }
 }

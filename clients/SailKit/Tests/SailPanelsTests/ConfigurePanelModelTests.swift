@@ -53,7 +53,10 @@ import Testing
         }.runners)
         #expect(ConfigurePanelModel(facts).rows.first?.count == "2 online")
         facts.foundations.skills = .failed(.unreachable("down"))
-        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, "2"], "a list that could not be read says no count")
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", "1", "2"], "one of two lists unread, the other's count is said")
+        facts.foundations.personalSkills = .failed(.unreachable("down"))
+        facts.foundations.connectors = .reading
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, nil], "both unread, or one still read, no count")
         #expect(ConfigurePanelModel.Page.skills.foundations == [.skills, .personalSkills] && ConfigurePanelModel.Page.skills.changed == .skills)
         #expect(ConfigurePanelModel.Page.integrations.changed == [.integrations, .connectors])
     }

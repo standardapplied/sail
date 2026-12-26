@@ -106,7 +106,7 @@ private struct AskActs: View {
     }
 
     private func button(_ action: InboxAskAction) -> some View {
-        AnswerButton(action.title, primary: action.primary, sending: ask.sending == action) { settle(action.does) }
+        AnswerButton(action.title, busy: AnswerWords.busy(action.does, asks: ask.asks), primary: action.primary, sending: ask.sending == action) { settle(action.does) }
             .disabled(!ask.open)
             .accessibilityIdentifier("inbox.ask." + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
@@ -137,18 +137,18 @@ private struct InlineActs: View {
     var body: some View {
         Wrapping(spacing: Look.Space.s) {
             ForEach(row.shownAnswers) { one in
-                AnswerButton(one.title, primary: one.decision == .allow, sending: row.sends(one)) { answer(one) }
+                AnswerButton(one.title, busy: CardButton.busy(one.decision), primary: one.decision == .allow, sending: row.sends(one)) { answer(one) }
                     .accessibilityIdentifier("inbox.answer.\(one.id)")
             }
             ForEach(row.inline, id: \.id) { one in
-                AnswerButton(one.title, primary: false, sending: row.sends(one)) { act(one) }
+                AnswerButton(one.title, busy: AnswerWords.busy(one), primary: false, sending: row.sends(one)) { act(one) }
                     .accessibilityIdentifier("inbox.act.\(one.id)")
             }
             if !row.inlineSnoozes.isEmpty {
                 Menu {
                     ForEach(row.inlineSnoozes, id: \.id) { way in Button(way.title) { act(way) } }
                 } label: {
-                    BusyLabel(InboxWords.snooze, busy: row.snoozing, saying: AnswerWords.busy(InboxWords.snooze))
+                    BusyLabel(InboxWords.snooze, busy: row.snoozing, saying: AnswerWords.snoozing)
                         .sailText(.label)
                         .foregroundStyle(Color(look.textSecondary))
                         .tint(Color(look.textSecondary))

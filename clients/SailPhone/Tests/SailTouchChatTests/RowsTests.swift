@@ -101,14 +101,15 @@ extension LineDraws {
         @Test func aPlanIsStartedOrPutOffAndOffersNothingMore() {
             let plan = ask(Self.plan, buttons: CardButton.offered(.permission, always: false))
             #expect(AskCardContent.title(plan) == "Start 1 sub-thread?" && AskCardContent.glyph(plan) == .approval)
-            #expect(AskActions.of(plan) == AskActions(main: [.init(title: "Start", decision: .allow, primary: true), .init(title: "Not now", decision: .deny, primary: false)], more: []))
+            let main: [AskActions.Action] = [.init(title: "Start", decision: .allow, primary: true, busy: "Starting"), .init(title: "Not now", decision: .deny, primary: false, busy: "Declining")]
+            #expect(AskActions.of(plan) == AskActions(main: main, more: []))
         }
 
         @Test func aPostIsApprovedOrDeniedWithTheStandingGrantInTheMenuOnlyWhereTheAskOffersIt() {
             let post = ask(Self.post)
             #expect(AskCardContent.title(post) == "Reply in Northwind renewal?")
-            #expect(AskActions.of(post).main == [.init(title: "Approve and send", decision: .allow, primary: true), .init(title: "Deny", decision: .deny, primary: false)])
-            #expect(AskActions.of(post).more == [.init(title: "Always allow in # sales", decision: .allowAlways, primary: false)])
+            #expect(AskActions.of(post).main == [.init(title: "Approve and send", decision: .allow, primary: true, busy: "Sending"), .init(title: "Deny", decision: .deny, primary: false, busy: "Denying")])
+            #expect(AskActions.of(post).more == [.init(title: "Always allow in # sales", decision: .allowAlways, primary: false, busy: "Allowing")])
             #expect(AskActions.of(ask(Self.post, buttons: CardButton.offered(.permission, always: false))).more.isEmpty, "the ask's options do not take allow_always")
         }
 
@@ -117,6 +118,9 @@ extension LineDraws {
             #expect(AskCardContent.title(plain) == "Claude Code, for Uday · wants to run a command")
             #expect(AskActions.of(plain).main.map(\.title) == ["Allow", "Don’t allow"] && AskActions.of(plain).main.map(\.primary) == [true, false])
             #expect(AskActions.of(plain).more.map(\.decision) == [.allowAlways])
+            #expect(AskActions.of(plain).main.map(\.busy) == ["Allowing", "Denying"], "an answer's busy words are its decision's, not its title's")
+            let planned = ask(nil, buttons: CardButton.offered(.plan, always: false))
+            #expect(AskActions.of(planned).main.map(\.busy) == ["Approving", "Sending"])
             let question = ask(nil, buttons: CardButton.offered(.question, always: false), body: .questions([]))
             #expect(AskActions.of(question).main.map(\.decision) == [.answer] && AskActions.of(question).more.isEmpty && AskCardContent.glyph(question) == .question)
         }

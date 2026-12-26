@@ -27,6 +27,8 @@ struct ComputerScreen: View {
     /// A launch asks Stop pressed as the computer is first seen running.
     @State private var stops: Bool
     @State private var now = Date()
+    /// The thread's kept points, taken from the hub once the page offers them (its owner's, a computer that keeps points).
+    @State private var points: ThreadCheckpointsVisit?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
@@ -73,6 +75,9 @@ struct ComputerScreen: View {
         }
         .onChange(of: onTop, initial: true) { _, top in
             if top, store.openThread != thread { store.open(thread: thread) }
+        }
+        .onChange(of: model.map { (shown: ComputerPageModel) -> Bool in Self.offersKept(shown) } ?? false, initial: true) { _, offers in
+            if offers, points == nil { points = kept.points(thread) }
         }
         .onDisappear { kept.leave(thread) }
         .onChange(of: model?.stand == .running && store.writable && store.openThread == thread, initial: true) { _, ready in
@@ -124,9 +129,14 @@ struct ComputerScreen: View {
                 .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
             }
         }
-        if model.owner, Self.keeps(model.stand) {
-            KeptSection(visit: kept.points(thread)) { shell?.push(.kept(thread: thread)) }
+        if Self.offersKept(model), let points {
+            KeptSection(visit: points) { shell?.push(.kept(thread: thread)) }
         }
+    }
+
+    /// Whether the page offers the thread's kept points: to its owner, of a computer that keeps them.
+    static func offersKept(_ model: ComputerPageModel) -> Bool {
+        model.owner && keeps(model.stand)
     }
 
     /// Whether the computer has points to keep and go back to: one that runs or is stopped.

@@ -14,7 +14,10 @@ import Testing
         #expect(CardButton.offered(.permission, always: false) == [allow, deny])
         #expect(CardButton.offered(.question, always: true) == [CardButton(title: "Answer", kind: .primary, decision: .answer, trailing: true)])
         #expect(CardButton.offered(.plan, always: true) == [
-            CardButton(title: "Approve", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Keep planning", kind: .quiet, decision: .deny, trailing: true),
+            CardButton(title: "Approve", kind: .primary, decision: .allow, trailing: false, busy: "Approving"),
+            CardButton(title: "Keep planning", kind: .quiet, decision: .deny, trailing: true, busy: "Sending"),
         ])
+        #expect(CardButton.offered(.permission, always: true).map(\.busy) == ["Allowing", "Allowing", "Denying"])
+        #expect(CardButton.offered(.question, always: false).map(\.busy) == ["Sending"])
     }
 }

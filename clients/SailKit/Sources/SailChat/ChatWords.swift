@@ -15,6 +15,8 @@ public enum ChatWords {
     /// A card's buttons, and a question's own-words row.
     public static let allow = "Allow", alwaysAllow = "Always allow", dontAllow = "Don’t allow"
     public static let answer = "Answer", approve = "Approve", keepPlanning = "Keep planning"
+    /// A plan's answers while on their way.
+    public static let approving = "Approving", sending = "Sending"
     public static let other = "Other", ownAnswer = "Type your own answer"
 
     /// What a call acted on, as its detail names it: the command, the file, the search, the address.

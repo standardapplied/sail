@@ -48,6 +48,7 @@ public final class ThreadCheckpointsVisit {
     public private(set) var outcomes: [Act: Outcome] = [:]
 
     @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private let restored: @MainActor () -> Void
     @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var nextTask = 0
     @ObservationIgnored private var closed = false
@@ -57,10 +58,12 @@ public final class ThreadCheckpointsVisit {
     /// Every answer that came, taken or dropped: what a test waits on.
     @ObservationIgnored package private(set) var heard = 0
 
-    /// `reach` is the server as the signed-in person, nil while no one is.
-    public init(thread: String, reach: @escaping @MainActor () -> SailClient?) {
+    /// `reach` is the server as the signed-in person, nil while no one is; `restored` is told when a restore was done, or may have
+    /// been (its answer never came): the thread's files are not what they were.
+    public init(thread: String, reach: @escaping @MainActor () -> SailClient?, restored: @escaping @MainActor () -> Void = {}) {
         self.thread = thread
         self.reach = reach
+        self.restored = restored
     }
 
     /// Whether any act is under way.
@@ -200,6 +203,11 @@ public final class ThreadCheckpointsVisit {
             outcomes[act] = .done
         case let .failure(error):
             outcomes[act] = failed(act, error)
+        }
+        guard case .restore = act else { return }
+        switch outcomes[act] {
+        case .done?, .unconfirmed?: restored()
+        case .underWay?, .turnOpen?, .refused?, nil: break
         }
     }
 

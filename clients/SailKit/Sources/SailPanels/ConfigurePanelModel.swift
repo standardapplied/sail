@@ -140,14 +140,18 @@ public struct ConfigurePanelModel: Equatable, Sendable {
         case .computers:
             let runners = foundations.runners?.value
             return runners.map { FoundationWords.online($0.filter { $0.status == .known(.online) }.count, of: $0.count) }
-        case .skills: return sum(foundations.skills?.value, foundations.personalSkills?.value)
-        case .integrations: return sum(foundations.integrations?.value, foundations.connectors?.value)
+        case .skills: return sum(foundations.skills, foundations.personalSkills)
+        case .integrations: return sum(foundations.integrations, foundations.connectors)
         }
     }
 
-    /// How many two lists hold together; nil until both are read.
-    private static func sum<First, Second>(_ first: [First]?, _ second: [Second]?) -> String? {
-        guard let first, let second else { return nil }
-        return (first.count + second.count).formatted()
+    /// How many two lists hold together; nil until both are read, or one where the other could not be (its page says so quietly).
+    private static func sum<First, Second>(_ first: PageRead<[First]>?, _ second: PageRead<[Second]>?) -> String? {
+        switch (first, second) {
+        case let (.read(one)?, .read(other)?): (one.count + other.count).formatted()
+        case let (.read(one)?, .failed?): one.count.formatted()
+        case let (.failed?, .read(other)?): other.count.formatted()
+        default: nil
+        }
     }
 }

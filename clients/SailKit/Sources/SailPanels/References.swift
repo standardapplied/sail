@@ -254,13 +254,13 @@ public enum ReferenceListing {
 
     /// The person's own skills, where offered, then the company's, whose name or slug holds `typed`, a person's skill of a slug the
     /// company has too left out; a skill is sent by its id (WIRE.md 4zg), which the server finds among the person's own and the
-    /// company's. Being read while either list is; not read where either could not be. None while the company's were never asked
-    /// (the store asks nothing offline).
+    /// company's. Being read while either list is; a list that could not be read leaves its skills out and the other's offered, and
+    /// only both unread is said. None while the company's were never asked (the store asks nothing offline).
     private static func skills(_ facts: ReferenceFacts, typed: String) -> ReferenceGroup? {
         guard let company = facts.skills else { return nil }
         let personal = facts.personalSkills
         if company == .reading || personal == .reading { return ReferenceGroup(kind: .skills, state: .loading(1)) }
-        if let failed = company.failure ?? personal?.failure { return ReferenceGroup(kind: .skills, state: .failed(failed.description)) }
+        if let failed = company.failure, personal?.value == nil { return ReferenceGroup(kind: .skills, state: .failed(failed.description)) }
         let companySkills = company.value ?? []
         let taken = Set(companySkills.map(\.slug))
         let yours = (personal?.value ?? []).filter { !taken.contains($0.slug) }

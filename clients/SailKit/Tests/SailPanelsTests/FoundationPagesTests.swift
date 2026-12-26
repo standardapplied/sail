@@ -64,6 +64,25 @@ import Testing
         #expect(FoundationPage.integrations(.read(noIntegrations), connectors: .read([])).state == .empty("No integrations yet"))
     }
 
+    /// One of a page's two lists unread does not hide the other: what was read is listed, the other's failure said quietly under it.
+    @Test func aPageShowsTheListThatWasReadAndSaysQuietlyTheOneThatWasNot() throws {
+        let company = try ConfigurePanelModelTests.read(.skills, "skills").skills
+        let mine = try ConfigurePanelModelTests.read(.personalSkills, "me-skills").skills
+        let failed = SailError.unreachable("down")
+        let yoursUnread = FoundationPage.skills(.read(company), personal: .failed(failed))
+        #expect(yoursUnread.state == .listed && yoursUnread.sections.map(\.title) == ["Company"])
+        #expect(yoursUnread.unread == "Sail can’t read your skills. " + failed.description)
+        let companyUnread = FoundationPage.skills(.failed(failed), personal: .read(mine))
+        #expect(companyUnread.state == .listed && companyUnread.sections.map(\.title) == ["Yours"])
+        #expect(companyUnread.unread == "Sail can’t read the company’s skills. " + failed.description)
+        #expect(FoundationPage.skills(.failed(failed), personal: .failed(failed)).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
+        #expect(FoundationPage.skills(.read(company), personal: .read(mine)).unread == nil)
+        let connectors = try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors
+        let integrationsUnread = FoundationPage.integrations(.failed(failed), connectors: .read(connectors))
+        #expect(integrationsUnread.state == .listed && !integrationsUnread.sections.isEmpty)
+        #expect(integrationsUnread.unread == "Sail can’t read the integrations. " + failed.description)
+    }
+
     @Test func skillsAreByNameWithAutoAndNarrowedByWhatIsTyped() throws {
         let recorded = try ConfigurePanelModelTests.read(.skills, "skills").skills
         let made = [

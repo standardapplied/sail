@@ -86,6 +86,29 @@ import Testing
         #expect(await Support.eventually { join.offer == .failed("This thread's computer is not running.") })
     }
 
+    @Test func aFailedFindIsAskedAgainAtTheNextKeyOrMove() async {
+        let server = Server()
+        server.refusing = .refused(Refusal(code: .known(.conflict), message: "This thread's computer is not running."))
+        let join = server.join()
+        join.typing("pric")
+        #expect(await Support.eventually { join.offer == .failed("This thread's computer is not running.") && !join.finds })
+        server.refusing = nil
+        join.computerMoved(nil)
+        #expect(await Support.eventually { join.offer == .found([Self.pricing]) }, "the same words are asked again once they failed")
+        #expect(server.asked == ["pric", "pric"])
+        join.computerMoved(nil)
+        #expect(server.asked == ["pric", "pric"], "found, the same words are not asked again")
+    }
+
+    @Test func theWordsAreCutToTheWiresLongestBeforeTheyAreSent() async {
+        let server = Server()
+        let join = server.join()
+        join.typing(String(repeating: "a", count: 199) + "é" + "b")
+        #expect(await Support.eventually { server.asked.count == 1 })
+        #expect(server.asked.map(\.utf16.count) == [200] && ThreadDocuments.longestWords == 200)
+        #expect(ThreadDocuments.findable(String(repeating: "a", count: 199) + "👍") == String(repeating: "a", count: 199), "never inside a character")
+    }
+
     @Test func aStoppedComputerOffersStartAndTheListFillsOnceItRuns() async {
         let server = Server()
         server.facts = ThreadComputerFacts(state: .stopped)

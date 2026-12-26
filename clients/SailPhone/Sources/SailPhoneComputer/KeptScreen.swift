@@ -255,6 +255,8 @@ struct PointSheet: View {
     let launch: KeptLaunch?
     @State private var confirming = false
     @State private var launched = false
+    /// Stop and restore was pressed: the working step stays while that restore is on its way.
+    @State private var interrupting = false
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
 
@@ -262,7 +264,7 @@ struct PointSheet: View {
         let id = point.checkpoint.id
         let restore = visit.outcome(.restore(id))
         let delete = visit.outcome(.delete(id))
-        let step = PointStep(restore: restore, delete: delete, confirming: confirming)
+        let step = PointStep(restore: restore, delete: delete, confirming: confirming, interrupting: interrupting)
         VStack(alignment: .leading, spacing: Look.Space.m) {
             switch step {
             case .working: working(restore: restore)
@@ -281,6 +283,9 @@ struct PointSheet: View {
         .interactiveDismissDisabled(restore == .underWay || delete == .underWay)
         .onChange(of: restore == .done || delete == .done) { _, done in
             if done { dismiss() }
+        }
+        .onChange(of: restore == .underWay) { _, under in
+            if !under { interrupting = false }
         }
         .onAppear(perform: launchAct)
         .onDisappear {
@@ -369,7 +374,10 @@ struct PointSheet: View {
             Button(ComputerPageWords.cancel) { dismiss() }
                 .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
                 .disabled(busy)
-            Button { visit.restore(point.checkpoint.id, interrupt: true) } label: {
+            Button {
+                interrupting = true
+                visit.restore(point.checkpoint.id, interrupt: true)
+            } label: {
                 BusyLabel(CheckpointWords.stopAndRestore, busy: busy, saying: CheckpointWords.restoring).frame(maxWidth: .infinity)
             }
             .buttonStyle(CardButtonStyle(kind: .primary, look: look))
@@ -392,12 +400,14 @@ struct PointSheet: View {
 }
 
 /// Which step a point's sheet stands at: the point, its delete asked again, or an agent working in the way of its restore (which
-/// stays while Stop and restore is on its way).
+/// stays while Stop and restore, `interrupting`, is on its way, busy in place).
 enum PointStep: Equatable {
     case point, confirming, working
 
-    init(restore: ThreadCheckpointsVisit.Outcome?, delete: ThreadCheckpointsVisit.Outcome?, confirming: Bool) {
+    init(restore: ThreadCheckpointsVisit.Outcome?, delete: ThreadCheckpointsVisit.Outcome?, confirming: Bool, interrupting: Bool = false) {
         if case .turnOpen? = restore {
+            self = .working
+        } else if interrupting, restore == .underWay {
             self = .working
         } else if confirming {
             self = .confirming

@@ -433,10 +433,11 @@ public final class ThreadFilesVisit {
 
     /// The files under the computer's folder whose path holds every typed word, as the server finds them (WIRE.md 4zr W5): changed
     /// files first, then a name that begins with the first word, then one that holds them all, then the shorter path; at most `cap`,
-    /// and whether more matched than it lists. Asked of the server alone, so it finds while the connection opens or is lost; the
-    /// server's refusal (the computer not running, the person not its owner) is thrown in its words.
+    /// and whether more matched than it lists; the words cut to the wire's longest (``ThreadDocuments/findable(_:)``). Asked of the
+    /// server alone, so it finds while the connection opens or is lost; the server's refusal (the computer not running, the person not
+    /// its owner) is thrown in its words.
     public func find(_ typed: String, cap: Int = 20) async throws(SailError) -> FoundFiles {
-        let words = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let words = ThreadDocuments.findable(typed.split(whereSeparator: \.isWhitespace).joined(separator: " "))
         guard !words.isEmpty, cap > 0 else { return FoundFiles(files: [], more: false) }
         let found = try await door.documents(thread: thread, matching: words, limit: cap)
         let root = tree.root

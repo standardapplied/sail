@@ -11,7 +11,9 @@ extension CardButton {
             let kept = always ? [CardButton(title: ChatWords.alwaysAllow, kind: .secondary, decision: .allowAlways, trailing: false)] : []
             return [CardButton(title: ChatWords.allow, kind: .primary, decision: .allow, trailing: false)] + kept + [CardButton(title: ChatWords.dontAllow, kind: .quiet, decision: .deny, trailing: true)]
         case .question: return [CardButton(title: ChatWords.answer, kind: .primary, decision: .answer, trailing: true)]
-        case .plan: return [CardButton(title: ChatWords.approve, kind: .primary, decision: .allow, trailing: false), CardButton(title: ChatWords.keepPlanning, kind: .quiet, decision: .deny, trailing: true)]
+        case .plan:
+            let approve = CardButton(title: ChatWords.approve, kind: .primary, decision: .allow, trailing: false, busy: ChatWords.approving)
+            return [approve, CardButton(title: ChatWords.keepPlanning, kind: .quiet, decision: .deny, trailing: true, busy: ChatWords.sending)]
         }
     }
 }

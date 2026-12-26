@@ -8,6 +8,8 @@ public enum FoundationWords {
     public static let computers = "Computers", skills = "Skills", integrations = "Integrations", environment = "Environment"
     public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
     public static let yours = "Yours", channels = "Channels"
+    /// The lists a page draws two of, as its quiet line names one that could not be read.
+    public static let companySkills = "the company’s skills", yourSkills = "your skills", connectors = "Connectors"
     public static let auto = "Auto", off = "Off", everyChannel = "Every channel takes it"
     public static let byACommand = "MCP, a command its computer runs", overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
@@ -27,6 +29,12 @@ public enum FoundationWords {
     /// Why a page's list could not be read: "Sail can’t read the computers."
     public static func unread(_ what: String) -> String {
         "Sail can’t read the \(what.lowercased())."
+    }
+
+    /// One of a page's two lists could not be read while the other was: "Sail can’t read your skills. Not found."
+    public static func unread(_ part: String, _ words: String) -> String {
+        let named = part.hasPrefix("the ") || part.hasPrefix("your ") ? part : "the " + part.lowercased()
+        return "Sail can’t read \(named). \(words)"
     }
 
     /// What a page waits on, under its skeleton: "Reading the skills".

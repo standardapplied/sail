@@ -15,7 +15,8 @@ import SwiftUI
 /// removed one struck through in the secondary ink after a −, a kept one plain. No colour: ink and fills alone. A hunk's lines keep
 /// their own line each and scroll sideways together, as code reads, never wrapped mid-token. Open file at the foot opens the reader,
 /// for any file not deleted. Lines of the page's shape while it is read; a binary or unchanged file, or one too large to diff, said in
-/// words.
+/// words. Shown again (back from the reader), it reads the file again, what it showed standing until the answer; gone, it lets the
+/// file's diff go. A long diff is drawn as it scrolls into view, its facts built once an answer.
 struct DiffScreen: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .connection]
 
@@ -24,6 +25,7 @@ struct DiffScreen: View {
     /// Its path under the workspace.
     let path: String
     let hub: KeptHub
+    let files: ThreadFilesHub
     @State private var base: String?
     @State private var diffs: DocumentDiffRead?
     @State private var points: ThreadCheckpointsVisit?
@@ -31,11 +33,12 @@ struct DiffScreen: View {
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
 
-    init(session: PhoneSession, thread: String, path: String, base: String?, hub: KeptHub) {
+    init(session: PhoneSession, thread: String, path: String, base: String?, hub: KeptHub, files: ThreadFilesHub) {
         self.session = session
         self.thread = thread
         self.path = path
         self.hub = hub
+        self.files = files
         _base = State(initialValue: base)
     }
 
@@ -43,11 +46,11 @@ struct DiffScreen: View {
         let _ = session.watch(Self.kinds)
         let held = diffs?.files[path]
         let named = DiffFacts.split(path)
-        let facts = Self.facts(held, path: path, since: pointName(base))
+        let drawn = Self.shown(held)
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Meta(summary: facts?.summary, reading: facts == nil, menu: menu)
-                switch facts?.body {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                Meta(summary: held?.facts?.summary, reading: drawn == nil, menu: menu)
+                switch drawn {
                 case let .hunks(hunks)?:
                     ForEach(hunks) { HunkView(hunk: $0) }
                 case let .none(words)?:
@@ -59,11 +62,11 @@ struct DiffScreen: View {
                 }
             }
             .padding(.bottom, Look.Space.xxl)
-            .easesSteps(on: facts?.body)
+            .easesSteps(on: held?.step)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            if Self.opens(held) { OpenFileFoot { shell?.push(.threadFile(thread: thread, path: Self.absolute(path).key)) } }
+            if Self.opens(held) { OpenFileFoot { shell?.push(.threadFile(thread: thread, path: Self.absolute(path, under: files.visit(thread).root).key)) } }
         }
         .background(Color(look.surface).ignoresSafeArea())
         .pageHead(named.name, thread: named.folder.isEmpty ? FilesWords.title : named.folder)
@@ -71,21 +74,21 @@ struct DiffScreen: View {
             let read = diffs ?? hub.diffs(thread)
             diffs = read
             points = points ?? hub.points(thread)
-            read.read(path, base: base)
+            read.refresh(path, base: base)
         }
         .onChange(of: base) { _, chosen in diffs?.read(path, base: chosen) }
         .onChange(of: onTop, initial: true) { _, top in
             if top, session.store.held(thread: thread) == nil { session.store.open(thread: thread) }
         }
-        .onDisappear { hub.leave(thread) }
+        .onDisappear { hub.leave(thread, diff: path) }
         .accessibilityIdentifier("diff-page")
     }
 
-    /// The facts of the file's diff as held: none while it is read or failed.
-    static func facts(_ held: DocumentDiffRead.Held?, path: String, since: String?) -> DiffFacts? {
+    /// What the page shows of the file's diff as held, its facts as they were built with the answer: none while it is read or failed.
+    static func shown(_ held: DocumentDiffRead.Held?) -> DiffFacts.Body? {
         switch held?.state {
-        case let .read(diff)?: DiffFacts(diff, since: since)
-        case let .tooLarge(words)?: DiffFacts(tooLarge: path, words: words)
+        case .read?: held?.facts?.body
+        case let .tooLarge(words)?: .tooLarge(words)
         case .reading?, .failed?, nil: nil
         }
     }
@@ -99,9 +102,9 @@ struct DiffScreen: View {
         }
     }
 
-    /// `relative` under the computer's folder, as the reader names a file.
-    static func absolute(_ relative: String) -> FileName {
-        FileName(FileTree.workspaceHome + "/workspace/" + relative)
+    /// `relative` under the computer's folder `root` (its files' visit's), as the reader names a file.
+    static func absolute(_ relative: String, under root: FileName) -> FileName {
+        FileName(root.slashed + Array(relative.utf8))
     }
 
     @ViewBuilder
@@ -176,14 +179,17 @@ private struct Meta<Menu: View>: View {
 }
 
 /// One hunk: the lines it spans, quiet in the code face, then its lines, which scroll sideways together, each as wide as the widest
-/// and the page at the least, so an added line's fill runs the width.
+/// and the page at the least, so an added line's fill runs the width. Its widest line is measured once, out of sight, and its lines
+/// drawn as they scroll into view.
 private struct HunkView: View {
     let hunk: DiffFacts.Hunk
-    @State private var width = 0.0
+    @State private var page = 0.0
+    @State private var widest = 0.0
     @Environment(\.look) private var look
 
     var body: some View {
-        let digits = hunk.lines.map { max($0.old ?? 0, $0.new ?? 0) }.max().map { String($0).count } ?? 1
+        let most = max(page, widest)
+        let width: CGFloat? = most > 0 ? CGFloat(most) : nil
         VStack(alignment: .leading, spacing: 0) {
             Text(hunk.head)
                 .sailMono(.key)
@@ -193,17 +199,28 @@ private struct HunkView: View {
                 .padding(.bottom, Look.Space.xs)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Color.clear.frame(width: width, height: 0)
-                    ForEach(hunk.lines) { DiffLineView(line: $0, digits: digits) }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(hunk.lines) { DiffLineView(line: $0, digits: hunk.digits, width: width) }
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(width: width, alignment: .leading)
+                .background(alignment: .topLeading) { measure }
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onGeometryChange(for: Double.self) { (proxy: GeometryProxy) -> Double in proxy.size.width } action: { (seen: Double) in width = seen }
+            .onGeometryChange(for: Double.self) { (proxy: GeometryProxy) -> Double in proxy.size.width } action: { (seen: Double) in page = seen }
             .scrollIndicators(.hidden)
         }
         .accessibilityIdentifier("diff-hunk")
+    }
+
+    /// The hunk's widest line, drawn out of sight at its own width: the width every line of it takes.
+    @ViewBuilder private var measure: some View {
+        if let line = hunk.widest {
+            DiffLineView(line: line, digits: hunk.digits, width: nil)
+                .fixedSize()
+                .hidden()
+                .accessibilityHidden(true)
+                .onGeometryChange(for: Double.self) { (proxy: GeometryProxy) -> Double in proxy.size.width } action: { (seen: Double) in widest = seen }
+        }
     }
 }
 
@@ -212,6 +229,8 @@ private struct HunkView: View {
 private struct DiffLineView: View {
     let line: DiffFacts.Line
     let digits: Int
+    /// The width it takes, its hunk's; nil, its own (as it is measured).
+    let width: CGFloat?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -228,7 +247,7 @@ private struct DiffLineView: View {
                 .fixedSize()
         }
         .padding(.horizontal, Look.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .background(line.kind == .added ? Color(look.fillWell) : Color.clear)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.said)

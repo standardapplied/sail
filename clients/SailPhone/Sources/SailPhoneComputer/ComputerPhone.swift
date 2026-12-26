@@ -74,7 +74,7 @@ public enum ComputerPhone {
             AnyView(KeptScreen(session: context.session, thread: thread, hub: kept, launch: launch.kept))
         }
         destinations.threadDiff = { thread, path, base, context in
-            AnyView(DiffScreen(session: context.session, thread: thread, path: path, base: base, hub: kept))
+            AnyView(DiffScreen(session: context.session, thread: thread, path: path, base: base, hub: kept, files: files))
         }
         destinations.threadFiles = { thread, folder, context in
             AnyView(FilesScreen(session: context.session, thread: thread, folder: folder.map(FileKey.name), hub: files, find: folder == nil ? launch.find : nil))

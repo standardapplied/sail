@@ -1,24 +1,54 @@
+import SailAPI
 import SailChat
 import SailDesign
 import SailPanels
 import SailTouchLook
 import SwiftUI
 
-/// What an answer's button says while it is on its way, the work in an "-ing" word: Allowing, Denying, Sending. Every answer an ask's
-/// card in a thread and a row of the Inbox offer has its own; one this does not know says it is sending.
+/// What an answer's button says while it is on its way, the work in an "-ing" word, by what it does, never by its words: an ask's
+/// answer its card's (``CardButton/busy``); a company agent's ask for leave by what it asks (Sending a post, Starting threads, Denying
+/// or Declining them); an Inbox act by the act.
 public enum AnswerWords {
-    static let busy: [String: String] = [
-        ChatWords.allow: "Allowing", ChatWords.alwaysAllow: "Allowing", ChatWords.dontAllow: "Denying",
-        ChatWords.answer: "Sending", ChatWords.approve: "Approving", ChatWords.keepPlanning: "Sending",
-        ApprovalWords.approveAndSend: "Sending", ApprovalWords.editFirst: "Sending", ApprovalWords.deny: "Denying",
-        ApprovalWords.start: "Starting", ApprovalWords.notNow: "Declining",
-        InboxWords.resume: "Resuming", InboxWords.markDone: "Marking done", InboxWords.reopen: "Reopening", InboxWords.snooze: "Snoozing",
-    ]
+    static let sending = ChatWords.sending, resuming = "Resuming"
+    public static let snoozing = "Snoozing"
 
-    /// The words of `title`'s button while what it sent is on its way.
-    public static func busy(_ title: String) -> String {
-        if let words = busy[title] { return words }
-        return title.hasPrefix(ChatWords.alwaysAllow) ? "Allowing" : "Sending"
+    /// An answer of `decision` to a company agent's ask for leave of `asks`.
+    public static func busy(_ decision: ChatDecision, asks: ApprovalFacts.Asks) -> String {
+        switch (decision, asks) {
+        case (.allowAlways, _): CardButton.busy(.allowAlways)
+        case (.allow, .post), (.answer, _): sending
+        case (.allow, .plan): "Starting"
+        case (.deny, .post): "Denying"
+        case (.deny, .plan): "Declining"
+        }
+    }
+
+    /// An action of an Inbox row that settles what its item asks (`asks`).
+    public static func busy(_ does: InboxAskAction.Does, asks: InboxAsk.Asks) -> String {
+        switch (does, asks) {
+        case (.resume, _): resuming
+        case (.edit, _): sending
+        case let (.answer(answer), .approval(facts)): busy(decision(of: answer), asks: facts.asks)
+        case let (.answer(answer), .paused): CardButton.busy(decision(of: answer))
+        }
+    }
+
+    /// An act of an Inbox row: Marking done, Reopening, Snoozing.
+    public static func busy(_ act: InboxAct) -> String {
+        switch act {
+        case .done: "Marking done"
+        case .reopen: "Reopening"
+        case .snooze: snoozing
+        }
+    }
+
+    private static func decision(of answer: ChatAnswer) -> ChatDecision {
+        switch answer {
+        case .allow, .allowEdited: .allow
+        case .allowAlways: .allowAlways
+        case .deny: .deny
+        case .answer: .answer
+        }
     }
 }
 
@@ -28,15 +58,18 @@ public enum AnswerWords {
 /// off while one of them is on its way, and on again once the server refused it.
 public struct AnswerButton: View {
     let title: String
+    let busy: String
     let primary: Bool
     let sending: Bool
     let fills: Bool
     let action: () -> Void
     @Environment(\.look) private var look
 
-    /// `fills`: as wide as it is offered, as the card's answers share its width; else as wide as its words.
-    public init(_ title: String, primary: Bool, sending: Bool, fills: Bool = false, action: @escaping () -> Void) {
+    /// `busy`: its words while what it sent is on its way (``AnswerWords``). `fills`: as wide as it is offered, as the card's answers
+    /// share its width; else as wide as its words.
+    public init(_ title: String, busy: String, primary: Bool, sending: Bool, fills: Bool = false, action: @escaping () -> Void) {
         self.title = title
+        self.busy = busy
         self.primary = primary
         self.sending = sending
         self.fills = fills
@@ -45,7 +78,7 @@ public struct AnswerButton: View {
 
     public var body: some View {
         Button(action: action) {
-            BusyLabel(title, busy: sending, saying: AnswerWords.busy(title))
+            BusyLabel(title, busy: sending, saying: busy)
                 .frame(maxWidth: fills ? .infinity : nil)
         }
         .buttonStyle(CardButtonStyle(kind: primary ? .primary : .quiet, look: look, outlined: !primary))

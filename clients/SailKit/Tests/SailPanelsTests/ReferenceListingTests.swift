@@ -126,7 +126,12 @@ import Testing
         #expect(ReferenceListing.groups(reading).first { $0.kind == .skills }?.state == .loading(1))
         var failed = facts
         failed.personalSkills = .failed(.unreachable("gone"))
-        #expect(ReferenceListing.groups(failed).first { $0.kind == .skills }?.state == .failed(SailError.unreachable("gone").description))
+        #expect(ReferenceListing.groups(failed).first { $0.kind == .skills }?.options.map(\.ref.id) == ["sk_2"], "the person's own unread, the company's still offered")
+        var companyFailed = facts
+        companyFailed.skills = .failed(.unreachable("gone"))
+        #expect(ReferenceListing.groups(companyFailed).first { $0.kind == .skills }?.options.map(\.ref.id) == ["me_1", "me_2"], "and the person's, the company's unread")
+        failed.skills = .failed(.unreachable("down"))
+        #expect(ReferenceListing.groups(failed).first { $0.kind == .skills }?.state == .failed(SailError.unreachable("down").description), "both unread is said")
     }
 
     @Test func theFilesAreOfferedOnlyAsThePageSays() {

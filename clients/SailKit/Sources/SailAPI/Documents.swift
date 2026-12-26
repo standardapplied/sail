@@ -148,6 +148,24 @@ public struct DocumentDiff: Codable, Equatable, Sendable {
     }
 }
 
+extension ThreadDocuments {
+    /// The most a find's words may be (WIRE.md 4zr W5: `q` up to 200 characters), counted in UTF-16 units as the server counts them.
+    public static let longestWords = 200
+
+    /// `words` as a find sends them: cut to ``longestWords`` between characters, never inside one, the space at the cut trimmed.
+    public static func findable(_ words: String) -> String {
+        guard words.utf16.count > longestWords else { return words }
+        var kept = ""
+        var units = 0
+        for character in words {
+            units += character.utf16.count
+            if units > longestWords { break }
+            kept.append(character)
+        }
+        return kept.trimmingCharacters(in: .whitespaces)
+    }
+}
+
 extension Route {
     package static func documents(thread id: String) -> [String] {
         thread(id) + ["documents"]

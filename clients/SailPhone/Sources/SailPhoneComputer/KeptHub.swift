@@ -5,7 +5,8 @@ import SailPhoneShell
 
 /// Each thread's one visit to its kept points and its files' diffs while any page shows them (WIRE.md 4q, 4zr W6): made and read as
 /// the first page of them shows (its computer's page, Kept, a file's changes), shared by every page over it, and closed once none of
-/// the shell's paths holds a page of them, so the next visit reads them again. Nothing tells the app of a checkpoint (WIRE.md names no
+/// the shell's paths holds a page of them, so the next visit reads them again. A file's diff is let go once no page of it is on a path,
+/// and every one once a restore is done, as the files are not what they were. Nothing tells the app of a checkpoint (WIRE.md names no
 /// event): a visit is as true as its read and the person's own acts.
 @MainActor
 public final class KeptHub {
@@ -23,7 +24,7 @@ public final class KeptHub {
     /// Thread `thread`'s kept points, made and read where none is held.
     public func points(_ thread: String) -> ThreadCheckpointsVisit {
         if let held = points[thread] { return held }
-        let made = ThreadCheckpointsVisit(thread: thread, reach: reach)
+        let made = ThreadCheckpointsVisit(thread: thread, reach: reach) { [weak self] in self?.restored(thread) }
         points[thread] = made
         made.start()
         return made
@@ -37,11 +38,32 @@ public final class KeptHub {
         return made
     }
 
+    /// A restore of thread `thread`'s was done, or may have been: every diff of its files held is let go, to be read again.
+    func restored(_ thread: String) {
+        diffs[thread]?.letGoAll()
+    }
+
+    /// A page of file `path`'s diff in thread `thread` went: the diff is let go once the shell holds no page of it, then the thread's
+    /// visit as ``leave(_:)`` lets it go.
+    public func leave(_ thread: String, diff path: String) {
+        if !shows(thread, diff: path) { diffs[thread]?.letGo(path) }
+        leave(thread)
+    }
+
     /// A page of thread `thread`'s went: what it held is let go once the shell holds no page of them.
     public func leave(_ thread: String) {
         guard !shows(thread) else { return }
         points.removeValue(forKey: thread)?.close()
         diffs.removeValue(forKey: thread)?.close()
+    }
+
+    /// Whether any tab's path holds a page of file `path`'s diff in thread `thread`.
+    func shows(_ thread: String, diff path: String) -> Bool {
+        PhoneTab.allCases.contains { tab in
+            shell.path(of: tab).contains { page in
+                if case let .threadDiff(held, shown, _) = page { held == thread && shown == path } else { false }
+            }
+        }
     }
 
     /// Whether any tab's path holds a page that shows thread `thread`'s points or diffs.

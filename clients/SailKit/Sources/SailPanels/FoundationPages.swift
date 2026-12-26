@@ -56,11 +56,14 @@ public struct FoundationPage: Equatable, Sendable {
     public let sections: [Section]
     /// Nothing matches what was typed: the line said in place of the rows.
     public let noMatch: String?
+    /// One of the two lists it draws could not be read while the other was: said quietly under what was, in the server's words.
+    public let unread: String?
 
-    init(state: State, sections: [Section] = [], noMatch: String? = nil) {
+    init(state: State, sections: [Section] = [], noMatch: String? = nil, unread: String? = nil) {
         self.state = state
         self.sections = sections
         self.noMatch = noMatch
+        self.unread = unread
     }
 
     /// The state of a read that holds nothing to list yet, or a failure; nil once it holds a list.
@@ -78,6 +81,19 @@ public struct FoundationPage: Equatable, Sendable {
         let states = [unlisted(first), unlisted(second)]
         if states.contains(State.reading) { return .reading }
         return states.compactMap(\.self).first
+    }
+
+    /// The state of a page drawn from two lists, `parts` named as its quiet line says them: read while either is, so it has its whole
+    /// shape when it draws; failed where both failed, in the first one's words, or where one failed and the other holds none; else
+    /// listed (nil), with the words of the one that failed, if one did, to say under what the other holds.
+    static func partly<First, Second>(_ first: PageRead<[First]>?, _ second: PageRead<[Second]>?, parts: (String, String)) -> (state: State?, unread: String?) {
+        guard let first, let second, first != .reading, second != .reading else { return (.reading, nil) }
+        switch (first.failure, second.failure) {
+        case (nil, nil): return (nil, nil)
+        case let (failed?, nil): return second.value?.isEmpty == false ? (nil, FoundationWords.unread(parts.0, failed.description)) : (unlisted(first), nil)
+        case let (nil, failed?): return first.value?.isEmpty == false ? (nil, FoundationWords.unread(parts.1, failed.description)) : (unlisted(second), nil)
+        case (_?, _?): return (unlisted(first), nil)
+        }
     }
 
     /// Computers: the company's Cloud computers, then the person's own Macs, each by name, with how many of its computers run, its
@@ -107,9 +123,10 @@ public struct FoundationPage: Equatable, Sendable {
 
     /// Skills: the person's own under Yours, drawn only where they have any, then the company's, each by name with what it is for and
     /// Auto where every channel takes it; narrowed to those whose name or line holds `query`, each section's count still all it holds.
-    /// Each opens its page. It is read until both lists are.
+    /// Each opens its page. It is read until both lists are; one that could not be read is said quietly under the other.
     public static func skills(_ read: PageRead<[Skill]>?, personal: PageRead<[Skill]>?, query: String = "") -> Self {
-        if let state = unlisted(read, personal) { return Self(state: state) }
+        let partly = partly(read, personal, parts: (FoundationWords.companySkills, FoundationWords.yourSkills))
+        if let state = partly.state { return Self(state: state) }
         let company = byName(read?.value ?? [])
         let yours = byName(personal?.value ?? [])
         guard !company.isEmpty || !yours.isEmpty else { return Self(state: .empty(FoundationWords.noSkills)) }
@@ -117,7 +134,7 @@ public struct FoundationPage: Equatable, Sendable {
         let sections = [skillSection(FoundationWords.yours, yours, typed: typed), skillSection(FoundationWords.company, company, typed: typed)]
         let drawn = sections.compactMap(\.self)
         let none = drawn.allSatisfy(\.rows.isEmpty)
-        return Self(state: .listed, sections: none ? [] : drawn, noMatch: none ? FoundationWords.noMatch(typed) : nil)
+        return Self(state: .listed, sections: none ? [] : drawn, noMatch: none ? FoundationWords.noMatch(typed) : nil, unread: partly.unread)
     }
 
     /// The skills of one section, by name.
@@ -141,11 +158,13 @@ public struct FoundationPage: Equatable, Sendable {
 
     /// Integrations: the company's MCP integrations and connectors under Company, then the connectors of the person's channels under
     /// Channels, each by name with what it reaches (and a channel's connector its channel, by `channelNames`), Off where an integration
-    /// is not on, and a connector's state where it is not connected. It is read until both lists are.
+    /// is not on, and a connector's state where it is not connected. It is read until both lists are; one that could not be read is
+    /// said quietly under the other.
     public static func integrations(
         _ read: PageRead<[Integration]>?, connectors: PageRead<[Connector]>?, channelNames: [String: String] = [:]
     ) -> Self {
-        if let state = unlisted(read, connectors) { return Self(state: state) }
+        let partly = partly(read, connectors, parts: (FoundationWords.integrations, FoundationWords.connectors))
+        if let state = partly.state { return Self(state: state) }
         let integrations = read?.value ?? []
         let connected = connectors?.value ?? []
         guard !integrations.isEmpty || !connected.isEmpty else { return Self(state: .empty(FoundationWords.noIntegrations)) }
@@ -157,7 +176,7 @@ public struct FoundationPage: Equatable, Sendable {
             Section(title: FoundationWords.company, rows: rowsByName(company), count: company.count),
             Section(title: FoundationWords.channels, rows: rowsByName(channels), count: channels.count),
         ]
-        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
+        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty }, unread: partly.unread)
     }
 
     private static func rowsByName(_ rows: [Row]) -> [Row] {

@@ -12,7 +12,7 @@ import SwiftUI
 /// they have any) or its integrations and connectors, read-only, each section under its head with how many it holds, its rows
 /// lazily; Skills with a field over the list that narrows what is held as it is typed, and a row that opens the skill's page. It holds its list while it shows, painted at once from what the store holds and
 /// kept live by the stream; its first read draws skeleton rows of its shape, a failure the server's words with Try again, a list of
-/// none one line. A pull reads it again.
+/// none one line, and one of its two lists unread a quiet line under the other's rows. A pull reads it again.
 struct FoundationScreen: View {
     let session: PhoneSession
     let page: ConfigurePanelModel.Page
@@ -100,6 +100,15 @@ struct FoundationScreen: View {
                 .padding(.horizontal, ConfigureMeasure.inset)
                 .padding(.vertical, Look.Space.m)
                 .accessibilityIdentifier("configure-no-match")
+        }
+        if let unread = drawn.unread {
+            Text(unread)
+                .sailText(.small)
+                .foregroundStyle(Color(look.textTertiary))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, ConfigureMeasure.inset)
+                .padding(.vertical, Look.Space.m)
+                .accessibilityIdentifier("configure-part-unread")
         }
     }
 

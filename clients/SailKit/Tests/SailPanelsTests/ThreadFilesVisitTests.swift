@@ -74,6 +74,14 @@ import Testing
         #expect(files.sent.isEmpty, "a find walks no folder")
     }
 
+    @Test func aFindsWordsAreCutToTheWiresLongest() async throws {
+        let (visit, door, _) = Self.visit()
+        door.found = .success(ThreadDocuments(documents: []))
+        _ = try await visit.find(String(repeating: "pricing ", count: 40))
+        let words = try #require(door.finds.first?.words)
+        #expect(words.utf16.count <= ThreadDocuments.longestWords && words.hasPrefix("pricing pricing") && !words.hasSuffix(" "), "q is 200 characters at most (W5)")
+    }
+
     @Test func aFindTheServerRefusedIsThrownInItsWords() async throws {
         let (visit, door, _) = Self.visit()
         door.found = .failure(.refused(Refusal(code: .known(.conflict), message: "This thread's computer is not running.")))

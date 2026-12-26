@@ -17,7 +17,8 @@ public struct ThreadFilesReach {
 
 /// The thread's files a composer's `@` list offers its owner (WIRE.md 4zg: a file is expanded only for the thread's owner, while its
 /// computer runs). While the computer runs, what is typed after the `@` is found by the server a moment after the last key: each
-/// change of the words cancels the wait and the find before it, and an answer to words no longer typed is dropped. The list closed,
+/// change of the words cancels the wait and the find before it, and an answer to words no longer typed is dropped; a find that failed
+/// is asked again at the next key or move of the computer, the words cut to the wire's longest. The list closed,
 /// the composer gone or the computer stopped, the find is let go. Where it does not run, the list offers Start
 /// (``ReferenceFiles/offered(facts:found:failed:)``), and finds by itself once the store says it runs.
 @MainActor @Observable
@@ -62,7 +63,7 @@ final class ReferenceFilesJoin {
 
     /// What is typed after the `@` changed; nil, the list closed or the composer went.
     func typing(_ words: String?) {
-        typed = words?.trimmingCharacters(in: .whitespaces)
+        typed = words.map { (said: String) -> String in ThreadDocuments.findable(said.trimmingCharacters(in: .whitespaces)) }
         settle()
     }
 
@@ -103,6 +104,7 @@ final class ReferenceFilesJoin {
                 self.failed = nil
             case let .failure(error):
                 self.failed = ThreadFilesVisit.words(failing: error)
+                self.asked = nil
             }
         }
     }

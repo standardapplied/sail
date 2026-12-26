@@ -1,19 +1,32 @@
 import Foundation
 import SailAPI
 
-/// One button at a card's foot: its words, how much it weighs, the decision it gives, and the
-/// side it stands on. The one thing to do leads in the primary; saying no is quiet, at the end.
+/// One button at a card's foot: its words, how much it weighs, the decision it gives, the
+/// side it stands on, and what it says while its answer is on its way, the work in an "-ing"
+/// word. The one thing to do leads in the primary; saying no is quiet, at the end.
 public struct CardButton: Equatable, Sendable {
     public let title: String
     public let kind: ButtonKind
     public let decision: ChatDecision
     public let trailing: Bool
+    public let busy: String
 
-    public init(title: String, kind: ButtonKind, decision: ChatDecision, trailing: Bool) {
+    /// `busy`, where none is given, is the decision's (``busy(_:)``).
+    public init(title: String, kind: ButtonKind, decision: ChatDecision, trailing: Bool, busy: String? = nil) {
         self.title = title
         self.kind = kind
         self.decision = decision
         self.trailing = trailing
+        self.busy = busy ?? Self.busy(decision)
+    }
+
+    /// What an answer of `decision` says while it is on its way: Allowing, Denying, Sending.
+    public static func busy(_ decision: ChatDecision) -> String {
+        switch decision {
+        case .allow, .allowAlways: "Allowing"
+        case .deny: "Denying"
+        case .answer: "Sending"
+        }
     }
 }
 
