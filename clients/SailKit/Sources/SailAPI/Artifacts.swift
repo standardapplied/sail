@@ -143,6 +143,12 @@ extension Endpoint where Response == ArtifactPage {
     public static func artifacts(thread id: String, cursor: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.artifacts(thread: id), query: [("limit", limit.map(String.init)), ("cursor", cursor)])
     }
+
+    /// A page of every artifact the caller may see across the company (WIRE.md 4za, `GET /v1/artifacts` with no query), newest change
+    /// first: the first, or the one after `cursor`.
+    public static func artifacts(cursor: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.artifacts, query: [("limit", limit.map(String.init)), ("cursor", cursor)])
+    }
 }
 
 extension Endpoint where Response == ArtifactAnswer {

@@ -59,8 +59,7 @@ private final class ProgressGate: Sendable {
 /// A thread's artifacts (WIRE.md section 4za): the deliverables its agents and people published, which a screen lists and opens. They
 /// are read only where a screen asks (``list(artifactsOf:)``), a page at a time, newest change first, and held at a cursor as a
 /// thread's sub-threads are: kept true by `artifact.published`, read again after a break while a screen lists them, let go after a
-/// break where none does. The server tells no event when one is deleted: the person's own delete takes it out, and someone else's is
-/// found when its bytes are asked (`404`).
+/// break where none does. One deleted leaves them by `artifact.deleted` (WIRE.md 4zn, R3), the person's own by their delete's answer.
 ///
 /// An artifact's bytes are fetched for a screen that shows it (``open(bytesOf:)``), streamed to a file in a folder of the store's own
 /// under the app's temporary folder, never held whole in memory; the token goes in the request's header alone. The file is removed
@@ -69,6 +68,15 @@ private final class ProgressGate: Sendable {
 extension SessionStore {
     /// The page a list of artifacts asks for.
     static let artifactPage = 50
+
+    /// The key every artifact the person may see across the company is listed under (`GET /v1/artifacts`, WIRE.md 4za), held as a
+    /// thread's are: by no thread, as no thread's id is empty.
+    public static let everyArtifact = ""
+
+    /// The page of the list under `key` the read asks: the company's (``everyArtifact``), or thread `key`'s.
+    private func artifactPage(of key: String, cursor: String? = nil) -> Endpoint<ArtifactPage> {
+        key == Self.everyArtifact ? .artifacts(cursor: cursor, limit: Self.artifactPage) : .artifacts(thread: key, cursor: cursor, limit: Self.artifactPage)
+    }
 
     /// A screen lists thread `id`'s artifacts: they are read unless held at a cursor. Each call is matched by ``unlist(artifactsOf:)``.
     public func list(artifactsOf id: String) {
@@ -141,7 +149,7 @@ extension SessionStore {
     func readArtifacts(of id: String) {
         guard artifactsAt[id] == nil else { return }
         fetch(
-            .artifacts(id), { [client] () async throws(SailError) in try await client.read(.artifacts(thread: id, limit: Self.artifactPage)) },
+            .artifacts(id), { [client, page = artifactPage(of: id)] () async throws(SailError) in try await client.read(page) },
             still: { [self] in artifactsAt[id] == nil && artifactLists[id] != nil }
         ) { [self] page, at in
             hold(page, artifactsOf: id, at: at)
@@ -154,7 +162,7 @@ extension SessionStore {
         guard let cursor = artifactsNext[id], artifactsAt[id] != nil else { return }
         fetch(
             .artifacts(id), page: cursor,
-            { [client] () async throws(SailError) in try await client.read(.artifacts(thread: id, cursor: cursor, limit: Self.artifactPage)) },
+            { [client, page = artifactPage(of: id, cursor: cursor)] () async throws(SailError) in try await client.read(page) },
             still: { [self] in artifactsAt[id] != nil && artifactsNext[id] == cursor }
         ) { [self] page, at in
             let held = artifacts[id] ?? []
@@ -175,12 +183,29 @@ extension SessionStore {
         artifactsAt[id] = at
     }
 
-    /// An artifact published: it joins its thread's artifacts where they are held and the event is news to them.
+    /// An artifact published: it joins its thread's artifacts and every artifact, where each is held and the event is news to it.
     func apply(artifact change: Change) throws(SailError) -> Changed {
         let published = try change.object(Artifact.self)
-        guard let id = published.threadID ?? change.threadID, let held = artifacts[id], fresh(&artifactsAt[id], change.id),
-              !artifactsDeleted.contains(published.id) else { return [] }
-        artifacts[id] = ([published] + held.filter { $0.id != published.id }).sorted(by: Self.newestChanged)
+        guard !artifactsDeleted.contains(published.id) else { return [] }
+        let keys = [published.threadID ?? change.threadID, Self.everyArtifact].compactMap(\.self)
+        var changed: Changed = []
+        for id in keys {
+            guard let held = artifacts[id], fresh(&artifactsAt[id], change.id) else { continue }
+            artifacts[id] = ([published] + held.filter { $0.id != published.id }).sorted(by: Self.newestChanged)
+            changed = .artifacts
+        }
+        return changed
+    }
+
+    /// An artifact deleted, by anyone: it leaves every list held, and a screen that shows it says it is gone. A deletion is for good,
+    /// so no cursor holds it back.
+    func apply(artifactDeleted change: Change) throws(SailError) -> Changed {
+        let gone = try change.object(ArtifactDeleted.self).id
+        let held = artifacts.values.contains { list in list.contains { $0.id == gone } }
+        guard held || artifactsRead[gone] != nil || artifactKeeps[gone] != nil else { return [] }
+        artifacts = artifacts.mapValues { $0.filter { $0.id != gone } }
+        artifactsRead[gone] = nil
+        artifactsGone.insert(gone)
         return .artifacts
     }
 

@@ -111,6 +111,25 @@ private func published(_ object: [String: Any], id: Int) -> [UInt8] {
         #expect(bench.store.artifactsScreen(thread: threadID).refused == nil)
     }
 
+    /// Every artifact the person may see is one more list, read with no query and kept true by the same events: one published in any
+    /// thread joins it, and one deleted by anyone leaves it and every other list, and a screen showing it says it is gone.
+    @Test func everyArtifactIsAListOfItsOwnAndADeletionByAnyoneTakesItOut() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await listed(bench, [artifact("a", minutes: 1)], at: 3)
+        bench.store.list(artifactsOf: SessionStore.everyArtifact)
+        try await bench.asked("GET /v1/artifacts?limit=50").answer(try page([artifact("a", minutes: 1), artifact("x", minutes: 2, thread: elsewhere)], seq: 3))
+        await bench.until { bench.store.artifactsAt[SessionStore.everyArtifact] == Cursor(3) }
+        #expect(bench.store.artifacts[SessionStore.everyArtifact]?.map(\.id) == ["x", "a"])
+        stream.write(published(artifact("c", minutes: 9), id: 30))
+        await bench.until { bench.store.cursor == Cursor(30) }
+        #expect(bench.store.artifacts[SessionStore.everyArtifact]?.map(\.id) == ["c", "x", "a"] && bench.store.artifacts[threadID]?.map(\.id) == ["c", "a"])
+        stream.write(Wire.sse("change", id: 31, ["type": "artifact.deleted", "object": ["id": "a", "scope": "thread"], "schema_version": 1]))
+        await bench.until { bench.store.cursor == Cursor(31) }
+        #expect(bench.store.artifacts[SessionStore.everyArtifact]?.map(\.id) == ["c", "x"] && bench.store.artifacts[threadID]?.map(\.id) == ["c"])
+        #expect(bench.store.artifactGone("a") && bench.store.artifact("a") == nil)
+    }
+
     @Test func onlyItsOwnerIsOfferedADelete() async throws {
         let bench = Bench()
         _ = try await bench.launch()

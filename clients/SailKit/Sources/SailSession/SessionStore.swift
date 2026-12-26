@@ -163,6 +163,9 @@ public final class SessionStore {
         /// A thread's artifacts, their first page or the next; one artifact read alone, by its id.
         case artifacts(String)
         case artifact(String)
+        /// The person's unread threads across every channel, their first page and the next (``listUnread()``).
+        case unread
+        case unreadPage
 
         var changed: Changed {
             switch self {
@@ -179,6 +182,7 @@ public final class SessionStore {
             case .needing, .needingPage: .inbox
             case .running, .runningPage: .running
             case .artifacts, .artifact: .artifacts
+            case .unread, .unreadPage: .threads
             }
         }
     }
@@ -274,6 +278,9 @@ public final class SessionStore {
     public internal(set) var needing: Inbox?
     /// The threads at work across every channel the person sees, as Home lists them (``watchRunning()``).
     public internal(set) var runningThreads: RunningThreads?
+    /// The person's unread threads across every channel, as a screen lists them (``listUnread()``), and how many screens do.
+    public internal(set) var unreadThreads: UnreadThreads?
+    var unreadLists = 0
     /// The cursor the person's count of what is at work (`me.running`) is true at: a `counts.changed`, or the read of the person.
     var runningAt: Cursor?
     /// The threads the store learned are gone for the person, by their channel: taken away by an event, or held in a channel they
@@ -642,6 +649,8 @@ public final class SessionStore {
         case let .artifacts(id) where artifactsAt[id] != nil: moreArtifacts(of: id)
         case let .artifacts(id): readArtifacts(of: id)
         case let .artifact(id): read(artifact: id)
+        case .unread: readUnreadFirstPage()
+        case .unreadPage: moreUnread()
         case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }
