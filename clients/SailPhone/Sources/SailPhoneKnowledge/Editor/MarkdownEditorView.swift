@@ -21,6 +21,11 @@ struct MarkdownEditorView: UIViewRepresentable {
         proposal.replacingUnspecifiedDimensions()
     }
 
+    /// The page went: the bar let go of the editor and the text view of the bar, so nothing holds the editor round in a ring.
+    static func dismantleUIView(_ host: MarkdownEditorHost, coordinator _: ()) {
+        host.teardown()
+    }
+
     func updateUIView(_ host: MarkdownEditorHost, context _: Context) {
         host.bar.rootView = AnyView(bar)
         host.tint(look)
@@ -62,6 +67,13 @@ final class MarkdownEditorHost: UIView {
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
+    /// The editor's page went: the bar's view of the editor dropped, the accessory taken off the text view.
+    func teardown() {
+        bar.rootView = AnyView(EmptyView())
+        editing.view.inputAccessoryView = nil
+        editing.view.removeFromSuperview()
+    }
+
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) is not used")
@@ -81,6 +93,7 @@ final class MarkdownEditorHost: UIView {
     @objc private func keyboardMoves(_ note: Notification) {
         guard let window else { return }
         var top = bounds.maxY
+        if note.name == UIResponder.keyboardWillHideNotification { editing.stylesShown = false }
         if note.name != UIResponder.keyboardWillHideNotification, let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
             top = convert(end, from: window.screen.coordinateSpace).minY
         }

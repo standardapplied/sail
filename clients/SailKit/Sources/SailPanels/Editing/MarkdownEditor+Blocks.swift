@@ -11,6 +11,10 @@ public extension MarkdownEditor {
     /// after it apart where that line would go on with it or underline it. A setext heading of more than one line is not made a
     /// subheading (one ATX line cannot hold it): nil.
     func style(_ style: MarkdownStyle, _ selection: NSRange) -> MarkdownChange? {
+        acted(styling(style, whole(selection)))
+    }
+
+    private func styling(_ style: MarkdownStyle, _ selection: NSRange) -> MarkdownChange? {
         var edits: [MarkdownEdit] = []
         var underlined = Set<Int>()
         let hashes = String(repeating: "#", count: style.level) + " "
@@ -102,6 +106,10 @@ public extension MarkdownEditor {
     /// takes the file's bullet (and a box), an item keeps its marker and gains or loses its box, a number becomes the bullet (a
     /// numbered task keeps its box, ticked or not, as a checklist).
     func list(_ style: MarkdownListStyle, _ selection: NSRange) -> MarkdownChange? {
+        acted(listing(style, whole(selection)))
+    }
+
+    private func listing(_ style: MarkdownListStyle, _ selection: NSRange) -> MarkdownChange? {
         let all = lines(selection).map { marks($0) }.filter { $0.role != .blank }
         guard !all.isEmpty else { return nil }
         let isOn = all.allSatisfy { (marks: MarkdownLineMarks) -> Bool in
@@ -171,6 +179,10 @@ public extension MarkdownEditor {
 
     /// A task's box ticked, or unticked: its one character inside the brackets.
     func tick(line index: Int) -> MarkdownChange? {
+        acted(ticking(index))
+    }
+
+    private func ticking(_ index: Int) -> MarkdownChange? {
         guard let box = marks(index).item?.box, let item = marks(index).item else { return nil }
         let inside = NSRange(location: box.location + 1, length: 1)
         return MarkdownChange(edits: [MarkdownEdit(range: inside, text: item.ticked ? " " : "x")], selection: NSRange(location: NSMaxRange(marks(index).words), length: 0))
@@ -183,11 +195,16 @@ public extension MarkdownEditor {
     /// where it holds one); on an empty item or quote line, the list or quote ended; in a paragraph or heading, a new block after a
     /// blank line. Nil (a plain line break) in code, opaque blocks, blank lines, and for a selection.
     func returnKey(_ selection: NSRange) -> MarkdownChange? {
+        acted(returning(whole(selection)))
+    }
+
+    private func returning(_ selection: NSRange) -> MarkdownChange? {
         guard selection.length == 0 else { return nil }
         let caret = selection.location
         let index = outline.line(at: caret)
         let marks = marks(index)
         let breaks = lineBreak
+        let split = splitting(marks, at: caret)
         switch marks.role {
         case .item:
             guard let item = marks.item else { return nil }
@@ -195,25 +212,72 @@ public extension MarkdownEditor {
                 return MarkdownChange(edits: [MarkdownEdit(range: NSRange(location: marks.line.start, length: marks.line.end - marks.line.start), text: "")], selection: NSRange(location: marks.line.start, length: 0))
             }
             guard caret >= NSMaxRange(marks.lead) else { return nil }
-            return inserted(breaks + nextLead(item, lead: marks.lead, line: marks.line), at: selection)
+            return split.change(breaks + nextLead(item, lead: marks.lead, line: marks.line))
         case .more:
             let head = self.marks(outline.blocks[outline.block(atLine: index)].lines.lowerBound)
             guard let item = head.item else { return nil }
-            return inserted(breaks + nextLead(item, lead: head.lead, line: head.line), at: selection)
+            return split.change(breaks + nextLead(item, lead: head.lead, line: head.line))
         case .quote:
-            return quoteReturn(marks, at: selection)
+            if split.close.isEmpty, split.open.isEmpty { return quoteReturn(marks, at: selection) }
+            return split.change(breaks + string(marks.lead))
         case .paragraph, .heading:
             let block = outline.blocks[outline.block(atLine: index)]
-            var at = caret
             if case .heading(_, true) = block.kind, caret == marks.line.end, index == block.lines.upperBound - 2 {
-                at = outline.lines[block.lines.upperBound - 1].end
+                return inserted(breaks + breaks, at: NSRange(location: outline.lines[block.lines.upperBound - 1].end, length: 0))
             } else if marks.tail.length > 0, caret >= marks.tail.location {
-                at = marks.line.end
+                return inserted(breaks + breaks, at: NSRange(location: marks.line.end, length: 0))
             }
-            return inserted(breaks + breaks, at: NSRange(location: at, length: 0))
+            return split.change(breaks + breaks)
         default:
             return nil
         }
+    }
+
+    /// Where Return breaks a line, and the marks it closes before the break and opens again after it.
+    private struct Split {
+        /// Where the closing marks go (before any spaces the caret stands after), where the break goes, and where the reopening marks go
+        /// (after any spaces the caret stands before).
+        let closeAt: Int
+        let at: Int
+        let openAt: Int
+        let close: String
+        let open: String
+
+        func change(_ breaks: String) -> MarkdownChange {
+            var edits: [MarkdownEdit] = []
+            if !close.isEmpty { edits.append(MarkdownEdit(range: NSRange(location: closeAt, length: 0), text: close)) }
+            edits.append(MarkdownEdit(range: NSRange(location: at, length: 0), text: breaks))
+            if !open.isEmpty { edits.append(MarkdownEdit(range: NSRange(location: openAt, length: 0), text: open)) }
+            let grown = (close as NSString).length + (breaks as NSString).length + (open as NSString).length
+            return MarkdownChange(edits: edits, selection: NSRange(location: openAt + grown, length: 0))
+        }
+    }
+
+    /// Where Return breaks a line at `caret`, and the marks it closes before the break and opens again after it: a bold, italic or
+    /// struck run the caret stands inside is closed and reopened, so each half reads as the run did; inside code or a link's words
+    /// the break goes after the run (a code span or a link cannot be split without changing what it is); at a run's first or last
+    /// word, the break goes before or after the run, marks and all.
+    private func splitting(_ marks: MarkdownLineMarks, at caret: Int) -> Split {
+        var at = caret
+        let whole = marks.spans.filter { $0.kind == .code || $0.kind == .link || $0.kind == .reference }
+        for span in whole where span.words.location < at && at <= NSMaxRange(span.words) {
+            at = NSMaxRange(span.whole)
+        }
+        let styled = marks.spans.filter { MarkdownEditor.styled($0) && $0.close.length > 0 }
+        for span in styled where at == NSMaxRange(span.words) {
+            at = NSMaxRange(span.close)
+        }
+        for span in styled where at == span.words.location {
+            at = span.open.location
+        }
+        let inside = styled.filter { $0.words.location < at && at < NSMaxRange($0.words) }.sorted { $0.open.location < $1.open.location }
+        guard let innermost = inside.last else { return Split(closeAt: at, at: at, openAt: at, close: "", open: "") }
+        var closeAt = at, openAt = at
+        while closeAt > innermost.words.location, MarkdownInline.isSpace(text.character(at: closeAt - 1)) { closeAt -= 1 }
+        while openAt < NSMaxRange(innermost.words), MarkdownInline.isSpace(text.character(at: openAt)) { openAt += 1 }
+        let close = inside.reversed().map { string($0.close) }.joined()
+        let open = inside.map { string($0.open) }.joined()
+        return Split(closeAt: closeAt, at: at, openAt: openAt, close: close, open: open)
     }
 
     private func inserted(_ words: String, at selection: NSRange) -> MarkdownChange {
@@ -255,6 +319,15 @@ public extension MarkdownEditor {
         outline.blocks[outline.block(atLine: index)].lines.upperBound - 1 == index
     }
 
+    /// An act's change as it may be answered (``kept(_:typed:)``), nil where the act's change cannot be made without breaking a mark.
+    /// An `inline` act (bold, italic, code, a link) makes no line's lead, so no visible mark character of before may become hidden by
+    /// it either; a line's act (a style, a list) may hide the marker it makes.
+    internal func acted(_ change: MarkdownChange?, inline: Bool = false) -> MarkdownChange? {
+        guard let change else { return nil }
+        let answer = kept(change, typed: !inline, act: true)
+        return answer.edits.isEmpty && !change.edits.isEmpty ? nil : answer
+    }
+
     // MARK: Every edit the text view makes
 
     /// The answer to an edit the text view would make, `words` in place of `range` with `selection` the selection it was made from:
@@ -266,23 +339,31 @@ public extension MarkdownEditor {
     /// file's own; the keyboard's double space is two spaces, never a full stop that would eat a hard break. Where nothing more is
     /// needed the answer is the edit itself (``MarkdownChange/isPlain(_:_:)``).
     func replace(_ range: NSRange, with words: String, selection: NSRange) -> MarkdownChange {
-        if words == ". ", range.length == 1, text.character(at: range.location) == MarkdownLineScan.space {
+        let typed = words.contains { "*_`[]()\\>-~#+=!<|".contains($0) }
+        let shorthand = words == " " && box(whole(range), typed: " ") != nil
+        return kept(replacing(range, with: words, selection: selection), typed: typed || shorthand, asked: MarkdownEdit(range: whole(range), text: words))
+    }
+
+    private func replacing(_ asked: NSRange, with words: String, selection: NSRange) -> MarkdownChange {
+        let range = whole(asked)
+        if Self.doubleSpace(words, range, selection, text) {
             return inserted(" ", at: NSRange(location: NSMaxRange(range), length: 0))
         }
         let typed = broken(words)
         let written = (typed as NSString).length
         var target = range
         if typed.isEmpty, selection.length == 0, range.length > 0, hiddenOnly(range) {
-            if NSMaxRange(range) == selection.location { return backspace(selection) }
+            if NSMaxRange(range) == selection.location { return backspacing(selection) }
             if range.location == selection.location { target = forward(from: selection.location) ?? NSRange(location: range.location, length: 0) }
         }
         if target.length == 0 {
             if typed.isEmpty { return MarkdownChange(edits: [], selection: selection) }
+            if let change = ruled(target, typed: typed) { return change }
             if let change = blankLine(target, typed: typed) { return change }
             if let change = box(target, typed: typed) { return change }
             return inserted(typed, at: NSRange(location: insertion(target.location), length: 0))
         }
-        let parts = protect(target)
+        let parts = protect(target, replacing: written > 0)
         let at = parts.first?.location ?? insertion(target.location)
         var edits = parts.map { MarkdownEdit(range: $0, text: "") }
         if written > 0 {
@@ -291,10 +372,34 @@ public extension MarkdownEditor {
         return MarkdownChange(edits: edits, selection: NSRange(location: at + written, length: 0))
     }
 
+    /// `range` grown to whole characters: never a part of a surrogate pair or of a character's sequence (an emoji's, an accent's).
+    internal func whole(_ range: NSRange) -> NSRange {
+        guard text.length > 0 else { return NSRange(location: 0, length: 0) }
+        let start = min(range.location, text.length), end = min(NSMaxRange(range), text.length)
+        let low = start < text.length ? text.rangeOfComposedCharacterSequence(at: start).location : start
+        guard end > start else { return NSRange(location: low, length: 0) }
+        let high = end > 0 && end < text.length ? NSMaxRange(text.rangeOfComposedCharacterSequence(at: end - 1)) : end
+        return NSRange(location: low, length: max(low, high) - low)
+    }
+
+    /// Whether an edit is the keyboard's double-space shortcut: the space just before the caret replaced by a full stop and a space.
+    private static func doubleSpace(_ words: String, _ range: NSRange, _ selection: NSRange, _ text: NSString) -> Bool {
+        words == ". " && range.length == 1 && selection.length == 0 && NSMaxRange(range) == selection.location
+            && text.character(at: range.location) == MarkdownLineScan.space
+    }
+
+    /// Words typed on a rule or a setext underline (whose marks are hidden whole): on a line of their own after it, never into it.
+    private func ruled(_ range: NSRange, typed: String) -> MarkdownChange? {
+        let marks = marks(outline.line(at: range.location))
+        guard marks.role == .rule || marks.role == .underline else { return nil }
+        let words = lineBreak + typed
+        return MarkdownChange(edits: [MarkdownEdit(range: NSRange(location: marks.line.end, length: 0), text: words)], selection: NSRange(location: marks.line.end + (words as NSString).length, length: 0))
+    }
+
     /// An edit of the Markdown text, every mark shown: `words` in place of `range` in the file's line breaks, the keyboard's double
     /// space kept two spaces.
-    func textEdit(_ range: NSRange, with words: String) -> MarkdownChange {
-        if words == ". ", range.length == 1, text.character(at: range.location) == MarkdownLineScan.space {
+    func textEdit(_ range: NSRange, with words: String, selection: NSRange) -> MarkdownChange {
+        if Self.doubleSpace(words, range, selection, text) {
             return inserted(" ", at: NSRange(location: NSMaxRange(range), length: 0))
         }
         return inserted(broken(words), at: range)
@@ -306,6 +411,12 @@ public extension MarkdownEditor {
     /// else the character before the caret; each as ``protect(_:)`` keeps marks. At the text's start, nothing.
     func backspace(_ selection: NSRange) -> MarkdownChange {
         guard selection.length == 0 else { return replace(selection, with: "", selection: selection) }
+        return kept(backspacing(selection), asked: MarkdownEdit(range: whole(selection), text: ""))
+    }
+
+    private func backspacing(_ asked: NSRange) -> MarkdownChange {
+        guard asked.length == 0 else { return replacing(asked, with: "", selection: asked) }
+        let selection = whole(asked)
         let caret = selection.location
         guard caret > 0 else { return MarkdownChange(edits: [], selection: selection) }
         let index = outline.line(at: caret)
@@ -329,7 +440,7 @@ public extension MarkdownEditor {
     /// A heading, item or quote line lowered to words, the caret at its first words; nil for any other line.
     private func lowered(_ marks: MarkdownLineMarks, index: Int, caret: Int) -> MarkdownChange? {
         guard marks.lead.length > 0 else { return nil }
-        let moved = NSRange(location: caret - marks.lead.length, length: 0)
+        let moved = NSRange(location: max(marks.lead.location, caret - marks.lead.length), length: 0)
         switch marks.role {
         case .heading:
             var edits = [MarkdownEdit(range: marks.lead, text: "")]
@@ -346,6 +457,8 @@ public extension MarkdownEditor {
     /// Line `index` joined to the line before it: the line break between them taken, with a list item's next line's indent.
     private func joined(_ index: Int, caret: Int) -> MarkdownChange {
         guard index > 0 else { return MarkdownChange(edits: [], selection: NSRange(location: caret, length: 0)) }
+        let above = marks(index - 1).role
+        if above == .rule || above == .underline { return MarkdownChange(edits: [], selection: NSRange(location: caret, length: 0)) }
         let previous = outline.lines[index - 1]
         let line = outline.lines[index]
         let marks = marks(index)
@@ -377,25 +490,31 @@ public extension MarkdownEditor {
             at = NSMaxRange(run)
         }
         if at < marks.line.end { return text.rangeOfComposedCharacterSequence(at: at) }
-        if marks.line.next > marks.line.end { return NSRange(location: marks.line.end, length: marks.line.next - marks.line.end) }
-        return nil
+        guard marks.line.next > marks.line.end, index + 1 < outline.lines.count else { return nil }
+        let after = self.marks(index + 1).role
+        if after == .rule || after == .underline { return nil }
+        return NSRange(location: marks.line.end, length: marks.line.next - marks.line.end)
     }
 
     /// Where an insertion at `at` lands: out of a line's hidden lead to its words, out of a hidden mark to its end, and from between
     /// an escape's backslash and its character to before the backslash.
     private func insertion(_ at: Int) -> Int {
         let marks = marks(outline.line(at: at))
-        if marks.lead.length > 0, at >= marks.lead.location, at < NSMaxRange(marks.lead) { return NSMaxRange(marks.lead) }
+        if marks.lead.length > 0, at >= marks.lead.location, at <= NSMaxRange(marks.lead) { return NSMaxRange(marks.lead) }
         if let escape = marks.spans.first(where: { $0.kind == .escape && NSMaxRange($0.open) == at }) { return escape.open.location }
-        if let run = MarkdownEditor.merged(marks.hidden).first(where: { $0.location < at && at < NSMaxRange($0) }) { return NSMaxRange(run) }
+        if let run = MarkdownEditor.merged(marks.hidden).first(where: { $0.location < at && at < NSMaxRange($0) }) {
+            let end = NSMaxRange(run)
+            return marks.spans.first(where: { $0.kind == .escape && NSMaxRange($0.open) == end })?.open.location ?? end
+        }
         return at
     }
 
     /// The parts of `range` a deletion takes so no part of a mark is touched: a run whose words all go, or whose two marks are both
-    /// reached, goes whole; a mark whose partner stays is left; an escape goes with its character and stays without it; a line's
+    /// reached, goes whole (where words replace them, the marks stay round the new words: a link keeps its address); a mark whose
+    /// partner stays is left; an escape goes with its character and stays without it; a line's
     /// hidden lead goes whole where the deletion reaches it across the line break before it (or it is a setext underline or a rule,
     /// hidden whole), and is left where the deletion starts in it on its own line; an ATX heading's closing marks go with its lead.
-    func protect(_ range: NSRange) -> [NSRange] {
+    func protect(_ range: NSRange, replacing: Bool = false) -> [NSRange] {
         guard range.length > 0 else { return [] }
         var gone = IndexSet(integersIn: range.location ..< NSMaxRange(range))
         let first = outline.line(at: range.location), last = outline.line(at: NSMaxRange(range) - 1)
@@ -403,14 +522,14 @@ public extension MarkdownEditor {
         for _ in 0 ..< 8 {
             let before = gone
             for marks in lines {
-                Self.keep(&gone, marks)
+                Self.keep(&gone, marks, replacing: replacing)
             }
             if gone == before { break }
         }
         return gone.rangeView.map { NSRange(location: $0.lowerBound, length: $0.count) }
     }
 
-    private static func keep(_ gone: inout IndexSet, _ marks: MarkdownLineMarks) {
+    private static func keep(_ gone: inout IndexSet, _ marks: MarkdownLineMarks, replacing: Bool) {
         func hits(_ range: NSRange) -> Bool {
             range.length > 0 && gone.intersects(integersIn: range.location ..< NSMaxRange(range))
         }
@@ -428,7 +547,10 @@ public extension MarkdownEditor {
                 if hits(span.words) { add(span.open) } else if hits(span.open) { cut(span.open) }
                 continue
             }
-            if all(span.words) {
+            if all(span.words), replacing {
+                cut(span.open)
+                cut(span.close)
+            } else if all(span.words) {
                 add(span.open)
                 add(span.close)
             } else if hits(span.open), hits(span.close) {

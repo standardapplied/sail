@@ -42,6 +42,8 @@ final class MarkdownEditing {
     var linkAsk: MarkdownLinkAsk?
     /// The formatting bar's text styles are open over it.
     var stylesShown = false
+    /// Styles turned on with the caret in no word: they wait for what is typed next, so no empty marks go in (``MarkdownEditor/typing(_:at:styled:)``).
+    private(set) var waiting: [MarkdownInlineStyle] = []
     @ObservationIgnored let view = MarkdownTextView()
     /// The person changed the words.
     @ObservationIgnored var touched: () -> Void = {}
@@ -57,6 +59,16 @@ final class MarkdownEditing {
     @ObservationIgnored private var edits = 0
     @ObservationIgnored private var painting = 0
     @ObservationIgnored private var owed: Range<Int>?
+    /// The undo came back to a step: the words, for the page to tell its draft (an undo back to the saved bytes leaves nothing to save).
+    @ObservationIgnored var returned: (String) -> Void = { _ in }
+    /// The text as it was before the edit the storage is making: every edit is made to it too, so an edit the editor did not
+    /// answer (an input method's, dictation's) is reconciled against the words it replaced.
+    @ObservationIgnored private var shadow = NSMutableString()
+    /// Edits of the storage the editor answered or made, still to come: an edit that is none of these is reconciled.
+    @ObservationIgnored private var trusted = 0
+    /// The window of whole lines an edit the editor did not answer changed: where it starts and ends in the text now, and its words
+    /// before.
+    @ObservationIgnored private var unanswered: (start: Int, end: Int, old: String)?
 
     init(mode: MarkdownMode) {
         self.mode = mode
@@ -71,8 +83,9 @@ final class MarkdownEditing {
         let tap = UITapGestureRecognizer(target: glue, action: #selector(MarkdownGlue.tapped(_:)))
         tap.delegate = glue
         view.addGestureRecognizer(tap)
-        for name in [NSNotification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
-            NotificationCenter.default.addObserver(glue, selector: #selector(MarkdownGlue.stepped), name: name, object: view.history)
+        NotificationCenter.default.addObserver(glue, selector: #selector(MarkdownGlue.stepped), name: .NSUndoManagerDidCloseUndoGroup, object: view.history)
+        for name in [NSNotification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(glue, selector: #selector(MarkdownGlue.landed), name: name, object: view.history)
         }
     }
 
@@ -96,6 +109,8 @@ final class MarkdownEditing {
         view.textStorage.setAttributedString(built.storage)
         loading = false
         outline = built.outline
+        shadow = NSMutableString(string: text)
+        unanswered = nil
         edits += 1
         view.history.removeAllActions()
         opened = true
@@ -169,6 +184,12 @@ final class MarkdownEditing {
         guard !loading else { return }
         edits += 1
         let replaced = NSRange(location: range.location, length: range.length - change)
+        if applying || trusted > 0 {
+            if !applying { trusted -= 1 }
+        } else {
+            remember(replaced, now: range)
+        }
+        shadow.replaceCharacters(in: replaced, with: storage.mutableString.substring(with: range))
         outline.edited(storage.mutableString, replaced: replaced, length: range.length)
         let lines = outline.repaint.isEmpty ? outline.line(at: range.location) ..< (outline.line(at: range.location) + 1) : outline.repaint
         if view.markedTextRange != nil {
@@ -190,6 +211,44 @@ final class MarkdownEditing {
             self.owed = nil
             paint(owed, in: view.textStorage)
         }
+        if view.markedTextRange == nil, unanswered != nil { reconcile() }
+    }
+
+    /// An edit the editor did not answer: the whole lines it changed, before, joined to any such edit still waiting.
+    private func remember(_ replaced: NSRange, now range: NSRange) {
+        let words = shadow as NSString
+        var start = replaced.location, end = NSMaxRange(replaced)
+        if let held = unanswered {
+            start = min(start, held.start)
+            end = max(end, held.end - (range.length - replaced.length))
+        }
+        while start > 0, !Self.isBreak(words.character(at: start - 1)) { start -= 1 }
+        while end < words.length, !Self.isBreak(words.character(at: end)) { end += 1 }
+        var old = words.substring(with: NSRange(location: start, length: end - start))
+        if let held = unanswered, held.start >= start {
+            let before = words.substring(with: NSRange(location: start, length: held.start - start))
+            let afterStart = min(words.length, held.end - (range.length - replaced.length))
+            let after = afterStart < end ? words.substring(with: NSRange(location: afterStart, length: end - afterStart)) : ""
+            old = before + held.old + after
+        }
+        unanswered = (start, end + range.length - replaced.length, old)
+    }
+
+    private static func isBreak(_ unit: unichar) -> Bool {
+        unit == 10 || unit == 13
+    }
+
+    /// The edit the editor did not answer held to the post-condition once composing is done: repaired (or undone) as a step of its own
+    /// where it broke a mark.
+    private func reconcile() {
+        guard view.markedTextRange == nil, let held = unanswered else { return }
+        unanswered = nil
+        let storage = view.textStorage
+        let end = min(held.end, storage.length)
+        let window = NSRange(location: min(held.start, end), length: max(0, end - held.start))
+        let now = storage.mutableString.substring(with: window)
+        guard let fixed = MarkdownEditor.reconciled(old: held.old, new: now, top: window.location == 0, lineBreak: editor().lineBreak) else { return }
+        apply(MarkdownChange(edits: [MarkdownEdit(range: window, text: fixed)], selection: NSRange(location: window.location + (fixed as NSString).length, length: 0)))
     }
 
     // MARK: The selection
@@ -197,6 +256,7 @@ final class MarkdownEditing {
     fileprivate func selectionChanged() {
         guard !applying, opened else { return }
         if stylesShown { stylesShown = false }
+        if !waiting.isEmpty, view.selectedRange != previous { waiting = [] }
         let selection = view.selectedRange
         if mode == .rich, view.markedTextRange == nil {
             let snapped = editor().snap(selection, from: previous)
@@ -210,13 +270,23 @@ final class MarkdownEditing {
         openBlankLine()
         let held = editor()
         let now = held.state(view.selectedRange)
-        if now != state { state = now }
+        refreshState(now)
         plainInput(mode == .text || now.code || held.inCode(view.selectedRange))
+    }
+
+    /// What the bar shows: the selection's styles, with those waiting for what is typed next.
+    private func refreshState(_ read: MarkdownState? = nil) {
+        var now = read ?? editor().state(view.selectedRange)
+        if waiting.contains(.bold) { now.bold.toggle() }
+        if waiting.contains(.italic) { now.italic.toggle() }
+        if waiting.contains(.code) { now.code.toggle() }
+        if now != state { state = now }
     }
 
     /// The keyboard's help for `mode`: in Markdown text, none that changes what is typed (no capitals put in, no correction);
     /// in rich text, the person's own, but smart quotes, dashes and insert-delete stay off always (they change words silently).
     private func typingFor(_ mode: MarkdownMode) {
+        view.rich = mode == .rich
         view.autocapitalizationType = mode == .text ? .none : .sentences
         view.smartQuotesType = .no
         view.smartDashesType = .no
@@ -268,6 +338,12 @@ final class MarkdownEditing {
     /// undo, whose undo is the change's inverse: the words each edit replaced put back where its words now stand, the selection as it
     /// was. Undoing registers the redo the same way.
     private func apply(_ change: MarkdownChange) {
+        guard !change.edits.isEmpty else {
+            view.selectedRange = change.selection
+            previous = change.selection
+            selectionChanged()
+            return
+        }
         view.unmarkText()
         let before = view.selectedRange
         let storage = view.textStorage
@@ -306,17 +382,24 @@ final class MarkdownEditing {
     /// that is its own edit itself (so its typing, autocorrection and undo stay its own); any other answer is made here and the
     /// text view's edit refused. An input method's words still being composed are its own.
     fileprivate func typing(_ range: NSRange, _ words: String) -> Bool {
-        guard !applying, !loading, view.markedTextRange == nil else { return true }
+        guard !applying, !loading else { return true }
+        guard view.markedTextRange == nil else { return true }
         let selection = view.selectedRange
         let held = editor()
         let change: MarkdownChange
         switch mode {
+        case .rich where !waiting.isEmpty && range.length == 0 && !words.isEmpty && !words.contains(where: \.isNewline):
+            change = held.typing(words, at: range, styled: waiting)
+            waiting = []
         case .rich:
             change = words == "\n" && range.length == 0 ? held.returnKey(range) ?? held.replace(range, with: words, selection: selection) : held.replace(range, with: words, selection: selection)
         case .text:
-            change = held.textEdit(range, with: words)
+            change = held.textEdit(range, with: words, selection: selection)
         }
-        if change.isPlain(range, words) { return true }
+        if change.isPlain(range, words) {
+            trusted += 1
+            return true
+        }
         apply(change)
         return false
     }
@@ -328,7 +411,10 @@ final class MarkdownEditing {
         let selection = view.selectedRange
         let change = editor().backspace(selection)
         let own = selection.length > 0 ? selection : (view.textStorage.mutableString as NSString).rangeOfComposedCharacterSequence(at: max(0, selection.location - 1))
-        if selection.location > 0 || selection.length > 0, change.isPlain(own, "") { return false }
+        if selection.location > 0 || selection.length > 0, change.isPlain(own, "") {
+            trusted += 1
+            return false
+        }
         apply(change)
         return true
     }
@@ -338,9 +424,9 @@ final class MarkdownEditing {
         switch (bar, mode) {
         case (.dismiss, _): view.resignFirstResponder()
         case let (.style(style), .rich): act { $0.style(style, selection) }
-        case (.bold, .rich): act { $0.toggle(.bold, selection) }
-        case (.italic, .rich): act { $0.toggle(.italic, selection) }
-        case (.code, .rich): act { $0.toggle(.code, selection) }
+        case (.bold, .rich): style(.bold, selection)
+        case (.italic, .rich): style(.italic, selection)
+        case (.code, .rich): style(.code, selection)
         case (.bullets, .rich): act { $0.list(.bullets, selection) }
         case (.checklist, .rich): act { $0.list(.checklist, selection) }
         case (.link, .rich): askLink(selection)
@@ -353,6 +439,15 @@ final class MarkdownEditing {
         case (.checklist, .text): act { $0.mark(.checklist, selection) }
         case (.link, .text): act { $0.mark(.link, selection) }
         }
+    }
+
+    /// Bold, italic or code at the selection; with the caret in no word, the style waits for what is typed next (or, waiting
+    /// already, stops waiting), and nothing goes in yet.
+    private func style(_ style: MarkdownInlineStyle, _ selection: NSRange) {
+        if act({ $0.toggle(style, selection) }) { return }
+        guard selection.length == 0 else { return }
+        if let at = waiting.firstIndex(of: style) { waiting.remove(at: at) } else { waiting.append(style) }
+        refreshState()
     }
 
     private func pressed(_ action: KeyAction) {
@@ -403,6 +498,12 @@ final class MarkdownEditing {
     fileprivate func stepped() {
         canUndo = view.history.canUndo
         canRedo = view.history.canRedo
+    }
+
+    /// An undo or a redo landed: the words told to the page (an undo back to the saved bytes leaves nothing to save).
+    fileprivate func landed() {
+        stepped()
+        returned(text)
     }
 
     /// A tap on a task's box ticks it. True where the tap was the editor's; a tap anywhere else (link words too) places the caret,
@@ -476,6 +577,10 @@ final class MarkdownGlue: NSObject, UITextViewDelegate, NSTextStorageDelegate, U
 
     @objc func stepped() {
         editing?.stepped()
+    }
+
+    @objc func landed() {
+        editing?.landed()
     }
 
     @objc func tapped(_ tap: UITapGestureRecognizer) {

@@ -208,6 +208,154 @@ import Testing
     }
 }
 
+/// The second review (26 Dec): every answer meets the post-condition, so a mark the person did not ask to change still reads as a
+/// mark after any edit; each case is the review's input and the exact text after.
+@Suite struct MarkdownMarksReadTests {
+    private func after(_ text: String, _ make: (MarkdownEditor) -> MarkdownChange?) -> String? {
+        make(MarkdownEditor(text: text as NSString))?.applied(to: text)
+    }
+
+    private func caret(_ at: Int) -> NSRange {
+        NSRange(location: at, length: 0)
+    }
+
+    private func range(_ at: Int, _ length: Int) -> NSRange {
+        NSRange(location: at, length: length)
+    }
+
+    // MARK: 1. Marks keep hugging their words
+
+    @Test func aRunsSpacesGoOutsideItsMarks() {
+        #expect(after("**Note that** x") { $0.replace(range(2, 4), with: "", selection: range(2, 4)) } == " **that** x")
+        #expect(after("*see this* x") { $0.replace(range(5, 4), with: "", selection: range(5, 4)) } == "*see*  x")
+        #expect(after("x *em*") { $0.replace(caret(3), with: " ", selection: caret(3)) } == "x  *em*")
+        #expect(after("*a **b** c*") { $0.backspace(caret(2)) } == " ***b** c*")
+    }
+
+    @Test func anUnderscoreRunThatCannotHugTakesStars() {
+        #expect(after("_em_ word") { $0.backspace(caret(5)) } == "*em*word")
+        #expect(after("_em_ x") { $0.replace(caret(4), with: "s", selection: caret(4)) } == "*em*s x")
+        #expect(after("a _b_\nc") { $0.backspace(caret(6)) } == "a *b*c")
+    }
+
+    @Test func twoRunsThatWouldTouchKeepTheirSeparatingSpace() {
+        #expect(after("~~a~~ ~~b~~") { $0.replace(range(5, 1), with: "", selection: caret(5)) } == "~~a~~ ~~b~~")
+    }
+
+    @Test func boldTypedThenASpaceThenBoldOffAddsNothing() {
+        var text = ""
+        var editor = MarkdownEditor(text: text as NSString)
+        #expect(editor.toggle(.bold, caret(0)) == nil, "bold waits for what is typed")
+        var change = editor.typing("xwo", at: caret(0), styled: [.bold])
+        text = change.applied(to: text)
+        #expect(text == "**xwo**" && change.selection == caret(5))
+        editor = MarkdownEditor(text: text as NSString)
+        change = editor.replace(caret(5), with: " ", selection: caret(5))
+        text = change.applied(to: text)
+        #expect(text == "**xwo** " && change.selection == caret(8))
+        editor = MarkdownEditor(text: text as NSString)
+        #expect(editor.state(caret(8)).bold == false)
+        #expect(editor.toggle(.bold, caret(8)) == nil, "turning bold off puts nothing in")
+    }
+
+    // MARK: 2. Words typed over a run's words keep its marks
+
+    @Test func wordsReplacingARunsWordsKeepItsMarks() {
+        #expect(after("*teh* x") { $0.replace(range(1, 3), with: "the", selection: range(1, 3)) } == "*the* x")
+        #expect(after("**bold** x") { $0.replace(range(2, 4), with: "new", selection: range(2, 4)) } == "**new** x")
+        #expect(after("`a` x") { $0.replace(range(1, 1), with: "b", selection: range(1, 1)) } == "`b` x")
+        #expect(after("[here](http://a) x") { $0.replace(range(1, 4), with: "there", selection: range(1, 4)) } == "[there](http://a) x")
+    }
+
+    // MARK: 3. Typing before an escape at a line's start
+
+    @Test func typingAtALinesStartBeforeAnEscapeGoesBeforeItsBackslash() {
+        #expect(after("- \\*a") { $0.replace(caret(2), with: "x", selection: caret(2)) } == "- x\\*a")
+        #expect(after("# \\#tag") { $0.replace(caret(2), with: "x", selection: caret(2)) } == "# x\\#tag")
+        #expect(after("> \\[x]") { $0.replace(caret(2), with: "y", selection: caret(2)) } == "> y\\[x]")
+    }
+
+    // MARK: 4. Selections stay in the text and out of hidden marks
+
+    @Test func movingLeftFromALinesStartGoesToTheLineBefore() {
+        #expect(MarkdownEditor(text: "x\n\n# **b**" as NSString).snap(caret(6), from: caret(7)) == caret(2))
+        #expect(MarkdownEditor(text: "x\n- **b**" as NSString).snap(caret(5), from: caret(6)) == caret(1))
+    }
+
+    @Test func backspaceAnywhereAnswersASelectionInTheText() {
+        for text in ["x\n\n# **b**", "x\n- **b**", "\r### _em_ x", "> > **a** b"] {
+            let editor = MarkdownEditor(text: text as NSString)
+            for at in 0 ... (text as NSString).length {
+                let change = editor.backspace(caret(at))
+                let length = (change.applied(to: text) as NSString).length
+                #expect(change.selection.location >= 0 && NSMaxRange(change.selection) <= length, "\(text.debugDescription) at \(at): \(change.selection)")
+            }
+        }
+    }
+
+    // MARK: 5. Return inside styled words
+
+    @Test func returnInsideARunClosesItAndOpensItAgain() {
+        #expect(after("**bold words** x") { $0.returnKey(caret(7)) } == "**bold** \n\n**words** x")
+        #expect(after("- *a b*") { $0.returnKey(caret(5)) } == "- *a* \n- *b*")
+    }
+
+    @Test func returnInsideCodeOrALinkBreaksAfterIt() {
+        #expect(after("a `co de` b") { $0.returnKey(caret(5)) } == "a `co de`\n\n b")
+        #expect(after("[two words](u)") { $0.returnKey(caret(4)) } == "[two words](u)\n\n")
+    }
+
+    // MARK: 6, 9. Edits the editor did not answer
+
+    @Test func anEditTheEditorDidNotAnswerIsReconciled() {
+        #expect(MarkdownEditor.reconciled(old: "a *em* b", new: "a * em* b", top: true, lineBreak: "\n") == "a  *em* b")
+        #expect(MarkdownEditor.reconciled(old: "a *em* b", new: "a *ems* b", top: true, lineBreak: "\n") == nil)
+        #expect(MarkdownEditor.reconciled(old: "x\n- a", new: "x- a", top: true, lineBreak: "\n") == "x\n- a")
+    }
+
+    // MARK: Third review: lines the edit does not span are left alone
+
+    @Test func aTableThatDissolvesLeavesItsOtherRowsAlone() {
+        let text = "| a | *b* |\n|---|---|\n| __strong__ | c |"
+        #expect(after(text) { $0.replace(range(12, 4), with: "", selection: range(12, 4)) } == "| a | *b* |\n|---|\n| __strong__ | c |")
+        #expect(after(text) { $0.backspace(caret(21)) } == "| a | *b* |\n|---|---\n| __strong__ | c |")
+    }
+
+    @Test func aFenceWhoseClosingLineGoesLeavesTheLinesAfterAlone() {
+        #expect(after("```\ncode *x*\n```\nafter *y* __z__") { $0.replace(range(13, 4), with: "", selection: range(13, 4)) } == "```\ncode *x*\nafter *y* __z__")
+    }
+
+    @Test func aHeadingWhoseUnderlineGoesLeavesItsWordsAlone() {
+        #expect(after("Title *a*\n---\nb") { $0.replace(range(10, 4), with: "", selection: range(10, 4)) } == "Title *a*\nb")
+    }
+
+    @Test func frontMatterWhoseCloserGoesLeavesTheLinesAfterAlone() {
+        #expect(after("---\ntitle: *x*\n---\n# Head *y*") { $0.replace(range(15, 4), with: "", selection: range(15, 4)) } == "---\ntitle: *x*\n# Head *y*")
+    }
+
+    // MARK: Nits
+
+    @Test func nothingAtTheTextsEndsIsAnEmptyStep() {
+        #expect(MarkdownEditor(text: "ab" as NSString).backspace(caret(0)).edits.isEmpty)
+        #expect(MarkdownEditor(text: "ab" as NSString).replace(caret(2), with: "", selection: caret(2)).edits.isEmpty)
+    }
+
+    @Test func aFullStopReplacesASpaceOnlyAsTheKeyboardsDoubleSpace() {
+        #expect(after("word \n") { $0.replace(range(4, 1), with: ". ", selection: caret(5)) } == "word  \n")
+        #expect(after("word \n") { $0.replace(range(4, 1), with: ". ", selection: range(4, 1)) } == "word. \n")
+    }
+
+    @Test func aRuleIsNeverPulledIntoWords() {
+        #expect(after("---") { $0.replace(caret(1), with: "x", selection: caret(1)) } == "---\nx")
+        #expect(after("Title\n---\nb") { $0.replace(range(5, 1), with: "", selection: caret(5)) } == "Title\n---\nb")
+        #expect(after("a\n\n---\nb") { $0.backspace(caret(7)) } == "a\n\n---\nb")
+    }
+
+    @Test func aRangeInsideACharacterGrowsToTheWholeCharacter() {
+        #expect(after("a😀b") { $0.replace(range(2, 1), with: "", selection: range(2, 1)) } == "ab")
+    }
+}
+
 /// What a knowledge draft does around a save (review of 26 Dec): words typed while a save is on its way stay unsaved and are sent
 /// next; what counts as unchanged is the same bytes, never text that only looks the same.
 @Suite struct KnowledgeDraftSaveTests {
@@ -233,6 +381,24 @@ import Testing
         draft.touch()
         draft.saved(file)
         #expect(draft.changed)
+    }
+
+    @Test func settingTheSameWordsChangesNothing() {
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        draft.text = "one two"
+        _ = draft.save()
+        draft.text = "one two"
+        draft.saved(file)
+        #expect(!draft.changed, "a second save asked with nothing typed leaves nothing to save")
+    }
+
+    @Test func undoingBackToTheSavedBytesLeavesNothingToSave() {
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        draft.touch()
+        draft.returned(to: "one two")
+        #expect(draft.changed)
+        draft.returned(to: "one")
+        #expect(!draft.changed && draft.save() == nil)
     }
 
     @Test func wordsThatOnlyLookTheSameAreAChange() {
