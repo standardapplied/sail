@@ -59,6 +59,11 @@ public final class KnowledgeStore {
     return queries.readById(access, id, startLine, lineCount, maxChars, includeDeleted);
   }
 
+  public Optional<KnowledgeTypes.ReadResult> readByIdRaw(
+      KnowledgeTypes.AccessContext access, String id, boolean includeDeleted) {
+    return queries.readByIdRaw(access, id, includeDeleted);
+  }
+
   public Optional<KnowledgeTypes.ReadResult> readByPath(
       KnowledgeTypes.AccessContext access,
       KnowledgePath.Scope scope,
@@ -68,6 +73,14 @@ public final class KnowledgeStore {
       int lineCount,
       int maxChars) {
     return queries.readByPath(access, scope, channelId, path, startLine, lineCount, maxChars);
+  }
+
+  public Optional<KnowledgeTypes.ReadResult> readByPathRaw(
+      KnowledgeTypes.AccessContext access,
+      KnowledgePath.Scope scope,
+      String channelId,
+      String path) {
+    return queries.readByPathRaw(access, scope, channelId, path);
   }
 
   public List<KnowledgeTypes.Revision> revisions(String fileId) {

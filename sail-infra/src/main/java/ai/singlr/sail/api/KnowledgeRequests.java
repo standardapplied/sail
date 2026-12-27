@@ -62,6 +62,28 @@ final class KnowledgeRequests {
     throw new IllegalArgumentException("Query parameter '" + key + "' must be true or false.");
   }
 
+  static Integer optionalDepth(Map<String, String> query) {
+    var raw = query.get("depth");
+    if (Strings.isBlank(raw)) {
+      return null;
+    }
+    if (!"1".equals(raw.trim())) {
+      throw new IllegalArgumentException("Query parameter 'depth' must be 1.");
+    }
+    return 1;
+  }
+
+  static boolean parseRawFlag(Map<String, String> query) {
+    var raw = optionalBool(query, "raw");
+    if (raw
+        && (!Strings.isBlank(query.get("start_line"))
+            || !Strings.isBlank(query.get("line_count")))) {
+      throw new IllegalArgumentException(
+          "Query parameter 'raw' cannot be combined with 'start_line' or 'line_count'.");
+    }
+    return raw;
+  }
+
   static Boolean optionalBooleanField(Map<String, Object> body, String key) {
     var raw = body.get(key);
     if (raw == null) {

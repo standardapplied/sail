@@ -10,6 +10,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.KnowledgeStore;
+import ai.singlr.sail.store.KnowledgeTree;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
@@ -50,7 +51,10 @@ public final class KnowledgeRouter implements HttpHandler, RouteTable {
         new KnowledgeStore(
             stores.db(), new BlobStore(stores.db()), stores.streamLog(), stores.clock());
     return new KnowledgeRouter(
-        new KnowledgeService(stores, store), stores.fdes(), auth, rateLimits);
+        new KnowledgeService(stores, store, new KnowledgeTree(stores.db())),
+        stores.fdes(),
+        auth,
+        rateLimits);
   }
 
   @Override
@@ -102,6 +106,7 @@ public final class KnowledgeRouter implements HttpHandler, RouteTable {
     var writes = Gate.MEMBERSHIP_WRITES;
     return List.of(
         new Route<>(GET, "/v1/knowledge", membership, service::list),
+        new Route<>(GET, "/v1/knowledge/counts", membership, service::counts),
         new Route<>(GET, "/v1/knowledge/grep", membership, service::grep),
         new Route<>(GET, "/v1/knowledge/file", membership, service::getByPath),
         new Route<>(PUT, "/v1/knowledge/file", writes, service::writeFile),

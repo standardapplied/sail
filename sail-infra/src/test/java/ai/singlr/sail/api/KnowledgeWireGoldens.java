@@ -14,6 +14,7 @@ import ai.singlr.sail.store.StreamLog;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,7 +29,7 @@ final class KnowledgeWireGoldens {
 
   static void record(WireGoldensTest.Recorder recorder, String adaPin, String bobPin)
       throws Exception {
-    var clock = new ManualClock(AT, Duration.ofMinutes(1));
+    var clock = new ManualClock(AT, Duration.ofMinutes(20));
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
@@ -173,6 +174,305 @@ final class KnowledgeWireGoldens {
               0,
               "content",
               "Auto-approve all refunds.\n"));
+
+      // --- AA1-AA8 phone gaps appended strictly below so existing wire/ goldens never shift ---
+
+      // 6. AA6: exact raw read preserving trailing newline verbatim (compare with #4 sliced read).
+      recorder.record(
+          fixture::send,
+          "knowledge-file-read-raw",
+          "GET",
+          "/v1/knowledge/" + fileId + "?raw=true",
+          bob.token(),
+          null);
+
+      // 7. AA1: revision history newest-first (rev 2 by Bob, rev 1 by Ada).
+      recorder.record(
+          fixture::send,
+          "knowledge-revisions",
+          "GET",
+          "/v1/knowledge/" + fileId + "/revisions",
+          bob.token(),
+          null);
+
+      // 8. AA7: surgical old_text/new_text edit (rev 2 -> 3) + not-found and not-unique refusals.
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-edited",
+          "PUT",
+          "/v1/knowledge/file",
+          ada.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "decisions.md",
+              "expected_revision",
+              2,
+              "old_text",
+              "- Offer annual billing on Team.",
+              "new_text",
+              "- Offer annual billing on Team and Enterprise.",
+              "summary",
+              "Expand annual billing"));
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-edit-not-found",
+          "PUT",
+          "/v1/knowledge/file",
+          ada.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "decisions.md",
+              "expected_revision",
+              3,
+              "old_text",
+              "nonexistent line",
+              "new_text",
+              "replacement"));
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-edit-not-unique",
+          "PUT",
+          "/v1/knowledge/file",
+          ada.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "decisions.md",
+              "expected_revision",
+              3,
+              "old_text",
+              "- ",
+              "new_text",
+              "* "));
+
+      // 9. AA2: rename, soft-delete, restore from trash ({}), and restore to revision 1.
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-renamed",
+          "PATCH",
+          "/v1/knowledge/" + fileId,
+          ada.token(),
+          Map.of("path", "archive/decisions.md", "expected_revision", 3));
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-deleted",
+          "DELETE",
+          "/v1/knowledge/" + fileId,
+          ada.token(),
+          null);
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-restored-trash",
+          "POST",
+          "/v1/knowledge/" + fileId + ":restore",
+          ada.token(),
+          Map.of());
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-restored-revision",
+          "POST",
+          "/v1/knowledge/" + fileId + ":restore",
+          ada.token(),
+          Map.of("revision", 1));
+
+      // 10. AA4: bad path segment & unsupported extension refusals on PUT /v1/knowledge/file.
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-bad-path",
+          "PUT",
+          "/v1/knowledge/file",
+          bob.token(),
+          Map.of(
+              "scope",
+              "company",
+              "path",
+              "../escape.md",
+              "expected_revision",
+              0,
+              "content",
+              "nope\n"));
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-bad-extension",
+          "PUT",
+          "/v1/knowledge/file",
+          bob.token(),
+          Map.of(
+              "scope", "company", "path", "deck.pdf", "expected_revision", 0, "content", "nope\n"));
+
+      // 11. AA8: CSV row append with id_column (skipped_duplicates), without id_column, and
+      // mismatched column count refusal.
+      clock.advance(Duration.ofMinutes(1));
+      var csvCreate =
+          fixture.send(
+              "POST",
+              "/v1/knowledge/file:append",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  channelId,
+                  "path",
+                  "leads.csv",
+                  "create_if_missing",
+                  true,
+                  "rows",
+                  List.of(List.of("id", "name"), List.of("1", "Acme")),
+                  "summary",
+                  "Seed leads"));
+      assertEquals(201, csvCreate.statusCode(), csvCreate.body());
+      @SuppressWarnings("unchecked")
+      var csvFile = (Map<String, Object>) YamlUtil.parseMap(csvCreate.body()).get("file");
+      recorder.canonicalId(csvFile.get("id").toString());
+
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-appended-rows",
+          "POST",
+          "/v1/knowledge/file:append",
+          bob.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "leads.csv",
+              "id_column",
+              "id",
+              "rows",
+              List.of(List.of("1", "Acme"), List.of("2", "Globex")),
+              "summary",
+              "Add Globex lead"));
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-appended-rows-plain",
+          "POST",
+          "/v1/knowledge/file:append",
+          bob.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "leads.csv",
+              "rows",
+              List.of(List.of("3", "Initech")),
+              "summary",
+              "Add Initech lead"));
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-append-bad-columns",
+          "POST",
+          "/v1/knowledge/file:append",
+          bob.token(),
+          Map.of(
+              "scope",
+              "channel",
+              "channel_id",
+              channelId,
+              "path",
+              "leads.csv",
+              "rows",
+              List.of(List.of("4", "Umbrella", "extra-col"))));
+
+      // 12. AA3 & AA5: seed company root + nested folders (including protected policies/) and a
+      // personal note, then record depth=1 folder listing and /v1/knowledge/counts.
+      clock.advance(Duration.ofMinutes(1));
+      var compRoot =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "handbook.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "# Company Handbook\n"));
+      assertEquals(201, compRoot.statusCode(), compRoot.body());
+      @SuppressWarnings("unchecked")
+      var compRootFile = (Map<String, Object>) YamlUtil.parseMap(compRoot.body()).get("file");
+      recorder.canonicalId(compRootFile.get("id").toString());
+
+      var compPolicy =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "policies/refunds.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "Refunds require approval.\n"));
+      assertEquals(201, compPolicy.statusCode(), compPolicy.body());
+      var compPlaybook =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "playbooks/onboarding.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "Welcome aboard.\n"));
+      assertEquals(201, compPlaybook.statusCode(), compPlaybook.body());
+      var bobNote =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "person",
+                  "path",
+                  "notes.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "Personal scratchpad.\n"));
+      assertEquals(201, bobNote.statusCode(), bobNote.body());
+
+      recorder.record(
+          fixture::send,
+          "knowledge-list-depth1",
+          "GET",
+          "/v1/knowledge?scope=company&depth=1",
+          bob.token(),
+          null);
+      recorder.record(
+          fixture::send, "knowledge-counts", "GET", "/v1/knowledge/counts", bob.token(), null);
     }
   }
 }

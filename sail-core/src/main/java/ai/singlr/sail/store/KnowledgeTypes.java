@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,23 +103,93 @@ public final class KnowledgeTypes {
     }
   }
 
-  /** File metadata paired with its bounded UTF-8 text slice. */
+  /**
+   * File metadata paired with its bounded UTF-8 text slice (or exact raw content when {@code raw}).
+   */
   public record ReadResult(
       KnowledgeFile file,
       String content,
       int startLine,
       int endLine,
       int totalLines,
-      boolean truncated) {
+      boolean truncated,
+      boolean raw) {
+
+    public ReadResult(
+        KnowledgeFile file,
+        String content,
+        int startLine,
+        int endLine,
+        int totalLines,
+        boolean truncated) {
+      this(file, content, startLine, endLine, totalLines, truncated, false);
+    }
 
     public Map<String, Object> toWire() {
       var map = new LinkedHashMap<String, Object>();
       map.put("file", file.toWire());
       map.put("content", content);
+      if (raw) {
+        map.put("raw", true);
+      }
       map.put("start_line", startLine);
       map.put("end_line", endLine);
       map.put("total_lines", totalLines);
       map.put("truncated", truncated);
+      return map;
+    }
+  }
+
+  /** One immediate subfolder entry returned by {@code GET /v1/knowledge?depth=1} (AA3). */
+  public record FolderSummary(String path, int fileCount, boolean isProtected) {
+
+    public Map<String, Object> toWire() {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("path", path);
+      map.put("file_count", fileCount);
+      if (isProtected) {
+        map.put("protected", true);
+      }
+      return map;
+    }
+  }
+
+  /**
+   * One-level folder view returning immediate subfolders and keyset-paged immediate files (AA3).
+   */
+  public record FolderListing(
+      List<FolderSummary> folders,
+      boolean foldersTruncated,
+      List<KnowledgeFile> files,
+      Optional<String> nextCursor) {
+    public FolderListing {
+      folders = List.copyOf(folders);
+      files = List.copyOf(files);
+    }
+
+    public Map<String, Object> toWire() {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("folders", folders.stream().map(FolderSummary::toWire).toList());
+      if (foldersTruncated) {
+        map.put("folders_truncated", true);
+      }
+      map.put("files", files.stream().map(KnowledgeFile::toWire).toList());
+      nextCursor.ifPresent(c -> map.put("next_cursor", c));
+      return map;
+    }
+  }
+
+  /** Active knowledge file counts per scope visible to the caller (AA5). */
+  public record ScopeCounts(int company, int person, Map<String, Integer> channels) {
+    public ScopeCounts {
+      channels = Collections.unmodifiableMap(new LinkedHashMap<>(channels));
+    }
+
+    public Map<String, Object> toWire() {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("company", company);
+      map.put("person", person);
+      map.put("channels", channels);
       return map;
     }
   }

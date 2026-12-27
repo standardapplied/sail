@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "expected_revision": 3,
+      "new_text": "replacement",
+      "old_text": "nonexistent line",
+      "path": "decisions.md",
+      "scope": "channel"
+    },
+    "method": "PUT",
+    "path": "/v1/knowledge/file"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "old_text was not found in the current file revision; re-read before editing."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

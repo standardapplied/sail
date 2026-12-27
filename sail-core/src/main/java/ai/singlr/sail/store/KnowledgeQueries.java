@@ -109,6 +109,11 @@ final class KnowledgeQueries {
         .map(file -> sliceFile(file, startLine, lineCount, maxChars));
   }
 
+  Optional<KnowledgeTypes.ReadResult> readByIdRaw(
+      KnowledgeTypes.AccessContext access, String id, boolean includeDeleted) {
+    return findByIdVisible(access, id, includeDeleted).map(this::rawFile);
+  }
+
   Optional<KnowledgeTypes.ReadResult> readByPath(
       KnowledgeTypes.AccessContext access,
       KnowledgePath.Scope scope,
@@ -119,6 +124,14 @@ final class KnowledgeQueries {
       int maxChars) {
     return findActiveByPathVisible(access, scope, channelId, path)
         .map(file -> sliceFile(file, startLine, lineCount, maxChars));
+  }
+
+  Optional<KnowledgeTypes.ReadResult> readByPathRaw(
+      KnowledgeTypes.AccessContext access,
+      KnowledgePath.Scope scope,
+      String channelId,
+      String path) {
+    return findActiveByPathVisible(access, scope, channelId, path).map(this::rawFile);
   }
 
   Optional<String> readRevisionContent(String fileId, int revision) {
@@ -139,6 +152,12 @@ final class KnowledgeQueries {
                 KnowledgeSql::mapRevision,
                 fileId,
                 revision));
+  }
+
+  private KnowledgeTypes.ReadResult rawFile(KnowledgeTypes.KnowledgeFile file) {
+    var content = blobs.text(file.contentHash());
+    var totalLines = file.lineCount();
+    return new KnowledgeTypes.ReadResult(file, content, 1, totalLines, totalLines, false, true);
   }
 
   private KnowledgeTypes.ReadResult sliceFile(
