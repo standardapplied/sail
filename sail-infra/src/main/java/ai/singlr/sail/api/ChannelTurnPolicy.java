@@ -42,6 +42,9 @@ import java.util.concurrent.TimeoutException;
  */
 final class ChannelTurnPolicy implements TurnPolicy {
 
+  private static final java.util.Set<String> COMPANY_CLI_SKILLS =
+      java.util.Set.of("sail-company", "sail-office");
+
   private final Sqlite db;
   private final RoutineStore routines;
   private final IntegrationStore integrations;
@@ -246,11 +249,8 @@ final class ChannelTurnPolicy implements TurnPolicy {
       boolean sharedComputer) {
     var mcpChanged = false;
     if (materializer != null) {
-      var excludedBuiltIns =
-          sharedComputer
-              ? java.util.Set.of("sail-company", "sail-office")
-              : java.util.Set.<String>of();
-      var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null, excludedBuiltIns);
+      var excluded = sharedComputer ? COMPANY_CLI_SKILLS : java.util.Set.<String>of();
+      var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null, excluded);
       var key = runner.id() + ":" + project + "/" + workspace + ":" + harness;
       var prevFp = remoteFingerprints.get(key);
       var prevMcp = remoteMcpFingerprints.get(key);
@@ -343,7 +343,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
     try {
       var excludedBuiltIns = java.util.Set.<String>of();
       if (sharedComputer || !ContainerSailBinary.ensureAvailableForCompanySkill(shell, container)) {
-        excludedBuiltIns = java.util.Set.of("sail-company", "sail-office");
+        excludedBuiltIns = COMPANY_CLI_SKILLS;
         if (!sharedComputer) {
           System.err.println(
               "  [turn] Warning: "
