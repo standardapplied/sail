@@ -3,7 +3,8 @@ import SailAPI
 import Synchronization
 
 /// The demo's search (WIRE.md 4x, `GET /v1/search`), which the recorded golden answers for one query only: a small fake index over
-/// the demo's own threads (their titles, and each one's newest line as a message) and four demo people, matched as the server
+/// the demo's own threads (their titles, and each one's newest line as a message), four demo people and the demo's knowledge files
+/// (their paths and words, WIRE.md 4zx), matched as the server
 /// matches (each word of the query the start of a word, case and diacritics aside), ranked newest first, paged by offset, in the
 /// state a launch asks (`-fake-search`): found, nothing found, a server that cannot search, one that refuses the query, long and
 /// hostile words, one that never answers, or one that answers the first search and never a later one.
@@ -62,7 +63,9 @@ public struct DemoSearch: DemoScript {
         let people = scope == "all" || scope == "people"
             ? Array(index.people.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.handle.localizedCaseInsensitiveContains(query) }.prefix(limit)) : []
         let artifacts = scope == "all" || scope == "artifacts" ? Array(index.artifacts.filter { Self.matches($0.title, words) }.prefix(limit)) : []
-        let results = SearchResults(query: query, messages: messages, threads: threads, people: people, artifacts: artifacts, next: threadsNext ?? messagesNext)
+        let knowledge = scope == "all" || scope == "knowledge" ? Array(index.knowledge.filter { Self.matches($0.path + " " + $0.snippet, words) }.prefix(limit)) : []
+        let found = knowledge.map { Self.snipped($0, words) }
+        let results = SearchResults(query: query, messages: messages, threads: threads, people: people, artifacts: artifacts, knowledge: found, next: threadsNext ?? messagesNext)
         return Self.ok(results)
     }
 
@@ -73,6 +76,7 @@ public struct DemoSearch: DemoScript {
         var messages: [SearchMessage] = []
         var people: [SearchPerson] = []
         var artifacts: [SearchArtifact] = []
+        var knowledge: [SearchKnowledge] = []
 
         init() {}
 
@@ -101,6 +105,7 @@ public struct DemoSearch: DemoScript {
                 )
             }
             artifacts = DemoSearch.artifacts(now: now).filter { channel == nil || $0.channelID == channel }
+            knowledge = DemoSearch.knowledge(now: now, names: names).filter { channel == nil || $0.channelID == channel }
             people = [
                 SearchPerson(id: DemoThreads.bob, handle: "ada", name: "Ada Lovelace"),
                 SearchPerson(id: DemoThreads.me, handle: "uday", name: "Uday Demo"),
@@ -125,6 +130,31 @@ public struct DemoSearch: DemoScript {
             made("art_demo_release_checklist", "Release checklist", .doc, "release-checklist.md"),
             made("art_demo_revenue_forecast", "Revenue forecast, next year", .sheet, "revenue-forecast.csv"),
         ]
+    }
+
+    /// The demo's knowledge files as a search finds them, newest change first, each with all its words as its snippet until a query
+    /// cuts it (``snipped(_:_:)``).
+    private static func knowledge(now: Date, names: [String: String]) -> [SearchKnowledge] {
+        DemoKnowledge.files.sorted { $0.hours < $1.hours }.map { file in
+            let channel = file.scope == "channel" ? DemoKnowledge.channel : nil
+            return SearchKnowledge(
+                id: file.id, scope: Open(rawValue: file.scope), channelID: channel,
+                channelName: channel.flatMap { names[$0] }, path: file.path, sizeBytes: file.text.utf8.count, lineCount: file.text.split(separator: "\n").count,
+                revision: file.revision, protected: file.protected, updatedBy: DemoThreads.bob, updatedByName: file.by,
+                updatedAt: now.addingTimeInterval(-file.hours * 3600), snippet: file.text
+            )
+        }
+    }
+
+    /// A file found cut, as the server's snippet is, to the first line of its words that holds the query, else its first line.
+    private static func snipped(_ found: SearchKnowledge, _ words: [String]) -> SearchKnowledge {
+        let lines = found.snippet.split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let line = lines.first { matches($0, words) } ?? lines.first ?? ""
+        return SearchKnowledge(
+            id: found.id, scope: found.scope, channelID: found.channelID, channelName: found.channelName, path: found.path, sizeBytes: found.sizeBytes,
+            lineCount: found.lineCount, revision: found.revision, protected: found.protected, updatedBy: found.updatedBy, updatedByName: found.updatedByName,
+            updatedAt: found.updatedAt, snippet: line
+        )
     }
 
     /// Long words, and words that try to reorder or hide themselves, for a frame of how rows hold them (`-fake-search long`).
