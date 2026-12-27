@@ -6,8 +6,8 @@ import Testing
 
 struct DestinationTests {
     @Test func theSideColumnListsInboxThenTerminalsThenSearchThenAgentsThenConfigure() {
-        #expect(PhoneDestination.listed == [.inbox, .terminals, .search(channel: nil), .agents, .configure(.home)])
-        #expect(PhoneDestination.listed.map(\.title) == ["Inbox", "Terminals", "Search", "Agents", "Configure"])
+        #expect(PhoneDestination.listed == [.inbox, .terminals, .search(channel: nil), .agents, .knowledge(.top(.company)), .configure(.home)])
+        #expect(PhoneDestination.listed.map(\.title) == ["Inbox", "Terminals", "Search", "Agents", "Knowledge", "Configure"])
     }
 
     /// Configure, reached from the drawer or the side column, stands chosen while it or a page it opens shows; a channel's Environment

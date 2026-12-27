@@ -84,11 +84,14 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case share = "square.and.arrow.up"
     /// Search, on a channel's page: its search, narrowed to it.
     case search = "magnifyingglass"
+    /// Edit, on a knowledge file's page.
+    case edit = "pencil"
 
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
-        case .back: .tall
+        // The pencil's stroke runs corner to corner, so at the square step its box is 14.7: the tall step brings it to the box.
+        case .back, .edit: .tall
         case .share: .upright
         case .newThread, .more, .search: .square
         }

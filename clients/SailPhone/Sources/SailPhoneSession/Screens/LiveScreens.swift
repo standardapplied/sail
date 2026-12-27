@@ -47,6 +47,8 @@ public struct LiveScreens: PhoneScreens {
         public var threadDiff: @MainActor (String, String, String?, Context) -> AnyView = { Self.placeholder(.threadDiff(thread: $0, path: $1, base: $2), $3) }
         /// The files of a thread's computer changed since one of its kept points, by the point's id.
         public var keptChanges: @MainActor (String, String, Context) -> AnyView = { Self.placeholder(.keptChanges(thread: $0, checkpoint: $1), $2) }
+        /// Knowledge and the pages it opens.
+        public var knowledge: @MainActor (KnowledgePlace, Context) -> AnyView = { Self.placeholder(.knowledge($0), $1) }
         /// The company's agents, from the drawer.
         public var agents: @MainActor (Context) -> AnyView
         /// One company agent's page, by its routine's id.
@@ -115,7 +117,8 @@ public struct LiveScreens: PhoneScreens {
         case .account:
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
-             .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges:
+             .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges,
+             .knowledge:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -144,6 +147,7 @@ public struct LiveScreens: PhoneScreens {
                 case let .kept(thread): destinations.kept(thread, context)
                 case let .threadDiff(thread, path, base): destinations.threadDiff(thread, path, base, context)
                 case let .keptChanges(thread, checkpoint): destinations.keptChanges(thread, checkpoint, context)
+                case let .knowledge(place): destinations.knowledge(place, context)
                 case .settings, .account: EmptyView()
                 }
             }

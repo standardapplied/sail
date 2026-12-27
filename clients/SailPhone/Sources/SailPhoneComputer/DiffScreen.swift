@@ -181,13 +181,18 @@ private struct Meta<Menu: View>: View {
 /// One hunk: the lines it spans, quiet in the code face, then its lines, which scroll sideways together, each as wide as the widest
 /// and the page at the least, so an added line's fill runs the width. Its widest line is measured once, out of sight, and its lines
 /// drawn as they scroll into view.
-private struct HunkView: View {
+public struct HunkView: View {
     let hunk: DiffFacts.Hunk
     @State private var page = 0.0
     @State private var widest = 0.0
     @Environment(\.look) private var look
 
-    var body: some View {
+    /// `hunk`, drawn: a knowledge file's change draws its hunks with it too.
+    public init(hunk: DiffFacts.Hunk) {
+        self.hunk = hunk
+    }
+
+    public var body: some View {
         let most = max(page, widest)
         let width: CGFloat? = most > 0 ? CGFloat(most) : nil
         VStack(alignment: .leading, spacing: 0) {

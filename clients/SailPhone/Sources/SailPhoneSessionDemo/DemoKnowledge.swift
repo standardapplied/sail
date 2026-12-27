@@ -1,0 +1,284 @@
+import Foundation
+import SailAPI
+
+/// The demo's knowledge (WIRE.md 4zu), which the goldens record one file of: the company's, the first channel's and the person's own,
+/// answered in the recorded shapes (`knowledge-list`, `knowledge-file-read`, `knowledge-grep`, `knowledge-diff`, a write's
+/// `knowledge-file-created`, its `knowledge-file-conflict` and `refusal-knowledge-protected`). The files and their words are plainly
+/// made up. How the lists answer (`-knowledge`) and how a save does (`-knowledge-save`) are the launch's.
+public struct DemoKnowledge: DemoScript {
+    /// The lists: every scope's files; none; never answered; refused.
+    public enum Mode: String, Sendable {
+        case full, empty, loading, failed
+    }
+
+    /// A save: taken; never answered; refused for someone else's write between; refused as protected.
+    public enum Save: String, Sendable {
+        case ok, hangs, conflict, refused
+    }
+
+    struct File {
+        let id: String
+        let scope: String
+        let path: String
+        let by: String
+        let hours: Double
+        let protected: Bool
+        let text: String
+        let revision: Int
+    }
+
+    /// The ids of files a frame opens (`-place knowledge-file:ID`).
+    public enum Known {
+        public static let pricing = "knw_demo_pricing", accounts = "knw_demo_accounts", agents = "knw_demo_agents", decisions = "knw_demo_decisions"
+    }
+
+    private let mode: Mode
+    private let save: Save
+    private let now: @Sendable () -> Date
+
+    public init(mode: Mode = .full, save: Save = .ok, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.mode = mode
+        self.save = save
+        self.now = now
+    }
+
+    public func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
+        let parts = request.path.split(separator: "?", maxSplits: 1).map(String.init)
+        let path = parts.first ?? ""
+        guard path.hasPrefix("/v1/knowledge") else { return nil }
+        let query = Self.query(parts.count > 1 ? parts[1] : "")
+        switch (request.method, path) {
+        case (.get, "/v1/knowledge"): return await list(query)
+        case (.get, "/v1/knowledge/grep"): return grep(query)
+        case (.put, "/v1/knowledge/file"): return await write(request, goldens)
+        default: break
+        }
+        let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
+        guard let id = rest.first else { return nil }
+        switch (request.method, rest.count) {
+        case (.get, 1): return read(id, query)
+        case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
+        case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
+        default: return nil
+        }
+    }
+
+    // MARK: Reads
+
+    private func list(_ query: [String: String]) async -> HTTPResponse? {
+        switch mode {
+        case .loading:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .failed:
+            return object(["error": ["code": "unavailable", "message": "The server could not read knowledge just now.", "field_errors": []]], status: 503)
+        case .empty:
+            return object(["files": []])
+        case .full:
+            let scope = Self.scope(query)
+            let prefix = query["prefix"] ?? ""
+            let words = query["q"]?.lowercased()
+            let held = Self.files.filter { $0.scope == scope && $0.path.hasPrefix(prefix) }
+            let found = words.map { (typed: String) -> [File] in held.filter { $0.path.lowercased().contains(typed) || $0.text.lowercased().contains(typed) } } ?? held
+            return object(["files": found.sorted { $0.path < $1.path }.map(row)])
+        }
+    }
+
+    private func grep(_ query: [String: String]) -> HTTPResponse? {
+        let words = (query["pattern"] ?? "").lowercased()
+        let scope = query["scope"].map { _ in Self.scope(query) }
+        var matches: [[String: Any]] = []
+        for file in Self.files where scope == nil || file.scope == scope {
+            for (index, line) in file.text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() where line.lowercased().contains(words) {
+                var match: [String: Any] = ["file_id": file.id, "scope": file.scope, "path": file.path, "revision": file.revision, "line": index + 1]
+                match["text"] = String(line)
+                (match["before"], match["after"]) = ([String](), [String]())
+                if file.scope == "channel" { match["channel_id"] = Self.channel }
+                matches.append(match)
+            }
+        }
+        return object(["matches": Array(matches.prefix(20))])
+    }
+
+    private func read(_ id: String, _ query: [String: String]) -> HTTPResponse? {
+        guard let file = Self.files.first(where: { $0.id == id }) else {
+            return object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
+        }
+        let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
+        let start = max(1, Int(query["start_line"] ?? "") ?? 1)
+        let count = Int(query["line_count"] ?? "") ?? lines.count
+        let end = min(lines.count, start + count - 1)
+        let content = start <= end ? lines[(start - 1) ... (end - 1)].joined(separator: "\n") : ""
+        return object([
+            "file": row(file), "content": content, "start_line": start, "end_line": end, "total_lines": lines.count, "truncated": end < lines.count,
+        ])
+    }
+
+    private func diff(_ id: String) -> [String: Any] {
+        let file = Self.files.first { $0.id == id }
+        let line: (Int?, Int?, String, String) -> [String: Any] = { old, new, op, text in
+            var made: [String: Any] = ["op": op, "text": text]
+            if let old { made["old_line"] = old }
+            if let new { made["new_line"] = new }
+            return made
+        }
+        let lines: [[String: Any]] = [
+            line(7, 7, "context", "## Renewal tiers"), line(8, 8, "context", ""), line(9, 9, "context", "- Team: $20 per seat"),
+            line(10, 10, "context", "- Scale: $34 per seat"), line(11, nil, "delete", "- Scale annual: $32 per seat"), line(nil, 11, "add", "- Scale annual: $30 per seat"),
+            line(12, 12, "context", ""),
+        ]
+        let hunk: [String: Any] = ["old_start": 7, "old_count": 6, "new_start": 7, "new_count": 6, "lines": lines]
+        return [
+            "file_id": id, "path": file?.path ?? "pricing.md", "from": 4, "to": 5, "changed": true, "additions": 1, "deletions": 1, "hunks": [hunk],
+            "unified": "", "schema_version": 1,
+        ]
+    }
+
+    // MARK: Writes
+
+    private func write(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict:
+            return try? goldens.exchange("knowledge-file-conflict").with(body: conflict()).response
+        case .refused:
+            return try? goldens.exchange("refusal-knowledge-protected").response
+        case .ok:
+            let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+            let path = sent["path"] as? String ?? "untitled.md"
+            let held = Self.files.first { $0.path == path }
+            let revision = (sent["expected_revision"] as? Int ?? 0) + 1
+            let text = sent["content"] as? String ?? ""
+            let made = File(
+                id: held?.id ?? "knw_demo_new", scope: sent["scope"] as? String ?? "company", path: path, by: "Bob", hours: 0, protected: false,
+                text: text, revision: revision
+            )
+            return object(["file": row(made)], status: held == nil ? 201 : 200)
+        }
+    }
+
+    private func conflict() -> [String: Any] {
+        [
+            "current_revision": 5, "error": ["code": "conflict", "field_errors": [], "message": "Knowledge file 'pricing.md' is at revision 5 (expected 4)."],
+            "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": "agt_demo_chief", "updated_by_name": "Chief of Staff",
+        ]
+    }
+
+    // MARK: Shapes
+
+    private func row(_ file: File) -> [String: Any] {
+        let at = stamp(now().addingTimeInterval(-file.hours * 3600))
+        var row: [String: Any] = [
+            "id": file.id, "scope": file.scope, "path": file.path, "size_bytes": file.text.utf8.count,
+            "line_count": file.text.split(separator: "\n", omittingEmptySubsequences: false).count, "revision": file.revision, "protected": file.protected,
+            "created_by": "fde_demo", "created_by_name": file.by, "created_at": at, "updated_by": "fde_demo", "updated_by_name": file.by, "updated_at": at,
+        ]
+        if file.scope == "channel" { row["channel_id"] = Self.channel }
+        if file.scope == "person" { row["owner_id"] = "fde_00000000000000000000000000000002" }
+        return row
+    }
+
+    private func stamp(_ date: Date) -> String {
+        Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(date)
+    }
+
+    private func object(_ body: [String: Any], status: Int = 200) -> HTTPResponse {
+        var body = body
+        body["schema_version"] = 1
+        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        return HTTPResponse(status: status, headers: ["content-type": "application/json", "seq": "5"], body: data)
+    }
+
+    static func query(_ text: String) -> [String: String] {
+        var made: [String: String] = [:]
+        for pair in text.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            made[parts[0]] = parts[1].removingPercentEncoding ?? parts[1]
+        }
+        return made
+    }
+
+    static func scope(_ query: [String: String]) -> String {
+        query["scope"] ?? "company"
+    }
+
+    /// The demo's first channel, whose knowledge the channel's files are.
+    static let channel = DemoCompany.recordedChannel
+
+    static let files: [File] = company + channelFiles + mine
+
+    private static let company: [File] = [
+        File(id: Known.agents, scope: "company", path: "AGENTS.md", by: "Ada Lovelace", hours: 74, protected: true, text: agentsText, revision: 6),
+        File(id: Known.pricing, scope: "company", path: "pricing.md", by: "Chief of Staff", hours: 2, protected: false, text: pricingText, revision: 4),
+        File(id: Known.accounts, scope: "company", path: "accounts.csv", by: "Codex", hours: 26, protected: false, text: accountsText, revision: 12),
+        File(id: "knw_demo_glossary", scope: "company", path: "glossary.md", by: "Mira Kim", hours: 340, protected: false, text: "# Glossary\n\n- **Seat**: one person who signs in.", revision: 2),
+        File(id: "knw_demo_refunds", scope: "company", path: "policies/refunds.md", by: "Ada Lovelace", hours: 90, protected: true, text: "# Refunds\n\nWithin 30 days, in full.", revision: 3),
+        File(id: "knw_demo_discounts", scope: "company", path: "policies/discounts.md", by: "Ada Lovelace", hours: 120, protected: true, text: "# Discounts\n\nAt 50 seats.", revision: 2),
+        File(id: "knw_demo_security", scope: "company", path: "policies/security.md", by: "Ada Lovelace", hours: 400, protected: true, text: "# Security\n\nSSO on Scale.", revision: 1),
+        File(id: "knw_demo_travel", scope: "company", path: "policies/travel.md", by: "Ada Lovelace", hours: 500, protected: true, text: "# Travel\n\nBook a week ahead.", revision: 1),
+        File(id: "knw_demo_northwind", scope: "company", path: "customers/northwind.md", by: "Codex", hours: 5, protected: false, text: "# Northwind\n\n120 seats, annual.", revision: 7),
+        File(id: "knw_demo_contoso", scope: "company", path: "customers/contoso.md", by: "Mira Kim", hours: 30, protected: false, text: "# Contoso\n\n64 seats.", revision: 3),
+        File(id: "knw_demo_fabrikam", scope: "company", path: "customers/fabrikam.md", by: "Codex", hours: 52, protected: false, text: "# Fabrikam\n\n48 seats.", revision: 2),
+        File(id: "knw_demo_renewal", scope: "company", path: "playbooks/renewal.md", by: "Chief of Staff", hours: 8, protected: false, text: "# Renewal\n\nStart 60 days out.", revision: 5),
+        File(id: "knw_demo_onboarding", scope: "company", path: "playbooks/onboarding.md", by: "Ada Lovelace", hours: 200, protected: false, text: "# Onboarding\n\nA call in week one.", revision: 2),
+    ]
+
+    private static let channelFiles: [File] = [
+        File(id: Known.decisions, scope: "channel", path: "decisions.md", by: "Bob", hours: 1, protected: false, text: "# Decisions\n\n- Offer annual billing on Team.\n- Ship SSO before Q2 rollout.", revision: 2),
+        File(id: "knw_demo_pipeline", scope: "channel", path: "pipeline.csv", by: "Codex", hours: 3, protected: false, text: "account,stage,seats\nNorthwind,Renewal,120\nContoso,Proposal,64", revision: 9),
+        File(id: "knw_demo_acme", scope: "channel", path: "call-notes/acme.md", by: "Mira Kim", hours: 28, protected: false, text: "# Acme call\n\nThey want SSO.", revision: 1),
+    ]
+
+    private static let mine: [File] = [
+        File(id: "knw_demo_prefs", scope: "person", path: "preferences.md", by: "Bob", hours: 50, protected: false, text: "# Preferences\n\nShort answers.", revision: 3),
+        File(id: "knw_demo_style", scope: "person", path: "writing-style.md", by: "Bob", hours: 300, protected: false, text: "# Writing style\n\nPlain words.", revision: 1),
+    ]
+
+    private static let pricingText = """
+    # Pricing
+
+    What we charge and why. Agents read this before quoting.
+
+    ## Renewal tiers
+
+    - Team: $20 per seat
+    - Scale: $34 per seat
+    - Scale annual: $30 per seat
+
+    ## Discounts
+
+    Discounts apply at 50 seats. Anything above 15% needs Ada.
+    """
+
+    private static let agentsText = """
+    # Agents
+
+    How every agent in Harbor Works works.
+
+    ## Before quoting
+
+    1. Read `pricing.md`.
+    2. Check the account in `accounts.csv`.
+    3. Ask Ada for anything above 15%.
+
+    ## Never
+
+    - Promise a date for SSO.
+    - Share another customer's numbers.
+    """
+
+    private static let accountsText: String = {
+        let named = ["Northwind", "Contoso", "Fabrikam", "Tailspin", "Wingtip", "Litware", "Adatum", "Proseware", "Lucerne", "Woodgrove"]
+        let owners = ["Ada", "Mira"]
+        var lines = ["account,owner,seats,plan,renews"]
+        for index in 0 ..< 412 {
+            let name = named[index % named.count] + (index < named.count ? "" : " \(index / named.count + 1)")
+            let plan = index % 3 == 0 ? "Scale" : "Team"
+            lines.append("\(name),\(owners[index % 2]),\(120 - index % 100),\(plan),2027-0\(index % 9 + 1)-15")
+        }
+        return lines.joined(separator: "\n")
+    }()
+}
