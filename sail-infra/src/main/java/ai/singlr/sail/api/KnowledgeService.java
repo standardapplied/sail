@@ -13,6 +13,7 @@ import ai.singlr.sail.store.KnowledgeGrepOps;
 import ai.singlr.sail.store.KnowledgePath;
 import ai.singlr.sail.store.KnowledgeStore;
 import ai.singlr.sail.store.KnowledgeTextOps;
+import ai.singlr.sail.store.KnowledgeTree;
 import ai.singlr.sail.store.KnowledgeTypes;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import com.sun.net.httpserver.HttpExchange;
@@ -30,13 +31,22 @@ import java.util.Set;
 final class KnowledgeService {
 
   private static final Set<String> LIST_QUERY =
-      Set.of("scope", "channel_id", "prefix", "glob", "q", "include_deleted", "limit", "cursor");
+      Set.of(
+          "scope",
+          "channel_id",
+          "prefix",
+          "glob",
+          "q",
+          "include_deleted",
+          "depth",
+          "limit",
+          "cursor");
   private static final Set<String> GREP_QUERY =
       Set.of("pattern", "scope", "channel_id", "glob", "regex", "context", "limit");
   private static final Set<String> FILE_READ_QUERY =
-      Set.of("scope", "channel_id", "path", "start_line", "line_count");
+      Set.of("scope", "channel_id", "path", "start_line", "line_count", "raw");
   private static final Set<String> ID_READ_QUERY =
-      Set.of("start_line", "line_count", "include_deleted");
+      Set.of("start_line", "line_count", "include_deleted", "raw");
   private static final Set<String> DIFF_QUERY = Set.of("from", "to");
   private static final Set<String> WRITE_FIELDS =
       Set.of(
@@ -64,10 +74,12 @@ final class KnowledgeService {
 
   private final MessagingRouter.Stores stores;
   private final KnowledgeStore knowledge;
+  private final KnowledgeTree tree;
 
-  KnowledgeService(MessagingRouter.Stores stores, KnowledgeStore knowledge) {
+  KnowledgeService(MessagingRouter.Stores stores, KnowledgeStore knowledge, KnowledgeTree tree) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.knowledge = Objects.requireNonNull(knowledge, "knowledge");
+    this.tree = Objects.requireNonNull(tree, "tree");
   }
 
   ApiResponse list(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -75,21 +87,59 @@ final class KnowledgeService {
     MessagingRequest.rejectUnknownQuery(query, LIST_QUERY);
     var scopeRaw = query.get("scope");
     var scope = Strings.isBlank(scopeRaw) ? null : KnowledgePath.Scope.parse(scopeRaw);
+    var depth = KnowledgeRequests.optionalDepth(query);
+    var includeDeleted = KnowledgeRequests.optionalBool(query, "include_deleted");
+    var limit = KnowledgeRequests.optionalPositiveInt(query, "limit", 50);
+    var channelId = KnowledgeRequests.normalizeChannelId(query.get("channel_id"));
+    if (depth != null) {
+      return listOneLevel(personId, scope, channelId, query, includeDeleted, limit);
+    }
     var filter =
         new KnowledgeTypes.ListFilter(
             scope,
-            KnowledgeRequests.normalizeChannelId(query.get("channel_id")),
+            channelId,
             query.get("prefix"),
             query.get("glob"),
             query.get("q"),
-            KnowledgeRequests.optionalBool(query, "include_deleted"),
-            KnowledgeRequests.optionalPositiveInt(query, "limit", 50),
+            includeDeleted,
+            limit,
             query.get("cursor"));
     var page = knowledge.list(KnowledgeTypes.AccessContext.forPerson(personId), filter);
     var body = new LinkedHashMap<String, Object>();
     body.put("files", page.files().stream().map(KnowledgeTypes.KnowledgeFile::toWire).toList());
     page.nextCursor().ifPresent(c -> body.put("next_cursor", c));
     return MessagingViews.positioned(body, stores.streamLog().position());
+  }
+
+  private ApiResponse listOneLevel(
+      String personId,
+      KnowledgePath.Scope scope,
+      String channelId,
+      Map<String, String> query,
+      boolean includeDeleted,
+      int limit) {
+    if (scope == null) {
+      throw new IllegalArgumentException("Query parameter 'scope' is required when 'depth=1'.");
+    }
+    if (!Strings.isBlank(query.get("q")) || !Strings.isBlank(query.get("glob")) || includeDeleted) {
+      throw new IllegalArgumentException(
+          "Query parameter 'depth=1' cannot be combined with 'q', 'glob', or 'include_deleted'.");
+    }
+    var listing =
+        tree.listOneLevel(
+            KnowledgeTypes.AccessContext.forPerson(personId),
+            scope,
+            channelId,
+            query.get("prefix"),
+            limit,
+            query.get("cursor"));
+    return MessagingViews.positioned(listing.toWire(), stores.streamLog().position());
+  }
+
+  ApiResponse counts(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var counts = tree.counts(KnowledgeTypes.AccessContext.forPerson(personId));
+    return MessagingViews.positioned(counts.toWire(), stores.streamLog().position());
   }
 
   ApiResponse grep(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -123,18 +173,19 @@ final class KnowledgeService {
     var scope = KnowledgePath.Scope.parse(query.get("scope"));
     var channelId = KnowledgeRequests.normalizeChannelId(query.get("channel_id"));
     var path = query.get("path");
-    var startLine = KnowledgeRequests.optionalPositiveInt(query, "start_line", 1);
-    var lineCount = KnowledgeRequests.optionalPositiveInt(query, "line_count", Integer.MAX_VALUE);
+    var raw = KnowledgeRequests.parseRawFlag(query);
+    var access = KnowledgeTypes.AccessContext.forPerson(personId);
     var read =
-        knowledge
-            .readByPath(
-                KnowledgeTypes.AccessContext.forPerson(personId),
-                scope,
-                channelId,
-                path,
-                startLine,
-                lineCount,
-                KnowledgeTextOps.MAX_FILE_BYTES)
+        (raw
+                ? knowledge.readByPathRaw(access, scope, channelId, path)
+                : knowledge.readByPath(
+                    access,
+                    scope,
+                    channelId,
+                    path,
+                    KnowledgeRequests.optionalPositiveInt(query, "start_line", 1),
+                    KnowledgeRequests.optionalPositiveInt(query, "line_count", Integer.MAX_VALUE),
+                    KnowledgeTextOps.MAX_FILE_BYTES))
             .orElseThrow(MessagingNotFoundException::knowledgeFile);
     return MessagingViews.positioned(read.toWire(), stores.streamLog().position());
   }
@@ -142,18 +193,19 @@ final class KnowledgeService {
   ApiResponse getById(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
     MessagingRequest.rejectUnknownQuery(query, ID_READ_QUERY);
-    var startLine = KnowledgeRequests.optionalPositiveInt(query, "start_line", 1);
-    var lineCount = KnowledgeRequests.optionalPositiveInt(query, "line_count", Integer.MAX_VALUE);
     var includeDeleted = KnowledgeRequests.optionalBool(query, "include_deleted");
+    var raw = KnowledgeRequests.parseRawFlag(query);
+    var access = KnowledgeTypes.AccessContext.forPerson(personId);
     var read =
-        knowledge
-            .readById(
-                KnowledgeTypes.AccessContext.forPerson(personId),
-                params.get("id"),
-                startLine,
-                lineCount,
-                KnowledgeTextOps.MAX_FILE_BYTES,
-                includeDeleted)
+        (raw
+                ? knowledge.readByIdRaw(access, params.get("id"), includeDeleted)
+                : knowledge.readById(
+                    access,
+                    params.get("id"),
+                    KnowledgeRequests.optionalPositiveInt(query, "start_line", 1),
+                    KnowledgeRequests.optionalPositiveInt(query, "line_count", Integer.MAX_VALUE),
+                    KnowledgeTextOps.MAX_FILE_BYTES,
+                    includeDeleted))
             .orElseThrow(MessagingNotFoundException::knowledgeFile);
     return MessagingViews.positioned(read.toWire(), stores.streamLog().position());
   }

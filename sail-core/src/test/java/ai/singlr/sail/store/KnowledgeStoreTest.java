@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -510,5 +511,516 @@ class KnowledgeStoreTest {
       assertEquals(1, adaPersonalHits.files().size());
       assertEquals("preferences.md", adaPersonalHits.files().getFirst().path());
     }
+  }
+
+  @Test
+  void oneLevelTreeCountsAndRawReadPreservation() {
+    var tree = new KnowledgeTree(db);
+    var adaAccess = KnowledgeTypes.AccessContext.forPerson(adaId);
+    var bobAccess = KnowledgeTypes.AccessContext.forPerson(bobId);
+
+    // Populate company scope with root files, nested folders, reserved protected folder, and
+    // prefix-boundary sibling ("docs-extra/x.md" must NEVER appear under prefix="docs").
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "readme.md",
+            0,
+            "Line 1\r\nLine 2\r\n",
+            null,
+            null,
+            "crlf",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "zebra.md",
+            0,
+            "No trailing newline",
+            null,
+            null,
+            "no-nl",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "empty.txt",
+            0,
+            "",
+            null,
+            null,
+            "empty",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "policies/refunds.md",
+            0,
+            "Refunds\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "policies/hr/pto.md",
+            0,
+            "PTO\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "docs/CLAUDE.md",
+            0,
+            "Guide\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "docs/api/auth.md",
+            0,
+            "Auth\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "docs-extra/other.md",
+            0,
+            "Other\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    var trashed =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "docs/deleted.md",
+                0,
+                "gone\n",
+                null,
+                null,
+                "",
+                null,
+                adaId,
+                true));
+    store.softDelete(trashed.file().id(), adaId, true);
+
+    // Channel + secret channel + personal files for counts & visibility tests.
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.CHANNEL,
+            salesChannel,
+            "",
+            "notes/q1.md",
+            0,
+            "Q1\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.CHANNEL,
+            secretChannel,
+            "",
+            "board.md",
+            0,
+            "Secret\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.PERSON,
+            "",
+            adaId,
+            "mine/todo.md",
+            0,
+            "Mine\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+
+    // Root level of company scope with limit=2: returns all 3 folders + first 2 immediate files.
+    var page1 = tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "", 2, null);
+    assertEquals(3, page1.folders().size());
+    assertEquals("docs", page1.folders().get(0).path());
+    assertEquals(2, page1.folders().get(0).fileCount());
+    assertFalse(page1.folders().get(0).isProtected());
+    assertEquals("docs-extra", page1.folders().get(1).path());
+    assertEquals(1, page1.folders().get(1).fileCount());
+    assertEquals("policies", page1.folders().get(2).path());
+    assertEquals(2, page1.folders().get(2).fileCount());
+    assertTrue(page1.folders().get(2).isProtected());
+    assertEquals(
+        List.of("empty.txt", "readme.md"), page1.files().stream().map(f -> f.path()).toList());
+    assertTrue(page1.nextCursor().isPresent());
+
+    // Page 2 with cursor returns empty folders + remaining root file.
+    var page2 =
+        tree.listOneLevel(
+            adaAccess, KnowledgePath.Scope.COMPANY, "", "", 2, page1.nextCursor().orElseThrow());
+    assertTrue(page2.folders().isEmpty());
+    assertEquals(List.of("zebra.md"), page2.files().stream().map(f -> f.path()).toList());
+    assertTrue(page2.nextCursor().isEmpty());
+
+    // Drilling into prefix="docs/" excludes "docs-extra/other.md" and trashed "docs/deleted.md".
+    var docs = tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "docs/", 20, null);
+    assertEquals(1, docs.folders().size());
+    assertEquals("docs/api", docs.folders().getFirst().path());
+    assertEquals(1, docs.folders().getFirst().fileCount());
+    assertEquals(List.of("docs/CLAUDE.md"), docs.files().stream().map(f -> f.path()).toList());
+
+    // Cross-prefix cursor returns empty cleanly.
+    var badCursor =
+        tree.listOneLevel(
+            adaAccess,
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "docs",
+            20,
+            page1.nextCursor().orElseThrow());
+    assertTrue(badCursor.folders().isEmpty());
+    assertTrue(badCursor.files().isEmpty());
+
+    // Visibility: Bob cannot see secretChannel; Company Agent cannot see person or secretChannel.
+    assertTrue(
+        tree.listOneLevel(bobAccess, KnowledgePath.Scope.CHANNEL, secretChannel, "", 20, null)
+            .files()
+            .isEmpty());
+    var agentCtx = KnowledgeTypes.AccessContext.forCompanyAgent(adaId, Set.of(salesChannel));
+    assertTrue(
+        tree.listOneLevel(agentCtx, KnowledgePath.Scope.PERSON, "", "", 20, null)
+            .folders()
+            .isEmpty());
+    assertTrue(
+        tree.listOneLevel(agentCtx, KnowledgePath.Scope.CHANNEL, secretChannel, "", 20, null)
+            .files()
+            .isEmpty());
+
+    // Counts across scopes (AA5).
+    var adaCounts = tree.counts(adaAccess);
+    assertEquals(8, adaCounts.company());
+    assertEquals(1, adaCounts.person());
+    assertEquals(2, adaCounts.channels().size());
+    assertEquals(1, adaCounts.channels().get(salesChannel));
+    assertEquals(1, adaCounts.channels().get(secretChannel));
+
+    var bobCounts = tree.counts(bobAccess);
+    assertEquals(8, bobCounts.company());
+    assertEquals(0, bobCounts.person());
+    assertEquals(Map.of(salesChannel, 1), bobCounts.channels());
+
+    var agentCounts = tree.counts(agentCtx);
+    assertEquals(8, agentCounts.company());
+    assertEquals(0, agentCounts.person());
+    assertEquals(Map.of(salesChannel, 1), agentCounts.channels());
+
+    // Exact raw reads preserve CRLF, trailing newline, no trailing newline, and empty files (AA6).
+    var crlfRaw =
+        store.readByPathRaw(adaAccess, KnowledgePath.Scope.COMPANY, "", "readme.md").orElseThrow();
+    assertEquals("Line 1\r\nLine 2\r\n", crlfRaw.content());
+    assertTrue(crlfRaw.raw());
+    assertEquals(true, crlfRaw.toWire().get("raw"));
+    assertEquals(2, crlfRaw.totalLines());
+    var crlfSliced =
+        store
+            .readByPath(adaAccess, KnowledgePath.Scope.COMPANY, "", "readme.md", 1, 100, 10_000)
+            .orElseThrow();
+    assertEquals("Line 1\nLine 2", crlfSliced.content());
+    assertFalse(crlfSliced.raw());
+    assertFalse(crlfSliced.toWire().containsKey("raw"));
+
+    var emptyRaw =
+        store.readByPathRaw(adaAccess, KnowledgePath.Scope.COMPANY, "", "empty.txt").orElseThrow();
+    assertEquals("", emptyRaw.content());
+    assertEquals(0, emptyRaw.endLine());
+    assertEquals(0, emptyRaw.totalLines());
+    assertTrue(emptyRaw.raw());
+
+    // Verify covering index query plans for KnowledgeTree folder & counts queries (zero SCAN).
+    var folderPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT substr(kf.path, 6, instr(substr(kf.path, 6), '/') - 1) AS child_dir,
+                   COUNT(*) AS cnt
+            FROM knowledge_files kf
+            WHERE kf.scope = 'company' AND kf.channel_id = '' AND kf.deleted_at IS NULL
+              AND kf.path >= 'docs/' AND kf.path < 'docs0'
+              AND instr(substr(kf.path, 6), '/') > 0
+            GROUP BY child_dir ORDER BY child_dir ASC LIMIT 500""",
+            r -> r.text(3));
+    assertTrue(
+        folderPlan.stream().anyMatch(p -> p.contains("COVERING INDEX")),
+        "Expected COVERING INDEX for one-level folder query: " + folderPlan);
+    assertTrue(
+        folderPlan.stream().noneMatch(p -> p.contains("SCAN knowledge_files")),
+        "Unexpected base-table scan in folder query: " + folderPlan);
+
+    var countsPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT COUNT(*) FROM knowledge_files
+            WHERE scope = 'company' AND channel_id = '' AND deleted_at IS NULL""",
+            r -> r.text(3));
+    assertTrue(
+        countsPlan.stream().anyMatch(p -> p.contains("COVERING INDEX")),
+        "Expected COVERING INDEX for counts query: " + countsPlan);
+
+    // Parameterized EXPLAIN QUERY PLAN checks for person counts, channel counts, and immediate
+    // files (no base-table scan, no TEMP B-TREE for ORDER BY).
+    var personCountsPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT COUNT(*) FROM knowledge_files
+            WHERE scope = 'person' AND owner_id = ?1 AND deleted_at IS NULL""",
+            r -> r.text(3),
+            adaId);
+    assertTrue(
+        personCountsPlan.stream().anyMatch(p -> p.contains("COVERING INDEX")),
+        "Expected COVERING INDEX for person counts: " + personCountsPlan);
+
+    var channelCountsPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT kf.channel_id, COUNT(*) FROM knowledge_files kf
+            WHERE kf.scope = 'channel' AND kf.deleted_at IS NULL
+              AND kf.channel_id IN (
+                SELECT cm.channel_id FROM channel_members cm
+                JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL
+                WHERE cm.member_id = ?1 AND cm.left_at IS NULL)
+            GROUP BY kf.channel_id ORDER BY kf.channel_id ASC""",
+            r -> r.text(3),
+            adaId);
+    assertTrue(
+        channelCountsPlan.stream().noneMatch(p -> p.contains("SCAN knowledge_files")),
+        "Unexpected base-table scan in channel counts: " + channelCountsPlan);
+
+    var filesPlan =
+        db.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT kf.id FROM knowledge_files kf
+            WHERE kf.scope = 'company' AND kf.channel_id = '' AND kf.deleted_at IS NULL
+              AND kf.path >= ?1 AND kf.path < ?2
+              AND instr(substr(kf.path, ?3), '/') = 0
+            ORDER BY kf.path ASC, kf.id ASC LIMIT 51""",
+            r -> r.text(3),
+            "docs/",
+            "docs0",
+            6);
+    assertTrue(
+        filesPlan.stream()
+            .noneMatch(p -> p.contains("SCAN knowledge_files") || p.contains("TEMP B-TREE")),
+        "Unexpected scan/temp-sort in immediate files query: " + filesPlan);
+
+    // Non-BMP emoji folder prefix regression (UTF-16 length vs SQLite Unicode code point offset).
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "\uD83D\uDCC1/a/x.md",
+            0,
+            "x\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "\uD83D\uDCC1/sub/deep.md",
+            0,
+            "deep\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "\uD83D\uDCC1\uD83D\uDCC1/a/bc.md",
+            0,
+            "bc\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "\uD83D\uDCC1\uD83D\uDCC1/root.md",
+            0,
+            "root\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+
+    var emojiOne =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "\uD83D\uDCC1", 20, null);
+    assertEquals(
+        List.of("\uD83D\uDCC1/a", "\uD83D\uDCC1/sub"),
+        emojiOne.folders().stream().map(KnowledgeTypes.FolderSummary::path).toList());
+    assertTrue(emojiOne.files().isEmpty());
+
+    var emojiTwo =
+        tree.listOneLevel(
+            adaAccess, KnowledgePath.Scope.COMPANY, "", "\uD83D\uDCC1\uD83D\uDCC1", 20, null);
+    assertEquals(
+        List.of("\uD83D\uDCC1\uD83D\uDCC1/a"),
+        emojiTwo.folders().stream().map(KnowledgeTypes.FolderSummary::path).toList());
+    assertEquals(
+        List.of("\uD83D\uDCC1\uD83D\uDCC1/root.md"),
+        emojiTwo.files().stream().map(KnowledgeTypes.KnowledgeFile::path).toList());
+
+    // Reserved protected directory (.sail/ and nested docs/.sail/) + foldersTruncated flag.
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            ".sail/rules.md",
+            0,
+            "rules\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "docs/.sail/local.md",
+            0,
+            "local\n",
+            null,
+            null,
+            "",
+            null,
+            adaId,
+            true));
+    var docsProtected =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "docs", 20, null);
+    var sailSub =
+        docsProtected.folders().stream()
+            .filter(f -> f.path().equals("docs/.sail"))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(sailSub.isProtected());
+
+    var truncatedFolders =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "", 20, null, 2);
+    assertEquals(2, truncatedFolders.folders().size());
+    assertTrue(truncatedFolders.foldersTruncated());
+    assertEquals(Boolean.TRUE, truncatedFolders.toWire().get("folders_truncated"));
+
+    // Archived channel and left-member exclusion in listOneLevel & counts.
+    db.execute(
+        "UPDATE channel_members SET left_at = ?1 WHERE channel_id = ?2 AND member_id = ?3",
+        clock.get().toEpochMilli(),
+        salesChannel,
+        bobId);
+    assertTrue(
+        tree.listOneLevel(bobAccess, KnowledgePath.Scope.CHANNEL, salesChannel, "", 20, null)
+            .folders()
+            .isEmpty());
+    assertTrue(tree.counts(bobAccess).channels().isEmpty());
+
+    db.execute(
+        "UPDATE channels SET archived_at = ?1 WHERE id = ?2",
+        clock.get().toEpochMilli(),
+        secretChannel);
+    assertTrue(
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.CHANNEL, secretChannel, "", 20, null)
+            .files()
+            .isEmpty());
+    assertFalse(tree.counts(adaAccess).channels().containsKey(secretChannel));
+
+    // readByIdRaw works for both active and soft-deleted files (includeDeleted=true).
+    var deletedRaw = store.readByIdRaw(adaAccess, trashed.file().id(), true).orElseThrow();
+    assertEquals("gone\n", deletedRaw.content());
+    assertTrue(deletedRaw.raw());
+    assertTrue(store.readByIdRaw(adaAccess, trashed.file().id(), false).isEmpty());
+
+    // Invalid channel_id with person scope throws even for restricted company agents.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> tree.listOneLevel(agentCtx, KnowledgePath.Scope.PERSON, salesChannel, "", 20, null));
   }
 }

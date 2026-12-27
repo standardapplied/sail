@@ -1,0 +1,29 @@
+{
+  "request": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "path": "leads.csv",
+      "rows": [
+        [
+          "4",
+          "Umbrella",
+          "extra-col"
+        ]
+      ],
+      "scope": "channel"
+    },
+    "method": "POST",
+    "path": "/v1/knowledge/file:append"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Appended row has 3 columns; expected 2."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

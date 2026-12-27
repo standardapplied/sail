@@ -235,6 +235,7 @@ class RouteGateSweepTest {
               "GET /v1/artifacts/{id} the caller's own membership decides",
               "DELETE /v1/artifacts/{id} membership decides, of a credential that may write",
               "GET /v1/knowledge the caller's own membership decides",
+              "GET /v1/knowledge/counts the caller's own membership decides",
               "GET /v1/knowledge/grep the caller's own membership decides",
               "GET /v1/knowledge/file the caller's own membership decides",
               "PUT /v1/knowledge/file membership decides, of a credential that may write",

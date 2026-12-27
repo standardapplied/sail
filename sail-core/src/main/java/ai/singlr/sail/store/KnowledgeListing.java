@@ -153,11 +153,7 @@ final class KnowledgeListing {
       params.add(access.personId());
       return true;
     }
-    sql.append(
-        " AND kf.channel_id IN ("
-            + " SELECT cm.channel_id FROM channel_members cm"
-            + " JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL"
-            + " WHERE cm.member_id = ? AND cm.left_at IS NULL)");
+    sql.append(KnowledgeSql.ACTIVE_MEMBER_CHANNELS_IN);
     params.add(access.personId());
     return true;
   }

@@ -1,0 +1,44 @@
+{
+  "request": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "path": "leads.csv",
+      "rows": [
+        [
+          "3",
+          "Initech"
+        ]
+      ],
+      "scope": "channel",
+      "summary": "Add Initech lead"
+    },
+    "method": "POST",
+    "path": "/v1/knowledge/file:append"
+  },
+  "response": {
+    "body": {
+      "appended_lines": 1,
+      "file": {
+        "channel_id": "00000000-0000-7000-8000-000000000182",
+        "created_at": "2026-12-26T10:07:00.000Z",
+        "created_by": "fde_00000000000000000000000000000002",
+        "created_by_name": "Bob",
+        "id": "knw_00000000-0000-7000-8000-000000000186",
+        "line_count": 4,
+        "path": "leads.csv",
+        "protected": false,
+        "revision": 3,
+        "scope": "channel",
+        "size_bytes": 34,
+        "updated_at": "2026-12-26T10:09:00.000Z",
+        "updated_by": "fde_00000000000000000000000000000002",
+        "updated_by_name": "Bob"
+      },
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

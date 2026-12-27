@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "content": "nope\n",
+      "expected_revision": 0,
+      "path": "deck.pdf",
+      "scope": "company"
+    },
+    "method": "PUT",
+    "path": "/v1/knowledge/file"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Knowledge path must use a supported text extension (.csv, .json, .jsonl, .md, .toml, .tsv, .txt, .yaml, .yml)."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

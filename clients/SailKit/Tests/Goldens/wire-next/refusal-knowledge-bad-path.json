@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "content": "nope\n",
+      "expected_revision": 0,
+      "path": "../escape.md",
+      "scope": "company"
+    },
+    "method": "PUT",
+    "path": "/v1/knowledge/file"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Knowledge path must not contain empty, '.', or '..' segments."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

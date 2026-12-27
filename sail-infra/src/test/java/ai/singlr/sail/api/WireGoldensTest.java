@@ -713,7 +713,8 @@ class WireGoldensTest {
         case String text -> rename(text);
         case Map<?, ?> map -> {
           var sorted = new TreeMap<String, Object>();
-          ((Map<String, Object>) map).forEach((key, item) -> sorted.put(key, canonical(item)));
+          ((Map<String, Object>) map)
+              .forEach((key, item) -> sorted.put(rename(key), canonical(item)));
           yield sorted;
         }
         case List<?> list -> list.stream().map(this::canonical).toList();

@@ -32,6 +32,12 @@ final class KnowledgeSql {
           + "   AND cm.member_id = ?"
           + "   AND cm.left_at IS NULL)";
 
+  static final String ACTIVE_MEMBER_CHANNELS_IN =
+      " AND kf.channel_id IN ("
+          + " SELECT cm.channel_id FROM channel_members cm"
+          + " JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL"
+          + " WHERE cm.member_id = ? AND cm.left_at IS NULL)";
+
   private KnowledgeSql() {}
 
   static void appendPrefixClause(StringBuilder sql, List<Object> params, String prefix) {

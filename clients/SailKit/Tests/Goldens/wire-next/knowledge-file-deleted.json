@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000183"
+  },
+  "response": {
+    "body": {
+      "deleted_at": "2026-12-26T10:04:00.000Z",
+      "id": "knw_00000000-0000-7000-8000-000000000183",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}

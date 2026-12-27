@@ -1036,6 +1036,242 @@ class KnowledgeApiAndAgentActionsTest {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void oneLevelDepthListingCountsAndRawReadsOverHttp() throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-26T12:00:00Z"), Duration.ofSeconds(1));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
+      var ada = fixture.addPerson("ada", "Ada", "admin");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+
+      var salesRes =
+          fixture.send(
+              "POST", "/v1/channels", ada.token(), Map.of("client_id", "ch-s", "name", "sales"));
+      var salesId = YamlUtil.parseMap(salesRes.body()).get("id").toString();
+      fixture.send(
+          "POST", "/v1/channels/" + salesId + "/members", ada.token(), Map.of("id", bob.id()));
+      var secretRes =
+          fixture.send(
+              "POST", "/v1/channels", ada.token(), Map.of("client_id", "ch-p", "name", "exec"));
+      var secretId = YamlUtil.parseMap(secretRes.body()).get("id").toString();
+
+      // Seed files across scopes, including CRLF + trailing newline file for raw read verification.
+      var crlfCreate =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "crlf.txt",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "one\r\ntwo\r\n"));
+      assertEquals(201, crlfCreate.statusCode(), crlfCreate.body());
+      var crlfId =
+          ((Map<String, Object>) YamlUtil.parseMap(crlfCreate.body()).get("file"))
+              .get("id")
+              .toString();
+
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  ada.token(),
+                  Map.of(
+                      "scope",
+                      "company",
+                      "path",
+                      "zeta.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "z\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  ada.token(),
+                  Map.of(
+                      "scope",
+                      "company",
+                      "path",
+                      "policies/refunds.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "refunds\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  ada.token(),
+                  Map.of(
+                      "scope",
+                      "channel",
+                      "channel_id",
+                      salesId,
+                      "path",
+                      "deals.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "deals\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  ada.token(),
+                  Map.of(
+                      "scope",
+                      "channel",
+                      "channel_id",
+                      secretId,
+                      "path",
+                      "secret.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "secret\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  bob.token(),
+                  Map.of(
+                      "scope",
+                      "person",
+                      "path",
+                      "mine.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "mine\n"))
+              .statusCode());
+
+      // AA3: depth=1 paged listing returns folders on page 1, empty folders on page 2.
+      var p1 =
+          fixture.send("GET", "/v1/knowledge?scope=company&depth=1&limit=1", bob.token(), null);
+      assertEquals(200, p1.statusCode(), p1.body());
+      var p1Body = YamlUtil.parseMap(p1.body());
+      var folders = (List<Map<String, Object>>) p1Body.get("folders");
+      assertEquals(1, folders.size());
+      assertEquals("policies", folders.getFirst().get("path"));
+      assertEquals(1, folders.getFirst().get("file_count"));
+      assertEquals(Boolean.TRUE, folders.getFirst().get("protected"));
+      var files1 = (List<Map<String, Object>>) p1Body.get("files");
+      assertEquals(1, files1.size());
+      assertEquals("crlf.txt", files1.getFirst().get("path"));
+      var nextCursor = p1Body.get("next_cursor").toString();
+
+      var p2 =
+          fixture.send(
+              "GET",
+              "/v1/knowledge?scope=company&depth=1&limit=1&cursor=" + nextCursor,
+              bob.token(),
+              null);
+      assertEquals(200, p2.statusCode(), p2.body());
+      var p2Body = YamlUtil.parseMap(p2.body());
+      assertTrue(((List<?>) p2Body.get("folders")).isEmpty());
+      var files2 = (List<Map<String, Object>>) p2Body.get("files");
+      assertEquals(1, files2.size());
+      assertEquals("zeta.md", files2.getFirst().get("path"));
+
+      // AA3 validation refusals.
+      assertEquals(
+          422, fixture.send("GET", "/v1/knowledge?depth=1", bob.token(), null).statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge?scope=company&depth=2", bob.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge?scope=company&depth=1&q=test", bob.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge?scope=company&depth=1&glob=*.md", bob.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "GET",
+                  "/v1/knowledge?scope=company&depth=1&include_deleted=true",
+                  bob.token(),
+                  null)
+              .statusCode());
+
+      // AA5: counts endpoint respects secret channel & per-user person scope isolation.
+      var bobCountsRes = fixture.send("GET", "/v1/knowledge/counts", bob.token(), null);
+      assertEquals(200, bobCountsRes.statusCode(), bobCountsRes.body());
+      var bobCounts = YamlUtil.parseMap(bobCountsRes.body());
+      assertEquals(3, bobCounts.get("company"));
+      assertEquals(1, bobCounts.get("person"));
+      assertEquals(Map.of(salesId, 1), bobCounts.get("channels"));
+
+      var adaCountsRes = fixture.send("GET", "/v1/knowledge/counts", ada.token(), null);
+      assertEquals(200, adaCountsRes.statusCode(), adaCountsRes.body());
+      var adaCounts = YamlUtil.parseMap(adaCountsRes.body());
+      assertEquals(3, adaCounts.get("company"));
+      assertEquals(0, adaCounts.get("person"));
+      assertEquals(Map.of(salesId, 1, secretId, 1), adaCounts.get("channels"));
+
+      // AA6: exact raw read by id and by path preserves CRLF + trailing newline verbatim; rejects
+      // combination with start_line or line_count.
+      var rawById = fixture.send("GET", "/v1/knowledge/" + crlfId + "?raw=true", bob.token(), null);
+      assertEquals(200, rawById.statusCode(), rawById.body());
+      var rawByIdBody = YamlUtil.parseMap(rawById.body());
+      assertEquals("one\r\ntwo\r\n", rawByIdBody.get("content"));
+      assertEquals(Boolean.TRUE, rawByIdBody.get("raw"));
+
+      var rawByPath =
+          fixture.send(
+              "GET", "/v1/knowledge/file?scope=company&path=crlf.txt&raw=true", bob.token(), null);
+      assertEquals(200, rawByPath.statusCode(), rawByPath.body());
+      assertEquals("one\r\ntwo\r\n", YamlUtil.parseMap(rawByPath.body()).get("content"));
+      assertEquals(Boolean.TRUE, YamlUtil.parseMap(rawByPath.body()).get("raw"));
+
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge/" + crlfId + "?raw=true&start_line=1", bob.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "GET",
+                  "/v1/knowledge/file?scope=company&path=crlf.txt&raw=true&line_count=10",
+                  bob.token(),
+                  null)
+              .statusCode());
+    }
+  }
+
   private static String openTurn(
       MessagingServerFixture fixture,
       InstantSource clock,
