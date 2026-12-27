@@ -278,6 +278,7 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
+    "knowledge-revisions": ("revisions", ["author_kind"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.
