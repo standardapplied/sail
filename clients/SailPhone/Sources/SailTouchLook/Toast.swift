@@ -201,6 +201,7 @@ struct ToastView: View {
             Text(toast.words)
                 .sailText(.label)
                 .lineLimit(2)
+                .padding(.vertical, Look.Space.s)
             if let action = toast.action {
                 Button(action: act) {
                     Text(action)
@@ -214,7 +215,6 @@ struct ToastView: View {
         }
         .foregroundStyle(Color(look.onInverse))
         .padding(.horizontal, ToastMeasure.inset)
-        .padding(.vertical, Look.Space.s)
         .frame(minHeight: ToastMeasure.height)
         .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.touchCard, style: .continuous))
         .sailDepth(.floating)
