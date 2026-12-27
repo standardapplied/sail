@@ -69,6 +69,7 @@ private struct SearchTile: View {
                 Image(systemName: place.symbol.rawValue)
                     .font(TouchFont.symbol(points: SearchTileMeasure.glyph))
                     .symbolInk(place.symbol, Color(look.textSecondary))
+                    .padding(.leading, -SearchTileMeasure.bearing)
                     .accessibilityHidden(true)
             }
             .padding(Look.Space.l)
@@ -103,6 +104,9 @@ enum SearchTileMeasure {
     static let height = 112.0
     static let gap = 14.0
     static let glyph = 24.0
+    /// The room a symbol at ``glyph`` keeps before its ink (its side bearing): taken back, so its ink stands on the name's leading
+    /// edge, as measured on the frames.
+    static let bearing = 1.5
 
     /// Two columns; one at the accessibility type sizes.
     static func columns(_ accessibility: Bool) -> Int {
