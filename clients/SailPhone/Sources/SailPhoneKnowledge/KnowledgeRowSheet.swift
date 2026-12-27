@@ -6,7 +6,7 @@ import SwiftUI
 
 /// A row to add to the end of a table (WIRE.md 4zw, AA8), asked on a fitted sheet: "Add row", then one field a column of the table's
 /// header in its order, each under its column's name, the keyboard going field to field and adding from the last; the server's words
-/// under the fields where it refused; Add, the primary, busy in place while the row goes and quiet until something is typed. Added, the
+/// under the fields where it refused, on a line held from the first frame so the sheet keeps its height; Add, the primary, busy in place while the row goes and quiet until something is typed. Added, the
 /// sheet goes and the table reads itself again.
 struct KnowledgeRowSheet: View {
     let file: KnowledgeFile
@@ -37,13 +37,12 @@ struct KnowledgeRowSheet: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            if let refusal = draft.refusal {
-                Text(refusal)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.error))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("knowledge-row-refused")
-            }
+            Text(draft.refusal ?? " ")
+                .sailText(.small)
+                .foregroundStyle(Color(look.error))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(draft.refusal == nil)
+                .accessibilityIdentifier("knowledge-row-refused")
             Button(action: add) { BusyLabel(KnowledgeWords.add, busy: busy, saying: KnowledgeWords.adding).frame(maxWidth: .infinity) }
                 .buttonStyle(CardButtonStyle(kind: .primary, look: look))
                 .disabled(!draft.saves)
@@ -83,7 +82,7 @@ struct KnowledgeRowSheet: View {
     }
 
     private func add() {
-        guard let scope = KnowledgeScope(of: file), let rows = draft.send(), let client = hub.reach() else { return }
+        guard let scope = KnowledgeScope(of: file), let client = hub.reach(), let rows = draft.send() else { return }
         let endpoint: Endpoint<KnowledgeAppended>
         do throws(SailError) {
             endpoint = try .appendKnowledgeRows(scope, path: file.path, rows: rows)

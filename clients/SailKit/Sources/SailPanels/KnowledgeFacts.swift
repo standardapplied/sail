@@ -162,19 +162,25 @@ public enum KnowledgeName {
     /// The folder at the top whose every file only admins write.
     public static let reservedPrefix = "policies/"
 
+    /// The names the server keeps with no extension (WIRE.md 4zu: reserved, protected).
+    public static let extensionless: Set<String> = [".cursorrules", ".windsurfrules"]
+
     /// `typed` as a path under folder `prefix` (its trailing slash included, "" at the top), for a person who is an admin or not: the
-    /// path, ".md" added where it names no kind; or why the server would refuse it. This mirrors the server's rules (WIRE.md 4zu:
-    /// a relative POSIX path of at most 512 characters, of an allowed kind, with no control or format characters, and the protected
-    /// paths only admins write) so the person hears it before the editor opens; the server still decides.
-    public static func check(_ typed: String, under prefix: String = "", admin: Bool = false) -> Checked {
+    /// path, `.adding` put on where it names no kind (".md" for a new file; a renamed file's own; nothing where nil), a name that starts
+    /// with a dot kept as typed where `keepsDotfiles`; or why the server would refuse it. This mirrors the server's rules (WIRE.md 4zu:
+    /// a relative POSIX path of at most 512 characters, of an allowed kind or a reserved extensionless name, with no control or format
+    /// characters, and the protected paths only admins write) so the person hears it before anything is sent; the server still decides.
+    public static func check(_ typed: String, under prefix: String = "", admin: Bool = false, adding: String? = "md", keepsDotfiles: Bool = false) -> Checked {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return .empty }
         if malformed(prefix + name) { return .refused(KnowledgeWords.badName) }
         let leaf = name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
-        let named = leaf.contains(".") && !leaf.hasPrefix(".") ? name : name + ".md"
+        let kept = leaf.contains(".") && !leaf.hasPrefix(".") || leaf.hasPrefix(".") && keepsDotfiles
+        let named = kept ? name : adding.map { (added: String) -> String in name + "." + added } ?? name
         let path = prefix + named
         if path.count > longest { return .refused(KnowledgeWords.longName) }
-        guard allowed.contains(kind(of: named)) else { return .refused(KnowledgeWords.useAllowed) }
+        let leafNamed = named.split(separator: "/").last.map(String.init) ?? named
+        guard allowed.contains(kind(of: named)) || extensionless.contains(leafNamed.lowercased()) else { return .refused(KnowledgeWords.useAllowed) }
         if protected(path), !admin { return .refused(KnowledgeWords.reserved) }
         return .path(path)
     }

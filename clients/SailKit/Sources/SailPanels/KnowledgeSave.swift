@@ -205,7 +205,7 @@ public struct KnowledgeRowDraft: Equatable, Sendable {
 }
 
 /// A knowledge file's rename, asked by its name in its folder (WIRE.md 4zw, AA2): the name typed, the path it makes there (``KnowledgeName``
-/// rules, ".md" added where it names no kind), sent only where that is a new path the server would take; busy while it goes; the
+/// rules, the file's own kind kept where it names none), sent only where that is a new path the server would take; busy while it goes; the
 /// server's words kept where it is refused, and let go once typed again.
 public struct KnowledgeRenameDraft: Equatable, Sendable {
     public enum Step: Equatable, Sendable {
@@ -233,16 +233,23 @@ public struct KnowledgeRenameDraft: Equatable, Sendable {
         return String(path[...slash])
     }
 
+    /// The name typed as a path in its folder: a name with no kind keeps the file's own (never ".md" put on a table), a name that starts
+    /// with a dot is kept as typed.
+    private var checked: KnowledgeName.Checked {
+        let own = KnowledgeName.kind(of: path)
+        return KnowledgeName.check(typed, under: folder, admin: admin, adding: own.isEmpty ? nil : own, keepsDotfiles: true)
+    }
+
     /// The new path the name makes, where it is one the server would take.
     public var target: String? {
-        guard case let .path(made) = KnowledgeName.check(typed, under: folder, admin: admin), made != path else { return nil }
+        guard case let .path(made) = checked, made != path else { return nil }
         return made
     }
 
     /// What is said under the field: the server's refusal, or why the name cannot be one; nil for nothing.
     public var note: String? {
         if let refusal { return refusal }
-        if case let .refused(words) = KnowledgeName.check(typed, under: folder, admin: admin) { return words }
+        if case let .refused(words) = checked { return words }
         return nil
     }
 

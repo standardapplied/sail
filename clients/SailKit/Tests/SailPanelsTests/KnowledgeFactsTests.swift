@@ -126,6 +126,15 @@ import Testing
         #expect(rename.step == .editing && rename.note == "Knowledge path 'customers/acme.csv' is already in use.")
         rename.typed = "acme.txt"
         #expect(rename.note == nil, "typing again lets the refusal go")
+        var table = KnowledgeRenameDraft(path: "sales/leads.csv", admin: false)
+        table.typed = "leads-2025"
+        #expect(table.target == "sales/leads-2025.csv", "a name with no kind keeps the file's own, never .md")
+        var dotted = KnowledgeRenameDraft(path: ".cursorrules", admin: true)
+        dotted.typed = ".windsurfrules"
+        #expect(dotted.target == ".windsurfrules", "a dotfile keeps its name")
+        dotted.typed = ".notes"
+        #expect(dotted.target == nil && dotted.note == KnowledgeWords.useAllowed)
+        #expect(KnowledgeName.check(".cursorrules") == .path(".cursorrules.md"), "a new file still gets .md")
     }
 
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {

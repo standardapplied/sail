@@ -5,7 +5,7 @@ import SailTouchLook
 import SwiftUI
 
 /// A knowledge file's rename (WIRE.md 4zw, AA2), asked on a fitted sheet: "Rename file", its name in the field (its folder kept), why
-/// a name cannot be one or the server's refusal under it, and Rename, the primary, busy in place while it goes and quiet until the name
+/// a name cannot be one or the server's refusal under it (its line held from the first frame, so the sheet keeps its height), and Rename, the primary, busy in place while it goes and quiet until the name
 /// makes a new path. It sends the revision the page read, so a write between is never moved unseen. Renamed, the sheet goes and the
 /// file's page and folders read it again.
 struct KnowledgeRenameSheet: View {
@@ -44,13 +44,12 @@ struct KnowledgeRenameSheet: View {
                 .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
                 .accessibilityLabel(KnowledgeWords.name)
                 .accessibilityIdentifier("knowledge-rename-field")
-            if let note = draft.note {
-                Text(note)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.error))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("knowledge-rename-refused")
-            }
+            Text(draft.note ?? " ")
+                .sailText(.small)
+                .foregroundStyle(Color(look.error))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(draft.note == nil)
+                .accessibilityIdentifier("knowledge-rename-refused")
             Button(action: rename) {
                 BusyLabel(KnowledgeWords.rename, busy: draft.step == .saving, saying: KnowledgeWords.renaming).frame(maxWidth: .infinity)
             }
@@ -71,7 +70,7 @@ struct KnowledgeRenameSheet: View {
     }
 
     private func rename() {
-        guard let path = draft.send(), let client = hub.reach() else { return }
+        guard let client = hub.reach(), let path = draft.send() else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
             endpoint = try .renameKnowledge(file.id, to: path, expectedRevision: file.revision)

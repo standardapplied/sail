@@ -128,7 +128,13 @@ struct KnowledgeFileScreen: View {
 
     /// A table's header, once its first window is parsed: the columns a row added holds.
     private var header: [String]? {
-        guard case let .table(rows)? = read?.shown, let first = rows.first, !first.isEmpty else { return nil }
+        Self.header(read?.shown)
+    }
+
+    /// The header of a table shown, where it names at least one column: an empty header row offers no row to add.
+    static func header(_ shown: KnowledgeShown?) -> [String]? {
+        guard case let .table(rows)? = shown, let first = rows.first else { return nil }
+        guard first.contains(where: { (cell: String) -> Bool in !cell.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
         return first
     }
 
