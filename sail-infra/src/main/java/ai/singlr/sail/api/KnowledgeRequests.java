@@ -48,6 +48,14 @@ final class KnowledgeRequests {
     return parseIntWithMin(raw, key, 1);
   }
 
+  static int requireNonNegativeInt(Map<String, String> query, String key) {
+    var raw = query.get(key);
+    if (Strings.isBlank(raw)) {
+      throw new IllegalArgumentException("Query parameter '" + key + "' is required.");
+    }
+    return parseIntWithMin(raw, key, 0);
+  }
+
   static boolean optionalBool(Map<String, String> query, String key) {
     var raw = query.get(key);
     if (Strings.isBlank(raw)) {

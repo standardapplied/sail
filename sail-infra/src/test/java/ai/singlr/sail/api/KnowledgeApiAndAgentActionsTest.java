@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.commands.CompanyCommand;
@@ -1645,6 +1646,440 @@ class KnowledgeApiAndAgentActionsTest {
       assertEquals("deals/nebula.md", salesKnw.getFirst().get("path"));
       assertEquals("sales", salesKnw.getFirst().get("channel_name"));
       assertNotNull(salesKnw.getFirst().get("matches"));
+    }
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void ac1ThroughAc7HttpApiAndAgentRevisions() throws Exception {
+    var clock = InstantSource.fixed(Instant.parse("2026-12-27T10:00:00Z"));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
+      var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var chRes =
+          fixture.send(
+              "POST",
+              "/v1/channels",
+              ada.token(),
+              Map.of("client_id", "ch-ac-1", "name", "ops-ac"));
+      assertEquals(201, chRes.statusCode(), chRes.body());
+      var channelId = YamlUtil.parseMap(chRes.body()).get("id").toString();
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/channels/" + channelId + "/members",
+                  ada.token(),
+                  Map.of("id", bob.id()))
+              .statusCode());
+
+      // Create a routine and write via CompanyKnowledgeActions to verify AC2 author_kind="agent".
+      var rtnRes =
+          fixture.send(
+              "POST",
+              "/v1/routines",
+              ada.token(),
+              Map.of(
+                  "slug",
+                  "ac-chief",
+                  "name",
+                  "AC Chief",
+                  "trigger_kind",
+                  "manual",
+                  "channel_id",
+                  channelId,
+                  "agent",
+                  "claude-code",
+                  "prompt",
+                  "maintain ops"));
+      assertEquals(201, rtnRes.statusCode(), rtnRes.body());
+      var routineId = YamlUtil.parseMap(rtnRes.body()).get("id").toString();
+
+      var createRes =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  channelId,
+                  "path",
+                  "ops/runbook.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "# Runbook\nStep 1\n",
+                  "summary",
+                  "Human init"));
+      assertEquals(201, createRes.statusCode(), createRes.body());
+      var fileId =
+          ((Map<String, Object>) YamlUtil.parseMap(createRes.body()).get("file"))
+              .get("id")
+              .toString();
+
+      // AC3: from=0&to=1 diffs against /dev/null; negative from is rejected with 422.
+      var firstDiff =
+          fixture.send("GET", "/v1/knowledge/" + fileId + "/diff?from=0&to=1", bob.token(), null);
+      assertEquals(200, firstDiff.statusCode(), firstDiff.body());
+      var firstDiffBody = YamlUtil.parseMap(firstDiff.body());
+      assertEquals(Boolean.TRUE, firstDiffBody.get("changed"));
+      assertEquals(0, firstDiffBody.get("from"));
+      assertEquals(1, firstDiffBody.get("to"));
+      assertEquals(2, firstDiffBody.get("additions"));
+      assertEquals(0, firstDiffBody.get("deletions"));
+      assertTrue(firstDiffBody.get("unified").toString().contains("--- /dev/null"));
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge/" + fileId + "/diff?from=-1&to=1", bob.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send("GET", "/v1/knowledge/" + fileId + "/diff?to=1", bob.token(), null)
+              .statusCode());
+
+      // AC2: Routine agent appends via CompanyKnowledgeActions -> revision records
+      // author_kind=agent.
+      var stores = CompanyStores.open(fixture.db(), fixture.stores().streamLog(), clock);
+      var thread =
+          stores
+              .threads()
+              .createThread(
+                  ada.id(),
+                  channelId,
+                  "thr-ac-1",
+                  "Ops thread",
+                  "update runbook",
+                  ai.singlr.sail.store.ThreadStore.Visibility.CHANNEL,
+                  List.of(),
+                  null)
+              .value();
+      var agentScope =
+          new CompanyActionScope(
+              thread.id(),
+              channelId,
+              ada.id(),
+              "sess-ac-1",
+              ApprovalPolicy.AUTO,
+              0,
+              CompanyActionScope.DEFAULT_MAX_CHILDREN_PER_RUN,
+              Set.of(thread.id()),
+              "claude-code",
+              routineId,
+              "AC Chief",
+              false);
+      var agentActions = new SailCompanyActions(stores, agentScope);
+      var agentAppend =
+          agentActions.execute(
+              "knowledge_append",
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  channelId,
+                  "path",
+                  "ops/runbook.md",
+                  "text",
+                  "Step 2 (agent)\n",
+                  "summary",
+                  "Agent added step 2"));
+      assertEquals(Boolean.TRUE, agentAppend.get("ok"), agentAppend.toString());
+
+      var revsRes =
+          fixture.send("GET", "/v1/knowledge/" + fileId + "/revisions", bob.token(), null);
+      assertEquals(200, revsRes.statusCode(), revsRes.body());
+      var revs = (List<Map<String, Object>>) YamlUtil.parseMap(revsRes.body()).get("revisions");
+      assertEquals(2, revs.size());
+      assertEquals("agent", revs.get(0).get("author_kind"));
+      assertEquals(routineId, revs.get(0).get("author_id"));
+      assertEquals("AC Chief", revs.get(0).get("author_name"));
+      assertEquals("person", revs.get(1).get("author_kind"));
+      assertEquals(ada.id(), revs.get(1).get("author_id"));
+
+      // AC1: :restore validates expected_revision >= 1, returns 409 on stale, 200 on matching.
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/knowledge/" + fileId + ":restore",
+                  bob.token(),
+                  Map.of("revision", 1, "expected_revision", 0))
+              .statusCode());
+      var staleRestore =
+          fixture.send(
+              "POST",
+              "/v1/knowledge/" + fileId + ":restore",
+              bob.token(),
+              Map.of("revision", 1, "expected_revision", 1));
+      assertEquals(409, staleRestore.statusCode(), staleRestore.body());
+      var staleRestoreBody = YamlUtil.parseMap(staleRestore.body());
+      assertEquals(2, staleRestoreBody.get("current_revision"));
+      assertEquals(routineId, staleRestoreBody.get("updated_by"));
+      assertEquals("AC Chief", staleRestoreBody.get("updated_by_name"));
+      assertNotNull(staleRestoreBody.get("updated_at"));
+
+      var okRestore =
+          fixture.send(
+              "POST",
+              "/v1/knowledge/" + fileId + ":restore",
+              bob.token(),
+              Map.of("revision", 1, "expected_revision", 2));
+      assertEquals(200, okRestore.statusCode(), okRestore.body());
+      assertEquals(
+          3,
+          ((Map<String, Object>) YamlUtil.parseMap(okRestore.body()).get("file")).get("revision"));
+
+      // AC7: POST /v1/knowledge/{id}:append follows renamed file by id and rejects unknown fields.
+      var csvCreate =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "ac/rows.csv",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "id,val\n1,a\n"));
+      assertEquals(201, csvCreate.statusCode(), csvCreate.body());
+      var csvId =
+          ((Map<String, Object>) YamlUtil.parseMap(csvCreate.body()).get("file"))
+              .get("id")
+              .toString();
+      assertEquals(
+          200,
+          fixture
+              .send(
+                  "PATCH",
+                  "/v1/knowledge/" + csvId,
+                  bob.token(),
+                  Map.of("path", "ac/rows-v2.csv", "expected_revision", 1))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  bob.token(),
+                  Map.of(
+                      "scope",
+                      "company",
+                      "path",
+                      "ac/rows.csv",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "id,val\n9,decoy\n"))
+              .statusCode());
+
+      var appendById =
+          fixture.send(
+              "POST",
+              "/v1/knowledge/" + csvId + ":append",
+              bob.token(),
+              Map.of(
+                  "rows",
+                  List.of(List.of("2", "b"), List.of("1", "dup")),
+                  "id_column",
+                  "id",
+                  "summary",
+                  "add row b"));
+      assertEquals(200, appendById.statusCode(), appendById.body());
+      var appendByIdBody = YamlUtil.parseMap(appendById.body());
+      assertEquals(1, appendByIdBody.get("appended_lines"));
+      assertEquals(1, appendByIdBody.get("skipped_duplicates"));
+      assertEquals(
+          "ac/rows-v2.csv", ((Map<String, Object>) appendByIdBody.get("file")).get("path"));
+
+      // Unknown field rejected with 422 on :append by id; protected file refused with 403.
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/knowledge/" + csvId + ":append",
+                  bob.token(),
+                  Map.of("scope", "company", "text", "bad"))
+              .statusCode());
+      var protRes =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "policies/ac.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "# Policy\n"));
+      assertEquals(201, protRes.statusCode(), protRes.body());
+      var protId =
+          ((Map<String, Object>) YamlUtil.parseMap(protRes.body()).get("file"))
+              .get("id")
+              .toString();
+      assertEquals(
+          403,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/knowledge/" + protId + ":append",
+                  bob.token(),
+                  Map.of("text", "unauthorized\n"))
+              .statusCode());
+
+      // AC4 + AC5: Nested depth=1 listing accepts optional trailing / and cursor survives deletion.
+      for (var path : List.of("g/sub/deep.md", "g/a.md", "g/b.md", "g/c.md")) {
+        assertEquals(
+            201,
+            fixture
+                .send(
+                    "PUT",
+                    "/v1/knowledge/file",
+                    bob.token(),
+                    Map.of(
+                        "scope",
+                        "company",
+                        "path",
+                        path,
+                        "expected_revision",
+                        0,
+                        "content",
+                        path + "\n"))
+                .statusCode());
+      }
+      var nestedSlash =
+          fixture.send(
+              "GET", "/v1/knowledge?scope=company&prefix=g/&depth=1&limit=2", bob.token(), null);
+      var nestedPlain =
+          fixture.send(
+              "GET", "/v1/knowledge?scope=company&prefix=g&depth=1&limit=2", bob.token(), null);
+      assertEquals(200, nestedSlash.statusCode(), nestedSlash.body());
+      assertEquals(200, nestedPlain.statusCode(), nestedPlain.body());
+      var slashBody = YamlUtil.parseMap(nestedSlash.body());
+      var plainBody = YamlUtil.parseMap(nestedPlain.body());
+      assertEquals(slashBody.get("folders"), plainBody.get("folders"));
+      assertEquals(slashBody.get("files"), plainBody.get("files"));
+      assertEquals(slashBody.get("next_cursor"), plainBody.get("next_cursor"));
+      var folders = (List<Map<String, Object>>) slashBody.get("folders");
+      assertEquals(1, folders.size());
+      assertEquals("g/sub", folders.getFirst().get("path"));
+      var page1Files = (List<Map<String, Object>>) slashBody.get("files");
+      assertEquals(2, page1Files.size());
+      var cursor = slashBody.get("next_cursor").toString();
+
+      // Delete g/b.md (the cursor file), then resume page 2 -> gets g/c.md cleanly!
+      var deletedGbId = page1Files.get(1).get("id").toString();
+      assertEquals(
+          200,
+          fixture.send("DELETE", "/v1/knowledge/" + deletedGbId, bob.token(), null).statusCode());
+
+      // AC1: Trash restore honors expected_revision (stale -> 409, matching -> 200) and non-admin
+      // restore on protected file returns 403 without leaking current_revision!
+      assertEquals(
+          409,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/knowledge/" + deletedGbId + ":restore",
+                  bob.token(),
+                  Map.of("expected_revision", 99))
+              .statusCode());
+      var protRestore =
+          fixture.send(
+              "POST",
+              "/v1/knowledge/" + protId + ":restore",
+              bob.token(),
+              Map.of("revision", 1, "expected_revision", 99));
+      assertEquals(403, protRestore.statusCode(), protRestore.body());
+      assertNull(YamlUtil.parseMap(protRestore.body()).get("current_revision"));
+
+      var page2 =
+          fixture.send(
+              "GET",
+              "/v1/knowledge?scope=company&prefix=g/&depth=1&limit=2&cursor=" + cursor,
+              bob.token(),
+              null);
+      assertEquals(200, page2.statusCode(), page2.body());
+      var page2Files = (List<Map<String, Object>>) YamlUtil.parseMap(page2.body()).get("files");
+      assertEquals(1, page2Files.size());
+      assertEquals("g/c.md", page2Files.getFirst().get("path"));
+
+      // AC2: Interactive non-routine agent write via CompanyKnowledgeActions records
+      // author_kind="agent" and resolved harness display name.
+      var personalAgentScope =
+          new CompanyActionScope(
+              thread.id(),
+              channelId,
+              ada.id(),
+              "sess-ac-personal",
+              ApprovalPolicy.AUTO,
+              0,
+              CompanyActionScope.DEFAULT_MAX_CHILDREN_PER_RUN,
+              Set.of(thread.id()),
+              "claude-code",
+              null,
+              null,
+              true);
+      var personalAgentRes =
+          new SailCompanyActions(stores, personalAgentScope)
+              .execute(
+                  "knowledge_write",
+                  Map.of(
+                      "scope",
+                      "person",
+                      "path",
+                      "scratch/agent-note.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "draft\n",
+                      "summary",
+                      "interactive agent draft"));
+      assertEquals(Boolean.TRUE, personalAgentRes.get("ok"), personalAgentRes.toString());
+      var personalFileId =
+          ((Map<String, Object>) personalAgentRes.get("file")).get("id").toString();
+      var personalRevsRes =
+          fixture.send("GET", "/v1/knowledge/" + personalFileId + "/revisions", ada.token(), null);
+      assertEquals(200, personalRevsRes.statusCode(), personalRevsRes.body());
+      var personalRev =
+          ((List<Map<String, Object>>) YamlUtil.parseMap(personalRevsRes.body()).get("revisions"))
+              .getFirst();
+      assertEquals("agent", personalRev.get("author_kind"));
+      assertEquals("claude-code", personalRev.get("author_id"));
+      assertEquals("Claude Code", personalRev.get("author_name"));
+
+      // AC6: Rename conflict and stale expected_revision -> 409.
+      var staleRename =
+          fixture.send(
+              "PATCH",
+              "/v1/knowledge/" + csvId,
+              bob.token(),
+              Map.of("path", "ac/never.csv", "expected_revision", 1));
+      assertEquals(409, staleRename.statusCode(), staleRename.body());
+      assertNotNull(YamlUtil.parseMap(staleRename.body()).get("current_revision"));
+      var dupRename =
+          fixture.send(
+              "PATCH",
+              "/v1/knowledge/" + csvId,
+              bob.token(),
+              Map.of("path", "ac/rows.csv", "expected_revision", 3));
+      assertEquals(409, dupRename.statusCode(), dupRename.body());
+      assertNull(YamlUtil.parseMap(dupRename.body()).get("current_revision"));
     }
   }
 

@@ -88,10 +88,13 @@ final class KnowledgeQueries {
             db.query(
                 """
                 SELECT kr.file_id, kr.revision, kr.content_hash, kr.size_bytes, kr.line_count,
-                       kr.author_id, COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle),
+                       kr.author_id,
+                       COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle, NULLIF(TRIM(r.name), ''), r.slug),
+                       CASE WHEN f.id IS NOT NULL OR substr(kr.author_id, 1, 4) = 'fde_' THEN 'person' ELSE 'agent' END,
                        kr.summary, kr.created_at
                 FROM knowledge_revisions kr
                 LEFT JOIN fdes f ON f.id = kr.author_id
+                LEFT JOIN routines r ON r.id = kr.author_id
                 WHERE kr.file_id = ?1
                 ORDER BY kr.revision DESC""",
                 KnowledgeSql::mapRevision,
@@ -144,10 +147,13 @@ final class KnowledgeQueries {
             db.queryOne(
                 """
                 SELECT kr.file_id, kr.revision, kr.content_hash, kr.size_bytes, kr.line_count,
-                       kr.author_id, COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle),
+                       kr.author_id,
+                       COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle, NULLIF(TRIM(r.name), ''), r.slug),
+                       CASE WHEN f.id IS NOT NULL OR substr(kr.author_id, 1, 4) = 'fde_' THEN 'person' ELSE 'agent' END,
                        kr.summary, kr.created_at
                 FROM knowledge_revisions kr
                 LEFT JOIN fdes f ON f.id = kr.author_id
+                LEFT JOIN routines r ON r.id = kr.author_id
                 WHERE kr.file_id = ?1 AND kr.revision = ?2""",
                 KnowledgeSql::mapRevision,
                 fileId,
