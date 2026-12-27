@@ -81,15 +81,37 @@ public final class ThreadRename {
                 "This thread is a company agent's desk: rename the agent to change its title.");
           }
           if (nextTitle.equals(current.title())) {
+            db.execute(
+                "UPDATE threads SET auto_title = 0 WHERE id = ?1 AND auto_title != 0", threadId);
             return new Positioned<>(detailOf(db, current), streamLog.position());
           }
           var now = DateTimeUtils.now();
-          db.execute("UPDATE threads SET title = ?1 WHERE id = ?2", nextTitle, threadId);
+          db.execute(
+              "UPDATE threads SET title = ?1, auto_title = 0 WHERE id = ?2", nextTitle, threadId);
           var updated = current.withTitle(nextTitle);
           ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, now);
           refreshInboxForTitleInTx(db, streamLog, threadId, now);
           return new Positioned<>(detailOf(db, updated), streamLog.position());
         });
+  }
+
+  /**
+   * Auto-titles a thread created with {@code auto_title = 1} from its first {@code text} message
+   * inside the active write transaction (AD2). Returns {@code true} iff {@code threads.title} was
+   * updated; callers must broadcast {@code thread.changed} and then call {@link
+   * #refreshInboxForTitleInTx} so event ordering matches {@link #rename}.
+   */
+  static boolean autoTitleInTx(Sqlite db, String threadId, String text) {
+    var derived = ThreadTitles.fromFirstMessage(text);
+    if (derived.isEmpty()) {
+      return false;
+    }
+    db.execute(
+        "UPDATE threads SET title = ?1, auto_title = 0"
+            + " WHERE id = ?2 AND auto_title = 1 AND title = ''",
+        derived,
+        threadId);
+    return db.changes() > 0;
   }
 
   /**

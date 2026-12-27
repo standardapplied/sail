@@ -35,8 +35,10 @@ final class ThreadHierarchy {
   private static final String INSERT_PROACTIVE_THREAD_SQL =
       "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
           + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-          + " agent, direct, agent_handed, parent_thread_id, spawn_depth, cloak_override)"
-          + " VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, '', ?7, ?8, ?9, ?10, ?11, 0, NULL, 0, NULL)";
+          + " agent, direct, agent_handed, parent_thread_id, spawn_depth, cloak_override,"
+          + " auto_title)"
+          + " VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, '', ?7, ?8, ?9, ?10, ?11, 0, NULL, 0,"
+          + " NULL, ?12)";
 
   private static final String ACTIVE_ADMIN_SQL =
       "SELECT 1 FROM fdes WHERE id = ?1 AND role = 'admin' AND status = 'active'";
@@ -278,7 +280,8 @@ final class ThreadHierarchy {
               activity,
               now,
               activeAgent,
-              ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
+              ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
+              cleanTitle.isBlank() ? 1 : 0);
           for (var i = 0; i < initialAgents.size(); i++) {
             ThreadAgents.insertAgent(
                 db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
