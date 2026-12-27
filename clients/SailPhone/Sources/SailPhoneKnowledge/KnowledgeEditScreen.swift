@@ -208,6 +208,7 @@ struct KnowledgeEditScreen: View {
         Task { await editing.redress(dress) }
     }
 
+    /// The bar: where the file is not opened to edit (``closed``) it is Back and the name alone, so nothing dead is drawn.
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(action: leave) { BarSymbol.back.image }
@@ -215,18 +216,20 @@ struct KnowledgeEditScreen: View {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("knowledge-edit-back")
         }
-        ToolbarSpacer(.fixed, placement: .topBarLeading)
-        ToolbarItemGroup(placement: .topBarLeading) {
-            Button { if let editing { editing.undo() } else { (plain?.view.undoManager ?? undo)?.undo() } } label: { EditGlyph(symbol: .undo) }
-                .disabled(!(editing?.canUndo ?? canUndo))
-                .tip("Undo")
-                .accessibilityLabel("Undo")
-                .accessibilityIdentifier("knowledge-undo")
-            Button { if let editing { editing.redo() } else { (plain?.view.undoManager ?? undo)?.redo() } } label: { EditGlyph(symbol: .redo) }
-                .disabled(!(editing?.canRedo ?? canRedo))
-                .tip("Redo")
-                .accessibilityLabel("Redo")
-                .accessibilityIdentifier("knowledge-redo")
+        if closed == nil {
+            ToolbarSpacer(.fixed, placement: .topBarLeading)
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button { if let editing { editing.undo() } else { (plain?.view.undoManager ?? undo)?.undo() } } label: { EditGlyph(symbol: .undo) }
+                    .disabled(!(editing?.canUndo ?? canUndo))
+                    .tip("Undo")
+                    .accessibilityLabel("Undo")
+                    .accessibilityIdentifier("knowledge-undo")
+                Button { if let editing { editing.redo() } else { (plain?.view.undoManager ?? undo)?.redo() } } label: { EditGlyph(symbol: .redo) }
+                    .disabled(!(editing?.canRedo ?? canRedo))
+                    .tip("Redo")
+                    .accessibilityLabel("Redo")
+                    .accessibilityIdentifier("knowledge-redo")
+            }
         }
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
@@ -242,18 +245,20 @@ struct KnowledgeEditScreen: View {
             .accessibilityAddTraits(.isHeader)
         }
         .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { moreShown.toggle() } label: { BarSymbol.more.image }
-                .disabled(draft == nil)
-                .tip(KnowledgeWords.more)
-                .accessibilityLabel(KnowledgeWords.more)
-                .accessibilityIdentifier("knowledge-edit-more")
+        if closed == nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { moreShown.toggle() } label: { BarSymbol.more.image }
+                    .disabled(draft == nil)
+                    .tip(KnowledgeWords.more)
+                    .accessibilityLabel(KnowledgeWords.more)
+                    .accessibilityIdentifier("knowledge-edit-more")
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), action: save)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) {
-            SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), action: save)
-        }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     /// Someone else's write, or a refusal, under the bar; nothing while there is neither.
