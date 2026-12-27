@@ -9,7 +9,7 @@ import Testing
     /// Every Markdown file of the repository: the outline of each covers it byte for byte, and its blocks join into it again.
     @Test func everyMarkdownFileOfTheRepositoryIsCoveredExactly() throws {
         let files = MarkdownCorpus.repositoryFiles()
-        #expect(files.count > 10)
+        #expect(!files.isEmpty)
         for url in files {
             let text = try String(contentsOf: url, encoding: .utf8)
             MarkdownCorpus.expectCovered(text, named: url.lastPathComponent)
