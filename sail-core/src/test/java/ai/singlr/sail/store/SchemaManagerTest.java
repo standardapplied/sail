@@ -286,7 +286,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -444,7 +444,8 @@ class SchemaManagerTest {
             Map.entry(1049, "5015ab0ae8d22f4b89b0c7b0dcfbccec0acb84cca4cf97208a6d8262db0c0ebc"),
             Map.entry(1050, "5cc120dba1673d689354d47521aae88e84cd76ad90d3efae4dd149784aefc9ef"),
             Map.entry(1051, "40e4dcb27aa2eb5227f4f2e9c7948e736968f60d42b5ecaadd6df8d022af9e0a"),
-            Map.entry(1052, "3468683ac37976598cff397223259d4aef549f5b643567046e2be796b1e7b4aa")),
+            Map.entry(1052, "3468683ac37976598cff397223259d4aef549f5b643567046e2be796b1e7b4aa"),
+            Map.entry(1053, "56156e9a7d00c59be4146c1bb7abafc52f262e5da981b9d527b28ce2fd191396")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1963,6 +1964,57 @@ class SchemaManagerTest {
         listPlan.stream()
             .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE") || p.contains("AUTO")),
         "Unexpected scan/temp/automatic plan: " + listPlan);
+  }
+
+  @Test
+  void migration1053PreservesPostMessageGrantsAndAllowsKnowledgeRead() {
+    stageReleaseThrough(1052);
+    db.execute(
+        """
+        INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)
+        VALUES ('fde_ada', 'ada', 'Ada', 'ada@test', 'admin', 'active', 1)""");
+    db.execute(
+        """
+        INSERT INTO channels (id, name, client_id, created_by, created_at)
+        VALUES ('ch_1', 'ops', 'c-1', 'fde_ada', 1), ('ch_2', 'sales', 'c-2', 'fde_ada', 1)""");
+    db.execute(
+        """
+        INSERT INTO routines
+            (id, slug, name, description, enabled, trigger_kind, timezone, channel_id, owner_id,
+             agent, prompt, thread_mode, budget_cents, approval_policy, created_by, created_at,
+             updated_at)
+        VALUES ('rtn_1', 'daily', 'Daily', '', 1, 'manual', 'UTC', 'ch_1', 'fde_ada',
+                'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_ada', 1, 1)""");
+    db.execute(
+        """
+        INSERT INTO routine_channel_grants
+            (id, routine_id, channel_id, action, granted_by, created_at)
+        VALUES ('gr_1', 'rtn_1', 'ch_2', 'post_message', 'fde_ada', 10)""");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        "post_message",
+        db.queryOne(
+                "SELECT action FROM routine_channel_grants WHERE id = 'gr_1'", row -> row.text(0))
+            .orElseThrow());
+    db.execute(
+        """
+        INSERT INTO routine_channel_grants
+            (id, routine_id, channel_id, action, granted_by, created_at)
+        VALUES ('gr_2', 'rtn_1', 'ch_2', 'knowledge_read', 'fde_ada', 20)""");
+    assertEquals(
+        2L,
+        db.queryOne("SELECT COUNT(*) FROM routine_channel_grants", row -> row.integer(0))
+            .orElseThrow());
+    assertTrue(
+        db.queryOne(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name ="
+                    + " 'idx_routine_channel_grants_routine'",
+                row -> row.integer(0))
+            .isPresent(),
+        "idx_routine_channel_grants_routine must be recreated after migration 1053");
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

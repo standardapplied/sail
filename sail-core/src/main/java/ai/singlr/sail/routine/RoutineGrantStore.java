@@ -45,6 +45,11 @@ public final class RoutineGrantStore {
       String grantedBy,
       Instant createdAt) {}
 
+  /**
+   * Outcome of creating a routine channel grant ({@code created == false} on idempotent replay).
+   */
+  public record CreatedGrant(Grant grant, boolean created) {}
+
   private static final String SELECT_COLS =
       "g.id, g.routine_id, g.channel_id, c.name, g.action, g.granted_by, g.created_at";
 
@@ -111,37 +116,16 @@ public final class RoutineGrantStore {
           if (existing.isPresent()) {
             return existing.get();
           }
-          var id = Ids.newId().toString();
-          db.execute(
-              """
-              INSERT INTO routine_channel_grants
-                  (id, routine_id, channel_id, action, granted_by, created_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6)""",
-              id,
-              routineId,
-              channelId,
-              action,
-              grantedBy,
-              now);
-          db.queryOne(
-                  "SELECT channel_id FROM routines WHERE id = ?1", row -> row.text(0), routineId)
-              .ifPresent(
-                  routineChannel ->
-                      StreamLog.foundationChanged(
-                          db,
-                          StreamLog.Audience.channel(routineChannel),
-                          "routine",
-                          routineId,
-                          now));
-          return db.queryOne(
-                  "SELECT "
-                      + SELECT_COLS
-                      + " FROM routine_channel_grants g"
-                      + " JOIN channels c ON c.id = g.channel_id"
-                      + " WHERE g.id = ?1",
-                  RoutineGrantStore::mapGrant,
-                  id)
-              .orElseThrow();
+          var routineChannel =
+              db.queryOne(
+                      "SELECT channel_id FROM routines WHERE id = ?1",
+                      row -> row.text(0),
+                      routineId)
+                  .orElse(null);
+          var id =
+              insertGrantAndAnnounceInTx(
+                  db, routineId, routineChannel, channelId, action, grantedBy, now);
+          return findByIdInTx(db, id);
         });
   }
 
@@ -174,20 +158,7 @@ public final class RoutineGrantStore {
                 routineId)
             .orElseThrow(MessagingNotFoundException::routine);
     RoutineSupport.requireOwnerOrAdmin(actorId, routine.ownerId(), isAdmin);
-    var activeChannelMember =
-        db.queryOne(
-                "SELECT 1 FROM channel_members m"
-                    + " JOIN channels c ON c.id = m.channel_id"
-                    + " WHERE m.channel_id = ?1 AND m.member_id = ?2"
-                    + "   AND m.left_at IS NULL AND c.archived_at IS NULL",
-                row -> row.integer(0),
-                channelId,
-                actorId)
-            .isPresent();
-    if (!activeChannelMember) {
-      throw new MessagingRefusedException(
-          "You must be an active member of the target channel to grant always-allow.");
-    }
+    requireActiveChannelMemberInTx(db, channelId, actorId);
     var exists =
         db.queryOne(
                 "SELECT 1 FROM routine_channel_grants"
@@ -200,19 +171,108 @@ public final class RoutineGrantStore {
     if (exists) {
       return;
     }
+    insertGrantAndAnnounceInTx(db, routineId, routine.channelId(), channelId, action, actorId, now);
+  }
+
+  /**
+   * Authorizes and idempotently creates a standing channel grant for a routine (owner or admin,
+   * active member of non-archived {@code channelId}), emitting {@code foundations.changed} only on
+   * first creation.
+   */
+  public Positioned<CreatedGrant> createForPerson(
+      String personId, String routineIdOrSlug, String channelId, String action, boolean isAdmin) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    MessagingLimits.requireChannelId(channelId);
+    if (!isSupportedAction(action)) {
+      throw new IllegalArgumentException(
+          "action must be '" + ACTION_KNOWLEDGE_READ + "' or '" + ACTION_POST_MESSAGE + "'.");
+    }
+    var now = clock.instant();
+    return db.transaction(
+        () -> {
+          var routine =
+              RoutineSupport.findVisibleInTx(db, personId, routineIdOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
+          RoutineSupport.requireOwnerOrAdmin(personId, routine.ownerId(), isAdmin);
+          requireActiveChannelMemberInTx(db, channelId, personId);
+          var existing =
+              db.queryOne(
+                  "SELECT "
+                      + SELECT_COLS
+                      + " FROM routine_channel_grants g"
+                      + " JOIN channels c ON c.id = g.channel_id"
+                      + " WHERE g.routine_id = ?1 AND g.channel_id = ?2 AND g.action = ?3",
+                  RoutineGrantStore::mapGrant,
+                  routine.id(),
+                  channelId,
+                  action);
+          if (existing.isPresent()) {
+            return new Positioned<>(
+                new CreatedGrant(existing.get(), false), StreamLog.position(db));
+          }
+          var id =
+              insertGrantAndAnnounceInTx(
+                  db, routine.id(), routine.channelId(), channelId, action, personId, now);
+          return new Positioned<>(
+              new CreatedGrant(findByIdInTx(db, id), true), StreamLog.position(db));
+        });
+  }
+
+  private static String insertGrantAndAnnounceInTx(
+      Sqlite db,
+      String routineId,
+      String routineChannelId,
+      String channelId,
+      String action,
+      String actorId,
+      Instant now) {
+    var id = Ids.newId().toString();
     db.execute(
         """
         INSERT INTO routine_channel_grants
             (id, routine_id, channel_id, action, granted_by, created_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6)""",
-        Ids.newId().toString(),
+        id,
         routineId,
         channelId,
         action,
         actorId,
         now);
-    StreamLog.foundationChanged(
-        db, StreamLog.Audience.channel(routine.channelId()), "routine", routineId, now);
+    if (routineChannelId != null) {
+      StreamLog.foundationChanged(
+          db, StreamLog.Audience.channel(routineChannelId), "routine", routineId, now);
+    }
+    return id;
+  }
+
+  private static Grant findByIdInTx(Sqlite db, String id) {
+    return db.queryOne(
+            "SELECT "
+                + SELECT_COLS
+                + " FROM routine_channel_grants g"
+                + " JOIN channels c ON c.id = g.channel_id"
+                + " WHERE g.id = ?1",
+            RoutineGrantStore::mapGrant,
+            id)
+        .orElseThrow();
+  }
+
+  private static void requireActiveChannelMemberInTx(Sqlite db, String channelId, String personId) {
+    var activeChannelMember =
+        db.queryOne(
+                "SELECT 1 FROM channel_members m"
+                    + " JOIN channels c ON c.id = m.channel_id"
+                    + " WHERE m.channel_id = ?1 AND m.member_id = ?2"
+                    + "   AND m.left_at IS NULL AND c.archived_at IS NULL",
+                row -> row.integer(0),
+                channelId,
+                personId)
+            .isPresent();
+    if (!activeChannelMember) {
+      throw new MessagingRefusedException(
+          "You must be an active member of the target channel to grant access.");
+    }
   }
 
   /** Lists all channel grants for a routine visible to {@code personId}. */

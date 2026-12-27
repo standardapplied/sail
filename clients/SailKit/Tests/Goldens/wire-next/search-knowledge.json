@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/search?q=Globex&scope=knowledge"
+  },
+  "response": {
+    "body": {
+      "artifacts": [],
+      "knowledge": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000182",
+          "channel_name": "sales",
+          "id": "knw_00000000-0000-7000-8000-000000000186",
+          "line_count": 4,
+          "matches": [
+            {
+              "length": 6,
+              "start": 17
+            }
+          ],
+          "path": "leads.csv",
+          "protected": false,
+          "revision": 3,
+          "scope": "channel",
+          "size_bytes": 34,
+          "snippet": "id,name\n1,Acme\n2,Globex\n3,Initech\n",
+          "updated_at": "2026-12-26T10:09:00.000Z",
+          "updated_by": "fde_00000000000000000000000000000002",
+          "updated_by_name": "Bob"
+        }
+      ],
+      "messages": [],
+      "more": {
+        "artifacts": false,
+        "knowledge": false,
+        "messages": false,
+        "people": false,
+        "threads": false
+      },
+      "people": [],
+      "query": "Globex",
+      "schema_version": 1,
+      "threads": []
+    },
+    "headers": {
+      "seq": "17"
+    },
+    "status": 200
+  }
+}

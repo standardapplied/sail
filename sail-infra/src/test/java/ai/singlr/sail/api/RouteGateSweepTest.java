@@ -255,6 +255,7 @@ class RouteGateSweepTest {
               "POST /v1/routines/{id}:resume membership decides, of a credential that may write",
               "GET /v1/routines/{id}/runs the caller's own membership decides",
               "GET /v1/routines/{id}/grants the caller's own membership decides",
+              "POST /v1/routines/{id}/grants membership decides, of a credential that may write",
               "DELETE /v1/routines/{id}/grants/{grantId} membership decides, of a credential that may write",
               "DELETE /v1/routines/{id}/grants membership decides, of a credential that may write",
               "GET /v1/routines/{id}/triggers the caller's own membership decides",

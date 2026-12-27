@@ -618,6 +618,215 @@ class SearchAndScaleStoreTest {
     }
   }
 
+  @Test
+  void searchKnowledgeEnforcesVisibilityPaginationChannelFilterAndQueryPlan() {
+    try (var db = Sqlite.openMemory()) {
+      new SchemaManager(db).migrate();
+      var streamLog = new StreamLog(db, StreamLog.Listener.NONE);
+      var fdes = new FdeStore(db);
+      var channels = new ChannelStore(db, streamLog);
+      var blobs = new BlobStore(db);
+      var knowledge = new KnowledgeStore(db, blobs, streamLog, () -> NOW);
+
+      var ada = fdes.add("ada", "Ada", "ada@standardapplied.com", "admin").id();
+      var bob = fdes.add("bob", "Bob", "bob@standardapplied.com", "member").id();
+      var sales = channels.createChannel(ada, "ch-sales", "sales").value().id();
+      channels.addMember(ada, sales, bob);
+      var secret = channels.createChannel(ada, "ch-secret", "secret").value().id();
+
+      knowledge.write(
+          new KnowledgeTypes.WriteRequest(
+              KnowledgePath.Scope.COMPANY,
+              "",
+              "",
+              "policies/billing.md",
+              0,
+              "Annual billing for Aurora customers.\n",
+              null,
+              null,
+              "company",
+              null,
+              ada,
+              true));
+      knowledge.write(
+          new KnowledgeTypes.WriteRequest(
+              KnowledgePath.Scope.CHANNEL,
+              sales,
+              "",
+              "deals/aurora.md",
+              0,
+              "Aurora enterprise contract notes.\n",
+              null,
+              null,
+              "sales",
+              null,
+              bob,
+              false));
+      knowledge.write(
+          new KnowledgeTypes.WriteRequest(
+              KnowledgePath.Scope.CHANNEL,
+              secret,
+              "",
+              "board/aurora.md",
+              0,
+              "Aurora executive strategy.\n",
+              null,
+              null,
+              "secret",
+              null,
+              ada,
+              true));
+      knowledge.write(
+          new KnowledgeTypes.WriteRequest(
+              KnowledgePath.Scope.PERSON,
+              "",
+              ada,
+              "private-aurora.md",
+              0,
+              "Ada private Aurora scratchpad.\n",
+              null,
+              null,
+              "ada",
+              null,
+              ada,
+              true));
+      var deleted =
+          knowledge.write(
+              new KnowledgeTypes.WriteRequest(
+                  KnowledgePath.Scope.COMPANY,
+                  "",
+                  "",
+                  "old-aurora.md",
+                  0,
+                  "Deleted Aurora doc.\n",
+                  null,
+                  null,
+                  "del",
+                  null,
+                  ada,
+                  true));
+      knowledge.softDelete(deleted.file().id(), ada, true);
+
+      // Bob sees company + sales ONLY (never secret channel, Ada's person scope, or trashed).
+      var bobAll =
+          SearchStore.search(db, streamLog, bob, "Aurora", SearchStore.Scope.ALL, null, 20, null)
+              .value();
+      assertEquals(2, bobAll.knowledge().size());
+      assertFalse(bobAll.more().knowledge());
+      var bobPaths = bobAll.knowledge().stream().map(SearchStore.KnowledgeHit::path).toList();
+      assertTrue(bobPaths.contains("policies/billing.md"));
+      assertTrue(bobPaths.contains("deals/aurora.md"));
+
+      // Channel-filtered search returns strictly channel-scoped files in that channel.
+      var salesOnly =
+          SearchStore.search(
+                  db, streamLog, bob, "Aurora", SearchStore.Scope.KNOWLEDGE, sales, 20, null)
+              .value();
+      assertEquals(1, salesOnly.knowledge().size());
+      assertEquals("deals/aurora.md", salesOnly.knowledge().getFirst().path());
+      assertEquals(sales, salesOnly.knowledge().getFirst().channelId());
+      assertEquals("sales", salesOnly.knowledge().getFirst().channelName());
+      assertFalse(salesOnly.knowledge().getFirst().matches().isEmpty());
+
+      // Keyset paging with scope=knowledge and limit=1 across Ada's 4 visible files.
+      var seen = new ArrayList<String>();
+      String cursor = null;
+      for (var pageNum = 0; pageNum < 10; pageNum++) {
+        var page =
+            SearchStore.search(
+                    db, streamLog, ada, "Aurora", SearchStore.Scope.KNOWLEDGE, null, 1, cursor)
+                .value();
+        assertEquals(1, page.knowledge().size());
+        seen.add(page.knowledge().getFirst().id());
+        if (page.next().isEmpty()) {
+          assertFalse(page.more().knowledge());
+          break;
+        }
+        assertTrue(page.more().knowledge());
+        cursor = page.next().get();
+      }
+      assertEquals(4, seen.size());
+      assertEquals(4, java.util.Set.copyOf(seen).size());
+
+      // Invalid knowledge cursors rejected cleanly (malformed, wrong prefix, bad id, uppercase
+      // UUID,
+      // negative timestamp, cross-scope token).
+      for (var badCursor :
+          List.of(
+              "not-valid",
+              java.util.Base64.getUrlEncoder()
+                  .withoutPadding()
+                  .encodeToString("s3.1.1.00000000-0000-7000-8000-000000000001".getBytes()),
+              java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("s4.1.1".getBytes()),
+              java.util.Base64.getUrlEncoder()
+                  .withoutPadding()
+                  .encodeToString("s4.1.1.bad_00000000-0000-7000-8000-000000000001".getBytes()),
+              java.util.Base64.getUrlEncoder()
+                  .withoutPadding()
+                  .encodeToString("s4.1.-1.knw_00000000-0000-7000-8000-000000000001".getBytes()),
+              java.util.Base64.getUrlEncoder()
+                  .withoutPadding()
+                  .encodeToString("s4.1.1.knw_00000000-0000-7000-8000-00000000000A".getBytes()))) {
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                SearchStore.search(
+                    db,
+                    streamLog,
+                    ada,
+                    "Aurora",
+                    SearchStore.Scope.KNOWLEDGE,
+                    null,
+                    10,
+                    badCursor));
+      }
+
+      // Left-member and archived-channel exclusion in knowledge search.
+      db.execute(
+          "UPDATE channel_members SET left_at = ?1 WHERE channel_id = ?2 AND member_id = ?3",
+          NOW.toEpochMilli(),
+          sales,
+          bob);
+      var bobAfterLeave =
+          SearchStore.search(
+                  db, streamLog, bob, "Aurora", SearchStore.Scope.KNOWLEDGE, null, 20, null)
+              .value();
+      assertEquals(1, bobAfterLeave.knowledge().size());
+      assertEquals("policies/billing.md", bobAfterLeave.knowledge().getFirst().path());
+
+      db.execute("UPDATE channels SET archived_at = ?1 WHERE id = ?2", NOW.toEpochMilli(), secret);
+      var adaAfterArchive =
+          SearchStore.search(
+                  db, streamLog, ada, "Aurora", SearchStore.Scope.KNOWLEDGE, null, 20, null)
+              .value();
+      assertTrue(
+          adaAfterArchive.knowledge().stream().noneMatch(h -> "board/aurora.md".equals(h.path())));
+
+      // Non-vacuous EXPLAIN QUERY PLAN: verify zero base-table SCAN on aliased tables or AUTOMATIC.
+      var plan =
+          db.query(
+              "EXPLAIN QUERY PLAN "
+                  + SearchKnowledge.BASE_QUERY_SQL
+                  + " ORDER BY hits.rank_key ASC, kf.updated_at DESC, kf.id DESC LIMIT ?3",
+              r -> r.text(3),
+              "\"aurora\"*",
+              bob,
+              20);
+      assertTrue(
+          plan.stream()
+              .noneMatch(
+                  line ->
+                      line.contains("SCAN kf")
+                          || line.contains("SCAN fm")
+                          || line.contains("SCAN cm")
+                          || line.contains("SCAN cc")
+                          || line.contains("SCAN c ")
+                          || line.contains("SCAN fu")
+                          || line.contains("AUTOMATIC")),
+          "Unexpected base-table scan or automatic index in SearchKnowledge: " + plan);
+    }
+  }
+
   @SuppressWarnings("unchecked")
   private static Map<String, Object> lastCountsFor(List<StreamLog.Event> events, String personId) {
     for (var i = events.size() - 1; i >= 0; i--) {

@@ -8,9 +8,15 @@ package ai.singlr.sail.mainloop;
 import ai.singlr.sail.helios.ColdTraceSessionStore;
 import ai.singlr.sail.helios.DualRuntimeWakeExecutor;
 import ai.singlr.sail.helios.HeliosWakeExecutor;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.KnowledgeStore;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.traces.ColdTraceStore;
+import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -22,27 +28,41 @@ import java.util.function.Function;
  */
 public final class MainLoopOnTheBox implements AutoCloseable {
 
+  static final int KNOWLEDGE_TRASH_RETENTION_DAYS = 30;
+  static final Duration KNOWLEDGE_TRASH_PURGE_INTERVAL = Duration.ofHours(24);
+
   private final MainLoopInputs inputs;
   private final CompanyStores companyStores;
   private final CompanySocketHub sockets;
   private final MainLoopLifecycle lifecycle;
   private final ColdTraceStore traces;
+  private final ScheduledExecutorService knowledgeTrashPurge;
 
   private MainLoopOnTheBox(
       MainLoopInputs inputs,
       CompanyStores companyStores,
       CompanySocketHub sockets,
       MainLoopLifecycle lifecycle,
-      ColdTraceStore traces) {
+      ColdTraceStore traces,
+      ScheduledExecutorService knowledgeTrashPurge) {
     this.inputs = inputs;
     this.companyStores = companyStores;
     this.sockets = sockets;
     this.lifecycle = lifecycle;
     this.traces = traces;
+    this.knowledgeTrashPurge = knowledgeTrashPurge;
   }
 
   public static MainLoopOnTheBox open(MainLoopInputs inputs) {
+    return open(inputs, KNOWLEDGE_TRASH_PURGE_INTERVAL);
+  }
+
+  static MainLoopOnTheBox open(MainLoopInputs inputs, Duration trashPurgeInterval) {
     Objects.requireNonNull(inputs, "inputs");
+    Objects.requireNonNull(trashPurgeInterval, "trashPurgeInterval");
+    if (trashPurgeInterval.isZero() || trashPurgeInterval.isNegative()) {
+      throw new IllegalArgumentException("trashPurgeInterval must be positive.");
+    }
     CompanySocketHub.sweepStaleSocketsQuietly(inputs.companySocketsDir());
     var traces = new ColdTraceStore(inputs.tracesDir(), inputs.clock());
     var companyStores =
@@ -53,7 +73,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
             inputs.oauthClient(),
             inputs.shell(),
             inputs.documents());
-    companyStores.knowledge().purgeTrashedOlderThanDays(30);
+    Actor.run(Actor.system(), () -> purgeExpiredKnowledgeTrash(companyStores.knowledge()));
     var sockets =
         new CompanySocketHub(
             companyStores,
@@ -66,7 +86,32 @@ public final class MainLoopOnTheBox implements AutoCloseable {
             inputs.isRemoteThread());
     var lifecycle =
         new MainLoopLifecycle(companyStores.threads(), inputs.wakes(), sockets, inputs.clock());
-    return new MainLoopOnTheBox(inputs, companyStores, sockets, lifecycle, traces);
+    var knowledgeTrashPurge =
+        startKnowledgeTrashPurge(companyStores.knowledge(), trashPurgeInterval);
+    return new MainLoopOnTheBox(
+        inputs, companyStores, sockets, lifecycle, traces, knowledgeTrashPurge);
+  }
+
+  private static ScheduledExecutorService startKnowledgeTrashPurge(
+      KnowledgeStore knowledge, Duration interval) {
+    var scheduler =
+        Executors.newSingleThreadScheduledExecutor(
+            Thread.ofVirtual().name("sail-knowledge-trash-purge-", 0).factory());
+    var periodMs = Math.max(1L, interval.toMillis());
+    scheduler.scheduleAtFixedRate(
+        () -> Actor.run(Actor.system(), () -> purgeExpiredKnowledgeTrash(knowledge)),
+        periodMs,
+        periodMs,
+        TimeUnit.MILLISECONDS);
+    return scheduler;
+  }
+
+  private static void purgeExpiredKnowledgeTrash(KnowledgeStore knowledge) {
+    try {
+      knowledge.purgeTrashedOlderThanDays(KNOWLEDGE_TRASH_RETENTION_DAYS);
+    } catch (RuntimeException e) {
+      System.err.println("  [knowledge-trash-purge] pass failed: " + e);
+    }
   }
 
   public MainLoopLifecycle lifecycle() {
@@ -124,9 +169,13 @@ public final class MainLoopOnTheBox implements AutoCloseable {
   @Override
   public void close() {
     try {
-      lifecycle.close();
+      knowledgeTrashPurge.close();
     } finally {
-      traces.close();
+      try {
+        lifecycle.close();
+      } finally {
+        traces.close();
+      }
     }
   }
 }

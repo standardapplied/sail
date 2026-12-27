@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1052;
+  public static final int CURRENT_VERSION = 1053;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2187,7 +2187,29 @@ public final class SchemaManager {
                       path,
                       body,
                       tokenize = 'unicode61 remove_diacritics 2'
-                  )""")));
+                  )""")),
+          new Migration(
+              1053,
+              List.of(
+                  """
+                  CREATE TABLE routine_channel_grants_v1053 (
+                      id TEXT PRIMARY KEY,
+                      routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      action TEXT NOT NULL CHECK (action IN ('post_message', 'knowledge_read')),
+                      granted_by TEXT REFERENCES fdes(id) ON DELETE SET NULL,
+                      created_at INTEGER NOT NULL,
+                      UNIQUE (routine_id, channel_id, action)
+                  )""",
+                  """
+                  INSERT INTO routine_channel_grants_v1053 (
+                      id, routine_id, channel_id, action, granted_by, created_at)
+                  SELECT id, routine_id, channel_id, action, granted_by, created_at
+                  FROM routine_channel_grants""",
+                  "DROP TABLE routine_channel_grants",
+                  "ALTER TABLE routine_channel_grants_v1053 RENAME TO routine_channel_grants",
+                  "CREATE INDEX idx_routine_channel_grants_routine"
+                      + " ON routine_channel_grants(routine_id, created_at DESC, id DESC)")));
 
   private final Sqlite db;
 

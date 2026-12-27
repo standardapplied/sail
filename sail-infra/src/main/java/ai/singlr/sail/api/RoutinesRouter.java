@@ -91,6 +91,8 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
             new Route<>("GET", "/v1/routines/{id}/runs", Gate.MEMBERSHIP, this::runs),
             new Route<>("GET", "/v1/routines/{id}/grants", Gate.MEMBERSHIP, this::listGrants),
             new Route<>(
+                "POST", "/v1/routines/{id}/grants", Gate.MEMBERSHIP_WRITES, this::createGrant),
+            new Route<>(
                 "DELETE",
                 "/v1/routines/{id}/grants/{grantId}",
                 Gate.MEMBERSHIP_WRITES,
@@ -253,7 +255,22 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
 
   private ApiResponse listGrants(HttpExchange exchange, Map<String, String> params) {
     var listed = grants.listForPerson(MessagingEndpoints.personId(fdes), params.get("id"));
-    return MessagingViews.at(RoutinesViews.grantsResponse(listed.value()), listed.seq());
+    return MessagingViews.at(RoutineGrantViews.listResponse(listed.value()), listed.seq());
+  }
+
+  private ApiResponse createGrant(HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(
+        ApiExchange.query(exchange.getRequestURI()), java.util.Set.of());
+    var spec = RoutineGrantViews.parseCreate(JsonBody.readMap(exchange));
+    var created =
+        grants.createForPerson(
+            MessagingEndpoints.personId(fdes),
+            params.get("id"),
+            spec.channelId(),
+            spec.action(),
+            isAdmin());
+    return MessagingViews.at(RoutineGrantViews.createdResponse(created.value()), created.seq());
   }
 
   private ApiResponse deleteGrant(HttpExchange exchange, Map<String, String> params) {
