@@ -62,6 +62,14 @@ final class YKeptPointsWireGoldens {
 
     Files.createDirectories(dir);
     var modifiedAt = Instant.parse("2026-11-11T08:55:00.000Z");
+    var truncatedSnapshotChanges =
+        new DocumentBackend.SnapshotChanges(
+            List.of(
+                new DocumentBackend.SnapshotChange(
+                    "docs/release-notes.md", SnapshotDiff.STATUS_ADDED, 312, modifiedAt),
+                new DocumentBackend.SnapshotChange(
+                    "src/App.swift", SnapshotDiff.STATUS_MODIFIED, 240, modifiedAt)),
+            true);
     var snapshotChanges =
         new DocumentBackend.SnapshotChanges(
             List.of(
@@ -117,6 +125,9 @@ final class YKeptPointsWireGoldens {
           @Override
           public Optional<SnapshotChanges> listChangesSinceSnapshot(
               String containerName, String snapshotName, int maxDepth, int maxFiles) {
+            if ("cp-20261214220001-0000beef".equals(snapshotName)) {
+              return Optional.of(truncatedSnapshotChanges);
+            }
             return Optional.of(snapshotChanges);
           }
 
@@ -209,6 +220,20 @@ final class YKeptPointsWireGoldens {
           "/v1/threads/" + bench.threadId + "/computer/checkpoints",
           bench.ownerToken,
           null);
+
+      // Z1: GET /v1/threads/{t}/documents?base=<autoCpId> when the workspace/snapshot scan hit
+      // its cap, reporting changed_count_exact: false alongside truncated: true.
+      var truncatedBody =
+          recorder.record(
+              sender,
+              "thread-documents-base-checkpoint-truncated",
+              "GET",
+              "/v1/threads/" + bench.threadId + "/documents?base=" + autoCp.id(),
+              bench.ownerToken,
+              null);
+      assertEquals(2, truncatedBody.get("changed_count"));
+      assertEquals(Boolean.FALSE, truncatedBody.get("changed_count_exact"));
+      assertEquals(Boolean.TRUE, truncatedBody.get("truncated"));
 
       // Y4: personal_mac computer refuses GET /v1/threads/{t}/computer/checkpoints with 409.
       var macRunner =

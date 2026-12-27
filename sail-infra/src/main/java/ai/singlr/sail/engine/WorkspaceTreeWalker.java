@@ -73,6 +73,13 @@ public final class WorkspaceTreeWalker {
 
           @Override
           public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (attrs.isDirectory() && !Files.isSymbolicLink(file)) {
+              var name = file.getFileName().toString();
+              if (!EXCLUDED_DIRS.contains(name) && hasAnyEntry(file)) {
+                truncated[0] = true;
+              }
+              return FileVisitResult.CONTINUE;
+            }
             if (!Files.isSymbolicLink(file) && attrs.isRegularFile()) {
               var rel = canonicalRoot.relativize(file).toString().replace('\\', '/');
               if (!".sail-thread".equals(rel)) {
@@ -99,5 +106,13 @@ public final class WorkspaceTreeWalker {
         });
     out.sort(Comparator.comparing(DocumentBackend.WorkspaceFile::relativePath));
     return new WalkResult(List.copyOf(out), truncated[0]);
+  }
+
+  private static boolean hasAnyEntry(Path dir) {
+    try (var entries = Files.list(dir)) {
+      return entries.findFirst().isPresent();
+    } catch (IOException ignored) {
+      return true;
+    }
   }
 }
