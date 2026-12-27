@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/knowledge?scope=company&prefix=guides/&depth=1"
+  },
+  "response": {
+    "body": {
+      "files": [
+        {
+          "created_at": "2026-12-26T10:13:00.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "created_by_name": "Ada Lovelace",
+          "id": "knw_00000000-0000-7000-8000-000000000193",
+          "line_count": 1,
+          "path": "guides/overview.md",
+          "protected": false,
+          "revision": 1,
+          "scope": "company",
+          "size_bytes": 18,
+          "updated_at": "2026-12-26T10:13:00.000Z",
+          "updated_by": "fde_00000000000000000000000000000001",
+          "updated_by_name": "Ada Lovelace"
+        }
+      ],
+      "folders": [
+        {
+          "file_count": 1,
+          "path": "guides/getting-started"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "22"
+    },
+    "status": 200
+  }
+}

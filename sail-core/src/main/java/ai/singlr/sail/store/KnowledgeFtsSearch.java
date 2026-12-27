@@ -113,15 +113,19 @@ final class KnowledgeFtsSearch {
             """
             SELECT kf.id, kf.scope, kf.channel_id, kf.owner_id, kf.path, kf.content_hash,
                    kf.size_bytes, kf.line_count, kf.revision, kf.protected,
-                   kf.created_by, COALESCE(NULLIF(TRIM(fc.display_name), ''), fc.handle),
+                   kf.created_by,
+                   COALESCE(NULLIF(TRIM(fc.display_name), ''), fc.handle, NULLIF(TRIM(rc.name), ''), rc.slug),
                    kf.created_at,
-                   kf.updated_by, COALESCE(NULLIF(TRIM(fu.display_name), ''), fu.handle),
+                   kf.updated_by,
+                   COALESCE(NULLIF(TRIM(fu.display_name), ''), fu.handle, NULLIF(TRIM(ru.name), ''), ru.slug),
                    kf.updated_at, kf.deleted_at
             FROM knowledge_fts f
             JOIN knowledge_fts_map fm ON fm.fts_rowid = f.rowid
             JOIN knowledge_files kf ON kf.id = fm.file_id
             LEFT JOIN fdes fc ON fc.id = kf.created_by
+            LEFT JOIN routines rc ON rc.id = kf.created_by
             LEFT JOIN fdes fu ON fu.id = kf.updated_by
+            LEFT JOIN routines ru ON ru.id = kf.updated_by
             WHERE knowledge_fts MATCH ?
               AND kf.deleted_at IS NULL
               AND """);

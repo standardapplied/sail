@@ -7,6 +7,7 @@ package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.CompanySocketMount;
+import ai.singlr.sail.engine.ContainerSailBinary;
 import ai.singlr.sail.engine.PersonAuthMount;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineStore;
@@ -185,6 +186,7 @@ public final class CompanySocketHub implements AutoCloseable {
         SailCompanySocket socket = null;
         if (!remote) {
           var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);
+          ContainerSailBinary.syncAllQuietly(shell, container);
           var hostSock = hostDir.resolve(CompanySocketMount.socketFileName(sessionId));
           socket = SailCompanySocket.startForContainer(hostSock, actions);
         }

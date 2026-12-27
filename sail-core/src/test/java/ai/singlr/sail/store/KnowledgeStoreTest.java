@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1022,5 +1023,273 @@ class KnowledgeStoreTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> tree.listOneLevel(agentCtx, KnowledgePath.Scope.PERSON, salesChannel, "", 20, null));
+  }
+
+  @Test
+  void acSecondPassRestoreCasAuthorKindKeysetCursorAndAppendById() {
+    var tree = new KnowledgeTree(db);
+    var adaAccess = KnowledgeTypes.AccessContext.forPerson(adaId);
+
+    // Seed routine row so agent author resolution returns routine name + author_kind="agent".
+    var nowMs = clock.get().toEpochMilli();
+    db.execute(
+        """
+        INSERT INTO routines (
+            id, slug, name, description, enabled, trigger_kind, timezone,
+            channel_id, owner_id, agent, prompt, thread_mode,
+            daily_budget_cents, approval_policy, created_by, created_at, updated_at)
+        VALUES ('rtn_chief', 'chief', 'Chief of Staff', '', 1, 'manual', 'UTC',
+                ?1, ?2, 'claude-code', 'help', 'reuse_thread', 500, 'ask_outbound', ?2, ?3, ?3)""",
+        salesChannel,
+        adaId,
+        nowMs);
+
+    // AC2: Person write, routine agent write, harness agent write -> exact author_kind & names.
+    var created =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "history/notes.md",
+                0,
+                "v1\n",
+                null,
+                null,
+                "person init",
+                null,
+                adaId,
+                true));
+    var fileId = created.file().id();
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "history/notes.md",
+            1,
+            "v2\n",
+            null,
+            null,
+            "routine edit",
+            null,
+            "rtn_chief",
+            true));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "history/notes.md",
+            2,
+            "v3\n",
+            null,
+            null,
+            "claude edit",
+            null,
+            "claude-code",
+            true));
+    var revs = store.revisions(fileId);
+    assertEquals(3, revs.size());
+    assertEquals("agent", revs.get(0).authorKind());
+    assertEquals("Claude Code", revs.get(0).authorName());
+    assertEquals("agent", revs.get(0).toWire().get("author_kind"));
+    assertEquals("agent", revs.get(1).authorKind());
+    assertEquals("Chief of Staff", revs.get(1).authorName());
+    assertEquals("person", revs.get(2).authorKind());
+    assertEquals("Ada Lovelace", revs.get(2).authorName());
+    assertEquals("person", revs.get(2).toWire().get("author_kind"));
+
+    // AC1: Restore with stale expectedRevision throws RevisionConflictException; matching succeeds.
+    var conflict =
+        assertThrows(
+            KnowledgeTypes.RevisionConflictException.class,
+            () -> store.restore(fileId, 1, 2, adaId, true));
+    assertEquals(3, conflict.currentRevision());
+    assertEquals("claude-code", conflict.updatedBy());
+    assertEquals("Claude Code", conflict.updatedByName());
+
+    var restored = store.restore(fileId, 1, 3, adaId, true);
+    assertEquals(4, restored.file().revision());
+
+    // AC1: Trash restore also enforces expectedRevision.
+    store.softDelete(fileId, adaId, true);
+    assertThrows(
+        KnowledgeTypes.RevisionConflictException.class,
+        () -> store.restore(fileId, null, 3, adaId, true));
+    var unTrashed = store.restore(fileId, null, 4, adaId, true);
+    assertNull(unTrashed.file().deletedAt());
+
+    // AC7: Append by immutable id follows file across renames and ignores a new file at old path.
+    var csv =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "tables/leads.csv",
+                0,
+                "id,name\n1,Acme\n",
+                null,
+                null,
+                "init",
+                null,
+                adaId,
+                false));
+    var csvId = csv.file().id();
+    store.updateMeta(csvId, "tables/customers.csv", null, 1, adaId, false);
+    var decoy =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "tables/leads.csv",
+                0,
+                "id,name\n99,Decoy\n",
+                null,
+                null,
+                "decoy",
+                null,
+                adaId,
+                false));
+    var byIdOut =
+        store.append(
+            KnowledgeTypes.AppendRequest.byId(
+                csvId, null, List.of(List.of("2", "Globex")), "id", "by id", adaId, false));
+    assertEquals(csvId, byIdOut.file().id());
+    assertEquals("tables/customers.csv", byIdOut.file().path());
+    assertEquals(1, byIdOut.appendedLines());
+    assertEquals(
+        "id,name\n99,Decoy\n",
+        store.readByIdRaw(adaAccess, decoy.file().id(), false).orElseThrow().content());
+
+    // AC5: Keyset cursor survives deletion and rename of the cursor file in BOTH depth=1 & flat.
+    for (var name : List.of("a.md", "b.md", "c.md", "d.md")) {
+      store.write(
+          new KnowledgeTypes.WriteRequest(
+              KnowledgePath.Scope.COMPANY,
+              "",
+              "",
+              "cur/" + name,
+              0,
+              name + "\n",
+              null,
+              null,
+              "",
+              null,
+              adaId,
+              false));
+    }
+    var treeP1 = tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 2, null);
+    assertEquals(
+        List.of("cur/a.md", "cur/b.md"), treeP1.files().stream().map(f -> f.path()).toList());
+    var treeCursor = treeP1.nextCursor().orElseThrow();
+    var flatP1 =
+        store.list(
+            adaAccess,
+            new KnowledgeTypes.ListFilter(
+                KnowledgePath.Scope.COMPANY, "", "cur", "", "", false, 2, null));
+    assertEquals(
+        List.of("cur/a.md", "cur/b.md"), flatP1.files().stream().map(f -> f.path()).toList());
+    var flatCursor = flatP1.nextCursor().orElseThrow();
+
+    // Soft-delete cur/b.md (the cursor file!) and verify both depth=1 and flat resume at cur/c.md.
+    store.softDelete(treeP1.files().get(1).id(), adaId, false);
+    var treeP2AfterDelete =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 2, treeCursor);
+    assertEquals(
+        List.of("cur/c.md", "cur/d.md"),
+        treeP2AfterDelete.files().stream().map(f -> f.path()).toList());
+    var flatP2AfterDelete =
+        store.list(
+            adaAccess,
+            new KnowledgeTypes.ListFilter(
+                KnowledgePath.Scope.COMPANY, "", "cur", "", "", false, 2, flatCursor));
+    assertEquals(
+        List.of("cur/c.md", "cur/d.md"),
+        flatP2AfterDelete.files().stream().map(f -> f.path()).toList());
+
+    // Rename cur/c.md away after grabbing a 1-item cursor at cur/c.md -> resumes at cur/d.md.
+    var treeAtC =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 1, treeCursor);
+    assertEquals(List.of("cur/c.md"), treeAtC.files().stream().map(f -> f.path()).toList());
+    var cursorAtC = treeAtC.nextCursor().orElseThrow();
+    store.updateMeta(treeAtC.files().getFirst().id(), "cur/z-renamed.md", null, 1, adaId, false);
+    var treeAfterRename =
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 10, cursorAtC);
+    assertEquals(
+        List.of("cur/d.md", "cur/z-renamed.md"),
+        treeAfterRename.files().stream().map(f -> f.path()).toList());
+
+    // Malformed, non-canonical, or cross-scope cursors return empty cleanly.
+    var forgedEmptyChannelCursor =
+        java.util.Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(
+                "k1\nchannel\n\na.md\nknw_1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    assertTrue(
+        store
+            .list(
+                adaAccess,
+                new KnowledgeTypes.ListFilter(
+                    null, "", "", "", "", false, 10, forgedEmptyChannelCursor))
+            .files()
+            .isEmpty(),
+        "forged channel cursor with empty channelId must return empty cleanly");
+    assertTrue(
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 10, "not-base64!!!")
+            .files()
+            .isEmpty());
+    assertTrue(
+        tree.listOneLevel(adaAccess, KnowledgePath.Scope.PERSON, "", "", 10, cursorAtC)
+            .files()
+            .isEmpty());
+    assertTrue(
+        store
+            .list(
+                adaAccess,
+                new KnowledgeTypes.ListFilter(
+                    KnowledgePath.Scope.PERSON, "", "", "", "", false, 10, flatCursor))
+            .files()
+            .isEmpty());
+
+    // MAJOR #1: Hard-deleted FDE still reports author_kind="person"; "helios" resolves to "Helios".
+    var tempPerson = new FdeStore(db).add("temp", "Temp User", "temp@example.com", "member");
+    var tempCreated =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "history/deleted-author.md",
+                0,
+                "by temp\n",
+                null,
+                null,
+                "temp write",
+                null,
+                tempPerson.id(),
+                false));
+    store.write(
+        new KnowledgeTypes.WriteRequest(
+            KnowledgePath.Scope.COMPANY,
+            "",
+            "",
+            "history/deleted-author.md",
+            1,
+            "by helios\n",
+            null,
+            null,
+            "helios edit",
+            null,
+            "helios",
+            false));
+    db.execute("DELETE FROM fdes WHERE id = ?1", tempPerson.id());
+    var afterFdeDeleteRevs = store.revisions(tempCreated.file().id());
+    assertEquals("agent", afterFdeDeleteRevs.get(0).authorKind());
+    assertEquals("Helios", afterFdeDeleteRevs.get(0).authorName());
+    assertEquals("person", afterFdeDeleteRevs.get(1).authorKind());
+    assertEquals(tempPerson.id(), afterFdeDeleteRevs.get(1).authorId());
   }
 }

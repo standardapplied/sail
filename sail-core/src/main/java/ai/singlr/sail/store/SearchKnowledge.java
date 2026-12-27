@@ -35,13 +35,16 @@ final class SearchKnowledge {
           + ")"
           + " SELECT kf.id, kf.scope, kf.channel_id, c.name, kf.owner_id, kf.path,"
           + "        kf.size_bytes, kf.line_count, kf.revision, kf.protected,"
-          + "        kf.updated_by, COALESCE(NULLIF(TRIM(fu.display_name), ''), fu.handle),"
+          + "        kf.updated_by,"
+          + " COALESCE(NULLIF(TRIM(fu.display_name), ''), fu.handle,"
+          + " NULLIF(TRIM(ru.name), ''), ru.slug),"
           + "        kf.updated_at, hits.rank_key, hits.body_snippet"
           + " FROM hits"
           + " JOIN knowledge_fts_map fm ON fm.fts_rowid = hits.fts_rowid"
           + " JOIN knowledge_files kf ON kf.id = fm.file_id"
           + " LEFT JOIN channels c ON c.id = kf.channel_id AND c.archived_at IS NULL"
           + " LEFT JOIN fdes fu ON fu.id = kf.updated_by"
+          + " LEFT JOIN routines ru ON ru.id = kf.updated_by"
           + " WHERE kf.deleted_at IS NULL"
           + "   AND (kf.scope = 'company'"
           + "        OR (kf.scope = 'person' AND kf.owner_id = ?2)"
@@ -160,7 +163,7 @@ final class SearchKnowledge {
             (int) row.integer(8),
             isProtected,
             row.text(10),
-            row.text(11),
+            KnowledgeSql.resolveActorName(row.text(10), row.text(11)),
             Instant.ofEpochMilli(updatedAtMillis),
             snippet,
             matches);

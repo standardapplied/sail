@@ -16,14 +16,10 @@ final class KnowledgeListing {
   static final int DEFAULT_LIMIT = 50;
   static final int MAX_LIMIT = 200;
 
-  private record CursorKey(KnowledgePath.Scope scope, String channelId, String path, String id) {}
-
   private final Sqlite db;
-  private final KnowledgeQueries queries;
 
   KnowledgeListing(Sqlite db, KnowledgeQueries queries) {
     this.db = db;
-    this.queries = queries;
   }
 
   KnowledgeTypes.ListPage listPlain(
@@ -33,7 +29,8 @@ final class KnowledgeListing {
       String glob,
       int limit) {
     var requestedChannel = Strings.isBlank(filter.channelId()) ? "" : filter.channelId().trim();
-    var cursorKey = resolveCursor(access, filter.cursor(), filter.includeDeleted());
+    var cursorKey =
+        KnowledgeListCursor.decodeFor(filter.cursor(), filter.scope(), requestedChannel, prefix);
     if (!Strings.isBlank(filter.cursor()) && cursorKey == null) {
       return new KnowledgeTypes.ListPage(List.of(), Optional.empty());
     }
@@ -58,7 +55,7 @@ final class KnowledgeListing {
           limit + 1,
           collected);
     }
-    return KnowledgeSql.toPage(collected, limit);
+    return KnowledgeListCursor.toPage(collected, limit);
   }
 
   private void collectFromScope(
@@ -68,7 +65,7 @@ final class KnowledgeListing {
       String prefix,
       String glob,
       boolean includeDeleted,
-      CursorKey startAfter,
+      KnowledgeListCursor startAfter,
       int targetCount,
       List<KnowledgeTypes.KnowledgeFile> out) {
     var batchSize =
@@ -94,7 +91,7 @@ final class KnowledgeListing {
         break;
       }
       var last = batch.getLast();
-      cursor = new CursorKey(last.scope(), last.channelId(), last.path(), last.id());
+      cursor = new KnowledgeListCursor(last.scope(), last.channelId(), last.path(), last.id());
     }
   }
 
@@ -104,7 +101,7 @@ final class KnowledgeListing {
       String requestedChannel,
       String prefix,
       boolean includeDeleted,
-      CursorKey after,
+      KnowledgeListCursor after,
       int batchSize) {
     var sql = new StringBuilder(KnowledgeSql.SELECT_COLS).append(" WHERE kf.scope = ?");
     var params = new ArrayList<Object>();
@@ -158,17 +155,6 @@ final class KnowledgeListing {
     return true;
   }
 
-  private CursorKey resolveCursor(
-      KnowledgeTypes.AccessContext access, String rawCursor, boolean includeDeleted) {
-    if (Strings.isBlank(rawCursor)) {
-      return null;
-    }
-    return queries
-        .findByIdVisible(access, rawCursor.trim(), includeDeleted)
-        .map(f -> new CursorKey(f.scope(), f.channelId(), f.path(), f.id()))
-        .orElse(null);
-  }
-
   private static List<KnowledgePath.Scope> resolveOrderedScopes(
       KnowledgeTypes.AccessContext access,
       KnowledgePath.Scope requestedScope,
@@ -188,7 +174,10 @@ final class KnowledgeListing {
   }
 
   private static void appendKeysetCursor(
-      StringBuilder sql, List<Object> params, KnowledgePath.Scope scope, CursorKey after) {
+      StringBuilder sql,
+      List<Object> params,
+      KnowledgePath.Scope scope,
+      KnowledgeListCursor after) {
     if (after == null) {
       return;
     }

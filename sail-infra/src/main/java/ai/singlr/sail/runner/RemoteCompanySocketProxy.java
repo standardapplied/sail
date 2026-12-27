@@ -9,6 +9,7 @@ import ai.singlr.sail.common.PrivateDirectory;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.CompanySocketMount;
+import ai.singlr.sail.engine.ContainerSailBinary;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
@@ -122,6 +123,7 @@ public final class RemoteCompanySocketProxy implements AutoCloseable {
     if (kind == RunnerStore.Kind.CLOUD_INCUS) {
       var instance = IncusRunnerCli.instanceName(project, workspace);
       var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, instance);
+      ContainerSailBinary.syncAllQuietly(shell, instance);
       hostSocket = hostDir.resolve(CompanySocketMount.socketFileName(sessionId));
       injectedPath = CompanySocketMount.containerSocketPath(sessionId);
       containerVisible = true;

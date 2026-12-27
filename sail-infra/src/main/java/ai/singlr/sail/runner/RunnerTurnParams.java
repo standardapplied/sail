@@ -36,6 +36,7 @@ final class RunnerTurnParams {
     if (companySocketPath != null && !companySocketPath.isBlank()) {
       env.put("SAIL_COMPANY_SOCKET", companySocketPath);
     }
+    harness.chat().ifPresent(chat -> env.putAll(chat.isolatedThreadEnv()));
     return env;
   }
 

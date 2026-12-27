@@ -176,6 +176,19 @@ final class ClaudeCode implements Harness {
     return YamlUtil.dumpJsonValue(settings);
   }
 
+  /**
+   * Inline settings JSON for isolated company thread launches: adds highest-precedence {@code env}
+   * disabling personal {@code claude.ai} cloud connectors so container login profiles or user
+   * {@code settings.json} cannot re-enable them.
+   */
+  static String isolatedChatSettingsJson() {
+    var settings = new LinkedHashMap<String, Object>();
+    settings.put("includeCoAuthoredBy", false);
+    settings.put("env", Map.of(HarnessChat.DISABLE_CLAUDEAI_MCP_ENV, "false"));
+    settings.put("permissions", Map.of("deny", readDenyRules()));
+    return YamlUtil.dumpJsonValue(settings);
+  }
+
   private static List<String> readDenyRules() {
     return List.of(
         readDeny(ContainerExec.DEV_HOME + "/.ssh/**"),

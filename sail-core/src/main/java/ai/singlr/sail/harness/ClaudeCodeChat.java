@@ -66,7 +66,9 @@ final class ClaudeCodeChat implements HarnessChat {
   @Override
   public List<String> argv(Launch launch) {
     var command = new ArrayList<>(ClaudeCode.STREAMING);
-    command.addAll(List.of("--settings", ClaudeCode.chatSettingsJson(), "--forward-subagent-text"));
+    var settings =
+        launch.isolateMcp() ? ClaudeCode.isolatedChatSettingsJson() : ClaudeCode.chatSettingsJson();
+    command.addAll(List.of("--settings", settings, "--forward-subagent-text"));
     if (launch.model() != null) {
       command.addAll(List.of("--model", launch.model()));
     }
@@ -75,11 +77,21 @@ final class ClaudeCodeChat implements HarnessChat {
     }
     if (launch.mcpConfig() != null) {
       command.addAll(List.of("--mcp-config", launch.mcpConfig()));
+      if (launch.isolateMcp()) {
+        command.add("--strict-mcp-config");
+      }
+    } else if (launch.isolateMcp()) {
+      command.addAll(List.of("--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"));
     }
     command.addAll(List.of("--permission-prompt-tool", "stdio"));
     command.addAll(modeArgs(launch.mode()));
     launch.resume().ifPresent(id -> command.addAll(List.of("--resume", id)));
     return List.copyOf(command);
+  }
+
+  @Override
+  public Map<String, String> isolatedThreadEnv() {
+    return Map.of(DISABLE_CLAUDEAI_MCP_ENV, "false");
   }
 
   /** Claude Code's streaming mode, the same for every launch ({@link ClaudeCodeWire}). */

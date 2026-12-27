@@ -1,0 +1,40 @@
+{
+  "request": {
+    "body": {
+      "rows": [
+        [
+          "2026-12-27",
+          "Added by file id"
+        ]
+      ],
+      "summary": "Append row by id"
+    },
+    "method": "POST",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000195:append"
+  },
+  "response": {
+    "body": {
+      "appended_lines": 1,
+      "file": {
+        "created_at": "2026-12-26T10:14:00.000Z",
+        "created_by": "fde_00000000000000000000000000000001",
+        "created_by_name": "Ada Lovelace",
+        "id": "knw_00000000-0000-7000-8000-000000000195",
+        "line_count": 3,
+        "path": "guides/changelog.csv",
+        "protected": false,
+        "revision": 2,
+        "scope": "company",
+        "size_bytes": 57,
+        "updated_at": "2026-12-26T10:15:00.000Z",
+        "updated_by": "fde_00000000000000000000000000000002",
+        "updated_by_name": "Bob"
+      },
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "24"
+    },
+    "status": 200
+  }
+}

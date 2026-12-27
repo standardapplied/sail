@@ -24,6 +24,48 @@ import java.util.regex.Pattern;
 public interface HarnessChat {
 
   /**
+   * Environment variable set to {@code "false"} on company thread launches so Claude Code does not
+   * fetch or expose personal {@code claude.ai} cloud connectors (such as Claude Docs).
+   */
+  String DISABLE_CLAUDEAI_MCP_ENV = "ENABLE_CLAUDEAI_MCP_SERVERS";
+
+  /**
+   * Returns {@code true} when {@code rawToolName} targets a personal cloud connector synced from a
+   * user's own account (such as {@code mcp__claude_ai_*}), which must be hard-denied inside company
+   * threads so company work cannot silently leave Sail for a personal account.
+   */
+  static boolean isDisallowedPersonalConnector(String rawToolName) {
+    if (rawToolName == null || rawToolName.isBlank()) {
+      return false;
+    }
+    var lower = rawToolName.trim().toLowerCase(java.util.Locale.ROOT);
+    return lower.startsWith("mcp__claude_ai_") || lower.startsWith("claude_ai_");
+  }
+
+  /**
+   * Returns {@code true} when {@code request} is a tool permission targeting a personal cloud
+   * connector ({@link #isDisallowedPersonalConnector(String)}).
+   */
+  static boolean isDisallowedPersonalConnector(ChatItem.Request request) {
+    if (!(request instanceof ChatItem.Permission permission)) {
+      return false;
+    }
+    var toolName =
+        permission.detail() instanceof ChatItem.Detail.Other other
+            ? other.name()
+            : permission.words();
+    return isDisallowedPersonalConnector(toolName);
+  }
+
+  /**
+   * Environment variables added when launching a company thread session to isolate personal cloud
+   * connectors or account state. Harnesses with no extra isolation variables return an empty map.
+   */
+  default Map<String, String> isolatedThreadEnv() {
+    return Map.of();
+  }
+
+  /**
    * A request the harness asked, as its wire answers it: the line that tells the harness the
    * person's {@code reply}, held to what was asked.
    */
@@ -150,7 +192,8 @@ public interface HarnessChat {
       String resumeSessionId,
       String reads,
       boolean stored,
-      String mcpConfig) {
+      String mcpConfig,
+      boolean isolateMcp) {
 
     /**
      * A folder of the dev user's home, by its whole path: no part of it {@code .} or {@code ..}.
@@ -196,14 +239,25 @@ public interface HarnessChat {
       }
     }
 
+    /** A launch with an optional MCP config file and default (non-strict) MCP loading. */
+    public Launch(
+        String mode,
+        String model,
+        String resumeSessionId,
+        String reads,
+        boolean stored,
+        String mcpConfig) {
+      this(mode, model, resumeSessionId, reads, stored, mcpConfig, false);
+    }
+
     /** A launch without an MCP config file. */
     public Launch(String mode, String model, String resumeSessionId, String reads, boolean stored) {
-      this(mode, model, resumeSessionId, reads, stored, null);
+      this(mode, model, resumeSessionId, reads, stored, null, false);
     }
 
     /** A launch that reads no folder beyond its workspace, signed in as the workspace is. */
     public Launch(String mode, String model, String resumeSessionId) {
-      this(mode, model, resumeSessionId, null, false, null);
+      this(mode, model, resumeSessionId, null, false, null, false);
     }
 
     /** The recorded conversation this launch resumes, or empty for a fresh one. */

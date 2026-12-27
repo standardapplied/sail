@@ -114,7 +114,9 @@ public final class KnowledgeTree {
           var hasMore = files.size() > safeLimit;
           var pageFiles = hasMore ? files.subList(0, safeLimit) : files;
           var nextCursor =
-              hasMore ? Optional.of(pageFiles.getLast().id()) : Optional.<String>empty();
+              hasMore
+                  ? Optional.of(KnowledgeListCursor.encode(pageFiles.getLast()))
+                  : Optional.<String>empty();
           return new KnowledgeTypes.FolderListing(folders, foldersTruncated, pageFiles, nextCursor);
         });
   }
@@ -186,16 +188,22 @@ public final class KnowledgeTree {
       String basePrefix,
       String upperBound,
       int startOffset,
-      String cursorId,
+      String rawCursor,
       int limit) {
-    String cursorPath = null;
-    if (cursorId != null) {
-      cursorPath =
-          resolveCursorPath(
-              scope, channelId, personId, basePrefix, upperBound, startOffset, cursorId);
-      if (cursorPath == null) {
+    KnowledgeListCursor cursor = null;
+    if (rawCursor != null) {
+      var decodedOpt = KnowledgeListCursor.decode(rawCursor);
+      if (decodedOpt.isEmpty()) {
         return List.of();
       }
+      var decoded = decodedOpt.get();
+      if (decoded.scope() != scope
+          || !decoded.channelId().equals(channelId)
+          || !decoded.path().startsWith(basePrefix)
+          || decoded.path().indexOf('/', basePrefix.length()) >= 0) {
+        return List.of();
+      }
+      cursor = decoded;
     }
     var params = new ArrayList<Object>();
     var sql = new StringBuilder(KnowledgeSql.SELECT_COLS).append(" WHERE kf.scope = ?");
@@ -205,11 +213,11 @@ public final class KnowledgeTree {
     appendPathRange(sql, params, basePrefix, upperBound);
     sql.append(" AND instr(substr(kf.path, ?), '/') = 0");
     params.add(startOffset);
-    if (cursorPath != null) {
+    if (cursor != null) {
       sql.append(" AND (kf.path > ? OR (kf.path = ? AND kf.id > ?))");
-      params.add(cursorPath);
-      params.add(cursorPath);
-      params.add(cursorId);
+      params.add(cursor.path());
+      params.add(cursor.path());
+      params.add(cursor.id());
     }
     sql.append(" ORDER BY kf.path ASC, kf.id ASC LIMIT ?");
     params.add(limit + 1);
@@ -252,28 +260,6 @@ public final class KnowledgeTree {
             channelId,
             personId)
         .isPresent();
-  }
-
-  private String resolveCursorPath(
-      KnowledgePath.Scope scope,
-      String channelId,
-      String personId,
-      String basePrefix,
-      String upperBound,
-      int startOffset,
-      String cursorId) {
-    var params = new ArrayList<Object>();
-    var sql =
-        new StringBuilder(
-            "SELECT kf.path FROM knowledge_files kf WHERE kf.id = ? AND kf.scope = ?");
-    params.add(cursorId);
-    params.add(scope.wire());
-    appendScopeKey(sql, params, scope, channelId, personId);
-    sql.append(" AND kf.deleted_at IS NULL");
-    appendPathRange(sql, params, basePrefix, upperBound);
-    sql.append(" AND instr(substr(kf.path, ?), '/') = 0");
-    params.add(startOffset);
-    return db.queryOne(sql.toString(), r -> r.text(0), params.toArray()).orElse(null);
   }
 
   private static void appendScopeKey(

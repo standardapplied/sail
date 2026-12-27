@@ -310,7 +310,13 @@ class RunnerCapabilitiesAndExecutorsTest {
             null,
             Harnesses.of("claude-code"),
             List.of("claude", "--print"),
-            Map.of(),
+            Map.of(
+                "SAIL_COMPANY_SOCKET",
+                "/var/lib/sail/co/s-abc.sock",
+                "ENABLE_CLAUDEAI_MCP_SERVERS",
+                "false",
+                "SAIL_RUNNER_TOKEN",
+                "must-not-forward"),
             true);
     var incusCmd = LocalRunnerChatExecutor.incusExecCommand(spec);
     assertEquals(
@@ -327,8 +333,138 @@ class RunnerCapabilitiesAndExecutorsTest {
         incusCmd.subList(0, 9));
     assertTrue(incusCmd.contains("env"));
     assertTrue(incusCmd.contains("-u"));
+    assertTrue(incusCmd.contains("SAIL_COMPANY_SOCKET=/var/lib/sail/co/s-abc.sock"));
+    assertTrue(incusCmd.contains("ENABLE_CLAUDEAI_MCP_SERVERS=false"));
+    assertFalse(incusCmd.stream().anyMatch(arg -> arg.contains("must-not-forward")));
     assertTrue(incusCmd.indexOf("--") < incusCmd.lastIndexOf("--"));
     assertEquals("claude", incusCmd.get(incusCmd.lastIndexOf("--") + 1));
+
+    var claudeEnv =
+        RunnerTurnParams.buildProcessEnv(
+            Map.of("PATH", "/usr/bin"),
+            Harnesses.of("claude-code"),
+            true,
+            Map.of(),
+            "/var/lib/sail/co/s-1.sock");
+    assertEquals("false", claudeEnv.get("ENABLE_CLAUDEAI_MCP_SERVERS"));
+    assertEquals("/var/lib/sail/co/s-1.sock", claudeEnv.get("SAIL_COMPANY_SOCKET"));
+    var codexEnv =
+        RunnerTurnParams.buildProcessEnv(
+            Map.of("PATH", "/usr/bin"), Harnesses.of("codex"), true, Map.of(), null);
+    assertFalse(codexEnv.containsKey("ENABLE_CLAUDEAI_MCP_SERVERS"));
+
+    // RunnerWorker rolls back LocalRunnerChatExecutor session WITH thread_id when proxy.openSession
+    // fails so sessions never leak.
+    var failingShell = shellOf(cmd -> new ShellExec.Result(1, "", "device attach failed"));
+    var openedSessionId = new AtomicReference<String>();
+    var finishParams = new AtomicReference<Map<String, Object>>();
+    try (var chatExec =
+            new LocalRunnerChatExecutor(
+                launchSpec -> {
+                  throw new IOException("unused");
+                },
+                (p, w) -> Optional.of(tempDir),
+                Map::of);
+        var proxy =
+            new RemoteCompanySocketProxy(
+                RunnerStore.Kind.CLOUD_INCUS,
+                failingShell,
+                tempDir.resolve("locks"),
+                tempDir.resolve("co"),
+                (tid, sid, req) ->
+                    java.util.concurrent.CompletableFuture.completedFuture(
+                        Map.of("response", "{}")))) {
+      var spyChats =
+          new RunnerChatExecutor() {
+            @Override
+            public void setEventSink(java.util.function.Consumer<Map<String, Object>> sink) {
+              chatExec.setEventSink(sink);
+            }
+
+            @Override
+            public Map<String, Object> open(Map<String, Object> params) throws Exception {
+              var res = chatExec.open(params);
+              openedSessionId.set((String) res.get("session"));
+              return res;
+            }
+
+            @Override
+            public Map<String, Object> say(Map<String, Object> params) throws Exception {
+              return chatExec.say(params);
+            }
+
+            @Override
+            public Map<String, Object> answer(Map<String, Object> params) throws Exception {
+              return chatExec.answer(params);
+            }
+
+            @Override
+            public Map<String, Object> stop(Map<String, Object> params) throws Exception {
+              return chatExec.stop(params);
+            }
+
+            @Override
+            public Map<String, Object> finish(Map<String, Object> params) throws Exception {
+              finishParams.set(params);
+              return chatExec.finish(params);
+            }
+
+            @Override
+            public Map<String, Object> items(Map<String, Object> params) throws Exception {
+              return chatExec.items(params);
+            }
+
+            @Override
+            public Map<String, Object> sent(Map<String, Object> params) throws Exception {
+              return chatExec.sent(params);
+            }
+
+            @Override
+            public Map<String, Object> idle(Map<String, Object> params) throws Exception {
+              return chatExec.idle(params);
+            }
+
+            @Override
+            public void close() {
+              chatExec.close();
+            }
+          };
+      var worker =
+          new RunnerWorker(
+              new CloudIncusComputerExecutor(
+                  new FakeIncusShell(), "zfs-pool", tempDir.resolve("locks")),
+              spyChats,
+              Map.of());
+      worker.setCompanySocketProxy(proxy);
+      assertThrows(
+          Exception.class,
+          () ->
+              worker.handle(
+                  "turn.open",
+                  Map.of(
+                      "project",
+                      "acme",
+                      "workspace",
+                      "ws-1",
+                      "thread_id",
+                      "thr-rollback",
+                      "company_socket",
+                      true)));
+      assertEquals(openedSessionId.get(), finishParams.get().get("session"));
+      assertEquals("thr-rollback", finishParams.get().get("thread_id"));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              chatExec.say(
+                  Map.of(
+                      "session",
+                      openedSessionId.get(),
+                      "thread_id",
+                      "thr-rollback",
+                      "text",
+                      "must-be-gone")),
+          "rolled-back session must be removed from LocalRunnerChatExecutor");
+    }
 
     var tooLongSpec =
         new LocalRunnerChatExecutor.LaunchSpec(

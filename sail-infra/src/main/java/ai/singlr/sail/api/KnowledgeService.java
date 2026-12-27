@@ -69,8 +69,10 @@ final class KnowledgeService {
           "id_column",
           "create_if_missing",
           "summary");
+  private static final Set<String> APPEND_BY_ID_FIELDS =
+      Set.of("text", "rows", "id_column", "summary");
   private static final Set<String> PATCH_FIELDS = Set.of("path", "protected", "expected_revision");
-  private static final Set<String> RESTORE_FIELDS = Set.of("revision");
+  private static final Set<String> RESTORE_FIELDS = Set.of("revision", "expected_revision");
 
   private final MessagingRouter.Stores stores;
   private final KnowledgeStore knowledge;
@@ -278,6 +280,34 @@ final class KnowledgeService {
                 MessagingRequest.optionalString(body, "summary"),
                 personId,
                 isAdmin));
+    return appendResponse(out);
+  }
+
+  ApiResponse appendById(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var body = JsonBody.readMap(exchange, KnowledgeRequests.MAX_WRITE_BODY_BYTES);
+    MessagingRequest.rejectUnknown(body, APPEND_BY_ID_FIELDS);
+    var cur =
+        knowledge
+            .findById(KnowledgeTypes.AccessContext.forPerson(personId), params.get("id"), false)
+            .orElseThrow(MessagingNotFoundException::knowledgeFile);
+    KnowledgeRequests.requireWritableScope(stores, personId, cur.scope(), cur.channelId());
+    var isAdmin = KnowledgeRequests.isAdmin(stores, personId);
+    var out =
+        knowledge.append(
+            KnowledgeTypes.AppendRequest.byId(
+                cur.id(),
+                MessagingRequest.optionalString(body, "text"),
+                KnowledgeAppendOps.parseRows(body.get("rows")),
+                MessagingRequest.optionalString(body, "id_column"),
+                MessagingRequest.optionalString(body, "summary"),
+                personId,
+                isAdmin));
+    return appendResponse(out);
+  }
+
+  private static ApiResponse appendResponse(KnowledgeTypes.AppendOutcome out) {
     var payload = new LinkedHashMap<String, Object>();
     payload.put("file", out.file().toWire());
     payload.put("appended_lines", out.appendedLines());
@@ -339,13 +369,21 @@ final class KnowledgeService {
     if (revision != null && revision < 1) {
       throw new IllegalArgumentException("Field 'revision' must be at least 1.");
     }
+    var expectedRev = KnowledgeRequests.optionalIntField(body, "expected_revision");
+    if (expectedRev != null && expectedRev < 1) {
+      throw new IllegalArgumentException("Field 'expected_revision' must be at least 1.");
+    }
     var cur =
         knowledge
             .findById(KnowledgeTypes.AccessContext.forPerson(personId), params.get("id"), true)
             .orElseThrow(MessagingNotFoundException::knowledgeFile);
     var isAdmin = KnowledgeRequests.isAdmin(stores, personId);
-    var restored = knowledge.restore(cur.id(), revision, personId, isAdmin);
-    return MessagingViews.positioned(Map.of("file", restored.file().toWire()), restored.seq());
+    try {
+      var restored = knowledge.restore(cur.id(), revision, expectedRev, personId, isAdmin);
+      return MessagingViews.positioned(Map.of("file", restored.file().toWire()), restored.seq());
+    } catch (KnowledgeTypes.RevisionConflictException conflict) {
+      return KnowledgeRequests.conflictResponse(conflict, stores.streamLog().position());
+    }
   }
 
   ApiResponse revisions(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -362,16 +400,18 @@ final class KnowledgeService {
   ApiResponse diff(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
     MessagingRequest.rejectUnknownQuery(query, DIFF_QUERY);
-    var fromRev = KnowledgeRequests.requirePositiveInt(query, "from");
+    var fromRev = KnowledgeRequests.requireNonNegativeInt(query, "from");
     var toRev = KnowledgeRequests.requirePositiveInt(query, "to");
     var cur =
         knowledge
             .findById(KnowledgeTypes.AccessContext.forPerson(personId), params.get("id"), true)
             .orElseThrow(MessagingNotFoundException::knowledgeFile);
     var before =
-        knowledge
-            .readRevisionContent(cur.id(), fromRev)
-            .orElseThrow(MessagingNotFoundException::knowledgeRevision);
+        fromRev == 0
+            ? null
+            : knowledge
+                .readRevisionContent(cur.id(), fromRev)
+                .orElseThrow(MessagingNotFoundException::knowledgeRevision);
     var after =
         knowledge
             .readRevisionContent(cur.id(), toRev)

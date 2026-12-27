@@ -11,6 +11,7 @@ import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ContainerFilePush;
+import ai.singlr.sail.engine.ContainerSailBinary;
 import ai.singlr.sail.engine.PersonAuthBundle;
 import ai.singlr.sail.engine.PersonAuthMount;
 import ai.singlr.sail.engine.ProjectSkillInstaller;
@@ -88,6 +89,7 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
       if (!info.running()) {
         cli.runOrThrow(List.of("incus", "start", instance), "incus start " + instance);
       }
+      ContainerSailBinary.syncAllQuietly(cli.shell(), instance);
       active.add(instance);
       return runningPayload(instance, info.templateVersion());
     }
@@ -102,6 +104,7 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
       bestEffortDelete(instance);
       throw failure;
     }
+    ContainerSailBinary.syncAllQuietly(cli.shell(), instance);
     active.add(instance);
     return runningPayload(instance, templateVersion);
   }
@@ -313,9 +316,21 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
     requireThreadOwnership(existing.get(), threadId);
     var harness =
         Harnesses.of(Strings.isBlank(harnessName) ? Harnesses.DEFAULT.yamlName() : harnessName);
+    var effectiveSkills = new LinkedHashMap<>(skills);
+    if ((effectiveSkills.containsKey("sail-company") || effectiveSkills.containsKey("sail-office"))
+        && !ContainerSailBinary.ensureAvailableForCompanySkill(cli.shell(), instance)) {
+      effectiveSkills.remove("sail-company");
+      effectiveSkills.remove("sail-office");
+      System.err.println(
+          "  [runner] Warning: "
+              + ContainerSailBinary.CONTAINER_BINARY_PATH
+              + " is unavailable in "
+              + instance
+              + "; withholding sail-company and sail-office skills.");
+    }
     var byName = new LinkedHashMap<String, byte[]>();
-    var stageSkills = new ArrayList<StageSkill>(skills.size());
-    for (var entry : skills.entrySet()) {
+    var stageSkills = new ArrayList<StageSkill>(effectiveSkills.size());
+    for (var entry : effectiveSkills.entrySet()) {
       var bytes = entry.getValue().getBytes(StandardCharsets.UTF_8);
       byName.put(entry.getKey(), bytes);
       var file =
