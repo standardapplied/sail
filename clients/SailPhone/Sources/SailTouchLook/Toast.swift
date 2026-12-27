@@ -187,7 +187,7 @@ struct ToastStage: View {
     }
 }
 
-/// A toast as it is drawn: an ink capsule (its ends a half of one line's height round, so words that take two lines keep its corners),
+/// A toast as it is drawn: an ink capsule (the phone card's corner, which rounds one line's height to a capsule's ends and keeps its corners where the words take two),
 /// its words in the label style on ink, its one action in strong words beside them.
 struct ToastView: View {
     let toast: Toasts.Toast
@@ -215,7 +215,7 @@ struct ToastView: View {
         .foregroundStyle(Color(look.onInverse))
         .padding(.horizontal, ToastMeasure.inset)
         .frame(minHeight: ToastMeasure.height)
-        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: ToastMeasure.height / 2, style: .continuous))
+        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.touchCard, style: .continuous))
         .sailDepth(.floating)
         .accessibilityElement(children: .contain)
         .accessibilityFocused($focused)
