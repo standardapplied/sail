@@ -330,6 +330,11 @@ public final class SessionStore {
     /// The person's writes to their channels (rename, read, notifications, pin, archive, leave) not answered yet, or not taken, by
     /// channel: one a channel at a time.
     public internal(set) var channelWrites: [String: ChannelWrite] = [:]
+    /// Each thread's last line as a channel's page last read it, by thread (``lastLine(of:members:)``): read again only once its
+    /// message or the names in it change.
+    var lastLines: [String: LastLineRead] = [:]
+    /// How many last lines were read (parsed), for the tests that hold the reads to the threads that changed.
+    var lastLinesRead = 0
     /// The person's marks of threads done or open again not answered yet, or not taken, by thread.
     public internal(set) var threadDoneWrites: [String: ThreadDoneWrite] = [:]
     /// The person's renames of threads not answered yet, or failed, by thread: one a thread at a time.

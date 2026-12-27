@@ -24,8 +24,9 @@ extension SessionStore {
     }
 
     /// `thread`'s row in a list of threads: a channel's, or a thread's sub-threads, where it also carries its agent's mark and,
-    /// marked done, says so by its glyph while nothing else is under way.
-    public func row(of thread: ChannelThread, now: Date) -> ThreadRowFacts {
+    /// marked done, says so by its glyph while nothing else is under way. `members`, its channel's by id, asks for its last line
+    /// (``ThreadRowFacts/last``) too; none for a list that does not draw it.
+    public func row(of thread: ChannelThread, now: Date, members: [String: Member]? = nil) -> ThreadRowFacts {
         let named = { [self] (member: String) in name(of: member, in: thread.channelID) ?? Self.someone }
         let state = state(of: thread, named: named), child = thread.parentThreadID != nil
         let listed = TwoLineRow.thread(thread, author: named(thread.last.author), words: preview(thread.last.text, in: thread.channelID), state: state, now: now)
@@ -35,7 +36,7 @@ extension SessionStore {
         return ThreadRowFacts(
             key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id), children: thread.childrenCount ?? 0,
             agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), routine: thread.routine, at: thread.last.seq > 0 ? thread.last.at : nil,
-            last: lastLine(of: thread)
+            last: members.flatMap { lastLine(of: thread, members: $0) }
         )
     }
 

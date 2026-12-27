@@ -130,7 +130,7 @@ public struct ChannelScreenView: View {
             switch shown {
             case .threads:
                 Watching(session, [.threads, .me, .connection]) { store in
-                    let page = ChannelPage(store.channelScreen(channel.id, now: Date()), name: channel.name)
+                    let page = ChannelPage(store.channelScreen(channel.id, now: Date(), lastLines: true), name: channel.name)
                     content(page)
                 }
             case .board:
