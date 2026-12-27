@@ -264,15 +264,14 @@ public final class LocalRunnerChatExecutor implements RunnerChatExecutor {
     requireOpen();
     var mcpPath = mcpConfigProvider.get().apply(project, workspace);
     var effectiveLaunch =
-        mcpPath != null && !mcpPath.isBlank()
-            ? new HarnessChat.Launch(
-                launch.mode(),
-                launch.model(),
-                launch.resumeSessionId(),
-                launch.reads(),
-                launch.stored(),
-                mcpPath)
-            : launch;
+        new HarnessChat.Launch(
+            launch.mode(),
+            launch.model(),
+            launch.resumeSessionId(),
+            launch.reads(),
+            launch.stored(),
+            mcpPath != null && !mcpPath.isBlank() ? mcpPath : null,
+            true);
     var argv = harness.chat().orElseThrow().argv(effectiveLaunch);
     var subscriptionMode = !effectiveLaunch.stored();
     var socketPath = companySocket ? companySocketPathProvider.get().apply(sessionId) : null;

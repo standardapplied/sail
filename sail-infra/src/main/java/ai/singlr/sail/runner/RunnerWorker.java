@@ -235,7 +235,16 @@ public final class RunnerWorker implements RunnerClient.RpcHandler, AutoCloseabl
       var workspace = requireWorkspace(params);
       var threadId = optionalString(params, "thread_id");
       if (!threadId.isBlank()) {
-        proxy.openSession(sessionId, threadId, project, workspace);
+        try {
+          proxy.openSession(sessionId, threadId, project, workspace);
+        } catch (Exception failed) {
+          try {
+            chats.finish(Map.of("session", sessionId, "thread_id", threadId));
+          } catch (Exception ignored) {
+            // best-effort rollback of registered session
+          }
+          throw failed;
+        }
       }
     }
     return result;

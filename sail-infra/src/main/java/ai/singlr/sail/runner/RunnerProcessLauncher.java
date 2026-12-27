@@ -6,7 +6,9 @@
 package ai.singlr.sail.runner;
 
 import ai.singlr.sail.engine.ContainerExec;
+import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.SubscriptionEnv;
+import ai.singlr.sail.mainloop.CompanySocketClient;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.BufferedWriter;
 import java.io.InputStreamReader;
@@ -14,6 +16,7 @@ import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -64,7 +67,14 @@ final class RunnerProcessLauncher {
     } else {
       inner = spec.argv();
     }
-    return ContainerExec.asDevUser(instance, ContainerExec.DEV_WORKSPACE, Map.of(), inner);
+    var containerEnv = new LinkedHashMap<String, String>();
+    for (var key : List.of(CompanySocketClient.SOCKET_ENV, HarnessChat.DISABLE_CLAUDEAI_MCP_ENV)) {
+      var val = spec.env().get(key);
+      if (val != null && !val.isBlank()) {
+        containerEnv.put(key, val);
+      }
+    }
+    return ContainerExec.asDevUser(instance, ContainerExec.DEV_WORKSPACE, containerEnv, inner);
   }
 
   static void scrubRunnerCredentials(Map<String, String> env) {

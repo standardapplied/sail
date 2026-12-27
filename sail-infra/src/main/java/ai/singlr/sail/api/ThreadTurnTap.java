@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnItems;
@@ -218,14 +219,18 @@ final class ThreadTurnTap implements ChatLog.Tap {
                       session,
                       request.id(),
                       new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of())));
-      case DENY ->
-          executor.execute(
-              () ->
-                  asks.autoAnswer(
-                      session,
-                      request.id(),
-                      new ChatWire.Reply(
-                          ChatWire.Decision.DENY, "Denied by MCP tool policy.", List.of())));
+      case DENY -> {
+        var denyReason =
+            HarnessChat.isDisallowedPersonalConnector(request)
+                ? "Personal account connectors are disabled in company threads."
+                : "Denied by MCP tool policy.";
+        executor.execute(
+            () ->
+                asks.autoAnswer(
+                    session,
+                    request.id(),
+                    new ChatWire.Reply(ChatWire.Decision.DENY, denyReason, List.of())));
+      }
       case ASK_INBOX -> {
         asked(session, request);
         if (threadId != null) {

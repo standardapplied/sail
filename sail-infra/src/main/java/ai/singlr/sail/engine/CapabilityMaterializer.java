@@ -75,24 +75,28 @@ public final class CapabilityMaterializer {
    * runner materialization without running any local container commands.
    */
   public Bundle renderBundle(String channelId) {
-    return renderBundle(channelId, null, false);
+    return renderBundle(channelId, null, false, Set.of());
   }
 
   /**
    * Renders a pure-data {@link Bundle} of effective skills (including the acting person's personal
-   * skills when {@code personalAllowed}) and optional {@code mcp.json} for remote runner
-   * materialization.
+   * skills when {@code personalAllowed}, excluding any {@code excludedBuiltIns}) and optional
+   * {@code mcp.json} for remote runner materialization.
    */
-  public Bundle renderBundle(String channelId, String personId, boolean personalAllowed) {
+  public Bundle renderBundle(
+      String channelId, String personId, boolean personalAllowed, Set<String> excludedBuiltIns) {
+    var excluded = Objects.requireNonNullElse(excludedBuiltIns, Set.<String>of());
     var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
     var effectiveIntegrations = integrations.effectiveForChannel(channelId);
-    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations);
+    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations, excluded);
     var mcpFp = computeMcpFingerprint(effectiveIntegrations);
     var renderedSkills = new LinkedHashMap<String, String>();
     for (var skill : effectiveSkills) {
       renderedSkills.put(skill.slug(), renderSkillMd(skill));
     }
-    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+    var activeBuiltIns = new TreeMap<>(builtInSkills);
+    activeBuiltIns.keySet().removeAll(excluded);
+    for (var builtIn : activeBuiltIns.entrySet()) {
       renderedSkills.putIfAbsent(
           builtIn.getKey(), renderBuiltInSkillMd(builtIn.getKey(), builtIn.getValue()));
     }
@@ -106,7 +110,9 @@ public final class CapabilityMaterializer {
    */
   public String fingerprint(String channelId) {
     return computeFingerprint(
-        skills.effectiveForChannel(channelId), integrations.effectiveForChannel(channelId));
+        skills.effectiveForChannel(channelId),
+        integrations.effectiveForChannel(channelId),
+        Set.of());
   }
 
   /** Returns whether {@code container} currently has a materialized {@code mcp.json} file. */
@@ -146,7 +152,7 @@ public final class CapabilityMaterializer {
   public Outcome materializeContainer(
       ShellExec shell, String container, Harness harness, String channelId, boolean force)
       throws IOException, InterruptedException, TimeoutException {
-    return materializeContainer(shell, container, harness, channelId, null, false, force);
+    return materializeContainer(shell, container, harness, channelId, null, false, force, Set.of());
   }
 
   public Outcome materializeContainer(
@@ -156,11 +162,13 @@ public final class CapabilityMaterializer {
       String channelId,
       String personId,
       boolean personalAllowed,
-      boolean force)
+      boolean force,
+      Set<String> excludedBuiltIns)
       throws IOException, InterruptedException, TimeoutException {
+    var excluded = Objects.requireNonNullElse(excludedBuiltIns, Set.<String>of());
     var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
     var effectiveIntegrations = integrations.effectiveForChannel(channelId);
-    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations);
+    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations, excluded);
     var mcpFp = computeMcpFingerprint(effectiveIntegrations);
     var key = container + ":" + harness.yamlName();
     if (!force && fp.equals(lastFingerprints.get(key))) {
@@ -172,7 +180,9 @@ public final class CapabilityMaterializer {
       var rendered = renderSkillMd(skill);
       addSkill(byName, stageSkills, skill.slug(), rendered);
     }
-    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+    var activeBuiltIns = new TreeMap<>(builtInSkills);
+    activeBuiltIns.keySet().removeAll(excluded);
+    for (var builtIn : activeBuiltIns.entrySet()) {
       if (!byName.containsKey(builtIn.getKey())) {
         addSkill(
             byName,
@@ -275,12 +285,16 @@ public final class CapabilityMaterializer {
   }
 
   private String computeFingerprint(
-      List<Skill> effectiveSkills, List<EffectiveIntegration> effectiveIntegrations) {
+      List<Skill> effectiveSkills,
+      List<EffectiveIntegration> effectiveIntegrations,
+      Set<String> excludedBuiltIns) {
     var sb = new StringBuilder();
     for (var s : effectiveSkills) {
       sb.append("S:").append(s.slug()).append(':').append(s.contentSha256()).append('\n');
     }
-    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+    var activeBuiltIns = new TreeMap<>(builtInSkills);
+    activeBuiltIns.keySet().removeAll(excludedBuiltIns);
+    for (var builtIn : activeBuiltIns.entrySet()) {
       sb.append("B:")
           .append(builtIn.getKey())
           .append(':')
@@ -327,9 +341,7 @@ public final class CapabilityMaterializer {
     if (baseObj instanceof Map<?, ?> base) {
       base.forEach((k, v) -> merged.put(String.valueOf(k), String.valueOf(v)));
     }
-    if (secrets != null) {
-      merged.putAll(secrets);
-    }
+    merged.putAll(Objects.requireNonNullElse(secrets, Map.of()));
     return merged;
   }
 

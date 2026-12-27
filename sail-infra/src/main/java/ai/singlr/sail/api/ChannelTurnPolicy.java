@@ -9,8 +9,10 @@ import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
 import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ChatItem;
+import ai.singlr.sail.engine.ContainerSailBinary;
 import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.routine.RoutineStore;
@@ -197,15 +199,33 @@ final class ChannelTurnPolicy implements TurnPolicy {
       String harness,
       boolean force) {
     var skillOwnerId = threadId == null ? null : personalSkillOwner(threadId);
+    var sharedComputer =
+        threadId != null
+            && db.read(
+                () ->
+                    db.queryOne(
+                            "SELECT shared FROM thread_computers WHERE thread_id = ?1",
+                            row -> row.integer(0) != 0,
+                            threadId)
+                        .orElse(false));
     if (runners != null && registry != null && threadId != null) {
       var runnerOpt = RunnerRpc.assignedRunner(runners, threadId);
       if (runnerOpt.isPresent()) {
         return prepareRemoteTurn(
-            runnerOpt.get(), threadId, channelId, skillOwnerId, project, workspace, harness, force);
+            runnerOpt.get(),
+            threadId,
+            channelId,
+            skillOwnerId,
+            project,
+            workspace,
+            harness,
+            force,
+            sharedComputer);
       }
     }
     var container = project + "-" + workspace;
-    var mcpChanged = prepareLocalTurn(channelId, skillOwnerId, container, harness, force);
+    var mcpChanged =
+        prepareLocalTurn(channelId, skillOwnerId, container, harness, force, sharedComputer);
     TurnPersonAuth.seedLocal(
         shell,
         TurnPersonAuth.resolveStore(db, personAuth),
@@ -222,10 +242,15 @@ final class ChannelTurnPolicy implements TurnPolicy {
       String project,
       String workspace,
       String harness,
-      boolean force) {
+      boolean force,
+      boolean sharedComputer) {
     var mcpChanged = false;
     if (materializer != null) {
-      var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null);
+      var excludedBuiltIns =
+          sharedComputer
+              ? java.util.Set.of("sail-company", "sail-office")
+              : java.util.Set.<String>of();
+      var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null, excludedBuiltIns);
       var key = runner.id() + ":" + project + "/" + workspace + ":" + harness;
       var prevFp = remoteFingerprints.get(key);
       var prevMcp = remoteMcpFingerprints.get(key);
@@ -302,18 +327,42 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   @Override
   public boolean prepareTurn(String channelId, String container, String harness, boolean force) {
-    return prepareLocalTurn(channelId, null, container, harness, force);
+    return prepareLocalTurn(channelId, null, container, harness, force, false);
   }
 
   private boolean prepareLocalTurn(
-      String channelId, String ownerId, String container, String harness, boolean force) {
+      String channelId,
+      String ownerId,
+      String container,
+      String harness,
+      boolean force,
+      boolean sharedComputer) {
     if (materializer == null || shell == null) {
       return false;
     }
     try {
+      var excludedBuiltIns = java.util.Set.<String>of();
+      if (sharedComputer || !ContainerSailBinary.ensureAvailableForCompanySkill(shell, container)) {
+        excludedBuiltIns = java.util.Set.of("sail-company", "sail-office");
+        if (!sharedComputer) {
+          System.err.println(
+              "  [turn] Warning: "
+                  + ContainerSailBinary.CONTAINER_BINARY_PATH
+                  + " is unavailable in "
+                  + container
+                  + "; withholding sail-company and sail-office skills.");
+        }
+      }
       return materializer
           .materializeContainer(
-              shell, container, Harnesses.of(harness), channelId, ownerId, ownerId != null, force)
+              shell,
+              container,
+              Harnesses.of(harness),
+              channelId,
+              ownerId,
+              ownerId != null,
+              force,
+              excludedBuiltIns)
           .mcpChanged();
     } catch (IOException | TimeoutException e) {
       throw new ApiException(
@@ -459,6 +508,9 @@ final class ChannelTurnPolicy implements TurnPolicy {
   }
 
   private Decision decidePermission(String threadId, ChatItem.Permission permission) {
+    if (HarnessChat.isDisallowedPersonalConnector(permission)) {
+      return Decision.DENY;
+    }
     var approvalPolicy = RoutineSummaries.approvalPolicyForThread(db, threadId);
     if (permission.kind() == ChatItem.ToolKind.MCP) {
       var channelId =
