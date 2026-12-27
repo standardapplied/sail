@@ -3,9 +3,10 @@ import SwiftUI
 
 /// Sail's mark drawing itself, as the Mac's `BrandMark(.drawing)` draws it and from the same numbers (``BrandGlyph``,
 /// ``BrandCycle``): no tile, the 100-unit box the mark's side, the sigma in the secondary ink drawing itself and leaving while the
-/// short line over it flares in full ink. It stands for a wait that owns the screen. It draws only while it is on screen and the
-/// app is in front; under Reduce Motion, and where its wait ended (`still`), it holds still and whole. `held` holds it at that part
-/// of its cycle, whatever the motion: a frame of it. VoiceOver hears `label` as work under way.
+/// short line over it flares at its full strength (``Look/flare``), which is the mark's own (owner, 27 Dec). It stands for a wait
+/// that owns the screen. It draws only while it is on screen and the app is in front; under Reduce Motion, and where its wait
+/// ended (`still`), it holds still and whole. `held` holds it at that part of its cycle, whatever the motion: a frame of it.
+/// VoiceOver hears `label` as work under way.
 public struct DrawingMark: View {
     let side: Double
     let label: String
@@ -60,7 +61,7 @@ public struct DrawingMark: View {
             style: StrokeStyle(lineWidth: BrandGlyph.sigmaStroke * unit, lineCap: .round, lineJoin: .round)
         )
         context.stroke(
-            path(BrandGlyph.line), with: .color(Color(look.text).opacity(frame.lineOpacity)),
+            path(BrandGlyph.line), with: .color(Color(Look.flare).opacity(frame.lineOpacity)),
             style: StrokeStyle(lineWidth: BrandGlyph.lineStroke * unit, lineCap: .round, lineJoin: .round)
         )
     }

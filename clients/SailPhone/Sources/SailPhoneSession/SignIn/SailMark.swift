@@ -21,7 +21,7 @@ struct SailMark: View {
             }
             let ink = GraphicsContext.Shading.color(Color(look.onInverse))
             context.stroke(line(BrandGlyph.sigma), with: ink, style: StrokeStyle(lineWidth: BrandGlyph.sigmaStroke * unit, lineCap: .round, lineJoin: .round))
-            context.stroke(line(BrandGlyph.line), with: .color(Color(look.accent)), style: StrokeStyle(lineWidth: BrandGlyph.lineStroke * unit, lineCap: .round, lineJoin: .round))
+            context.stroke(line(BrandGlyph.line), with: .color(Color(Look.flare)), style: StrokeStyle(lineWidth: BrandGlyph.lineStroke * unit, lineCap: .round, lineJoin: .round))
         }
         .frame(width: side, height: side)
         .accessibilityHidden(true)

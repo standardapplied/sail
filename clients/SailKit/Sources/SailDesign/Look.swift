@@ -107,6 +107,11 @@ public struct Look: Equatable, Sendable {
         diffAdd: Tint(0x0A7E3A, alpha: 0.10), diffDel: Tint(0xB21F41, alpha: 0.10)
     )
 
+    /// Flare at its full strength, the website's `--sail-flare`, the same on a light ground and a dark one: for a mark that carries no
+    /// words (the short line of Sail's own mark, still or drawing itself). Words and badges in flare use ``accent``, which is the
+    /// deeper step on a light ground so they stay readable (owner, 27 Dec).
+    public static let flare = RGB(0xFC4926)
+
     public static let dark = Look(
         isDark: true, palette: .dark, chrome: RGB(0x0A0E11), panel: RGB(0x101419), surface: RGB(0x151A1F), surfacePop: RGB(0x1D2227), field: Tint(0xF6F1E9, alpha: 0.03),
         text: Tint(0xF6F1E9), textSecondary: Tint(0xF6F1E9, alpha: 0.72), textTertiary: Tint(0xF6F1E9, alpha: 0.58),

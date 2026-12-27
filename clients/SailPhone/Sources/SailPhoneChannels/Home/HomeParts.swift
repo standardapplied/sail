@@ -61,7 +61,7 @@ struct HomeTileView: View {
 
     private var name: some View {
         Text(HomeWords.title(of: tile))
-            .sailText(lit ? .label.weighted(.semibold) : .label)
+            .sailText(lit ? .small.weighted(.semibold) : .small.weighted(.medium))
             .foregroundStyle(Color(look.text))
             .padding(.top, Look.Space.s)
     }
@@ -70,10 +70,10 @@ struct HomeTileView: View {
     @ViewBuilder
     private var counted: some View {
         if let count {
-            Text(count).sailText(.small).foregroundStyle(Color(look.textSecondary)).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(count).sailText(.micro).foregroundStyle(Color(look.textSecondary)).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true)
         } else {
             let bar = RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: 56, height: 10)
-            Text(" ").sailText(.small).overlay(alignment: .leading) { bar }
+            Text(" ").sailText(.micro).overlay(alignment: .leading) { bar }
         }
     }
 
