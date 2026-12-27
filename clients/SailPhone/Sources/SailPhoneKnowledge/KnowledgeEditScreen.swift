@@ -28,6 +28,7 @@ struct KnowledgeEditScreen: View {
     let launch: KnowledgeLaunch
     @State private var draft: KnowledgeDraft?
     @State private var editing: MarkdownEditing?
+    @State private var plain: PlainTextEditing?
     @State private var asksDiscard = false
     @State private var moreShown = false
     @State private var failure: String?
@@ -40,7 +41,6 @@ struct KnowledgeEditScreen: View {
     @State private var canRedo = false
     @State private var launched = false
     @State private var watcher = EditWatcher()
-    @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -146,18 +146,13 @@ struct KnowledgeEditScreen: View {
         .task { if draft == nil { await load() } }
     }
 
-    /// A file that is not Markdown, in the code face with the system's keyboard and nothing over it.
-    private var raw: some View {
-        TextEditor(text: Binding(get: { self.draft?.text ?? "" }, set: { self.draft?.text = $0 }))
-            .sailMono(.code)
-            .foregroundStyle(Color(look.text))
-            .scrollContentBackground(.hidden)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .focused($focused)
-            .padding(.horizontal, Look.Space.m)
-            .accessibilityLabel(name)
-            .accessibilityIdentifier("knowledge-editor")
+    /// A file that is not Markdown: UIKit's text view in the code face with the system's keyboard and nothing over it, its words kept as
+    /// given (``PlainTextEditing``).
+    @ViewBuilder private var raw: some View {
+        if let plain {
+            PlainEditorView(editing: plain)
+                .accessibilityLabel(name)
+        }
     }
 
     /// The editor's More: the other way to edit a Markdown file, and Discard changes (asked first).
@@ -207,6 +202,7 @@ struct KnowledgeEditScreen: View {
     }
 
     private func redress() {
+        plain?.dress(look: look, traits: UITraitCollection.current)
         guard let editing else { return }
         let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
         Task { await editing.redress(dress) }
@@ -221,12 +217,12 @@ struct KnowledgeEditScreen: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarLeading)
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button { if let editing { editing.undo() } else { undo?.undo() } } label: { EditGlyph(symbol: .undo) }
+            Button { if let editing { editing.undo() } else { (plain?.view.undoManager ?? undo)?.undo() } } label: { EditGlyph(symbol: .undo) }
                 .disabled(!(editing?.canUndo ?? canUndo))
                 .tip("Undo")
                 .accessibilityLabel("Undo")
                 .accessibilityIdentifier("knowledge-undo")
-            Button { if let editing { editing.redo() } else { undo?.redo() } } label: { EditGlyph(symbol: .redo) }
+            Button { if let editing { editing.redo() } else { (plain?.view.undoManager ?? undo)?.redo() } } label: { EditGlyph(symbol: .redo) }
                 .disabled(!(editing?.canRedo ?? canRedo))
                 .tip("Redo")
                 .accessibilityLabel("Redo")
@@ -325,7 +321,7 @@ struct KnowledgeEditScreen: View {
         do throws(SailError) {
             switch Self.opening(try await client.send(Self.reading(file)), scope: scope) {
             case let .draft(made): arrived(made)
-            case let .closed(words): (draft, editing, closed) = (nil, nil, words)
+            case let .closed(words): (draft, editing, plain, closed) = (nil, nil, nil, words)
             }
         } catch {
             failure = KnowledgeSaid.words(error)
@@ -336,8 +332,7 @@ struct KnowledgeEditScreen: View {
         var made = made
         if !launched, let typed = launch.typed { made.text = typed }
         draft = made
-        if markdown { openRich(made.text) }
-        focused = launch.typed == nil && !markdown
+        if markdown { openRich(made.text) } else { openPlain(made.text) }
         guard !launched else { return }
         launched = true
         if launch.saves { save() }
@@ -367,9 +362,22 @@ struct KnowledgeEditScreen: View {
         }
     }
 
+    /// Any other file's editor: its words as given, a change told to the draft once.
+    private func openPlain(_ words: String) {
+        let made = plain ?? PlainTextEditing()
+        made.touched = { [draft = $draft] in
+            guard let held = draft.wrappedValue, !held.changed || held.step == .saving else { return }
+            draft.wrappedValue?.touch()
+        }
+        made.open(words, look: look, traits: UITraitCollection.current)
+        plain = made
+        if launch.typed == nil { made.view.becomeFirstResponder() }
+    }
+
     private func steps() {
-        canUndo = undo?.canUndo == true
-        canRedo = undo?.canRedo == true
+        let steps = plain?.view.undoManager ?? undo
+        canUndo = steps?.canUndo == true
+        canRedo = steps?.canRedo == true
     }
 
     private func leave() {
@@ -399,7 +407,7 @@ struct KnowledgeEditScreen: View {
 
     private func send() {
         guard var held = draft, Self.sends(editing), let client = hub.reach() else { return }
-        if let editing, held.changed { held.text = editing.text }
+        if held.changed, let words = editing?.text ?? plain?.text { held.text = words }
         let write = held.save()
         draft = held
         guard let write else { return }

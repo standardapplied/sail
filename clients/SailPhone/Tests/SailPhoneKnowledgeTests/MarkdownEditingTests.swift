@@ -235,17 +235,49 @@ import UIKit
         #expect(!editing.canUndo && editing.text == "ab")
     }
 
-    /// An exact read (WIRE.md 4zw, AA6) opens as it was stored, a final line break, none, CRLF and an empty file alike, and a word
-    /// typed at the end of its first line changes that line alone: every other byte goes back to the server as it came.
+    /// The bytes rule through every editor (WIRE.md 4zw, AA6): a file read exactly opens as it was stored (a final line break, none, CRLF,
+    /// an empty file), a save of it untouched writes nothing, and a word typed at the end of its first line changes that line alone in
+    /// what the save sends. It fails where an editor rewrites a byte the person did not touch.
     @Test(arguments: ["# Sales Decisions\n\n- Offer annual billing on Team.\n", "Team\r\n- b\r\n", "Team\n- b", ""])
-    func anExactReadOpensByteForByteAndATypedWordTouchesItsLineAlone(stored: String) async {
-        let (editing, touched) = await opened(stored)
-        #expect(editing.text == stored && touched() == 0)
-        let first = (stored as NSString).range(of: "Team")
-        editing.view.selectedRange = NSRange(location: first.location == NSNotFound ? 0 : first.location + first.length, length: 0)
-        editing.view.insertText("s")
+    func everyEditorSavesOnlyTheBytesThePersonTouched(stored: String) async {
         let expected = stored.isEmpty ? "s" : stored.replacingOccurrences(of: "Team", with: "Teams")
-        #expect(editing.text == expected)
+        let first = (stored as NSString).range(of: "Team")
+        let caret = NSRange(location: first.location == NSNotFound ? 0 : first.location + first.length, length: 0)
+        for mode in [MarkdownMode.rich, .text] {
+            let (editing, touched) = await opened(stored, mode: mode)
+            #expect(editing.text == stored && touched() == 0, "\(mode) opens the bytes as stored")
+            #expect(saved(stored, editor: editing.text) == nil, "\(mode) untouched saves nothing")
+            editing.view.selectedRange = caret
+            editing.view.insertText("s")
+            #expect(saved(stored, editor: editing.text) == expected, "\(mode) changes the typed line alone")
+        }
+        let plain = PlainTextEditing()
+        var told = 0
+        plain.touched = { told += 1 }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.addSubview(plain.view)
+        plain.view.frame = window.bounds
+        plain.open(stored, look: .light, traits: UITraitCollection(userInterfaceStyle: .light))
+        #expect(plain.text == stored && told == 0, "the plain editor opens the bytes as stored")
+        #expect(saved(stored, editor: plain.text) == nil)
+        plain.view.selectedRange = caret
+        plain.view.insertText("s")
+        #expect(saved(stored, editor: plain.text) == expected && told == 1, "the plain editor changes the typed line alone")
+    }
+
+    /// The plain editor changes no word unasked: smart quotes, dashes and insert-delete, autocorrection, spell check and capitals are off.
+    @Test func thePlainEditorChangesNoWordUnasked() {
+        let view = PlainTextEditing().view
+        #expect(view.smartQuotesType == .no && view.smartDashesType == .no && view.smartInsertDeleteType == .no)
+        #expect(view.autocorrectionType == .no && view.spellCheckingType == .no && view.autocapitalizationType == .none)
+    }
+
+    /// What a draft of `stored` sends with the editor's words in it, nil for nothing.
+    private func saved(_ stored: String, editor words: String) -> String? {
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: stored)
+        draft.touch()
+        draft.text = words
+        return draft.save()?.content
     }
 
     @Test func theEditorReadsItsFileExactly() {
