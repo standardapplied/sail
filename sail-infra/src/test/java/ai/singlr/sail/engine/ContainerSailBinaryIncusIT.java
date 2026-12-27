@@ -153,7 +153,7 @@ class ContainerSailBinaryIncusIT extends AbstractIncusIT {
                   "hello",
                   ThreadStore.Visibility.CHANNEL,
                   List.of(),
-                  "claude-code")
+                  null)
               .value();
       var scope =
           new CompanyActionScope(

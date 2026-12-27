@@ -430,6 +430,10 @@ class RemoteApiTurnsCoverageTest {
         integrations.detachFromChannel(sam, channelId, mcp.id(), true);
         assertTrue(policy.prepareTurn(threadId, channelId, "acme", "ws-1", "claude-code", false));
         assertEquals(2, prepareCalls.get());
+        // Shared remote computer (shared = 1) exercises excluded built-ins path cleanly
+        db.execute("UPDATE thread_computers SET shared = 1 WHERE thread_id = ?1", threadId);
+        assertFalse(policy.prepareTurn(threadId, channelId, "acme", "ws-1", "claude-code", true));
+        db.execute("UPDATE thread_computers SET shared = 0 WHERE thread_id = ?1", threadId);
         // Prepare RPC error throws CONTAINER_ERROR
         failPrepare.set(true);
         assertThrows(
