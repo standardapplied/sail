@@ -23,8 +23,12 @@ struct KnowledgeEditScreen: View {
     let scope: KnowledgeScope
     let file: String?
     let path: String
+    let person: String
     let launch: KnowledgeLaunch
     @State private var draft: KnowledgeDraft?
+    @State private var editing: MarkdownEditing?
+    @State private var asksDiscard = false
+    @State private var moreShown = false
     @State private var failure: String?
     @State private var asksLeave = false
     @State private var asksReplace = false
@@ -38,25 +42,36 @@ struct KnowledgeEditScreen: View {
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
     @Environment(\.undoManager) private var undo
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var name: String {
         DiffFacts.split(path).name
     }
 
+    /// A Markdown file is edited as rich text or as its Markdown text; any other file as its raw text.
+    private var markdown: Bool {
+        KnowledgeKind(path) == .markdown
+    }
+
     var body: some View {
+        asks(framed)
+            .accessibilityIdentifier("knowledge-edit-page")
+    }
+
+    /// What the page shows: the editor under any notice, or why the file is not read, or its loading shape.
+    private var page: some View {
         VStack(spacing: 0) {
             if let draft {
                 notice(draft)
-                TextEditor(text: Binding(get: { self.draft?.text ?? "" }, set: { self.draft?.text = $0 }))
-                    .sailMono(.code)
-                    .foregroundStyle(Color(look.text))
-                    .scrollContentBackground(.hidden)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focused)
-                    .padding(.horizontal, Look.Space.m)
-                    .accessibilityLabel(name)
-                    .accessibilityIdentifier("knowledge-editor")
+                if let editing {
+                    MarkdownEditorView(editing: editing, barAlways: launch.barAlways)
+                        .ignoresSafeArea(.keyboard)
+                        .opacity(editing.opened ? 1 : 0)
+                        .accessibilityLabel(name)
+                } else {
+                    raw
+                }
             } else if let failure {
                 KnowledgeLack(title: KnowledgeWords.fileUnread, words: failure, action: Said.tryAgain) { Task { await load() } }
                 Spacer()
@@ -67,6 +82,11 @@ struct KnowledgeEditScreen: View {
                 Spacer()
             }
         }
+    }
+
+    /// The page in its bar, its More menu over it, the discard asked and the link sheet.
+    private var framed: some View {
+        page
         .easesSteps(on: draft?.notice)
         .easesSteps(on: draft?.refusal)
         .background(Color(look.surface).ignoresSafeArea())
@@ -74,6 +94,23 @@ struct KnowledgeEditScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
+        .overlay(alignment: .topTrailing) { moreMenu }
+        .confirmationDialog(MarkdownWords.discardAsk, isPresented: $asksDiscard, titleVisibility: .visible) {
+            Button(MarkdownWords.discard, role: .destructive) { discardChanges() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(MarkdownWords.discardNote)
+        }
+        .sheet(item: Binding(get: { editing?.linkAsk }, set: { editing?.linkAsk = $0 })) { ask in
+            MarkdownLinkSheet(ask: ask) { address in editing?.link(address, for: ask) }
+        }
+    }
+
+    /// What the page asks and hears: the person's look and type size, the undo's steps, leaving, replacing, using theirs.
+    private func asks(_ framed: some View) -> some View {
+        framed
+        .onChange(of: scheme) { _, _ in redress() }
+        .onChange(of: typeSize) { _, _ in redress() }
         .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidCloseUndoGroup)) { _ in steps() }
         .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in steps() }
         .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in steps() }
@@ -101,7 +138,72 @@ struct KnowledgeEditScreen: View {
         .onAppear(perform: guardWords)
         .onDisappear { if let shell { shell.releaseUnsaved(watcher) } }
         .task { if draft == nil { await load() } }
-        .accessibilityIdentifier("knowledge-edit-page")
+    }
+
+
+    /// A file that is not Markdown, in the code face with the system's keyboard and nothing over it.
+    private var raw: some View {
+        TextEditor(text: Binding(get: { self.draft?.text ?? "" }, set: { self.draft?.text = $0 }))
+            .sailMono(.code)
+            .foregroundStyle(Color(look.text))
+            .scrollContentBackground(.hidden)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .focused($focused)
+            .padding(.horizontal, Look.Space.m)
+            .accessibilityLabel(name)
+            .accessibilityIdentifier("knowledge-editor")
+    }
+
+    /// The editor's More: the other way to edit a Markdown file, and Discard changes (asked first).
+    @ViewBuilder private var moreMenu: some View {
+        if moreShown {
+            ZStack(alignment: .topTrailing) {
+                Color.clear.contentShape(Rectangle()).onTapGesture { moreShown = false }.accessibilityHidden(true)
+                EditorMenu(groups: moreRows) { id in picked(id) }
+                    .padding(.trailing, Look.Space.l)
+                    .padding(.top, Look.Space.xs)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("knowledge-edit-menu")
+            }
+        }
+    }
+
+    private var moreRows: [[EditorMenuRow]] {
+        var first: [EditorMenuRow] = []
+        if let editing {
+            let rich = editing.mode == .rich
+            first.append(EditorMenuRow(id: "mode", symbol: rich ? .code : .docText, title: rich ? MarkdownWords.editAsMarkdown : MarkdownWords.editAsRich))
+        }
+        let discard = [EditorMenuRow(id: "discard", symbol: .close, title: MarkdownWords.discard, destroys: true)]
+        return first.isEmpty ? [discard] : [first, discard]
+    }
+
+    private func picked(_ id: String) {
+        moreShown = false
+        switch id {
+        case "mode":
+            guard let editing else { return }
+            let next: MarkdownMode = editing.mode == .rich ? .text : .rich
+            EditorModeMemory.remember(next, for: person)
+            Task { await editing.show(next) }
+        case "discard":
+            if draft?.changed == true { asksDiscard = true } else { dismiss() }
+        default:
+            break
+        }
+    }
+
+    /// The person let their changes go: the page goes back, the file as it was saved.
+    private func discardChanges() {
+        shell?.releaseUnsaved(watcher)
+        dismiss()
+    }
+
+    private func redress() {
+        guard let editing else { return }
+        let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
+        Task { await editing.redress(dress) }
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
@@ -113,21 +215,39 @@ struct KnowledgeEditScreen: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarLeading)
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button { undo?.undo() } label: { EditGlyph(symbol: .undo) }
-                .disabled(!canUndo)
+            Button { if let editing { editing.undo() } else { undo?.undo() } } label: { EditGlyph(symbol: .undo) }
+                .disabled(!(editing?.canUndo ?? canUndo))
                 .tip("Undo")
                 .accessibilityLabel("Undo")
                 .accessibilityIdentifier("knowledge-undo")
-            Button { undo?.redo() } label: { EditGlyph(symbol: .redo) }
-                .disabled(!canRedo)
+            Button { if let editing { editing.redo() } else { undo?.redo() } } label: { EditGlyph(symbol: .redo) }
+                .disabled(!(editing?.canRedo ?? canRedo))
                 .tip("Redo")
                 .accessibilityLabel("Redo")
                 .accessibilityIdentifier("knowledge-redo")
         }
         ToolbarItem(placement: .principal) {
-            BarTitle(name).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                BarTitle(name)
+                if let editing {
+                    Text(editing.mode == .rich ? MarkdownWords.editing : MarkdownWords.markdown)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
         }
         .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { moreShown.toggle() } label: { BarSymbol.more.image }
+                .disabled(draft == nil)
+                .tip(KnowledgeWords.more)
+                .accessibilityLabel(KnowledgeWords.more)
+                .accessibilityIdentifier("knowledge-edit-more")
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) {
             SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true, action: save)
         }
@@ -214,10 +334,28 @@ struct KnowledgeEditScreen: View {
         var made = made
         if !launched, let typed = launch.typed { made.text = typed }
         draft = made
-        focused = launch.typed == nil
+        if markdown { openRich(made.text) }
+        focused = launch.typed == nil && !markdown
         guard !launched else { return }
         launched = true
         if launch.saves { save() }
+    }
+
+    /// A Markdown file's editor, opened in the person's last choice of rich text or Markdown text on this device.
+    private func openRich(_ words: String) {
+        let made = editing ?? MarkdownEditing(mode: launch.mode ?? EditorModeMemory.mode(for: person))
+        made.touched = { [draft = $draft] in draft.wrappedValue?.touch() }
+        made.saves = { save() }
+        editing = made
+        let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
+        Task {
+            await made.open(words, dress: dress)
+            if launch.typed == nil || launch.select != nil { made.view.becomeFirstResponder() }
+            if let select = launch.select { made.select(select) }
+            if launch.styles { made.stylesShown = true }
+            if launch.linking { made.perform(.link) }
+            if launch.moreMenu { moreShown = true }
+        }
     }
 
     private func steps() {
@@ -247,6 +385,7 @@ struct KnowledgeEditScreen: View {
 
     private func send() {
         guard var held = draft else { return }
+        if let editing, held.changed { held.text = editing.text }
         let write = held.save()
         draft = held
         guard let write, let client = hub.reach() else { return }

@@ -134,7 +134,7 @@ public struct MarkdownEditor {
     }
 
     /// `words` with the file's line break for each `\n` in it.
-    func broken(_ words: String) -> String {
+    public func broken(_ words: String) -> String {
         let breaks = lineBreak
         guard breaks != "\n", words.contains("\n") else { return words }
         return words.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: breaks)

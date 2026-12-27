@@ -20,6 +20,11 @@ public enum TouchIcon {
     public static let barWide = 11.0
     /// A symbol in a bar that is tall with a base under it (Share): the smallest step, at which its height is ``barBox``.
     public static let barUpright = TouchFont.SymbolSize.xs
+    /// A letter's symbol in a bar (bold, italic), whose ink is a capital's height: the largest step brings it to ``barBox``.
+    public static let barLetter = TouchFont.SymbolSize.xxl
+    /// A symbol twice as wide as it is tall (the code chevrons): drawn at these points so its width is ``barBox``. No step is this
+    /// small; it serves only here.
+    public static let barFlat = 9.5
     /// The weight of a symbol in a bar: at ``bar`` its stroke is the design's line icons' beside it (about 1.6).
     public static let barWeight = TextWeight.medium
     /// The weight of a wide symbol, one heavier: a symbol's stroke follows its point size, and at ``barWide`` the bar's weight drew
@@ -52,6 +57,10 @@ public enum BarSymbolShape: CaseIterable, Sendable {
     case wide
     /// Tall with a base under it, the box filled top to bottom (Share): at the tall step it stood 21 tall.
     case upright
+    /// A letter, a capital's height (bold, italic).
+    case letter
+    /// Twice as wide as tall and thin (the code chevrons).
+    case flat
 
     /// The points the symbol is drawn at.
     public var points: Double {
@@ -60,14 +69,16 @@ public enum BarSymbolShape: CaseIterable, Sendable {
         case .tall: TouchIcon.barTall.rawValue
         case .wide: TouchIcon.barWide
         case .upright: TouchIcon.barUpright.rawValue
+        case .letter: TouchIcon.barLetter.rawValue
+        case .flat: TouchIcon.barFlat
         }
     }
 
     /// The weight it is drawn at, which keeps its stroke the bar's.
     public var weight: TextWeight {
         switch self {
-        case .square, .tall, .upright: TouchIcon.barWeight
-        case .wide: TouchIcon.barWideWeight
+        case .square, .tall, .upright, .letter: TouchIcon.barWeight
+        case .wide, .flat: TouchIcon.barWideWeight
         }
     }
 }
@@ -86,13 +97,22 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case search = "magnifyingglass"
     /// Edit, on a knowledge file's page. Its stroke runs corner to corner, so it is drawn at the tall step to fill the box.
     case edit = "pencil"
+    /// The editor's formatting bar: bold, italic, a bulleted list, a checklist, a link, code.
+    case bold
+    case italic
+    case bullets = "list.bullet"
+    case checklist = "checkmark.square"
+    case link
+    case code = "chevron.left.forwardslash.chevron.right"
 
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
         case .back, .edit: .tall
-        case .share: .upright
-        case .newThread, .more, .search: .square
+        case .share, .link: .upright
+        case .bold, .italic: .letter
+        case .code: .flat
+        case .newThread, .more, .search, .bullets, .checklist: .square
         }
     }
 

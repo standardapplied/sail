@@ -140,6 +140,11 @@ public struct KnowledgeDraft: Equatable, Sendable {
         bytes = sizeBytes.map { KnowledgeBytes(content: content, sizeBytes: $0) } ?? .exact
     }
 
+    /// The person typed in an editor that keeps the words itself (the rich editor): marked changed, the words given at the save.
+    public mutating func touch() {
+        if !edited { edited = true }
+    }
+
     /// The person typed something.
     public var changed: Bool {
         edited
@@ -157,6 +162,10 @@ public struct KnowledgeDraft: Equatable, Sendable {
         let over = notice?.to ?? revision
         switch bytes {
         case .exact:
+            if file != nil, text == original {
+                edited = false
+                return nil
+            }
             step = .saving
             return .whole(content: text, over: over)
         case let .lines(lineBreak):

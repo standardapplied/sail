@@ -124,6 +124,7 @@ let package = Package(
             dependencies: [
                 "SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailPhoneComputer", "SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"),
                 kit("SailDesign"), kit("SailPanels"), kit("SailSession"),
+                kit("SailVT"),
             ],
             swiftSettings: strict
         ),
@@ -236,6 +237,7 @@ let package = Package(
             dependencies: [
                 "SailPhoneKnowledge", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailKitTestSupport"),
                 kit("SailPanels"), kit("SailSession"),
+                kit("SailDesign"),
             ],
             swiftSettings: strict
         ),

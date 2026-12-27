@@ -29,7 +29,7 @@ public struct DemoKnowledge: DemoScript {
 
     /// The ids of files a frame opens (`-place knowledge-file:ID`).
     public enum Known {
-        public static let pricing = "knw_demo_pricing", accounts = "knw_demo_accounts", agents = "knw_demo_agents", decisions = "knw_demo_decisions"
+        public static let pricing = "knw_demo_pricing", accounts = "knw_demo_accounts", agents = "knw_demo_agents", decisions = "knw_demo_decisions", launch = "knw_demo_launch"
     }
 
     private let mode: Mode
@@ -222,6 +222,7 @@ public struct DemoKnowledge: DemoScript {
         File(id: "knw_demo_northwind", scope: "company", path: "customers/northwind.md", by: "Codex", hours: 5, protected: false, text: "# Northwind\n\n120 seats, annual.", revision: 7),
         File(id: "knw_demo_contoso", scope: "company", path: "customers/contoso.md", by: "Mira Kim", hours: 30, protected: false, text: "# Contoso\n\n64 seats.", revision: 3),
         File(id: "knw_demo_fabrikam", scope: "company", path: "customers/fabrikam.md", by: "Codex", hours: 52, protected: false, text: "# Fabrikam\n\n48 seats.", revision: 2),
+        File(id: Known.launch, scope: "company", path: "playbooks/launch.md", by: "Mira Kim", hours: 6, protected: false, text: launchText, revision: 3),
         File(id: "knw_demo_renewal", scope: "company", path: "playbooks/renewal.md", by: "Chief of Staff", hours: 8, protected: false, text: "# Renewal\n\nStart 60 days out.", revision: 5),
         File(id: "knw_demo_onboarding", scope: "company", path: "playbooks/onboarding.md", by: "Ada Lovelace", hours: 200, protected: false, text: "# Onboarding\n\nA call in week one.", revision: 2),
     ]
@@ -251,6 +252,25 @@ public struct DemoKnowledge: DemoScript {
     ## Discounts
 
     Discounts apply at 50 seats. Anything above 15% needs Ada.
+    """
+
+    private static let launchText = """
+    # Launch checklist
+
+    Before a plan goes live, _every_ box below is ticked.
+
+    - [x] Price agreed with **Ada**
+    - [ ] Terms sent to the account
+    - [ ] Billing set up in [the portal](https://billing.example.com)
+
+    | Plan  | Seats | Price |
+    |-------|------:|------:|
+    | Team  |    20 |   $20 |
+    | Scale |    50 |   $34 |
+
+    > Ask Ada before any discount above 15%.
+
+    Run `sail company knowledge read pricing.md` to check.
     """
 
     private static let agentsText = """

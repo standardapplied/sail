@@ -44,7 +44,7 @@ import Testing
         let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
             if case let .folder(folder) = entry { folder } else { nil }
         }
-        #expect(folders.map(\.detail) == ["3 files", "2 files", "4 files"] && folders.map(\.locked) == [false, false, true])
+        #expect(folders.map(\.detail) == ["3 files", "3 files", "4 files"] && folders.map(\.locked) == [false, false, true])
     }
 
     @Test func aFileIsReadAWindowOfLinesAtATimeAsItScrolls() async {
