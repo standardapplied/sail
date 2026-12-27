@@ -34,6 +34,15 @@ import Testing
         #expect(read.content.split(separator: "\n", omittingEmptySubsequences: false).count == 4)
     }
 
+    /// The exact read (WIRE.md 4zw, AA6): the stored bytes verbatim, its final line break kept, never a window.
+    @Test func anExactReadIsTheStoredBytesWithTheirFinalBreak() async throws {
+        let read = try await client("knowledge-file-read-raw").send(.exactKnowledgeFile(file))
+        #expect(read.raw && read.content.utf8.count == read.file.sizeBytes && read.content.hasSuffix("rollout.\n"))
+        #expect(Endpoint<KnowledgeRead>.exactKnowledgeFile(file).request.path == "/v1/knowledge/\(file)?raw=true")
+        let windowed = try await client("knowledge-file-read").send(.knowledgeFile(file))
+        #expect(!windowed.raw, "a windowed read says nothing of raw")
+    }
+
     @Test func aWriteOverAnotherRevisionSaysWhoChangedItAndTheRevisionItIsAt() async throws {
         let written = try await client("knowledge-file-conflict").writeKnowledge(
             try .writeKnowledge(.channel(channel), path: "decisions.md", content: "stale overwrite", expectedRevision: 1)
@@ -80,6 +89,63 @@ import Testing
         let hunk = try #require(diff.hunks.first)
         #expect(diff.additions == 1 && diff.deletions == 0 && diff.changed)
         #expect(hunk.lines.map(\.op) == [.known(.context), .known(.context), .known(.context), .known(.add)] && hunk.newCount == 4)
+    }
+
+    /// A file's versions (WIRE.md 4zw, AA1): newest first, each by its author, with its summary ("" where none was given).
+    @Test func aFilesVersionsAreNewestFirstEachByItsAuthor() async throws {
+        let versions = try await client("knowledge-revisions").send(.knowledgeRevisions(file))
+        #expect(versions.fileID == file && versions.revisions.map(\.revision) == [2, 1])
+        let newest = try #require(versions.revisions.first)
+        let made = try instant("2026-12-26T10:01:00.000Z")
+        #expect(newest.authorName == "Bob" && newest.summary == "Add SSO commitment" && newest.createdAt == made && newest.lineCount == 4)
+    }
+
+    /// Restoring a version (WIRE.md 4zw, AA2) writes it back as a new revision, and answers the file at it.
+    @Test func aVersionRestoredIsTheFilesNewestRevision() async throws {
+        let restored = try await client("knowledge-file-restored-revision").send(try .restoreKnowledge(file, revision: 1))
+        #expect(restored.file.revision == 5 && restored.file.lineCount == 3)
+        #expect(try Endpoint<KnowledgeSaved>.restoreKnowledge(file, revision: 1).request.path == "/v1/knowledge/\(file):restore")
+    }
+
+    /// One level of a scope (WIRE.md 4zw, AA3): its folders with how many files each holds under it, protected ones said, then its
+    /// own files; a page's cursor and the folders' cap only where there are.
+    @Test func aLevelListsItsFoldersWithTheirCountsThenItsFiles() async throws {
+        let level = try await client("knowledge-list-depth1").send(.knowledgeLevel(.company))
+        #expect(level.folders.map(\.path) == ["playbooks", "policies"] && level.folders.map(\.fileCount) == [1, 1])
+        #expect(level.folders.map(\.protected) == [false, true] && !level.foldersTruncated && level.nextCursor == nil)
+        #expect(level.files.map(\.path) == ["handbook.md"])
+        let deeper = Endpoint<KnowledgeLevel>.knowledgeLevel(.channel("c1"), prefix: "docs/", cursor: "c2", limit: 200).request.path
+        #expect(deeper == "/v1/knowledge?scope=channel&channel_id=c1&prefix=docs/&depth=1&limit=200&cursor=c2")
+    }
+
+    /// How many files each scope holds (WIRE.md 4zw, AA5): the company's and the caller's own, and each channel holding any.
+    @Test func theCountsSayEachScopesFiles() async throws {
+        let counts = try await client("knowledge-counts").send(.knowledgeCounts)
+        #expect(counts.company == 3 && counts.person == 1 && counts.channels == [channel: 2])
+        #expect(counts.count(.company) == 3 && counts.count(.mine) == 1 && counts.count(.channel(channel)) == 2 && counts.count(.channel("gone")) == 0)
+    }
+
+    /// Rows added to a table (WIRE.md 4zw, AA8): each in the header's order, the file answered at its new revision; a duplicate skipped
+    /// is said only where there was one; a row of the wrong width refused in the server's words.
+    @Test func rowsAddedToATableAnswerTheFileAndAWrongWidthIsRefused() async throws {
+        let added = try await client("knowledge-file-appended-rows-plain").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["3", "Initech"]], summary: "Add Initech lead"))
+        #expect(added.appendedLines == 1 && added.skippedDuplicates == nil && added.file.revision == 3)
+        do {
+            _ = try await client("refusal-knowledge-append-bad-columns").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
+            Issue.record("a row of the wrong width is refused")
+        } catch let SailError.refused(refusal) {
+            #expect(refusal.code == .known(.invalidRequest) && refusal.message == "Appended row has 3 columns; expected 2.")
+        }
+    }
+
+    /// A rename (WIRE.md 4zw, AA2) sends the revision the file was read at and answers it at its new path and revision; a delete answers
+    /// when it went to the trash.
+    @Test func aRenameAnswersTheFileAtItsNewPathAndADeleteWhenItWent() async throws {
+        let renamed = try await client("knowledge-file-renamed").send(try .renameKnowledge(file, to: "archive/decisions.md", expectedRevision: 3))
+        #expect(renamed.file.path == "archive/decisions.md" && renamed.file.revision == 4)
+        let deleted = try await client("knowledge-file-deleted").send(.deleteKnowledge(file))
+        let went = try instant("2026-12-26T10:04:00.000Z")
+        #expect(deleted.id == file && deleted.deletedAt == went)
     }
 
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {

@@ -1,19 +1,34 @@
 import Foundation
 import SailAPI
 
-/// The demo's knowledge (WIRE.md 4zu), which the goldens record one file of: the company's, the first channel's and the person's own,
-/// answered in the recorded shapes (`knowledge-list`, `knowledge-file-read`, `knowledge-grep`, `knowledge-diff`, a write's
-/// `knowledge-file-created`, its `knowledge-file-conflict` and `refusal-knowledge-protected`). The files and their words are plainly
-/// made up. How the lists answer (`-knowledge`) and how a save does (`-knowledge-save`) are the launch's.
+/// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
+/// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
+/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions`, a write's `knowledge-file-created`, its
+/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision`, rows added as
+/// `knowledge-file-appended-rows-plain` or refused as `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a
+/// delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
+/// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
+/// how an exact read does (`-knowledge-read`) are the launch's.
 public struct DemoKnowledge: DemoScript {
     /// The lists: every scope's files; none; never answered; refused.
     public enum Mode: String, Sendable {
         case full, empty, loading, failed
     }
 
-    /// A save: taken; never answered; refused for someone else's write between; refused as protected.
+    /// A save, and a restore of a version: taken; never answered; refused for someone else's write between; refused as protected.
     public enum Save: String, Sendable {
         case ok, hangs, conflict, refused
+    }
+
+    /// An exact read: as the server sends it; without `raw` (an older server's windowed answer); of files past the phone's editing
+    /// ceiling.
+    public enum Reading: String, Sendable {
+        case exact, windowed, large
+    }
+
+    /// A file's history: every version since its first; only its first; never answered; refused.
+    public enum History: String, Sendable {
+        case many, one, loading, failed
     }
 
     struct File {
@@ -34,13 +49,20 @@ public struct DemoKnowledge: DemoScript {
 
     private let mode: Mode
     private let save: Save
+    private let history: History
+    private let reading: Reading
     /// Every window of a file past its first is refused, for a frame of a next window that failed.
     private let moreFails: Bool
     private let now: @Sendable () -> Date
 
-    public init(mode: Mode = .full, save: Save = .ok, moreFails: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        mode: Mode = .full, save: Save = .ok, history: History = .many, reading: Reading = .exact, moreFails: Bool = false,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.mode = mode
         self.save = save
+        self.history = history
+        self.reading = reading
         self.moreFails = moreFails
         self.now = now
     }
@@ -53,15 +75,20 @@ public struct DemoKnowledge: DemoScript {
         switch (request.method, path) {
         case (.get, "/v1/knowledge"): return await list(query)
         case (.get, "/v1/knowledge/grep"): return grep(query)
+        case (.get, "/v1/knowledge/counts"): return counts()
         case (.put, "/v1/knowledge/file"): return await write(request, goldens)
+        case (.post, "/v1/knowledge/file:append"): return await append(request, goldens)
         default: break
         }
         let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
         guard let id = rest.first else { return nil }
+        if request.method == .post, rest.count == 1, id.hasSuffix(":restore") { return await restore(String(id.dropLast(":restore".count)), goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
+        case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
+        case (.patch, 1): return await rename(id, request)
         default: return nil
         }
     }
@@ -74,15 +101,47 @@ public struct DemoKnowledge: DemoScript {
         case .failed:
             return object(["error": ["code": "unavailable", "message": "The server could not read knowledge just now.", "field_errors": []]], status: 503)
         case .empty:
-            return object(["files": []])
+            return object(query["depth"] == "1" ? ["folders": [], "files": []] : ["files": []])
         case .full:
             let scope = Self.scope(query)
             let prefix = query["prefix"] ?? ""
             let words = query["q"]?.lowercased()
             let held = Self.files.filter { $0.scope == scope && $0.path.hasPrefix(prefix) }
+            if query["depth"] == "1" { return level(held, under: prefix) }
             let found = words.map { (typed: String) -> [File] in held.filter { $0.path.lowercased().contains(typed) || $0.text.lowercased().contains(typed) } } ?? held
             return object(["files": found.sorted { $0.path < $1.path }.map(row)])
         }
+    }
+
+    /// How many files each scope holds (WIRE.md 4zw, AA5): the demo's channel files are the first channel's.
+    private func counts() -> HTTPResponse {
+        let held = mode == .full ? Self.files : []
+        let count = { (scope: String) -> Int in held.filter { $0.scope == scope }.count }
+        let channels = count("channel") > 0 ? [Self.channel: count("channel")] : [:]
+        return object(["company": count("company"), "person": count("person"), "channels": channels])
+    }
+
+    /// One level under `prefix` (WIRE.md 4zw, AA3): the folders right under it, each counted at any depth and protected where every
+    /// file of it is, then the files right under it.
+    private func level(_ held: [File], under prefix: String) -> HTTPResponse {
+        var counts: [String: (count: Int, protected: Bool)] = [:]
+        var files: [File] = []
+        for file in held {
+            let rest = file.path.dropFirst(prefix.count)
+            guard let slash = rest.firstIndex(of: "/") else {
+                files.append(file)
+                continue
+            }
+            let path = prefix + rest[..<slash]
+            let was = counts[path] ?? (0, true)
+            counts[path] = (was.count + 1, was.protected && file.protected)
+        }
+        let folders = counts.keys.sorted().map { (path: String) -> [String: Any] in
+            var folder: [String: Any] = ["path": path, "file_count": counts[path]?.count ?? 0]
+            if counts[path]?.protected == true { folder["protected"] = true }
+            return folder
+        }
+        return object(["folders": folders, "files": files.sorted { $0.path < $1.path }.map(row)])
     }
 
     private func grep(_ query: [String: String]) -> HTTPResponse? {
@@ -106,6 +165,13 @@ public struct DemoKnowledge: DemoScript {
             return object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
         }
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
+        if query["raw"] == "true" {
+            var exact: [String: Any] = [
+                "file": row(file), "content": file.text, "start_line": 1, "end_line": lines.count, "total_lines": lines.count, "truncated": false,
+            ]
+            if reading != .windowed { exact["raw"] = true }
+            return object(exact)
+        }
         let start = max(1, Int(query["start_line"] ?? "") ?? 1)
         if moreFails, start > 1 {
             return object(["error": ["code": "unavailable", "message": "The server is busy; try again in a moment.", "field_errors": []]], status: 503)
@@ -136,6 +202,86 @@ public struct DemoKnowledge: DemoScript {
             "file_id": id, "path": file?.path ?? "pricing.md", "from": 4, "to": 5, "changed": true, "additions": 1, "deletions": 1, "hunks": [hunk],
             "unified": "", "schema_version": 1,
         ]
+    }
+
+    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no summary.
+    private static let authors: [(id: String, name: String, summary: String)] = [
+        (DemoThreads.chief, "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "Ada Lovelace", "Raised Team to $20"),
+        (DemoThreads.codex, "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "Mira Kim", "Discount rule"), (DemoThreads.bob, "Ada Lovelace", ""),
+    ]
+
+    private func revisions(_ id: String) async -> HTTPResponse? {
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
+        switch history {
+        case .loading:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .failed:
+            return object(["error": ["code": "unavailable", "message": "The server could not read this file's history just now.", "field_errors": []]], status: 503)
+        case .one, .many:
+            let oldest = history == .one ? file.revision : 1
+            let versions = (oldest ... file.revision).reversed().map { (number: Int) -> [String: Any] in
+                let author = Self.authors[(file.revision - number) % Self.authors.count]
+                let at = now().addingTimeInterval(-(file.hours + Double(file.revision - number) * 30) * 3600)
+                return [
+                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_name": author.name,
+                    "summary": number == 1 ? "Created" : author.summary, "created_at": stamp(at),
+                ]
+            }
+            return object(["file_id": id, "revisions": versions])
+        }
+    }
+
+    /// Rows added to a table (WIRE.md 4zw, AA8): the file a line longer at its next revision; refused as the recorded wrong width is.
+    private func append(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
+        let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+        guard let file = Self.files.first(where: { $0.path == sent["path"] as? String }) else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            return try? goldens.exchange("refusal-knowledge-append-bad-columns").response
+        case .ok:
+            let rows = sent["rows"] as? [[String]] ?? []
+            let lines = rows.map { $0.joined(separator: ",") }
+            let made = File(
+                id: file.id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected,
+                text: ([file.text] + lines).joined(separator: "\n"), revision: file.revision + 1
+            )
+            return object(["file": row(made), "appended_lines": rows.count])
+        }
+    }
+
+    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused where the path is taken.
+    private func rename(_ id: String, _ request: HTTPRequest) async -> HTTPResponse? {
+        let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+        guard let file = Self.files.first(where: { $0.id == id }), let path = sent["path"] as? String else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            let words = "Knowledge path '\(path)' is already in use."
+            return object(["error": ["code": "conflict", "message": words, "field_errors": []]], status: 409)
+        case .ok:
+            let made = File(id: id, scope: file.scope, path: path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+            return object(["file": row(made)])
+        }
+    }
+
+    private func restore(_ id: String, _ goldens: DemoGoldens) async -> HTTPResponse? {
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            return try? goldens.exchange("refusal-knowledge-protected").response
+        case .ok:
+            let made = File(id: id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+            return object(["file": row(made)])
+        }
     }
 
     private func write(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
@@ -171,7 +317,7 @@ public struct DemoKnowledge: DemoScript {
     private func row(_ file: File) -> [String: Any] {
         let at = stamp(now().addingTimeInterval(-file.hours * 3600))
         var row: [String: Any] = [
-            "id": file.id, "scope": file.scope, "path": file.path, "size_bytes": file.text.utf8.count,
+            "id": file.id, "scope": file.scope, "path": file.path, "size_bytes": reading == .large ? 600_000 : file.text.utf8.count,
             "line_count": file.text.split(separator: "\n", omittingEmptySubsequences: false).count, "revision": file.revision, "protected": file.protected,
             "created_by": "fde_demo", "created_by_name": file.by, "created_at": at, "updated_by": "fde_demo", "updated_by_name": file.by, "updated_at": at,
         ]

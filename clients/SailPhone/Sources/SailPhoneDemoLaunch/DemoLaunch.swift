@@ -164,9 +164,17 @@ import SailTouchChat
 ///                                 the first channel's; knowledge-folder:PREFIX a folder of the company's over it (policies/); and
 ///                                 over it knowledge-file:ID a file (``DemoKnowledge/Known``: knw_demo_pricing, knw_demo_accounts,
 ///                                 knw_demo_agents, knw_demo_launch), knowledge-edit:ID its editor over the file, knowledge-diff:ID
-///                                 a change of it over the editor, knowledge-new:PATH a new file's editor
+///                                 a change of it over the editor, knowledge-new:PATH a new file's editor, knowledge-history:ID its
+///                                 history over the file, knowledge-version:ID its third version against its second over the history
+///                                 (knowledge-version-capped:ID as though the history were at the server's 50)
 ///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
-///     -knowledge-save ok|hangs|conflict|refused   how a save answers
+///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
+///     -knowledge-history many|one|loading|failed   how a file's history answers
+///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
+///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
+///                                 fields; -knowledge-row-adds presses Add
+///     -knowledge-read exact|windowed|large   how an exact read answers: as recorded, without raw, or every file past the editing ceiling
+///     -knowledge-rename NAME      a file's page opens with its rename asked and NAME typed; -knowledge-renames presses Rename
 ///     -knowledge-menu             the Knowledge page opens with its title's card up
 ///     -knowledge-search TEXT      the Knowledge page opens searching TEXT
 ///     -knowledge-new TEXT         the Knowledge page opens with New file's name asked and TEXT typed; -knowledge-create presses Create
@@ -259,6 +267,8 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-knowledge`, `-knowledge-save`: the demo's knowledge and how a save answers.
     public var knowledge = DemoKnowledge.Mode.full
     public var knowledgeSave = DemoKnowledge.Save.ok
+    public var knowledgeHistory = DemoKnowledge.History.many
+    public var knowledgeReading = DemoKnowledge.Reading.exact
     public var knowledgeMoreFails = false
     /// What the app is asked to open with.
     public var app = AppLaunch()
@@ -383,6 +393,15 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-styles": app.knowledge.styles = true
             case "-knowledge-link": app.knowledge.linking = true
             case "-knowledge-edit-menu": app.knowledge.moreMenu = true
+            case "-knowledge-history": knowledgeHistory = arguments.next().flatMap(DemoKnowledge.History.init(rawValue:)) ?? .many
+            case "-knowledge-restore": app.knowledge.restoreAsked = true
+            case "-knowledge-restores": app.knowledge.restores = true
+            case "-knowledge-add-row": app.knowledge.addsRow = true
+            case "-knowledge-row": app.knowledge.rowTyped = arguments.next().map { $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init) } ?? []
+            case "-knowledge-row-adds": app.knowledge.rowAdds = true
+            case "-knowledge-rename": app.knowledge.renameTyped = arguments.next()
+            case "-knowledge-renames": app.knowledge.renames = true
+            case "-knowledge-read": knowledgeReading = arguments.next().flatMap(DemoKnowledge.Reading.init(rawValue:)) ?? .exact
             default: break
             }
         }
@@ -524,7 +543,7 @@ public struct DemoLaunch: Equatable, Sendable {
     }
 
     /// `knowledge`, `knowledge:mine|channel`, `knowledge-folder:PREFIX`, `knowledge-file:ID`, `knowledge-edit:ID`, `knowledge-diff:ID`,
-    /// `knowledge-new:PATH`: Knowledge's pages, each over the one it is opened from.
+    /// `knowledge-new:PATH`, `knowledge-history:ID`, `knowledge-version:ID`: Knowledge's pages, each over the one it is opened from.
     private static func knowledge(_ name: String) -> PhoneLaunch.Place? {
         let parts = name.split(separator: ":", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
@@ -541,8 +560,20 @@ public struct DemoLaunch: Equatable, Sendable {
             let path = Self.knowledgePaths[arg] ?? "pricing.md"
             return .pages(top, [file, .knowledge(.edit(.company, file: arg, path: path)), .knowledge(.diff(file: arg, path: path, from: 4, to: 5))])
         case "knowledge-new": return .over(top, .knowledge(.edit(.company, file: nil, path: arg)))
+        case "knowledge-history": return .pages(top, [file, .knowledge(.history(Self.knowledgeNamed(arg)))])
+        case "knowledge-version", "knowledge-version-capped":
+            let named = Self.knowledgeNamed(arg)
+            let capped = parts[0] == "knowledge-version-capped"
+            let shown = KnowledgeVersion(from: 2, to: 3, detail: "Ada Lovelace · Yesterday", newest: 4, capped: capped, restores: true)
+            let version = PhoneDestination.knowledge(.version(named, shown))
+            return .pages(top, [file, .knowledge(.history(named)), version])
         default: return nil
         }
+    }
+
+    /// A demo file of the company's as the pages over it name it.
+    private static func knowledgeNamed(_ id: String) -> KnowledgeFileName {
+        KnowledgeFileName(scope: .company, id: id, path: Self.knowledgePaths[id] ?? "pricing.md", protected: id == DemoKnowledge.Known.agents)
     }
 
     /// The paths of the demo's files a launch opens the editor of.
@@ -598,7 +629,7 @@ public struct DemoLaunch: Equatable, Sendable {
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
-        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, moreFails: knowledgeMoreFails))
+        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

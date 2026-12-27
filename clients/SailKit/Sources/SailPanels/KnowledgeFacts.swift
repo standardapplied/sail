@@ -13,16 +13,24 @@ public enum KnowledgeWords {
     public static let unread = "Knowledge could not be read", fileUnread = "The file could not be read", gone = "This file is gone"
     public static let goneNote = "It was deleted or moved."
     public static let seeTheirChange = "See their change", theirChange = "Their change"
+    public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
+    public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
+    public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
+    public static let restoreNoteCapped = "It becomes the newest version. The server keeps \(KnowledgeRevisions.kept), so the oldest kept version goes."
+    public static let tooLargeToEdit = "This file is too large to edit on a phone."
+    public static let notExact = "The server did not send this file exactly, so it is not opened to edit."
+    public static let addRow = "Add row", add = "Add", adding = "Adding"
+    public static let rename = "Rename", renaming = "Renaming", renameTitle = "Rename file"
+    public static let foldersCut = "Only the first 500 folders are shown."
+    public static let kept = "The server keeps the last \(KnowledgeRevisions.kept) versions."
     public static let unchanged = "No changes"
     public static let leave = "Discard your changes?", leaveNote = "What you typed is not saved.", discard = "Discard", keepEditing = "Keep editing"
     public static let name = "Name", namePrompt = "pricing.md", nameTitle = "New file"
     public static let nameNote = "Ends in .md unless you give another kind."
     public static let inNames = "Files", inLines = "In files"
     public static let nothingFound = "Nothing found", showMore = "Show more", moreUnread = "The rest could not be read."
-    public static let tooLongToEdit = "This file is too long to edit on the phone."
     public static let replace = "Replace", useTheirs = "Use theirs", useTheirsNote = "Your text is discarded and their version opens."
     public static let replaceNote = "Your text takes the place of what they wrote."
-    public static let notPlaced = "This change cannot be saved safely here: the lines around it appear more than once in the file."
     public static let reserved = "Only company admins write this file."
     public static let badName = "A name cannot start with /, hold an empty part, . or .., or hidden characters."
     public static let longName = "That name is too long."
@@ -32,8 +40,13 @@ public enum KnowledgeWords {
 
     /// Who last changed a file and when, the parts there are alone: "Bob · 2 h ago".
     public static func line(_ file: KnowledgeFile, now: Date, timeZone: TimeZone) -> String {
-        let at = when(file.updatedAt, now: now, timeZone: timeZone)
-        guard let who = file.updatedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else { return at }
+        said(by: file.updatedByName, at: file.updatedAt, now: now, timeZone: timeZone)
+    }
+
+    /// Who did something and when, the parts there are alone: "Bob · 2 h ago", "Yesterday".
+    public static func said(by name: String?, at date: Date, now: Date, timeZone: TimeZone) -> String {
+        let at = when(date, now: now, timeZone: timeZone)
+        guard let who = name?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else { return at }
         return who + " · " + at
     }
 
@@ -70,7 +83,7 @@ public enum KnowledgeWords {
         return parts.year == calendar.component(.year, from: now) ? day : day + " \(parts.year ?? 0)"
     }
 
-    /// A folder's files, once every file of the scope is listed: "4 files", "1 file".
+    /// A folder's files, as the server counts them: "4 files", "1 file".
     public static func files(_ count: Int) -> String {
         count == 1 ? "1 file" : "\(count.formatted()) files"
     }
@@ -150,19 +163,25 @@ public enum KnowledgeName {
     /// The folder at the top whose every file only admins write.
     public static let reservedPrefix = "policies/"
 
+    /// The names the server keeps with no extension (WIRE.md 4zu: reserved, protected).
+    public static let extensionless: Set<String> = [".cursorrules", ".windsurfrules"]
+
     /// `typed` as a path under folder `prefix` (its trailing slash included, "" at the top), for a person who is an admin or not: the
-    /// path, ".md" added where it names no kind; or why the server would refuse it. This mirrors the server's rules (WIRE.md 4zu:
-    /// a relative POSIX path of at most 512 characters, of an allowed kind, with no control or format characters, and the protected
-    /// paths only admins write) so the person hears it before the editor opens; the server still decides.
-    public static func check(_ typed: String, under prefix: String = "", admin: Bool = false) -> Checked {
+    /// path, `.adding` put on where it names no kind (".md" for a new file; a renamed file's own; nothing where nil), a name that starts
+    /// with a dot kept as typed where `keepsDotfiles`; or why the server would refuse it. This mirrors the server's rules (WIRE.md 4zu:
+    /// a relative POSIX path of at most 512 characters, of an allowed kind or a reserved extensionless name, with no control or format
+    /// characters, and the protected paths only admins write) so the person hears it before anything is sent; the server still decides.
+    public static func check(_ typed: String, under prefix: String = "", admin: Bool = false, adding: String? = "md", keepsDotfiles: Bool = false) -> Checked {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return .empty }
         if malformed(prefix + name) { return .refused(KnowledgeWords.badName) }
         let leaf = name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
-        let named = leaf.contains(".") && !leaf.hasPrefix(".") ? name : name + ".md"
+        let kept = leaf.contains(".") && !leaf.hasPrefix(".") || leaf.hasPrefix(".") && keepsDotfiles
+        let named = kept ? name : adding.map { (added: String) -> String in name + "." + added } ?? name
         let path = prefix + named
         if path.count > longest { return .refused(KnowledgeWords.longName) }
-        guard allowed.contains(kind(of: named)) else { return .refused(KnowledgeWords.useAllowed) }
+        let leafNamed = named.split(separator: "/").last.map(String.init) ?? named
+        guard allowed.contains(kind(of: named)) || extensionless.contains(leafNamed.lowercased()) else { return .refused(KnowledgeWords.useAllowed) }
         if protected(path), !admin { return .refused(KnowledgeWords.reserved) }
         return .path(path)
     }
@@ -225,7 +244,8 @@ public struct KnowledgeReach: Equatable, Sendable {
 }
 
 /// Whose knowledge the page can show, as its title's card lists it: the company's and the person's own, then each of their channels in
-/// the order they are listed; the one shown marked. A file count is said nowhere: no list read gives one without a read per scope.
+/// the order they are listed; the one shown marked; each with how many files it holds where the counts are read (WIRE.md 4zw, AA5) and
+/// it holds any, else nothing.
 public struct KnowledgeScopes: Equatable, Sendable {
     public struct Item: Equatable, Identifiable, Sendable {
         public let id: String
@@ -233,20 +253,19 @@ public struct KnowledgeScopes: Equatable, Sendable {
         public let title: String
         public let symbol: Symbol
         public let isCurrent: Bool
+        public let value: String?
     }
 
     /// The company and the person's own, then the channels.
     public let groups: [[Item]]
 
-    public init(channels: [Channel], current: KnowledgeScope) {
-        let first = [
-            Item(id: Self.id(.company), scope: .company, title: KnowledgeWords.company, symbol: .company, isCurrent: current == .company),
-            Item(id: Self.id(.mine), scope: .mine, title: KnowledgeWords.mine, symbol: .lock, isCurrent: current == .mine),
-        ]
-        let listed = channels.map { (channel: Channel) -> Item in
-            let scope = KnowledgeScope.channel(channel.id)
-            return Item(id: Self.id(scope), scope: scope, title: channel.name, symbol: .hash, isCurrent: current == scope)
+    public init(channels: [Channel], current: KnowledgeScope, counts: KnowledgeCounts? = nil) {
+        func item(_ scope: KnowledgeScope, _ title: String, _ symbol: Symbol) -> Item {
+            let count = counts?.count(scope) ?? 0
+            return Item(id: Self.id(scope), scope: scope, title: title, symbol: symbol, isCurrent: current == scope, value: count > 0 ? count.formatted() : nil)
         }
+        let first = [item(.company, KnowledgeWords.company, .company), item(.mine, KnowledgeWords.mine, .lock)]
+        let listed = channels.map { (channel: Channel) -> Item in item(.channel(channel.id), channel.name, .hash) }
         groups = listed.isEmpty ? [first] : [first, listed]
     }
 
@@ -273,9 +292,8 @@ public struct KnowledgeScopes: Equatable, Sendable {
     }
 }
 
-/// A folder of knowledge as its page lists it, built from the flat paths of the files read under it: its folders first, then its files,
-/// each by name. A folder says how many files it holds, and is locked when every file of it is protected, only once every file of the
-/// scope under it is read (`complete`): a partial read could say either wrong. A file says who changed it last and when.
+/// One level of knowledge as its page lists it (WIRE.md 4zw, AA3): its folders first, each by its name, how many files it holds where it
+/// holds any, and locked where the server says it is protected; then its files by name, each saying who changed it last and when.
 public struct KnowledgeListing: Equatable, Sendable {
     public struct Folder: Equatable, Identifiable, Sendable {
         /// Its path, with its trailing slash: the prefix its own page lists.
@@ -308,25 +326,17 @@ public struct KnowledgeListing: Equatable, Sendable {
 
     public let entries: [Entry]
 
-    public init(_ files: [KnowledgeFile], under prefix: String, complete: Bool, now: Date, timeZone: TimeZone = .current) {
-        var folders: [String: (count: Int, locked: Bool)] = [:]
-        var rows: [Row] = []
-        for file in files where file.path.hasPrefix(prefix) {
-            let rest = file.path.dropFirst(prefix.count)
-            if let slash = rest.firstIndex(of: "/") {
-                let name = String(rest[..<slash])
-                let held = folders[name] ?? (0, true)
-                folders[name] = (held.count + 1, held.locked && file.protected)
-            } else {
-                let detail = KnowledgeWords.line(file, now: now, timeZone: timeZone)
-                rows.append(Row(id: file.id, name: String(rest), detail: detail, symbol: KnowledgeKind.symbol(file.path), locked: file.protected, file: file))
-            }
+    public init(folders: [KnowledgeLevel.Folder], files: [KnowledgeFile], now: Date, timeZone: TimeZone = .current) {
+        let named = folders.map { (folder: KnowledgeLevel.Folder) -> Folder in
+            let name = folder.path.split(separator: "/").last.map(String.init) ?? folder.path
+            let detail = folder.fileCount > 0 ? KnowledgeWords.files(folder.fileCount) : nil
+            return Folder(id: folder.path + "/", name: name, detail: detail, locked: folder.protected)
         }
-        let named = folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let shown = named.map { (name: String) -> Entry in
-            let held = folders[name] ?? (0, false)
-            let detail = complete ? KnowledgeWords.files(held.count) : nil
-            return .folder(Folder(id: prefix + name + "/", name: name, detail: detail, locked: complete && held.locked))
+        let shown = named.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map { (folder: Folder) -> Entry in .folder(folder) }
+        let rows = files.map { (file: KnowledgeFile) -> Row in
+            let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+            let detail = KnowledgeWords.line(file, now: now, timeZone: timeZone)
+            return Row(id: file.id, name: name, detail: detail, symbol: KnowledgeKind.symbol(file.path), locked: file.protected, file: file)
         }
         let sorted = rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         entries = shown + sorted.map { (row: Row) -> Entry in .file(row) }

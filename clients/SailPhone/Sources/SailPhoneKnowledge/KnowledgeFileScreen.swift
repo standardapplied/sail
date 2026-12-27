@@ -11,9 +11,10 @@ import SwiftUI
 /// One knowledge file, read (WIRE.md 4zu): its name over who changed it last and when in the bar, and a table's rows once every row is
 /// read; Markdown drawn block by block at a document's scale (``DocumentBlockView``), a comma- or tab-separated file as a table that is
 /// the page's own scroll both ways, anything else in the code face a line at a time; each parsed off the main actor as its windows of
-/// lines arrive, a quiet Show more at the foot while lines are left. Where the person may write it, one glass group at the bar's end:
-/// Edit, and More, which holds Delete (asked first: it goes to the server's trash for 30 days), busy in place while it runs. Read again
-/// when the stream says it changed; gone, said so.
+/// lines arrive, a quiet Show more at the foot while lines are left; a table the person may write has Add row at the page's foot, which
+/// asks the row on a sheet (``KnowledgeRowSheet``). One glass group at the bar's end: History, its versions; and where
+/// the person may write it, Edit, and More, which holds Rename (a sheet, ``KnowledgeRenameSheet``) and Delete (asked first: it goes to
+/// the server's trash for 30 days), busy in place while it runs. Read again when the stream says it changed; gone, said so.
 struct KnowledgeFileScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
@@ -29,6 +30,10 @@ struct KnowledgeFileScreen: View {
     @State private var moreAsked = false
     @State private var refusal: String?
     @State private var arrived = false
+    @State private var addingRow = false
+    @State private var rowAsked = false
+    @State private var renaming = false
+    @State private var renameAsked = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -51,7 +56,18 @@ struct KnowledgeFileScreen: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let refusal { PageLine(words: refusal, error: true).padding(.bottom, Look.Space.s).accessibilityIdentifier("knowledge-file-refused") }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
             .background(Color(look.surface).ignoresSafeArea())
+            .sheet(isPresented: $renaming) {
+                if let file {
+                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { renaming = false }
+                }
+            }
+            .sheet(isPresented: $addingRow) {
+                if let file, let columns = header {
+                    KnowledgeRowSheet(file: file, columns: columns, hub: hub, typed: launch.rowTyped, adds: launch.rowAdds) { addingRow = false }
+                }
+            }
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { bar(file, name: name) }
@@ -67,9 +83,18 @@ struct KnowledgeFileScreen: View {
                     moreAsked = true
                     read?.more()
                 }
+                if launch.renameTyped != nil, !renameAsked {
+                    renameAsked = true
+                    renaming = true
+                }
                 guard deletesOnRead else { return }
                 deletesOnRead = false
                 asksDelete = true
+            }
+            .onChange(of: header != nil) { _, has in
+                guard has, launch.addsRow, !rowAsked else { return }
+                rowAsked = true
+                addingRow = true
             }
             .onAppear {
                 hub.watch(session)
@@ -80,25 +105,72 @@ struct KnowledgeFileScreen: View {
 
     @ToolbarContentBuilder private func bar(_ file: KnowledgeFile?, name: String) -> some ToolbarContent {
         KnowledgeHead(title: name, detail: file.map { detail($0) })
-        if let file, reach.writes(protected: file.protected), read?.state == .read {
+        if let file, read?.state == .read {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
+                Button { shell?.push(.knowledge(.history(Self.named(file, scope: scope)))) } label: { BarSymbol.history.image }
                     .disabled(deleting)
-                    .tip(KnowledgeWords.edit)
-                    .accessibilityLabel(KnowledgeWords.edit)
-                    .accessibilityIdentifier("knowledge-edit")
-                Menu {
-                    Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
-                        .accessibilityIdentifier("knowledge-delete")
-                } label: {
-                    if deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+                    .tip(KnowledgeWords.history)
+                    .accessibilityLabel(KnowledgeWords.history)
+                    .accessibilityIdentifier("knowledge-history")
+                if reach.writes(protected: file.protected) {
+                    if KnowledgeDraft.edits(file) {
+                        Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
+                            .disabled(deleting)
+                            .tip(KnowledgeWords.edit)
+                            .accessibilityLabel(KnowledgeWords.edit)
+                            .accessibilityIdentifier("knowledge-edit")
+                    }
+                    more
                 }
-                .disabled(deleting)
-                .tip(KnowledgeWords.more)
-                .accessibilityLabel(deleting ? KnowledgeWords.deleting : KnowledgeWords.more)
-                .accessibilityIdentifier("knowledge-file-more")
             }
         }
+    }
+
+    /// A table's header, once its first window is parsed: the columns a row added holds.
+    private var header: [String]? {
+        Self.header(read?.shown)
+    }
+
+    /// The header of a table shown, where it names at least one column: an empty header row offers no row to add.
+    static func header(_ shown: KnowledgeShown?) -> [String]? {
+        guard case let .table(rows)? = shown, let first = rows.first else { return nil }
+        guard first.contains(where: { (cell: String) -> Bool in !cell.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
+        return first
+    }
+
+    /// Add row, the page's primary at its foot, on a table the person may write.
+    @ViewBuilder private func addRow(_ file: KnowledgeFile?) -> some View {
+        if let file, read?.state == .read, header != nil, reach.writes(protected: file.protected) {
+            Button { addingRow = true } label: { Text(KnowledgeWords.addRow).frame(maxWidth: .infinity) }
+                .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                .disabled(deleting)
+                .padding(.horizontal, Look.Space.l)
+                .padding(.top, Look.Space.s)
+                .padding(.bottom, Look.Space.s)
+                .background(Color(look.surface).ignoresSafeArea())
+                .accessibilityIdentifier("knowledge-add-row")
+        }
+    }
+
+    /// The file as the pages over it name it.
+    static func named(_ file: KnowledgeFile, scope: KnowledgeScope) -> KnowledgeFileName {
+        KnowledgeFileName(scope: scope, id: file.id, path: file.path, protected: file.protected)
+    }
+
+    /// More: what else the person may do to the file.
+    private var more: some View {
+        Menu {
+            Button(KnowledgeWords.rename, systemImage: Symbol.pencil.rawValue) { renaming = true }
+                .accessibilityIdentifier("knowledge-rename-open")
+            Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
+                .accessibilityIdentifier("knowledge-delete")
+        } label: {
+            if deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+        }
+        .disabled(deleting)
+        .tip(KnowledgeWords.more)
+        .accessibilityLabel(deleting ? KnowledgeWords.deleting : KnowledgeWords.more)
+        .accessibilityIdentifier("knowledge-file-more")
     }
 
     /// Who changed it and when, and how many rows a table holds once every row is read and parsed.

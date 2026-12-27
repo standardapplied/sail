@@ -6,7 +6,7 @@ import Testing
 
 /// What the knowledge pages say, from the recorded wire (WIRE.md 4zu): a folder's entries from flat paths, folders first; a row's line
 /// with only the parts there are; whose knowledge the title's card offers; who may write; a new file's name; a table's rows; and the
-/// raw editor's save, conflict and refusal.
+/// editor's exact save, conflict and refusal.
 @Suite struct KnowledgeFactsTests {
     private static let utc = TimeZone(identifier: "UTC") ?? .current
     private static let now = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-12-26T12:01:00.000Z")) ?? .distantPast
@@ -18,17 +18,17 @@ import Testing
         return try endpoint.decode(HTTPResponse(status: response["status"] as? Int ?? 200, body: body))
     }
 
-    private func file(_ path: String, protected: Bool = false, lines: Int = 4, by name: String? = "Bob", daysAgo: Double = 0) -> KnowledgeFile {
+    private func file(_ path: String, protected: Bool = false, lines: Int = 4, by name: String? = "Bob", daysAgo: Double = 0, size: Int = 10) -> KnowledgeFile {
         let at = Self.now.addingTimeInterval(-daysAgo * 86_400 - 7200)
         return KnowledgeFile(
-            id: "knw_" + path, scope: .known(.company), path: path, sizeBytes: 10, lineCount: lines, revision: 1, protected: protected,
+            id: "knw_" + path, scope: .known(.company), path: path, sizeBytes: size, lineCount: lines, revision: 1, protected: protected,
             createdBy: "fde_1", createdAt: at, updatedBy: "fde_2", updatedByName: name, updatedAt: at
         )
     }
 
     @Test func theRecordedFileIsARowSayingWhoChangedItAndWhen() throws {
         let page = try recorded("knowledge-list", .knowledge(.channel("c")))
-        let listing = KnowledgeListing(page.files, under: "", complete: page.nextCursor == nil, now: Self.now, timeZone: Self.utc)
+        let listing = KnowledgeListing(folders: [], files: page.files, now: Self.now, timeZone: Self.utc)
         guard case let .file(row)? = listing.entries.first else {
             Issue.record("the recorded file is a row")
             return
@@ -37,33 +37,29 @@ import Testing
         #expect(row.name == "decisions.md" && row.detail == "Bob · 2 h ago" && row.symbol == .docText && !row.locked)
     }
 
-    @Test func foldersComeFirstFromTheFlatPathsCountedOnlyOnceEveryFileIsRead() {
-        let files = [
-            file("policies/refunds.md", protected: true), file("policies/discounts.md", protected: true), file("customers/acme.md"),
-            file("customers/deep/northwind.md"), file("pricing.md"), file("AGENTS.md", protected: true), file("accounts.csv", lines: 413, by: "Codex", daysAgo: 1),
-        ]
-        let whole = KnowledgeListing(files, under: "", complete: true, now: Self.now, timeZone: Self.utc)
-        #expect(whole.entries.map(\.id) == [
-            "folder:customers/", "folder:policies/", "file:knw_accounts.csv", "file:knw_AGENTS.md", "file:knw_pricing.md",
-        ])
-        let folders = whole.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
+    /// One level as the server reads it (WIRE.md 4zw, AA3): its folders first, each counted where it holds files and locked where the
+    /// server says it is protected, then its own files by name.
+    @Test func aLevelListsItsFoldersCountedThenItsFiles() throws {
+        let level = try recorded("knowledge-list-depth1", .knowledgeLevel(.company))
+        let listing = KnowledgeListing(folders: level.folders, files: level.files, now: Self.now, timeZone: Self.utc)
+        #expect(listing.entries.map(\.id) == ["folder:playbooks/", "folder:policies/", "file:knw_00000000-0000-7000-8000-000000000188"])
+        let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
             if case let .folder(folder) = entry { folder } else { nil }
         }
-        #expect(folders.map(\.detail) == ["2 files", "2 files"] && folders.map(\.locked) == [false, true])
-        let rows = whole.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Row? in
-            if case let .file(row) = entry { row } else { nil }
+        #expect(folders.map(\.detail) == ["1 file", "1 file"] && folders.map(\.locked) == [false, true] && folders.map(\.name) == ["playbooks", "policies"])
+        let nested = [KnowledgeLevel.Folder(path: "customers/deep", fileCount: 0), KnowledgeLevel.Folder(path: "customers/acme", fileCount: 12)]
+        let files = [file("customers/pricing.md"), file("customers/AGENTS.md", protected: true), file("customers/accounts.csv", lines: 413, by: "Codex", daysAgo: 1)]
+        let deeper = KnowledgeListing(folders: nested, files: files, now: Self.now, timeZone: Self.utc)
+        #expect(deeper.entries.map(\.id) == [
+            "folder:customers/acme/", "folder:customers/deep/", "file:knw_customers/accounts.csv", "file:knw_customers/AGENTS.md", "file:knw_customers/pricing.md",
+        ])
+        let details = deeper.entries.map { (entry: KnowledgeListing.Entry) -> String? in
+            switch entry {
+            case let .folder(folder): folder.detail
+            case let .file(row): row.detail
+            }
         }
-        #expect(rows.map(\.detail) == ["Codex · Yesterday", "Bob · 2 h ago", "Bob · 2 h ago"], "rows are said by the file, once parsed")
-        #expect(rows.map(\.symbol) == [.sheet, .docText, .docText] && rows.map(\.locked) == [false, true, false])
-        let partial = KnowledgeListing(files, under: "", complete: false, now: Self.now, timeZone: Self.utc)
-        #expect(partial.entries.compactMap { (entry: KnowledgeListing.Entry) -> String?? in
-            if case let .folder(folder) = entry { folder.detail } else { nil }
-        } == [nil, nil], "a count is said only once every file is read")
-        #expect(partial.entries.compactMap { (entry: KnowledgeListing.Entry) -> Bool? in
-            if case let .folder(folder) = entry { folder.locked } else { nil }
-        } == [false, false], "nor a lock: a page not read may hold a file that is not protected")
-        let customers = KnowledgeListing(files, under: "customers/", complete: true, now: Self.now, timeZone: Self.utc)
-        #expect(customers.entries.map(\.id) == ["folder:customers/deep/", "file:knw_customers/acme.md"])
+        #expect(details == ["12 files", nil, "Codex · Yesterday", "Bob · 2 h ago", "Bob · 2 h ago"], "a folder holding nothing says nothing")
     }
 
     @Test func aRowSaysOnlyThePartsThereAre() {
@@ -83,6 +79,62 @@ import Testing
         #expect(scopes.scope("mine") == .mine && scopes.scope("channel:c1") == .channel("c1") && scopes.scope("gone") == nil)
         #expect(KnowledgeScopes(channels: [], current: .company).groups.count == 1, "no channels draws no empty group")
         #expect(KnowledgeScopes.name(.channel("c1"), channels: [deals]) == "# deals" && KnowledgeScopes.name(.mine, channels: []) == "Mine")
+    }
+
+    /// The card says a scope's count where it holds files, and nothing where it holds none or the counts are not read (WIRE.md 4zw, AA5).
+    @Test func theCardSaysAScopesCountOnlyWhereItHoldsFiles() throws {
+        let counts = try recorded("knowledge-counts", .knowledgeCounts)
+        let deals = Channel(id: "00000000-0000-7000-8000-000000000182", name: "deals", agentsPaused: false, unread: false)
+        let app = Channel(id: "c2", name: "app", agentsPaused: false, unread: false)
+        let counted = KnowledgeScopes(channels: [deals, app], current: .company, counts: counts)
+        #expect(counted.groups.map { $0.map(\.value) } == [["3", "1"], ["2", nil]])
+        let empty = KnowledgeScopes(channels: [deals], current: .company, counts: KnowledgeCounts(company: 0, person: 1_204))
+        #expect(empty.groups.map { $0.map(\.value) } == [[nil, "1,204"], [nil]])
+        #expect(KnowledgeScopes(channels: [deals], current: .company).groups.joined().allSatisfy { $0.value == nil })
+    }
+
+    /// A row to add to a table: one value a column in the header's order, sent once something is typed, busy while it goes, the
+    /// server's words kept where it is refused, and every value as typed.
+    @Test func aRowIsSentInTheHeadersOrderOnceSomethingIsTyped() {
+        var row = KnowledgeRowDraft(columns: ["account", "owner", "seats"])
+        #expect(row.values == ["", "", ""] && !row.saves && row.send() == nil, "nothing typed sends nothing")
+        row.values[1] = "  "
+        #expect(!row.saves, "spaces alone are nothing")
+        row.values = ["Initech", "Ada", " 12"]
+        #expect(row.saves && row.send() == [["Initech", "Ada", " 12"]] && row.step == .saving && !row.saves && row.send() == nil)
+        row.refused("Appended row has 3 columns; expected 2.")
+        #expect(row.step == .editing && row.refusal == "Appended row has 3 columns; expected 2." && row.values == ["Initech", "Ada", " 12"])
+        row.values[0] = "Initech Ltd"
+        #expect(row.refusal == nil, "typing again clears the refusal")
+        _ = row.send()
+        row.added()
+        #expect(row.step == .added)
+    }
+
+    /// A rename asks the file's name in its folder: sent only as a new path the server would take, busy while it goes, the server's
+    /// words kept where it is refused.
+    @Test func aRenameKeepsTheFolderAndSendsOnlyANewPathTheServerWouldTake() {
+        var rename = KnowledgeRenameDraft(path: "customers/acme.md", admin: false)
+        #expect(rename.typed == "acme.md" && rename.target == nil, "the name as it is renames nothing")
+        rename.typed = "acme-2025"
+        #expect(rename.target == "customers/acme-2025.md" && rename.note == nil)
+        rename.typed = "AGENTS.md"
+        #expect(rename.target == nil && rename.note == KnowledgeWords.reserved)
+        rename.typed = "acme.csv"
+        #expect(rename.send() == "customers/acme.csv" && rename.step == .saving && rename.send() == nil)
+        rename.refused("Knowledge path 'customers/acme.csv' is already in use.")
+        #expect(rename.step == .editing && rename.note == "Knowledge path 'customers/acme.csv' is already in use.")
+        rename.typed = "acme.txt"
+        #expect(rename.note == nil, "typing again lets the refusal go")
+        var table = KnowledgeRenameDraft(path: "sales/leads.csv", admin: false)
+        table.typed = "leads-2025"
+        #expect(table.target == "sales/leads-2025.csv", "a name with no kind keeps the file's own, never .md")
+        var dotted = KnowledgeRenameDraft(path: ".cursorrules", admin: true)
+        dotted.typed = ".windsurfrules"
+        #expect(dotted.target == ".windsurfrules", "a dotfile keeps its name")
+        dotted.typed = ".notes"
+        #expect(dotted.target == nil && dotted.note == KnowledgeWords.useAllowed)
+        #expect(KnowledgeName.check(".cursorrules") == .path(".cursorrules.md"), "a new file still gets .md")
     }
 
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
@@ -116,35 +168,31 @@ import Testing
         #expect(KnowledgeReach(role: .known(.admin)).makes(in: "policies/") && !KnowledgeReach(role: .known(.viewer)).makes(in: ""))
     }
 
-    /// The changed lines a partial save replaces: never empty, widened until unique in the file as stored.
-    @Test func theChangedLinesAreTheSmallestUniqueRunOfWholeLines() {
-        let file = "# Pricing\n\n- Team: $20\n- Scale: $34\n\nDone."
-        func span(_ edited: String, _ lineBreak: String = "\n") -> KnowledgeSpan.Found {
-            KnowledgeSpan.find(from: file, to: edited, lineBreak: lineBreak)
-        }
-        #expect(span(file) == .unchanged)
-        #expect(span("# Pricing\n\n- Team: $20\n- Scale: $30\n\nDone.") == .span(KnowledgeSpan(old: "- Scale: $34", new: "- Scale: $30")), "the middle")
-        #expect(span("Intro\n" + file) == .span(KnowledgeSpan(old: "# Pricing", new: "Intro\n# Pricing")), "inserted at the start")
-        #expect(span(file + "\nMore.") == .span(KnowledgeSpan(old: "Done.", new: "Done.\nMore.")), "inserted at the end")
-        #expect(span("# Pricing\n\n- Scale: $34\n\nDone.") == .span(KnowledgeSpan(old: "\n- Team: $20", new: "")), "a line taken away")
-        #expect(span("New\nfile") == .span(KnowledgeSpan(old: file, new: "New\nfile")), "the whole file replaced")
-        let repeated = "a\nx\nb\na\nx\nc"
-        #expect(KnowledgeSpan.find(from: repeated, to: "a\ny\nb\na\nx\nc") == .span(KnowledgeSpan(old: "a\nx\nb", new: "a\ny\nb")), "widened past a repeat")
-        #expect(KnowledgeSpan.find(from: "x\nx\nx", to: "x\nx\nx\nx") == .span(KnowledgeSpan(old: "x\nx\nx", new: "x\nx\nx\nx")), "at worst the whole")
-        #expect(KnowledgeSpan.find(from: "", to: "a") == .notUnique, "an empty read has nothing to place a change by")
-        #expect(span("# Pricing\n\n- Team: $20\n- Scale: $30\n\nDone.", "\r\n") == .span(KnowledgeSpan(old: "- Scale: $34", new: "- Scale: $30")))
-        #expect(span("Intro\n" + file, "\r\n") == .span(KnowledgeSpan(old: "# Pricing", new: "Intro\r\n# Pricing")), "a CRLF file keeps its breaks")
+    /// A file's history (WIRE.md 4zw, AA1), from the recorded versions: newest first, each by its author's mark, its summary only where
+    /// one was given, who and when; each diffed against the one before it, the oldest kept against none.
+    @Test func theHistoryIsNewestFirstEachAgainstTheOneBefore() throws {
+        let recorded = try recorded("knowledge-revisions", .knowledgeRevisions("knw"))
+        let history = KnowledgeHistory(recorded, agents: ["fde_00000000000000000000000000000002"], now: Self.now, timeZone: Self.utc)
+        #expect(history.rows.map(\.id) == [2, 1] && history.rows.map(\.before) == [1, nil] && history.rows.map(\.newest) == [true, false])
+        #expect(history.rows.map(\.summary) == ["Add SSO commitment", "Initial sales decisions"])
+        #expect(history.rows.map(\.detail) == ["Bob · 2 h ago", "Ada Lovelace · 2 h ago"])
+        #expect(history.rows.map(\.mark) == [.agent("Bob"), .person("Ada Lovelace")] && !history.capped)
     }
 
-    /// Whether a read is the stored file, from the recorded write and read (sail-plan/BACKEND-GAPS.md AA6).
-    @Test func aReadThatLostItsFinalBreakIsKnownByItsSize() throws {
-        let read = try recorded("knowledge-file-read", .knowledgeFile("knw"))
-        #expect(KnowledgeBytes(content: read.content, sizeBytes: read.file.sizeBytes) == .lines(lineBreak: "\n"), "the recorded read lost its final break")
-        #expect(KnowledgeBytes(content: "a\nb", sizeBytes: 3) == .exact)
-        let created = "# Sales Decisions\n\n- Offer annual billing on Team.\n"
-        #expect(KnowledgeBytes(content: String(created.dropLast()), sizeBytes: created.utf8.count) == .lines(lineBreak: "\n"))
-        #expect(KnowledgeBytes(content: "a\nb\nc", sizeBytes: "a\r\nb\r\nc".utf8.count) == .lines(lineBreak: "\r\n"))
-        #expect(KnowledgeBytes(content: "a\nb\nc", sizeBytes: "a\r\nb\r\nc\r\n".utf8.count) == .lines(lineBreak: "\r\n"))
+    @Test func aVersionSaysOnlyThePartsThereAreAndTheCapOnlyWhenReached() {
+        func version(_ number: Int, summary: String = "", by name: String? = nil) -> KnowledgeRevisions.Revision {
+            KnowledgeRevisions.Revision(
+                revision: number, sizeBytes: 1, lineCount: 1, authorID: "fde_\(number)", authorName: name, summary: summary, createdAt: Self.now.addingTimeInterval(-86_400)
+            )
+        }
+        let quiet = KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: [version(3, summary: "  "), version(2, by: "Mira")]), agents: [], now: Self.now, timeZone: Self.utc)
+        #expect(quiet.rows.map(\.summary) == [nil, nil] && quiet.rows.map(\.detail) == ["Yesterday", "Mira · Yesterday"])
+        #expect(quiet.rows.map(\.mark) == [.none, .person("Mira")], "no name draws no invented mark")
+        #expect(quiet.newest == 3 && !quiet.stale(at: 3) && !quiet.stale(at: nil) && quiet.stale(at: 4), "a newer revision told since the read is stale")
+        let kept = (1 ... KnowledgeRevisions.kept).reversed().map { version($0) }
+        #expect(KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: kept), agents: [], now: Self.now, timeZone: Self.utc).capped)
+        let fewer = Array(kept.dropLast())
+        #expect(!KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: fewer), agents: [], now: Self.now, timeZone: Self.utc).capped)
     }
 
     @Test func aTablesQuotedFieldsHoldSeparatorsBreaksAndQuotes() {
@@ -164,14 +212,14 @@ import Testing
     }
 
     @Test func aSaveSendsTheRevisionReadAndAConflictKeepsTheWordsAndSaysWhoWrote() async throws {
-        var draft = KnowledgeDraft(scope: .channel("c"), path: "decisions.md", file: "knw_1", revision: 1, content: "one", sizeBytes: 3)
+        var draft = KnowledgeDraft(scope: .channel("c"), path: "decisions.md", file: "knw_1", revision: 1, content: "one")
         #expect(!draft.saves && draft.save() == nil, "nothing changed saves nothing")
         draft.text = "one two"
-        #expect(draft.changed && draft.save() == .whole(content: "one two", over: 1) && draft.step == .saving && !draft.saves)
+        #expect(draft.changed && draft.save() == KnowledgeDraft.Write(content: "one two", over: 1) && draft.step == .saving && !draft.saves)
         draft.conflicted(try await conflict())
         #expect(draft.text == "one two" && draft.step == .editing)
         #expect(draft.notice == KnowledgeDraft.Notice(words: "Bob changed this while you were editing.", who: "Bob", from: 1, to: 2))
-        #expect(draft.save() == .whole(content: "one two", over: 2), "saved again past the notice, over the revision it named")
+        #expect(draft.save() == KnowledgeDraft.Write(content: "one two", over: 2), "saved again past the notice, over the revision it named")
         let saved = file("decisions.md")
         draft.saved(saved)
         #expect(!draft.changed && draft.notice == nil && draft.revision == 1 && draft.file == saved.id && draft.original == "one two")
@@ -179,29 +227,35 @@ import Testing
 
     /// The rich editor keeps the words itself and marks the draft once; a save of words that came back to the file's writes nothing.
     @Test func aTouchedDraftWhoseWordsAreTheFilesSavesNothing() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 3, content: "a\nb\n", sizeBytes: 4)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 3, content: "a\nb\n")
         draft.touch()
         #expect(draft.changed && draft.saves)
         draft.text = "a\nb\n"
         #expect(draft.save() == nil && !draft.changed && draft.step == .editing)
         draft.touch()
         draft.text = "a\nB\n"
-        #expect(draft.save() == .whole(content: "a\nB\n", over: 3))
+        #expect(draft.save() == KnowledgeDraft.Write(content: "a\nB\n", over: 3))
     }
 
-    /// A read that is not the stored file is saved by its changed lines alone, never whole, and refused here where they cannot be placed.
-    @Test func aReadThatIsNotTheFileIsSavedByItsChangedLinesAlone() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 3, content: "a\nb\nc", sizeBytes: 6)
-        draft.text = "a\nB\nc"
-        #expect(draft.save() == .lines(KnowledgeSpan(old: "b", new: "B"), over: 3))
-        var blank = KnowledgeDraft(scope: .company, path: "x.md", file: "knw_x", revision: 1, content: "", sizeBytes: 1)
-        blank.text = "x"
-        #expect(blank.save() == nil && blank.refusal == KnowledgeWords.notPlaced && blank.step == .editing && blank.text == "x", "never whole")
+    /// An editor opens only an exact, whole read of a file a phone can type in (WIRE.md 4zw, AA6): a windowed read (its final line break
+    /// dropped, CRLF joined as LF) or a truncated one would be saved whole over bytes the person never saw.
+    @Test func anEditorOpensOnlyAnExactWholeReadWithinTheCeiling() throws {
+        let raw = try recorded("knowledge-file-read-raw", .exactKnowledgeFile("knw"))
+        #expect(KnowledgeDraft.refusal(opening: raw) == nil)
+        let windowed = try recorded("knowledge-file-read", .knowledgeFile("knw"))
+        #expect(KnowledgeDraft.refusal(opening: windowed) == KnowledgeWords.notExact)
+        let cut = KnowledgeRead(file: raw.file, content: raw.content, startLine: 1, endLine: 2, totalLines: 4, truncated: true, raw: true)
+        #expect(KnowledgeDraft.refusal(opening: cut) == KnowledgeWords.notExact)
+        let large = file("big.md", size: KnowledgeDraft.largest + 1)
+        #expect(KnowledgeDraft.refusal(opening: KnowledgeRead(file: large, content: "", startLine: 1, endLine: 1, totalLines: 1, truncated: false, raw: true)) == KnowledgeWords.tooLargeToEdit)
+        let largest = file("edge.md", size: KnowledgeDraft.largest)
+        #expect(KnowledgeDraft.refusal(opening: KnowledgeRead(file: largest, content: "", startLine: 1, endLine: 1, totalLines: 1, truncated: false, raw: true)) == nil)
+        #expect(KnowledgeDraft.edits(large) == false && KnowledgeDraft.edits(largest))
     }
 
     @Test func aNewFileSavesEmptyAndAPathTakenIsTheServersWords() async throws {
         var draft = KnowledgeDraft(scope: .company, path: "pricing.md")
-        #expect(draft.saves && draft.save() == .whole(content: "", over: 0))
+        #expect(draft.saves && draft.save() == KnowledgeDraft.Write(content: "", over: 0))
         draft.conflicted(try await conflict())
         #expect(draft.notice == nil && draft.refusal == "Knowledge file 'decisions.md' is at revision 2 (expected 1).")
         _ = draft.save()

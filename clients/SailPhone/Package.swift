@@ -238,6 +238,7 @@ let package = Package(
                 "SailPhoneKnowledge", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailKitTestSupport"),
                 kit("SailPanels"), kit("SailSession"),
                 kit("SailDesign"),
+                "SailPhoneShellDemo",
             ],
             swiftSettings: strict
         ),

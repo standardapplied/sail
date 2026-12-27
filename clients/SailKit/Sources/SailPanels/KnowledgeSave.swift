@@ -1,93 +1,11 @@
 import Foundation
 import SailAPI
 
-/// How the server's read of a knowledge file stands to the bytes it keeps (sail-plan/BACKEND-GAPS.md AA6): every read splits the file
-/// on line breaks and joins the lines with `\n`, its final line break dropped. A read whose UTF-8 count is the file's `size_bytes` is the
-/// file exactly; one that is not is the file's lines alone, and a save of it whole would rewrite bytes the person never touched (the
-/// final line break, CRLF). What the stored lines are joined by is told from the difference where it says so plainly.
-public enum KnowledgeBytes: Equatable, Sendable {
-    /// The read is the file, byte for byte.
-    case exact
-    /// The read is the file's lines, which the file joins by `lineBreak`.
-    case lines(lineBreak: String)
-
-    /// How `content`, read whole, stands to a file of `sizeBytes`.
-    public init(content: String, sizeBytes: Int) {
-        let read = content.utf8.count
-        guard read != sizeBytes else {
-            self = .exact
-            return
-        }
-        let breaks = content.utf8.reduce(0) { (count: Int, byte: UInt8) -> Int in byte == 10 ? count + 1 : count }
-        let more = sizeBytes - read
-        let crlf = more != 1 && breaks > 0 && (more == breaks || more == breaks + 2)
-        self = .lines(lineBreak: crlf ? "\r\n" : "\n")
-    }
-}
-
-/// The smallest run of whole lines a save by `old_text` + `new_text` (WIRE.md 4zu) can replace to make `edited` of `original` (both
-/// as the server reads them, lines joined by `\n`): the lines that changed, and where lines were only added or taken away a line
-/// beside them, so the text replaced is never empty; widened a line at a time, before then after, until the text replaced occurs exactly
-/// once in the file (its lines joined by `lineBreak`), as the server asks. None where nothing changed, or where no run is unique.
-public struct KnowledgeSpan: Equatable, Sendable {
-    public let old: String
-    public let new: String
-
-    public enum Found: Equatable, Sendable {
-        case unchanged
-        case span(KnowledgeSpan)
-        case notUnique
-    }
-
-    public init(old: String, new: String) {
-        self.old = old
-        self.new = new
-    }
-
-    public static func find(from original: String, to edited: String, lineBreak: String = "\n") -> Found {
-        let before = original.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let after = edited.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var head = 0
-        while head < before.count, head < after.count, before[head].utf8.elementsEqual(after[head].utf8) { head += 1 }
-        var tail = 0
-        while tail < before.count - head, tail < after.count - head, before[before.count - 1 - tail].utf8.elementsEqual(after[after.count - 1 - tail].utf8) { tail += 1 }
-        if head == before.count, head == after.count { return .unchanged }
-        let file = before.joined(separator: lineBreak)
-        var widenBefore = true
-        while true {
-            let removed = Array(before[head ..< (before.count - tail)])
-            let added = Array(after[head ..< (after.count - tail)])
-            let empty = removed.isEmpty || added.isEmpty
-            let old = removed.joined(separator: lineBreak)
-            if !empty, !old.isEmpty, occurrences(of: old, in: file) == 1 {
-                return .span(KnowledgeSpan(old: old, new: added.joined(separator: lineBreak)))
-            }
-            let canBefore = head > 0, canAfter = tail > 0
-            guard canBefore || canAfter else { return .notUnique }
-            if canBefore, widenBefore || !canAfter { head -= 1 } else { tail -= 1 }
-            widenBefore.toggle()
-        }
-    }
-
-    /// How many times `part` stands in `whole`, overlapping ones counted.
-    static func occurrences(of part: String, in whole: String) -> Int {
-        var count = 0
-        var from = whole.startIndex
-        while let found = whole.range(of: part, options: .literal, range: from ..< whole.endIndex) {
-            count += 1
-            if count > 1 { return count }
-            from = whole.index(after: found.lowerBound)
-        }
-        return count
-    }
-}
-
-/// The raw editor of one knowledge file (WIRE.md 4zu): what it was read as, at which revision (0 for a file not there yet) and how the
-/// read stands to the stored bytes; what the person typed (whether they typed is a flag, never a compare of the whole text); and where
-/// a save stands. A save sends the revision the words were read at, so someone else's write between is never written over unseen: the
-/// server refuses it (`409`), the person's words stay, and the notice says who changed it, with their change to see. A read that is the
-/// file exactly is saved whole; one that is not is saved only by the changed lines (``KnowledgeSpan``), never whole, and where those
-/// cannot be placed safely the save is refused here, the words kept.
+/// The editor of one knowledge file (WIRE.md 4zu): the words it was read as, exactly as stored (``Endpoint/exactKnowledgeFile(_:)``,
+/// WIRE.md 4zw AA6), at which revision (0 for a file not there yet); what the person typed (whether they typed is a flag, never a
+/// compare of the whole text); and where a save stands. A save sends the words whole, so every byte the person did not touch goes back
+/// as it was read, and the revision they were read at, so someone else's write between is never written over unseen: the server refuses
+/// it (`409`), the person's words stay, and the notice says who changed it, with their change to see.
 public struct KnowledgeDraft: Equatable, Sendable {
     /// Someone else's write the person was told of.
     public struct Notice: Equatable, Sendable {
@@ -104,10 +22,15 @@ public struct KnowledgeDraft: Equatable, Sendable {
         case saving
     }
 
-    /// What a save sends: the whole words, or the changed lines alone, over a revision.
-    public enum Write: Equatable, Sendable {
-        case whole(content: String, over: Int)
-        case lines(KnowledgeSpan, over: Int)
+    /// What a save sends: the whole words, over a revision.
+    public struct Write: Equatable, Sendable {
+        public let content: String
+        public let over: Int
+
+        public init(content: String, over: Int) {
+            self.content = content
+            self.over = over
+        }
     }
 
     public let scope: KnowledgeScope
@@ -116,7 +39,6 @@ public struct KnowledgeDraft: Equatable, Sendable {
     public private(set) var file: String?
     public private(set) var revision: Int
     public private(set) var original: String
-    public private(set) var bytes: KnowledgeBytes
     /// What the person typed; setting it marks the draft changed.
     public var text: String {
         didSet {
@@ -142,16 +64,14 @@ public struct KnowledgeDraft: Equatable, Sendable {
     /// The server's words, or the editor's, for a save that did not take otherwise.
     public private(set) var refusal: String?
 
-    /// A file read at `revision`, `content` its words as the server read them and `sizeBytes` its stored size; or a new one (revision
-    /// 0, no words), which is saved whole.
-    public init(scope: KnowledgeScope, path: String, file: String? = nil, revision: Int = 0, content: String = "", sizeBytes: Int? = nil) {
+    /// A file read exactly at `revision`, `content` its stored words; or a new one (revision 0, no words).
+    public init(scope: KnowledgeScope, path: String, file: String? = nil, revision: Int = 0, content: String = "") {
         self.scope = scope
         self.path = path
         self.file = file
         self.revision = revision
         original = content
         text = content
-        bytes = sizeBytes.map { KnowledgeBytes(content: content, sizeBytes: $0) } ?? .exact
     }
 
     /// The person typed in an editor that keeps the words itself (the rich editor): marked changed, the words given at the save.
@@ -178,35 +98,18 @@ public struct KnowledgeDraft: Equatable, Sendable {
         step == .editing && (edited || file == nil)
     }
 
-    /// A save asked: what it sends, or nil where none may be asked, the words are the file's own bytes (unchanged is the same UTF-8,
-    /// never text that only reads the same), or its lines cannot be placed (said in ``refusal``).
+    /// A save asked: what it sends, or nil where none may be asked or the words are the file's own bytes (unchanged is the same UTF-8,
+    /// never text that only reads the same).
     public mutating func save() -> Write? {
         guard saves else { return nil }
         refusal = nil
-        let over = notice?.to ?? revision
-        switch bytes {
-        case .exact:
-            if file != nil, text.utf8.elementsEqual(original.utf8) {
-                edited = false
-                return nil
-            }
-            step = .saving
-            sent = Sent(text: text, version: version)
-            return .whole(content: text, over: over)
-        case let .lines(lineBreak):
-            switch KnowledgeSpan.find(from: original, to: text, lineBreak: lineBreak) {
-            case let .span(span):
-                step = .saving
-                sent = Sent(text: text, version: version)
-                return .lines(span, over: over)
-            case .unchanged:
-                edited = false
-                return nil
-            case .notUnique:
-                refusal = KnowledgeWords.notPlaced
-                return nil
-            }
+        if file != nil, text.utf8.elementsEqual(original.utf8) {
+            edited = false
+            return nil
         }
+        step = .saving
+        sent = Sent(text: text, version: version)
+        return Write(content: text, over: notice?.to ?? revision)
     }
 
     /// The save took: the words it sent are what the file holds now, at its new revision; words typed since it was sent stay
@@ -234,6 +137,132 @@ public struct KnowledgeDraft: Equatable, Sendable {
     public mutating func refused(_ words: String) {
         step = .editing
         sent = nil
+        refusal = words
+    }
+}
+
+extension KnowledgeDraft {
+    /// The largest file, in stored bytes, the phone opens to edit: past it a phone's text view is slow to type in.
+    public static let largest = 512 * 1024
+
+    /// Whether `file` is small enough for the phone to edit.
+    public static func edits(_ file: KnowledgeFile) -> Bool {
+        file.sizeBytes <= largest
+    }
+
+    /// Why `read` is not opened to edit, or nil where it is: only an exact, whole read (WIRE.md 4zw, AA6) of a file within ``largest``.
+    /// A windowed read drops the final line break and joins CRLF as LF, and a truncated one is not all of it: either saved whole would
+    /// rewrite bytes the person never saw.
+    public static func refusal(opening read: KnowledgeRead) -> String? {
+        if !edits(read.file) { return KnowledgeWords.tooLargeToEdit }
+        guard read.raw, !read.truncated else { return KnowledgeWords.notExact }
+        return nil
+    }
+}
+
+/// A row to add to the end of a table (WIRE.md 4zw, AA8): one value a column of its header, in the header's order, each as typed; sent
+/// once anything but spaces is typed, busy while it goes, the server's words kept where it is refused (and let go once typed again).
+public struct KnowledgeRowDraft: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case editing
+        case saving
+        case added
+    }
+
+    public let columns: [String]
+    public var values: [String] {
+        didSet { if values != oldValue { refusal = nil } }
+    }
+    public private(set) var step = Step.editing
+    public private(set) var refusal: String?
+
+    public init(columns: [String]) {
+        self.columns = columns
+        values = Array(repeating: "", count: columns.count)
+    }
+
+    /// Something is typed and nothing is on its way.
+    public var saves: Bool {
+        step == .editing && values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// The rows a save sends, the draft then busy; nil where none may be sent.
+    public mutating func send() -> [[String]]? {
+        guard saves else { return nil }
+        step = .saving
+        refusal = nil
+        return [values]
+    }
+
+    public mutating func added() {
+        step = .added
+    }
+
+    public mutating func refused(_ words: String) {
+        step = .editing
+        refusal = words
+    }
+}
+
+/// A knowledge file's rename, asked by its name in its folder (WIRE.md 4zw, AA2): the name typed, the path it makes there (``KnowledgeName``
+/// rules, the file's own kind kept where it names none), sent only where that is a new path the server would take; busy while it goes; the
+/// server's words kept where it is refused, and let go once typed again.
+public struct KnowledgeRenameDraft: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case editing
+        case saving
+    }
+
+    public let path: String
+    public let admin: Bool
+    public var typed: String {
+        didSet { if typed != oldValue { refusal = nil } }
+    }
+    public private(set) var step = Step.editing
+    private var refusal: String?
+
+    public init(path: String, admin: Bool) {
+        self.path = path
+        self.admin = admin
+        typed = path.split(separator: "/").last.map(String.init) ?? path
+    }
+
+    /// The folder it stays in, its slash included; "" at the top.
+    public var folder: String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[...slash])
+    }
+
+    /// The name typed as a path in its folder: a name with no kind keeps the file's own (never ".md" put on a table), a name that starts
+    /// with a dot is kept as typed.
+    private var checked: KnowledgeName.Checked {
+        let own = KnowledgeName.kind(of: path)
+        return KnowledgeName.check(typed, under: folder, admin: admin, adding: own.isEmpty ? nil : own, keepsDotfiles: true)
+    }
+
+    /// The new path the name makes, where it is one the server would take.
+    public var target: String? {
+        guard case let .path(made) = checked, made != path else { return nil }
+        return made
+    }
+
+    /// What is said under the field: the server's refusal, or why the name cannot be one; nil for nothing.
+    public var note: String? {
+        if let refusal { return refusal }
+        if case let .refused(words) = checked { return words }
+        return nil
+    }
+
+    /// The path a rename sends, the draft then busy; nil where none may be sent.
+    public mutating func send() -> String? {
+        guard step == .editing, let made = target else { return nil }
+        step = .saving
+        refusal = nil
+        return made
+    }
+
+    public mutating func refused(_ words: String) {
+        step = .editing
         refusal = words
     }
 }

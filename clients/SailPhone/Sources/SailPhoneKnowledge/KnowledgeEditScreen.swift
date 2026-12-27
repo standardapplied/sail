@@ -2,6 +2,7 @@ import Combine
 import SailAPI
 import SailDesign
 import SailPanels
+import SailPhoneComputer
 import SailPhoneSession
 import SailPhoneShell
 import SailTouchLook
@@ -11,8 +12,8 @@ import SwiftUI
 /// it. The bar, as Slack's editor has it: Back, a glass group of Undo and Redo (enabled as the undo manager says), the file's name in
 /// the middle, and at its end a filled ink circle with a check that saves, busy in place, and quiet until something changed.
 ///
-/// A save sends the revision the words were read at (``KnowledgeDraft``), whole where the server's read is the file byte for byte, else
-/// only the changed lines (sail-plan/BACKEND-GAPS.md AA6); a file the server would not read whole is not opened. Where someone wrote
+/// The file is read exactly as stored (``reading(_:)``, WIRE.md 4zw AA6), and a save sends the words whole over the revision they were
+/// read at (``KnowledgeDraft``), so no byte the person did not touch changes. Where someone wrote
 /// between, the person's words stay and a notice under the bar says who, with their change to see and Use theirs (asked first); the
 /// check then asks before it replaces their change. A 409 for another file than this one (moved, or a new file at its path) is said, and
 /// nothing is sent again. Any other refusal is said there in the server's words. Leaving with words not saved asks first, whatever
@@ -27,9 +28,12 @@ struct KnowledgeEditScreen: View {
     let launch: KnowledgeLaunch
     @State private var draft: KnowledgeDraft?
     @State private var editing: MarkdownEditing?
+    @State private var plain: PlainTextEditing?
     @State private var asksDiscard = false
     @State private var moreShown = false
     @State private var failure: String?
+    /// Why the file is not opened to edit: too large for a phone, or not read exactly.
+    @State private var closed: String?
     @State private var asksLeave = false
     @State private var asksReplace = false
     @State private var asksTheirs = false
@@ -37,7 +41,6 @@ struct KnowledgeEditScreen: View {
     @State private var canRedo = false
     @State private var launched = false
     @State private var watcher = EditWatcher()
-    @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -72,6 +75,9 @@ struct KnowledgeEditScreen: View {
                 } else {
                     raw
                 }
+            } else if let closed {
+                PageLine(words: closed).padding(.top, Look.Space.l).accessibilityIdentifier("knowledge-edit-closed")
+                Spacer()
             } else if let failure {
                 KnowledgeLack(title: KnowledgeWords.fileUnread, words: failure, action: Said.tryAgain) { Task { await load() } }
                 Spacer()
@@ -140,18 +146,13 @@ struct KnowledgeEditScreen: View {
         .task { if draft == nil { await load() } }
     }
 
-    /// A file that is not Markdown, in the code face with the system's keyboard and nothing over it.
-    private var raw: some View {
-        TextEditor(text: Binding(get: { self.draft?.text ?? "" }, set: { self.draft?.text = $0 }))
-            .sailMono(.code)
-            .foregroundStyle(Color(look.text))
-            .scrollContentBackground(.hidden)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .focused($focused)
-            .padding(.horizontal, Look.Space.m)
-            .accessibilityLabel(name)
-            .accessibilityIdentifier("knowledge-editor")
+    /// A file that is not Markdown: UIKit's text view in the code face with the system's keyboard and nothing over it, its words kept as
+    /// given (``PlainTextEditing``).
+    @ViewBuilder private var raw: some View {
+        if let plain {
+            PlainEditorView(editing: plain)
+                .accessibilityLabel(name)
+        }
     }
 
     /// The editor's More: the other way to edit a Markdown file, and Discard changes (asked first).
@@ -201,6 +202,7 @@ struct KnowledgeEditScreen: View {
     }
 
     private func redress() {
+        plain?.dress(look: look, traits: UITraitCollection.current)
         guard let editing else { return }
         let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
         Task { await editing.redress(dress) }
@@ -215,12 +217,12 @@ struct KnowledgeEditScreen: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarLeading)
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button { if let editing { editing.undo() } else { undo?.undo() } } label: { EditGlyph(symbol: .undo) }
+            Button { if let editing { editing.undo() } else { (plain?.view.undoManager ?? undo)?.undo() } } label: { EditGlyph(symbol: .undo) }
                 .disabled(!(editing?.canUndo ?? canUndo))
                 .tip("Undo")
                 .accessibilityLabel("Undo")
                 .accessibilityIdentifier("knowledge-undo")
-            Button { if let editing { editing.redo() } else { undo?.redo() } } label: { EditGlyph(symbol: .redo) }
+            Button { if let editing { editing.redo() } else { (plain?.view.undoManager ?? undo)?.redo() } } label: { EditGlyph(symbol: .redo) }
                 .disabled(!(editing?.canRedo ?? canRedo))
                 .tip("Redo")
                 .accessibilityLabel("Redo")
@@ -310,21 +312,17 @@ struct KnowledgeEditScreen: View {
 
     private func load() async {
         failure = nil
+        closed = nil
         guard let file else {
             arrived(KnowledgeDraft(scope: scope, path: path))
             return
         }
         guard let client = hub.reach() else { return }
         do throws(SailError) {
-            let read = try await client.send(.knowledgeFile(file))
-            guard !read.truncated else {
-                failure = KnowledgeWords.tooLongToEdit
-                return
+            switch Self.opening(try await client.send(Self.reading(file)), scope: scope) {
+            case let .draft(made): arrived(made)
+            case let .closed(words): (draft, editing, plain, closed) = (nil, nil, nil, words)
             }
-            let made = KnowledgeDraft(
-                scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content, sizeBytes: read.file.sizeBytes
-            )
-            arrived(made)
         } catch {
             failure = KnowledgeSaid.words(error)
         }
@@ -334,8 +332,7 @@ struct KnowledgeEditScreen: View {
         var made = made
         if !launched, let typed = launch.typed { made.text = typed }
         draft = made
-        if markdown { openRich(made.text) }
-        focused = launch.typed == nil && !markdown
+        if markdown { openRich(made.text) } else { openPlain(made.text) }
         guard !launched else { return }
         launched = true
         if launch.saves { save() }
@@ -365,9 +362,22 @@ struct KnowledgeEditScreen: View {
         }
     }
 
+    /// Any other file's editor: its words as given, a change told to the draft once.
+    private func openPlain(_ words: String) {
+        let made = plain ?? PlainTextEditing()
+        made.touched = { [draft = $draft] in
+            guard let held = draft.wrappedValue, !held.changed || held.step == .saving else { return }
+            draft.wrappedValue?.touch()
+        }
+        made.open(words, look: look, traits: UITraitCollection.current)
+        plain = made
+        if launch.typed == nil { made.view.becomeFirstResponder() }
+    }
+
     private func steps() {
-        canUndo = undo?.canUndo == true
-        canRedo = undo?.canRedo == true
+        let steps = plain?.view.undoManager ?? undo
+        canUndo = steps?.canUndo == true
+        canRedo = steps?.canRedo == true
     }
 
     private func leave() {
@@ -396,14 +406,14 @@ struct KnowledgeEditScreen: View {
     }
 
     private func send() {
-        guard var held = draft, Self.sends(editing) else { return }
-        if let editing, held.changed { held.text = editing.text }
+        guard var held = draft, Self.sends(editing), let client = hub.reach() else { return }
+        if held.changed, let words = editing?.text ?? plain?.text { held.text = words }
         let write = held.save()
         draft = held
-        guard let write, let client = hub.reach() else { return }
+        guard let write else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
-            endpoint = try Self.endpoint(write, of: held)
+            endpoint = try .writeKnowledge(held.scope, path: held.path, content: write.content, expectedRevision: write.over)
         } catch {
             held.refused(KnowledgeSaid.words(error))
             draft = held
@@ -440,13 +450,20 @@ struct KnowledgeEditScreen: View {
         if still { draft?.conflicted(conflict) } else { draft?.refused(KnowledgeWords.moved(at)) }
     }
 
-    static func endpoint(_ write: KnowledgeDraft.Write, of draft: KnowledgeDraft) throws(SailError) -> Endpoint<KnowledgeSaved> {
-        switch write {
-        case let .whole(content, over):
-            try .writeKnowledge(draft.scope, path: draft.path, content: content, expectedRevision: over)
-        case let .lines(span, over):
-            try .writeKnowledge(draft.scope, path: draft.path, replacing: span.old, with: span.new, expectedRevision: over)
-        }
+    /// What a read opens: a draft of it, or, where it is too large for a phone or not the file exactly, why not.
+    enum Opening: Equatable {
+        case draft(KnowledgeDraft)
+        case closed(String)
+    }
+
+    static func opening(_ read: KnowledgeRead, scope: KnowledgeScope) -> Opening {
+        if let words = KnowledgeDraft.refusal(opening: read) { return .closed(words) }
+        return .draft(KnowledgeDraft(scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content))
+    }
+
+    /// The read an editor opens: the file exactly as stored, so a save of it changes nothing the person did not touch.
+    static func reading(_ file: String) -> Endpoint<KnowledgeRead> {
+        .exactKnowledgeFile(file)
     }
 }
 

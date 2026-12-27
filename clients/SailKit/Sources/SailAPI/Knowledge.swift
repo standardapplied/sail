@@ -121,8 +121,106 @@ public struct KnowledgePage: Codable, Equatable, Sendable {
     }
 }
 
+/// One level of a scope's knowledge (WIRE.md 4zw, AA3): the folders right under a prefix, by path, each with how many files it holds at
+/// any depth and whether it is a protected folder, on the first page alone (at most 500; `foldersTruncated` where more were left out);
+/// and the files at that level, a page at a time by `nextCursor`.
+public struct KnowledgeLevel: Codable, Equatable, Sendable {
+    public struct Folder: Codable, Equatable, Sendable {
+        /// Its path from the scope's top, with no trailing slash.
+        public let path: String
+        public let fileCount: Int
+        public let protected: Bool
+
+        public init(path: String, fileCount: Int, protected: Bool = false) {
+            self.path = path
+            self.fileCount = fileCount
+            self.protected = protected
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            path = try fields.decode(String.self, forKey: .path)
+            fileCount = try fields.decode(Int.self, forKey: .fileCount)
+            protected = try fields.decodeIfPresent(Bool.self, forKey: .protected) ?? false
+        }
+
+        /// As the server writes it: `protected` only when true.
+        public func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            try fields.encode(path, forKey: .path)
+            try fields.encode(fileCount, forKey: .fileCount)
+            if protected { try fields.encode(true, forKey: .protected) }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case path, protected
+            case fileCount = "file_count"
+        }
+    }
+
+    public let folders: [Folder]
+    public let foldersTruncated: Bool
+    public let files: [KnowledgeFile]
+    public let nextCursor: String?
+
+    public init(folders: [Folder] = [], foldersTruncated: Bool = false, files: [KnowledgeFile] = [], nextCursor: String? = nil) {
+        self.folders = folders
+        self.foldersTruncated = foldersTruncated
+        self.files = files
+        self.nextCursor = nextCursor
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        folders = try fields.decode([Folder].self, forKey: .folders)
+        foldersTruncated = try fields.decodeIfPresent(Bool.self, forKey: .foldersTruncated) ?? false
+        files = try fields.decode([KnowledgeFile].self, forKey: .files)
+        nextCursor = try fields.decodeIfPresent(String.self, forKey: .nextCursor)
+    }
+
+    /// As the server writes it: `folders_truncated` only when true, `next_cursor` only where more follow.
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(folders, forKey: .folders)
+        if foldersTruncated { try fields.encode(true, forKey: .foldersTruncated) }
+        try fields.encode(files, forKey: .files)
+        try fields.encodeIfPresent(nextCursor, forKey: .nextCursor)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case folders, files
+        case foldersTruncated = "folders_truncated"
+        case nextCursor = "next_cursor"
+    }
+}
+
+/// How many active files each scope the caller reads holds (WIRE.md 4zw, AA5): the company's, the caller's own, and each channel that
+/// holds any (a channel left out holds none).
+public struct KnowledgeCounts: Codable, Equatable, Sendable {
+    public let company: Int
+    public let person: Int
+    public let channels: [String: Int]
+
+    public init(company: Int, person: Int, channels: [String: Int] = [:]) {
+        self.company = company
+        self.person = person
+        self.channels = channels
+    }
+
+    /// The files `scope` holds.
+    public func count(_ scope: KnowledgeScope) -> Int {
+        switch scope {
+        case .company: company
+        case .mine: person
+        case let .channel(id): channels[id] ?? 0
+        }
+    }
+}
+
 /// A knowledge file read, whole or a window of its lines: the file, its words in the window (`startLine` to `endLine`, counted from 1),
-/// how many lines it holds, and whether the window left lines out.
+/// how many lines it holds, and whether the window left lines out. A windowed read is the file's lines joined by `\n`, its final line
+/// break dropped; an exact one (`raw`, WIRE.md 4zw AA6) is the stored bytes verbatim, CRLF and a final line break kept, and is what an
+/// editor opens and a save is made from.
 public struct KnowledgeRead: Codable, Equatable, Sendable {
     public let file: KnowledgeFile
     public let content: String
@@ -130,18 +228,43 @@ public struct KnowledgeRead: Codable, Equatable, Sendable {
     public let endLine: Int
     public let totalLines: Int
     public let truncated: Bool
+    public let raw: Bool
 
-    public init(file: KnowledgeFile, content: String, startLine: Int, endLine: Int, totalLines: Int, truncated: Bool) {
+    public init(file: KnowledgeFile, content: String, startLine: Int, endLine: Int, totalLines: Int, truncated: Bool, raw: Bool = false) {
         self.file = file
         self.content = content
         self.startLine = startLine
         self.endLine = endLine
         self.totalLines = totalLines
         self.truncated = truncated
+        self.raw = raw
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        file = try fields.decode(KnowledgeFile.self, forKey: .file)
+        content = try fields.decode(String.self, forKey: .content)
+        startLine = try fields.decode(Int.self, forKey: .startLine)
+        endLine = try fields.decode(Int.self, forKey: .endLine)
+        totalLines = try fields.decode(Int.self, forKey: .totalLines)
+        truncated = try fields.decode(Bool.self, forKey: .truncated)
+        raw = try fields.decodeIfPresent(Bool.self, forKey: .raw) ?? false
+    }
+
+    /// As the server writes it: `raw` only on an exact read.
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(file, forKey: .file)
+        try fields.encode(content, forKey: .content)
+        try fields.encode(startLine, forKey: .startLine)
+        try fields.encode(endLine, forKey: .endLine)
+        try fields.encode(totalLines, forKey: .totalLines)
+        try fields.encode(truncated, forKey: .truncated)
+        if raw { try fields.encode(true, forKey: .raw) }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case file, content, truncated
+        case file, content, truncated, raw
         case startLine = "start_line"
         case endLine = "end_line"
         case totalLines = "total_lines"
@@ -154,6 +277,26 @@ public struct KnowledgeSaved: Codable, Equatable, Sendable {
 
     public init(file: KnowledgeFile) {
         self.file = file
+    }
+}
+
+/// Rows added to a table (WIRE.md 4zw, AA8): the file as it is now, how many lines were added, and how many rows were skipped as
+/// duplicates where any were.
+public struct KnowledgeAppended: Codable, Equatable, Sendable {
+    public let file: KnowledgeFile
+    public let appendedLines: Int
+    public let skippedDuplicates: Int?
+
+    public init(file: KnowledgeFile, appendedLines: Int, skippedDuplicates: Int? = nil) {
+        self.file = file
+        self.appendedLines = appendedLines
+        self.skippedDuplicates = skippedDuplicates
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case file
+        case appendedLines = "appended_lines"
+        case skippedDuplicates = "skipped_duplicates"
     }
 }
 
@@ -282,13 +425,69 @@ public struct KnowledgeDiff: Codable, Equatable, Sendable {
     }
 }
 
-/// A knowledge file put in the server's trash, where it stays 30 days. WIRE.md 4zu says the answer is `{ id, deleted_at }`; no golden
-/// records it yet, so only its id is read.
-public struct KnowledgeDeleted: Decodable, Equatable, Sendable {
-    public let id: String
+/// The versions a knowledge file keeps (WIRE.md 4zw, AA1), newest first, unpaged: up to the ``kept`` the server holds. Each says its
+/// revision, its size and lines, who wrote it (by their id, and their name where the server gives one), the summary they gave (`""` for
+/// none) and when.
+public struct KnowledgeRevisions: Codable, Equatable, Sendable {
+    public struct Revision: Codable, Equatable, Sendable {
+        public let revision: Int
+        public let sizeBytes: Int
+        public let lineCount: Int
+        public let authorID: String
+        public let authorName: String?
+        public let summary: String
+        public let createdAt: Date
 
-    public init(id: String) {
+        public init(revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorName: String? = nil, summary: String = "", createdAt: Date) {
+            self.revision = revision
+            self.sizeBytes = sizeBytes
+            self.lineCount = lineCount
+            self.authorID = authorID
+            self.authorName = authorName
+            self.summary = summary
+            self.createdAt = createdAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case revision, summary
+            case sizeBytes = "size_bytes"
+            case lineCount = "line_count"
+            case authorID = "author_id"
+            case authorName = "author_name"
+            case createdAt = "created_at"
+        }
+    }
+
+    /// The most versions the server keeps of a file, its newest.
+    public static let kept = 50
+
+    public let fileID: String
+    public let revisions: [Revision]
+
+    public init(fileID: String, revisions: [Revision]) {
+        self.fileID = fileID
+        self.revisions = revisions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case revisions
+        case fileID = "file_id"
+    }
+}
+
+/// A knowledge file put in the server's trash, where it stays 30 days: its id and when it went (WIRE.md 4zw, AA2).
+public struct KnowledgeDeleted: Codable, Equatable, Sendable {
+    public let id: String
+    public let deletedAt: Date
+
+    public init(id: String, deletedAt: Date) {
         self.id = id
+        self.deletedAt = deletedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case deletedAt = "deleted_at"
     }
 }
 
@@ -317,15 +516,12 @@ public struct KnowledgeChange: Codable, Equatable, Sendable {
     }
 }
 
-/// The body of a write: whose, where, over which revision (0 for a file not there yet), the words whole or one unique run of them
-/// replaced (`old_text` by `new_text`), and a summary where one is said.
+/// The body of a write: whose, where, over which revision (0 for a file not there yet), the words whole, and a summary where one is said.
 private struct KnowledgeWritten: Encodable {
     let scope: KnowledgeScope
     let path: String
     let expectedRevision: Int
-    var content: String?
-    var oldText: String?
-    var newText: String?
+    let content: String
     let summary: String?
 
     func encode(to encoder: any Encoder) throws {
@@ -335,9 +531,7 @@ private struct KnowledgeWritten: Encodable {
         try fields.encodeIfPresent(named[1].1, forKey: .channelID)
         try fields.encode(path, forKey: .path)
         try fields.encode(expectedRevision, forKey: .expectedRevision)
-        try fields.encodeIfPresent(content, forKey: .content)
-        try fields.encodeIfPresent(oldText, forKey: .oldText)
-        try fields.encodeIfPresent(newText, forKey: .newText)
+        try fields.encode(content, forKey: .content)
         try fields.encodeIfPresent(summary, forKey: .summary)
     }
 
@@ -345,8 +539,6 @@ private struct KnowledgeWritten: Encodable {
         case scope, path, content, summary
         case channelID = "channel_id"
         case expectedRevision = "expected_revision"
-        case oldText = "old_text"
-        case newText = "new_text"
     }
 }
 
@@ -373,6 +565,26 @@ extension Endpoint where Response == KnowledgePage {
     }
 }
 
+extension Endpoint where Response == KnowledgeLevel {
+    /// One level of `scope`: the folders and files right under `prefix` (a folder's path with its slash; none for the top), the first
+    /// page, or the one after `cursor`, passed back as it came.
+    public static func knowledgeLevel(_ scope: KnowledgeScope, prefix: String? = nil, cursor: String? = nil, limit: Int? = nil) -> Self {
+        var asked = scope.query
+        asked.append(("prefix", prefix))
+        asked.append(("depth", "1"))
+        asked.append(("limit", limit.map(String.init)))
+        asked.append(("cursor", cursor))
+        return Self(.get, Route.knowledge, query: asked)
+    }
+}
+
+extension Endpoint where Response == KnowledgeCounts {
+    /// How many files each scope the caller reads holds.
+    public static var knowledgeCounts: Self {
+        Self(.get, Route.knowledge + ["counts"])
+    }
+}
+
 extension Endpoint where Response == KnowledgeMatches {
     /// The lines of the caller's files holding `pattern` (as words, not a pattern), in `scope` where one is given, with `context` lines
     /// before and after each.
@@ -390,6 +602,12 @@ extension Endpoint where Response == KnowledgeRead {
     public static func knowledgeFile(_ id: String, from start: Int? = nil, count: Int? = nil) -> Self {
         Self(.get, Route.knowledge(id), query: [("start_line", start.map(String.init)), ("line_count", count.map(String.init))])
     }
+
+    /// Knowledge file `id` exactly as stored (`raw=true`, WIRE.md 4zw AA6): every byte, CRLF and the final line break as they are,
+    /// whole, never a window. What an editor opens, so a save of it changes nothing the person did not touch.
+    public static func exactKnowledgeFile(_ id: String) -> Self {
+        Self(.get, Route.knowledge(id), query: [("raw", "true")])
+    }
 }
 
 extension Endpoint where Response == KnowledgeSaved {
@@ -403,14 +621,74 @@ extension Endpoint where Response == KnowledgeSaved {
         return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
     }
 
-    /// Replaces `old`, which must occur exactly once in the file at `path` of `scope`, by `new`, over revision `expectedRevision`
-    /// (WIRE.md 4zu's `old_text` + `new_text`): the rest of the file's bytes stay as stored. Refused where `old` is not found or not
-    /// unique, and `409` as a whole write is. No golden records this form yet (sail-plan/BACKEND-GAPS.md AA7).
-    public static func writeKnowledge(
-        _ scope: KnowledgeScope, path: String, replacing old: String, with new: String, expectedRevision: Int
-    ) throws(SailError) -> Self {
-        let body = KnowledgeWritten(scope: scope, path: path, expectedRevision: expectedRevision, oldText: old, newText: new, summary: nil)
-        return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
+}
+
+/// The body of rows added to a table: whose, where, the rows, and a summary where one is said.
+private struct KnowledgeRowsAdded: Encodable {
+    let scope: KnowledgeScope
+    let path: String
+    let rows: [[String]]
+    let summary: String?
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        let named = scope.query
+        try fields.encode(named[0].1, forKey: .scope)
+        try fields.encodeIfPresent(named[1].1, forKey: .channelID)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(rows, forKey: .rows)
+        try fields.encodeIfPresent(summary, forKey: .summary)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case scope, path, rows, summary
+        case channelID = "channel_id"
+    }
+}
+
+extension Endpoint where Response == KnowledgeAppended {
+    /// Adds `rows` to the end of the table at `path` of `scope` (WIRE.md 4zw, AA8), each a value a column in the header's order, with
+    /// `summary` where one is said. Refused `422` where a row is not the header's width.
+    public static func appendKnowledgeRows(_ scope: KnowledgeScope, path: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
+        let body = KnowledgeRowsAdded(scope: scope, path: path, rows: rows, summary: summary)
+        return Self(.post, Route.knowledge + ["file"], action: "append", body: try SailJSON.encode(body))
+    }
+}
+
+/// The body of a rename: the new path, over the revision the file was read at.
+private struct KnowledgeRenamed: Encodable {
+    let path: String
+    let expectedRevision: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case path
+        case expectedRevision = "expected_revision"
+    }
+}
+
+/// The body of a restore of a version: the revision written back.
+private struct KnowledgeRestored: Encodable {
+    let revision: Int
+}
+
+extension Endpoint where Response == KnowledgeRevisions {
+    /// The versions knowledge file `id` keeps, newest first.
+    public static func knowledgeRevisions(_ id: String) -> Self {
+        Self(.get, Route.knowledge(id) + ["revisions"])
+    }
+}
+
+extension Endpoint where Response == KnowledgeSaved {
+    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2): nothing is lost, the version
+    /// it replaces stays in its history. Answers the file at its new revision.
+    public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
+        Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    }
+
+    /// Moves knowledge file `id` to `path` (WIRE.md 4zw, AA2) over revision `expectedRevision`, so a write between is never moved
+    /// unseen. Answers the file at its new path and revision; refused in the server's words where the path is taken or not one it takes.
+    public static func renameKnowledge(_ id: String, to path: String, expectedRevision: Int) throws(SailError) -> Self {
+        Self(.patch, Route.knowledge(id), body: try SailJSON.encode(KnowledgeRenamed(path: path, expectedRevision: expectedRevision)))
     }
 }
 

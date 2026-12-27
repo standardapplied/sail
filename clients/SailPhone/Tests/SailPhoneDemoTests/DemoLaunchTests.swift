@@ -156,6 +156,19 @@ struct DemoLaunchTests {
         #expect(launch.app.knowledge == KnowledgeLaunch(menu: true, typed: "x", saves: true))
         let editor = DemoLaunch(arguments: ["-knowledge-mode", "text", "-knowledge-select", "seat|", "-knowledge-styles", "-knowledge-link", "-knowledge-edit-menu"]).app.knowledge
         #expect(editor.mode == .text && editor.select == "seat|" && editor.styles && editor.linking && editor.moreMenu)
+        let named = KnowledgeFileName(scope: .company, id: DemoKnowledge.Known.pricing, path: "pricing.md", protected: false)
+        let history = PhoneDestination.knowledge(.history(named))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-history:knw_demo_pricing"]).app.phone.place == .pages(top, [file, history]))
+        let shown = KnowledgeVersion(from: 2, to: 3, detail: "Ada Lovelace · Yesterday", newest: 4, capped: false, restores: true)
+        let version = PhoneDestination.knowledge(.version(named, shown))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-version:knw_demo_pricing"]).app.phone.place == .pages(top, [file, history, version]))
+        let restoring = DemoLaunch(arguments: ["-knowledge-history", "loading", "-knowledge-restore", "-knowledge-restores"])
+        #expect(restoring.knowledgeHistory == .loading && restoring.app.knowledge.restoreAsked && restoring.app.knowledge.restores)
+        let row = DemoLaunch(arguments: ["-knowledge-add-row", "-knowledge-row", "Initech|Ada|", "-knowledge-row-adds"]).app.knowledge
+        #expect(row.addsRow && row.rowTyped == ["Initech", "Ada", ""] && row.rowAdds)
+        let rename = DemoLaunch(arguments: ["-knowledge-rename", "pricing-2025", "-knowledge-renames"]).app.knowledge
+        #expect(rename.renameTyped == "pricing-2025" && rename.renames)
+        #expect(DemoLaunch(arguments: ["-knowledge-read", "windowed"]).knowledgeReading == .windowed)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

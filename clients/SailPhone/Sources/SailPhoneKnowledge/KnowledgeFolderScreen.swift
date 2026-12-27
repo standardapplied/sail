@@ -8,12 +8,13 @@ import SailPhoneShell
 import SailTouchLook
 import SwiftUI
 
-/// A scope's knowledge, or one folder of it (WIRE.md 4zu): its folders first, then its files, no rules between rows, a lock on what only
-/// admins write; read a page at a time by the server's cursor as the list scrolls, and read again when the stream says something under it
-/// changed. The bar: Back, the title (Knowledge, or the folder's name) over whose knowledge it is; on the Knowledge page the title opens
-/// the card of whose knowledge to show (Company, Mine, each channel). At its end one glass group: Search, which turns the bar into the
-/// search field, and New, where the person may write here. The page's final shape stands as skeleton rows while it is read; an empty
-/// scope says so quietly and offers New file.
+/// A scope's knowledge, or one folder of it (WIRE.md 4zu, 4zw AA3): its folders first, each with how many files it holds where it holds
+/// any, then its files, no rules between rows, a lock on what only admins write; read a level at a time, its files a page at a time by
+/// the server's cursor, and read again when the stream says something under it changed. Where the server left folders out, one quiet
+/// line says so. The bar: Back, the title (Knowledge, or the folder's name) over whose knowledge it is; on the Knowledge page the title
+/// opens the card of whose knowledge to show (Company, Mine, each channel, each with its file count where it holds any). At its end one
+/// glass group: Search, which turns the bar into the search field, and New, where the person may write here. The page's final shape
+/// stands as skeleton rows while it is read; an empty scope says so quietly and offers New file.
 struct KnowledgeFolderScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
@@ -73,7 +74,12 @@ struct KnowledgeFolderScreen: View {
             }
         }
         .onAppear(perform: arrive)
+        .onDisappear {
+            hub.counts.hide()
+            menu = false
+        }
         .onChange(of: scope) { _, chosen in read = hub.folder(chosen, prefix: prefix) }
+        .onChange(of: menu) { _, up in if up { hub.counts.show() } else { hub.counts.hide() } }
         .onChange(of: read?.state == .read) { _, shown in
             guard shown, isTop, launch.menu, !menuShown else { return }
             menuShown = true
@@ -108,10 +114,10 @@ struct KnowledgeFolderScreen: View {
     }
 
     private var card: some View {
-        let scopes = KnowledgeScopes(channels: session.store.me?.channels ?? [], current: scope)
+        let scopes = KnowledgeScopes(channels: session.store.me?.channels ?? [], current: scope, counts: hub.counts.counts)
         let groups = scopes.groups.map { (group: [KnowledgeScopes.Item]) -> [TouchMenuItem] in
             group.map { (item: KnowledgeScopes.Item) -> TouchMenuItem in
-                TouchMenuItem(id: item.id, symbol: item.symbol, title: item.title, isCurrent: item.isCurrent)
+                TouchMenuItem(id: item.id, symbol: item.symbol, title: item.title, value: item.value, isCurrent: item.isCurrent)
             }
         }
         return TouchMenuCard(
@@ -155,6 +161,9 @@ struct KnowledgeFolderScreen: View {
         }
         Group {
             ForEach(entries) { entry in entryRow(entry) }
+            if shown?.foldersCut == true {
+                PageLine(words: KnowledgeWords.foldersCut).accessibilityIdentifier("knowledge-folders-cut")
+            }
         }
         .transition(TouchLoader.arrival(arrived))
         if let shown, shown.next != nil {

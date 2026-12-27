@@ -15,12 +15,18 @@ public final class KnowledgeHub {
     let reach: @MainActor () -> SailClient?
     private var folders: [Weak<KnowledgeFolderRead>] = []
     private var files: [Weak<KnowledgeFileRead>] = []
+    private var histories: [Weak<KnowledgeHistoryRead>] = []
+    /// The newest revision and path told of each file, by the stream or the person's own writes.
+    let seen = KnowledgeSeen()
     private weak var watched: PhoneSession?
     private var subscription: Subscription?
+    /// How many files each scope holds, read while the card of whose knowledge to show is up.
+    let counts: KnowledgeCountsRead
 
     /// `reach` is the server as the signed-in person, nil while no one is.
     public init(reach: @escaping @MainActor () -> SailClient?) {
         self.reach = reach
+        counts = KnowledgeCountsRead(reach: reach)
     }
 
     /// Listens to `session`'s knowledge changes, once however many pages ask; another session in place of the one listened to.
@@ -51,12 +57,31 @@ public final class KnowledgeHub {
         return made
     }
 
+    /// File `id`'s versions, read whole.
+    func history(_ id: String) -> KnowledgeHistoryRead {
+        let made = KnowledgeHistoryRead(id: id, reach: reach)
+        histories = histories.filter { $0.held != nil } + [Weak(made)]
+        made.refresh()
+        return made
+    }
+
     /// A write of the person's took: the pages that show that file read it again, and the folders that hold it, as an event of it would
     /// have them do (it comes too, at the revision now held, and asks nothing more).
     func saved(_ file: KnowledgeFile) {
+        seen.note(file.id, revision: file.revision, path: file.path)
         guard let scope = KnowledgeScope(of: file) else { return }
         let change = KnowledgeChange(id: file.id, scope: file.scope, channelID: file.channelID, path: file.path, revision: file.revision)
         apply([change], scope: scope)
+    }
+
+    /// The person moved `old` to where `new` is: the folders that held it let it go, those that hold it now take it, its page reads it.
+    func moved(from old: KnowledgeFile, to new: KnowledgeFile) {
+        saved(new)
+        guard old.path != new.path, let scope = KnowledgeScope(of: old) else { return }
+        let left = KnowledgeChange(id: old.id, scope: old.scope, channelID: old.channelID, path: old.path, revision: new.revision, deleted: true)
+        for folder in folders.compactMap(\.held) where folder.scope == scope && !new.path.hasPrefix(folder.prefix) && old.path.hasPrefix(folder.prefix) {
+            if old.path.dropFirst(folder.prefix.count).contains("/") { folder.refresh() } else { folder.patch(left) }
+        }
     }
 
     /// File `file` was put in the trash by the person.
@@ -68,9 +93,11 @@ public final class KnowledgeHub {
 
     /// What the stream told: the folders and files it touches read again; every one after a break.
     func told(_ told: KnowledgeTold) {
+        if told.afterBreak || !told.changes.isEmpty { counts.changed() }
         if told.afterBreak {
             for folder in folders.compactMap(\.held) { folder.refresh() }
             for file in files.compactMap(\.held) { file.refresh() }
+            for history in histories.compactMap(\.held) { history.refresh() }
             return
         }
         guard !told.changes.isEmpty else { return }
@@ -80,16 +107,149 @@ public final class KnowledgeHub {
         }
     }
 
-    /// Each change to the folders it touches (of its scope, holding its path now or its file before, as a move leaves it) and to its
-    /// file's pages: a folder patches the one file in place, a page reads it again where its revision moved.
+    /// Each change to the folders it touches and to its file's pages: the folder that holds its path right under it, or held its file
+    /// before (as a move leaves it), patches the one file in place; a folder it is deeper under reads its level again, as the counts of
+    /// its folders may have moved; a page reads its file again where its revision moved.
     private func apply(_ changes: [KnowledgeChange], scope: KnowledgeScope) {
         for change in changes {
-            for folder in folders.compactMap(\.held) where folder.scope == scope && (change.path.hasPrefix(folder.prefix) || folder.holds(change.id)) {
-                folder.patch(change)
+            for folder in folders.compactMap(\.held) where folder.scope == scope {
+                let under = change.path.hasPrefix(folder.prefix)
+                let deeper = under && change.path.dropFirst(folder.prefix.count).contains("/")
+                if deeper {
+                    folder.refresh()
+                } else if under || folder.holds(change.id) {
+                    folder.patch(change)
+                }
             }
+            if !change.deleted { seen.note(change.id, revision: change.revision, path: change.path) }
             for file in files.compactMap(\.held) where file.id == change.id {
                 if change.deleted { file.gone() } else if change.revision != file.revision { file.refresh() }
             }
+            for history in histories.compactMap(\.held) where history.id == change.id && !change.deleted { history.refresh() }
+        }
+    }
+}
+
+/// How many files each scope holds (WIRE.md 4zw, AA5), as the card of whose knowledge to show says them: read once each time the card
+/// comes up, and again when the stream says knowledge changed while it is up; never while it is down. A read that fails leaves the
+/// counts unsaid. One read at a time: one asked while another is out is made once it answers.
+@MainActor @Observable
+final class KnowledgeCountsRead {
+    private(set) var counts: KnowledgeCounts?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var shown = false
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var owed = false
+
+    init(reach: @escaping @MainActor () -> SailClient?) {
+        self.reach = reach
+    }
+
+    /// The card came up: the counts are read, none said until they are (another company's must never show).
+    func show() {
+        shown = true
+        counts = nil
+        read()
+    }
+
+    /// A read is on its way.
+    var isReading: Bool {
+        reading
+    }
+
+    /// The card went down: nothing is read until it comes up again.
+    func hide() {
+        shown = false
+    }
+
+    /// Knowledge changed: read again where the card is up.
+    func changed() {
+        if shown { read() }
+    }
+
+    private func read() {
+        guard !reading else {
+            owed = true
+            return
+        }
+        guard let client = reach() else { return }
+        reading = true
+        Task {
+            repeat {
+                owed = false
+                do throws(SailError) {
+                    counts = try await client.send(.knowledgeCounts)
+                } catch {
+                    counts = nil
+                }
+            } while owed && shown
+            reading = false
+        }
+    }
+}
+
+/// The newest revision and path the phone was told of each knowledge file since it opened: what a history or a version checks before
+/// it offers a restore (a newer revision means a change the person has not seen), and what their titles follow after a rename.
+@MainActor @Observable
+final class KnowledgeSeen {
+    private var revisions: [String: Int] = [:]
+    private var paths: [String: String] = [:]
+
+    func note(_ id: String, revision: Int, path: String) {
+        guard revision >= revisions[id] ?? 0 else { return }
+        revisions[id] = revision
+        paths[id] = path
+    }
+
+    func revision(_ id: String) -> Int? {
+        revisions[id]
+    }
+
+    func path(_ id: String) -> String? {
+        paths[id]
+    }
+}
+
+/// One knowledge file's versions (WIRE.md 4zw, AA1), read whole, and again when the stream says the file changed or the page shows
+/// again. What it read stands while it is read again; a read that fails before anything is held says so. One read at a time.
+@MainActor @Observable
+final class KnowledgeHistoryRead {
+    let id: String
+    private(set) var versions: KnowledgeRevisions?
+    private(set) var failure: String?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var owed = false
+
+    init(id: String, reach: @escaping @MainActor () -> SailClient?) {
+        self.id = id
+        self.reach = reach
+    }
+
+    func refresh() {
+        Task { await reload() }
+    }
+
+    func reload() async {
+        guard !reading else {
+            owed = true
+            return
+        }
+        reading = true
+        repeat {
+            owed = false
+            await read()
+        } while owed
+        reading = false
+    }
+
+    private func read() async {
+        guard let client = reach() else { return }
+        failure = nil
+        do throws(SailError) {
+            versions = try await client.send(.knowledgeRevisions(id))
+        } catch {
+            if versions == nil { failure = KnowledgeSaid.words(error) }
         }
     }
 }
@@ -115,10 +275,11 @@ enum KnowledgeSaid {
     }
 }
 
-/// One folder of one scope's knowledge as its page shows it: the files under it, read a page at a time by the server's cursor when the
-/// person asks for more (never chained by itself), and its listing built once each time they change, not as the page draws. Told one
-/// file changed, it reads that file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the
-/// scroll kept; read again whole (after a break), what it showed stands until the answer. Reads are one at a time: one asked while
+/// One folder of one scope's knowledge as its page shows it, read a level at a time (WIRE.md 4zw, AA3): the folders right under it with
+/// the server's counts, and its own files, read a page at a time by the server's cursor when the person asks for more (never chained by
+/// itself); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
+/// file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the scroll kept; read again whole
+/// (after a break, or a change deeper under it), what it showed stands until the answer. Reads are one at a time: one asked while
 /// another is out is made once that one answers. A read that fails before anything is shown says so; a next page that fails says so
 /// at the foot, with Try again.
 @MainActor @Observable
@@ -134,17 +295,18 @@ final class KnowledgeFolderRead {
 
     let scope: KnowledgeScope
     let prefix: String
+    private(set) var folders: [KnowledgeLevel.Folder] = [] {
+        didSet { list() }
+    }
     private(set) var files: [KnowledgeFile] = [] {
         didSet { list() }
     }
-    private(set) var next: String? {
-        didSet { list() }
-    }
-    private(set) var state = State.reading {
-        didSet { list() }
-    }
+    /// The server left folders out past its cap.
+    private(set) var foldersCut = false
+    private(set) var next: String?
+    private(set) var state = State.reading
     /// The page's rows, built from what is held.
-    private(set) var listing = KnowledgeListing([], under: "", complete: false, now: Date())
+    private(set) var listing = KnowledgeListing(folders: [], files: [], now: Date())
     /// A next page is on its way.
     private(set) var reachingMore = false
     /// Why the last next page could not be read.
@@ -158,11 +320,6 @@ final class KnowledgeFolderRead {
         self.scope = scope
         self.prefix = prefix
         self.reach = reach
-    }
-
-    /// Every file under it is read: its folders can say how many they hold, and whether all are protected.
-    var complete: Bool {
-        state == .read && next == nil
     }
 
     /// Whether file `id` is among those held.
@@ -193,22 +350,25 @@ final class KnowledgeFolderRead {
         reading = false
     }
 
-    /// The next page, where there is one and none is on its way.
+    /// The next page, where there is one and none is on its way. Its answer is dropped where the first page was read again meanwhile: a
+    /// page of the older listing never lands on the newer one.
     func more() {
         guard let next, !reachingMore, state == .read else { return }
         reachingMore = true
         moreFailure = nil
+        let asked = generation
         Task {
-            await read(after: next)
+            await read(after: next, of: asked)
             reachingMore = false
         }
     }
 
-    /// One file told changed: read alone by its id and put in place, taken out where it is gone or no longer under this folder.
+    /// One file told changed: read alone by its id and put in place, taken out where it is gone or no longer right under this folder.
     func patch(_ change: KnowledgeChange) {
         guard state == .read else { return refresh() }
         guard !change.deleted else {
             files.removeAll { $0.id == change.id }
+            readAgainWhereEmptied()
             return
         }
         guard let client = reach() else { return }
@@ -229,36 +389,48 @@ final class KnowledgeFolderRead {
 
     private func place(_ file: KnowledgeFile?, id: String) {
         var held = files.filter { $0.id != id }
-        if let file, file.path.hasPrefix(prefix) {
+        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/") {
             let at = held.firstIndex { $0.path > file.path } ?? held.endIndex
             if at < held.endIndex || next == nil { held.insert(file, at: at) }
         }
         files = held
+        readAgainWhereEmptied()
     }
 
-    private func read(after cursor: String?) async {
+    /// The last file held went while pages are left: the cursor names a file that is gone, so the first page is read again.
+    private func readAgainWhereEmptied() {
+        if files.isEmpty, next != nil { refresh() }
+    }
+
+    private func read(after cursor: String?, of asked: Int? = nil) async {
         guard let client = reach() else {
             state = .failed(SailError.signIn(.signedOut).description)
             return
         }
-        let endpoint: Endpoint<KnowledgePage> = .knowledge(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
+        let endpoint: Endpoint<KnowledgeLevel> = .knowledgeLevel(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
         do throws(SailError) {
-            let listed = try await client.send(endpoint)
-            if cursor == nil { generation += 1 }
-            files = cursor == nil ? listed.files : files + listed.files
-            next = listed.nextCursor
+            let level = try await client.send(endpoint)
+            if let asked, asked != generation { return }
+            if cursor == nil {
+                generation += 1
+                folders = level.folders
+                foldersCut = level.foldersTruncated
+            }
+            files = cursor == nil ? level.files : files + level.files
+            next = level.nextCursor
             state = .read
         } catch {
+            if let asked, asked != generation { return }
             if cursor != nil {
                 moreFailure = KnowledgeSaid.words(error)
-            } else if files.isEmpty {
+            } else if files.isEmpty, folders.isEmpty {
                 state = .failed(KnowledgeSaid.words(error))
             }
         }
     }
 
     private func list() {
-        listing = KnowledgeListing(files, under: prefix, complete: complete, now: Date())
+        listing = KnowledgeListing(folders: folders, files: files, now: Date())
     }
 }
 
