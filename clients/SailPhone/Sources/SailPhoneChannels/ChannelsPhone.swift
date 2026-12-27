@@ -4,7 +4,7 @@ import SailPhoneShell
 import SwiftUI
 
 /// What the channels feature hands the app: the closures of ``LiveScreens/Destinations`` for Home, a channel, a thread, a sub-thread,
-/// a new thread, Search, every thread at work or unread, the threads opened last, artifacts and the side column's channels section. The Inbox's and Terminals' are other features'; the app sets them on the value this returns.
+/// a new thread, Search, every thread at work or unread, the threads opened last, artifacts, the side column's channels section and the drawer's Recents. The Inbox's and Terminals' are other features'; the app sets them on the value this returns.
 ///
 ///     var destinations = ChannelsPhone.destinations(shell: app.shell)
 ///     destinations.inbox = { ... }
@@ -32,6 +32,7 @@ public enum ChannelsPhone {
         destinations.unread = { context in AnyView(AcrossScreen(session: context.session, list: .unread)) }
         destinations.recent = { context in AnyView(RecentScreen(shell: shell, session: context.session)) }
         destinations.channels = { shell, context in AnyView(ChannelsSection(shell: shell, session: context.session)) }
+        destinations.recents = { shell, context in AnyView(RecentWorkSection(shell: shell, session: context.session)) }
         destinations.artifacts = { thread, context in AnyView(ArtifactsScreenView(session: context.session, thread: thread)) }
         destinations.artifact = { id, context in AnyView(ArtifactPreviewView(session: context.session, artifact: id, confirmsShare: launch.artifactShare)) }
         return destinations

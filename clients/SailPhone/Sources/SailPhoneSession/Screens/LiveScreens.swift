@@ -61,6 +61,8 @@ public struct LiveScreens: PhoneScreens {
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
         /// What a regular width shows beside a tab's list while none of its pages is open; nil, the shell's own line.
         public var empty: @MainActor (PhoneTab) -> AnyView?
+        /// The drawer's Recents, told which of its threads are at work; nil, the shell's own, which marks none.
+        public var recents: @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil }
 
         public init(
             home: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.home, $0) },
@@ -160,6 +162,15 @@ public struct LiveScreens: PhoneScreens {
             section
         } else {
             BareChannels(model: model, me: me)
+        }
+    }
+
+    @ViewBuilder
+    public func recents(model: PhoneShellModel) -> some View {
+        if let session = app.session, let me = model.me, let recents = destinations.recents(model, Destinations.Context(session: session, me: me)) {
+            recents
+        } else {
+            DrawerRecents(model: model)
         }
     }
 

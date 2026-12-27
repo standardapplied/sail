@@ -283,6 +283,24 @@ struct HomeTests {
         session.stop()
     }
 
+    /// The drawer's Recents marks the threads whose agent's turn is open, as the store holds them, and never a terminal; the mark goes
+    /// as the turn closes.
+    @Test func theDrawersRecentsMarkTheThreadsAtWorkAndNoTerminal() async throws {
+        let (session, server) = await session()
+        let home = feed(session)
+        home.show(true)
+        #expect(await Support.eventually { Self.read(home.facts) })
+        let disk = try #require(session.store.runningThreads?.threads.first { $0.id == DemoThreads.id(731) })
+        let spec = DemoThreads.Known.designSpec
+        let recents = [Recent(kind: .thread, place: disk.id, title: "Disk alerts", subtitle: "# ops"),
+                       Recent(kind: .thread, place: spec, title: "Update the design spec", subtitle: "# design"),
+                       Recent(kind: .terminal, place: disk.id, title: "zsh", subtitle: "Mac")]
+        #expect(RecentWork.working(recents, session.store, now: Date()) == [disk.id])
+        await server.emit(try Self.changed(Self.turned(disk, nil), at: 100_000))
+        #expect(await Support.eventually { RecentWork.working(recents, session.store, now: Date()).isEmpty })
+        session.stop()
+    }
+
     /// The Unread list reads the server's unread threads across channels, once a showing, and pages on.
     @Test func unreadListsTheServersUnreadThreadsAndReadsThemAgainWhenShownAgain() async throws {
         let (session, server) = await session()

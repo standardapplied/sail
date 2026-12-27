@@ -8,13 +8,15 @@ import SwiftUI
 /// holds is what is on screen.
 ///
 /// The regular width's side column holds the channels section, a seam too: ``channels(model:me:)`` is what stands under the Channels
-/// head, the head included, so the shell stays ignorant of channels' threads. Left alone it is the person's channels, bare.
+/// head, the head included, so the shell stays ignorant of channels' threads. Left alone it is the person's channels, bare. The
+/// drawer's Recents is one too (``recents(model:)``), so a feature can say which of its threads are at work; left alone, none is.
 @MainActor
 public protocol PhoneScreens {
     associatedtype Screen: View
     associatedtype SignIn: View
     associatedtype Channels: View = BareChannels
     associatedtype Empty: View = NothingOpen
+    associatedtype Recents: View = DrawerRecents
 
     @ViewBuilder func screen(for destination: PhoneDestination, me: Me) -> Screen
     @ViewBuilder func signIn(model: PhoneShellModel) -> SignIn
@@ -23,6 +25,14 @@ public protocol PhoneScreens {
     @ViewBuilder func channels(model: PhoneShellModel, me: Me) -> Channels
     /// What a regular width's detail shows beside the Inbox's or Terminals' list while no page is open: a line that says to choose one.
     @ViewBuilder func empty(for tab: PhoneTab) -> Empty
+    /// The drawer's Recents: ``DrawerRecents`` told which of the places are threads at work, which the shell cannot know.
+    @ViewBuilder func recents(model: PhoneShellModel) -> Recents
+}
+
+public extension PhoneScreens where Recents == DrawerRecents {
+    func recents(model: PhoneShellModel) -> DrawerRecents {
+        DrawerRecents(model: model)
+    }
 }
 
 public extension PhoneScreens where Empty == NothingOpen {
