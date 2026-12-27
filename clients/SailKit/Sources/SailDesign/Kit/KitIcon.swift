@@ -52,7 +52,9 @@ public enum Symbol: String, CaseIterable, Sendable {
     case company = "building.2"
     case agent = "cpu"
     case routine = "clock.arrow.circlepath"
-    case skill = "book"
+    /// A skill: what an agent has learned to do, a cap (owner, 27 Dec: never a book beside Knowledge's; SF Symbols draws its sparkle
+    /// only filled).
+    case skill = "graduationcap"
     case integration = "puzzlepiece.extension"
     case environment = "shippingbox"
     /// A computer: a screen on a stand, its face cleared where it is drawn (``shadesItsFace``).
