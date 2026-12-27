@@ -492,6 +492,7 @@ class ApiRouterTest {
 
       assertEquals(500, response.statusCode());
       assertEquals("sail API request failed.", errorOf(response).get("message"));
+      assertEquals(ApiExchange.INTERNAL_REMEDY, errorOf(response).get("action"));
     }
   }
 

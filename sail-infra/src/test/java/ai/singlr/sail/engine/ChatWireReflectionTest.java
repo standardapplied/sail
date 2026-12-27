@@ -20,10 +20,10 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every record a chat's log entry is made of, an item's or Sail's own, each alternative of each
- * sealed set in it included, is in the native image's reflection configuration, and no other of
- * theirs: {@link ChatWire} reads them through their components, which a native image holds only for
- * a record listed there.
+ * Every record a chat's log entry or reply is made of ({@link ChatItem}, {@link ChatWire.Own}, and
+ * {@link ChatWire.Reply}), each alternative of each sealed set in it included, is in the native
+ * image's reflection configuration, and no other of theirs: {@link ChatWire#fields} reads records
+ * through their components, which a native image holds only for types listed there.
  */
 class ChatWireReflectionTest {
 
@@ -37,6 +37,7 @@ class ChatWireReflectionTest {
     var seen = new TreeSet<String>();
     reach(ChatItem.class, records, seen);
     reach(ChatWire.Own.class, records, seen);
+    reach(ChatWire.Reply.class, records, seen);
     var listed =
         NAME.matcher(Files.readString(CONFIG))
             .results()

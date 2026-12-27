@@ -999,6 +999,7 @@ class RemoteApiTurnsCoverageTest {
               java.net.http.HttpResponse.BodyHandlers.ofString());
       assertEquals(500, res1.statusCode());
       assertTrue(res1.body().contains("sail API request failed."));
+      assertTrue(res1.body().contains(ApiExchange.INTERNAL_REMEDY));
 
       assertThrows(
           Exception.class,
