@@ -33,6 +33,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var searchRecents: [String] = []
     /// A channel's page opens its search, narrowed to it, as it shows.
     public var searchOpens = false
+    /// The Search tab opens with its field focused and the keyboard up.
+    public var searchFocused = false
     /// Home opens with New channel up, as this says.
     public var newChannel: NewChannelLaunch?
     /// A channel's page opens on its board.

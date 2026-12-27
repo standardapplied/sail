@@ -79,7 +79,7 @@ public struct SearchField: View {
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("search-field")
                 .accessibilityValue(reading ? SearchWords.searching : "")
-            if !text.isEmpty { clear }
+            if !text.isEmpty { SearchClear(text: $text, focused: focused) }
         }
         .padding(.leading, Look.Space.m)
         .padding(.trailing, text.isEmpty ? Look.Space.m : 0)
@@ -112,9 +112,16 @@ public struct SearchField: View {
         .accessibilityLabel(SearchWords.removeChannel(name))
         .accessibilityIdentifier("search-channel")
     }
+}
 
-    /// Clears the words, keeping the keyboard up: the system's look, the tertiary ink's disc with the surface's cross, 44 to the finger.
-    private var clear: some View {
+/// Clears a search field's words, keeping the keyboard up: the system's look, the tertiary ink's disc with the surface's cross, 44 to
+/// the finger.
+struct SearchClear: View {
+    @Binding var text: String
+    let focused: FocusState<Bool>.Binding
+    @Environment(\.look) private var look
+
+    var body: some View {
         Button {
             text = ""
             focused.wrappedValue = true

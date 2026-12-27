@@ -8,9 +8,12 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Search, a tab of its own, or pushed over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za): the field is
-/// the page's head, with the cross that closes the search at its end and no bar over it, focused as a channel's page comes; the scopes under it; then, before two characters are typed, the searches the person
-/// made before (kept on the device, ``PhoneShellModel/searches``), and once they are, what the server found, as they type. All shows
+/// Search, a tab of its own, or pushed over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za). On the tab, before
+/// anything is typed, the company's places as tiles (``SearchTileGrid``) on the grouped ground with the field at the foot over the tab
+/// bar, not focused (owner, 27 Dec); tapped, the keyboard rises with the field on it, the searches the person made before (kept on the
+/// device, ``PhoneShellModel/searches``) show in the tiles' place where there are some, and once two characters are typed the scopes
+/// and what the server found take the page, as they type; emptied, the tiles come back. A channel's search keeps the field as the
+/// page's head, with the cross that closes the search at its end and no bar over it, focused as it comes. All shows
 /// a few of each kind and Show all for more, which chooses that kind's scope, a page at a time.
 ///
 /// What it holds and asks is its ``SearchModel``'s, which asks with care (one read at a time, after a pause in typing, never twice
@@ -44,35 +47,66 @@ public struct SearchScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            SearchField(
-                text: $text, reading: model.reading, channel: channelName, focused: $focused, submit: submit,
-                everywhere: { model.everywhere() }, close: close
-            )
-            if model.tooLong {
-                Text(SearchWords.tooLong)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .padding(.horizontal, Look.Space.xl)
-                    .padding(.bottom, Look.Space.xs)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("search-too-long")
+        page
+            .onChange(of: text) { _, typed in model.type(typed) }
+            .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
+            .onAppear(perform: arrive)
+            .accessibilityIdentifier("search-screen")
+    }
+
+    /// The Search tab: the tiles or what was found, the scopes over it once there are words, and the field at the foot, over the tab
+    /// bar and riding on the keyboard; the menu's bar over it as on every tab's root. A channel's search: the field as the page's
+    /// head with the cross that goes back, the scopes, then what was found, with no bar.
+    @ViewBuilder private var page: some View {
+        if channel == nil {
+            let shows = shows
+            VStack(spacing: 0) {
+                if !text.isEmpty { scopes }
+                content(shows)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            SearchScopes(chosen: model.scope) { model.choose($0) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SearchFootField(text: $text, reading: model.reading, focused: $focused, submit: submit, close: close)
+                    .toastFloor()
+            }
+            .background(Color(shows == .tiles ? look.panel : look.surface).ignoresSafeArea())
+            .easesSteps(on: shows)
+            .navigationTitle(SearchWords.title)
+        } else {
+            VStack(spacing: 0) {
+                SearchField(
+                    text: $text, reading: model.reading, channel: channelName, focused: $focused, submit: submit,
+                    everywhere: { model.everywhere() }, close: close
+                )
+                scopes
+                content(shows)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .background(Color(look.surface).ignoresSafeArea())
+            .barTitle(SearchWords.title)
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// What the page shows now (``SearchShows``).
+    private var shows: SearchShows {
+        let asks = model.asks && !(model.tooLong && model.shown == nil)
+        return SearchShows(text: text, focused: focused, searches: !(shell?.searches ?? []).isEmpty, asks: asks, tiles: channel == nil)
+    }
+
+    /// The words' length said where it is too long, and the scopes.
+    @ViewBuilder private var scopes: some View {
+        if model.tooLong {
+            Text(SearchWords.tooLong)
+                .sailText(.small)
+                .foregroundStyle(Color(look.textSecondary))
+                .padding(.horizontal, Look.Space.xl)
                 .padding(.bottom, Look.Space.xs)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("search-too-long")
         }
-        .background(Color(look.surface).ignoresSafeArea())
-        .barTitle(SearchWords.title)
-        .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: text) { _, typed in model.type(typed) }
-        .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
-        .onAppear(perform: arrive)
-        .onChange(of: shell?.tab) { _, tab in
-            if tab == .search, channel == nil, text.isEmpty { focused = true }
-        }
-        .accessibilityIdentifier("search-screen")
+        SearchScopes(chosen: model.scope) { model.choose($0) }
+            .padding(.vertical, Look.Space.xs)
     }
 
     /// The channel the search is narrowed to, by name, while it is.
@@ -80,10 +114,10 @@ public struct SearchScreen: View {
         model.channel.flatMap { id in session.store.me?.channels.first { $0.id == id }?.name }
     }
 
-    /// Search comes with its keyboard up whenever its field is empty: the Search tab each time it is chosen, a channel's search as it
-    /// is pushed. Coming Back from what a result opened leaves the keyboard down and the list where it was, its words still there.
+    /// A channel's search comes with its keyboard up as it is pushed; the Search tab's does not: its tiles show until its field is
+    /// tapped. Coming Back from what a result opened leaves the keyboard down and the list where it was, its words still there.
     private func arrive() {
-        if text.isEmpty, channel != nil || shell?.tab == .search { focused = true }
+        if text.isEmpty, channel != nil || (!launched && launch.searchFocused) { focused = true }
         guard !launched else { return }
         launched = true
         for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
@@ -101,12 +135,11 @@ public struct SearchScreen: View {
         text = next
     }
 
-    /// The cross: a channel's search goes back to its channel; the Search tab's is emptied, its keyboard put away, and Home shown.
+    /// The cross: a channel's search goes back to its channel; the Search tab's is emptied and its keyboard put away, its tiles back.
     private func close() {
         focused = false
         guard channel == nil else { return dismiss() }
         text = ""
-        shell?.selectTab(.home)
     }
 
     private func submit() {
@@ -122,8 +155,15 @@ public struct SearchScreen: View {
     // MARK: What the page shows
 
     @ViewBuilder
-    private var content: some View {
-        if !model.asks || (model.tooLong && model.shown == nil) {
+    private func content(_ shows: SearchShows) -> some View {
+        if shows == .tiles {
+            ScrollView {
+                SearchTileGrid { place in shell?.push(place) }
+                    .padding(.bottom, Look.Space.l)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.immediately)
+        } else if shows == .before {
             before
         } else if let failure = model.failure {
             failed(failure)
