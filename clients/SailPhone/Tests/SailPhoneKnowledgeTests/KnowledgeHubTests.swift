@@ -181,10 +181,12 @@ import Testing
         #expect(hub.counts.counts == KnowledgeCounts(company: 14, person: 2, channels: [DemoCompany.recordedChannel: 3]))
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_x", scope: .known(.person), path: "x.md", revision: 1)]))
         #expect(await eventually { await asked(server, "/v1/knowledge/counts") == 2 })
+        #expect(await eventually { !hub.counts.isReading })
         hub.counts.hide()
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_y", scope: .known(.person), path: "y.md", revision: 1)]))
-        for _ in 0 ..< 50 { await Task.yield() }
-        #expect(await asked(server, "/v1/knowledge/counts") == 2, "nothing is read while the card is down")
+        #expect(!hub.counts.isReading, "nothing is asked while the card is down")
+        hub.counts.show()
+        #expect(hub.counts.counts == nil && hub.counts.isReading, "the card comes up saying no counts until they are read again")
     }
 
     /// A row added to the demo's table answers in the recorded shape, the file a line longer; refused as the recorded wrong width is.
@@ -228,5 +230,92 @@ import Testing
         #expect(KnowledgeEditScreen.opening(try await read(.large), scope: .company) == .closed(KnowledgeWords.tooLargeToEdit))
         let cut = KnowledgeRead(file: exact.file, content: "# Pricing", startLine: 1, endLine: 1, totalLines: 13, truncated: true, raw: true)
         #expect(KnowledgeEditScreen.opening(cut, scope: .company) == .closed(KnowledgeWords.notExact))
+    }
+
+    /// A table offers a row to add only where its header names a column.
+    @Test func onlyATableWhoseHeaderNamesAColumnOffersARow() {
+        #expect(KnowledgeFileScreen.header(.table([["account", "owner"], ["Acme", "Ada"]])) == ["account", "owner"])
+        #expect(KnowledgeFileScreen.header(.table([[""], ["Acme"]])) == nil)
+        #expect(KnowledgeFileScreen.header(.table([[" ", ""]])) == nil && KnowledgeFileScreen.header(.table([])) == nil)
+        #expect(KnowledgeFileScreen.header(.text(["a,b"])) == nil)
+    }
+
+    /// A next page asked before the first page is read again lands nowhere: the newer listing never takes a page of the older one, and
+    /// no file is held twice.
+    @Test func aNextPageOfAnOlderListingIsDropped() async {
+        let gate = PageGate()
+        let server = DemoServer(goldens: Self.goldens, scripts: [Paged(gate: gate)])
+        let client = SailClient(transport: server, token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state == .read && top.next == "c2" })
+        top.more()
+        #expect(await eventually { await gate.waiting == 1 })
+        await top.reload()
+        await gate.release()
+        #expect(await eventually { !top.reachingMore })
+        #expect(top.files.map(\.id) == ["knw_a"] && top.next == "c2", "the stale page is dropped")
+        top.more()
+        #expect(await eventually { top.next == nil })
+        #expect(top.files.map(\.id) == ["knw_a", "knw_b"])
+    }
+
+    /// The last file held taken out while pages are left reads the first page again: the cursor names a file that is gone.
+    @Test func theLastFileGoneWhilePagesAreLeftReadsTheFirstPageAgain() async {
+        let gate = PageGate()
+        let server = DemoServer(goldens: Self.goldens, scripts: [Paged(gate: gate)])
+        let client = SailClient(transport: server, token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state == .read && top.next == "c2" })
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
+        #expect(await eventually { await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 2 })
+        #expect(await eventually { top.holds("knw_a") }, "read again, the first page holds what the server has")
+    }
+}
+
+/// Holds every next page until released.
+private actor PageGate {
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var open = false
+
+    var waiting: Int {
+        held.count
+    }
+
+    func pass() async {
+        if open { return }
+        await withCheckedContinuation { (wait: CheckedContinuation<Void, Never>) in held.append(wait) }
+    }
+
+    func release() {
+        open = true
+        for wait in held { wait.resume() }
+        held = []
+    }
+}
+
+/// A company's top in two pages: `a.md` with a cursor, then `b.md`, the second held by `gate`.
+private struct Paged: DemoScript {
+    let gate: PageGate
+
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        guard request.path.hasPrefix("/v1/knowledge?") else { return nil }
+        guard request.path.contains("cursor=") else { return Self.page(["a.md"], next: "c2") }
+        await gate.pass()
+        return Self.page(["b.md"], next: nil)
+    }
+
+    static func page(_ paths: [String], next: String?) -> HTTPResponse {
+        let files = paths.map { (path: String) -> [String: Any] in
+            [
+                "id": "knw_" + path.prefix(1), "scope": "company", "path": path, "size_bytes": 1, "line_count": 1, "revision": 1, "protected": false,
+                "created_by": "fde_1", "created_at": "2026-12-26T10:00:00.000Z", "updated_by": "fde_1", "updated_at": "2026-12-26T10:00:00.000Z",
+            ]
+        }
+        var body: [String: Any] = ["folders": [], "files": files, "schema_version": 1]
+        if let next { body["next_cursor"] = next }
+        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
     }
 }

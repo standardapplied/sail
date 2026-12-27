@@ -74,6 +74,10 @@ struct KnowledgeFolderScreen: View {
             }
         }
         .onAppear(perform: arrive)
+        .onDisappear {
+            hub.counts.hide()
+            menu = false
+        }
         .onChange(of: scope) { _, chosen in read = hub.folder(chosen, prefix: prefix) }
         .onChange(of: menu) { _, up in if up { hub.counts.show() } else { hub.counts.hide() } }
         .onChange(of: read?.state == .read) { _, shown in

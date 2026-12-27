@@ -130,10 +130,16 @@ final class KnowledgeCountsRead {
         self.reach = reach
     }
 
-    /// The card came up: the counts are read.
+    /// The card came up: the counts are read, none said until they are (another company's must never show).
     func show() {
         shown = true
+        counts = nil
         read()
+    }
+
+    /// A read is on its way.
+    var isReading: Bool {
+        reading
     }
 
     /// The card went down: nothing is read until it comes up again.
@@ -263,13 +269,15 @@ final class KnowledgeFolderRead {
         reading = false
     }
 
-    /// The next page, where there is one and none is on its way.
+    /// The next page, where there is one and none is on its way. Its answer is dropped where the first page was read again meanwhile: a
+    /// page of the older listing never lands on the newer one.
     func more() {
         guard let next, !reachingMore, state == .read else { return }
         reachingMore = true
         moreFailure = nil
+        let asked = generation
         Task {
-            await read(after: next)
+            await read(after: next, of: asked)
             reachingMore = false
         }
     }
@@ -279,6 +287,7 @@ final class KnowledgeFolderRead {
         guard state == .read else { return refresh() }
         guard !change.deleted else {
             files.removeAll { $0.id == change.id }
+            readAgainWhereEmptied()
             return
         }
         guard let client = reach() else { return }
@@ -304,9 +313,15 @@ final class KnowledgeFolderRead {
             if at < held.endIndex || next == nil { held.insert(file, at: at) }
         }
         files = held
+        readAgainWhereEmptied()
     }
 
-    private func read(after cursor: String?) async {
+    /// The last file held went while pages are left: the cursor names a file that is gone, so the first page is read again.
+    private func readAgainWhereEmptied() {
+        if files.isEmpty, next != nil { refresh() }
+    }
+
+    private func read(after cursor: String?, of asked: Int? = nil) async {
         guard let client = reach() else {
             state = .failed(SailError.signIn(.signedOut).description)
             return
@@ -314,6 +329,7 @@ final class KnowledgeFolderRead {
         let endpoint: Endpoint<KnowledgeLevel> = .knowledgeLevel(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
         do throws(SailError) {
             let level = try await client.send(endpoint)
+            if let asked, asked != generation { return }
             if cursor == nil {
                 generation += 1
                 folders = level.folders
@@ -323,6 +339,7 @@ final class KnowledgeFolderRead {
             next = level.nextCursor
             state = .read
         } catch {
+            if let asked, asked != generation { return }
             if cursor != nil {
                 moreFailure = KnowledgeSaid.words(error)
             } else if files.isEmpty, folders.isEmpty {
