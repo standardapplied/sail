@@ -140,8 +140,11 @@ public struct ComputerPageModel: Equatable, Sendable {
 
     private static func primary(_ stand: Stand, starting: Bool) -> Press? {
         switch stand {
-        case .none, .deleted, .stopped:
+        case .none, .deleted:
             Press(act: .start, words: ThreadWords.startComputer, busyWords: ThreadWords.startingWord, busy: starting, enabled: !starting)
+        case .stopped:
+            // The card says "Stopped" over it: the computer is named already.
+            Press(act: .start, words: ComputerPageWords.start, busyWords: ThreadWords.startingWord, busy: starting, enabled: !starting)
         case .failed:
             Press(act: .start, words: Said.tryAgain, busyWords: ThreadWords.startingWord, busy: starting, enabled: !starting)
         case .starting:
@@ -237,7 +240,7 @@ public enum ComputerPageWords {
     public static let running = "Running", stopped = "Stopped", starting = "Starting", stopping = "Stopping", deleting = "Deleting"
     public static let deleted = "Computer deleted", deletedBody = "Start computer makes a new one from the channel’s template."
     public static let failedBody = "Try again starts it once more."
-    public static let openTerminal = "Terminal", opening = "Opening", stop = "Stop"
+    public static let openTerminal = "Terminal", opening = "Opening", stop = "Stop", start = "Start"
     public static let inIt = "In it", files = "Files", terminals = "Terminals"
     public static let deleteNote = "Shows what would be lost before anything is deleted."
     /// The page's foot: what the computer is, and how long its files last.

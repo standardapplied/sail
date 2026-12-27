@@ -96,7 +96,7 @@ import Testing
         #expect(stopping.secondary?.busy == true && stopping.secondary?.busyWords == "Stopping" && stopping.secondary?.enabled == false)
         #expect(stopping.primary?.enabled == false, "no terminal opens into a computer stopping")
         let stopped = page(try told("stream-computer-changed-stopped"))
-        #expect(stopped.stand == .stopped && stopped.primary?.act == .start && stopped.secondary == nil)
+        #expect(stopped.stand == .stopped && stopped.primary?.act == .start && stopped.primary?.words == "Start" && stopped.secondary == nil)
         #expect(stopped.foot?.press.enabled == true && stopped.foot?.note == ComputerPageWords.deleteNote)
         #expect(stopped.inIt.isEmpty, "Files is offered only while it runs")
     }

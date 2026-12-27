@@ -52,7 +52,7 @@ public struct PlaceholderScreens: PhoneScreens {
         case .threadFile: "One file of this thread’s computer."
         case .kept: "Points this thread’s computer can go back to."
         case .threadDiff: "What changed in one file."
-        case .keptChanges: "The files changed since a kept point."
+        case .keptChanges: "The files changed since a restore point."
         case .knowledge: "What the company, its channels and you keep for agents to read."
         }
     }

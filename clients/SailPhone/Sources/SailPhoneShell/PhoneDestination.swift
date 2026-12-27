@@ -104,7 +104,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .computer: "Computer"
         case .threadFiles: "Files"
         case .threadFile: "File"
-        case .kept: "Kept"
+        case .kept: "Restore points"
         case .threadDiff: "Changes"
         case .keptChanges: "Changed since"
         case let .knowledge(place): place.title

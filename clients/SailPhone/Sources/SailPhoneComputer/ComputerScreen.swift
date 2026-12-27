@@ -8,13 +8,15 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread's computer (``ComputerPageModel``), pushed over the thread: one calm card of where it stands and since when, its one primary
-/// in ink (Open terminal while it runs, Start while it does not) and at most one quiet act beside it; what is in it while it runs (its
-/// files, its terminals); and, quiet at the foot, Delete computer, which shows what would be lost before anything is deleted. Its owner
+/// A thread's computer (``ComputerPageModel``), pushed over the thread, on the grouped cards' ground (owner, 27 Dec): one card of where
+/// it stands in a word ("Running", no dot) and, beside it, since when and from which environment, with its acts under them as equal
+/// outlined buttons (Terminal and Stop while it runs, one Start while it does not), each busy in place while what it sent is on its way;
+/// then one card of what is in it (its files, its open terminals) and its restore points; and a quiet line of what it is. Delete computer
+/// is in the bar's More, offered only while the computer is stopped; it shows what would be lost before anything is deleted. Its owner
 /// alone is offered anything; anyone else reads where it stands and whose it is. It draws at once from the store and follows the
-/// stream (`computer.changed`), never a clock but the one that says how long it has stood so. Its kept points are offered to its owner
-/// where the server keeps them (not on a person's own Mac, as the computer says of itself), and read again as the stream tells them
-/// changed (`checkpoints.changed`).
+/// stream (`computer.changed`), never a clock but the one that says how long it has stood so. Its restore points are offered to its
+/// owner where the server keeps them (not on a person's own Mac, as the computer says of itself), and read again as the stream tells
+/// them changed (`checkpoints.changed`).
 struct ComputerScreen: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection]
 
@@ -65,11 +67,13 @@ struct ComputerScreen: View {
             .easesSteps(on: model?.stand)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            if let foot = model?.foot { DeleteFoot(foot: foot) { deleting = true } }
-        }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.panel).ignoresSafeArea())
         .pageHead(ComputerPageWords.title, thread: held.map { ThreadWords.title($0.title) })
+        .toolbar {
+            if let foot = model?.foot {
+                ToolbarItem(placement: .topBarTrailing) { DeleteMore(foot: foot) { deleting = true } }
+            }
+        }
         .sheet(isPresented: $deleting) {
             DeleteComputerSheet(session: session, thread: thread) { asked = true }
         }
@@ -117,25 +121,32 @@ struct ComputerScreen: View {
         if let ended = model.ended { PageLine(words: ended).accessibilityIdentifier("computer-ended") }
         if model.primary?.act == .openTerminal, let failed = terminals.failure() { PageLine(words: failed, error: true) }
         if let whose = model.whose { PageLine(words: whose).accessibilityIdentifier("computer-whose") }
-        if !model.inIt.isEmpty {
-            SectionHead(title: ComputerPageWords.inIt)
-            ForEach(model.inIt, id: \.kind) { row in
-                Button { open(row.kind) } label: {
-                    PageRow(symbol: row.kind == .files ? .folder : .terminals, title: row.title) {
-                        HStack(spacing: Look.Space.s) {
-                            if let count = row.count { RowWord(words: count) }
-                            Chevron()
-                        }
+        let kept = offersKept ? points : nil
+        if !model.inIt.isEmpty || kept.map(KeptRow.drawn) == true {
+            TouchCardGroup {
+                ForEach(model.inIt, id: \.kind) { row in
+                    Button { open(row.kind) } label: {
+                        TouchCardRow(row.title, value: row.count, opens: true) { TouchCardGlyph(row.kind == .files ? .folder : .terminals) }
                     }
+                    .buttonStyle(TouchCardPress())
+                    .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
+                if let kept, KeptRow.drawn(kept) {
+                    KeptRow(visit: kept) { shell?.push(.kept(thread: thread)) }
+                }
             }
+            .padding(.horizontal, TouchCard.side)
+            .padding(.top, Look.Space.xl)
         }
-        if offersKept, let points {
-            KeptSection(visit: points) { shell?.push(.kept(thread: thread)) }
+        if let kept, case let .unkept(words) = kept.list { PageLine(words: words).accessibilityIdentifier("computer-kept-unkept") }
+        if Self.belongs(model.stand) { PageLine(words: ComputerPageWords.belongs).accessibilityIdentifier("computer-belongs") }
+    }
+
+    /// Whether the page says what the computer is at its foot: while there is one.
+    private static func belongs(_ stand: ComputerPageModel.Stand) -> Bool {
+        switch stand {
+        case .starting, .running, .stopping, .stopped, .failed: true
+        case .none, .deleting, .deleted: false
         }
     }
 
@@ -173,44 +184,46 @@ struct ComputerScreen: View {
     }
 }
 
-/// Kept: one row opening the thread's kept points, its newest point's name and age under it; the age's shape held while they are read.
-/// Where the server still says it keeps no points of this computer, its words, quiet, with nothing to try again; nothing at all where
-/// the read failed otherwise, so no room is held for it.
-private struct KeptSection: View {
+/// Restore points: one row of the computer's card opening the thread's restore points, saying under it that one is saved before each
+/// agent turn and how long ago the newest was; the age's shape held while they are read. Drawn only where the points are read or being
+/// read: where the server keeps none of this computer its words stand under the card, and nothing where the read failed.
+private struct KeptRow: View {
     let visit: ThreadCheckpointsVisit
     let open: () -> Void
 
+    /// Whether the row is drawn for `visit`.
+    static func drawn(_ visit: ThreadCheckpointsVisit) -> Bool {
+        switch visit.list {
+        case .reading, .listed: true
+        case .failed, .unkept: false
+        }
+    }
+
     var body: some View {
         switch visit.list {
-        case .failed:
-            EmptyView()
-        case let .unkept(words):
-            SectionHead(title: CheckpointWords.title)
-            PageLine(words: words).accessibilityIdentifier("computer-kept-unkept")
         case .reading:
-            SectionHead(title: CheckpointWords.title)
-            row(detail: CheckpointWords.untitled + " · " + Ago.said(40 * 60), reading: true)
+            row(detail: CheckpointWords.savedBefore + " · " + Ago.said(40 * 60), reading: true)
         case let .listed(points):
-            SectionHead(title: CheckpointWords.title)
             let newest = points.max { $0.createdAt < $1.createdAt }.map { (point: Checkpoint) -> CheckpointRow in CheckpointRow(point, now: Date(), timeZone: .current) }
-            row(detail: newest.map { [$0.title, $0.when].joined(separator: " · ") } ?? CheckpointWords.empty, reading: false)
+            row(detail: newest.map { CheckpointWords.savedBefore + " · " + $0.when } ?? CheckpointWords.empty, reading: false)
+        case .failed, .unkept:
+            EmptyView()
         }
     }
 
     private func row(detail: String, reading: Bool) -> some View {
         Button(action: open) {
-            PageRow(symbol: .clock, title: CheckpointWords.row, detail: detail) { Chevron() }
+            TouchCardRow(CheckpointWords.row, detail: detail, opens: true) { TouchCardGlyph(.routine) }
                 .redacted(reason: reading ? .placeholder : [])
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .buttonStyle(TouchCardPress())
         .accessibilityIdentifier("computer-kept")
     }
 }
 
-/// Where the computer stands: its state's mark and words, how long and from which environment under them, and its acts, the quiet one
-/// beside the primary, each busy in place while what it sent is on its way. A box of the page's well, no edge.
+/// Where the computer stands: its state in a word, and beside it how long and from which environment (under it where they do not fit
+/// beside); its acts under them, equal outlined buttons each with its glyph, busy in place while what it sent is on its way. A card of
+/// the grouped ground, no dot.
 private struct StateCard: View {
     let model: ComputerPageModel
     let opening: Bool
@@ -218,51 +231,83 @@ private struct StateCard: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            HStack(spacing: Look.Space.s) {
-                StateMark(stand: model.stand)
-                Text(model.title)
-                    .sailText(.panelTitle)
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityIdentifier("computer-state")
+        VStack(alignment: .leading, spacing: Look.Space.l) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) { title; detail }
+                VStack(alignment: .leading, spacing: Look.Space.xs) { title; detail }
             }
-            if let detail = model.detail {
-                Text(detail)
-                    .sailText(.small)
-                    .monospacedDigit()
-                    .foregroundStyle(Color(look.textSecondary))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("computer-detail")
-            }
-            if model.primary != nil || model.secondary != nil {
+            if !presses.isEmpty {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Look.Space.s) { presses }
-                    VStack(spacing: Look.Space.s) { presses }
+                    HStack(spacing: Look.Space.m) { buttons }
+                    VStack(spacing: Look.Space.s) { buttons }
                 }
-                .padding(.top, Look.Space.m)
             }
         }
         .padding(PageMeasure.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-        .padding(.horizontal, PageMeasure.cardInset)
+        .background(Color(look.surface), in: TouchCard.shape)
+        .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+        .padding(.horizontal, TouchCard.side)
         .padding(.top, Look.Space.s)
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private var presses: some View {
-        if let secondary = model.secondary { button(secondary, kind: .secondary) }
-        if let primary = model.primary { button(primary, kind: .primary) }
+    private var title: some View {
+        Text(model.title)
+            .sailText(.panelTitle)
+            .foregroundStyle(Color(look.text))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("computer-state")
     }
 
-    private func button(_ press: ComputerPageModel.Press, kind: ButtonKind) -> some View {
+    @ViewBuilder private var detail: some View {
+        if let detail = model.detail {
+            Text(detail)
+                .sailText(.small)
+                .monospacedDigit()
+                .foregroundStyle(Color(look.textSecondary))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("computer-detail")
+        }
+    }
+
+    /// The card's acts in the order they stand: Terminal before Stop.
+    private var presses: [ComputerPageModel.Press] {
+        [model.primary, model.secondary].compactMap(\.self)
+    }
+
+    private var buttons: some View {
+        ForEach(presses, id: \.act) { press in button(press) }
+    }
+
+    private func button(_ press: ComputerPageModel.Press) -> some View {
         let busy = press.busy || (press.act == .openTerminal && opening)
         return Button { act(press.act) } label: {
-            BusyLabel(press.words, busy: busy, saying: press.busyWords).frame(maxWidth: .infinity)
+            Group {
+                if busy {
+                    BusyLabel(press.words, busy: true, saying: press.busyWords)
+                } else {
+                    HStack(spacing: Look.Space.s) {
+                        if let glyph = Self.glyph(press.act) { Image(systemName: glyph.rawValue).sailSymbol(.l, weight: .medium) }
+                        Text(press.words).lineLimit(1)
+                    }
+                }
+            }
+            .sailText(.labelStrong)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: kind, look: look, outlined: kind != .primary))
+        .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
         .disabled(!press.enabled || busy)
         .accessibilityIdentifier("computer-\(Self.id(press.act))")
+    }
+
+    /// The glyph an act's button leads with, as the page's drawing has it: Terminal and Stop; none for Start.
+    static func glyph(_ act: ComputerPageModel.Act) -> Symbol? {
+        switch act {
+        case .openTerminal: .terminals
+        case .stop: .stop
+        case .start, .delete: nil
+        }
     }
 
     static func id(_ act: ComputerPageModel.Act) -> String {
@@ -275,59 +320,23 @@ private struct StateCard: View {
     }
 }
 
-/// The state's mark before its words: a dot in the ink while it runs, the working ring while it is being started, stopped or deleted,
-/// an empty ring while it is stopped or has none, and the error's mark when it could not start. Said to no one: the words say it.
-private struct StateMark: View {
-    let stand: ComputerPageModel.Stand
-    @Environment(\.look) private var look
-
-    var body: some View {
-        ZStack {
-            switch stand {
-            case .running: Circle().fill(Color(look.text)).frame(width: PageMeasure.dot, height: PageMeasure.dot)
-            case .starting, .stopping, .deleting: TouchBusyMark(side: ButtonSize.mark)
-            case .failed: Image(systemName: Symbol.error.rawValue).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.error))
-            case .stopped, .none, .deleted:
-                Circle().stroke(Color(look.textTertiary), lineWidth: 1.5).frame(width: PageMeasure.dot, height: PageMeasure.dot)
-            }
-        }
-        .frame(width: ButtonSize.mark, height: ButtonSize.mark)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Delete computer, quiet at the foot of the page in the error's ink, with the line under it saying what it does first, or why it
-/// cannot be pressed while the computer runs.
-private struct DeleteFoot: View {
+/// The bar's More, while the computer is stopped: Delete computer, which shows what would be lost first; busy in place while its
+/// delete is on its way.
+private struct DeleteMore: View {
     let foot: ComputerPageModel.Foot
     let press: () -> Void
-    @Environment(\.look) private var look
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: press) {
-                BusyLabel(foot.press.words, busy: foot.press.busy, saying: foot.press.busyWords)
-                    .sailText(.label)
-                    .foregroundStyle(Color(look.error))
-                    .tint(Color(look.error))
-                    .frame(minHeight: Look.Size.bar, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!foot.press.enabled || foot.press.busy)
-            .opacity(foot.press.enabled || foot.press.busy ? 1 : Look.dim)
-            .accessibilityHint(foot.note)
-            .accessibilityIdentifier("computer-delete")
-            Text(foot.note)
-                .sailText(.small)
-                .foregroundStyle(Color(look.textTertiary))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+        Menu {
+            Button(foot.press.words, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
+                .accessibilityIdentifier("computer-delete")
+        } label: {
+            if foot.press.busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Look.Space.xl)
-        .padding(.top, Look.Space.s)
-        .padding(.bottom, Look.Space.s)
-        .background(Color(look.surface))
+        .disabled(!foot.press.enabled || foot.press.busy)
+        .tip(ThreadWords.more)
+        .accessibilityLabel(foot.press.busy ? foot.press.busyWords : ThreadWords.more)
+        .accessibilityHint(foot.note)
+        .accessibilityIdentifier("computer-more")
     }
 }
