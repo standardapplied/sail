@@ -1,0 +1,1 @@
+- The app icon on the Mac and the iPhone draws its short line in the website's flare (`#FC4926`).
