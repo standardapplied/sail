@@ -22,12 +22,12 @@ struct ThreadMenuTests {
         #expect(facts.groups.first?.allSatisfy(\.goes) == true)
     }
 
-    @Test func aRowWithNothingToSayDrawsNoValueAndAThreadWithNoComputerHasNoComputerRow() {
+    @Test func aRowWithNothingToSayDrawsNoValueAndAThreadWithNoComputerStillReachesItsPage() {
         let facts = ThreadMenuFacts(title: "T", place: "# app", starter: "Ada Lovelace", renames: false, done: true, computer: none, artifacts: nil, people: 0, offers: [])
         #expect(facts.detail == "# app · started by Ada Lovelace")
         #expect(facts.actions.map(\.title) == ["Reopen"])
-        #expect(facts.groups.map { $0.map(\.id) } == [["artifacts", "people"]])
-        #expect(facts.groups.first?.map(\.value) == [nil, nil])
+        #expect(facts.groups.map { $0.map(\.id) } == [["computer", "artifacts", "people"]])
+        #expect(facts.groups.first?.map(\.value) == [nil, nil, nil], "no computer: its row stands with no word")
         let stopped = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped))
         #expect(ThreadMenuFacts.word(stopped) == "Stopped" && ThreadMenuFacts.word(none) == nil)
     }

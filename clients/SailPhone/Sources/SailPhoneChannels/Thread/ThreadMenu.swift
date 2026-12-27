@@ -6,7 +6,8 @@ import SailTouchLook
 
 /// A thread's menu card, opened by More in its bar (owner, 27 Dec, as the channel's title opens its own), a pure function of what the
 /// screen holds: the thread's title, and under it its channel and who started it; Rename where the thread offers it, and Mark done
-/// (Reopen once done); one group headed "This thread's": its Computer (its state's word; no row while it has none), its Artifacts
+/// (Reopen once done); one group headed "This thread's": its Computer (its state's word where it has one; the row stands without
+/// one too, so a thread with no computer, or one deleted, reaches its page and Start computer), its Artifacts
 /// (counted once every page of them is read) and its People and agents (counted); then, where the board offers it, putting it on the
 /// board or taking it off.
 struct ThreadMenuFacts: Equatable {
@@ -38,12 +39,10 @@ struct ThreadMenuFacts: Equatable {
         if renames { actions.append(TouchMenuAction(id: ID.rename, symbol: .pencil, title: RenameWords.rename)) }
         actions.append(TouchMenuAction(id: ID.done, symbol: done ? .undo : .done, title: done ? PanelWords.reopen : PanelWords.markDone))
         self.actions = actions
-        var mine: [TouchMenuItem] = []
-        if let word = computer.flatMap(Self.word) {
-            mine.append(TouchMenuItem(id: ID.computer, symbol: .computer, title: ComputerPageWords.title, value: word, goes: true))
-        }
+        var mine = [TouchMenuItem(id: ID.computer, symbol: .computer, title: ComputerPageWords.title, value: computer.flatMap(Self.word), goes: true)]
         let counted = artifacts.flatMap { $0 > 0 ? String($0) : nil }
-        mine.append(TouchMenuItem(id: ID.artifacts, symbol: .image, title: ArtifactWords.title, value: counted, goes: true))
+        // The artifacts' glyph is the document outline the app's other lists of them use: the photo's mountain draws filled.
+        mine.append(TouchMenuItem(id: ID.artifacts, symbol: .document, title: ArtifactWords.title, value: counted, goes: true))
         let members = people.flatMap { $0 > 0 ? String($0) : nil }
         mine.append(TouchMenuItem(id: ID.people, symbol: .people, title: ThreadWords.members, value: members, goes: true))
         let board = offers.map { (offer: TaskOffer) -> TouchMenuItem in
