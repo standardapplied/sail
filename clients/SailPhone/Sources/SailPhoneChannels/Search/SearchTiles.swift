@@ -9,9 +9,10 @@ import SwiftUI
 enum SearchShows: Equatable {
     case tiles, before, asked
 
-    /// What shows for `text` in the field, `focused` or not, with `searches` made before or none, `asks` once the words are asked
-    /// of the server; `tiles` where the page has them (the Search tab's, not a channel's).
-    init(text: String, focused: Bool, searches: Bool, asks: Bool, tiles: Bool) {
+    /// What shows with the field `focused` or not, with `searches` made before or none, `asks` once the field's words are asked of
+    /// the server (two characters and more); `tiles` where the page has them (the Search tab's, not a channel's). Fewer words than
+    /// that leave the page as it was.
+    init(focused: Bool, searches: Bool, asks: Bool, tiles: Bool) {
         if asks {
             self = .asked
         } else if tiles, !(focused && searches) {
@@ -28,12 +29,15 @@ enum SearchTiles {
     static let places: [PhoneDestination] = [.knowledge(.top(.company)), .artifacts(thread: nil), .agents, .configure(.skills), .configure(.computers), .configure(.home)]
 }
 
-/// The tiles in two columns on the grouped ground; an odd count leaves the last cell empty. Each opens its place over Search.
+/// The tiles in two columns on the grouped ground (one at the accessibility type sizes, where a name of one word would otherwise break
+/// or be cut); an odd count leaves the last cell empty. Each opens its place over Search.
 struct SearchTileGrid: View {
     let open: (PhoneDestination) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let columns = [GridItem(.flexible(), spacing: SearchTileMeasure.gap), GridItem(.flexible(), spacing: SearchTileMeasure.gap)]
+        let column = GridItem(.flexible(), spacing: SearchTileMeasure.gap)
+        let columns = Array(repeating: column, count: SearchTileMeasure.columns(typeSize.isAccessibilitySize))
         LazyVGrid(columns: columns, spacing: SearchTileMeasure.gap) {
             ForEach(SearchTiles.places, id: \.self) { place in
                 SearchTile(place: place) { open(place) }
@@ -63,9 +67,8 @@ private struct SearchTile: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: place.symbol.rawValue)
-                    .sailSymbol(SearchTileMeasure.glyph)
+                    .font(TouchFont.symbol(points: SearchTileMeasure.glyph))
                     .symbolInk(place.symbol, Color(look.textSecondary))
-                    .frame(width: TouchCard.glyphBox, height: TouchCard.glyphBox, alignment: .leading)
                     .accessibilityHidden(true)
             }
             .padding(Look.Space.l)
@@ -94,9 +97,15 @@ private struct SearchTilePress: ButtonStyle {
     }
 }
 
-/// A tile's measures: its height at the default type size (it grows with its words), the gap between tiles, and its glyph's step.
+/// A tile's measures: its height at the default type size (it grows with its words), the gap between tiles, its glyph's points (the
+/// drawing's 24 against the name's 17, a symbol not following Dynamic Type), and how many columns the tiles stand in.
 enum SearchTileMeasure {
     static let height = 112.0
     static let gap = 14.0
-    static let glyph = TouchFont.SymbolSize.xxl
+    static let glyph = 24.0
+
+    /// Two columns; one at the accessibility type sizes.
+    static func columns(_ accessibility: Bool) -> Int {
+        accessibility ? 1 : 2
+    }
 }

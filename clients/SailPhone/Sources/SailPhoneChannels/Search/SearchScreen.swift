@@ -61,7 +61,7 @@ public struct SearchScreen: View {
         if channel == nil {
             let shows = shows
             VStack(spacing: 0) {
-                if !text.isEmpty { scopes }
+                if Self.showsScopes(shows, text: text) { scopes }
                 content(shows)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
@@ -88,10 +88,23 @@ public struct SearchScreen: View {
         }
     }
 
-    /// What the page shows now (``SearchShows``).
+    /// What the page shows now (``SearchShows``), from the field's own words, so emptying them brings the tiles back in the same
+    /// frame, never a frame of what the last words found.
     private var shows: SearchShows {
-        let asks = model.asks && !(model.tooLong && model.shown == nil)
-        return SearchShows(text: text, focused: focused, searches: !(shell?.searches ?? []).isEmpty, asks: asks, tiles: channel == nil)
+        SearchShows(focused: focused, searches: !(shell?.searches ?? []).isEmpty, asks: Self.asks(text, shown: model.shown != nil), tiles: channel == nil)
+    }
+
+    /// Whether `text` is asked of the server: two characters and more once trimmed, as ``SearchModel`` asks; past its most, only
+    /// while what the last words found is `shown` (it stays, under the line that says the words are too long).
+    static func asks(_ text: String, shown: Bool) -> Bool {
+        let length = SearchModel.query(text).unicodeScalars.count
+        return length >= SearchModel.least && (length <= SearchModel.most || shown)
+    }
+
+    /// Whether the Search tab draws its scopes (and the too-long line): over what was found, or where the words are too long; never
+    /// over the tiles or the searches made before.
+    static func showsScopes(_ shows: SearchShows, text: String) -> Bool {
+        shows == .asked || SearchModel.query(text).unicodeScalars.count > SearchModel.most
     }
 
     /// The words' length said where it is too long, and the scopes.
@@ -158,7 +171,10 @@ public struct SearchScreen: View {
     private func content(_ shows: SearchShows) -> some View {
         if shows == .tiles {
             ScrollView {
-                SearchTileGrid { place in shell?.push(place) }
+                SearchTileGrid { place in
+                    focused = false
+                    shell?.push(place)
+                }
                     .padding(.bottom, Look.Space.l)
             }
             .scrollBounceBehavior(.basedOnSize)
