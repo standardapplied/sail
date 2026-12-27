@@ -42,7 +42,8 @@ public final class MessagingAccess {
       boolean unread,
       DirectAccess direct,
       boolean turnOpen,
-      boolean root) {}
+      boolean root,
+      boolean autoTitle) {}
 
   /**
    * What deciding who directs a thread's agent needs. {@code directSince} is the thread's newest
@@ -511,7 +512,7 @@ public final class MessagingAccess {
           + OWNER_ACTS
           + ", t.direct_since"
           + ", EXISTS (SELECT 1 FROM thread_turns u WHERE u.thread_id = t.id AND u.ended_at IS NULL)"
-          + ", t.parent_thread_id IS NULL "
+          + ", t.parent_thread_id IS NULL, t.auto_title != 0 "
           + MEMBER_OF_THREADS_CHANNEL;
 
   /**
@@ -658,7 +659,8 @@ public final class MessagingAccess {
                   row.integer(5) != 0,
                   direct,
                   row.integer(10) != 0,
-                  row.integer(11) != 0);
+                  row.integer(11) != 0,
+                  row.integer(12) != 0);
             },
             threadId,
             personId)

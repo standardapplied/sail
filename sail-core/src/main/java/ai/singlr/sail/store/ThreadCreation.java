@@ -133,8 +133,9 @@ public final class ThreadCreation {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireClientId(clientId);
-    var cleanTitle = MessagingLimits.requireTitle(title);
+    var checkedTitle = MessagingLimits.requireTitle(title);
     MessagingLimits.requireText(text);
+    var cleanTitle = checkedTitle.isBlank() ? ThreadTitles.fromFirstMessage(text) : checkedTitle;
     var vis = visibility == null ? ThreadStore.Visibility.CHANNEL : visibility;
     if (crossChannelScope && vis != ThreadStore.Visibility.RESTRICTED) {
       throw new MessagingConflictException(

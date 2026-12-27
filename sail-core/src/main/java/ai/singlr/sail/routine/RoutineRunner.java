@@ -187,18 +187,19 @@ public final class RoutineRunner {
         }
         return existing.id();
       } catch (MessagingNotFoundException | MessagingRefusedException gone) {
-        return createProactiveThread(routine);
+        return createProactiveThread(routine, routine.name());
       }
     }
-    return createProactiveThread(routine);
+    var fallbackTitle = routine.threadMode() == ThreadMode.REUSE_THREAD ? routine.name() : "";
+    return createProactiveThread(routine, fallbackTitle);
   }
 
-  private String createProactiveThread(Routine routine) {
+  private String createProactiveThread(Routine routine, String title) {
     return threads
         .createProactiveThread(
             routine.ownerId(),
             routine.channelId(),
-            routine.name(),
+            title,
             ThreadStore.Visibility.CHANNEL,
             routine.agent())
         .id();
@@ -267,19 +268,21 @@ public final class RoutineRunner {
             List.of());
         return existing.id();
       } catch (MessagingNotFoundException | MessagingRefusedException gone) {
-        return createFreshThread(routine, clientId, promptText);
+        return createFreshThread(routine, clientId, promptText, routine.name());
       }
     }
-    return createFreshThread(routine, clientId, promptText);
+    var fallbackTitle = routine.threadMode() == ThreadMode.REUSE_THREAD ? routine.name() : "";
+    return createFreshThread(routine, clientId, promptText, fallbackTitle);
   }
 
-  private String createFreshThread(Routine routine, String clientId, String promptText) {
+  private String createFreshThread(
+      Routine routine, String clientId, String promptText, String title) {
     return threads
         .createThread(
             routine.ownerId(),
             routine.channelId(),
             clientId,
-            routine.name(),
+            title,
             promptText,
             ThreadStore.Visibility.CHANNEL,
             List.of(),

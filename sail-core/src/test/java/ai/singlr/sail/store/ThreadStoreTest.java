@@ -75,7 +75,7 @@ class ThreadStoreTest {
     assertTrue(createdResult.created());
     var created = createdResult.value();
 
-    assertEquals("", created.title());
+    assertEquals("a".repeat(ThreadTitles.MAX_DERIVED_CHARS), created.title());
     assertEquals(ThreadStore.Visibility.CHANNEL, created.visibility());
     assertEquals(ada, created.ownerId());
     assertEquals(List.of(ada), created.participants());
