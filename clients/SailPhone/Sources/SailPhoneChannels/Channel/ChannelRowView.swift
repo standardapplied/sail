@@ -19,7 +19,8 @@ struct ChannelRowView: View, Equatable {
         HStack(alignment: stacked ? .top : .center, spacing: AuthoredRowMeasure.gap) {
             Group {
                 if let author = line.author {
-                    PeopleFaceView(face: author, side: mark)
+                    // The face grows with Dynamic Type itself: it is given the mark's side at the default size.
+                    PeopleFaceView(face: author, side: AuthoredRowMeasure.mark)
                 } else {
                     Circle().fill(Color(look.fillWell))
                 }

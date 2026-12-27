@@ -73,6 +73,7 @@ public struct TouchMenuCard: View {
     let act: (String) -> Void
     let pick: (String) -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(
         title: String, detail: String?, actions: [TouchMenuAction] = [], groups: [[TouchMenuItem]], heads: [String?] = [], close: @escaping () -> Void,
@@ -156,23 +157,33 @@ public struct TouchMenuCard: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private var actionRow: some View {
-        HStack(spacing: TouchMenu.actionGap) {
-            ForEach(actions) { action in
-                Button { act(action.id) } label: {
-                    HStack(spacing: Look.Space.s) {
-                        Image(systemName: action.symbol.rawValue).sailSymbol(.l, weight: .medium)
-                        Text(action.title).lineLimit(1)
-                    }
-                    .sailText(.labelStrong)
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
-                .accessibilityIdentifier("menu-card-action-" + action.id)
+    /// The actions side by side, or one over the other at the accessibility type sizes, where their words would be cut beside each
+    /// other.
+    @ViewBuilder private var actionRow: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: TouchMenu.actionGap) { actionButtons }
+            } else {
+                HStack(spacing: TouchMenu.actionGap) { actionButtons }
             }
         }
         .padding(.horizontal, Look.Space.l)
         .padding(.bottom, Look.Space.m)
+    }
+
+    private var actionButtons: some View {
+        ForEach(actions) { action in
+            Button { act(action.id) } label: {
+                HStack(spacing: Look.Space.s) {
+                    Image(systemName: action.symbol.rawValue).sailSymbol(.l, weight: .medium)
+                    Text(action.title).lineLimit(1)
+                }
+                .sailText(.labelStrong)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+            .accessibilityIdentifier("menu-card-action-" + action.id)
+        }
     }
 
     private func row(_ item: TouchMenuItem) -> some View {
