@@ -43,6 +43,7 @@ public struct TouchSkeletonRows: View {
         case .thread: ThreadRowSkeleton(index: index)
         case .head: HeadSkeleton()
         case .authored: AuthoredRowSkeleton(index: index)
+        case .unmarked: ThreadRowSkeleton(index: index, marked: false)
         }
     }
 

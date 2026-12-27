@@ -336,4 +336,15 @@ extension ChannelLayoutTests {
         let asking = ChannelThreadLine(thread("n", lead: .needsYou(by: "Codex"), new: true, children: 2, last: Self.mira), in: .needsYou)
         #expect(asking.saidOnPage == "Needs you, Unread, Title n, Mira: Can we move this to 3 pm?, 2 sub-threads, 1 h")
     }
+
+    /// On a list of many channels (Home), where no last line is read, a row's line says what its state is about where the server
+    /// says it, else its newest message as the row holds it; its state is said in words before it, never by a dot.
+    @Test func aRowOnHomeSaysItsStateInWordsAndWhatItIsAbout() {
+        let asking = ChannelThreadLine(thread("n", lead: .needsYou(by: "Claude Code", asks: "Tag it")), in: .recent, channel: "app")
+        #expect(asking.state == .needsYou && asking.listLine == "Claude Code: Tag it")
+        let waiting = ChannelThreadLine(thread("w", lead: .needsYou(by: "Claude Code")), in: .recent, channel: "app")
+        #expect(waiting.listLine == "Ada: words of w", "no ask's words: the newest message")
+        #expect(ChannelThreadLine(thread("u", new: true), in: .recent, channel: "app").listLine == "Ada: words of u")
+        #expect(ChannelThreadLine(thread("r"), in: .recent, channel: "app", otherwise: "Ada: hi").listLine == "Ada: hi")
+    }
 }

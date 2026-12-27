@@ -41,6 +41,8 @@ public enum TouchSkeletonRow: Equatable, Sendable {
     case head
     /// A thread's row on a channel's page, led by its last author's mark (``AuthoredRowMeasure``).
     case authored
+    /// A thread's row on a list of many channels, led by nothing: its state is in its words.
+    case unmarked
 
     /// Where its words start, at the default type size: what a slow wait's line under it lines up with.
     public var words: Double {
@@ -49,6 +51,7 @@ public enum TouchSkeletonRow: Equatable, Sendable {
         case .thread: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
         case .head: ThreadRowMeasure.inset
         case .authored: AuthoredRowMeasure.words(mark: AuthoredRowMeasure.mark)
+        case .unmarked: ThreadRowMeasure.inset
         }
     }
 }
@@ -57,22 +60,26 @@ public enum TouchSkeletonRow: Equatable, Sendable {
 /// mark's square, the title's bar, the time's and the line's in their places.
 struct ThreadRowSkeleton: View {
     let index: Int
+    /// The mark's square leads it (a row led by a state's glyph); none on a row whose state is in its words.
+    var marked = true
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
 
     var body: some View {
         VStack(alignment: .leading, spacing: ThreadRowMeasure.between) {
             HStack(alignment: .center, spacing: ThreadRowMeasure.markGap) {
-                RoundedRectangle(cornerRadius: SkeletonMeasure.radius)
-                    .fill(Color(look.fillWellStrong))
-                    .frame(width: SkeletonMeasure.square, height: SkeletonMeasure.square)
-                    .frame(width: slot, height: slot)
+                if marked {
+                    RoundedRectangle(cornerRadius: SkeletonMeasure.radius)
+                        .fill(Color(look.fillWellStrong))
+                        .frame(width: SkeletonMeasure.square, height: SkeletonMeasure.square)
+                        .frame(width: slot, height: slot)
+                }
                 SkeletonLine(style: ThreadRowMeasure.title, part: SkeletonMeasure.parts[index % SkeletonMeasure.parts.count], bar: SkeletonMeasure.bar)
                 SkeletonLine(style: ThreadRowMeasure.time, part: 1, bar: SkeletonMeasure.bar)
                     .frame(width: SkeletonMeasure.pageEnd * 2 / 3)
             }
             SkeletonLine(style: ThreadRowMeasure.detail, part: SkeletonMeasure.twoLineDetail, bar: SkeletonMeasure.detail)
-                .padding(.leading, slot + ThreadRowMeasure.markGap)
+                .padding(.leading, marked ? slot + ThreadRowMeasure.markGap : 0)
         }
         .padding(.horizontal, ThreadRowMeasure.inset)
         .padding(.vertical, ThreadRowMeasure.vertical)

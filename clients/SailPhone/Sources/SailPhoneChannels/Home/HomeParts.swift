@@ -52,14 +52,11 @@ struct HomeTileView: View {
         .contentShape(shape)
     }
 
-    /// The glyph, and the flare dot after it where the tile wants the person.
+    /// The glyph, in ink where the tile wants the person (its name strong and its ground filled say it too; no dot does).
     private var mark: some View {
         let ink = lit ? Color(look.text) : Color(look.textSecondary)
-        return HStack(spacing: Look.Space.xs + 2) {
-            Image(systemName: Self.symbol(tile).rawValue).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
-            if lit { Circle().fill(Color(look.accent)).frame(width: 8, height: 8) }
-        }
-        .frame(height: glyphRow)
+        return Image(systemName: Self.symbol(tile).rawValue).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
+            .frame(height: glyphRow)
     }
 
     private var name: some View {
@@ -205,18 +202,17 @@ private struct HomeLine<Lead: View, Trail: View>: View {
     }
 }
 
-/// The flare dot at a row's end: something in it needs the person.
-private struct NeedsDot: View {
+/// "Needs you" at a row's end, in flare: something in it needs the person. Words, never a dot (owner, 27 Dec).
+private struct NeedsWords: View {
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var side = 8.0
 
     var body: some View {
-        Circle().fill(Color(look.accent)).frame(width: side, height: side)
+        Text(HomeWords.needsYou).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.accent))
     }
 }
 
 /// A channel on Home: the channel's sign in the marks' slot; its name, at full weight while it holds something unread or needs the
-/// person; and at its end the flare dot where something in it needs them, or how many of its threads are at work.
+/// person; and at its end "Needs you" in flare where something in it needs them, or how many of its threads are at work.
 struct HomeChannelRow: View, Equatable {
     let line: HomeFacts.ChannelLine
     @Environment(\.look) private var look
@@ -226,7 +222,7 @@ struct HomeChannelRow: View, Equatable {
             Text(ChannelRow.sign).sailText(.body).foregroundStyle(Color(look.textTertiary))
         } trail: {
             if line.needsYou {
-                NeedsDot()
+                NeedsWords()
             } else if line.working > 0 {
                 Text(HomeFacts.counted(line.working) + " working").sailText(.small).foregroundStyle(Color(look.textTertiary)).monospacedDigit()
             }
@@ -248,13 +244,8 @@ struct HomeAgentRow: View, Equatable {
             AgentMark(letters: line.letters, side: HomeMeasure.rowMark)
         } trail: {
             switch line.stands {
-            case .needsYou: NeedsDot()
-            case .working:
-                HStack(spacing: Look.Space.xs) {
-                    StatusGlyphView(glyph: .working).scaleEffect(0.8)
-                    Text(HomeWords.working).sailText(.small)
-                }
-                .foregroundStyle(Color(look.textSecondary))
+            case .needsYou: NeedsWords()
+            case .working: Text(HomeWords.working).sailText(.small).foregroundStyle(Color(look.textSecondary))
             case let .quiet(words?): Text(words).sailText(.small).foregroundStyle(Color(look.textTertiary))
             case .quiet(nil): EmptyView()
             }

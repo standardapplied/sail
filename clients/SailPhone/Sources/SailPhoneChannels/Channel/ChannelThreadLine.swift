@@ -128,6 +128,14 @@ struct ChannelThreadLine: Equatable, Identifiable {
         return who.isEmpty ? last.words : who + ": " + last.words
     }
 
+    /// Its line on a list of many channels (Home), where no last line is read: what its state is about where the server says it,
+    /// else the newest message as its row holds it ("Ada: words"), else what the row says otherwise.
+    var listLine: String? {
+        if let page = pageLine { return page }
+        guard facts.lead != nil else { return detail }
+        return facts.row.detail.isEmpty ? otherwise : facts.row.detail
+    }
+
     /// How a row names who wrote last: "You", a person's first name, an agent's whole name; nothing while the members do not name
     /// them.
     static func who(_ last: LastLine) -> String {
