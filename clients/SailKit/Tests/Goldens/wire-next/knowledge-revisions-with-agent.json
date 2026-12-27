@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000193/revisions"
+  },
+  "response": {
+    "body": {
+      "file_id": "knw_00000000-0000-7000-8000-000000000193",
+      "revisions": [
+        {
+          "author_id": "00000000-0000-7000-8000-000000000190",
+          "author_kind": "agent",
+          "author_name": "Ops Analyst",
+          "created_at": "2026-12-26T10:16:00.000Z",
+          "line_count": 2,
+          "revision": 2,
+          "size_bytes": 42,
+          "summary": "Add automated summary"
+        },
+        {
+          "author_id": "fde_00000000000000000000000000000001",
+          "author_kind": "person",
+          "author_name": "Ada Lovelace",
+          "created_at": "2026-12-26T10:13:00.000Z",
+          "line_count": 1,
+          "revision": 1,
+          "size_bytes": 18,
+          "summary": ""
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "25"
+    },
+    "status": 200
+  }
+}

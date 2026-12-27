@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "expected_revision": 1,
+      "path": "handbook.md"
+    },
+    "method": "PATCH",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000193"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "A knowledge file already exists at 'handbook.md'."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

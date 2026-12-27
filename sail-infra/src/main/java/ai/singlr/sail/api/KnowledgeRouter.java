@@ -111,6 +111,7 @@ public final class KnowledgeRouter implements HttpHandler, RouteTable {
         new Route<>(GET, "/v1/knowledge/file", membership, service::getByPath),
         new Route<>(PUT, "/v1/knowledge/file", writes, service::writeFile),
         new Route<>(POST, "/v1/knowledge/file:append", writes, service::appendFile),
+        new Route<>(POST, "/v1/knowledge/{id}:append", writes, service::appendById),
         new Route<>(POST, "/v1/knowledge/{id}:restore", writes, service::restoreFile),
         new Route<>(GET, "/v1/knowledge/{id}/revisions", membership, service::revisions),
         new Route<>(GET, "/v1/knowledge/{id}/diff", membership, service::diff),

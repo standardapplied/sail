@@ -240,6 +240,7 @@ class RouteGateSweepTest {
               "GET /v1/knowledge/file the caller's own membership decides",
               "PUT /v1/knowledge/file membership decides, of a credential that may write",
               "POST /v1/knowledge/file:append membership decides, of a credential that may write",
+              "POST /v1/knowledge/{id}:append membership decides, of a credential that may write",
               "POST /v1/knowledge/{id}:restore membership decides, of a credential that may write",
               "GET /v1/knowledge/{id}/revisions the caller's own membership decides",
               "GET /v1/knowledge/{id}/diff the caller's own membership decides",

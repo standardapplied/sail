@@ -117,7 +117,16 @@ public final class KnowledgeStore {
 
   public KnowledgeTypes.WriteResult restore(
       String id, Integer targetRevision, String actorId, boolean mayModifyProtected) {
-    return mutations.restore(id, targetRevision, actorId, mayModifyProtected);
+    return restore(id, targetRevision, null, actorId, mayModifyProtected);
+  }
+
+  public KnowledgeTypes.WriteResult restore(
+      String id,
+      Integer targetRevision,
+      Integer expectedRevision,
+      String actorId,
+      boolean mayModifyProtected) {
+    return mutations.restore(id, targetRevision, expectedRevision, actorId, mayModifyProtected);
   }
 
   public int purgeTrashedOlderThanDays(int retentionDays) {

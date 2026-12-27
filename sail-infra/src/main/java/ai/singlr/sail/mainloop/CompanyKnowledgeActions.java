@@ -216,7 +216,7 @@ final class CompanyKnowledgeActions {
                       newText,
                       summary,
                       null,
-                      scope.actingPersonId(),
+                      actorIdOf(scope),
                       gate.mayModifyProtected()));
       actions.markSideEffect();
       return Map.of("ok", true, "created", written.created(), "file", written.file().toWire());
@@ -273,7 +273,7 @@ final class CompanyKnowledgeActions {
                     idColumn,
                     createIfMissing,
                     summary,
-                    scope.actingPersonId(),
+                    actorIdOf(scope),
                     gate.mayModifyProtected()));
     actions.markSideEffect();
     var body = new LinkedHashMap<String, Object>();
@@ -438,6 +438,16 @@ final class CompanyKnowledgeActions {
   private static int clampedInt(
       Map<String, Object> args, String key, int fallback, int min, int max) {
     return Math.clamp(CompanyReadActions.intArg(args, key, fallback), min, max);
+  }
+
+  private static String actorIdOf(CompanyActionScope scope) {
+    if (!Strings.isBlank(scope.routineId())) {
+      return scope.routineId();
+    }
+    if (!Strings.isBlank(scope.agent())) {
+      return scope.agent();
+    }
+    return scope.actingPersonId();
   }
 
   private static boolean isCompanyAgent(CompanyActionScope scope) {

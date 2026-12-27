@@ -522,6 +522,150 @@ final class KnowledgeWireGoldens {
           "/v1/routines/" + routineId + "/grants",
           ada.token(),
           Map.of("channel_id", channelId, "action", "knowledge_read"));
+
+      // --- AC1-AC7 Knowledge second-pass goldens appended strictly below so earlier goldens
+      //     never shift ---
+
+      // 15. AC1: Restore with stale expected_revision -> 409 conflict body.
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-restore-conflict",
+          "POST",
+          "/v1/knowledge/" + fileId + ":restore",
+          bob.token(),
+          Map.of("revision", 1, "expected_revision", 1));
+
+      // 16. AC3: First kept revision diff (from=0&to=1 -> added-file diff against /dev/null).
+      recorder.record(
+          fixture::send,
+          "knowledge-diff-first",
+          "GET",
+          "/v1/knowledge/" + fileId + "/diff?from=0&to=1",
+          bob.token(),
+          null);
+
+      // 17. AC4: Nested depth=1 listing with prefix=guides/ showing full paths from scope root.
+      clock.advance(Duration.ofMinutes(1));
+      var guideNested =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "guides/getting-started/install.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "# Install\nRun sail.\n"));
+      assertEquals(201, guideNested.statusCode(), guideNested.body());
+      var guideOverview =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "guides/overview.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "# Guides Overview\n"));
+      assertEquals(201, guideOverview.statusCode(), guideOverview.body());
+      var guideOverviewId =
+          ((Map<?, ?>) YamlUtil.parseMap(guideOverview.body()).get("file")).get("id").toString();
+      recorder.canonicalId(guideOverviewId);
+      recorder.record(
+          fixture::send,
+          "knowledge-list-depth1-prefix",
+          "GET",
+          "/v1/knowledge?scope=company&prefix=guides/&depth=1",
+          bob.token(),
+          null);
+
+      // 18. AC6: PATCH /v1/knowledge/{id} refusals (stale expected_revision + path already in use).
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-rename-stale-revision",
+          "PATCH",
+          "/v1/knowledge/" + guideOverviewId,
+          bob.token(),
+          Map.of("path", "guides/renamed.md", "expected_revision", 99));
+      recorder.record(
+          fixture::send,
+          "refusal-knowledge-rename-conflict",
+          "PATCH",
+          "/v1/knowledge/" + guideOverviewId,
+          bob.token(),
+          Map.of("path", "handbook.md", "expected_revision", 1));
+
+      // 19. AC7: Append by immutable file id (POST /v1/knowledge/{id}:append).
+      clock.advance(Duration.ofMinutes(1));
+      var tableById =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "company",
+                  "path",
+                  "guides/changelog.csv",
+                  "expected_revision",
+                  0,
+                  "content",
+                  "date,note\n2026-12-26,Initial\n"));
+      assertEquals(201, tableById.statusCode(), tableById.body());
+      var tableByIdId =
+          ((Map<?, ?>) YamlUtil.parseMap(tableById.body()).get("file")).get("id").toString();
+      recorder.canonicalId(tableByIdId);
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "knowledge-file-appended-by-id",
+          "POST",
+          "/v1/knowledge/" + tableByIdId + ":append",
+          bob.token(),
+          Map.of(
+              "rows",
+              List.of(List.of("2026-12-27", "Added by file id")),
+              "summary",
+              "Append row by id"));
+
+      // 20. AC2: Revision history containing both an agent-authored revision ("agent") and a
+      //     person-authored revision ("person").
+      clock.advance(Duration.ofMinutes(1));
+      var agentStore =
+          new ai.singlr.sail.store.KnowledgeStore(
+              fixture.db(),
+              new ai.singlr.sail.store.BlobStore(fixture.db()),
+              fixture.stores().streamLog(),
+              clock);
+      agentStore.write(
+          new ai.singlr.sail.store.KnowledgeTypes.WriteRequest(
+              ai.singlr.sail.store.KnowledgePath.Scope.COMPANY,
+              "",
+              "",
+              "guides/overview.md",
+              1,
+              "# Guides Overview\nUpdated by Ops Analyst.\n",
+              null,
+              null,
+              "Add automated summary",
+              null,
+              routineId,
+              false));
+      recorder.record(
+          fixture::send,
+          "knowledge-revisions-with-agent",
+          "GET",
+          "/v1/knowledge/" + guideOverviewId + "/revisions",
+          bob.token(),
+          null);
     }
   }
 }

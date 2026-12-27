@@ -85,8 +85,32 @@ public final class KnowledgeTypes {
       int lineCount,
       String authorId,
       String authorName,
+      String authorKind,
       String summary,
       Instant createdAt) {
+
+    public Revision(
+        String fileId,
+        int revision,
+        String contentHash,
+        long sizeBytes,
+        int lineCount,
+        String authorId,
+        String authorName,
+        String summary,
+        Instant createdAt) {
+      this(
+          fileId,
+          revision,
+          contentHash,
+          sizeBytes,
+          lineCount,
+          authorId,
+          authorName,
+          "person",
+          summary,
+          createdAt);
+    }
 
     public Map<String, Object> toWire() {
       var map = new LinkedHashMap<String, Object>();
@@ -97,6 +121,7 @@ public final class KnowledgeTypes {
       if (!Strings.isBlank(authorName)) {
         map.put("author_name", authorName);
       }
+      map.put("author_kind", Strings.isBlank(authorKind) ? "person" : authorKind);
       map.put("summary", summary == null ? "" : summary);
       map.put("created_at", DateTimeUtils.format(createdAt));
       return map;
@@ -245,7 +270,7 @@ public final class KnowledgeTypes {
   /** Outcome of a create or update operation. */
   public record WriteResult(KnowledgeFile file, boolean created, long seq) {}
 
-  /** Input for atomic concurrent-safe append. */
+  /** Input for atomic concurrent-safe append (by path or by immutable {@code fileId}). */
   public record AppendRequest(
       KnowledgePath.Scope scope,
       String channelId,
@@ -257,7 +282,59 @@ public final class KnowledgeTypes {
       boolean createIfMissing,
       String summary,
       String actorId,
-      boolean mayModifyProtected) {}
+      boolean mayModifyProtected,
+      String fileId) {
+
+    public AppendRequest(
+        KnowledgePath.Scope scope,
+        String channelId,
+        String ownerId,
+        String path,
+        String text,
+        List<List<String>> rows,
+        String idColumn,
+        boolean createIfMissing,
+        String summary,
+        String actorId,
+        boolean mayModifyProtected) {
+      this(
+          scope,
+          channelId,
+          ownerId,
+          path,
+          text,
+          rows,
+          idColumn,
+          createIfMissing,
+          summary,
+          actorId,
+          mayModifyProtected,
+          null);
+    }
+
+    public static AppendRequest byId(
+        String fileId,
+        String text,
+        List<List<String>> rows,
+        String idColumn,
+        String summary,
+        String actorId,
+        boolean mayModifyProtected) {
+      return new AppendRequest(
+          null,
+          "",
+          "",
+          null,
+          text,
+          rows,
+          idColumn,
+          false,
+          summary,
+          actorId,
+          mayModifyProtected,
+          fileId);
+    }
+  }
 
   /** Outcome of an atomic append operation. */
   public record AppendOutcome(
