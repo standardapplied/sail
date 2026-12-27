@@ -162,7 +162,8 @@ public final class TurnStore {
       String ownerId,
       String billingSource,
       String wakeId,
-      String sessionHarness) {}
+      String sessionHarness,
+      boolean autoTitle) {}
 
   static final String WAITING_THREAD_SQL =
       """
@@ -265,7 +266,8 @@ public final class TurnStore {
                       WHEN s.inside = 1 THEN 'subscription'
                       ELSE NULL END),
              u.wake_id,
-             COALESCE(NULLIF(s.harness, ''), u.agent)
+             COALESCE(NULLIF(s.harness, ''), u.agent),
+             t.auto_title != 0
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       LEFT JOIN chat_sessions s ON s.id = u.session
@@ -751,7 +753,8 @@ public final class TurnStore {
         row.text(10),
         row.text(11),
         row.text(12),
-        row.text(13));
+        row.text(13),
+        row.integer(14) != 0);
   }
 
   private Closed closeDirectInTx(
@@ -792,6 +795,10 @@ public final class TurnStore {
         usage,
         open.billingSource(),
         at);
+    var titleUpdated =
+        open.autoTitle()
+            && !Strings.isBlank(replyText)
+            && ThreadRename.autoTitleInTx(db, open.threadId(), replyText);
     db.execute(
         "UPDATE thread_turns SET first_item = COALESCE(first_item, 0), last_item = 0,"
             + " ended_at = ?1, steps = ?2, tokens_in = ?3, tokens_out = ?4,"
@@ -806,6 +813,9 @@ public final class TurnStore {
         open.threadId(),
         open.turn());
     announceThreadChanged(db, streamLog, open.threadId(), at, true);
+    if (titleUpdated) {
+      ThreadRename.refreshInboxForTitleInTx(db, streamLog, open.threadId(), at);
+    }
     return new Closed(open.threadId(), open.turn(), wroteVisible);
   }
 
@@ -866,6 +876,10 @@ public final class TurnStore {
         usage,
         open.billingSource(),
         at);
+    var titleUpdated =
+        open.autoTitle()
+            && !Strings.isBlank(effectiveFolded.text())
+            && ThreadRename.autoTitleInTx(db, open.threadId(), effectiveFolded.text());
     if (folded.signedOut()) {
       AgentAuthStore.recordSignedOutInTx(db, streamLog, open.ownerId(), open.sessionHarness(), at);
     }
@@ -885,6 +899,9 @@ public final class TurnStore {
         open.threadId(),
         open.turn());
     announceThreadChanged(db, streamLog, open.threadId(), at, true);
+    if (titleUpdated) {
+      ThreadRename.refreshInboxForTitleInTx(db, streamLog, open.threadId(), at);
+    }
     var result = new Closed(open.threadId(), open.turn(), wroteVisible, folded.signedOut());
     if (afterCommit != null) {
       db.afterCommit(() -> afterCommit.accept(result));

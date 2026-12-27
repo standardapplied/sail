@@ -413,6 +413,7 @@ class InboxItemsTest extends InboxWorld {
                 ThreadStore.Visibility.CHANNEL,
                 List.of())
             .value();
+    ThreadRename.rename(threads, carol, untitled.id(), null);
     tasks.put(carol, untitled.id(), change(null, bob, null));
     tasks.claim(carol, untitled.id(), "cl-2", false, TaskStore.Claimer.PERSON);
     tasks.put(carol, untitled.id(), change(Task.Stage.IN_REVIEW, null, null));
@@ -450,6 +451,7 @@ class InboxItemsTest extends InboxWorld {
             .createThread(
                 ada, channelId, "t-untitled", null, "go", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
+    ThreadRename.rename(threads, ada, untitled.id(), null);
     tasks.put(ada, untitled.id(), change(null, null, carol));
     assertEquals("A task waits on you.", items(carol).getFirst().text());
     tasks.remove(ada, untitled.id());
@@ -646,6 +648,7 @@ class InboxItemsTest extends InboxWorld {
             .createThread(
                 ada, channelId, "t-untitled", null, "go", ThreadStore.Visibility.CHANNEL, List.of())
             .value();
+    ThreadRename.rename(threads, ada, untitled.id(), null);
     tasks.put(ada, untitled.id(), change(null, null, bob));
     var made = stored();
     assertEquals(5, made.size(), String.join("\n", made));

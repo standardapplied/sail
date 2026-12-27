@@ -428,6 +428,8 @@ public final class ThreadMessages {
                   : List.<String>of();
           var message =
               MessageWrite.into(db, streamLog, audience, draft, targetAgents, false, personId);
+          var titleUpdated =
+              threadAccess.autoTitle() && ThreadRename.autoTitleInTx(db, threadId, text);
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), message);
           if (!joiningAgents.isEmpty()) {
             var baseJoinedAt = now.toEpochMilli();
@@ -443,7 +445,7 @@ public final class ThreadMessages {
                   && !activeChanged
                   && Boolean.TRUE.equals(directed)
                   && threadAccess.turnOpen();
-          if (!joiningAgents.isEmpty() || activeChanged || openTurn) {
+          if (!joiningAgents.isEmpty() || activeChanged || openTurn || titleUpdated) {
             if (activeChanged) {
               var newHanded =
                   joiningAgents.contains(newActive)
@@ -453,6 +455,9 @@ public final class ThreadMessages {
             }
             var updated = access.requireThread(personId, threadId);
             ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, now);
+            if (titleUpdated) {
+              ThreadRename.refreshInboxForTitleInTx(db, streamLog, threadId, now);
+            }
           }
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
