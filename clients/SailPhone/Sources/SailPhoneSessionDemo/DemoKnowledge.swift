@@ -1,10 +1,14 @@
 import Foundation
 import SailAPI
 
-/// The demo's knowledge (WIRE.md 4zu), which the goldens record one file of: the company's, the first channel's and the person's own,
-/// answered in the recorded shapes (`knowledge-list`, `knowledge-file-read`, `knowledge-grep`, `knowledge-diff`, a write's
-/// `knowledge-file-created`, its `knowledge-file-conflict` and `refusal-knowledge-protected`). The files and their words are plainly
-/// made up. How the lists answer (`-knowledge`) and how a save does (`-knowledge-save`) are the launch's.
+/// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
+/// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
+/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions`, a write's `knowledge-file-created`, its
+/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision`, rows added as
+/// `knowledge-file-appended-rows-plain` or refused as `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a
+/// delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
+/// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`) and how a history does (`-knowledge-history`)
+/// are the launch's.
 public struct DemoKnowledge: DemoScript {
     /// The lists: every scope's files; none; never answered; refused.
     public enum Mode: String, Sendable {
