@@ -35,10 +35,12 @@ final class PlainTextEditing: NSObject, UITextViewDelegate {
         view.text ?? ""
     }
 
-    /// Opens `words` in the code face at the person's type size and the look's ink.
+    /// Opens `words` in the code face at the person's type size and the look's ink, at their top.
     func open(_ words: String, look: Look, traits: UITraitCollection) {
         dress(look: look, traits: traits)
         view.text = words
+        view.selectedRange = NSRange(location: 0, length: 0)
+        view.setContentOffset(.zero, animated: false)
     }
 
     /// The code face at the person's type size and the look's ink, the words untouched.
