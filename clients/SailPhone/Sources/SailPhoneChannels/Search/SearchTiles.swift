@@ -85,11 +85,12 @@ private struct SearchTilePress: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let lift = Look.Shadow.raised.layers(look).last
+        let blur = (lift?.blur ?? 0) / 2
         configuration.label
             .background(Color(look.surface), in: TouchCard.shape)
             .overlay { if configuration.isPressed { TouchCard.shape.fill(Color(look.fillPressed)) } }
             .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-            .shadow(color: lift.map { Color($0.color) } ?? .clear, radius: (lift?.blur ?? 0) / 2, x: 0, y: lift?.y ?? 0)
+            .shadow(color: lift.map { Color($0.color) } ?? .clear, radius: blur, x: 0, y: lift?.y ?? 0)
     }
 }
 
