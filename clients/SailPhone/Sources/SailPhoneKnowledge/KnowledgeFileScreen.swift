@@ -37,6 +37,7 @@ struct KnowledgeFileScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.toasts) private var toasts
 
     init(session: PhoneSession, hub: KnowledgeHub, scope: KnowledgeScope, id: String, reach: KnowledgeReach, launch: KnowledgeLaunch) {
         self.session = session
@@ -254,11 +255,35 @@ struct KnowledgeFileScreen: View {
                 _ = try await client.send(.deleteKnowledge(file.id))
                 dismiss()
                 hub.deleted(file)
+                let name = DiffFacts.split(file.path).name
+                toasts?.show(KnowledgeToastWords.deleted(name), action: KnowledgeToastWords.undo) { [hub] in Self.untrash(file, hub: hub) }
             } catch {
                 refusal = KnowledgeSaid.words(error)
             }
             deleting = false
         }
+    }
+}
+
+extension KnowledgeFileScreen {
+    /// Takes `file` back out of the server's trash, the toast's Undo after its delete: the folders that held it hold it again once the
+    /// server took it.
+    static func untrash(_ file: KnowledgeFile, hub: KnowledgeHub) {
+        guard let client = hub.reach() else { return }
+        Task {
+            guard let restored = try? await client.send(try .restoreKnowledgeFromTrash(file.id)) else { return }
+            hub.saved(restored.file)
+        }
+    }
+}
+
+/// What a toast says after an act on a knowledge file whose result is off screen or can be undone.
+enum KnowledgeToastWords {
+    static let restored = "Restored", rowAdded = "Row added", undo = "Undo"
+
+    /// A file put in the trash: "Deleted plan.md".
+    static func deleted(_ name: String) -> String {
+        "Deleted " + name
     }
 }
 

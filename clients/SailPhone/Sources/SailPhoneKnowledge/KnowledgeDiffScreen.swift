@@ -114,7 +114,9 @@ struct KnowledgeDiffScreen: View {
         return (hub.seen.revision(file) ?? version.shown.newest) <= version.shown.newest
     }
 
-    /// Writes this version back as the newest; once it took, the page goes back to the file's page under it.
+    /// Writes this version back as the newest; once it took, the page goes back to the file's page under it, and a toast says so.
+    @Environment(\.toasts) private var toasts
+
     private func restore() {
         guard let named = version?.file, restorable, !restoring, let client = hub.reach() else { return }
         restoring = true
@@ -124,6 +126,7 @@ struct KnowledgeDiffScreen: View {
                 let restored = try await client.send(try .restoreKnowledge(named.id, revision: to))
                 hub.saved(restored.file)
                 if !Self.backToFile(named, in: shell) { dismiss() }
+                toasts?.show(KnowledgeToastWords.restored)
             } catch {
                 refusal = KnowledgeSaid.words(error)
             }
