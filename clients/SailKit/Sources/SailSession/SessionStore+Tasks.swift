@@ -1,5 +1,6 @@
 import SailAPI
 import SailChat
+import SailDesign
 
 /// A write to a thread's task the person asked for, kept until the server answers it, or, failed, until the person asks it again, asks
 /// another of the same task, or lets it go. One that failed in words made nothing (``SailError/tookNothing``); any other failure may
@@ -52,6 +53,19 @@ extension SessionStore {
     /// Gives back the person's claim on thread `id`'s task.
     public func release(task id: String) {
         write(.release, on: id)
+    }
+
+    /// What `offer` asks of thread `id`'s task, sent as the store sends a write of a task: the Mac's menus and the phone's task sheet
+    /// alike.
+    public func act(_ offer: TaskOffer, on id: String) {
+        switch offer {
+        case .claim: claim(task: id)
+        case .release: release(task: id)
+        case .takeOver: takeOver(task: id)
+        case .takeOff: takeOff(task: id)
+        case .addToBoard, .moveToReview, .moveToDone, .sendBack, .reopen, .drop:
+            if let asked = offer.change { change(task: id, asked) }
+        }
     }
 
     /// Sends again, as it was, the write of thread `id`'s task that failed.

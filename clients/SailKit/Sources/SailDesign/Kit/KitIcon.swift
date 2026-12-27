@@ -69,6 +69,10 @@ public enum Symbol: String, CaseIterable, Sendable {
     case share = "square.and.arrow.up"
     case link
     case trash
+    /// A channel's board: its tasks in columns.
+    case board = "square.split.2x1"
+    /// What a company, a person or a channel keeps written down (its knowledge).
+    case knowledge = "book.closed"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

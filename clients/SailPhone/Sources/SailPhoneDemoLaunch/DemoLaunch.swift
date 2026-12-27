@@ -148,6 +148,15 @@ import SailTouchChat
 ///                                 no pushes (default off)
 ///     -passkeys loading|failed    the demo server never answers the person's passkeys, or cannot be reached for them
 ///     -session ending             the session signed in ends in two days, which the Account page says ends soon
+///     -fake-board full|one|needs|empty|loading|failed   the first channel's board (``DemoBoard``): a board of every stage, the ready
+///                                 tasks alone, three waiting on the person, none, never answered, the server out of reach (with no
+///                                 flag the demo's threads are off the board)
+///     -board                      a channel's page (-place channel:NAME) opens on its board
+///     -channel-menu               a channel's page opens with its menu card up
+///     -task-sheet                 a thread (-place thread:ID) opens with its task's sheet up: the demo's board tasks are on
+///                                 thread:00000000-0000-7000-8000-000000000704 (ready, waiting), …715 (the person's), …701 (Ada's,
+///                                 the person accountable), …702 (in review)
+///     -task-press                 ... and its first button pressed as it shows (on …704, refused: it waits for a task not done)
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -220,6 +229,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var sessionLasts: TimeInterval = 30 * 86_400
     public var refusesSignOut = false
     public var passkeys: DemoPasskeysRead.Mode?
+    /// `-fake-board`: the demo's board, none where it is not asked for.
+    public var board: DemoBoard.Mode?
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -319,6 +330,11 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-notices": notices = Self.notices[arguments.next() ?? ""] ?? .denied
             case "-passkeys": passkeys = arguments.next().flatMap(DemoPasskeysRead.Mode.init(rawValue:))
             case "-session": if arguments.next() == "ending" { sessionLasts = Self.endingSoon }
+            case "-fake-board": board = arguments.next().flatMap(DemoBoard.Mode.init(rawValue:)) ?? .full
+            case "-board": app.channels.board = true
+            case "-channel-menu": app.channels.channelMenu = true
+            case "-task-sheet": app.channels.taskSheet = true
+            case "-task-press": (app.channels.taskSheet, app.channels.taskPress) = (true, true)
             default: break
             }
         }
@@ -496,7 +512,7 @@ public struct DemoLaunch: Equatable, Sendable {
             goldens: goldens, health: health, launch: launch, signedOut: signedOut, company: company, inbox: DemoInbox(inbox), scripts: scripts,
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current(), lasts: sessionLasts, refusesSignOut: refusesSignOut,
-            notices: NoNoticeCenter(permission: notices ?? .denied), pushEnvironment: notices == nil ? nil : .development
+            notices: NoNoticeCenter(permission: notices ?? .denied), pushEnvironment: notices == nil ? nil : .development, board: board
         ).environment
     }
 

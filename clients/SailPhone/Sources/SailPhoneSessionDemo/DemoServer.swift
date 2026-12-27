@@ -69,11 +69,16 @@ public actor DemoServer: Transport {
     private let deskAtRest: Bool
     /// The routine's desk at rest folds quiet checks before its wake and since (`-desk-folded`).
     private let quietFolds: Bool
+    /// The board as the launch asks for it (``DemoBoard``), and its tasks by thread as the person's writes leave them.
+    private let board: DemoBoard.Mode?
+    private var tasks: [String: ChannelThread.BoardTask]
     private var streams: [AsyncThrowingStream<[UInt8], any Error>.Continuation] = []
     public private(set) var asked: [HTTPRequest] = []
 
-    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, launch: Launch = .reads, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, launch: Launch = .reads, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], board: DemoBoard.Mode? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         self.titles = titles
+        self.board = board
+        tasks = board.map { DemoBoard.seed($0, now: now()) } ?? [:]
         self.chatLines = chatLines
         self.deskAtRest = deskAtRest
         self.quietFolds = quietFolds
@@ -106,6 +111,7 @@ public actor DemoServer: Transport {
             }
         }
         let table = try built()
+        if let answer = try await boardAnswer(request, seq: table.meSeq) { return answer }
         let threads = threadsAnswering(table.meSeq)
         if let thread = threads.starting(request), !startedThreads.contains(where: { $0.clientID == thread.clientID }) { startedThreads.append(thread) }
         if let asked = threads.answering(request) { answeredAsks.insert(asked.ask) }
@@ -120,7 +126,49 @@ public actor DemoServer: Transport {
     }
 
     private func threadsAnswering(_ seq: Int) -> DemoThreads {
-        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles)
+        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles, tasks: tasks)
+    }
+
+    /// A read of a channel's board, or a write of a task, as ``DemoBoard`` answers it while the launch asks for a board; nil for any other
+    /// request, or with no board asked for, where the goldens answer.
+    private func boardAnswer(_ request: HTTPRequest, seq: Int) async throws(SailError) -> HTTPResponse? {
+        guard let board else { return nil }
+        let parts = request.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let route = parts[0].split(separator: "/").map(String.init)
+        if request.method == .get, route.count == 4, route[1] == "channels", route[3] == "board" {
+            switch board {
+            case .loading:
+                try? await Task.sleep(for: .seconds(3600))
+                throw .unreachable("the demo server did not answer")
+            case .failed: throw .unreachable("The demo server cannot read the board.")
+            default:
+                let page = DemoBoard.page(of: route[2], threads: threadsAnswering(seq).all, query: parts.count > 1 ? parts[1] : "")
+                return Self.encoded(page, seq: seq)
+            }
+        }
+        guard let (thread, write) = DemoBoard.write(request) else { return nil }
+        switch DemoBoard.apply(write, to: thread, in: tasks, now: now()) {
+        case let .failure(refusal): return DemoBoard.response(refusal)
+        case let .success(next):
+            tasks = next
+            guard let answered = threadsAnswering(seq).all.first(where: { $0.id == thread }) else { return nil }
+            let made: Bool = if case .claim = write { true } else { false }
+            return Self.encoded(answered, status: made ? 201 : 200, seq: seq + 1_000)
+        }
+    }
+
+    /// `value` as the server answers it, at cursor `seq`.
+    private static func encoded(_ value: some Encodable, status: Int = 200, seq: Int) -> HTTPResponse {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(date))
+        }
+        var object = ((try? encoder.encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        object["schema_version"] = 1
+        let body = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        return HTTPResponse(status: status, headers: ["content-type": "application/json", "seq": String(seq)], body: body)
     }
 
     /// The agent of the first thread's open turn saying words, a few every tenth of a second, as the server streams them: from the

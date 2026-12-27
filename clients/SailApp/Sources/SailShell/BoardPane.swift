@@ -81,21 +81,6 @@ package final class BoardPane: NSView {
 }
 
 extension SessionStore {
-    /// What `offer` asks of thread `id`'s task, sent as the store sends a write of a task.
-    func act(_ offer: TaskOffer, on id: String) {
-        switch offer {
-        case .addToBoard: change(task: id, TaskChange())
-        case .claim: claim(task: id)
-        case .moveToReview: change(task: id, TaskChange(stage: .inReview))
-        case .moveToDone: change(task: id, TaskChange(stage: .done))
-        case .release: release(task: id)
-        case .takeOver: takeOver(task: id)
-        case .sendBack, .reopen: change(task: id, TaskChange(stage: .ready))
-        case .drop: change(task: id, TaskChange(stage: .dropped))
-        case .takeOff: takeOff(task: id)
-        }
-    }
-
     /// The word a write of thread `id`'s task under way is said with; nil while none is.
     func busy(task id: String) -> String? {
         guard let write = taskWrites[id], write.failed == nil else { return nil }

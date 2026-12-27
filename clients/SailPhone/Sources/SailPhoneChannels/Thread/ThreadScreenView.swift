@@ -52,6 +52,12 @@ public struct ThreadScreenView: View {
     @State private var still = StillShown()
     /// Its hold of the agents' list while a note of its may offer Sign in (``SessionStore/watchCompanyAgents()``).
     @State private var agents: Int?
+    /// The task's sheet, up from the first where the launch asks for it.
+    @State private var taskSheet: Bool
+    /// The task's sheet presses its first button as it shows: the launch asked for it.
+    private let taskPress: Bool
+    /// The write of the task the bar's menu sent (on the board, or off it), which the line under the bar says busy or refused.
+    @State private var boardWrite: TaskOffer?
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -83,6 +89,8 @@ public struct ThreadScreenView: View {
         peopleAdding = launch.membersAdding
         autofocus = launch.draft != nil
         _renameLaunch = State(initialValue: launch.rename)
+        _taskSheet = State(initialValue: launch.taskSheet)
+        taskPress = launch.taskPress
     }
 
     public var body: some View {
@@ -93,6 +101,7 @@ public struct ThreadScreenView: View {
         // having no live screen, is not marked read.
         let screen = kept.show(live, covered: !onTop)
         content(screen)
+            .safeAreaInset(edge: .top, spacing: 0) { taskSlot }
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
@@ -107,6 +116,9 @@ public struct ThreadScreenView: View {
                     editing = nil
                     model.answer(edit.key, with: .allowEdited(words))
                 }
+            }
+            .sheet(isPresented: $taskSheet) {
+                TaskSheet(session: session, thread: thread, presses: taskPress)
             }
             .sheet(isPresented: $renaming) {
                 ThreadRenameSheet(session: session, model: model, launch: Self.words(of: renameLaunch))
@@ -166,6 +178,25 @@ public struct ThreadScreenView: View {
             case .needsUpdate: ThreadLack(title: ChannelConnection.needsUpdate.said ?? "", words: nil, again: nil)
             case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)
             }
+        }
+    }
+
+    /// The slot under the bar: the task's line, which opens its sheet, or the bar's menu's write of the task on its way or refused.
+    @ViewBuilder
+    private var taskSlot: some View {
+        let store = session.store
+        let me = store.me?.person.id ?? ""
+        let held = model.held
+        let said = TaskSaid.of(store, channel: held?.channelID ?? "", me: me)
+        if let slot = TaskSlot(thread: held, me: me, outcome: store.outcome(ofTask: thread), sent: taskSheet ? nil : boardWrite, said: said) {
+            TaskLineView(slot: slot, open: {
+                boardWrite = nil
+                taskSheet = true
+            }, dismiss: {
+                boardWrite = nil
+                store.discard(task: thread)
+            })
+            .transition(.opacity)
         }
     }
 
@@ -232,6 +263,12 @@ public struct ThreadScreenView: View {
                 Button(done ? PanelWords.reopen : PanelWords.markDone, systemImage: done ? "arrow.uturn.backward" : "checkmark") { model.mark(done: !done) }
                 if screen?.composer.canInterrupt == true {
                     Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
+                }
+                ForEach(TaskWords.menuOffers(model.held?.task, me: session.store.me?.person.id ?? ""), id: \.self) { offer in
+                    Button(TaskWords.title(offer), systemImage: offer == .addToBoard ? Symbol.board.rawValue : Symbol.close.rawValue) {
+                        boardWrite = offer
+                        session.store.act(offer, on: thread)
+                    }
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }
                 Button(ArtifactWords.title, systemImage: Symbol.document.rawValue) { shell?.push(.artifacts(thread: thread)) }

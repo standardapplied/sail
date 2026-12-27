@@ -69,12 +69,15 @@ public struct DemoThreads: Sendable {
     private let quietFolds: Bool
     /// The titles the person gave threads since the demo began, by thread: `""` for untitled.
     private let titles: [String: String]
+    /// The tasks on the board, by thread (``DemoBoard``): none unless the launch asks for a board.
+    private let tasks: [String: ChannelThread.BoardTask]
 
     init(
         company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
-        deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:]
+        deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], tasks: [String: ChannelThread.BoardTask] = [:]
     ) {
         self.titles = titles
+        self.tasks = tasks
         self.quietFolds = quietFolds
         self.streamed = streamed
         self.deskAtRest = deskAtRest
@@ -453,7 +456,8 @@ public struct DemoThreads: Sendable {
                 activity: 2_500, lastReadSeq: chatLines, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at.addingTimeInterval(-86_400), direct: .known(.owner)
             ), at: 0)
         }
-        return (started.reversed() + rows).map { thread in titles[thread.id].map(thread.titled) ?? thread }
+        let titled = (started.reversed() + rows).map { thread in titles[thread.id].map(thread.titled) ?? thread }
+        return tasks.isEmpty ? titled : titled.map { thread in tasks[thread.id].map(thread.tasked) ?? thread }
     }
 
     /// The facts of a demo thread that vary.
@@ -655,6 +659,16 @@ extension ChannelThread {
 
     /// The thread titled `title`, as the person's rename leaves it.
     func titled(_ title: String) -> ChannelThread {
+        ChannelThread(
+            id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
+            activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
+            channel: channel, turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
+        )
+    }
+
+    /// The thread with its task on the board.
+    func tasked(_ task: BoardTask) -> ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,

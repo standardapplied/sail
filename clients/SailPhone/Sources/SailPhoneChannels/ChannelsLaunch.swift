@@ -35,6 +35,14 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var searchOpens = false
     /// Home opens with New channel up, as this says.
     public var newChannel: NewChannelLaunch?
+    /// A channel's page opens on its board.
+    public var board = false
+    /// A channel's page opens with its menu card up.
+    public var channelMenu = false
+    /// A thread opens with its task's sheet up, once its task is held.
+    public var taskSheet = false
+    /// ... and its first button pressed as it shows.
+    public var taskPress = false
 
     public enum Activity: Equatable, Sendable {
         case medium, large

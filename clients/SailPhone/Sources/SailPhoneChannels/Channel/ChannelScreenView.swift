@@ -60,6 +60,8 @@ struct ChannelPage: Equatable {
 enum ChannelPageWords {
     /// What VoiceOver hears while the first page of threads is read.
     static let reading = "Reading the threads"
+    /// The view of its threads, as the bar's head says it under the channel's name.
+    static let threads = "Threads"
 }
 
 /// A channel's page, where its name is chosen in the drawer: a routine's desk pinned first, then its threads in the groups of what they
@@ -67,6 +69,10 @@ enum ChannelPageWords {
 /// older ones as the person reaches the end; and the pencil that starts a new thread in it. A thread that moves between groups moves
 /// calmly, and the line the person is reading stays where it is. A row opens the thread over the page, pushed on the shell's path.
 /// The pile of its people and agents in the bar opens People and agents.
+///
+/// Its title, the view shown under it, opens the channel's menu card (owner, 26 Dec, after Slack's: no tab strip): Add and Search,
+/// its views (Threads, its Board, its Knowledge once wired), its People and agents and its Environment. The Board is the page's second
+/// view (``ChannelBoardView``), its bar the same title and a plus that starts a thread, which its menu then puts on the board.
 public struct ChannelScreenView: View {
     let session: PhoneSession
     let channel: Channel
@@ -84,9 +90,23 @@ public struct ChannelScreenView: View {
 
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
-    private let peopleAdding: Bool
     /// The page opens its search as it first shows: the launch asked for it.
     @State private var searchOpens = false
+    /// The view shown: its threads or its board.
+    @State private var shown: ChannelMenuFacts.Shown
+    /// The menu card is up.
+    @State private var menu: Bool
+    /// What a row of the menu card opens once the card is gone: a sheet or a page waits for it.
+    @State private var afterMenu: AfterMenu?
+    /// People and agents opens on Add people.
+    @State private var adding: Bool
+    /// The channel's Knowledge is pushed over the page.
+    @State private var knowledgeOpen = false
+
+    /// What the menu card's choice opens once the card is gone.
+    private enum AfterMenu {
+        case people(adding: Bool), search, environment, knowledge
+    }
 
     public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
         self.init(session: session, channel: channel, launch: ChannelsLaunch(earlierOpen: earlierOpen))
@@ -98,21 +118,72 @@ public struct ChannelScreenView: View {
         _earlierOpen = State(initialValue: launch.earlierOpen)
         _people = State(initialValue: launch.members)
         peopleLarge = launch.membersLarge
-        peopleAdding = launch.membersAdding
+        _adding = State(initialValue: launch.membersAdding)
         _searchOpens = State(initialValue: launch.searchOpens)
+        _shown = State(initialValue: launch.board ? .board : .threads)
+        _menu = State(initialValue: launch.channelMenu)
     }
 
     public var body: some View {
         let _ = day
-        Watching(session, [.threads, .me, .connection]) { store in
-            let page = ChannelPage(store.channelScreen(channel.id, now: Date()), name: channel.name)
-            content(page)
+        Group {
+            switch shown {
+            case .threads:
+                Watching(session, [.threads, .me, .connection]) { store in
+                    let page = ChannelPage(store.channelScreen(channel.id, now: Date()), name: channel.name)
+                    content(page)
+                }
+            case .board:
+                ChannelBoardView(session: session, channel: channel.id)
+            }
         }
         .background(Color(look.surface))
         .navigationTitle("# " + channel.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ChannelTitleMenu(name: channel.name) { shell?.push(.environment(channel.id)) }
+        .toolbar { bar }
+        .touchMenuCard(isPresented: $menu, onDismiss: openAfterMenu) {
+            Watching(session, [.threads, .me]) { store in
+                let facts = ChannelMenuFacts(name: channel.name, members: store.members[channel.id], shown: shown, knowledge: ChannelView.knowledge != nil)
+                TouchMenuCard(title: facts.title, detail: facts.detail, actions: facts.actions, groups: facts.groups, close: { menu = false }, act: choose, pick: choose)
+            }
+        }
+        .sheet(isPresented: $people, onDismiss: { adding = false }) {
+            PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge || adding, adding: adding) { id in
+                people = false
+                shell?.push(.thread(id))
+            }
+        }
+        .navigationDestination(isPresented: $knowledgeOpen) {
+            if let knowledge = ChannelView.knowledge { knowledge(session, channel.id) }
+        }
+        .onAppear {
+            guard searchOpens else { return }
+            searchOpens = false
+            shell?.push(.search(channel: channel.id))
+        }
+        .onChange(of: shown) { _, now in
+            if now == .threads { session.store.closeBoard() }
+        }
+        .turnsWithTheDay($day)
+        .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
+        .onDisappear { session.store.unsort(channel: channel.id) }
+        .accessibilityIdentifier("channel-screen")
+    }
+
+    @ToolbarContentBuilder
+    private var bar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Button { menu = true } label: { ChannelHead(name: channel.name, view: shown == .board ? TaskWords.board : ChannelPageWords.threads) }
+                .buttonStyle(ChannelHeadPress())
+                .accessibilityLabel("# " + channel.name)
+                .accessibilityValue(shown == .board ? TaskWords.board : ChannelPageWords.threads)
+                .accessibilityHint("Shows the channel’s menu")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("channel-title")
+        }
+        .sharedBackgroundVisibility(.hidden)
+        switch shown {
+        case .threads:
             ToolbarItem(placement: .topBarTrailing) {
                 Button { people = true } label: { Watching(session, [.threads, .me]) { PeoplePileLabel(pile: Self.pile(channel.id, in: $0)).equatable() } }
                     .tip(PeopleWords.title)
@@ -130,22 +201,43 @@ public struct ChannelScreenView: View {
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
             }
-        }
-        .sheet(isPresented: $people) {
-            PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge, adding: peopleAdding) { id in
-                people = false
-                shell?.push(.thread(id))
+        case .board:
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { shell?.push(.newThread(channel: channel.id)) } label: { LineIconView(icon: .plus, size: TouchIcon.barLine) }
+                    .tip("New thread")
+                    .accessibilityLabel("New thread")
+                    .accessibilityIdentifier("board-new-thread")
             }
         }
-        .onAppear {
-            guard searchOpens else { return }
-            searchOpens = false
-            shell?.push(.search(channel: channel.id))
+    }
+
+    /// A choice on the menu card: a view of the channel shown at once; anything else opened once the card is gone.
+    private func choose(_ id: String) {
+        typealias ID = ChannelMenuFacts.ID
+        switch id {
+        case ID.threads: shown = .threads
+        case ID.board: shown = .board
+        case ID.add: afterMenu = .people(adding: true)
+        case ID.search: afterMenu = .search
+        case ID.people: afterMenu = .people(adding: false)
+        case ID.environment: afterMenu = .environment
+        case ID.knowledge: afterMenu = .knowledge
+        default: break
         }
-        .turnsWithTheDay($day)
-        .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
-        .onDisappear { session.store.unsort(channel: channel.id) }
-        .accessibilityIdentifier("channel-screen")
+        menu = false
+    }
+
+    private func openAfterMenu() {
+        guard let then = afterMenu else { return }
+        afterMenu = nil
+        switch then {
+        case let .people(adds):
+            adding = adds
+            people = true
+        case .search: shell?.push(.search(channel: channel.id))
+        case .environment: shell?.push(.environment(channel.id))
+        case .knowledge: knowledgeOpen = true
+        }
     }
 
     /// The bar's pile: the channel's members as held; none counted until they are read.
@@ -252,56 +344,34 @@ public struct ChannelScreenView: View {
     }
 }
 
-/// The channel's name in the bar, where the system puts a page's title, drawn as ``BarTitle`` with a small chevron after it: pressed,
-/// the channel's menu, which holds what is the channel's own and too rare for the bar (its Environment, read here, changed on the Mac).
-private struct ChannelTitleMenu: ToolbarContent {
+/// The bar's head: the channel's name with the small chevron that says it opens the channel's menu, and under it the view shown, each
+/// one line; a finger's height at the least, pressed anywhere in it.
+private struct ChannelHead: View {
     let name: String
-    let environment: () -> Void
-
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            ChannelTitleButton(name: name, environment: environment)
-        }
-        .sharedBackgroundVisibility(.hidden)
-    }
-}
-
-/// The title's menu as a view of its own: a menu that is a toolbar item's whole content the system turns into a bar button, which
-/// sets its label in its own font and tints every part of it; inside a view, its label keeps the title's ink and the chevron's quiet one.
-private struct ChannelTitleButton: View {
-    let name: String
-    let environment: () -> Void
-
-    var body: some View {
-        Menu {
-            Button("Environment", systemImage: Symbol.environment.rawValue, action: environment)
-                .accessibilityIdentifier("channel-environment")
-        } label: {
-            ChannelTitle(name: name)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .accessibilityLabel("# " + name)
-        .accessibilityHint("Shows the channel’s menu")
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("channel-title")
-    }
-}
-
-/// The bar's title with the chevron that says it opens a menu, a finger's height.
-private struct ChannelTitle: View {
-    let name: String
+    let view: String
     @Environment(\.look) private var look
 
     var body: some View {
-        HStack(spacing: Look.Space.xs) {
-            BarTitle("# " + name)
-            Image(systemName: Symbol.chevronDown.rawValue)
-                .sailSymbol(.xs, weight: .semibold)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Look.Space.xs) {
+                BarTitle("# " + name)
+                Image(systemName: Symbol.chevronDown.rawValue)
+                    .sailSymbol(.xs, weight: .semibold)
+                    .foregroundStyle(Color(look.textSecondary))
+            }
+            Text(view)
+                .sailText(.small)
                 .foregroundStyle(Color(look.textSecondary))
+                .lineLimit(1)
         }
-        .frame(minHeight: Look.Size.bar)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
+    }
+}
+
+/// The head pressed: dimmed while held, as the system's bar items are.
+private struct ChannelHeadPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }

@@ -9,7 +9,7 @@ public extension PhoneEnvironment {
     /// `suite` names the defaults the demo remembers in, emptied first: tests that run side by side each give their own.
     /// `titles` holds threads titled anew from the first, by thread (`""` untitled), as a rename would leave them. The session signed
     /// in lasts `lasts` from now; `refusesSignOut`, the vault will not forget it. `notices` is the device's notifications, and the build
-    /// takes pushes of `pushEnvironment`, none where it is nil.
+    /// takes pushes of `pushEnvironment`, none where it is nil. `board` is the demo's board (``DemoBoard``), none by default.
     /// Returns the server too, which a test or a screen's demo writes frames to.
     @MainActor
     static func demo(
@@ -17,9 +17,12 @@ public extension PhoneEnvironment {
         scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false,
         titles: [String: String] = [:], device: Device = .iPhone(.faceID), passkeys: DemoPasskeys = DemoPasskeys(), reachWithin: Duration = Account.reachLimit,
         suite: String = "sh.standardapplied.sail.demo", lasts: TimeInterval = 30 * 86_400, refusesSignOut: Bool = false,
-        notices: any NoticeCenter = NoNoticeCenter(), pushEnvironment: PushEnvironment? = nil
+        notices: any NoticeCenter = NoNoticeCenter(), pushEnvironment: PushEnvironment? = nil, board: DemoBoard.Mode? = nil
     ) -> (environment: PhoneEnvironment, server: DemoServer) {
-        let server = DemoServer(goldens: goldens, company: company, health: health, launch: launch, inbox: inbox, scripts: scripts, chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles)
+        let server = DemoServer(
+            goldens: goldens, company: company, health: health, launch: launch, inbox: inbox, scripts: scripts, chatLines: chatLines, streamsWords: streamsWords,
+            deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles, board: board
+        )
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
         let vault = MemoryVault(refusing: refusesSignOut ? DemoVault.refusal : nil)

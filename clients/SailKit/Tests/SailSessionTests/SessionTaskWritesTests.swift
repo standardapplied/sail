@@ -38,6 +38,23 @@ import Testing
         await bench.until { bench.store.board?.cards.first?.thread.task?.stage == .known(.inReview) }
     }
 
+    /// What a person chose of a task (``TaskOffer``) is sent as its own write: a move as the change of its stage, a claim, a release
+    /// and taking it off as theirs.
+    @Test func eachOfferIsSentAsItsWrite() async throws {
+        let (bench, _) = try await ready()
+        bench.store.act(.moveToReview, on: shipping)
+        let move = try await bench.asked("PUT /v1/threads/\(shipping)/task")
+        #expect(try object(move.request.body) == ["stage": "in_review"])
+        move.answer(try boardThread(shipping, seq: 13) { ($0["stage"], $0["stage_at"]) = ("in_review", minute(1)) })
+        await bench.until { bench.store.taskWrites.isEmpty }
+        bench.store.act(.takeOff, on: shipping)
+        let off = try await bench.asked("DELETE /v1/threads/\(shipping)/task")
+        off.answer(try Wire.answer("task-removed", seq: 14))
+        await bench.until { bench.store.taskWrites.isEmpty }
+        bench.store.act(.claim, on: shipping)
+        _ = try await bench.asked("POST /v1/threads/\(shipping)/task:claim")
+    }
+
     @Test func aReleaseSendsNoTokenAndTheTaskIsReadyAgain() async throws {
         let (bench, _) = try await ready()
         try await claimed(bench).answer(try Wire.answer("task-claimed", seq: 10))
