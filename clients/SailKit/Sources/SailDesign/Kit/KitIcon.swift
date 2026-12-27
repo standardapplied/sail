@@ -76,6 +76,10 @@ public enum Symbol: String, CaseIterable, Sendable {
     /// An editor's undo and redo.
     case undo = "arrow.uturn.backward"
     case redo = "arrow.uturn.forward"
+    /// A thread marked done, offered on its menu.
+    case done = "checkmark.circle"
+    /// A computer stopped, offered on its page.
+    case stop
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

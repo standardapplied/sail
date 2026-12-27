@@ -43,6 +43,12 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var taskSheet = false
     /// ... and its first button pressed as it shows.
     public var taskPress = false
+    /// A thread opens with its menu card up.
+    public var threadMenu = false
+    /// A thread presses Mark done once it is held, as its menu card would.
+    public var marksDone = false
+    /// A thread opens its first agent's steps once they are drawn.
+    public var stepsOpen = false
 
     public enum Activity: Equatable, Sendable {
         case medium, large

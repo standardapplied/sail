@@ -373,6 +373,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-board": board = arguments.next().flatMap(DemoBoard.Mode.init(rawValue:)) ?? .full
             case "-board": app.channels.board = true
             case "-channel-menu": app.channels.channelMenu = true
+            case "-thread-menu": app.channels.threadMenu = true
+            case "-thread-done": app.channels.marksDone = true
+            case "-steps-open": app.channels.stepsOpen = true
             case "-task-sheet": app.channels.taskSheet = true
             case "-task-press": (app.channels.taskSheet, app.channels.taskPress) = (true, true)
             case "-knowledge": knowledge = arguments.next().flatMap(DemoKnowledge.Mode.init(rawValue:)) ?? .full

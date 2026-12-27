@@ -61,6 +61,8 @@ public actor DemoServer: Transport {
     private var startedThreads: [ChannelThread] = []
     /// The titles the person gave threads, by thread, which ``DemoThreads`` holds them by from then on: `""` for untitled.
     private var titles: [String: String]
+    /// The threads the person marked done or open again, by thread, which ``DemoThreads`` holds them by from then on.
+    private var dones: [String: Bool] = [:]
     /// The asks the person answered, by their message ids: answered in their threads from then on.
     private var answeredAsks: Set<String> = []
     private let chatLines: Int
@@ -116,6 +118,7 @@ public actor DemoServer: Transport {
         if let thread = threads.starting(request), !startedThreads.contains(where: { $0.clientID == thread.clientID }) { startedThreads.append(thread) }
         if let asked = threads.answering(request) { answeredAsks.insert(asked.ask) }
         if let renamed = threads.renaming(request) { titles[renamed.thread] = renamed.title }
+        if let marked = threads.marking(request) { dones[marked.thread] = marked.done }
         if let answer = threadsAnswering(table.meSeq).answer(request) { return answer }
         if request.method == .get, request.path == "/v1/inbox" || request.path.hasPrefix("/v1/inbox?") { return try inboxAnswer(request) }
         let route = company.canonical(request.route)
@@ -126,7 +129,7 @@ public actor DemoServer: Transport {
     }
 
     private func threadsAnswering(_ seq: Int) -> DemoThreads {
-        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles, tasks: tasks)
+        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles, tasks: tasks, dones: dones)
     }
 
     /// A read of a channel's board, or a write of a task, as ``DemoBoard`` answers it while the launch asks for a board; nil for any other
