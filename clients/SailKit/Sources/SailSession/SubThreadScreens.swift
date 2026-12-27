@@ -29,7 +29,7 @@ extension SessionStore {
     public func row(of thread: ChannelThread, now: Date, members: [String: Member]? = nil) -> ThreadRowFacts {
         let named = { [self] (member: String) in name(of: member, in: thread.channelID) ?? Self.someone }
         let state = state(of: thread, named: named), child = thread.parentThreadID != nil
-        let listed = TwoLineRow.thread(thread, author: named(thread.last.author), words: preview(thread.last.text, in: thread.channelID), state: state, now: now)
+        let listed = TwoLineRow.thread(thread, author: author(of: thread), words: preview(thread.last.text, in: thread.channelID), state: state, now: now)
         let row = child ? TwoLineRow(title: listed.title, time: listed.time, detail: listed.detail, new: listed.new, status: status(ofChild: thread, state), keepsGlyphSlot: true) : listed
         let write = threadDoneWrites[thread.id]
         let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
@@ -38,6 +38,14 @@ extension SessionStore {
             agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), routine: thread.routine, at: thread.last.seq > 0 ? thread.last.at : nil,
             last: members.flatMap { lastLine(of: thread, members: $0) }
         )
+    }
+
+    /// Who wrote `thread`'s newest message, as a row names them: as its channel's members do, else the person themselves or a harness
+    /// by its name; nil where nobody names them yet (a channel whose members are not read, as Home lists threads across channels), so
+    /// the row says the words alone and never "Someone".
+    private func author(of thread: ChannelThread) -> String? {
+        let author = thread.last.author
+        return name(of: author, in: thread.channelID) ?? (author == me?.person.id ? me?.person.name : nil) ?? Self.harness(author)
     }
 
     /// What `thread`, in `state`, asks of the person now: needs them, by the agent its ask names (else the one agent it has), with
