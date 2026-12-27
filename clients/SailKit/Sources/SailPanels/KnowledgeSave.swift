@@ -48,9 +48,9 @@ public struct KnowledgeSpan: Equatable, Sendable {
         let before = original.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let after = edited.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var head = 0
-        while head < before.count, head < after.count, before[head] == after[head] { head += 1 }
+        while head < before.count, head < after.count, before[head].utf8.elementsEqual(after[head].utf8) { head += 1 }
         var tail = 0
-        while tail < before.count - head, tail < after.count - head, before[before.count - 1 - tail] == after[after.count - 1 - tail] { tail += 1 }
+        while tail < before.count - head, tail < after.count - head, before[before.count - 1 - tail].utf8.elementsEqual(after[after.count - 1 - tail].utf8) { tail += 1 }
         if head == before.count, head == after.count { return .unchanged }
         let file = before.joined(separator: lineBreak)
         var widenBefore = true
@@ -73,7 +73,7 @@ public struct KnowledgeSpan: Equatable, Sendable {
     static func occurrences(of part: String, in whole: String) -> Int {
         var count = 0
         var from = whole.startIndex
-        while let found = whole.range(of: part, range: from ..< whole.endIndex) {
+        while let found = whole.range(of: part, options: .literal, range: from ..< whole.endIndex) {
             count += 1
             if count > 1 { return count }
             from = whole.index(after: found.lowerBound)
@@ -119,7 +119,20 @@ public struct KnowledgeDraft: Equatable, Sendable {
     public private(set) var bytes: KnowledgeBytes
     /// What the person typed; setting it marks the draft changed.
     public var text: String {
-        didSet { if !edited { edited = true } }
+        didSet {
+            version += 1
+            if !edited { edited = true }
+        }
+    }
+    /// How many times the words were changed: a save remembers the count it sent at, so words typed while it is on its way stay
+    /// unsaved when it lands.
+    private var version = 0
+    /// The words a save on its way sent, and the count they were sent at.
+    private var sent: Sent?
+
+    private struct Sent: Equatable, Sendable {
+        let text: String
+        let version: Int
     }
     /// The person typed since the last read or save.
     public private(set) var edited = false
@@ -142,6 +155,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
 
     /// The person typed in an editor that keeps the words itself (the rich editor): marked changed, the words given at the save.
     public mutating func touch() {
+        version += 1
         if !edited { edited = true }
     }
 
@@ -155,23 +169,26 @@ public struct KnowledgeDraft: Equatable, Sendable {
         step == .editing && (edited || file == nil)
     }
 
-    /// A save asked: what it sends, or nil where none may be asked or its lines cannot be placed (said in ``refusal``).
+    /// A save asked: what it sends, or nil where none may be asked, the words are the file's own bytes (unchanged is the same UTF-8,
+    /// never text that only reads the same), or its lines cannot be placed (said in ``refusal``).
     public mutating func save() -> Write? {
         guard saves else { return nil }
         refusal = nil
         let over = notice?.to ?? revision
         switch bytes {
         case .exact:
-            if file != nil, text == original {
+            if file != nil, text.utf8.elementsEqual(original.utf8) {
                 edited = false
                 return nil
             }
             step = .saving
+            sent = Sent(text: text, version: version)
             return .whole(content: text, over: over)
         case let .lines(lineBreak):
             switch KnowledgeSpan.find(from: original, to: text, lineBreak: lineBreak) {
             case let .span(span):
                 step = .saving
+                sent = Sent(text: text, version: version)
                 return .lines(span, over: over)
             case .unchanged:
                 edited = false
@@ -183,14 +200,19 @@ public struct KnowledgeDraft: Equatable, Sendable {
         }
     }
 
-    /// The save took: what was typed is what the file holds now, at its new revision.
+    /// The save took: the words it sent are what the file holds now, at its new revision; words typed since it was sent stay
+    /// changed, to be sent next.
     public mutating func saved(_ saved: KnowledgeFile) {
-        (file, revision, original, step, notice, edited) = (saved.id, saved.revision, text, .editing, nil, false)
+        let held = sent ?? Sent(text: text, version: version)
+        (file, revision, original, step, notice) = (saved.id, saved.revision, held.text, .editing, nil)
+        edited = version != held.version
+        sent = nil
     }
 
     /// The save was refused for its revision: the person's words stay; the notice says who wrote, where there is a file to diff.
     public mutating func conflicted(_ conflict: KnowledgeConflict) {
         step = .editing
+        sent = nil
         guard file != nil else {
             refusal = conflict.error.message
             return
@@ -202,6 +224,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
     /// The save was refused otherwise, in `words`.
     public mutating func refused(_ words: String) {
         step = .editing
+        sent = nil
         refusal = words
     }
 }

@@ -108,4 +108,80 @@ import UIKit
         #expect(EditorModeMemory.mode(for: "fde_1", in: defaults) == .text)
         #expect(EditorModeMemory.mode(for: "fde_2", in: defaults) == .rich)
     }
+
+    @Test func backspaceAfterAHiddenMarkNeverCutsIt() async {
+        let (editing, _) = await opened("a **bold** b")
+        editing.view.selectedRange = NSRange(location: 10, length: 0)
+        editing.view.deleteBackward()
+        #expect(editing.text == "a **bol** b")
+        editing.view.selectedRange = NSRange(location: 2, length: 0)
+        editing.view.deleteBackward()
+        #expect(editing.text == "a**bol** b")
+    }
+
+    @Test func pastedLinesAndADeletedSelectionKeepEveryMark() async {
+        let (editing, _) = await opened("x **bold** y")
+        editing.view.selectedRange = NSRange(location: 6, length: 5)
+        editing.view.type("Z\nnew")
+        #expect(editing.text == "x **boZ\nnew**y")
+    }
+
+    /// Typing the editor makes (Return in a list, words on a blank line, Backspace lowering a heading) mixed with acts: undone step by
+    /// step back to the file's exact bytes. The text view's own typing keeps its own steps, which only a keyboard registers (a test's
+    /// `insertText` registers none), so it is not in this walk.
+    @Test func undoWalksBackThroughTypingAndActsToTheFilesBytes() async {
+        let (editing, _) = await opened()
+        editing.view.selectedRange = at("Team", in: editing, plus: 4)
+        editing.view.type("\n")
+        turn()
+        editing.view.selectedRange = at("Call", in: editing)
+        editing.perform(.italic)
+        turn()
+        editing.view.selectedRange = at("Pricing", in: editing)
+        editing.view.deleteBackward()
+        turn()
+        let blank = (editing.text as NSString).range(of: "\r\n\r\n").location + 2
+        editing.view.selectedRange = NSRange(location: blank, length: 0)
+        editing.view.type("x")
+        turn()
+        #expect(editing.text.hasPrefix("Pricing") && editing.text.contains("*Call*"))
+        while editing.view.history.canUndo {
+            editing.undo()
+            turn()
+        }
+        #expect(editing.text == Self.file)
+        while editing.view.history.canRedo {
+            editing.redo()
+            turn()
+        }
+        #expect(editing.text.hasPrefix("Pricing") && editing.text.contains("*Call*"))
+    }
+
+    @Test func typingAfterABoldRunGoesOnInIt() async {
+        let (editing, _) = await opened("**bold** x")
+        editing.view.selectedRange = NSRange(location: 8, length: 0)
+        #expect(editing.view.selectedRange == NSRange(location: 6, length: 0) && editing.state.bold)
+        editing.view.insertText("er")
+        #expect(editing.text == "**bolder** x")
+    }
+
+    @Test func aFileOpenedAgainHoldsItsNewWordsAndNoOldSteps() async {
+        let (editing, _) = await opened("old words")
+        editing.view.selectedRange = NSRange(location: 3, length: 0)
+        editing.view.insertText("!")
+        turn()
+        await editing.open("their words", dress: MarkdownDress(look: .light, traits: UITraitCollection(userInterfaceStyle: .light)))
+        #expect(editing.text == "their words" && !editing.canUndo)
+    }
+
+    @Test func aSaveWaitsForTheEditorToOpen() {
+        let editing = MarkdownEditing(mode: .rich)
+        #expect(!KnowledgeEditScreen.sends(editing) && KnowledgeEditScreen.sends(nil))
+    }
+
+    @Test func voiceOverReadsNoHiddenMark() async {
+        let (editing, _) = await opened("# Head\n\n**bold** [l](u)")
+        #expect(editing.view.accessibilityValue == "Head\n\nbold l")
+    }
 }
+

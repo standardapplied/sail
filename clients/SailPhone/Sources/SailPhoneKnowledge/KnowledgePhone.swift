@@ -32,8 +32,6 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     public var styles = false
     public var linking = false
     public var moreMenu = false
-    /// The formatting bar is shown though no keyboard is.
-    public var barAlways = false
 
     public init(
         menu: Bool = false, search: String? = nil, newName: String? = nil, creates: Bool = false, typed: String? = nil, saves: Bool = false,

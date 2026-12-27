@@ -13,12 +13,15 @@ enum MarkdownBarAct: Equatable {
     case dismiss
 }
 
-/// The link sheet's question: the words it links, where they stand, and the address they link to now (empty for a new link).
+/// The link sheet's question: the words it links, where they stand, the address they link to now (empty for a new link), and
+/// whether it may be changed here.
 struct MarkdownLinkAsk: Identifiable, Equatable {
     let id = UUID()
     let selection: NSRange
     let words: String
     let address: String
+    /// The address may be changed here: an inline link's, or a new link's; a reference link's is shown, not changed.
+    let editable: Bool
 }
 
 /// One Markdown file being edited, rich or as its Markdown text, in one text view whose text IS the file: the editor never prints a
@@ -63,6 +66,8 @@ final class MarkdownEditing {
         view.textStorage.delegate = glue
         view.onBackspace = { [weak self] in self?.backspace() ?? false }
         view.onKey = { [weak self] action in self?.pressed(action) }
+        view.actions = { [weak self] in self?.taskActions() ?? [] }
+        typingFor(mode)
         let tap = UITapGestureRecognizer(target: glue, action: #selector(MarkdownGlue.tapped(_:)))
         tap.delegate = glue
         view.addGestureRecognizer(tap)
@@ -103,6 +108,7 @@ final class MarkdownEditing {
     func show(_ new: MarkdownMode) async {
         guard new != mode else { return }
         mode = new
+        typingFor(new)
         await repaint()
         selectionChanged()
     }
@@ -115,29 +121,47 @@ final class MarkdownEditing {
         await repaint()
     }
 
+    /// The whole painted again off the main actor, then its attributes put on the text a slice at a time between the main actor's
+    /// turns, so no part of a repaint of a long file holds the main actor; an edit meanwhile starts it again from the new words.
     private func repaint() async {
         guard let dress, opened else { return }
         painting += 1
-        let ticket = painting, seen = edits
-        let words = text
-        let mode = mode
-        let built = await Task.detached(priority: .userInitiated) { () -> MarkdownBuilt in
-            MarkdownBuilt.make(words, mode: mode, dress: dress)
-        }.value
-        guard ticket == painting else { return }
-        let storage = view.textStorage
-        if seen == edits {
-            storage.beginEditing()
-            built.storage.enumerateAttributes(in: NSRange(location: 0, length: built.storage.length)) { attributes, range, _ in
-                storage.setAttributes(attributes, range: range)
+        let ticket = painting
+        while ticket == painting {
+            let seen = edits
+            let words = text
+            let mode = mode
+            let built = await Task.detached(priority: .userInitiated) { () -> MarkdownBuilt in
+                MarkdownBuilt.make(words, mode: mode, dress: dress)
+            }.value
+            guard ticket == painting, seen == edits else { continue }
+            let total = built.storage.length
+            var from = 0
+            var stable = true
+            while from < total {
+                guard ticket == painting, seen == edits else {
+                    stable = false
+                    break
+                }
+                let slice = NSRange(location: from, length: min(Self.slice, total - from))
+                let storage = view.textStorage
+                storage.beginEditing()
+                built.storage.enumerateAttributes(in: slice) { attributes, range, _ in
+                    storage.setAttributes(attributes, range: range)
+                }
+                storage.endEditing()
+                from = NSMaxRange(slice)
+                if from < total { await Task.yield() }
             }
-            storage.endEditing()
-        } else {
-            MarkdownPaint.paint(storage, lines: 0 ..< outline.lines.count, outline: outline, mode: mode, dress: dress, open: openLine)
+            guard stable else { continue }
+            openLine = nil
+            view.setNeedsDisplay()
+            return
         }
-        openLine = nil
-        view.setNeedsDisplay()
     }
+
+    /// How many units of a repaint go on the text in one turn of the main actor.
+    static let slice = 32768
 
     /// The storage's one edit of its characters: the outline told, the blocks read again repainted (after an input method's
     /// marked words are done), the draft touched.
@@ -145,22 +169,14 @@ final class MarkdownEditing {
         guard !loading else { return }
         edits += 1
         let replaced = NSRange(location: range.location, length: range.length - change)
-        let blocks = outline.edited(storage.mutableString, replaced: replaced, length: range.length)
-        let lines = lineRange(of: blocks)
+        outline.edited(storage.mutableString, replaced: replaced, length: range.length)
+        let lines = outline.repaint.isEmpty ? outline.line(at: range.location) ..< (outline.line(at: range.location) + 1) : outline.repaint
         if view.markedTextRange != nil {
             owed = owed.map { min($0.lowerBound, lines.lowerBound) ..< max($0.upperBound, lines.upperBound) } ?? lines
         } else {
             paint(lines, in: storage)
         }
         touched()
-    }
-
-    private func lineRange(of blocks: Range<Int>) -> Range<Int> {
-        guard !blocks.isEmpty else {
-            let line = min(outline.lines.count - 1, max(0, outline.lines.count - 1))
-            return line ..< (line + 1)
-        }
-        return outline.blocks[blocks.lowerBound].lines.lowerBound ..< outline.blocks[blocks.upperBound - 1].lines.upperBound
     }
 
     private func paint(_ lines: Range<Int>, in storage: NSTextStorage) {
@@ -192,8 +208,30 @@ final class MarkdownEditing {
         }
         previous = view.selectedRange
         openBlankLine()
-        let now = editor().state(view.selectedRange)
+        let held = editor()
+        let now = held.state(view.selectedRange)
         if now != state { state = now }
+        plainInput(mode == .text || now.code || held.inCode(view.selectedRange))
+    }
+
+    /// The keyboard's help for `mode`: in Markdown text, none that changes what is typed (no capitals put in, no correction);
+    /// in rich text, the person's own, but smart quotes, dashes and insert-delete stay off always (they change words silently).
+    private func typingFor(_ mode: MarkdownMode) {
+        view.autocapitalizationType = mode == .text ? .none : .sentences
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        if view.isFirstResponder { view.reloadInputViews() }
+    }
+
+    /// The keyboard as plain as code wants (no autocorrection, no spell check) in Markdown text and inside code; asked again of the
+    /// keyboard only where it changes.
+    private func plainInput(_ plain: Bool) {
+        let correction: UITextAutocorrectionType = plain ? .no : .default
+        guard view.autocorrectionType != correction else { return }
+        view.autocorrectionType = correction
+        view.spellCheckingType = plain ? .no : .default
+        if view.isFirstResponder { view.reloadInputViews() }
     }
 
     /// The blank line the caret stands on drawn a line tall, the one it left the gap between blocks again.
@@ -242,10 +280,14 @@ final class MarkdownEditing {
             shift += written - edit.range.length
         }
         applying = true
+        view.inputDelegate?.selectionWillChange(view)
+        view.inputDelegate?.textWillChange(view)
         for edit in change.lastFirst {
             storage.replaceCharacters(in: edit.range, with: edit.text)
         }
         view.selectedRange = change.selection
+        view.inputDelegate?.textDidChange(view)
+        view.inputDelegate?.selectionDidChange(view)
         applying = false
         let history = view.history
         history.beginUndoGrouping()
@@ -259,26 +301,36 @@ final class MarkdownEditing {
         view.scrollRangeToVisible(change.selection)
     }
 
-    /// Typing the editor adds to (Return in a list, a blank line between blocks, a mark kept, the file's line breaks): false where it
-    /// made the change itself.
+    /// Every edit the text view would make, answered by the editor so no edit touches part of a mark: Return in a list or a quote,
+    /// a blank line between blocks, marks kept whole, the file's line breaks, the double space kept. The text view makes an answer
+    /// that is its own edit itself (so its typing, autocorrection and undo stay its own); any other answer is made here and the
+    /// text view's edit refused. An input method's words still being composed are its own.
     fileprivate func typing(_ range: NSRange, _ words: String) -> Bool {
         guard !applying, !loading, view.markedTextRange == nil else { return true }
+        let selection = view.selectedRange
+        let held = editor()
+        let change: MarkdownChange
         switch mode {
         case .rich:
-            if words == "\n", range.length == 0, act({ $0.returnKey(range) }) { return false }
-            return !act { $0.replace(range, with: words) }
+            change = words == "\n" && range.length == 0 ? held.returnKey(range) ?? held.replace(range, with: words, selection: selection) : held.replace(range, with: words, selection: selection)
         case .text:
-            let broken = editor().broken(words)
-            guard broken != words else { return true }
-            apply(MarkdownChange(edits: [MarkdownEdit(range: range, text: broken)], selection: NSRange(location: range.location + (broken as NSString).length, length: 0)))
-            return false
+            change = held.textEdit(range, with: words)
         }
+        if change.isPlain(range, words) { return true }
+        apply(change)
+        return false
     }
 
+    /// Backspace: the editor's answer in rich text (at a block's start, after hidden marks, a selection), made as the text view's own
+    /// where it is the text view's own edit; the text view's own in Markdown text. True where the editor made it.
     private func backspace() -> Bool {
         guard mode == .rich else { return false }
         let selection = view.selectedRange
-        return act { $0.backspace(selection) }
+        let change = editor().backspace(selection)
+        let own = selection.length > 0 ? selection : (view.textStorage.mutableString as NSString).rangeOfComposedCharacterSequence(at: max(0, selection.location - 1))
+        if selection.location > 0 || selection.length > 0, change.isPlain(own, "") { return false }
+        apply(change)
+        return true
     }
 
     func perform(_ bar: MarkdownBarAct) {
@@ -317,16 +369,17 @@ final class MarkdownEditing {
     private func askLink(_ selection: NSRange) {
         let editor = editor()
         if let found = editor.link(at: selection) {
-            linkAsk = MarkdownLinkAsk(selection: selection, words: found.text, address: found.address)
+            linkAsk = MarkdownLinkAsk(selection: selection, words: found.text, address: found.address, editable: found.editable)
         } else {
-            linkAsk = MarkdownLinkAsk(selection: selection, words: (editor.text as NSString).substring(with: selection), address: "")
+            linkAsk = MarkdownLinkAsk(selection: selection, words: (editor.text as NSString).substring(with: selection), address: "", editable: true)
         }
     }
 
-    /// The link sheet answered: the link made, changed, or (an empty address) taken away.
-    func link(_ address: String, for ask: MarkdownLinkAsk) {
+    /// The link sheet answered: the link made, changed, or (an empty address) taken away; nothing for no address.
+    func link(_ address: String?, for ask: MarkdownLinkAsk) {
         linkAsk = nil
         view.becomeFirstResponder()
+        guard let address else { return }
         act { $0.link(address, ask.selection) }
     }
 
@@ -352,7 +405,8 @@ final class MarkdownEditing {
         canRedo = view.history.canRedo
     }
 
-    /// A tap on a task's box ticks it; one on a link's words asks the link sheet. True where the tap was the editor's.
+    /// A tap on a task's box ticks it. True where the tap was the editor's; a tap anywhere else (link words too) places the caret,
+    /// and a link's sheet is asked from the bar's link button or its key.
     fileprivate func tapped(at point: CGPoint, acting: Bool) -> Bool {
         guard mode == .rich, opened else { return false }
         let inside = CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)
@@ -367,12 +421,30 @@ final class MarkdownEditing {
             if acting { act { $0.tick(line: line) } }
             return true
         }
-        if view.textStorage.attribute(MarkdownKey.link, at: index, effectiveRange: nil) != nil {
-            if acting { askLink(NSRange(location: index, length: 0)) }
-            return true
-        }
         return false
     }
+
+    /// The tasks on the lines shown, as VoiceOver's actions: each ticks or unticks its box.
+    func taskActions() -> [UIAccessibilityCustomAction] {
+        guard mode == .rich, opened else { return [] }
+        let shown = view.layout.characterRange(forGlyphRange: view.layout.glyphRange(forBoundingRect: view.bounds.offsetBy(dx: 0, dy: -view.textContainerInset.top), in: view.textContainer), actualGlyphRange: nil)
+        guard shown.length > 0 else { return [] }
+        let words = view.textStorage.mutableString
+        var actions: [UIAccessibilityCustomAction] = []
+        for line in outline.line(at: shown.location) ... outline.line(at: NSMaxRange(shown)) {
+            let marks = outline.marks(line: line, in: words)
+            guard let item = marks.item, item.box != nil, actions.count < Self.taskActionsShown else { continue }
+            let name = (item.ticked ? MarkdownWords.untick : MarkdownWords.tick) + " " + words.substring(with: marks.words)
+            actions.append(UIAccessibilityCustomAction(name: name) { [weak self] _ in
+                self?.act { $0.tick(line: line) }
+                return true
+            })
+        }
+        return actions
+    }
+
+    /// How many of the shown tasks VoiceOver's actions name.
+    static let taskActionsShown = 20
 }
 
 /// The view's delegates, apart from the observed editing so UIKit's protocols stay off it.

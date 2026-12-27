@@ -2,6 +2,7 @@ import SailDesign
 import SailPanels
 import SailTouchLook
 import SwiftUI
+import UIKit
 
 /// One row of an editor's small menu: its glyph (none for a text style's row), its words, ticked where it is the one in force, and in
 /// the danger ink where it destroys.
@@ -21,6 +22,7 @@ struct EditorMenu: View {
     let groups: [[EditorMenuRow]]
     let pick: (String) -> Void
     @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var rowHeight = EditorMenuMeasure.row
 
     var body: some View {
         VStack(alignment: .leading, spacing: EditorMenuMeasure.apart) {
@@ -49,6 +51,7 @@ struct EditorMenu: View {
 
     private func line(_ row: EditorMenuRow) -> some View {
         let ink = row.destroys ? Color(look.error) : Color(look.text)
+        let tall = rowHeight
         return Button { pick(row.id) } label: {
             HStack(spacing: Look.Space.m) {
                 if let symbol = row.symbol {
@@ -61,7 +64,7 @@ struct EditorMenu: View {
                 }
             }
             .padding(.horizontal, Look.Space.l)
-            .frame(minHeight: EditorMenuMeasure.row)
+            .frame(height: tall)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -79,9 +82,11 @@ enum EditorMenuMeasure {
     static let apart = Look.Space.s
     static let corner = Look.Corner.touchCard - Look.Space.xs
 
-    /// How tall a menu of `groups` stands.
-    static func height(_ groups: [[EditorMenuRow]]) -> Double {
+    /// How tall a menu of `groups` stands at the type size of `traits`.
+    @MainActor
+    static func height(_ groups: [[EditorMenuRow]], traits: UITraitCollection) -> Double {
         let rows = groups.reduce(0) { $0 + $1.count }
-        return Double(rows) * row + inset * 2 + apart * Double(max(0, groups.count - 1))
+        let tall = UIFontMetrics(forTextStyle: .body).scaledValue(for: row, compatibleWith: traits)
+        return Double(rows) * tall + inset * 2 + apart * Double(max(0, groups.count - 1))
     }
 }

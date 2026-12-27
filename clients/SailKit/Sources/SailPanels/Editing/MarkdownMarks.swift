@@ -17,7 +17,19 @@ public struct MarkdownSpan: Equatable, Sendable {
     public let open: NSRange
     public let close: NSRange
     public let words: NSRange
+    /// An inline link's address, inside the angle brackets it may be written in.
     public let address: NSRange?
+    /// An inline link's whole destination as written, its angle brackets with it: what a new address replaces.
+    public let target: NSRange?
+
+    init(kind: Kind, open: NSRange, close: NSRange, words: NSRange, address: NSRange?, target: NSRange? = nil) {
+        self.kind = kind
+        self.open = open
+        self.close = close
+        self.words = words
+        self.address = address
+        self.target = target
+    }
 
     /// From its first mark to its last.
     public var whole: NSRange {
@@ -116,7 +128,7 @@ public extension MarkdownOutline {
             } else if let heading = scan.heading(), !setext {
                 role = .heading(level: level)
                 lead = range(0, heading.words)
-                tail = range(heading.closing, scan.units.count)
+                tail = range(heading.closing, scan.count)
                 words = range(heading.words, heading.closing)
                 hidden = [lead, tail].filter { $0.length > 0 }
             } else {
@@ -126,7 +138,7 @@ public extension MarkdownOutline {
             if index == block.lines.lowerBound, let found = scan.item(anyIndent: true) {
                 role = .item
                 lead = range(0, found.words)
-                words = range(found.words, scan.units.count)
+                words = range(found.words, scan.count)
                 let box = found.box.map { range($0, $0 + 3) }
                 let bullet = found.bullet.map { Character(Unicode.Scalar($0) ?? "-") }
                 let delimiter = found.delimiter.map { Character(Unicode.Scalar($0) ?? ".") }
@@ -138,20 +150,20 @@ public extension MarkdownOutline {
             } else {
                 role = .more(indent: scan.columns)
                 lead = range(0, scan.lead)
-                words = range(scan.lead, scan.units.count)
+                words = range(scan.lead, scan.count)
                 hidden = lead.length > 0 ? [lead] : []
             }
         case .quote:
             let quote = scan.quote() ?? (1, scan.lead)
             role = .quote(depth: quote.depth)
             lead = range(0, quote.words)
-            words = range(quote.words, scan.units.count)
+            words = range(quote.words, scan.count)
             hidden = [lead]
         case .paragraph:
             break
         }
         let probe = MarkdownLineMarks(role: role, line: line, lead: lead, tail: tail, words: words, item: item, spans: [], hidden: [])
-        guard probe.styled, words.length > 0 else {
+        guard probe.styled, words.length > 0, scan.count <= MarkdownInline.longest else {
             return MarkdownLineMarks(role: role, line: line, lead: lead, tail: tail, words: words, item: item, spans: [], hidden: hidden)
         }
         let spans = MarkdownInline.spans(scan.units, from: words.location - line.start, to: NSMaxRange(words) - line.start, base: line.start)
@@ -173,6 +185,10 @@ public extension MarkdownOutline {
 /// delimiter runs (strong, emphasis, GFM strikethrough with two tildes). Images, autolinks and raw HTML are words. Linear in the line
 /// but for emphasis, whose search back is bounded per mark as CommonMark's is.
 enum MarkdownInline {
+    /// The longest line whose inline runs are read: a longer one (a minified file's) is drawn as its words, so no keystroke reads it
+    /// whole.
+    static let longest = 20000
+
     private struct Run {
         let unit: UInt16
         let start: Int
@@ -224,21 +240,22 @@ enum MarkdownInline {
                     runs.append(Run(unit: unit, start: index, length: count, left: count, right: count, opens: opens, closes: closes))
                 }
                 index += count
+            case MarkdownLineScan.less:
+                index = angled(units, at: index, to: to) ?? index + 1
+            case MarkdownLineScan.bang where index + 1 < to && units[index + 1] == MarkdownLineScan.open:
+                index = image(units, at: index, to: to) ?? index + 2
             case MarkdownLineScan.open:
-                let image = index > from && units[index - 1] == MarkdownLineScan.bang
-                brackets.append(image ? -index - 1 : index)
+                brackets.append(index)
                 index += 1
             case MarkdownLineScan.close:
                 guard let opener = brackets.popLast() else {
                     index += 1
                     continue
                 }
-                if opener < 0 {
-                    index += 1
-                    continue
-                }
                 if let link = inlineLink(units, after: index, to: to) {
-                    spans.append(MarkdownSpan(kind: .link, open: range(opener, opener + 1), close: range(index, link.end), words: range(opener + 1, index), address: range(link.address.lowerBound, link.address.upperBound)))
+                    let address = range(link.address.lowerBound, link.address.upperBound)
+                    let target = range(link.target.lowerBound, link.target.upperBound)
+                    spans.append(MarkdownSpan(kind: .link, open: range(opener, opener + 1), close: range(index, link.end), words: range(opener + 1, index), address: address, target: target))
                     brackets.removeAll()
                     index = link.end
                 } else if index + 1 < to, units[index + 1] == MarkdownLineScan.open, let end = labelEnd(units, from: index + 2, to: to) {
@@ -331,12 +348,13 @@ enum MarkdownInline {
 
     /// An inline link's tail after its `]` at `close`: `(address "title")`, the address's bounds (inside `<>` where it is so written)
     /// and the end past `)`.
-    private static func inlineLink(_ units: [UInt16], after close: Int, to: Int) -> (address: Range<Int>, end: Int)? {
+    private static func inlineLink(_ units: [UInt16], after close: Int, to: Int) -> (address: Range<Int>, target: Range<Int>, end: Int)? {
         var index = close + 1
         guard index < to, units[index] == 40 else { return nil }
         index += 1
         while index < to, isSpace(units[index]) { index += 1 }
         var address = index ..< index
+        var target = index ..< index
         if index < to, units[index] == MarkdownLineScan.less {
             let start = index + 1
             index = start
@@ -346,6 +364,7 @@ enum MarkdownInline {
             }
             guard index < to else { return nil }
             address = start ..< index
+            target = (start - 1) ..< (index + 1)
             index += 1
         } else {
             let start = index
@@ -363,6 +382,7 @@ enum MarkdownInline {
                 index += 1
             }
             address = start ..< index
+            target = address
         }
         while index < to, isSpace(units[index]) { index += 1 }
         if index < to, let closing = titleClose(units[index]) {
@@ -376,7 +396,41 @@ enum MarkdownInline {
             while index < to, isSpace(units[index]) { index += 1 }
         }
         guard index < to, units[index] == MarkdownLineScan.paren else { return nil }
-        return (address, index + 1)
+        return (address, target, index + 1)
+    }
+
+    /// The end of an autolink (`<scheme:…>`, `<a@b.c>`) or a raw HTML tag or comment at `index`, read as words with nothing in
+    /// it hidden; nil where `<` opens neither.
+    static func angled(_ units: [UInt16], at index: Int, to: Int) -> Int? {
+        guard index + 1 < to else { return nil }
+        let next = units[index + 1]
+        let letter = (65 ... 90).contains(next) || (97 ... 122).contains(next)
+        guard letter || next == MarkdownLineScan.slash || next == MarkdownLineScan.bang || next == MarkdownLineScan.question else { return nil }
+        var end = index + 1
+        var quote: UInt16?
+        while end < to {
+            let unit = units[end]
+            if let open = quote {
+                if unit == open { quote = nil }
+            } else if unit == 34 || unit == 39 {
+                quote = unit
+            } else if unit == MarkdownLineScan.greater {
+                return end + 1
+            } else if unit == MarkdownLineScan.less {
+                return nil
+            }
+            end += 1
+        }
+        return nil
+    }
+
+    /// The end of an image (`![alt](src)` or `![alt][label]`) at `index`, read as words with nothing in it hidden; nil where it
+    /// is not one.
+    static func image(_ units: [UInt16], at index: Int, to: Int) -> Int? {
+        guard let close = labelEnd(units, from: index + 2, to: to) else { return nil }
+        if let link = inlineLink(units, after: close, to: to) { return link.end }
+        if close + 1 < to, units[close + 1] == MarkdownLineScan.open, let end = labelEnd(units, from: close + 2, to: to) { return end + 1 }
+        return nil
     }
 
     private static func titleClose(_ unit: UInt16) -> UInt16? {

@@ -65,7 +65,7 @@ struct KnowledgeEditScreen: View {
             if let draft {
                 notice(draft)
                 if let editing {
-                    MarkdownEditorView(editing: editing, barAlways: launch.barAlways)
+                    MarkdownEditorView(editing: editing)
                         .ignoresSafeArea(.keyboard)
                         .opacity(editing.opened ? 1 : 0)
                         .accessibilityLabel(name)
@@ -140,7 +140,6 @@ struct KnowledgeEditScreen: View {
         .task { if draft == nil { await load() } }
     }
 
-
     /// A file that is not Markdown, in the code face with the system's keyboard and nothing over it.
     private var raw: some View {
         TextEditor(text: Binding(get: { self.draft?.text ?? "" }, set: { self.draft?.text = $0 }))
@@ -164,6 +163,7 @@ struct KnowledgeEditScreen: View {
                     .padding(.trailing, Look.Space.l)
                     .padding(.top, Look.Space.xs)
                     .transition(.opacity)
+                    .accessibilityAction(.escape) { moreShown = false }
                     .accessibilityIdentifier("knowledge-edit-menu")
             }
         }
@@ -229,8 +229,8 @@ struct KnowledgeEditScreen: View {
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
                 BarTitle(name)
-                if let editing {
-                    Text(editing.mode == .rich ? MarkdownWords.editing : MarkdownWords.markdown)
+                if let editing, editing.mode == .text {
+                    Text(MarkdownWords.markdown)
                         .sailText(.small)
                         .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(1)
@@ -249,7 +249,7 @@ struct KnowledgeEditScreen: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) {
-            SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true, action: save)
+            SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), action: save)
         }
         .sharedBackgroundVisibility(.hidden)
     }
@@ -344,7 +344,10 @@ struct KnowledgeEditScreen: View {
     /// A Markdown file's editor, opened in the person's last choice of rich text or Markdown text on this device.
     private func openRich(_ words: String) {
         let made = editing ?? MarkdownEditing(mode: launch.mode ?? EditorModeMemory.mode(for: person))
-        made.touched = { [draft = $draft] in draft.wrappedValue?.touch() }
+        made.touched = { [draft = $draft] in
+            guard let held = draft.wrappedValue, !held.changed || held.step == .saving else { return }
+            draft.wrappedValue?.touch()
+        }
         made.saves = { save() }
         editing = made
         let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
@@ -383,8 +386,13 @@ struct KnowledgeEditScreen: View {
         if draft?.notice != nil { asksReplace = true } else { send() }
     }
 
+    /// Whether a save may read the words: never from a Markdown editor still opening, whose text view holds nothing yet.
+    static func sends(_ editing: MarkdownEditing?) -> Bool {
+        editing?.opened ?? true
+    }
+
     private func send() {
-        guard var held = draft else { return }
+        guard var held = draft, Self.sends(editing) else { return }
         if let editing, held.changed { held.text = editing.text }
         let write = held.save()
         draft = held

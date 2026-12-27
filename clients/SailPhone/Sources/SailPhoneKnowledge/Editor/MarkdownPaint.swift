@@ -133,7 +133,7 @@ enum MarkdownPaint {
         let whole = outline.range(ofLines: lines)
         storage.beginEditing()
         defer { storage.endEditing() }
-        for key in [MarkdownKey.hidden, MarkdownKey.decor, MarkdownKey.well, MarkdownKey.link, .strikethroughStyle, .underlineStyle, .underlineColor] {
+        for key in [MarkdownKey.hidden, MarkdownKey.decor, MarkdownKey.well, MarkdownKey.link, .strikethroughStyle, .underlineStyle, .underlineColor, .accessibilityTextHeadingLevel] {
             storage.removeAttribute(key, range: whole)
         }
         for index in lines {
@@ -205,6 +205,7 @@ enum MarkdownPaint {
             break
         }
         storage.addAttributes([.font: font, .foregroundColor: ink, .paragraphStyle: lines], range: line)
+        if level > 0 { storage.addAttribute(.accessibilityTextHeadingLevel, value: level, range: line) }
         if let decor { storage.addAttribute(MarkdownKey.decor, value: MarkdownDecor(decor, indent: indent), range: line) }
         if case .item = marks.role, let marker = marks.item?.marker, marks.item?.number != nil {
             let end = NSMaxRange(marks.lead)

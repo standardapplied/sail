@@ -48,6 +48,9 @@ public struct MarkdownOutline: Sendable {
     public private(set) var blocks: MarkdownShifted<Block>
     /// How many lines the last read went through: the whole file at first, the lines around an edit after.
     public private(set) var lastRead = 0
+    /// The lines the last edit changed how they are drawn: the lines it split where the blocks around it kept their kinds and
+    /// lengths (a keystroke in a long table repaints its line, not the table), else every block read again.
+    public private(set) var repaint: Range<Int> = 0 ..< 0
 
     public init(_ text: NSString) {
         lines = MarkdownShifted(Self.split(text, from: 0, to: text.length))
@@ -110,12 +113,21 @@ public struct MarkdownOutline: Sendable {
         lines.replace(first ..< (last + 1), with: split, movingRestBy: delta)
         var restart = block(atLine: first)
         if restart > 0, blocks[restart - 1].kind != .blank { restart -= 1 }
-        if blocks[0].kind != .opaque(.frontMatter), MarkdownLineScan(text, lines[0]).frontMatterFence != nil { restart = 0 }
+        if blocks[0].kind != .opaque(.frontMatter), let fence = MarkdownLineScan(text, lines[0]).frontMatterFence,
+           (first ..< (first + split.count)).contains(where: { MarkdownLineScan(text, lines[$0]).closesFrontMatter(fence) && $0 > 0 }) {
+            restart = 0
+        }
         let editedTo = last + 1 + lineDelta
         var reader = MarkdownBlockReader(text: text, lines: lines)
         let read = Self.reread(&reader, blocks: blocks, from: restart, editedTo: editedTo, lineDelta: lineDelta)
         lastRead = reader.read
         let end = reader.rejoined ?? blocks.count
+        let same = end - restart == read.count && zip(restart ..< end, read).allSatisfy { (index: Int, block: Block) -> Bool in
+            let was = blocks[index]
+            return was.kind == block.kind && was.lines.count == block.lines.count && was.afterItem == block.afterItem
+        }
+        let readLines = (read.first?.lines.lowerBound ?? first) ..< (read.last?.lines.upperBound ?? first)
+        repaint = same ? max(0, first) ..< min(lines.count, max(first + 1, editedTo)) : readLines
         blocks.replace(restart ..< end, with: read, movingRestBy: lineDelta)
         return restart ..< (restart + read.count)
     }

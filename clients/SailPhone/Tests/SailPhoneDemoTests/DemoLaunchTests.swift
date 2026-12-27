@@ -154,8 +154,8 @@ struct DemoLaunchTests {
         let launch = DemoLaunch(arguments: ["-fake", "-knowledge", "empty", "-knowledge-save", "conflict", "-knowledge-typed", "x", "-knowledge-saves", "-knowledge-menu"])
         #expect(launch.knowledge == .empty && launch.knowledgeSave == .conflict)
         #expect(launch.app.knowledge == KnowledgeLaunch(menu: true, typed: "x", saves: true))
-        let editor = DemoLaunch(arguments: ["-knowledge-mode", "text", "-knowledge-select", "seat|", "-knowledge-styles", "-knowledge-link", "-knowledge-edit-menu", "-knowledge-bar"]).app.knowledge
-        #expect(editor.mode == .text && editor.select == "seat|" && editor.styles && editor.linking && editor.moreMenu && editor.barAlways)
+        let editor = DemoLaunch(arguments: ["-knowledge-mode", "text", "-knowledge-select", "seat|", "-knowledge-styles", "-knowledge-link", "-knowledge-edit-menu"]).app.knowledge
+        #expect(editor.mode == .text && editor.select == "seat|" && editor.styles && editor.linking && editor.moreMenu)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

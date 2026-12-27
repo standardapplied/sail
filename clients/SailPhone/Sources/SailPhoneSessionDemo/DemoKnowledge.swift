@@ -270,7 +270,9 @@ public struct DemoKnowledge: DemoScript {
 
     > Ask Ada before any discount above 15%.
 
-    Run `sail company knowledge read pricing.md` to check.
+    Run `sail company knowledge read pricing.md` to check, and read [the terms][terms].
+
+    [terms]: https://terms.example.com
     """
 
     private static let agentsText = """

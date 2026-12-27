@@ -6,11 +6,12 @@ import SwiftUI
 /// The editor's formatting bar, floating on glass over the keyboard as Slack's canvas has it: in rich text, the text style (Aa, a
 /// small menu of Title, Heading, Subheading and Body, the current ticked), bold, italic, bullets, a checklist, a link and code, each
 /// filled while the selection has it; in Markdown text the marks themselves (`#`, `**`, `-`, `[ ]`, a backtick, a link) and, last,
-/// the keyboard put away. Each button is named with its state for VoiceOver. Its glyphs are symbols, the Aa and the marks among them,
-/// and do not follow Dynamic Type, as no symbol does.
+/// the keyboard put away. Each button is named with its state for VoiceOver. It grows with Dynamic Type to the largest size before
+/// the accessibility sizes (``MarkdownBarMeasure/largest``), so it never crowds the keyboard's row.
 struct MarkdownBar: View {
     let editing: MarkdownEditing
     @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var height = MarkdownBarMeasure.height
 
     var body: some View {
         HStack(spacing: 0) {
@@ -20,9 +21,10 @@ struct MarkdownBar: View {
             }
         }
         .padding(.horizontal, Look.Space.xs + Look.Space.xs / 2)
-        .frame(height: MarkdownBarMeasure.height)
+        .frame(height: height)
         .glassEffect(.regular.tint(Color(look.surface)), in: .capsule)
-        .dynamicTypeSize(.large)
+        .overlay(Capsule().strokeBorder(Color(look.separator), lineWidth: Look.hairline))
+        .sailDepth(.raised)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Formatting")
         .accessibilityIdentifier("knowledge-format-bar")
@@ -80,6 +82,7 @@ struct MarkdownBar: View {
     private func mark(_ act: MarkdownBarAct, _ glyph: String, name: String, id: String) -> some View {
         Button { editing.perform(act) } label: { BarCell(on: false) { Text(glyph).sailMono(.code.weighted(.semibold)) } }
             .buttonStyle(.plain)
+            .tip(name)
             .accessibilityLabel(name)
             .accessibilityIdentifier("knowledge-bar-" + id)
     }
@@ -98,9 +101,11 @@ struct MarkdownBarStack: View {
                     editing.perform(.style(style))
                 }
                 .transition(.opacity)
+                .accessibilityAction(.escape) { editing.stylesShown = false }
                 .accessibilityIdentifier("knowledge-style-menu")
             }
             MarkdownBar(editing: editing)
+                .dynamicTypeSize(...MarkdownBarMeasure.largest)
         }
     }
 
@@ -110,10 +115,12 @@ struct MarkdownBarStack: View {
         }
     }
 
-    /// How tall the stack stands: the bar, and the menu over it while it is open.
-    static func height(_ editing: MarkdownEditing) -> Double {
-        guard editing.stylesShown, editing.mode == .rich else { return MarkdownBarMeasure.height }
-        return MarkdownBarMeasure.height + MarkdownBarMeasure.above + EditorMenuMeasure.height([styles(nil)])
+    /// How tall the stack stands at the type size of `traits`: the bar, and the menu over it while it is open.
+    @MainActor
+    static func height(_ editing: MarkdownEditing, traits: UITraitCollection) -> Double {
+        let bar = MarkdownBarMeasure.scaled(MarkdownBarMeasure.height, traits: traits)
+        guard editing.stylesShown, editing.mode == .rich else { return bar }
+        return bar + MarkdownBarMeasure.above + EditorMenuMeasure.height([styles(nil)], traits: traits)
     }
 }
 
@@ -122,11 +129,12 @@ private struct BarCell<Glyph: View>: View {
     let on: Bool
     @ViewBuilder let glyph: () -> Glyph
     @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var cell = MarkdownBarMeasure.cell
 
     var body: some View {
         glyph()
             .foregroundStyle(Color(look.text))
-            .frame(width: MarkdownBarMeasure.cell, height: MarkdownBarMeasure.cell)
+            .frame(width: cell, height: cell)
             .background(on ? Color(look.fillWellStrong) : Color.clear, in: Circle())
             .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
             .contentShape(Rectangle())
@@ -139,6 +147,15 @@ enum MarkdownBarMeasure {
     static let cell = Look.Size.controlRegular + Look.Space.xs
     static let side = Look.Space.l
     static let above = Look.Space.s
+    /// The largest type size the bar grows to.
+    static let largest = DynamicTypeSize.xxxLarge
+
+    /// `value` grown as the bar grows at the type size of `traits`.
+    @MainActor
+    static func scaled(_ value: Double, traits: UITraitCollection) -> Double {
+        let capped = traits.preferredContentSizeCategory > .extraExtraExtraLarge ? UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge) : traits
+        return UIFontMetrics(forTextStyle: .body).scaledValue(for: value, compatibleWith: capped)
+    }
 }
 
 /// The editor's words.
@@ -153,7 +170,6 @@ enum MarkdownWords {
     static let code = "Code"
     static let headingMark = "Heading"
     static let hideKeyboard = "Hide keyboard"
-    static let editing = "Editing"
     static let markdown = "Markdown"
     static let editAsMarkdown = "Edit as Markdown"
     static let editAsRich = "Edit as rich text"
@@ -165,6 +181,10 @@ enum MarkdownWords {
     static let addLink = "Add link"
     static let saveLink = "Save link"
     static let removeLink = "Remove link"
+    static let done = "Done"
+    static let referenceNote = "Edit as Markdown to change"
+    static let tick = "Tick"
+    static let untick = "Untick"
 
     static func style(_ style: MarkdownStyle) -> String {
         switch style {

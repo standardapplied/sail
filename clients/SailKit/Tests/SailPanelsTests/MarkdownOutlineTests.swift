@@ -103,7 +103,7 @@ import Testing
             for _ in 0 ..< 60 {
                 let length = text.length
                 let at = random.next(in: 0 ... length)
-                let span = random.next(in: 0 ... min(6, length - at))
+                let span = random.next(in: 0 ... min(30, length - at))
                 let piece = pieces[random.next(in: 0 ... pieces.count - 1)]
                 let replaced = NSRange(location: at, length: span)
                 guard MarkdownCorpus.splitsNoPair(text, replaced) else { continue }
@@ -127,6 +127,17 @@ import Testing
         let changed = outline.edited(edited, replaced: NSRange(location: at, length: 0), length: 1)
         #expect(changed.count <= 3)
         #expect(outline.lastRead <= 8)
+        #expect(outline == MarkdownOutline(edited))
+    }
+
+    /// A keystroke in a long table (an opaque block) repaints the lines it changed, not the table.
+    @Test func typingInALongTableRepaintsOnlyItsLine() {
+        let text = ("| a | b |\n|---|---|\n" + String(repeating: "| 1 | 2 |\n", count: 500)) as NSString
+        var outline = MarkdownOutline(text)
+        let at = text.range(of: "| 1 | 2 |").location + 2 + 10 * 250
+        let edited = text.replacingCharacters(in: NSRange(location: at, length: 0), with: "x") as NSString
+        outline.edited(edited, replaced: NSRange(location: at, length: 0), length: 1)
+        #expect(outline.repaint.count <= 2 && outline.repaint.contains(outline.line(at: at)))
         #expect(outline == MarkdownOutline(edited))
     }
 

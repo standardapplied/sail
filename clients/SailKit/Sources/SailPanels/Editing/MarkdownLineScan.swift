@@ -1,44 +1,67 @@
 import Foundation
 
-/// One line's words, read for what block it starts or goes on with: its code units, how far it is indented, and the tests the
-/// block reader and the editor ask of it. Each test reads the line alone.
+/// One line's words, read for what block it starts or goes on with: how far it is indented, and the tests the block reader and the
+/// editor ask of it. Each test reads the line alone, and only as far as it must: the line is read from the text where it stands, its
+/// first units held, so a long line (a minified file's one line) is never copied to be classified.
 struct MarkdownLineScan {
-    let units: [UInt16]
+    private let text: NSString
+    /// Where the line starts in the text, and how many units its words are.
+    let start: Int
+    let count: Int
     /// Where the words start: past the leading spaces and tabs.
     let lead: Int
     /// The leading whitespace's width in columns, a tab to the next stop of four.
     let columns: Int
+    private let head: [UInt16]
 
     static let space: UInt16 = 32, tab: UInt16 = 9, hash: UInt16 = 35, star: UInt16 = 42, dash: UInt16 = 45, plus: UInt16 = 43
     static let under: UInt16 = 95, equals: UInt16 = 61, tick: UInt16 = 96, tilde: UInt16 = 126, greater: UInt16 = 62, less: UInt16 = 60
     static let open: UInt16 = 91, close: UInt16 = 93, colon: UInt16 = 58, pipe: UInt16 = 124, dot: UInt16 = 46, paren: UInt16 = 41
     static let caret: UInt16 = 94, bang: UInt16 = 33, slash: UInt16 = 47, question: UInt16 = 63, backslash: UInt16 = 92
+    /// How many of a line's first units are held.
+    static let held = 256
 
-    init(_ units: [UInt16]) {
-        self.units = units
+    init(_ text: NSString, _ line: MarkdownOutline.Line) {
+        self.text = text
+        start = line.start
+        count = line.end - line.start
+        var head = [UInt16](repeating: 0, count: min(count, Self.held))
+        head.withUnsafeMutableBufferPointer { buffer in
+            if let base = buffer.baseAddress, !buffer.isEmpty { text.getCharacters(base, range: NSRange(location: line.start, length: buffer.count)) }
+        }
+        self.head = head
         var at = 0, columns = 0
-        while at < units.count, units[at] == Self.space || units[at] == Self.tab {
-            columns = units[at] == Self.tab ? columns + 4 - columns % 4 : columns + 1
+        while at < count {
+            let unit = at < head.count ? head[at] : text.character(at: line.start + at)
+            guard unit == Self.space || unit == Self.tab else { break }
+            columns = unit == Self.tab ? columns + 4 - columns % 4 : columns + 1
             at += 1
         }
         lead = at
         self.columns = columns
     }
 
-    init(_ text: NSString, _ line: MarkdownOutline.Line) {
-        var units = [UInt16](repeating: 0, count: line.end - line.start)
-        units.withUnsafeMutableBufferPointer { buffer in
-            if let base = buffer.baseAddress { text.getCharacters(base, range: NSRange(location: line.start, length: line.end - line.start)) }
+    /// The unit at `index` of the line.
+    subscript(index: Int) -> UInt16 {
+        index < head.count ? head[index] : text.character(at: start + index)
+    }
+
+    /// Every unit of the line, copied: for reading its inline runs.
+    var units: [UInt16] {
+        guard count > head.count else { return head }
+        var all = [UInt16](repeating: 0, count: count)
+        all.withUnsafeMutableBufferPointer { buffer in
+            if let base = buffer.baseAddress { text.getCharacters(base, range: NSRange(location: start, length: count)) }
         }
-        self.init(units)
+        return all
     }
 
     var isBlank: Bool {
-        lead == units.count
+        lead == count
     }
 
     private func at(_ index: Int) -> UInt16? {
-        index < units.count ? units[index] : nil
+        index < count ? self[index] : nil
     }
 
     private static func isSpace(_ unit: UInt16?) -> Bool {
@@ -48,15 +71,15 @@ struct MarkdownLineScan {
     /// How many of `unit` stand in a row from `index`.
     func run(of unit: UInt16, from index: Int) -> Int {
         var end = index
-        while end < units.count, units[end] == unit { end += 1 }
+        while end < count, self[end] == unit { end += 1 }
         return end - index
     }
 
     /// Whether only spaces and tabs stand from `index` to the end.
     func blank(from index: Int) -> Bool {
         var at = index
-        while at < units.count {
-            if !Self.isSpace(units[at]) { return false }
+        while at < count {
+            if !Self.isSpace(self[at]) { return false }
             at += 1
         }
         return true
@@ -78,15 +101,15 @@ struct MarkdownLineScan {
         let level = run(of: Self.hash, from: lead)
         guard (1 ... 6).contains(level), Self.isSpace(at(lead + level)) else { return nil }
         var words = lead + level
-        while words < units.count, Self.isSpace(units[words]) { words += 1 }
-        var end = units.count
-        while end > words, Self.isSpace(units[end - 1]) { end -= 1 }
+        while words < count, Self.isSpace(self[words]) { words += 1 }
+        var end = count
+        while end > words, Self.isSpace(self[end - 1]) { end -= 1 }
         var hashes = end
-        while hashes > words, units[hashes - 1] == Self.hash { hashes -= 1 }
-        var closing = units.count
-        if hashes < end, hashes == words || Self.isSpace(units[hashes - 1]) {
+        while hashes > words, self[hashes - 1] == Self.hash { hashes -= 1 }
+        var closing = count
+        if hashes < end, hashes == words || Self.isSpace(self[hashes - 1]) {
             closing = hashes
-            while closing > words, Self.isSpace(units[closing - 1]) { closing -= 1 }
+            while closing > words, Self.isSpace(self[closing - 1]) { closing -= 1 }
         }
         return Heading(level: level, hashes: lead, words: words, closing: closing)
     }
@@ -99,34 +122,40 @@ struct MarkdownLineScan {
 
     func fence(anyIndent: Bool = false) -> Fence? {
         guard anyIndent || columns <= 3, let unit = at(lead), unit == Self.tick || unit == Self.tilde else { return nil }
-        let count = run(of: unit, from: lead)
-        guard count >= 3 else { return nil }
-        if unit == Self.tick, units[(lead + count)...].contains(Self.tick) { return nil }
-        return Fence(unit: unit, count: count)
+        let length = run(of: unit, from: lead)
+        guard length >= 3 else { return nil }
+        if unit == Self.tick {
+            var at = lead + length
+            while at < count {
+                if self[at] == Self.tick { return nil }
+                at += 1
+            }
+        }
+        return Fence(unit: unit, count: length)
     }
 
     /// Whether this line closes a fence opened by `open`.
     func closes(_ open: Fence) -> Bool {
         guard let unit = at(lead), unit == open.unit else { return false }
-        let count = run(of: unit, from: lead)
-        return count >= open.count && blank(from: lead + count)
+        let length = run(of: unit, from: lead)
+        return length >= open.count && blank(from: lead + length)
     }
 
     /// Three or more of one of `-`, `*`, `_`, with only spaces between.
     func isRule() -> Bool {
         guard columns <= 3, let unit = at(lead), unit == Self.dash || unit == Self.star || unit == Self.under else { return false }
-        var count = 0
-        for index in lead ..< units.count {
-            if units[index] == unit { count += 1 } else if !Self.isSpace(units[index]) { return false }
+        var marks = 0
+        for index in lead ..< count {
+            if self[index] == unit { marks += 1 } else if !Self.isSpace(self[index]) { return false }
         }
-        return count >= 3
+        return marks >= 3
     }
 
     /// A setext heading's underline: 1 for `=`, 2 for `-`.
     func underline() -> Int? {
         guard columns <= 3, let unit = at(lead), unit == Self.equals || unit == Self.dash else { return nil }
-        let count = run(of: unit, from: lead)
-        guard blank(from: lead + count) else { return nil }
+        let length = run(of: unit, from: lead)
+        guard blank(from: lead + length) else { return nil }
         return unit == Self.equals ? 1 : 2
     }
 
@@ -157,8 +186,8 @@ struct MarkdownLineScan {
         } else {
             var digits = lead
             var value = 0
-            while digits < units.count, digits - lead < 9, (48 ... 57).contains(units[digits]) {
-                value = value * 10 + Int(units[digits] - 48)
+            while digits < count, digits - lead < 9, (48 ... 57).contains(self[digits]) {
+                value = value * 10 + Int(self[digits] - 48)
                 digits += 1
             }
             guard digits > lead, let unit = at(digits), unit == Self.dot || unit == Self.paren else { return nil }
@@ -168,13 +197,13 @@ struct MarkdownLineScan {
         }
         guard Self.isSpace(at(markerEnd)) else { return nil }
         var words = markerEnd
-        while words < units.count, Self.isSpace(units[words]), words - markerEnd < 4 { words += 1 }
+        while words < count, Self.isSpace(self[words]), words - markerEnd < 4 { words += 1 }
         var box: Int?, ticked = false
         if at(words) == Self.open, let inside = at(words + 1), inside == Self.space || inside == 120 || inside == 88, at(words + 2) == Self.close,
            Self.isSpace(at(words + 3)) {
             box = words
             ticked = inside != Self.space
-            words = min(units.count, words + 4)
+            words = min(count, words + 4)
         }
         return Item(marker: lead ..< markerEnd, bullet: bullet, number: number, delimiter: delimiter, words: words, box: box, ticked: ticked)
     }
@@ -183,11 +212,11 @@ struct MarkdownLineScan {
     func quote() -> (depth: Int, words: Int)? {
         guard columns <= 3, at(lead) == Self.greater else { return nil }
         var at = lead, depth = 0
-        while at < units.count, units[at] == Self.greater {
+        while at < count, self[at] == Self.greater {
             depth += 1
             at += 1
-            if at < units.count, units[at] == Self.space { at += 1 }
-            while at < units.count, units[at] == Self.space, at + 1 < units.count, units[at + 1] == Self.greater { at += 1 }
+            if at < count, self[at] == Self.space { at += 1 }
+            while at < count, self[at] == Self.space, at + 1 < count, self[at + 1] == Self.greater { at += 1 }
         }
         return (depth, at)
     }
@@ -202,9 +231,9 @@ struct MarkdownLineScan {
         var name = lead + 1
         if next == Self.slash { name += 1 }
         var end = name
-        while end < units.count, Self.isLetter(units[end]) || (end > name && (48 ... 57).contains(units[end])) { end += 1 }
+        while end < count, end - name < 16, Self.isLetter(self[end]) || (end > name && (48 ... 57).contains(self[end])) { end += 1 }
         guard end > name else { return (false, false, false) }
-        let tag = String(decoding: units[name ..< end], as: UTF16.self).lowercased()
+        let tag = String(decoding: (name ..< end).map { self[$0] }, as: UTF16.self).lowercased()
         return (true, Self.blockTags.contains(tag), false)
     }
 
@@ -220,11 +249,7 @@ struct MarkdownLineScan {
 
     /// Whether the line holds `-->`.
     var closesComment: Bool {
-        guard units.count >= 3 else { return false }
-        for index in 0 ... (units.count - 3) where units[index] == Self.dash && units[index + 1] == Self.dash && units[index + 2] == Self.greater {
-            return true
-        }
-        return false
+        text.range(of: "-->", options: .literal, range: NSRange(location: start, length: count)).location != NSNotFound
     }
 
     /// A link reference definition (`[label]: …`), or a footnote's (`[^label]: …`).
@@ -232,9 +257,9 @@ struct MarkdownLineScan {
         guard columns <= 3, at(lead) == Self.open else { return (false, false) }
         let footnote = at(lead + 1) == Self.caret
         var index = lead + 1
-        while index < units.count, units[index] != Self.close {
-            if units[index] == Self.open { return (false, false) }
-            if units[index] == Self.backslash { index += 1 }
+        while index < count, self[index] != Self.close {
+            if self[index] == Self.open { return (false, false) }
+            if self[index] == Self.backslash { index += 1 }
             index += 1
         }
         guard index > lead + 1, at(index + 1) == Self.colon else { return (false, false) }
@@ -245,8 +270,8 @@ struct MarkdownLineScan {
     func isTableDelimiter() -> Bool {
         guard columns <= 3, !isBlank else { return false }
         var dashes = false, pipes = false
-        for index in lead ..< units.count {
-            switch units[index] {
+        for index in lead ..< count {
+            switch self[index] {
             case Self.dash: dashes = true
             case Self.pipe: pipes = true
             case Self.colon, Self.space, Self.tab: continue
@@ -257,20 +282,20 @@ struct MarkdownLineScan {
     }
 
     var hasPipe: Bool {
-        units.contains(Self.pipe)
+        text.range(of: "|", options: .literal, range: NSRange(location: start, length: count)).location != NSNotFound
     }
 
     /// Front matter's fence (`---` for YAML, `+++` for TOML), on the file's first line.
     var frontMatterFence: UInt16? {
-        guard lead == 0, units.count >= 3 else { return nil }
-        let unit = units[0]
+        guard lead == 0, count >= 3 else { return nil }
+        let unit = self[0]
         guard unit == Self.dash || unit == Self.plus, run(of: unit, from: 0) == 3, blank(from: 3) else { return nil }
         return unit
     }
 
     /// Whether this line closes front matter opened by `unit`.
     func closesFrontMatter(_ unit: UInt16) -> Bool {
-        guard lead == 0, units.count >= 3 else { return false }
+        guard lead == 0, count >= 3 else { return false }
         if run(of: unit, from: 0) == 3, blank(from: 3) { return true }
         return unit == Self.dash && run(of: Self.dot, from: 0) == 3 && blank(from: 3)
     }

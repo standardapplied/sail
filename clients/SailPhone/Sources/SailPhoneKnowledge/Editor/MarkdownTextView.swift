@@ -156,6 +156,8 @@ final class MarkdownTextView: UITextView {
     var onBackspace: (() -> Bool)?
     /// A key of the registry pressed.
     var onKey: ((KeyAction) -> Void)?
+    /// VoiceOver's actions for what is shown (each task's tick).
+    var actions: (() -> [UIAccessibilityCustomAction])?
 
     override var undoManager: UndoManager? {
         history
@@ -185,14 +187,56 @@ final class MarkdownTextView: UITextView {
         fatalError("init(coder:) is not used")
     }
 
+    /// The words as VoiceOver reads them: the marks the editor hides left out.
+    override var accessibilityValue: String? {
+        get {
+            let storage = textStorage
+            let shown = NSMutableString(string: storage.string)
+            var hidden: [NSRange] = []
+            storage.enumerateAttribute(MarkdownKey.hidden, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                if value != nil { hidden.append(range) }
+            }
+            for range in hidden.reversed() {
+                shown.replaceCharacters(in: range, with: "")
+            }
+            return shown as String
+        }
+        set { super.accessibilityValue = newValue }
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get { actions?() ?? super.accessibilityCustomActions }
+        set { super.accessibilityCustomActions = newValue }
+    }
+
     override func deleteBackward() {
         if selectedRange.length == 0, markedTextRange == nil, onBackspace?() == true { return }
         super.deleteBackward()
     }
 
+    /// A paste is the pasteboard's words as plain text, asked of the editor as typing is.
     override func paste(_ sender: Any?) {
         guard let words = UIPasteboard.general.string else { return super.paste(sender) }
-        insertText(words)
+        type(words)
+    }
+
+    /// A cut copies the selection and asks the editor for its deletion, as Backspace over it does.
+    override func cut(_ sender: Any?) {
+        let selection = selectedRange
+        guard selection.length > 0 else { return }
+        UIPasteboard.general.string = textStorage.mutableString.substring(with: selection)
+        if asks(selection, "") { super.cut(sender) }
+    }
+
+    /// `words` typed over the selection, asked of the editor first (a call of `insertText` from code does not ask the delegate as
+    /// the keyboard's does): made here where the editor leaves it to the text view.
+    func type(_ words: String) {
+        if asks(selectedRange, words) { insertText(words) }
+    }
+
+    /// Whether the delegate leaves the edit of `range` to `words` to the text view.
+    private func asks(_ range: NSRange, _ words: String) -> Bool {
+        delegate?.textView?(self, shouldChangeTextIn: range, replacementText: words) ?? true
     }
 
     static let keys: [KeyAction] = [.bold, .italic, .link, .code, .save]
