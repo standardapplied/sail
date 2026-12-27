@@ -16,22 +16,28 @@ public enum KnowledgeScope: Hashable, Sendable {
         }
     }
 
-    /// The scope of `file`, as it names it; nil for one of a scope this app does not know.
+    /// The scope of `file`, as it names it; nil for one of a scope this app does not know, or a channel's that names no channel.
     public init?(of file: KnowledgeFile) {
-        switch file.scope {
-        case .known(.company): self = .company
-        case .known(.channel): self = .channel(file.channelID ?? "")
-        case .known(.person): self = .mine
-        case .unknown: return nil
-        }
+        self.init(file.scope, channel: file.channelID)
     }
 
     /// The scope a change told of names, as ``init(of:)`` reads a file's.
     public init?(of change: KnowledgeChange) {
-        switch change.scope {
+        self.init(change.scope, channel: change.channelID)
+    }
+
+    /// The scope a line found names, as ``init(of:)`` reads a file's.
+    public init?(of match: KnowledgeMatches.Match) {
+        self.init(match.scope, channel: match.channelID)
+    }
+
+    init?(_ kind: Open<KnowledgeFile.Kind>, channel: String?) {
+        switch kind {
         case .known(.company): self = .company
-        case .known(.channel): self = .channel(change.channelID ?? "")
         case .known(.person): self = .mine
+        case .known(.channel):
+            guard let channel, !channel.isEmpty else { return nil }
+            self = .channel(channel)
         case .unknown: return nil
         }
     }
@@ -311,12 +317,15 @@ public struct KnowledgeChange: Codable, Equatable, Sendable {
     }
 }
 
-/// The body of a whole write: whose, where, over which revision (0 for a file not there yet), the words, and a summary where one is said.
+/// The body of a write: whose, where, over which revision (0 for a file not there yet), the words whole or one unique run of them
+/// replaced (`old_text` by `new_text`), and a summary where one is said.
 private struct KnowledgeWritten: Encodable {
     let scope: KnowledgeScope
     let path: String
     let expectedRevision: Int
-    let content: String
+    var content: String?
+    var oldText: String?
+    var newText: String?
     let summary: String?
 
     func encode(to encoder: any Encoder) throws {
@@ -326,7 +335,9 @@ private struct KnowledgeWritten: Encodable {
         try fields.encodeIfPresent(named[1].1, forKey: .channelID)
         try fields.encode(path, forKey: .path)
         try fields.encode(expectedRevision, forKey: .expectedRevision)
-        try fields.encode(content, forKey: .content)
+        try fields.encodeIfPresent(content, forKey: .content)
+        try fields.encodeIfPresent(oldText, forKey: .oldText)
+        try fields.encodeIfPresent(newText, forKey: .newText)
         try fields.encodeIfPresent(summary, forKey: .summary)
     }
 
@@ -334,6 +345,8 @@ private struct KnowledgeWritten: Encodable {
         case scope, path, content, summary
         case channelID = "channel_id"
         case expectedRevision = "expected_revision"
+        case oldText = "old_text"
+        case newText = "new_text"
     }
 }
 
@@ -387,6 +400,16 @@ extension Endpoint where Response == KnowledgeSaved {
         _ scope: KnowledgeScope, path: String, content: String, expectedRevision: Int, summary: String? = nil
     ) throws(SailError) -> Self {
         let body = KnowledgeWritten(scope: scope, path: path, expectedRevision: expectedRevision, content: content, summary: summary)
+        return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
+    }
+
+    /// Replaces `old`, which must occur exactly once in the file at `path` of `scope`, by `new`, over revision `expectedRevision`
+    /// (WIRE.md 4zu's `old_text` + `new_text`): the rest of the file's bytes stay as stored. Refused where `old` is not found or not
+    /// unique, and `409` as a whole write is. No golden records this form yet (sail-plan/BACKEND-GAPS.md AA7).
+    public static func writeKnowledge(
+        _ scope: KnowledgeScope, path: String, replacing old: String, with new: String, expectedRevision: Int
+    ) throws(SailError) -> Self {
+        let body = KnowledgeWritten(scope: scope, path: path, expectedRevision: expectedRevision, oldText: old, newText: new, summary: nil)
         return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
     }
 }

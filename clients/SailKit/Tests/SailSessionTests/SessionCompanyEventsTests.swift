@@ -109,7 +109,7 @@ import Testing
         stream.write(try Wire.frame("knowledge-changed", id: 21))
         stream.write(try Wire.frame("knowledge-changed", id: 22) { (data: inout [String: Any]) in
             var object = data["object"] as? [String: Any] ?? [:]
-            (object["path"], object["revision"], object["deleted"]) = ("notes/old.md", 3, true)
+            (object["id"], object["path"], object["revision"], object["deleted"]) = ("knw_other", "notes/old.md", 3, true)
             data["object"] = object
         })
         await bench.until { bench.store.cursor == Cursor(22) }
@@ -118,6 +118,21 @@ import Testing
         #expect(told.changes.map(\.path) == ["decisions.md", "notes/old.md"] && told.changes.map(\.deleted) == [false, true])
         #expect(told.changes.map(\.channelID) == ["00000000-0000-7000-8000-000000000182", "00000000-0000-7000-8000-000000000182"])
         #expect(bench.store.takeKnowledgeTold() == KnowledgeTold(), "taken, it is let go")
+    }
+
+    /// What is told of knowledge stays small however long no page takes it: a file's latest change in place of its earlier, and past
+    /// the most files held, what a break says.
+    @Test func knowledgeToldKeepsEachFilesLatestChangeAndPastItsCeilingSaysABreak() {
+        func change(_ id: String, _ revision: Int) -> KnowledgeChange {
+            KnowledgeChange(id: id, scope: .known(.company), path: id + ".md", revision: revision)
+        }
+        var told = KnowledgeTold()
+        told.told(change("a", 1))
+        told.told(change("b", 1))
+        told.told(change("a", 2))
+        #expect(told.changes.map(\.id) == ["a", "b"] && told.changes.map(\.revision) == [2, 1])
+        for index in 0 ..< KnowledgeTold.most { told.told(change("f\(index)", 1)) }
+        #expect(told.changes.isEmpty && told.afterBreak)
     }
 
     /// The stream back after a break says any knowledge file may have changed untold, once.

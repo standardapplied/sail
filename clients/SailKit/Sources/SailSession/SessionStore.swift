@@ -977,19 +977,36 @@ extension SailError {
     static let threadGone = SailError.refused(Refusal(code: .known(.notFound), message: ThreadWords.gone))
 }
 
-/// What the stream told of a thread computer's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).
-/// What the stream told of knowledge files since it was last taken: each change in the order told, and whether it came back after a
-/// break, in which a change of any file may have gone untold.
+/// What the stream told of knowledge files since it was last taken: the latest change of each file, in the order first told, and
+/// whether it came back after a break, in which a change of any file may have gone untold. It holds at most ``most`` files: past them
+/// it lets the changes go and says what a break says, that any file may have changed, so a store no page takes from stays small.
 public struct KnowledgeTold: Equatable, Sendable {
-    public var changes: [KnowledgeChange] = []
+    /// The most files whose changes are held.
+    public static let most = 200
+
+    public private(set) var changes: [KnowledgeChange] = []
     public var afterBreak = false
 
     public init(changes: [KnowledgeChange] = [], afterBreak: Bool = false) {
-        self.changes = changes
         self.afterBreak = afterBreak
+        for change in changes { told(change) }
+    }
+
+    /// `change` told: in place of an earlier change of its file; past ``most`` files, every change let go for `afterBreak`.
+    public mutating func told(_ change: KnowledgeChange) {
+        guard !afterBreak else { return }
+        if let at = changes.firstIndex(where: { $0.id == change.id }) {
+            changes[at] = change
+        } else if changes.count < Self.most {
+            changes.append(change)
+        } else {
+            changes = []
+            afterBreak = true
+        }
     }
 }
 
+/// What the stream told of a thread computer's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).
 public struct CheckpointsTold: Equatable, Sendable {
     /// The threads whose checkpoints changed.
     public var threads: Set<String> = []

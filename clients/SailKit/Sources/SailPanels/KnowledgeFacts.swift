@@ -5,8 +5,8 @@ import SailDesign
 /// The words of the knowledge pages, each once.
 public enum KnowledgeWords {
     public static let title = "Knowledge", company = "Company", mine = "Mine", whose = "Whose knowledge to show"
-    public static let search = "Search knowledge", newFile = "New file", edit = "Edit", history = "History"
-    public static let save = "Save", saving = "Saving", create = "Create", creating = "Creating"
+    public static let search = "Search knowledge", newFile = "New file", edit = "Edit", more = "More"
+    public static let save = "Save", saving = "Saving", create = "Create"
     public static let delete = "Delete", deleting = "Deleting", deleteNote = "You can restore it for 30 days."
     public static let empty = "No files yet", emptyNote = "Notes, playbooks and tables your agents read and keep."
     public static let reading = "Reading knowledge", readingFile = "Reading the file", readingDiff = "Reading the change"
@@ -18,29 +18,43 @@ public enum KnowledgeWords {
     public static let name = "Name", namePrompt = "pricing.md", nameTitle = "New file"
     public static let nameNote = "Ends in .md unless you give another kind."
     public static let inNames = "Files", inLines = "In files"
-    public static let nothingFound = "Nothing found"
-    public static let readOnly = "Read only"
+    public static let nothingFound = "Nothing found", showMore = "Show more", moreUnread = "The rest could not be read."
+    public static let tooLongToEdit = "This file is too long to edit on the phone."
+    public static let replace = "Replace", useTheirs = "Use theirs", useTheirsNote = "Your text is discarded and their version opens."
+    public static let replaceNote = "Your text takes the place of what they wrote."
+    public static let notPlaced = "This change cannot be saved safely here: the lines around it appear more than once in the file."
+    public static let reserved = "Only company admins write this file."
+    public static let badName = "A name cannot start with /, hold an empty part, . or .., or hidden characters."
+    public static let longName = "That name is too long."
 
     /// The allowed kinds, said: "Use .md, .txt, … or .toml."
-    public static var useAllowed: String {
-        let kinds = KnowledgeName.allowed.map { "." + $0 }
-        return "Use " + kinds.dropLast().joined(separator: ", ") + " or " + (kinds.last ?? "") + "."
-    }
+    public static let useAllowed = "Use .md, .txt, .csv, .tsv, .json, .jsonl, .yaml, .yml or .toml."
 
-    /// Who last changed a file and when, and how many rows a table holds, the parts there are alone: "Bob · 2 h ago · 412 rows".
+    /// Who last changed a file and when, the parts there are alone: "Bob · 2 h ago".
     public static func line(_ file: KnowledgeFile, now: Date, timeZone: TimeZone) -> String {
-        var parts: [String] = []
-        if let who = file.updatedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty { parts.append(who) }
-        parts.append(when(file.updatedAt, now: now, timeZone: timeZone))
-        if let rows = rows(file) { parts.append(rows) }
-        return parts.joined(separator: " · ")
+        let at = when(file.updatedAt, now: now, timeZone: timeZone)
+        guard let who = file.updatedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else { return at }
+        return who + " · " + at
     }
 
-    /// A table's rows under its header line: "412 rows", "1 row"; nil for a file that is no table, or a table of its header alone.
-    public static func rows(_ file: KnowledgeFile) -> String? {
-        guard case .table = KnowledgeKind(file.path), file.lineCount > 1 else { return nil }
-        let count = file.lineCount - 1
-        return count == 1 ? "1 row" : "\(count.formatted()) rows"
+    /// A table's rows under its header line, once every row of it is read and parsed: "412 rows", "1 row"; nil for none.
+    public static func rows(_ count: Int) -> String? {
+        switch count {
+        case ..<1: nil
+        case 1: "1 row"
+        default: "\(count.formatted()) rows"
+        }
+    }
+
+    /// Replacing someone else's write, asked: "Replace Bob's change?"
+    public static func replaceAsk(_ name: String?) -> String {
+        guard let who = name, !who.isEmpty else { return "Replace their change?" }
+        return "Replace " + who + "’s change?"
+    }
+
+    /// The file being edited is not where the save went: "pricing.md was moved or deleted while you were editing."
+    public static func moved(_ path: String) -> String {
+        path + " was moved or deleted while you were editing."
     }
 
     /// When, as a row says it: "2 h ago" today, "Yesterday", then the day, "12 Dec", with the year where it is another.
@@ -63,8 +77,8 @@ public enum KnowledgeWords {
 
     /// Someone else's write between the person's read and their save: "Bob changed this while you were editing."
     public static func changedWhileEditing(_ name: String?) -> String {
-        let who = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(who?.isEmpty == false ? who ?? "" : "Someone") changed this while you were editing."
+        guard let who = name, !who.isEmpty else { return "Someone changed this while you were editing." }
+        return who + " changed this while you were editing."
     }
 
     /// A delete asked: "Delete pricing.md?"
@@ -124,14 +138,60 @@ public enum KnowledgeName {
         return leaf[leaf.index(after: dot)...].lowercased()
     }
 
-    /// `typed` as a path under folder `prefix` (its trailing slash included, "" at the top).
-    public static func check(_ typed: String, under prefix: String = "") -> Checked {
+    /// The longest path the server keeps.
+    public static let longest = 512
+
+    /// The names only admins write, whatever folder holds them, case aside (WIRE.md 4zu, protected paths).
+    public static let reservedNames: Set<String> = [
+        "agents.md", "claude.md", "gemini.md", "skill.md", "playbook.md", "policy.md", "copilot-instructions.md", ".cursorrules", ".windsurfrules",
+    ]
+    /// The folders whose every file only admins write, at any depth.
+    public static let reservedFolders: Set<String> = [".sail", ".claude", ".codex", ".cursor", ".github", ".vscode", ".agents"]
+    /// The folder at the top whose every file only admins write.
+    public static let reservedPrefix = "policies/"
+
+    /// `typed` as a path under folder `prefix` (its trailing slash included, "" at the top), for a person who is an admin or not: the
+    /// path, ".md" added where it names no kind; or why the server would refuse it. This mirrors the server's rules (WIRE.md 4zu:
+    /// a relative POSIX path of at most 512 characters, of an allowed kind, with no control or format characters, and the protected
+    /// paths only admins write) so the person hears it before the editor opens; the server still decides.
+    public static func check(_ typed: String, under prefix: String = "", admin: Bool = false) -> Checked {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return .empty }
-        let leaf = name.split(separator: "/").last.map(String.init) ?? name
+        if malformed(prefix + name) { return .refused(KnowledgeWords.badName) }
+        let leaf = name.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? name
         let named = leaf.contains(".") && !leaf.hasPrefix(".") ? name : name + ".md"
+        let path = prefix + named
+        if path.count > longest { return .refused(KnowledgeWords.longName) }
         guard allowed.contains(kind(of: named)) else { return .refused(KnowledgeWords.useAllowed) }
-        return .path(prefix + named)
+        if protected(path), !admin { return .refused(KnowledgeWords.reserved) }
+        return .path(path)
+    }
+
+    /// Whether `path` is not one the server takes: one that starts with a slash, holds an empty part or a `.` or `..` part, or holds a
+    /// control or format (bidi override) character.
+    public static func malformed(_ path: String) -> Bool {
+        if path.hasPrefix("/") { return true }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.contains(where: { (part: Substring) -> Bool in part.isEmpty || part == "." || part == ".." }) { return true }
+        return path.unicodeScalars.contains { (scalar: Unicode.Scalar) -> Bool in
+            scalar.properties.generalCategory == .control || scalar.properties.generalCategory == .format
+        }
+    }
+
+    /// Whether `path` is one only admins write by its name or its folders (an admin may also mark any file protected; the file says so).
+    public static func protected(_ path: String) -> Bool {
+        let lowered = path.lowercased()
+        if lowered.hasPrefix(reservedPrefix) { return true }
+        let parts = lowered.split(separator: "/").map(String.init)
+        if let leaf = parts.last, reservedNames.contains(leaf) { return true }
+        return parts.dropLast().contains { reservedFolders.contains($0) }
+    }
+
+    /// Whether every file under folder `prefix` (its slash included) is one only admins write.
+    public static func protectedFolder(_ prefix: String) -> Bool {
+        let lowered = prefix.lowercased()
+        if lowered.hasPrefix(reservedPrefix) { return true }
+        return lowered.split(separator: "/").contains { reservedFolders.contains(String($0)) }
     }
 }
 
@@ -152,6 +212,15 @@ public struct KnowledgeReach: Equatable, Sendable {
         case .known(.admin)?: true
         default: !protected
         }
+    }
+
+    /// Whether the person may make a file in folder `prefix` (its slash included): not under a folder only admins write, unless they are one.
+    public func makes(in prefix: String) -> Bool {
+        writes(protected: KnowledgeName.protectedFolder(prefix))
+    }
+
+    public var admin: Bool {
+        role == .known(.admin)
     }
 }
 
@@ -205,8 +274,8 @@ public struct KnowledgeScopes: Equatable, Sendable {
 }
 
 /// A folder of knowledge as its page lists it, built from the flat paths of the files read under it: its folders first, then its files,
-/// each by name. A folder says how many files it holds only once every file of the scope under it is read (`complete`), and is locked
-/// when every file of it is protected; a file says who changed it last and when, and a table its rows.
+/// each by name. A folder says how many files it holds, and is locked when every file of it is protected, only once every file of the
+/// scope under it is read (`complete`): a partial read could say either wrong. A file says who changed it last and when.
 public struct KnowledgeListing: Equatable, Sendable {
     public struct Folder: Equatable, Identifiable, Sendable {
         /// Its path, with its trailing slash: the prefix its own page lists.
@@ -256,7 +325,8 @@ public struct KnowledgeListing: Equatable, Sendable {
         let named = folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let shown = named.map { (name: String) -> Entry in
             let held = folders[name] ?? (0, false)
-            return .folder(Folder(id: prefix + name + "/", name: name, detail: complete ? KnowledgeWords.files(held.count) : nil, locked: held.locked))
+            let detail = complete ? KnowledgeWords.files(held.count) : nil
+            return .folder(Folder(id: prefix + name + "/", name: name, detail: detail, locked: complete && held.locked))
         }
         let sorted = rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         entries = shown + sorted.map { (row: Row) -> Entry in .file(row) }
@@ -299,85 +369,5 @@ public enum KnowledgeTable {
             rows.append(row)
         }
         return rows
-    }
-}
-
-/// The raw editor of one knowledge file (WIRE.md 4zu): what it was read as and at which revision (0 for a file not there yet), what the
-/// person typed, and where a save stands. A save sends the revision the words were read at, so someone else's write between is never
-/// written over unseen: the server refuses it (`409`), the person's words stay, and the notice says who changed it, with their change
-/// to see. Saved again past that notice, it is sent over the revision the notice named: the person has been told.
-public struct KnowledgeDraft: Equatable, Sendable {
-    /// Someone else's write the person was told of.
-    public struct Notice: Equatable, Sendable {
-        public let words: String
-        /// The revisions their change spans: from the one the person read to the one the file is at.
-        public let from: Int
-        public let to: Int
-    }
-
-    public enum Step: Equatable, Sendable {
-        case editing
-        case saving
-    }
-
-    public let scope: KnowledgeScope
-    public let path: String
-    /// The file's id, once there is a file.
-    public private(set) var file: String?
-    public private(set) var revision: Int
-    public private(set) var original: String
-    public var text: String
-    public private(set) var step = Step.editing
-    public private(set) var notice: Notice?
-    /// The server's words for a save it refused otherwise.
-    public private(set) var refusal: String?
-
-    /// A file read at `revision`, `content` its words; or a new one (revision 0, no words).
-    public init(scope: KnowledgeScope, path: String, file: String? = nil, revision: Int = 0, content: String = "") {
-        self.scope = scope
-        self.path = path
-        self.file = file
-        self.revision = revision
-        original = content
-        text = content
-    }
-
-    /// The person typed something it was not.
-    public var changed: Bool {
-        text != original
-    }
-
-    /// A save may be asked: something changed, or a new file is made, and none is on its way.
-    public var saves: Bool {
-        step == .editing && (changed || file == nil)
-    }
-
-    /// A save asked: the revision it is sent over, or nil where none may be asked.
-    public mutating func save() -> Int? {
-        guard saves else { return nil }
-        step = .saving
-        refusal = nil
-        return notice?.to ?? revision
-    }
-
-    /// The save took: what was typed is what the file holds now, at its new revision.
-    public mutating func saved(_ saved: KnowledgeFile, content: String) {
-        (file, revision, original, step, notice) = (saved.id, saved.revision, content, .editing, nil)
-    }
-
-    /// The save was refused for its revision: the person's words stay; the notice says who wrote, where there is a file to diff.
-    public mutating func conflicted(_ conflict: KnowledgeConflict) {
-        step = .editing
-        guard file != nil else {
-            refusal = conflict.error.message
-            return
-        }
-        notice = Notice(words: KnowledgeWords.changedWhileEditing(conflict.updatedByName), from: revision, to: conflict.currentRevision)
-    }
-
-    /// The save was refused otherwise, in the server's `words`.
-    public mutating func refused(_ words: String) {
-        step = .editing
-        refusal = words
     }
 }

@@ -357,7 +357,7 @@ extension SessionStore {
             checkpointsTold.threads.insert(try change.object(CheckpointsChange.self).threadID)
             return .checkpoints
         case "knowledge.changed":
-            knowledgeTold.changes.append(try change.object(KnowledgeChange.self))
+            knowledgeTold.told(try change.object(KnowledgeChange.self))
             return .knowledge
         case "foundations.changed":
             return switch try change.object(FoundationChange.self).kind {
