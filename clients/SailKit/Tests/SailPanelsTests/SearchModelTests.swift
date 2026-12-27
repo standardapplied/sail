@@ -223,6 +223,11 @@ import Testing
         #expect(!model.reading)
     }
 
+    @Test func aFieldsWordsReadAsTheQueryTheyWouldAsk() {
+        #expect(SearchModel.query("  north\u{0}wind \n") == "northwind")
+        #expect(SearchModel.query("   ") == "")
+    }
+
     @Test func underTwoCharactersAsksNothingAndShowsNothing() async {
         model.type("n")
         model.type(" n ")

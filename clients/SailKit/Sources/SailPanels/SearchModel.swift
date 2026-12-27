@@ -174,6 +174,11 @@ public final class SearchModel {
 
     /// What is typed, trimmed and without NUL: what the server is asked.
     public var query: String {
+        Self.query(text)
+    }
+
+    /// `text` as it would be asked: trimmed and without NUL. A page that decides from its field's own words reads them so.
+    public nonisolated static func query(_ text: String) -> String {
         text.replacingOccurrences(of: "\u{0}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
