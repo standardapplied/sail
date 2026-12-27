@@ -4,7 +4,8 @@ import SwiftUI
 
 /// A thread's row on its channel's page (owner, 27 Dec): its last author's mark (a person's disc, an agent's square), then its title,
 /// at full weight while unread, and its time at the end; under them one line, cut at its end: its state where it has one ("Needs you"
-/// in flare, "Working" in the secondary ink, then " · "), and who wrote last and the first line of what. No dot says anything: the
+/// in flare; "Working", "Waits on Ada", "Paused" or a task's stage in the secondary ink; then " · "), and what that state is about,
+/// else who wrote last and the first line of what. No dot says anything: the
 /// words and their weight do. A row with no line stands on one line, the mark's height. The whole row is one element to VoiceOver
 /// and to a finger; at the accessibility sizes its title and line wrap rather than being cut. Equatable: a list of them draws again
 /// only the rows that changed.

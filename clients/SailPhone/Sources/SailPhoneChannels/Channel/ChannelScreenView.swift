@@ -31,11 +31,11 @@ struct ChannelPage: Equatable {
     /// person's Try again.
     let paging: String?
 
-    init(rows: [ThreadRowFacts]?, failed: SailError?, next: String?, people: Int, name: String, now: Date = Date()) {
+    init(rows: [ThreadRowFacts]?, failed: SailError?, next: String?, people: Int, name: String, now: Date = Date(), you: String? = nil) {
         self.name = name
         self.rows = rows ?? []
         more = next != nil
-        layout = ChannelLayout(self.rows, more: more, now: now)
+        layout = ChannelLayout(self.rows, more: more, now: now, you: you)
         self.people = people
         pageFailed = rows != nil && failed != nil
         paging = pageFailed ? nil : next
@@ -46,8 +46,8 @@ struct ChannelPage: Equatable {
         }
     }
 
-    init(_ screen: ChannelScreen?, name: String, now: Date = Date()) {
-        self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now)
+    init(_ screen: ChannelScreen?, name: String, now: Date = Date(), you: String? = nil) {
+        self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now, you: you)
     }
 
     /// The page's shape while its first page of threads is read: thread rows, each where its row will stand.
@@ -130,7 +130,7 @@ public struct ChannelScreenView: View {
             switch shown {
             case .threads:
                 Watching(session, [.threads, .me, .connection]) { store in
-                    let page = ChannelPage(store.channelScreen(channel.id, now: Date(), lastLines: true), name: channel.name)
+                    let page = ChannelPage(store.channelScreen(channel.id, now: Date(), lastLines: true), name: channel.name, you: store.me?.person.name)
                     content(page)
                 }
             case .board:

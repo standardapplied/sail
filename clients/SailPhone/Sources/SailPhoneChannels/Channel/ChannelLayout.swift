@@ -50,10 +50,13 @@ struct ChannelLayout: Equatable {
     let earlier: [ThreadRowFacts]
     /// Older pages are left to read: they stand behind Earlier too, so it shows no count.
     let more: Bool
+    /// The person's name, whose mark leads a thread they are starting.
+    let you: String?
 
     /// `rows` as a channel's page holds them (the threads being started first, then newest activity first), as of `now` read by
     /// `calendar`, with whether older pages are left to read.
-    init(_ rows: [ThreadRowFacts], more: Bool, now: Date, calendar: Calendar = .current) {
+    init(_ rows: [ThreadRowFacts], more: Bool, now: Date, calendar: Calendar = .current, you: String? = nil) {
+        self.you = you
         var pinned: [ThreadRowFacts] = [], needsYou: [ThreadRowFacts] = [], working: [ThreadRowFacts] = []
         var recent: [ThreadRowFacts] = [], earlier: [ThreadRowFacts] = []
         let since = now.addingTimeInterval(-Self.recentDays * 86_400)
@@ -84,13 +87,13 @@ struct ChannelLayout: Equatable {
 
     /// The page's lines, top to bottom, with Earlier open or not.
     func items(earlierOpen open: Bool) -> [Item] {
-        var items = pinned.map { Item.thread(ChannelThreadLine($0, in: nil, routine: routines[$0.id])) }
+        var items = pinned.map { Item.thread(ChannelThreadLine($0, in: nil, routine: routines[$0.id], you: you)) }
         for (group, rows) in [(Group.needsYou, needsYou), (.working, working), (.recent, recent)] {
-            items += rows.map { .thread(ChannelThreadLine($0, in: group)) }
+            items += rows.map { .thread(ChannelThreadLine($0, in: group, you: you)) }
         }
         guard folds else { return items }
         items.append(.earlier(count: more ? nil : earlier.count, open: open))
-        if open { items += earlier.map { .thread(ChannelThreadLine($0, in: .recent)) } }
+        if open { items += earlier.map { .thread(ChannelThreadLine($0, in: .recent, you: you)) } }
         return items
     }
 }

@@ -17,8 +17,13 @@ struct ChannelThreadLine: Equatable, Identifiable {
     /// The line it stands on where it would have none, so a list of many channels keeps one rhythm of two lines (Home's Recent): a
     /// thread's newest line, or the channel of a thread the store does not hold.
     let otherwise: String?
+    /// The person's name, whose mark leads a thread they are starting; nil where it is not known.
+    let you: String?
 
-    init(_ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil, channel: String? = nil, otherwise: String? = nil) {
+    init(
+        _ facts: ThreadRowFacts, in group: ChannelLayout.Group?, routine: String? = nil, channel: String? = nil, otherwise: String? = nil, you: String? = nil
+    ) {
+        self.you = you
         self.facts = facts
         self.group = group
         self.routine = routine
@@ -67,14 +72,17 @@ struct ChannelThreadLine: Equatable, Identifiable {
         return facts.row.new ? written ?? routine : routine ?? written
     }
 
-    /// What a row on its channel's page says first on its line: it needs the person, or an agent's turn is open; nil when neither.
+    /// What a row on its channel's page says first on its line: it needs the person (said in flare), an agent's turn is open, or
+    /// whatever else its state says (who it waits on, its channel's agents paused, its task's stage), in its own words.
     enum State: Equatable {
         case needsYou, working
+        case other(String)
 
         var words: String {
             switch self {
             case .needsYou: "Needs you"
             case .working: "Working"
+            case let .other(words): words
             }
         }
     }
@@ -84,34 +92,44 @@ struct ChannelThreadLine: Equatable, Identifiable {
         switch facts.lead {
         case .needsYou?: .needsYou
         case .working?: .working
-        case nil: nil
+        case nil: facts.row.status.map { State.other($0.said) }
         }
     }
 
-    /// Who leads its row on its channel's page: whoever wrote its newest message (a person's disc, an agent's square); a desk with no
-    /// message yet, its routine's agent; nil where nothing names anyone (a thread being started, one with no words).
+    /// Who leads its row on its channel's page: whoever wrote its newest message (a person's disc, an agent's square), its words or
+    /// none; a thread the person is starting, the person; a desk with no message yet, its routine's agent; nil where the members do
+    /// not name the author yet (drawn neutral until they do).
     var author: PeopleRoster.Face? {
+        if case .starting = facts.key { return you.map(PeopleRoster.Face.person) }
         if let last = facts.last {
             switch last.kind {
             case .person: return .person(last.name)
             case let .agent(harness): return .agent(last.name, harness: harness)
             case .companyAgent: return .companyAgent(last.name)
+            case .unknown: return nil
             }
         }
         return facts.desk.map(PeopleRoster.Face.companyAgent)
     }
 
-    /// The words of its line on its channel's page after its state: "Mira: Can we move this to 3 pm?" (the author's first name, or
-    /// an agent's whole one; "You" for the person), a desk at rest where its routine stands, a thread being started what it waits
-    /// on; nil where it has none, and it stands on one line.
+    /// The words of its line on its channel's page after its state, saying what the state is about: what its open ask of the person
+    /// asks ("Claude Code: Tag and publish 0.84.18"), the step its working agent is on; else who wrote last and what ("Mira: Can we
+    /// move this to 3 pm?": a person's first name, an agent's whole one, "You" for the person); a desk at rest where its routine
+    /// stands; a thread being started what it waits on; nil where it has none, and it stands on one line.
     var pageLine: String? {
         if case .starting = facts.key { return facts.row.detail }
+        switch facts.lead {
+        case let .needsYou(by, words?)?, let .working(by, words?)?: return by.map { "\($0): \(words)" } ?? words
+        case .needsYou?, .working?, nil: break
+        }
         if pinned, facts.lead == nil, let routine, !facts.row.new || facts.last == nil { return routine }
-        guard let last = facts.last else { return nil }
-        return Self.who(last) + ": " + last.words
+        guard let last = facts.last, !last.words.isEmpty else { return nil }
+        let who = Self.who(last)
+        return who.isEmpty ? last.words : who + ": " + last.words
     }
 
-    /// How a row names who wrote last: "You", a person's first name, an agent's whole name.
+    /// How a row names who wrote last: "You", a person's first name, an agent's whole name; nothing while the members do not name
+    /// them.
     static func who(_ last: LastLine) -> String {
         if last.you { return "You" }
         guard last.kind == .person else { return last.name }

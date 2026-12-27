@@ -283,17 +283,43 @@ extension ChannelLayoutTests {
     private static let codex = LastLine(author: "codex", name: "Codex", kind: .agent(harness: "codex"), you: false, words: "Reading the Q3 actuals")
     private static let mine = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "Looks right, ship it")
 
-    /// Its line says its state first, then who wrote last (a person by their first name, an agent whole, the person "You") and the
-    /// first line of what; no state at rest; one line where it holds no words.
-    @Test func aRowsLineSaysItsStateThenWhoWroteLastAndWhat() {
-        let working = ChannelThreadLine(thread("w", lead: .working(by: "Codex"), last: Self.codex), in: .working)
-        #expect(working.state == .working && working.pageLine == "Codex: Reading the Q3 actuals")
-        let asking = ChannelThreadLine(thread("n", lead: .needsYou(by: "Codex"), last: Self.mira), in: .needsYou)
-        #expect(asking.state == .needsYou && asking.pageLine == "Mira: Can we move this to 3 pm?")
+    /// Its line says its state first, then what the state is about: what its ask of the person asks, the step its agent is on;
+    /// else who wrote last (a person by their first name, an agent whole, the person "You", no one the members do not name yet) and
+    /// the first line of what; no state at rest; one line where it holds no words.
+    @Test func aRowsLineSaysItsStateThenWhatItIsAbout() {
+        let asks = ThreadRowFacts.Lead.needsYou(by: "Claude Code", asks: "Tag and publish 0.84.18")
+        let asking = ChannelThreadLine(thread("n", lead: asks, last: Self.mira), in: .needsYou)
+        #expect(asking.state == .needsYou && asking.pageLine == "Claude Code: Tag and publish 0.84.18")
+        let doing = ChannelThreadLine(thread("w", lead: .working(by: "Codex", doing: "Reading the Q3 actuals"), last: Self.mira), in: .working)
+        #expect(doing.state == .working && doing.pageLine == "Codex: Reading the Q3 actuals")
+        #expect(ChannelThreadLine(thread("s", lead: .working(by: nil, doing: "Running the suites")), in: .working).pageLine == "Running the suites")
+        let waiting = ChannelThreadLine(thread("w2", lead: .working(by: "Codex"), last: Self.codex), in: .working)
+        #expect(waiting.pageLine == "Codex: Reading the Q3 actuals", "no step said: the last message")
+        let mentioned = ChannelThreadLine(thread("n2", lead: .needsYou(by: "Codex"), last: Self.mira), in: .needsYou)
+        #expect(mentioned.pageLine == "Mira: Can we move this to 3 pm?", "no ask's words: the last message")
         let rest = ChannelThreadLine(thread("r", last: Self.mine), in: .recent)
         #expect(rest.state == nil && rest.pageLine == "You: Looks right, ship it")
-        #expect(ChannelThreadLine(thread("e"), in: .recent).pageLine == nil, "no words, one line")
+        let stranger = LastLine(author: "fde-x", name: "", kind: .unknown, you: false, words: "Hello")
+        #expect(ChannelThreadLine(thread("x", last: stranger), in: .recent).pageLine == "Hello")
+        #expect(ChannelThreadLine(thread("e"), in: .recent).pageLine == nil, "no message, one line")
+        let blank = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "")
+        #expect(ChannelThreadLine(thread("b", last: blank), in: .recent).pageLine == nil, "no words, one line")
         #expect(ChannelThreadLine(starting("s"), in: .recent).pageLine == "Starting")
+    }
+
+    /// A thread that neither needs the person nor is at work says whatever else its state says, in its own words: who it waits on,
+    /// its channel's agents paused, its task's stage; on its line and to VoiceOver.
+    @Test func aRowSaysItsOtherStatesInWords() {
+        func row(_ id: String, _ status: Status) -> ChannelThreadLine {
+            let facts = ThreadRowFacts(
+                key: .thread(id), row: TwoLineRow(title: "Title " + id, time: "1 h", detail: "", status: status, keepsGlyphSlot: true), at: now, last: Self.mira
+            )
+            return ChannelThreadLine(facts, in: .recent)
+        }
+        let waiting = row("w", Status(.waiting, said: "Waits on Ada"))
+        #expect(waiting.state == .other("Waits on Ada") && waiting.saidOnPage == "Waits on Ada, Title w, Mira: Can we move this to 3 pm?, 1 h")
+        #expect(row("p", Status(.paused, said: "Paused")).state?.words == "Paused")
+        #expect(row("t", Status(TaskStage.inReview)).state == .other(TaskStage.inReview.said))
     }
 
     /// Its mark is whoever wrote last, of their kind; a desk with no message, its routine's agent; nothing named, none.
@@ -301,7 +327,9 @@ extension ChannelLayoutTests {
         #expect(ChannelThreadLine(thread("w", last: Self.codex), in: .recent).author == .agent("Codex", harness: "codex"))
         #expect(ChannelThreadLine(thread("m", last: Self.mira), in: .recent).author == .person("Mira Kowalski"))
         #expect(ChannelThreadLine(thread("d", hours: nil, desk: "Chief of Staff"), in: nil).author == .companyAgent("Chief of Staff"))
-        #expect(ChannelThreadLine(starting("s"), in: .recent).author == nil)
+        #expect(ChannelThreadLine(starting("s"), in: .recent, you: "Uday Chandra").author == .person("Uday Chandra"), "the person starts it")
+        let blank = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "")
+        #expect(ChannelThreadLine(thread("b", last: blank), in: .recent).author == .person("Uday Chandra"), "no words, the author still leads")
     }
 
     @Test func voiceOverReadsARowOnItsPageAsOne() {
