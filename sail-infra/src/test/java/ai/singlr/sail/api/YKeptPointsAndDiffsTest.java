@@ -225,6 +225,7 @@ class YKeptPointsAndDiffsTest {
       var body = YamlUtil.parseMap(res.body());
       assertEquals(cp.id(), body.get("base"));
       assertEquals(3, body.get("changed_count"));
+      assertFalse(body.containsKey("changed_count_exact"));
       @SuppressWarnings("unchecked")
       var docs = (List<Map<String, Object>>) body.get("documents");
       assertEquals(3, docs.size());
@@ -255,6 +256,9 @@ class YKeptPointsAndDiffsTest {
       var filteredBody = YamlUtil.parseMap(filtered.body());
       assertEquals(3, filteredBody.get("changed_count"));
       assertEquals(Boolean.TRUE, filteredBody.get("truncated"));
+      assertFalse(
+          filteredBody.containsKey("changed_count_exact"),
+          "limit-only truncation still has an exact changed_count");
       @SuppressWarnings("unchecked")
       var filteredDocs = (List<Map<String, Object>>) filteredBody.get("documents");
       assertEquals(1, filteredDocs.size());
@@ -271,6 +275,7 @@ class YKeptPointsAndDiffsTest {
       var headBody = YamlUtil.parseMap(headRes.body());
       assertEquals("HEAD", headBody.get("base"));
       assertEquals(2, headBody.get("changed_count"));
+      assertFalse(headBody.containsKey("changed_count_exact"));
       @SuppressWarnings("unchecked")
       var headDocs = (List<Map<String, Object>>) headBody.get("documents");
       assertEquals(2, headDocs.size());
@@ -288,6 +293,57 @@ class YKeptPointsAndDiffsTest {
       assertEquals(200, headFiltered.statusCode());
       assertEquals(2, YamlUtil.parseMap(headFiltered.body()).get("changed_count"));
       assertTrue(((List<?>) YamlUtil.parseMap(headFiltered.body()).get("documents")).isEmpty());
+
+      // Z1: scan-truncated checkpoint diff reports changed_count_exact: false alongside truncated.
+      var sampleTime = Instant.parse("2026-12-26T10:00:00Z");
+      var truncSnapBody =
+          DocumentBaseListing.baseListBody(
+              cp.id(),
+              new DocumentBackend.SnapshotChanges(
+                  List.of(
+                      new DocumentBackend.SnapshotChange(
+                          "src/A.swift", SnapshotDiff.STATUS_ADDED, 10, sampleTime)),
+                  true),
+              List.of(),
+              500,
+              p -> "code");
+      assertEquals(1, truncSnapBody.get("changed_count"));
+      assertEquals(Boolean.FALSE, truncSnapBody.get("changed_count_exact"));
+      assertEquals(Boolean.TRUE, truncSnapBody.get("truncated"));
+
+      // Z1: base=HEAD with absent git changedCount (e.g., >1 MiB git status or error) MUST report
+      // changed_count_exact: false AND truncated: true even when allFiles.size() <= maxScanFiles!
+      var absentHeadCountBody =
+          DocumentBaseListing.changedHeadBody(
+              new DocumentBackend.WorkspaceListing(
+                  List.of(new DocumentBackend.WorkspaceFile("a.txt", 1, sampleTime)),
+                  Set.of(),
+                  Optional.empty(),
+                  Map.of()),
+              List.of(),
+              500,
+              4_000,
+              p -> "other");
+      assertEquals(0, absentHeadCountBody.get("changed_count"));
+      assertEquals(Boolean.FALSE, absentHeadCountBody.get("changed_count_exact"));
+      assertEquals(Boolean.TRUE, absentHeadCountBody.get("truncated"));
+
+      // Z1: base=HEAD with reportedCount present > listed files sets truncated: true while
+      // keeping changed_count exact (changed_count_exact omitted).
+      var exactCountTruncListBody =
+          DocumentBaseListing.changedHeadBody(
+              new DocumentBackend.WorkspaceListing(
+                  List.of(new DocumentBackend.WorkspaceFile("a.txt", 1, sampleTime)),
+                  Set.of("a.txt"),
+                  Optional.of(10),
+                  Map.of("a.txt", SnapshotDiff.STATUS_MODIFIED)),
+              List.of(),
+              500,
+              4_000,
+              p -> "other");
+      assertEquals(10, exactCountTruncListBody.get("changed_count"));
+      assertFalse(exactCountTruncListBody.containsKey("changed_count_exact"));
+      assertEquals(Boolean.TRUE, exactCountTruncListBody.get("truncated"));
 
       // Blank base -> 422; unknown checkpoint -> 404; missing snapshot on disk -> 404.
       assertEquals(

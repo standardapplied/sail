@@ -374,6 +374,41 @@ class IncusDocumentBackendTest {
   }
 
   @Test
+  void detectsDepthCapTruncationInBothSnapshotWalkAndContainerFind() throws Exception {
+    // Depth-7 file under depth-6 directory triggers truncated=true on WorkspaceTreeWalker.walk.
+    var root = Files.createDirectories(tempDir.resolve("deep-ws"));
+    var deepDir = Files.createDirectories(root.resolve("a/b/c/d/e/f"));
+    Files.writeString(deepDir.resolve("deep.java"), "class Deep {}");
+    var shallowWalk = WorkspaceTreeWalker.walk(root, 6, 4_000, 1024 * 1024);
+    assertEquals(List.of(), shallowWalk.files());
+    assertEquals(true, shallowWalk.truncated());
+
+    // Empty depth-6 directory does NOT trigger false-positive truncation.
+    var emptyRoot = Files.createDirectories(tempDir.resolve("empty-deep-ws"));
+    Files.createDirectories(emptyRoot.resolve("a/b/c/d/e/f"));
+    var emptyWalk = WorkspaceTreeWalker.walk(emptyRoot, 6, 4_000, 1024 * 1024);
+    assertEquals(false, emptyWalk.truncated());
+
+    // Container-side find depth marker ("\tD\t6") marks FindOutput.truncated() = true without
+    // polluting the parsed file list.
+    var depthShell =
+        new ScriptedShellExecutor()
+            .onOk("find /home/dev/workspace", "src/App.java\t12\t1700000000.0\n\tD\t6\n");
+    var findOut = IncusWorkspaceFind.readOutput(depthShell, "acme-ws", 6, 4_000, 1024 * 1024);
+    assertEquals(true, findOut.truncated());
+    assertEquals(1, SnapshotDiff.parseFindOutputMillis(findOut.stdout(), 4_000).size());
+
+    // Non-zero git status exit returns Optional.empty() changedCount (never exact 0).
+    var errGitShell =
+        new ScriptedShellExecutor()
+            .onOk("find /home/dev/workspace", "README.md\t5\t1700000000.0\n")
+            .on("--porcelain=v1", new ScriptedShellExecutor.Result(128, "", "not a git repo"));
+    var errListing =
+        new IncusDocumentBackend(errGitShell).listWorkspaceWithChanges("acme-ws", 6, 100);
+    assertEquals(Optional.empty(), errListing.changedCount());
+  }
+
+  @Test
   void throwsWhenPortCommandFails() {
     var shell = new ScriptedShellExecutor().onFail("ss -ltnpH", "err");
     var backend = new IncusDocumentBackend(shell);

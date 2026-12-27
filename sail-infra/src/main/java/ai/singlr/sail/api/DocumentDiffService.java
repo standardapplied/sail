@@ -160,7 +160,7 @@ final class DocumentDiffService {
       String container, String threadId, String base, List<String> tokens, int limit) {
     if ("HEAD".equals(base)) {
       var listing = readListing(container);
-      return DocumentSearch.changedHeadBody(
+      return DocumentBaseListing.changedHeadBody(
           listing, tokens, limit, MAX_SCAN_FILES, path -> DocumentKind.classify(path).wire());
     }
     var checkpoint =
@@ -177,7 +177,7 @@ final class DocumentDiffService {
                 () ->
                     new ApiException(
                         ErrorCode.NOT_FOUND, "Checkpoint snapshot is no longer available."));
-    return DocumentSearch.baseListBody(
+    return DocumentBaseListing.baseListBody(
         base, changes, tokens, limit, path -> DocumentKind.classify(path).wire());
   }
 
