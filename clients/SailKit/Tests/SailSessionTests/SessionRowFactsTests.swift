@@ -6,6 +6,7 @@ import Testing
 
 private let me = "fde_00000000000000000000000000000002"
 private let top = "00000000-0000-7000-8000-000000000004"
+private let emptyThread = "00000000-0000-7000-8000-000000000005"
 
 /// A channel's rows say the server's own facts of each thread (WIRE.md 4zf): the step a working agent is on (N1), what an ask of
 /// the person asks and who asks it (N2), and a desk's latest run and next run (N3); a step that changes moves no row and leaves it
@@ -49,6 +50,35 @@ private let top = "00000000-0000-7000-8000-000000000004"
         #expect(lead(bench, turnThread) == .needsYou(by: "Claude Code", asks: nil))
     }
 
+    /// A row carries its newest message as a channel's page says it: who wrote it, of what kind, whether it is the person, and its
+    /// first line with its Markdown marks taken out; a thread that holds no message carries none.
+    @Test func aRowCarriesItsNewestMessagesAuthorAndFirstLinePlain() async throws {
+        let bench = Bench()
+        _ = try await bench.launch(unread: false)
+        bench.store.open(channel: channelID)
+        let byAgent = row(top, activity: 20, last: ["seq": 4, "author": "claude-code", "text": "**Reading** the `Q3` actuals\nThen the plan", "at": "2026-11-27T09:00:00.000Z"])
+        let byMe = row(turnThread, activity: 8, last: ["seq": 3, "author": me, "text": "\n## Looks right, [ship it](https://example.com)", "at": "2026-11-27T09:00:00.000Z"])
+        let none = row(emptyThread, activity: 4, last: ["seq": 0, "author": me, "text": "", "at": "2026-11-27T09:00:00.000Z"])
+        try await bench.asked("GET /v1/channels/\(channelID)/threads?limit=50").answer(try page([byAgent, byMe, none]))
+        try await bench.asked("GET /v1/channels/\(channelID)/members").answer(try withAgent())
+        await bench.until { bench.store.threads[channelID]?.count == 3 && bench.store.members[channelID] != nil }
+        let rows = try #require(bench.store.channelScreen(channelID, now: Date())?.rows)
+        #expect(rows.map(\.last) == [
+            LastLine(author: "claude-code", name: "Claude Code", kind: .agent(harness: "claude-code"), you: false, words: "Reading the Q3 actuals"),
+            LastLine(author: me, name: "Bob", kind: .person, you: true, words: "Looks right, ship it"),
+            nil,
+        ])
+    }
+
+    /// A message's first line as a row says it: the first line with words, its block's and its inline marks taken out.
+    @Test func aFirstLineIsSaidPlain() {
+        #expect(LastLine.firstLine("> quoted *words*\nnext") == "quoted words")
+        #expect(LastLine.firstLine("- [x] done item") == "done item")
+        #expect(LastLine.firstLine("1. first step") == "first step")
+        #expect(LastLine.firstLine("```swift\nlet a = 1\n```") == "let a = 1")
+        #expect(LastLine.firstLine("   \n\n") == "")
+    }
+
     /// The recorded desk's routine (`wire-next/routine-desk-thread.json`) rides on its row whole: its latest run and its next.
     @Test func aDesksRowCarriesItsRoutinesLastRunAndNextRun() async throws {
         let bench = Bench()
@@ -85,11 +115,12 @@ private func page(_ threads: [[String: Any]]) throws -> HTTPResponse {
 }
 
 /// A thread read by the person with Claude Code as its agent, at `activity`, its turn open or asking `ask`.
-private func row(_ id: String, activity: Int, turn: Bool = false, ask: [String: Any]? = nil) -> [String: Any] {
+private func row(_ id: String, activity: Int, turn: Bool = false, ask: [String: Any]? = nil, last: [String: Any]? = nil) -> [String: Any] {
     let agent: [String: Any] = ["id": "claude-code", "for_person": me, "direct": "owner", "direct_effective": "owner"]
     var row: [String: Any] = ["id": id, "title": "Thread \(activity)", "activity": activity, "channel_id": channelID, "last_read_seq": 1, "agent": agent, "agents": [agent]]
     if turn { row["turn"] = ["agent": "claude-code", "since": "2026-11-27T09:00:00.000Z", "turn_id": "\(id).1"] }
     row["ask"] = ask
+    if let last { row["last"] = last }
     return row
 }
 

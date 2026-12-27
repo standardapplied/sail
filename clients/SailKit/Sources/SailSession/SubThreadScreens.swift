@@ -34,7 +34,8 @@ extension SessionStore {
         let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
         return ThreadRowFacts(
             key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id), children: thread.childrenCount ?? 0,
-            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), routine: thread.routine, at: thread.last.seq > 0 ? thread.last.at : nil
+            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), routine: thread.routine, at: thread.last.seq > 0 ? thread.last.at : nil,
+            last: lastLine(of: thread)
         )
     }
 

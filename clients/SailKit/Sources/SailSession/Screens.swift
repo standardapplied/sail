@@ -143,10 +143,12 @@ public struct ThreadRowFacts: Equatable, Sendable {
     /// When its newest message came; nil for a thread not started yet, and for one that holds no message (a routine's desk before its
     /// first run).
     public let at: Date?
+    /// Its newest message as a channel's page says it (``LastLine``); nil for a thread not started yet, and one that holds no words.
+    public let last: LastLine?
 
     public init(
         key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil,
-        lead: Lead? = nil, routine: ChannelThread.Desk? = nil, at: Date? = nil
+        lead: Lead? = nil, routine: ChannelThread.Desk? = nil, at: Date? = nil, last: LastLine? = nil
     ) {
         self.key = key
         self.row = row
@@ -158,6 +160,7 @@ public struct ThreadRowFacts: Equatable, Sendable {
         self.lead = lead
         self.routine = routine
         self.at = at
+        self.last = last
     }
 
     public var id: String {
