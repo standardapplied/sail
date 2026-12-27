@@ -28,7 +28,10 @@ public struct ConversationView: View {
     @State private var phase = ScrollPhase.idle
     @State private var load = OlderLoad()
     @State private var opened = false
+    /// Where the steps' rows and the view stand, for the scroll an opened fold asks (``StepsReveal``).
+    @State private var places = StepsPlaces()
     @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where a conversation opens.
     public enum Opening: Sendable {
@@ -122,6 +125,17 @@ public struct ConversationView: View {
         .onChange(of: speaking) { _, _ in follow(proxy) }
         .onChange(of: quiet) { _, _ in follow(proxy) }
         .onChange(of: lines.first?.key) { old, new in keepPlace(from: old, to: new, proxy) }
+        .onChange(of: StepsReveal.open(in: lines)) { old, new in
+            if let key = new.subtracting(old).first { reveal(key, proxy) }
+        }
+        .onScrollGeometryChange(for: StepsView.self) { geometry in
+            StepsView(height: geometry.containerSize.height, top: geometry.contentInsets.top, bottom: geometry.contentInsets.bottom)
+        } action: { _, view in
+            places.height = view.height
+            places.insetTop = view.top
+            places.insetBottom = view.bottom
+        }
+        .onGeometryChange(for: Double.self) { proxy in Double(proxy.frame(in: .global).minY) } action: { top in places.top = top }
         .overlay(alignment: .bottomTrailing) {
             if !pin.following {
                 JumpButton(behind: pin.behind) {
@@ -145,8 +159,25 @@ public struct ConversationView: View {
             }
             view.equatable()
         }
+        .modifier(FoldPlace(key: line.key, folds: Self.folds(line), places: places))
         .rowStyle(top: line.day == nil ? view.above : ConversationMeasure.gap)
         .id(line.key)
+    }
+
+    /// Whether `line` is an agent's folded steps, whose place the reveal reads.
+    private static func folds(_ line: ThreadLine) -> Bool {
+        if case .message(.steps) = line.facts { true } else { false }
+    }
+
+    /// The person opened the steps of `key`: once they have eased open, the conversation scrolls so they are in view, unless they
+    /// are already; eased, and at once under Reduce Motion.
+    private func reveal(_ key: ThreadLine.Key, _ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Look.Timing.fold + 0.05))
+            guard let fold = places.folds[key], let view = places.visible else { return }
+            guard let anchor = StepsReveal.anchor(fold: fold, visible: view) else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.panel)) { proxy.scrollTo(key, anchor: anchor) }
+        }
     }
 
     /// Lines arrived after the line `old`, which was the last: follows them, or counts them for the jump button.
@@ -190,6 +221,31 @@ public struct ConversationView: View {
         load.answered()
         guard let old = OlderAnchor.keep(first: old, in: lines.map(\.key)) else { return }
         proxy.scrollTo(old, anchor: .top)
+    }
+}
+
+/// What the conversation's view shows of its scroll, for the reveal: its height and the insets at its top and its foot.
+private struct StepsView: Equatable {
+    let height: Double
+    let top: Double
+    let bottom: Double
+}
+
+/// Keeps where a row of folded steps stands on screen, out of what the view observes.
+private struct FoldPlace: ViewModifier {
+    let key: ThreadLine.Key
+    let folds: Bool
+    let places: StepsPlaces
+
+    func body(content: Content) -> some View {
+        if folds {
+            content.onGeometryChange(for: ClosedRange<Double>.self) { proxy in
+                let frame = proxy.frame(in: .global)
+                return Double(frame.minY) ... Double(max(frame.maxY, frame.minY))
+            } action: { place in places.folds[key] = place }
+        } else {
+            content
+        }
     }
 }
 
