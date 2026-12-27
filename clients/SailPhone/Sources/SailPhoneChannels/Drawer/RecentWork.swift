@@ -1,4 +1,3 @@
-import Foundation
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
@@ -13,21 +12,22 @@ struct RecentWorkSection: View {
 
     var body: some View {
         Watching(session, [.threads, .thread, .running]) { store in
-            DrawerRecents(model: shell, working: RecentWork.working(shell.recents, store, now: Date()))
+            DrawerRecents(model: shell, working: RecentWork.working(shell.recents, store))
         }
     }
 }
 
 /// Which of the places kept are threads at work, apart from how the drawer draws them.
 enum RecentWork {
-    /// The ids of the threads of `recents` whose agent's turn is open (``ThreadRowFacts/Lead/working``), as `store` holds them; a
+    /// The ids of the threads of `recents` whose agent's turn is open (``ThreadRowFacts/Lead/working``), as `store` holds them (their
+    /// lead alone, no row made); a
     /// thread something needs the person on is not said to be at work here, and a terminal never is.
     @MainActor
-    static func working(_ recents: [Recent], _ store: SessionStore, now: Date) -> Set<String> {
+    static func working(_ recents: [Recent], _ store: SessionStore) -> Set<String> {
         var working = Set<String>()
         for recent in recents where recent.kind == .thread {
             guard let thread = store.held(thread: recent.place) ?? store.runningThreads?.threads.first(where: { $0.id == recent.place }) else { continue }
-            if case .working? = store.row(of: thread, now: now).lead { working.insert(recent.place) }
+            if case .working? = store.lead(of: thread) { working.insert(recent.place) }
         }
         return working
     }

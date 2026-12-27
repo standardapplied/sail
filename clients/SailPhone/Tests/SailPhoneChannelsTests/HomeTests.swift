@@ -295,9 +295,9 @@ struct HomeTests {
         let recents = [Recent(kind: .thread, place: disk.id, title: "Disk alerts", subtitle: "# ops"),
                        Recent(kind: .thread, place: spec, title: "Update the design spec", subtitle: "# design"),
                        Recent(kind: .terminal, place: disk.id, title: "zsh", subtitle: "Mac")]
-        #expect(RecentWork.working(recents, session.store, now: Date()) == [disk.id])
+        #expect(RecentWork.working(recents, session.store) == [disk.id])
         await server.emit(try Self.changed(Self.turned(disk, nil), at: 100_000))
-        #expect(await Support.eventually { RecentWork.working(recents, session.store, now: Date()).isEmpty })
+        #expect(await Support.eventually { RecentWork.working(recents, session.store).isEmpty })
         session.stop()
     }
 

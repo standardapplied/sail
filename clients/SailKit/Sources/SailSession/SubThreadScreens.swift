@@ -40,6 +40,13 @@ extension SessionStore {
         )
     }
 
+    /// What `thread` asks of the person now, its row's lead alone (no preview read, no line made): for a list that only marks the
+    /// threads at work or that need the person.
+    public func lead(of thread: ChannelThread) -> ThreadRowFacts.Lead? {
+        let named = { [self] (member: String) in name(of: member, in: thread.channelID) ?? Self.someone }
+        return lead(of: thread, state(of: thread, named: named))
+    }
+
     /// Who wrote `thread`'s newest message, as a row names them: as its channel's members do, else the person themselves or a harness
     /// by its name; nil where nobody names them yet (a channel whose members are not read, as Home lists threads across channels), so
     /// the row says the words alone and never "Someone".
