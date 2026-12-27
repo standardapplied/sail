@@ -58,6 +58,14 @@ public interface HarnessChat {
   }
 
   /**
+   * Environment variables added when launching a company thread session to isolate personal cloud
+   * connectors or account state. Harnesses with no extra isolation variables return an empty map.
+   */
+  default Map<String, String> isolatedThreadEnv() {
+    return Map.of();
+  }
+
+  /**
    * A request the harness asked, as its wire answers it: the line that tells the harness the
    * person's {@code reply}, held to what was asked.
    */
