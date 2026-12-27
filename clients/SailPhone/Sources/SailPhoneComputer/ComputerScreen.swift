@@ -70,8 +70,8 @@ struct ComputerScreen: View {
         .background(Color(look.panel).ignoresSafeArea())
         .pageHead(ComputerPageWords.title, thread: held.map { ThreadWords.title($0.title) })
         .toolbar {
-            if let foot = model?.foot {
-                ToolbarItem(placement: .topBarTrailing) { DeleteMore(foot: foot) { deleting = true } }
+            if let model, Self.deletable(model) {
+                ToolbarItem(placement: .topBarTrailing) { DeleteMore(busy: model.foot?.press.busy == true) { deleting = true } }
             }
         }
         .sheet(isPresented: $deleting) {
@@ -140,6 +140,16 @@ struct ComputerScreen: View {
         }
         if let kept, case let .unkept(words) = kept.list { PageLine(words: words).accessibilityIdentifier("computer-kept-unkept") }
         if Self.belongs(model.stand) { PageLine(words: ComputerPageWords.belongs).accessibilityIdentifier("computer-belongs") }
+    }
+
+    /// Whether More offers Delete computer: to its owner, while there is a computer. A running one is asked to stop first, in the
+    /// delete's own sheet (``DeleteComputerSheet``).
+    static func deletable(_ model: ComputerPageModel) -> Bool {
+        guard model.owner else { return false }
+        switch model.stand {
+        case .running, .stopping, .stopped, .deleting: return true
+        case .none, .starting, .failed, .deleted: return false
+        }
     }
 
     /// Whether the page says what the computer is at its foot: while there is one.
@@ -320,23 +330,22 @@ private struct StateCard: View {
     }
 }
 
-/// The bar's More, while the computer is stopped: Delete computer, which shows what would be lost first; busy in place while its
-/// delete is on its way.
+/// The bar's More: Delete computer, which asks first in its sheet (stopped, showing what would be lost; running, asking to stop it
+/// first); busy in place while its delete is on its way.
 private struct DeleteMore: View {
-    let foot: ComputerPageModel.Foot
+    let busy: Bool
     let press: () -> Void
 
     var body: some View {
         Menu {
-            Button(foot.press.words, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
+            Button(ComputerWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
                 .accessibilityIdentifier("computer-delete")
         } label: {
-            if foot.press.busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
         }
-        .disabled(!foot.press.enabled || foot.press.busy)
+        .disabled(busy)
         .tip(ThreadWords.more)
-        .accessibilityLabel(foot.press.busy ? foot.press.busyWords : ThreadWords.more)
-        .accessibilityHint(foot.note)
+        .accessibilityLabel(busy ? ComputerPageWords.deleting : ThreadWords.more)
         .accessibilityIdentifier("computer-more")
     }
 }

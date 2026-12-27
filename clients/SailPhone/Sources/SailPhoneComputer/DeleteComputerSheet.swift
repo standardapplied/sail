@@ -10,7 +10,9 @@ import SwiftUI
 /// it would lose, read as the sheet opens (skeleton lines in the list's place while it looks): each repository and the work it holds,
 /// in the Mac's words, or that it found nothing; why it could not look, with Look again. Cancel, quiet, and Delete computer, the one
 /// destructive button, on once Sail looked; pressed, it sends that look's word and turns busy in place, and the sheet goes once the
-/// stream says the computer is gone. A refusal is said in the server's words, with Look again.
+/// stream says the computer is gone. A refusal is said in the server's words, with Look again. Asked while the computer runs (the
+/// server refuses a running computer a delete), it says to stop it first and offers that one act, Stop computer, busy in place; once
+/// it is stopped the same sheet looks and asks the delete.
 struct DeleteComputerSheet: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection]
 
@@ -32,6 +34,54 @@ struct DeleteComputerSheet: View {
             if case .delete = end.verb { store.outcome(ofComputerEnd: thread) } else { nil }
         }
         let model = DeleteComputerModel(holdings: holdings, failed: current?.failed, deleting: outcome == .underWay)
+        let state = store.held(thread: thread)?.computer.state
+        if state == .known(.running) || state == .known(.starting) {
+            stopFirst(store)
+        } else {
+            asks(model, store: store, holdings: holdings, outcome: outcome)
+        }
+    }
+
+    /// The sheet while the computer runs: stop it first, with Stop computer, busy in place while the stop is on its way.
+    private func stopFirst(_ store: SessionStore) -> some View {
+        let stopping = store.computerEnds[thread]?.verb == .stop && store.outcome(ofComputerEnd: thread) == .underWay
+        return VStack(alignment: .leading, spacing: Look.Space.m) {
+            Text(ComputerWords.deleteTitle)
+                .sailTitle(.heading)
+                .foregroundStyle(Color(look.text))
+                .accessibilityAddTraits(.isHeader)
+            Text(DeleteWords.stopFirst)
+                .sailText(.body)
+                .foregroundStyle(Color(look.textSecondary))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Look.Space.s) {
+                Button(ComputerPageWords.cancel) { dismiss() }
+                    .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
+                    .accessibilityIdentifier("delete-computer-cancel")
+                Button { store.stopComputer(thread: thread) } label: {
+                    BusyLabel(DeleteWords.stop, busy: stopping, saying: ComputerPageWords.stopping).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                .disabled(stopping)
+                .accessibilityIdentifier("delete-computer-stop")
+            }
+            .padding(.top, Look.Space.xs)
+        }
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.xxl)
+        .padding(.bottom, Look.Space.l)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .fittedSheet(first: DeleteMeasure.stopFirst)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(look.surface))
+        .onChange(of: store.held(thread: thread)?.computer.state) { _, now in
+            if now == .known(.stopped), store.computerLook?.thread != thread { store.lookAtComputer(thread: thread) }
+        }
+        .accessibilityIdentifier("delete-computer-stop-first")
+    }
+
+    /// The sheet once the computer is stopped: what a delete does, what it would lose, and Delete computer.
+    private func asks(_ model: DeleteComputerModel, store: SessionStore, holdings: ComputerHoldings?, outcome: CommandOutcome?) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
             Text(ComputerWords.deleteTitle)
                 .sailTitle(.heading)
@@ -79,7 +129,7 @@ struct DeleteComputerSheet: View {
         .presentationBackground(Color(look.surface))
         .interactiveDismissDisabled(model.deleting)
         .onAppear {
-            if store.computerLook?.thread != thread { store.lookAtComputer(thread: thread) }
+            if store.computerLook?.thread != thread, store.held(thread: thread)?.computer.state == .known(.stopped) { store.lookAtComputer(thread: thread) }
         }
         .onDisappear {
             store.endLook()
@@ -181,7 +231,14 @@ private struct LossLine: View {
     }
 }
 
+/// What the delete's sheet says while the computer runs.
+enum DeleteWords {
+    static let stopFirst = "Stop this computer before deleting it.", stop = "Stop computer"
+}
+
 enum DeleteMeasure {
+    /// The sheet's height while it asks to stop the computer first: its question, one line, its buttons.
+    static let stopFirst = 200.0
     /// The sheet's height before it is measured: its question, a body of two lines, a look of three and its buttons.
     static let first = 340.0
     /// The most the list stands before it scrolls.
