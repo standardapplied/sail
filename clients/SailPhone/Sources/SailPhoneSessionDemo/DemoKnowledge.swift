@@ -62,6 +62,7 @@ public struct DemoKnowledge: DemoScript {
         case (.get, "/v1/knowledge/grep"): return grep(query)
         case (.get, "/v1/knowledge/counts"): return counts()
         case (.put, "/v1/knowledge/file"): return await write(request, goldens)
+        case (.post, "/v1/knowledge/file:append"): return await append(request, goldens)
         default: break
         }
         let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
@@ -210,6 +211,27 @@ public struct DemoKnowledge: DemoScript {
                 ]
             }
             return object(["file_id": id, "revisions": versions])
+        }
+    }
+
+    /// Rows added to a table (WIRE.md 4zw, AA8): the file a line longer at its next revision; refused as the recorded wrong width is.
+    private func append(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
+        let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+        guard let file = Self.files.first(where: { $0.path == sent["path"] as? String }) else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            return try? goldens.exchange("refusal-knowledge-append-bad-columns").response
+        case .ok:
+            let rows = sent["rows"] as? [[String]] ?? []
+            let lines = rows.map { $0.joined(separator: ",") }
+            let made = File(
+                id: file.id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected,
+                text: ([file.text] + lines).joined(separator: "\n"), revision: file.revision + 1
+            )
+            return object(["file": row(made), "appended_lines": rows.count])
         }
     }
 

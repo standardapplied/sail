@@ -140,3 +140,47 @@ public struct KnowledgeDraft: Equatable, Sendable {
         refusal = words
     }
 }
+
+/// A row to add to the end of a table (WIRE.md 4zw, AA8): one value a column of its header, in the header's order, each as typed; sent
+/// once anything but spaces is typed, busy while it goes, the server's words kept where it is refused (and let go once typed again).
+public struct KnowledgeRowDraft: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case editing
+        case saving
+        case added
+    }
+
+    public let columns: [String]
+    public var values: [String] {
+        didSet { if values != oldValue { refusal = nil } }
+    }
+    public private(set) var step = Step.editing
+    public private(set) var refusal: String?
+
+    public init(columns: [String]) {
+        self.columns = columns
+        values = Array(repeating: "", count: columns.count)
+    }
+
+    /// Something is typed and nothing is on its way.
+    public var saves: Bool {
+        step == .editing && values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// The rows a save sends, the draft then busy; nil where none may be sent.
+    public mutating func send() -> [[String]]? {
+        guard saves else { return nil }
+        step = .saving
+        refusal = nil
+        return [values]
+    }
+
+    public mutating func added() {
+        step = .added
+    }
+
+    public mutating func refused(_ words: String) {
+        step = .editing
+        refusal = words
+    }
+}

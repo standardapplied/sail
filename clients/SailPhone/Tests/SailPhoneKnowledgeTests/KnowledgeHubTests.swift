@@ -186,4 +186,14 @@ import Testing
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(await asked(server, "/v1/knowledge/counts") == 2, "nothing is read while the card is down")
     }
+
+    /// A row added to the demo's table answers in the recorded shape, the file a line longer; refused as the recorded wrong width is.
+    @Test func aRowAddedToTheDemosTableAnswersTheFileALineLonger() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let endpoint: Endpoint<KnowledgeAppended> = try .appendKnowledgeRows(.company, path: "accounts.csv", rows: [["Initech", "Ada", "12", "Team", "2027-01-15"]])
+        let added = try await client.send(endpoint)
+        #expect(added.appendedLines == 1 && added.file.revision == 13 && added.file.lineCount == 414)
+        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
+        await #expect(throws: SailError.self) { _ = try await refusing.send(endpoint) }
+    }
 }

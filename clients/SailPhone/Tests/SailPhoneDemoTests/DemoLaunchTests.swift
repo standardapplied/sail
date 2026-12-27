@@ -163,6 +163,8 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-place", "knowledge-version:knw_demo_pricing"]).app.phone.place == .pages(top, [file, history, version]))
         let restoring = DemoLaunch(arguments: ["-knowledge-history", "loading", "-knowledge-restore", "-knowledge-restores"])
         #expect(restoring.knowledgeHistory == .loading && restoring.app.knowledge.restoreAsked && restoring.app.knowledge.restores)
+        let row = DemoLaunch(arguments: ["-knowledge-add-row", "-knowledge-row", "Initech|Ada|", "-knowledge-row-adds"]).app.knowledge
+        #expect(row.addsRow && row.rowTyped == ["Initech", "Ada", ""] && row.rowAdds)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

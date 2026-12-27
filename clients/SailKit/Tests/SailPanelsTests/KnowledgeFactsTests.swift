@@ -93,6 +93,24 @@ import Testing
         #expect(KnowledgeScopes(channels: [deals], current: .company).groups.joined().allSatisfy { $0.value == nil })
     }
 
+    /// A row to add to a table: one value a column in the header's order, sent once something is typed, busy while it goes, the
+    /// server's words kept where it is refused, and every value as typed.
+    @Test func aRowIsSentInTheHeadersOrderOnceSomethingIsTyped() {
+        var row = KnowledgeRowDraft(columns: ["account", "owner", "seats"])
+        #expect(row.values == ["", "", ""] && !row.saves && row.send() == nil, "nothing typed sends nothing")
+        row.values[1] = "  "
+        #expect(!row.saves, "spaces alone are nothing")
+        row.values = ["Initech", "Ada", " 12"]
+        #expect(row.saves && row.send() == [["Initech", "Ada", " 12"]] && row.step == .saving && !row.saves && row.send() == nil)
+        row.refused("Appended row has 3 columns; expected 2.")
+        #expect(row.step == .editing && row.refusal == "Appended row has 3 columns; expected 2." && row.values == ["Initech", "Ada", " 12"])
+        row.values[0] = "Initech Ltd"
+        #expect(row.refusal == nil, "typing again clears the refusal")
+        _ = row.send()
+        row.added()
+        #expect(row.step == .added)
+    }
+
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
         #expect(!KnowledgeReach(role: .known(.viewer)).writes(protected: false))
         #expect(KnowledgeReach(role: .known(.admin)).writes(protected: true))

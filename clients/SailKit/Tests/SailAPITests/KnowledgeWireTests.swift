@@ -125,6 +125,19 @@ import Testing
         #expect(counts.count(.company) == 3 && counts.count(.mine) == 1 && counts.count(.channel(channel)) == 2 && counts.count(.channel("gone")) == 0)
     }
 
+    /// Rows added to a table (WIRE.md 4zw, AA8): each in the header's order, the file answered at its new revision; a duplicate skipped
+    /// is said only where there was one; a row of the wrong width refused in the server's words.
+    @Test func rowsAddedToATableAnswerTheFileAndAWrongWidthIsRefused() async throws {
+        let added = try await client("knowledge-file-appended-rows-plain").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["3", "Initech"]], summary: "Add Initech lead"))
+        #expect(added.appendedLines == 1 && added.skippedDuplicates == nil && added.file.revision == 3)
+        do {
+            _ = try await client("refusal-knowledge-append-bad-columns").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
+            Issue.record("a row of the wrong width is refused")
+        } catch let SailError.refused(refusal) {
+            #expect(refusal.code == .known(.invalidRequest) && refusal.message == "Appended row has 3 columns; expected 2.")
+        }
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

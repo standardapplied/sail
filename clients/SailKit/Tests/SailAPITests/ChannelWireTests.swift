@@ -234,6 +234,10 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-list": { try wrote(try await $0.send(.knowledge(.channel(knowing)))) },
     "knowledge-list-depth1": { try wrote(try await $0.send(.knowledgeLevel(.company))) },
     "knowledge-counts": { try wrote(try await $0.send(.knowledgeCounts)) },
+    "knowledge-file-appended-rows-plain": {
+        let summary = try sent("knowledge-file-appended-rows-plain", "summary")
+        return try wrote(try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["3", "Initech"]], summary: summary)))
+    },
     "knowledge-file-read": { try wrote(try await $0.send(.knowledgeFile(knownFile))) },
     "knowledge-file-read-raw": { try wrote(try await $0.send(.exactKnowledgeFile(knownFile))) },
     "knowledge-file-created": {
@@ -334,6 +338,9 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-knowledge-protected": (.forbidden, {
         let content = try sent("refusal-knowledge-protected", "content")
         _ = try await $0.send(try .writeKnowledge(.company, path: "policies/refunds.md", content: content, expectedRevision: 0))
+    }),
+    "refusal-knowledge-append-bad-columns": (.invalidRequest, {
+        _ = try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
     }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),

@@ -11,7 +11,8 @@ import SwiftUI
 /// One knowledge file, read (WIRE.md 4zu): its name over who changed it last and when in the bar, and a table's rows once every row is
 /// read; Markdown drawn block by block at a document's scale (``DocumentBlockView``), a comma- or tab-separated file as a table that is
 /// the page's own scroll both ways, anything else in the code face a line at a time; each parsed off the main actor as its windows of
-/// lines arrive, a quiet Show more at the foot while lines are left. One glass group at the bar's end: History, its versions; and where
+/// lines arrive, a quiet Show more at the foot while lines are left; a table the person may write has Add row at the page's foot, which
+/// asks the row on a sheet (``KnowledgeRowSheet``). One glass group at the bar's end: History, its versions; and where
 /// the person may write it, Edit, and More, which holds Delete (asked first: it goes to the server's trash for 30 days), busy in place
 /// while it runs. Read again when the stream says it changed; gone, said so.
 struct KnowledgeFileScreen: View {
@@ -29,6 +30,8 @@ struct KnowledgeFileScreen: View {
     @State private var moreAsked = false
     @State private var refusal: String?
     @State private var arrived = false
+    @State private var addingRow = false
+    @State private var rowAsked = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -51,7 +54,13 @@ struct KnowledgeFileScreen: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let refusal { PageLine(words: refusal, error: true).padding(.bottom, Look.Space.s).accessibilityIdentifier("knowledge-file-refused") }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
             .background(Color(look.surface).ignoresSafeArea())
+            .sheet(isPresented: $addingRow) {
+                if let file, let columns = header {
+                    KnowledgeRowSheet(file: file, columns: columns, hub: hub, typed: launch.rowTyped, adds: launch.rowAdds) { addingRow = false }
+                }
+            }
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { bar(file, name: name) }
@@ -70,6 +79,11 @@ struct KnowledgeFileScreen: View {
                 guard deletesOnRead else { return }
                 deletesOnRead = false
                 asksDelete = true
+            }
+            .onChange(of: header != nil) { _, has in
+                guard has, launch.addsRow, !rowAsked else { return }
+                rowAsked = true
+                addingRow = true
             }
             .onAppear {
                 hub.watch(session)
@@ -96,6 +110,26 @@ struct KnowledgeFileScreen: View {
                     more
                 }
             }
+        }
+    }
+
+    /// A table's header, once its first window is parsed: the columns a row added holds.
+    private var header: [String]? {
+        guard case let .table(rows)? = read?.shown, let first = rows.first, !first.isEmpty else { return nil }
+        return first
+    }
+
+    /// Add row, the page's primary at its foot, on a table the person may write.
+    @ViewBuilder private func addRow(_ file: KnowledgeFile?) -> some View {
+        if let file, read?.state == .read, header != nil, reach.writes(protected: file.protected) {
+            Button { addingRow = true } label: { Text(KnowledgeWords.addRow).frame(maxWidth: .infinity) }
+                .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                .disabled(deleting)
+                .padding(.horizontal, Look.Space.l)
+                .padding(.top, Look.Space.s)
+                .padding(.bottom, Look.Space.s)
+                .background(Color(look.surface).ignoresSafeArea())
+                .accessibilityIdentifier("knowledge-add-row")
         }
     }
 

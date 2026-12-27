@@ -280,6 +280,26 @@ public struct KnowledgeSaved: Codable, Equatable, Sendable {
     }
 }
 
+/// Rows added to a table (WIRE.md 4zw, AA8): the file as it is now, how many lines were added, and how many rows were skipped as
+/// duplicates where any were.
+public struct KnowledgeAppended: Codable, Equatable, Sendable {
+    public let file: KnowledgeFile
+    public let appendedLines: Int
+    public let skippedDuplicates: Int?
+
+    public init(file: KnowledgeFile, appendedLines: Int, skippedDuplicates: Int? = nil) {
+        self.file = file
+        self.appendedLines = appendedLines
+        self.skippedDuplicates = skippedDuplicates
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case file
+        case appendedLines = "appended_lines"
+        case skippedDuplicates = "skipped_duplicates"
+    }
+}
+
 /// What a write refused for its revision carries beside the refusal (`409`): the revision the file is at, and who changed it last and
 /// when, by name where the server gives one.
 public struct KnowledgeConflict: Decodable, Equatable, Sendable {
@@ -595,6 +615,38 @@ extension Endpoint where Response == KnowledgeSaved {
         return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
     }
 
+}
+
+/// The body of rows added to a table: whose, where, the rows, and a summary where one is said.
+private struct KnowledgeRowsAdded: Encodable {
+    let scope: KnowledgeScope
+    let path: String
+    let rows: [[String]]
+    let summary: String?
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        let named = scope.query
+        try fields.encode(named[0].1, forKey: .scope)
+        try fields.encodeIfPresent(named[1].1, forKey: .channelID)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(rows, forKey: .rows)
+        try fields.encodeIfPresent(summary, forKey: .summary)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case scope, path, rows, summary
+        case channelID = "channel_id"
+    }
+}
+
+extension Endpoint where Response == KnowledgeAppended {
+    /// Adds `rows` to the end of the table at `path` of `scope` (WIRE.md 4zw, AA8), each a value a column in the header's order, with
+    /// `summary` where one is said. Refused `422` where a row is not the header's width.
+    public static func appendKnowledgeRows(_ scope: KnowledgeScope, path: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
+        let body = KnowledgeRowsAdded(scope: scope, path: path, rows: rows, summary: summary)
+        return Self(.post, Route.knowledge + ["file"], action: "append", body: try SailJSON.encode(body))
+    }
 }
 
 /// The body of a restore of a version: the revision written back.

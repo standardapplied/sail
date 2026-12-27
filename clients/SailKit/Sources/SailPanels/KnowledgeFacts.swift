@@ -16,6 +16,7 @@ public enum KnowledgeWords {
     public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
     public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
     public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
+    public static let addRow = "Add row", add = "Add", adding = "Adding"
     public static let foldersCut = "Only the first 500 folders are shown."
     public static let kept = "The server keeps the last \(KnowledgeRevisions.kept) versions."
     public static let unchanged = "No changes"

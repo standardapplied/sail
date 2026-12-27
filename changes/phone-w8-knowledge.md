@@ -2,3 +2,4 @@
 - **A knowledge file's history on the iPhone.** History in the file's bar lists its versions newest first, each opening what it changed against the one before, where Restore this version writes it back as the newest.
 - **Knowledge folders on the iPhone read one level at a time.** A folder lists the folders right under it with the server's file counts and its own files by page, in place of building the tree from every path, and a change re-reads only the folders it touches.
 - **Whose-knowledge card counts files.** The Knowledge title's card shows each scope's file count from one read when it opens, and nothing for a scope that holds none.
+- **Add a row to a CSV or TSV knowledge file on the iPhone.** A table the person may write has Add row at its foot, a sheet with one field per header column that appends the row and shows the server's refusal in place.
