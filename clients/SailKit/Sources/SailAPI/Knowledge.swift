@@ -666,6 +666,9 @@ private struct KnowledgeRenamed: Encodable {
     }
 }
 
+/// The body of a restore from the trash: nothing, which the server reads as "out of the trash".
+private struct KnowledgeUntrashed: Encodable {}
+
 /// The body of a restore of a version: the revision written back.
 private struct KnowledgeRestored: Encodable {
     let revision: Int
@@ -683,6 +686,12 @@ extension Endpoint where Response == KnowledgeSaved {
     /// it replaces stays in its history. Answers the file at its new revision.
     public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
         Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    }
+
+    /// Takes knowledge file `id` back out of the server's trash, where a delete put it for 30 days (WIRE.md 4zw, AA2): `{}`, which
+    /// answers the file as it stood.
+    public static func restoreKnowledgeFromTrash(_ id: String) throws(SailError) -> Self {
+        Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeUntrashed()))
     }
 
     /// Moves knowledge file `id` to `path` (WIRE.md 4zw, AA2) over revision `expectedRevision`, so a write between is never moved
