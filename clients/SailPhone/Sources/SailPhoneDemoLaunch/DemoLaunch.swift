@@ -165,6 +165,7 @@ import SailTouchChat
 ///                                 knw_demo_agents, knw_demo_launch), knowledge-edit:ID its editor over the file, knowledge-diff:ID
 ///                                 a change of it over the editor, knowledge-new:PATH a new file's editor, knowledge-history:ID its
 ///                                 history over the file, knowledge-version:ID its third version against its second over the history
+///                                 (knowledge-version-capped:ID as though the history were at the server's 50)
 ///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
 ///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
 ///     -knowledge-history many|one|loading|failed   how a file's history answers
@@ -556,9 +557,11 @@ public struct DemoLaunch: Equatable, Sendable {
             return .pages(top, [file, .knowledge(.edit(.company, file: arg, path: path)), .knowledge(.diff(file: arg, path: path, from: 4, to: 5))])
         case "knowledge-new": return .over(top, .knowledge(.edit(.company, file: nil, path: arg)))
         case "knowledge-history": return .pages(top, [file, .knowledge(.history(Self.knowledgeNamed(arg)))])
-        case "knowledge-version":
+        case "knowledge-version", "knowledge-version-capped":
             let named = Self.knowledgeNamed(arg)
-            let version = PhoneDestination.knowledge(.version(named, from: 2, to: 3, detail: "Ada Lovelace · Yesterday", restores: true))
+            let capped = parts[0] == "knowledge-version-capped"
+            let shown = KnowledgeVersion(from: 2, to: 3, detail: "Ada Lovelace · Yesterday", newest: 4, capped: capped, restores: true)
+            let version = PhoneDestination.knowledge(.version(named, shown))
             return .pages(top, [file, .knowledge(.history(named)), version])
         default: return nil
         }

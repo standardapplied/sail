@@ -20,26 +20,28 @@ struct KnowledgeHistoryScreen: View {
     let hub: KnowledgeHub
     let file: KnowledgeFileName
     let reach: KnowledgeReach
-    @State private var history: KnowledgeHistory?
-    @State private var failure: String?
+    @State private var read: KnowledgeHistoryRead?
     @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
     var body: some View {
-        let name = DiffFacts.split(file.path).name
+        let name = DiffFacts.split(hub.seen.path(file.id) ?? file.path).name
+        let history = read?.versions.map { (versions: KnowledgeRevisions) -> KnowledgeHistory in
+            KnowledgeHistory(versions, agents: Self.agents(session.store.members), now: Date())
+        }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let history {
                     Group {
-                        ForEach(history.rows) { row in versionRow(row) }
+                        ForEach(history.rows) { row in versionRow(row, of: history) }
                         if history.capped {
                             PageLine(words: KnowledgeWords.kept).accessibilityIdentifier("knowledge-history-kept")
                         }
                     }
                     .transition(TouchLoader.arrival(arrived))
-                } else if let failure {
-                    KnowledgeLack(title: KnowledgeWords.historyUnread, words: failure, action: Said.tryAgain) { Task { await load() } }
+                } else if let failure = read?.failure {
+                    KnowledgeLack(title: KnowledgeWords.historyUnread, words: failure, action: Said.tryAgain) { read?.refresh() }
                 } else {
                     TouchLoader(Array(repeating: .page(glyph: true), count: 6), waitsOn: "Waiting for the server", said: KnowledgeWords.readingHistory) { arrived = true }
                         .padding(.horizontal, Look.Space.xl)
@@ -50,19 +52,22 @@ struct KnowledgeHistoryScreen: View {
             .padding(.bottom, Look.Space.xxl)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .refreshable { await load() }
+        .refreshable { await read?.reload() }
         .background(Color(look.surface).ignoresSafeArea())
         .navigationTitle(KnowledgeWords.history)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { KnowledgeHead(title: KnowledgeWords.history, detail: name) }
-        .task { if history == nil { await load() } }
+        .onAppear {
+            if let read { read.refresh() } else { read = hub.history(file.id) }
+        }
         .accessibilityIdentifier("knowledge-history-page")
     }
 
-    @ViewBuilder private func versionRow(_ row: KnowledgeHistory.Row) -> some View {
+    @ViewBuilder private func versionRow(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory) -> some View {
         if let before = row.before {
-            let restores = !row.newest && reach.writes(protected: file.protected)
-            Button { shell?.push(.knowledge(.version(file, from: before, to: row.id, detail: row.detail, restores: restores))) } label: {
+            let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
+            let shown = KnowledgeVersion(from: before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
+            Button { shell?.push(.knowledge(.version(file, shown))) } label: {
                 KnowledgeVersionRow(row: row) { Chevron() }
             }
             .buttonStyle(.plain)
@@ -76,15 +81,10 @@ struct KnowledgeHistoryScreen: View {
         }
     }
 
-    private func load() async {
-        guard let client = hub.reach() else { return }
-        failure = nil
-        do throws(SailError) {
-            let versions = try await client.send(.knowledgeRevisions(file.id))
-            history = KnowledgeHistory(versions, agents: Self.agents(session.store.members), now: Date())
-        } catch {
-            if history == nil { failure = KnowledgeSaid.words(error) }
-        }
+    /// Whether `row` may be restored: not the newest, by a person who may write the file, and only while no newer revision than the list
+    /// shows was told since it was read.
+    static func restores(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory, writes: Bool, seen: Int?) -> Bool {
+        !row.newest && writes && !history.stale(at: seen)
     }
 
     /// The ids the channels held name agents: the person's own and the company's.
@@ -132,6 +132,16 @@ struct KnowledgeVersionRow<Trail: View>: View {
         switch row.mark {
         case let .agent(name): AgentMark(name: name)
         case let .person(name): PersonDisc(name: name)
+        case .none: MarkSpace()
         }
+    }
+}
+
+/// The room an author's mark stands in, held empty where the server named no one.
+private struct MarkSpace: View {
+    @ScaledMetric(relativeTo: .body) private var side = Look.Size.avatar
+
+    var body: some View {
+        Color.clear.frame(width: side, height: side).accessibilityHidden(true)
     }
 }

@@ -3,6 +3,8 @@ import SailAPI
 import SailPanels
 @testable import SailPhoneKnowledge
 import SailPhoneSessionDemo
+import SailPhoneShell
+import SailPhoneShellDemo
 import SailSession
 import Testing
 
@@ -272,6 +274,71 @@ import Testing
         #expect(await eventually { await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 2 })
         #expect(await eventually { top.holds("knw_a") }, "read again, the first page holds what the server has")
     }
+
+    /// A file's history is read again when the stream says the file changed, and a version is not offered for restore while the file is
+    /// known at a newer revision than the history lists.
+    @Test func theHistoryReadsAgainOnAChangeAndWithholdsRestoreWhileBehind() async throws {
+        let (hub, server) = served()
+        let read = hub.history(DemoKnowledge.Known.pricing)
+        #expect(await eventually { read.versions != nil })
+        let versions = try #require(read.versions)
+        let history = KnowledgeHistory(versions, agents: [], now: Date())
+        let older = try #require(history.rows.last { $0.before != nil })
+        #expect(KnowledgeHistoryScreen.restores(older, of: history, writes: true, seen: hub.seen.revision(DemoKnowledge.Known.pricing)))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 })
+        #expect(!KnowledgeHistoryScreen.restores(older, of: history, writes: true, seen: hub.seen.revision(DemoKnowledge.Known.pricing)), "behind the file")
+        #expect(!KnowledgeHistoryScreen.restores(try #require(history.rows.first), of: history, writes: true, seen: nil), "never the newest")
+        #expect(!KnowledgeHistoryScreen.restores(older, of: history, writes: false, seen: nil), "never by one who may not write")
+    }
+
+    /// A restore that took goes back to the file's page already under it, taking the history and the version off the path, and pushes
+    /// no new page: Back from the file reaches no second Restore.
+    @Test func aRestoreGoesBackToTheFilesPageUnderIt() {
+        let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let named = KnowledgeFileName(scope: .company, id: DemoKnowledge.Known.pricing, path: "pricing.md", protected: false)
+        let file = PhoneDestination.knowledge(.file(.company, id: named.id))
+        let version = PhoneDestination.knowledge(.version(named, KnowledgeVersion(from: 2, to: 3, detail: "Ada", newest: 4, capped: false, restores: true)))
+        shell.select(.knowledge(.top(.company)))
+        for page in [file, .knowledge(.history(named)), version] { shell.push(page) }
+        #expect(KnowledgeDiffScreen.backToFile(named, in: shell))
+        #expect(shell.holds(file) && !shell.holds(version) && !shell.holds(.knowledge(.history(named))))
+        let other = KnowledgeFileName(scope: .company, id: "knw_other", path: "other.md", protected: false)
+        #expect(!KnowledgeDiffScreen.backToFile(other, in: shell) && !shell.holds(.knowledge(.file(.company, id: "knw_other"))), "never a new page")
+    }
+
+    /// A file moved out of a folder leaves it, and the folder it now sits deeper under reads its level again for its counts.
+    @Test func aFileMovedLeavesTheFolderThatHeldItAndTheFolderAboveReadsAgain() async throws {
+        let server = DemoServer(goldens: Self.goldens, scripts: [Moving()])
+        let client = SailClient(transport: server, token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let top = hub.folder(.company, prefix: "")
+        let sub = hub.folder(.company, prefix: "sub/")
+        #expect(await eventually { top.state == .read && sub.holds("knw_b") })
+        let old = try #require(sub.files.first)
+        let moved = KnowledgeFile(
+            id: "knw_b", scope: .known(.company), path: "other/b.md", sizeBytes: 1, lineCount: 1, revision: 2, createdBy: "fde_1", createdAt: old.createdAt,
+            updatedBy: "fde_1", updatedAt: old.updatedAt
+        )
+        hub.moved(from: old, to: moved)
+        #expect(!sub.holds("knw_b"), "taken out where it was at once")
+        #expect(await eventually { await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?scope=company&depth=1") }.count == 2 }, "the top reads its level again")
+        #expect(hub.seen.path("knw_b") == "other/b.md" && hub.seen.revision("knw_b") == 2, "titles follow the move")
+    }
+
+    /// A rename typed with no kind keeps the file's own, is sent over the revision read, and answers the file at its new path.
+    @Test func aRenameIsSentAsANewPathOverTheRevisionRead() async throws {
+        var draft = KnowledgeRenameDraft(path: "accounts.csv", admin: false)
+        draft.typed = "accounts-2025"
+        let sent = draft.send()
+        let path = try #require(sent)
+        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.accounts, to: path, expectedRevision: 12)
+        let body = try #require(try JSONSerialization.jsonObject(with: endpoint.request.body ?? Data()) as? [String: Any])
+        #expect(body["path"] as? String == "accounts-2025.csv" && body["expected_revision"] as? Int == 12 && draft.step == .saving)
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let renamed = try await client.send(endpoint)
+        #expect(renamed.file.path == "accounts-2025.csv" && renamed.file.revision == 13)
+    }
 }
 
 /// Holds every next page until released.
@@ -315,6 +382,33 @@ private struct Paged: DemoScript {
         }
         var body: [String: Any] = ["folders": [], "files": files, "schema_version": 1]
         if let next { body["next_cursor"] = next }
+        let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
+    }
+}
+
+/// A company's top holding `a.md` and a folder `sub/` holding `sub/b.md`, which the server reads at `other/b.md` once moved.
+private struct Moving: DemoScript {
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        if request.path.hasPrefix("/v1/knowledge/knw_b") {
+            return Self.json(["file": Self.file("other/b.md", revision: 2), "content": "b", "start_line": 1, "end_line": 1, "total_lines": 1, "truncated": false])
+        }
+        guard request.path.hasPrefix("/v1/knowledge?") else { return nil }
+        if request.path.contains("prefix=sub/") { return Self.json(["folders": [], "files": [Self.file("sub/b.md", revision: 1)]]) }
+        return Self.json(["folders": [["path": "sub", "file_count": 1]], "files": [Self.file("a.md", revision: 1)]])
+    }
+
+    static func file(_ path: String, revision: Int) -> [String: Any] {
+        let id = path.hasSuffix("b.md") ? "knw_b" : "knw_a"
+        return [
+            "id": id, "scope": "company", "path": path, "size_bytes": 1, "line_count": 1, "revision": revision, "protected": false, "created_by": "fde_1",
+            "created_at": "2026-12-26T10:00:00.000Z", "updated_by": "fde_1", "updated_at": "2026-12-26T10:00:00.000Z",
+        ]
+    }
+
+    static func json(_ body: [String: Any]) -> HTTPResponse {
+        var body = body
+        body["schema_version"] = 1
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
     }

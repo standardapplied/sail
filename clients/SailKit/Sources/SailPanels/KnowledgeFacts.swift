@@ -16,6 +16,7 @@ public enum KnowledgeWords {
     public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
     public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
     public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
+    public static let restoreNoteCapped = "It becomes the newest version. The server keeps \(KnowledgeRevisions.kept), so the oldest kept version goes."
     public static let tooLargeToEdit = "This file is too large to edit on a phone."
     public static let notExact = "The server did not send this file exactly, so it is not opened to edit."
     public static let addRow = "Add row", add = "Add", adding = "Adding"

@@ -187,7 +187,8 @@ import Testing
         }
         let quiet = KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: [version(3, summary: "  "), version(2, by: "Mira")]), agents: [], now: Self.now, timeZone: Self.utc)
         #expect(quiet.rows.map(\.summary) == [nil, nil] && quiet.rows.map(\.detail) == ["Yesterday", "Mira · Yesterday"])
-        #expect(quiet.rows.map(\.mark) == [.person(""), .person("Mira")])
+        #expect(quiet.rows.map(\.mark) == [.none, .person("Mira")], "no name draws no invented mark")
+        #expect(quiet.newest == 3 && !quiet.stale(at: 3) && !quiet.stale(at: nil) && quiet.stale(at: 4), "a newer revision told since the read is stale")
         let kept = (1 ... KnowledgeRevisions.kept).reversed().map { version($0) }
         #expect(KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: kept), agents: [], now: Self.now, timeZone: Self.utc).capped)
         let fewer = Array(kept.dropLast())

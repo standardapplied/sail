@@ -162,17 +162,37 @@ public struct KnowledgeFileName: Hashable, Sendable {
     }
 }
 
+/// One version of a knowledge file as its page shows it: revision `to` against `from`, said by `detail`; the newest revision its history
+/// listed and whether that list was at the server's cap (a restore then lets the oldest kept version go); and whether the person may
+/// restore it there (it is not the newest, and they may write the file).
+public struct KnowledgeVersion: Hashable, Sendable {
+    public let from: Int
+    public let to: Int
+    public let detail: String
+    public let newest: Int
+    public let capped: Bool
+    public let restores: Bool
+
+    public init(from: Int, to: Int, detail: String, newest: Int, capped: Bool, restores: Bool) {
+        self.from = from
+        self.to = to
+        self.detail = detail
+        self.newest = newest
+        self.capped = capped
+        self.restores = restores
+    }
+}
+
 /// A page of Knowledge (WIRE.md 4zu): a scope's files under a folder (`prefix` its path with its slash; "" the scope's top, the
 /// Knowledge page itself), one file by its id, what someone else changed in a file between two revisions, the editor of a file (by its
-/// id) or of a new one at `path`, a file's history, and one version of it (`to`) against the one before (`from`), said by `detail`, and
-/// whether the person may restore it there (it is not the newest, and they may write the file).
+/// id) or of a new one at `path`, a file's history, and one version of it.
 public enum KnowledgePlace: Hashable, Sendable {
     case folder(KnowledgeScope, prefix: String)
     case file(KnowledgeScope, id: String)
     case diff(file: String, path: String, from: Int, to: Int)
     case edit(KnowledgeScope, file: String?, path: String)
     case history(KnowledgeFileName)
-    case version(KnowledgeFileName, from: Int, to: Int, detail: String, restores: Bool)
+    case version(KnowledgeFileName, KnowledgeVersion)
 
     /// The Knowledge page of `scope`.
     public static func top(_ scope: KnowledgeScope) -> Self {

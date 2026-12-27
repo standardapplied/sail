@@ -15,6 +15,9 @@ public final class KnowledgeHub {
     let reach: @MainActor () -> SailClient?
     private var folders: [Weak<KnowledgeFolderRead>] = []
     private var files: [Weak<KnowledgeFileRead>] = []
+    private var histories: [Weak<KnowledgeHistoryRead>] = []
+    /// The newest revision and path told of each file, by the stream or the person's own writes.
+    let seen = KnowledgeSeen()
     private weak var watched: PhoneSession?
     private var subscription: Subscription?
     /// How many files each scope holds, read while the card of whose knowledge to show is up.
@@ -54,9 +57,18 @@ public final class KnowledgeHub {
         return made
     }
 
+    /// File `id`'s versions, read whole.
+    func history(_ id: String) -> KnowledgeHistoryRead {
+        let made = KnowledgeHistoryRead(id: id, reach: reach)
+        histories = histories.filter { $0.held != nil } + [Weak(made)]
+        made.refresh()
+        return made
+    }
+
     /// A write of the person's took: the pages that show that file read it again, and the folders that hold it, as an event of it would
     /// have them do (it comes too, at the revision now held, and asks nothing more).
     func saved(_ file: KnowledgeFile) {
+        seen.note(file.id, revision: file.revision, path: file.path)
         guard let scope = KnowledgeScope(of: file) else { return }
         let change = KnowledgeChange(id: file.id, scope: file.scope, channelID: file.channelID, path: file.path, revision: file.revision)
         apply([change], scope: scope)
@@ -85,6 +97,7 @@ public final class KnowledgeHub {
         if told.afterBreak {
             for folder in folders.compactMap(\.held) { folder.refresh() }
             for file in files.compactMap(\.held) { file.refresh() }
+            for history in histories.compactMap(\.held) { history.refresh() }
             return
         }
         guard !told.changes.isEmpty else { return }
@@ -108,9 +121,11 @@ public final class KnowledgeHub {
                     folder.patch(change)
                 }
             }
+            if !change.deleted { seen.note(change.id, revision: change.revision, path: change.path) }
             for file in files.compactMap(\.held) where file.id == change.id {
                 if change.deleted { file.gone() } else if change.revision != file.revision { file.refresh() }
             }
+            for history in histories.compactMap(\.held) where history.id == change.id && !change.deleted { history.refresh() }
         }
     }
 }
@@ -169,6 +184,72 @@ final class KnowledgeCountsRead {
                 }
             } while owed && shown
             reading = false
+        }
+    }
+}
+
+/// The newest revision and path the phone was told of each knowledge file since it opened: what a history or a version checks before
+/// it offers a restore (a newer revision means a change the person has not seen), and what their titles follow after a rename.
+@MainActor @Observable
+final class KnowledgeSeen {
+    private var revisions: [String: Int] = [:]
+    private var paths: [String: String] = [:]
+
+    func note(_ id: String, revision: Int, path: String) {
+        guard revision >= revisions[id] ?? 0 else { return }
+        revisions[id] = revision
+        paths[id] = path
+    }
+
+    func revision(_ id: String) -> Int? {
+        revisions[id]
+    }
+
+    func path(_ id: String) -> String? {
+        paths[id]
+    }
+}
+
+/// One knowledge file's versions (WIRE.md 4zw, AA1), read whole, and again when the stream says the file changed or the page shows
+/// again. What it read stands while it is read again; a read that fails before anything is held says so. One read at a time.
+@MainActor @Observable
+final class KnowledgeHistoryRead {
+    let id: String
+    private(set) var versions: KnowledgeRevisions?
+    private(set) var failure: String?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var owed = false
+
+    init(id: String, reach: @escaping @MainActor () -> SailClient?) {
+        self.id = id
+        self.reach = reach
+    }
+
+    func refresh() {
+        Task { await reload() }
+    }
+
+    func reload() async {
+        guard !reading else {
+            owed = true
+            return
+        }
+        reading = true
+        repeat {
+            owed = false
+            await read()
+        } while owed
+        reading = false
+    }
+
+    private func read() async {
+        guard let client = reach() else { return }
+        failure = nil
+        do throws(SailError) {
+            versions = try await client.send(.knowledgeRevisions(id))
+        } catch {
+            if versions == nil { failure = KnowledgeSaid.words(error) }
         }
     }
 }
