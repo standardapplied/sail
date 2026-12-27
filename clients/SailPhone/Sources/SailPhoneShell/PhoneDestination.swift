@@ -147,14 +147,32 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     }
 }
 
+/// A knowledge file as the pages over its own name it: whose, its id, its path, and whether only admins write it.
+public struct KnowledgeFileName: Hashable, Sendable {
+    public let scope: KnowledgeScope
+    public let id: String
+    public let path: String
+    public let protected: Bool
+
+    public init(scope: KnowledgeScope, id: String, path: String, protected: Bool) {
+        self.scope = scope
+        self.id = id
+        self.path = path
+        self.protected = protected
+    }
+}
+
 /// A page of Knowledge (WIRE.md 4zu): a scope's files under a folder (`prefix` its path with its slash; "" the scope's top, the
-/// Knowledge page itself), one file by its id, what changed in a file between two revisions, or the editor of a file (by its id) or of a
-/// new one at `path`.
+/// Knowledge page itself), one file by its id, what someone else changed in a file between two revisions, the editor of a file (by its
+/// id) or of a new one at `path`, a file's history, and one version of it (`to`) against the one before (`from`), said by `detail`, and
+/// whether the person may restore it there (it is not the newest, and they may write the file).
 public enum KnowledgePlace: Hashable, Sendable {
     case folder(KnowledgeScope, prefix: String)
     case file(KnowledgeScope, id: String)
     case diff(file: String, path: String, from: Int, to: Int)
     case edit(KnowledgeScope, file: String?, path: String)
+    case history(KnowledgeFileName)
+    case version(KnowledgeFileName, from: Int, to: Int, detail: String, restores: Bool)
 
     /// The Knowledge page of `scope`.
     public static func top(_ scope: KnowledgeScope) -> Self {
@@ -167,6 +185,8 @@ public enum KnowledgePlace: Hashable, Sendable {
         case .file: "File"
         case .diff: "Their change"
         case .edit: "Edit"
+        case .history: "History"
+        case .version: "Version"
         }
     }
 }

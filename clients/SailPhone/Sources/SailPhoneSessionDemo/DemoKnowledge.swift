@@ -11,9 +11,14 @@ public struct DemoKnowledge: DemoScript {
         case full, empty, loading, failed
     }
 
-    /// A save: taken; never answered; refused for someone else's write between; refused as protected.
+    /// A save, and a restore of a version: taken; never answered; refused for someone else's write between; refused as protected.
     public enum Save: String, Sendable {
         case ok, hangs, conflict, refused
+    }
+
+    /// A file's history: every version since its first; only its first; never answered; refused.
+    public enum History: String, Sendable {
+        case many, one, loading, failed
     }
 
     struct File {
@@ -34,13 +39,15 @@ public struct DemoKnowledge: DemoScript {
 
     private let mode: Mode
     private let save: Save
+    private let history: History
     /// Every window of a file past its first is refused, for a frame of a next window that failed.
     private let moreFails: Bool
     private let now: @Sendable () -> Date
 
-    public init(mode: Mode = .full, save: Save = .ok, moreFails: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(mode: Mode = .full, save: Save = .ok, history: History = .many, moreFails: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
         self.mode = mode
         self.save = save
+        self.history = history
         self.moreFails = moreFails
         self.now = now
     }
@@ -58,9 +65,11 @@ public struct DemoKnowledge: DemoScript {
         }
         let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
         guard let id = rest.first else { return nil }
+        if request.method == .post, rest.count == 1, id.hasSuffix(":restore") { return await restore(String(id.dropLast(":restore".count)), goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
+        case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
         default: return nil
         }
@@ -141,6 +150,48 @@ public struct DemoKnowledge: DemoScript {
             "file_id": id, "path": file?.path ?? "pricing.md", "from": 4, "to": 5, "changed": true, "additions": 1, "deletions": 1, "hunks": [hunk],
             "unified": "", "schema_version": 1,
         ]
+    }
+
+    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no summary.
+    private static let authors: [(id: String, name: String, summary: String)] = [
+        (DemoThreads.chief, "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "Ada Lovelace", "Raised Team to $20"),
+        (DemoThreads.codex, "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "Mira Kim", "Discount rule"), (DemoThreads.bob, "Ada Lovelace", ""),
+    ]
+
+    private func revisions(_ id: String) async -> HTTPResponse? {
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
+        switch history {
+        case .loading:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .failed:
+            return object(["error": ["code": "unavailable", "message": "The server could not read this file's history just now.", "field_errors": []]], status: 503)
+        case .one, .many:
+            let oldest = history == .one ? file.revision : 1
+            let versions = (oldest ... file.revision).reversed().map { (number: Int) -> [String: Any] in
+                let author = Self.authors[(file.revision - number) % Self.authors.count]
+                let at = now().addingTimeInterval(-(file.hours + Double(file.revision - number) * 30) * 3600)
+                return [
+                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_name": author.name,
+                    "summary": number == 1 ? "Created" : author.summary, "created_at": stamp(at),
+                ]
+            }
+            return object(["file_id": id, "revisions": versions])
+        }
+    }
+
+    private func restore(_ id: String, _ goldens: DemoGoldens) async -> HTTPResponse? {
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            return try? goldens.exchange("refusal-knowledge-protected").response
+        case .ok:
+            let made = File(id: id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+            return object(["file": row(made)])
+        }
     }
 
     private func write(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {

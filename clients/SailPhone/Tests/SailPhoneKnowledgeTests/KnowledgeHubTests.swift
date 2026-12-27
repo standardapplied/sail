@@ -142,4 +142,31 @@ import Testing
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
         await #expect(throws: SailError.self) { _ = try await refusing.writeKnowledge(endpoint) }
     }
+
+    /// A file's history over the demo, in the recorded shape: newest first, each against the one before, and one written back as the
+    /// file's newest revision.
+    @Test func theDemosHistoryReadsNewestFirstAndARestoreIsTheNewestRevision() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let versions = try await client.send(.knowledgeRevisions(DemoKnowledge.Known.pricing))
+        let history = KnowledgeHistory(versions, agents: KnowledgeHistoryScreen.agents([:]), now: Date())
+        #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, nil])
+        #expect(history.rows.map(\.summary).last == "Created")
+        let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2))
+        #expect(restored.file.revision == 5)
+        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
+        await #expect(throws: SailError.self) { _ = try await refusing.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2)) }
+    }
+
+    /// The authors drawn as agents are those the channels held name agents, the person's own and the company's, and no one else.
+    @Test func theAgentsAreThoseTheHeldChannelsName() {
+        let at = Date(timeIntervalSince1970: 0)
+        let members = [
+            "c1": [
+                Member(channelID: "c1", kind: .known(.person), id: "fde_ada", name: "Ada", handle: "ada", left: false, lastActiveAt: at),
+                Member(channelID: "c1", kind: .known(.agent), id: "codex", name: "Codex", handle: "codex", left: false),
+            ],
+            "c2": [Member(channelID: "c2", kind: .known(.companyAgent), id: "chief", name: "Chief of Staff", handle: "chief-of-staff", left: false)],
+        ]
+        #expect(KnowledgeHistoryScreen.agents(members) == ["codex", "chief"])
+    }
 }

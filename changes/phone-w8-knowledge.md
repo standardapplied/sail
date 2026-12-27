@@ -1,1 +1,2 @@
 - **Knowledge files on the iPhone are edited from their exact bytes.** The editors read a file exactly as it is stored and save it whole, so CRLF, a final line break, no final line break and an empty file all come back as they were, and the old changed-lines workaround is gone.
+- **A knowledge file's history on the iPhone.** History in the file's bar lists its versions newest first, each opening what it changed against the one before, where Restore this version writes it back as the newest.

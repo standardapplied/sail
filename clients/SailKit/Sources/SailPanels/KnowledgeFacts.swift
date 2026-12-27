@@ -13,6 +13,10 @@ public enum KnowledgeWords {
     public static let unread = "Knowledge could not be read", fileUnread = "The file could not be read", gone = "This file is gone"
     public static let goneNote = "It was deleted or moved."
     public static let seeTheirChange = "See their change", theirChange = "Their change"
+    public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
+    public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
+    public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
+    public static let kept = "The server keeps the last \(KnowledgeRevisions.kept) versions."
     public static let unchanged = "No changes"
     public static let leave = "Discard your changes?", leaveNote = "What you typed is not saved.", discard = "Discard", keepEditing = "Keep editing"
     public static let name = "Name", namePrompt = "pricing.md", nameTitle = "New file"
@@ -30,8 +34,13 @@ public enum KnowledgeWords {
 
     /// Who last changed a file and when, the parts there are alone: "Bob · 2 h ago".
     public static func line(_ file: KnowledgeFile, now: Date, timeZone: TimeZone) -> String {
-        let at = when(file.updatedAt, now: now, timeZone: timeZone)
-        guard let who = file.updatedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else { return at }
+        said(by: file.updatedByName, at: file.updatedAt, now: now, timeZone: timeZone)
+    }
+
+    /// Who did something and when, the parts there are alone: "Bob · 2 h ago", "Yesterday".
+    public static func said(by name: String?, at date: Date, now: Date, timeZone: TimeZone) -> String {
+        let at = when(date, now: now, timeZone: timeZone)
+        guard let who = name?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else { return at }
         return who + " · " + at
     }
 

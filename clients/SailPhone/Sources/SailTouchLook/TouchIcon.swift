@@ -97,6 +97,8 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case search = "magnifyingglass"
     /// Edit, on a knowledge file's page. Its stroke runs corner to corner, so it is drawn at the tall step to fill the box.
     case edit = "pencil"
+    /// History, on a knowledge file's page: its versions. Its ring fills its box, so it is drawn at the upright step.
+    case history = "clock.arrow.circlepath"
     /// The editor's formatting bar: bold, italic, a bulleted list, a checklist, a link, code.
     case bold
     case italic
@@ -109,7 +111,7 @@ public enum BarSymbol: String, CaseIterable, Sendable {
         switch self {
         case .keyboard, .hideKeyboard: .wide
         case .back, .edit: .tall
-        case .share, .link: .upright
+        case .share, .link, .history: .upright
         case .bold, .italic: .letter
         case .code: .flat
         case .newThread, .more, .search, .bullets, .checklist: .square

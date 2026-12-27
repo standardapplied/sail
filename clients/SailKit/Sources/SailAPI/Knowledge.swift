@@ -309,6 +309,56 @@ public struct KnowledgeDiff: Codable, Equatable, Sendable {
     }
 }
 
+/// The versions a knowledge file keeps (WIRE.md 4zw, AA1), newest first, unpaged: up to the ``kept`` the server holds. Each says its
+/// revision, its size and lines, who wrote it (by their id, and their name where the server gives one), the summary they gave (`""` for
+/// none) and when.
+public struct KnowledgeRevisions: Codable, Equatable, Sendable {
+    public struct Revision: Codable, Equatable, Sendable {
+        public let revision: Int
+        public let sizeBytes: Int
+        public let lineCount: Int
+        public let authorID: String
+        public let authorName: String?
+        public let summary: String
+        public let createdAt: Date
+
+        public init(revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorName: String? = nil, summary: String = "", createdAt: Date) {
+            self.revision = revision
+            self.sizeBytes = sizeBytes
+            self.lineCount = lineCount
+            self.authorID = authorID
+            self.authorName = authorName
+            self.summary = summary
+            self.createdAt = createdAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case revision, summary
+            case sizeBytes = "size_bytes"
+            case lineCount = "line_count"
+            case authorID = "author_id"
+            case authorName = "author_name"
+            case createdAt = "created_at"
+        }
+    }
+
+    /// The most versions the server keeps of a file, its newest.
+    public static let kept = 50
+
+    public let fileID: String
+    public let revisions: [Revision]
+
+    public init(fileID: String, revisions: [Revision]) {
+        self.fileID = fileID
+        self.revisions = revisions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case revisions
+        case fileID = "file_id"
+    }
+}
+
 /// A knowledge file put in the server's trash, where it stays 30 days. WIRE.md 4zu says the answer is `{ id, deleted_at }`; no golden
 /// records it yet, so only its id is read.
 public struct KnowledgeDeleted: Decodable, Equatable, Sendable {
@@ -429,6 +479,26 @@ extension Endpoint where Response == KnowledgeSaved {
         return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
     }
 
+}
+
+/// The body of a restore of a version: the revision written back.
+private struct KnowledgeRestored: Encodable {
+    let revision: Int
+}
+
+extension Endpoint where Response == KnowledgeRevisions {
+    /// The versions knowledge file `id` keeps, newest first.
+    public static func knowledgeRevisions(_ id: String) -> Self {
+        Self(.get, Route.knowledge(id) + ["revisions"])
+    }
+}
+
+extension Endpoint where Response == KnowledgeSaved {
+    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2): nothing is lost, the version
+    /// it replaces stays in its history. Answers the file at its new revision.
+    public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
+        Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    }
 }
 
 extension Endpoint where Response == KnowledgeDiff {

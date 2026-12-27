@@ -156,6 +156,13 @@ struct DemoLaunchTests {
         #expect(launch.app.knowledge == KnowledgeLaunch(menu: true, typed: "x", saves: true))
         let editor = DemoLaunch(arguments: ["-knowledge-mode", "text", "-knowledge-select", "seat|", "-knowledge-styles", "-knowledge-link", "-knowledge-edit-menu"]).app.knowledge
         #expect(editor.mode == .text && editor.select == "seat|" && editor.styles && editor.linking && editor.moreMenu)
+        let named = KnowledgeFileName(scope: .company, id: DemoKnowledge.Known.pricing, path: "pricing.md", protected: false)
+        let history = PhoneDestination.knowledge(.history(named))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-history:knw_demo_pricing"]).app.phone.place == .pages(top, [file, history]))
+        let version = PhoneDestination.knowledge(.version(named, from: 2, to: 3, detail: "Ada Lovelace · Yesterday", restores: true))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-version:knw_demo_pricing"]).app.phone.place == .pages(top, [file, history, version]))
+        let restoring = DemoLaunch(arguments: ["-knowledge-history", "loading", "-knowledge-restore", "-knowledge-restores"])
+        #expect(restoring.knowledgeHistory == .loading && restoring.app.knowledge.restoreAsked && restoring.app.knowledge.restores)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

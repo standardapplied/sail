@@ -32,6 +32,9 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     public var styles = false
     public var linking = false
     public var moreMenu = false
+    /// A version's page asks its restore once it is read, or sends it as though asked and confirmed.
+    public var restoreAsked = false
+    public var restores = false
 
     public init(
         menu: Bool = false, search: String? = nil, newName: String? = nil, creates: Bool = false, typed: String? = nil, saves: Bool = false,
@@ -49,7 +52,7 @@ public struct KnowledgeLaunch: Equatable, Sendable {
 }
 
 /// Knowledge on the phone (WIRE.md 4zu): a scope's folders and files, pushed from the drawer (the company's) or a channel's menu (the
-/// channel's); a folder over it; a file; what changed in it; its raw editor, and a new file's. Every page hears the stream's changes
+/// channel's); a folder over it; a file; what changed in it; its history and a version of it; its editor, and a new file's. Every page hears the stream's changes
 /// through one ``KnowledgeHub``.
 public enum KnowledgePhone {
     @MainActor
@@ -63,6 +66,10 @@ public enum KnowledgePhone {
                 return AnyView(KnowledgeFileScreen(session: context.session, hub: hub, scope: scope, id: id, reach: reach, launch: launch))
             case let .diff(file, path, from, to):
                 return AnyView(KnowledgeDiffScreen(hub: hub, file: file, path: path, from: from, to: to))
+            case let .history(file):
+                return AnyView(KnowledgeHistoryScreen(session: context.session, hub: hub, file: file, reach: reach))
+            case let .version(file, from, to, detail, restores):
+                return AnyView(KnowledgeDiffScreen(hub: hub, file: file.id, path: file.path, from: from, to: to, detail: detail, restores: restores ? file : nil, launch: launch))
             case let .edit(scope, file, path):
                 return AnyView(KnowledgeEditScreen(session: context.session, hub: hub, scope: scope, file: file, path: path, person: context.me.person.id, launch: launch))
             }

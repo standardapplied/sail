@@ -91,6 +91,22 @@ import Testing
         #expect(hunk.lines.map(\.op) == [.known(.context), .known(.context), .known(.context), .known(.add)] && hunk.newCount == 4)
     }
 
+    /// A file's versions (WIRE.md 4zw, AA1): newest first, each by its author, with its summary ("" where none was given).
+    @Test func aFilesVersionsAreNewestFirstEachByItsAuthor() async throws {
+        let versions = try await client("knowledge-revisions").send(.knowledgeRevisions(file))
+        #expect(versions.fileID == file && versions.revisions.map(\.revision) == [2, 1])
+        let newest = try #require(versions.revisions.first)
+        let made = try instant("2026-12-26T10:01:00.000Z")
+        #expect(newest.authorName == "Bob" && newest.summary == "Add SSO commitment" && newest.createdAt == made && newest.lineCount == 4)
+    }
+
+    /// Restoring a version (WIRE.md 4zw, AA2) writes it back as a new revision, and answers the file at it.
+    @Test func aVersionRestoredIsTheFilesNewestRevision() async throws {
+        let restored = try await client("knowledge-file-restored-revision").send(try .restoreKnowledge(file, revision: 1))
+        #expect(restored.file.revision == 5 && restored.file.lineCount == 3)
+        #expect(try Endpoint<KnowledgeSaved>.restoreKnowledge(file, revision: 1).request.path == "/v1/knowledge/\(file):restore")
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

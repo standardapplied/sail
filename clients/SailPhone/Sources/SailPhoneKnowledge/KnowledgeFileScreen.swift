@@ -11,9 +11,9 @@ import SwiftUI
 /// One knowledge file, read (WIRE.md 4zu): its name over who changed it last and when in the bar, and a table's rows once every row is
 /// read; Markdown drawn block by block at a document's scale (``DocumentBlockView``), a comma- or tab-separated file as a table that is
 /// the page's own scroll both ways, anything else in the code face a line at a time; each parsed off the main actor as its windows of
-/// lines arrive, a quiet Show more at the foot while lines are left. Where the person may write it, one glass group at the bar's end:
-/// Edit, and More, which holds Delete (asked first: it goes to the server's trash for 30 days), busy in place while it runs. Read again
-/// when the stream says it changed; gone, said so.
+/// lines arrive, a quiet Show more at the foot while lines are left. One glass group at the bar's end: History, its versions; and where
+/// the person may write it, Edit, and More, which holds Delete (asked first: it goes to the server's trash for 30 days), busy in place
+/// while it runs. Read again when the stream says it changed; gone, said so.
 struct KnowledgeFileScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
@@ -80,25 +80,42 @@ struct KnowledgeFileScreen: View {
 
     @ToolbarContentBuilder private func bar(_ file: KnowledgeFile?, name: String) -> some ToolbarContent {
         KnowledgeHead(title: name, detail: file.map { detail($0) })
-        if let file, reach.writes(protected: file.protected), read?.state == .read {
+        if let file, read?.state == .read {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
+                Button { shell?.push(.knowledge(.history(Self.named(file, scope: scope)))) } label: { BarSymbol.history.image }
                     .disabled(deleting)
-                    .tip(KnowledgeWords.edit)
-                    .accessibilityLabel(KnowledgeWords.edit)
-                    .accessibilityIdentifier("knowledge-edit")
-                Menu {
-                    Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
-                        .accessibilityIdentifier("knowledge-delete")
-                } label: {
-                    if deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+                    .tip(KnowledgeWords.history)
+                    .accessibilityLabel(KnowledgeWords.history)
+                    .accessibilityIdentifier("knowledge-history")
+                if reach.writes(protected: file.protected) {
+                    Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
+                        .disabled(deleting)
+                        .tip(KnowledgeWords.edit)
+                        .accessibilityLabel(KnowledgeWords.edit)
+                        .accessibilityIdentifier("knowledge-edit")
+                    more
                 }
-                .disabled(deleting)
-                .tip(KnowledgeWords.more)
-                .accessibilityLabel(deleting ? KnowledgeWords.deleting : KnowledgeWords.more)
-                .accessibilityIdentifier("knowledge-file-more")
             }
         }
+    }
+
+    /// The file as the pages over it name it.
+    static func named(_ file: KnowledgeFile, scope: KnowledgeScope) -> KnowledgeFileName {
+        KnowledgeFileName(scope: scope, id: file.id, path: file.path, protected: file.protected)
+    }
+
+    /// More: what else the person may do to the file.
+    private var more: some View {
+        Menu {
+            Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
+                .accessibilityIdentifier("knowledge-delete")
+        } label: {
+            if deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+        }
+        .disabled(deleting)
+        .tip(KnowledgeWords.more)
+        .accessibilityLabel(deleting ? KnowledgeWords.deleting : KnowledgeWords.more)
+        .accessibilityIdentifier("knowledge-file-more")
     }
 
     /// Who changed it and when, and how many rows a table holds once every row is read and parsed.
