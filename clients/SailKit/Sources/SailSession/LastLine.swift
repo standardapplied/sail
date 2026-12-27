@@ -36,10 +36,31 @@ public struct LastLine: Equatable, Sendable {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") || line.hasPrefix("~~~") { continue }
             line = unmarked(line)
-            let plain = InlineText.runs(line).map(\.text).joined().trimmingCharacters(in: .whitespaces)
+            let plain = inline(line).trimmingCharacters(in: .whitespaces)
             if !plain.isEmpty { return plain }
         }
         return ""
+    }
+
+    /// `line`'s words without its inline marks: read by Foundation's own parser where there is one (``InlineText/runs(_:name:)``,
+    /// Apple's platforms); elsewhere its emphasis, code and strike marks taken out and a link said by its words.
+    private static func inline(_ line: String) -> String {
+        #if canImport(Darwin)
+        return InlineText.runs(line).map(\.text).joined()
+        #else
+        var words = "", rest = Substring(line)
+        while let first = rest.first {
+            if first == "[", let close = rest.firstIndex(of: "]"), rest[close...].dropFirst().first == "(",
+               let end = rest[close...].firstIndex(of: ")") {
+                words += rest[rest.index(after: rest.startIndex) ..< close]
+                rest = rest[rest.index(after: end)...]
+            } else {
+                if !"*`~".contains(first) { words.append(first) }
+                rest = rest.dropFirst()
+            }
+        }
+        return words
+        #endif
     }
 
     /// `line` without the marks a block of Markdown starts with: `#`s, `>`s, a bullet, a task's box, an ordered item's number.
