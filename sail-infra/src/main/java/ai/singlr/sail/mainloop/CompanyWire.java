@@ -108,15 +108,16 @@ final class CompanyWire {
       }
       sawAny = true;
       var arr = chunk.array();
-      for (var i = 0; i < n; i++) {
-        var b = arr[i];
-        if (b == '\n') {
-          return new BoundedLine(decodeLine(out), false);
-        }
-        if (out.size() >= maxBytes) {
-          return new BoundedLine("", true);
-        }
-        out.write(b);
+      var len = 0;
+      while (len < n && arr[len] != '\n') {
+        len++;
+      }
+      if (len > maxBytes - out.size()) {
+        return new BoundedLine("", true);
+      }
+      out.write(arr, 0, len);
+      if (len < n) {
+        return new BoundedLine(decodeLine(out), false);
       }
     }
   }
@@ -134,8 +135,7 @@ final class CompanyWire {
     }
     key.interestOps(SelectionKey.OP_WRITE);
     while (buf.hasRemaining()) {
-      var written = channel.write(buf);
-      if (written == 0 && buf.hasRemaining()) {
+      if (channel.write(buf) == 0) {
         awaitReady(selector, deadlineNanos, timeoutMessage);
       }
     }
