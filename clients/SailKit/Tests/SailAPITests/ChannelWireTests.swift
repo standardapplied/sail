@@ -70,6 +70,8 @@ private let tomorrow = (try? Date.ISO8601FormatStyle().parse("2026-11-12T09:00:0
 private let (kept, keptPoint) = ("00000000-0000-7000-8000-000000000164", "cp_00000000-0000-7000-8000-000000000165")
 /// The recorded thread whose points were kept before an agent's turn and diffed against one (WIRE.md 4zt Y1, Y3), and that point.
 private let (sinceKept, sincePoint) = ("00000000-0000-7000-8000-000000000177", "cp_00000000-0000-7000-8000-000000000179")
+/// The recorded channel whose knowledge was written, read, searched and diffed (WIRE.md 4zu), and its file.
+private let (knowing, knownFile) = ("00000000-0000-7000-8000-000000000182", "knw_00000000-0000-7000-8000-000000000183")
 /// The recorded thread whose stop did nothing (W7), and the one whose computer runs on a remote runner (W8).
 private let (stillRunning, remote) = ("00000000-0000-7000-8000-000000000169", "00000000-0000-7000-8000-000000000098")
 
@@ -229,6 +231,14 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "environment-template-save": { try wrote(try await $0.send(try .template(.save(note: try sent("environment-template-save", "note")), channel: environed))) },
     "environment-template-discard": { try wrote(try await $0.send(try .template(.discard, channel: environed))) },
     "environment-template-take-over": { try wrote(try await $0.send(try .template(.takeOver(from: try sent("environment-template-take-over", "from")), channel: environed))) },
+    "knowledge-list": { try wrote(try await $0.send(.knowledge(.channel(knowing)))) },
+    "knowledge-file-read": { try wrote(try await $0.send(.knowledgeFile(knownFile))) },
+    "knowledge-file-created": {
+        let content = try sent("knowledge-file-created", "content"), summary = try sent("knowledge-file-created", "summary")
+        return try wrote(try await $0.send(try .writeKnowledge(.channel(knowing), path: "decisions.md", content: content, expectedRevision: 0, summary: summary)))
+    },
+    "knowledge-grep": { try wrote(try await $0.send(.knowledgeLines(holding: "SSO", context: 1))) },
+    "knowledge-diff": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 1, to: 2))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
 ]
 
@@ -312,6 +322,13 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-thread-rename-desk": (.conflict, { _ = try await $0.send(try .renameThread(renamedDesk, to: "Custom desk", clientID: ClientID(rawValue: "rename-5"))) }),
     "refusal-thread-rename-too-long": (.invalidRequest, {
         _ = try await $0.send(try .renameThread(renamed, to: try sent("refusal-thread-rename-too-long", "title"), clientID: ClientID(rawValue: "rename-4")))
+    }),
+    "knowledge-file-conflict": (.conflict, {
+        _ = try await $0.send(try .writeKnowledge(.channel(knowing), path: "decisions.md", content: try sent("knowledge-file-conflict", "content"), expectedRevision: 1))
+    }),
+    "refusal-knowledge-protected": (.forbidden, {
+        let content = try sent("refusal-knowledge-protected", "content")
+        _ = try await $0.send(try .writeKnowledge(.company, path: "policies/refunds.md", content: content, expectedRevision: 0))
     }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),

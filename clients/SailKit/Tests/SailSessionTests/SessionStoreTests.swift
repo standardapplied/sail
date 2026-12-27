@@ -360,6 +360,8 @@ struct Seen: Equatable {
     let environment: HeldEnvironment?
     /// How many times each thread's checkpoints were told changed: what a `checkpoints.changed` moves.
     let checkpointsTold: CheckpointsTold
+    /// What the stream told of knowledge files: what a `knowledge.changed` moves.
+    let knowledgeTold: KnowledgeTold
 
     @MainActor
     init(_ store: SessionStore) {
@@ -371,6 +373,7 @@ struct Seen: Equatable {
         spoken = store.spoken
         environment = store.environment
         checkpointsTold = store.checkpointsTold
+        knowledgeTold = store.knowledgeTold
     }
 }
 

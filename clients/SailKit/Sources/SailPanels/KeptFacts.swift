@@ -130,6 +130,17 @@ public struct DiffFacts: Equatable, Sendable {
         body = .tooLarge(words)
     }
 
+    /// A knowledge file's diff of one revision against another (WIRE.md 4zu), its hunks drawn as a workspace file's: "1 added · 2
+    /// removed", the parts it holds alone; one with no lines changed said in words.
+    public init(knowledge diff: KnowledgeDiff) {
+        (name, folder) = Self.split(diff.path)
+        var parts: [String] = []
+        if diff.additions > 0 { parts.append(CheckpointWords.added(diff.additions)) }
+        if diff.deletions > 0 { parts.append(CheckpointWords.removed(diff.deletions)) }
+        summary = parts.isEmpty ? nil : parts.joined(separator: " · ")
+        body = diff.hunks.isEmpty ? .none(KnowledgeWords.unchanged) : .hunks(Self.hunks(diff.hunks))
+    }
+
     /// The base a diff against the last commit names.
     static let head = "HEAD"
 

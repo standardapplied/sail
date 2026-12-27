@@ -69,6 +69,11 @@ public enum Symbol: String, CaseIterable, Sendable {
     case share = "square.and.arrow.up"
     case link
     case trash
+    /// Knowledge, the company's living files (WIRE.md 4zu); the closed book, as a skill is the open one.
+    case knowledge = "book.closed"
+    /// An editor's undo and redo.
+    case undo = "arrow.uturn.backward"
+    case redo = "arrow.uturn.forward"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

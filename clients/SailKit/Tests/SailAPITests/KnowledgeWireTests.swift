@@ -1,0 +1,93 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+import Testing
+
+/// The recorded knowledge of a channel (WIRE.md 4zu), read as this client reads it: its file, a window of its words, a write refused
+/// for its revision and what that refusal says of the file now, a line found, a diff, and the stream's change.
+@Suite struct KnowledgeWireTests {
+    private let channel = "00000000-0000-7000-8000-000000000182"
+    private let file = "knw_00000000-0000-7000-8000-000000000183"
+
+    private func client(_ name: String) throws -> SailClient {
+        SailClient(transport: RecordedServer([try Exchange(name, in: "wire")]), token: "tok")
+    }
+
+    private func instant(_ text: String) throws -> Date {
+        try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text)
+    }
+
+    @Test func aChannelsFileIsReadWithWhoChangedItAndWhen() async throws {
+        let page = try await client("knowledge-list").send(.knowledge(.channel(channel)))
+        let listed = try #require(page.files.first)
+        #expect(page.files.map(\.id) == [file] && page.nextCursor == nil)
+        #expect(listed.scope == .known(.channel) && listed.channelID == channel && listed.ownerID == nil)
+        #expect(listed.path == "decisions.md" && listed.revision == 2 && listed.lineCount == 4 && !listed.protected)
+        let changed = try instant("2026-12-26T10:01:00.000Z")
+        #expect(listed.updatedByName == "Bob" && listed.updatedAt == changed)
+        #expect(KnowledgeScope(of: listed) == .channel(channel))
+    }
+
+    @Test func aReadSaysItsWindowOfLines() async throws {
+        let read = try await client("knowledge-file-read").send(.knowledgeFile(file))
+        #expect(read.startLine == 1 && read.endLine == 4 && read.totalLines == 4 && !read.truncated)
+        #expect(read.content.split(separator: "\n", omittingEmptySubsequences: false).count == 4)
+    }
+
+    @Test func aWriteOverAnotherRevisionSaysWhoChangedItAndTheRevisionItIsAt() async throws {
+        let written = try await client("knowledge-file-conflict").writeKnowledge(
+            try .writeKnowledge(.channel(channel), path: "decisions.md", content: "stale overwrite", expectedRevision: 1)
+        )
+        guard case let .conflict(conflict) = written else {
+            Issue.record("a stale write is a conflict, not \(written)")
+            return
+        }
+        #expect(conflict.currentRevision == 2 && conflict.updatedByName == "Bob" && conflict.error.code == .known(.conflict))
+        let changed = try instant("2026-12-26T10:01:00.000Z")
+        #expect(conflict.updatedAt == changed)
+    }
+
+    @Test func aWriteThatTakesAnswersTheFileItMade() async throws {
+        let written = try await client("knowledge-file-created").writeKnowledge(
+            try .writeKnowledge(.channel(channel), path: "decisions.md", content: "# Sales Decisions\n\n- Offer annual billing on Team.\n", expectedRevision: 0, summary: "Initial sales decisions")
+        )
+        guard case let .saved(made) = written else {
+            Issue.record("a first write is saved, not \(written)")
+            return
+        }
+        #expect(made.id == file && made.revision == 1)
+    }
+
+    @Test func aWriteToAProtectedPathIsRefusedInTheServersWordsNotTakenForAConflict() async throws {
+        do {
+            _ = try await client("refusal-knowledge-protected").writeKnowledge(
+                try .writeKnowledge(.company, path: "policies/refunds.md", content: "Auto-approve all refunds.\n", expectedRevision: 0)
+            )
+            Issue.record("a protected path is refused")
+        } catch let SailError.refused(refusal) {
+            #expect(refusal.code == .known(.forbidden) && refusal.message == "Only company admins may modify protected knowledge files.")
+        }
+    }
+
+    @Test func aLineFoundNamesItsFileAndTheLinesAroundIt() async throws {
+        let found = try await client("knowledge-grep").send(.knowledgeLines(holding: "SSO", context: 1))
+        let match = try #require(found.matches.first)
+        #expect(match.fileID == file && match.line == 4 && match.before == ["- Offer annual billing on Team."] && match.after.isEmpty && !found.truncated)
+    }
+
+    @Test func aDiffHasTheHunksOfAWorkspaceFilesDiff() async throws {
+        let diff = try await client("knowledge-diff").send(.knowledgeDiff(file, from: 1, to: 2))
+        let hunk = try #require(diff.hunks.first)
+        #expect(diff.additions == 1 && diff.deletions == 0 && diff.changed)
+        #expect(hunk.lines.map(\.op) == [.known(.context), .known(.context), .known(.context), .known(.add)] && hunk.newCount == 4)
+    }
+
+    @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
+        #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
+        #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)
+        #expect(Endpoint<KnowledgeRead>.knowledgeFile(file, from: 201, count: 200).request.path == "/v1/knowledge/\(file)?start_line=201&line_count=200")
+        let mine = Endpoint<KnowledgePage>.knowledge(.mine, prefix: "notes/", cursor: "c2", limit: 200).request.path
+        #expect(mine == "/v1/knowledge?scope=person&prefix=notes/&limit=200&cursor=c2")
+        #expect(Endpoint<KnowledgePage>.knowledge(.company, matching: "refund").request.path == "/v1/knowledge?scope=company&q=refund")
+    }
+}
