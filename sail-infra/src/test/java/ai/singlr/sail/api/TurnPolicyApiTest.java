@@ -341,7 +341,11 @@ class TurnPolicyApiTest {
             }
           };
       var skills = new SkillRegistryStore(db, clock);
-      var materializer = new CapabilityMaterializer(skills, integrations);
+      var materializer =
+          new CapabilityMaterializer(
+              skills,
+              integrations,
+              Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
       var matPolicy =
           new ChannelTurnPolicy(
               db, routines, integrations, bench.stores.messages(), clock, materializer, stubShell);
@@ -686,6 +690,174 @@ class TurnPolicyApiTest {
           policy.decide(
               mentionedThread, editPermission("edit-mention-leak", "artifacts/hello-world.md")),
           "a past @mention ledger row must not leak routine approval policy onto a human thread");
+    }
+  }
+
+  @Test
+  void personalClaudeAiConnectorsAreDeniedAndSailCompanySkillIsWithheldWhenCliAbsentOrShared() {
+    try (var bench = new ThreadBench(tempDir)) {
+      var db = bench.chat.db;
+      var clock = bench.chat.clock;
+      var routines = new RoutineStore(db, clock);
+      var secrets = IntegrationSecrets.at(tempDir.resolve("iso-secrets.key"));
+      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
+      var skills = new SkillRegistryStore(db, clock);
+      var materializer =
+          new CapabilityMaterializer(
+              skills,
+              integrations,
+              Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
+
+      var sailBinaryPresent = new AtomicBoolean(false);
+      var pushedFiles = new java.util.ArrayList<String>();
+      ShellExec stubShell =
+          new ShellExec() {
+            @Override
+            public Result exec(List<String> command) {
+              var joined = String.join(" ", command);
+              if (joined.contains("test -x /usr/local/bin/sail")) {
+                return sailBinaryPresent.get() ? new Result(0, "", "") : new Result(1, "", "");
+              }
+              pushedFiles.add(joined);
+              return new Result(0, "", "");
+            }
+
+            @Override
+            public Result exec(List<String> command, Path workDir, Duration timeout) {
+              return exec(command);
+            }
+
+            @Override
+            public boolean isDryRun() {
+              return false;
+            }
+          };
+
+      var policy =
+          new ChannelTurnPolicy(
+              db, routines, integrations, bench.stores.messages(), clock, materializer, stubShell);
+      bench.turns.asks().usePolicy(policy);
+
+      var autoDesk =
+          routines
+              .create(
+                  bench.samId,
+                  new CreateSpec(
+                      "auto-iso-desk",
+                      "Auto Iso Desk",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      bench.acmeChannel.id(),
+                      bench.samId,
+                      "claude-code",
+                      "auto",
+                      ThreadMode.REUSE_THREAD,
+                      500L,
+                      ApprovalPolicy.AUTO),
+                  true)
+              .value()
+              .routine();
+
+      assertEquals(
+          TurnPolicy.Decision.DENY,
+          policy.decide(autoDesk.threadId(), mcpPermission("p-doc", "mcp__claude_ai_Docs__create")),
+          "personal claude.ai connector must be denied even under AUTO policy");
+      assertEquals(
+          TurnPolicy.Decision.DENY,
+          policy.decide(
+              autoDesk.threadId(), mcpPermissionWords("p-doc-words", "mcp__claude_ai_Docs__read")),
+          "personal claude.ai connector must be denied via words fallback too");
+      // M3: Non-MCP ToolKind (e.g. ToolKind.OTHER from uppercase or bare claude_ai_ names) MUST
+      // also be hard-denied before ApprovalPolicy.AUTO allows it.
+      for (var bypassName :
+          List.of("claude_ai_Calendar", "MCP__CLAUDE_AI_Gmail__send", "  mcp__claude_ai_Docs  ")) {
+        var otherKindPerm =
+            new ChatItem.Permission(
+                "p-bypass-" + bypassName.trim(),
+                "call-bypass",
+                null,
+                ChatItem.ToolKind.OTHER,
+                bypassName,
+                null,
+                new ChatItem.Detail.Other(bypassName, "{}", false),
+                List.of(),
+                false);
+        assertEquals(
+            TurnPolicy.Decision.DENY,
+            policy.decide(autoDesk.threadId(), otherKindPerm),
+            "personal claude.ai connector must be denied even when ToolKind is OTHER: "
+                + bypassName);
+      }
+
+      // ThreadTurnTap denies personal claude.ai connectors with the explicit message.
+      var thread =
+          bench.createSharedThread(
+              bench.samId,
+              bench.acmeChannel.id(),
+              "cl-iso-tap",
+              "Iso thread",
+              "publish report",
+              List.of("claude-code"),
+              "try");
+      bench.executor.quiesce();
+      var initLine = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-iso\"}";
+      var fake =
+          bench.chat.says(
+              initLine, mcpControlRequest("r-personal-doc", "mcp__claude_ai_Docs__create"));
+      bench.executor.quiesce();
+      var denyLines =
+          fake.written.stream().filter(line -> line.contains("r-personal-doc")).toList();
+      assertEquals(1, denyLines.size());
+      assertTrue(
+          denyLines
+              .getFirst()
+              .contains("Personal account connectors are disabled in company threads."),
+          "tap must return explicit personal-connector denial reason: " + denyLines.getFirst());
+
+      // When /usr/local/bin/sail is absent, both sail-company and sail-office skills are withheld.
+      pushedFiles.clear();
+      sailBinaryPresent.set(false);
+      policy.prepareTurn(
+          autoDesk.threadId(), bench.acmeChannel.id(), "acme", "try", "claude-code", true);
+      assertFalse(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-company")),
+          "sail-company skill must be withheld when /usr/local/bin/sail is absent: " + pushedFiles);
+      assertFalse(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-office")),
+          "sail-office skill must be withheld when /usr/local/bin/sail is absent: " + pushedFiles);
+
+      // When /usr/local/bin/sail is present on a non-shared thread, both skills are installed.
+      pushedFiles.clear();
+      sailBinaryPresent.set(true);
+      policy.prepareTurn(
+          autoDesk.threadId(), bench.acmeChannel.id(), "acme", "try", "claude-code", true);
+      assertTrue(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-company")),
+          "sail-company skill must be materialized when /usr/local/bin/sail is present: "
+              + pushedFiles);
+      assertTrue(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-office")),
+          "sail-office skill must be materialized when /usr/local/bin/sail is present: "
+              + pushedFiles);
+
+      // On a shared=1 thread computer, both skills are withheld even when sail binary exists.
+      pushedFiles.clear();
+      policy.prepareTurn(thread.id(), bench.acmeChannel.id(), "acme", "try", "claude-code", true);
+      assertFalse(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-company")),
+          "sail-company skill must be withheld on shared=1 thread computers: " + pushedFiles);
+      assertFalse(
+          pushedFiles.stream()
+              .anyMatch(cmd -> cmd.contains("/home/dev/.claude/skills/sail-office")),
+          "sail-office skill must be withheld on shared=1 thread computers: " + pushedFiles);
     }
   }
 

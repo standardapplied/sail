@@ -47,23 +47,39 @@ public final class ContainerSailSetup {
       ShellExec probe, ShellExec shell, String container, Path locks)
       throws IOException, InterruptedException, TimeoutException {
     return ensureInstalled(
-        probe, shell, container, locks, SailPaths.findInstalledOfficeBinary().orElse(null));
+        probe,
+        shell,
+        container,
+        locks,
+        SailPaths.findInstalledOfficeBinary().orElse(null),
+        SailPaths.findInstalledBinary().orElse(null));
   }
 
   static Result ensureInstalled(
       ShellExec probe, ShellExec shell, String container, Path locks, Path officeBinary)
       throws IOException, InterruptedException, TimeoutException {
+    return ensureInstalled(probe, shell, container, locks, officeBinary, null);
+  }
+
+  static Result ensureInstalled(
+      ShellExec probe,
+      ShellExec shell,
+      String container,
+      Path locks,
+      Path officeBinary,
+      Path sailBinary)
+      throws IOException, InterruptedException, TimeoutException {
     NameValidator.requireValidProjectName(container);
     if (shell.isDryRun()) {
-      return reconcile(probe, shell, container, officeBinary);
+      return reconcile(probe, shell, container, officeBinary, sailBinary);
     }
     try (var held = ContainerConfig.hold(locks, container)) {
-      return reconcile(probe, shell, container, officeBinary);
+      return reconcile(probe, shell, container, officeBinary, sailBinary);
     }
   }
 
   private static Result reconcile(
-      ShellExec probe, ShellExec shell, String container, Path officeBinary)
+      ShellExec probe, ShellExec shell, String container, Path officeBinary, Path sailBinary)
       throws IOException, InterruptedException, TimeoutException {
     var expected = fingerprint();
     var machineryCurrent = stampMatches(probe, container, expected);
@@ -72,7 +88,10 @@ public final class ContainerSailSetup {
       writeStamp(shell, container, STAMP_PATH, expected);
     }
     var office = ContainerOfficeBinary.syncIfPresent(probe, shell, container, officeBinary);
-    return machineryCurrent && office != ContainerOfficeBinary.Result.UPDATED
+    var sail = ContainerSailBinary.syncIfPresent(probe, shell, container, sailBinary);
+    return machineryCurrent
+            && office != ContainerOfficeBinary.Result.UPDATED
+            && sail != ContainerBinarySync.Result.UPDATED
         ? Result.ALREADY_PRESENT
         : Result.UPDATED;
   }

@@ -32,7 +32,6 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -269,6 +268,7 @@ final class ChatLaunch {
       launched.accept(true);
       var attachments = new ChatAttachments(shell, instance);
       attachments.folder(chat.id());
+      var threadChat = chat.thread() != null;
       var launch =
           new HarnessChat.Launch(
               chat.mode(),
@@ -276,13 +276,17 @@ final class ChatLaunch {
               chat.conversation(),
               AgentUnit.dropsDir(chat.id()),
               login.isPresent(),
-              chat.thread() != null ? mcpConfig.apply(instance) : null);
+              threadChat ? mcpConfig.apply(instance) : null,
+              threadChat);
       var wire = form.wire(launch);
-      var companySock = chat.thread() != null ? companySocket.apply(chat.id()) : null;
-      var extraEnv =
-          Strings.isBlank(companySock)
-              ? Map.<String, String>of()
-              : Map.of(CompanySocketClient.SOCKET_ENV, companySock);
+      var companySock = threadChat ? companySocket.apply(chat.id()) : null;
+      var extraEnv = new java.util.LinkedHashMap<String, String>();
+      if (!Strings.isBlank(companySock)) {
+        extraEnv.put(CompanySocketClient.SOCKET_ENV, companySock);
+      }
+      if (threadChat && "claude-code".equals(chat.harness())) {
+        extraEnv.put(HarnessChat.DISABLE_CLAUDEAI_MCP_ENV, "false");
+      }
       return new Started(
           processes.start(
               instance,

@@ -36,6 +36,9 @@ final class RunnerTurnParams {
     if (companySocketPath != null && !companySocketPath.isBlank()) {
       env.put("SAIL_COMPANY_SOCKET", companySocketPath);
     }
+    if ("claude-code".equals(harness.yamlName())) {
+      env.put(HarnessChat.DISABLE_CLAUDEAI_MCP_ENV, "false");
+    }
     return env;
   }
 
