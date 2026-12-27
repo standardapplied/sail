@@ -206,7 +206,7 @@ class SailCompanySocketAndCliTest {
 
       var freshDir = tempDir.resolve("p");
       var sock = freshDir.resolve("s.sock");
-      try (var socket = SailCompanySocket.start(sock, actions, Duration.ofMillis(200))) {
+      try (var socket = SailCompanySocket.start(sock, actions, Duration.ofSeconds(5))) {
         assertEquals(
             Set.of(
                 PosixFilePermission.OWNER_READ,
@@ -231,14 +231,6 @@ class SailCompanySocketAndCliTest {
         assertEquals(false, oversizedMap.get("ok"));
         assertTrue(String.valueOf(oversizedMap.get("error")).contains("maximum size"));
 
-        try (var slowClient = SocketChannel.open(StandardProtocolFamily.UNIX)) {
-          slowClient.connect(UnixDomainSocketAddress.of(sock));
-          slowClient.write(ByteBuffer.wrap("{\"action\":\"chan".getBytes(StandardCharsets.UTF_8)));
-          var sink = ByteBuffer.allocate(64);
-          var eof = slowClient.read(sink);
-          assertEquals(-1, eof, "Server must close slowloris connection once deadline elapses");
-        }
-
         var unknown = CompanySocketClient.call(sock, "drop_database", Map.of());
         assertEquals(CompanySocketClient.EXIT_ERROR, unknown.exitCode());
         assertFalse(unknown.ok());
@@ -246,6 +238,17 @@ class SailCompanySocketAndCliTest {
         var healthyAfter = CompanySocketClient.call(sock, "channels", Map.of());
         assertEquals(CompanySocketClient.EXIT_OK, healthyAfter.exitCode());
         assertTrue(healthyAfter.ok());
+      }
+
+      var slowSock = freshDir.resolve("slow.sock");
+      try (var slowSocket = SailCompanySocket.start(slowSock, actions, Duration.ofMillis(200))) {
+        try (var slowClient = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+          slowClient.connect(UnixDomainSocketAddress.of(slowSock));
+          slowClient.write(ByteBuffer.wrap("{\"action\":\"chan".getBytes(StandardCharsets.UTF_8)));
+          var sink = ByteBuffer.allocate(64);
+          var eof = slowClient.read(sink);
+          assertEquals(-1, eof, "Server must close slowloris connection once deadline elapses");
+        }
       }
     }
   }
