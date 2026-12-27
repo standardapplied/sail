@@ -256,7 +256,7 @@ struct KnowledgeFileScreen: View {
                 dismiss()
                 hub.deleted(file)
                 let name = DiffFacts.split(file.path).name
-                toasts?.show(KnowledgeToastWords.deleted(name), action: KnowledgeToastWords.undo) { [hub] in Self.untrash(file, hub: hub) }
+                toasts?.show(KnowledgeToastWords.deleted(name), action: KnowledgeToastWords.undo) { [hub, toasts] in Self.untrash(file, hub: hub, toasts: toasts) }
             } catch {
                 refusal = KnowledgeSaid.words(error)
             }
@@ -267,12 +267,20 @@ struct KnowledgeFileScreen: View {
 
 extension KnowledgeFileScreen {
     /// Takes `file` back out of the server's trash, the toast's Undo after its delete: the folders that held it hold it again once the
-    /// server took it.
-    static func untrash(_ file: KnowledgeFile, hub: KnowledgeHub) {
-        guard let client = hub.reach() else { return }
+    /// server took it; a refusal is said by the toast that takes the Undo's place, in the server's words.
+    static func untrash(_ file: KnowledgeFile, hub: KnowledgeHub, toasts: Toasts?) {
+        let name = DiffFacts.split(file.path).name
+        guard let client = hub.reach() else {
+            toasts?.show(KnowledgeToastWords.notRestored(name, KnowledgeToastWords.signedOut))
+            return
+        }
         Task {
-            guard let restored = try? await client.send(try .restoreKnowledgeFromTrash(file.id)) else { return }
-            hub.saved(restored.file)
+            do throws(SailError) {
+                let restored = try await client.send(try .restoreKnowledgeFromTrash(file.id))
+                hub.saved(restored.file)
+            } catch {
+                toasts?.show(KnowledgeToastWords.notRestored(name, KnowledgeSaid.words(error)))
+            }
         }
     }
 }
@@ -281,9 +289,17 @@ extension KnowledgeFileScreen {
 enum KnowledgeToastWords {
     static let restored = "Restored", rowAdded = "Row added", undo = "Undo"
 
+    /// Said where Undo cannot reach the server at all.
+    static let signedOut = "Sail is not connected to the server."
+
     /// A file put in the trash: "Deleted plan.md".
     static func deleted(_ name: String) -> String {
         "Deleted " + name
+    }
+
+    /// A file's Undo the server refused, in its words: "Couldn't restore plan.md. It is gone from the trash."
+    static func notRestored(_ name: String, _ words: String) -> String {
+        "Couldn’t restore \(name). \(words)"
     }
 }
 

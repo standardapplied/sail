@@ -34,6 +34,7 @@ struct KnowledgeDiffScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.toasts) private var toasts
 
     var body: some View {
         let name = DiffFacts.split(hub.seen.path(file) ?? path).name
@@ -115,8 +116,6 @@ struct KnowledgeDiffScreen: View {
     }
 
     /// Writes this version back as the newest; once it took, the page goes back to the file's page under it, and a toast says so.
-    @Environment(\.toasts) private var toasts
-
     private func restore() {
         guard let named = version?.file, restorable, !restoring, let client = hub.reach() else { return }
         restoring = true
