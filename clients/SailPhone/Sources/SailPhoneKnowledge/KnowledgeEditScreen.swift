@@ -2,6 +2,7 @@ import Combine
 import SailAPI
 import SailDesign
 import SailPanels
+import SailPhoneComputer
 import SailPhoneSession
 import SailPhoneShell
 import SailTouchLook
@@ -30,6 +31,8 @@ struct KnowledgeEditScreen: View {
     @State private var asksDiscard = false
     @State private var moreShown = false
     @State private var failure: String?
+    /// Why the file is not opened to edit: too large for a phone, or not read exactly.
+    @State private var closed: String?
     @State private var asksLeave = false
     @State private var asksReplace = false
     @State private var asksTheirs = false
@@ -72,6 +75,9 @@ struct KnowledgeEditScreen: View {
                 } else {
                     raw
                 }
+            } else if let closed {
+                PageLine(words: closed).padding(.top, Look.Space.l).accessibilityIdentifier("knowledge-edit-closed")
+                Spacer()
             } else if let failure {
                 KnowledgeLack(title: KnowledgeWords.fileUnread, words: failure, action: Said.tryAgain) { Task { await load() } }
                 Spacer()
@@ -310,14 +316,17 @@ struct KnowledgeEditScreen: View {
 
     private func load() async {
         failure = nil
+        closed = nil
         guard let file else {
             arrived(KnowledgeDraft(scope: scope, path: path))
             return
         }
         guard let client = hub.reach() else { return }
         do throws(SailError) {
-            let read = try await client.send(Self.reading(file))
-            arrived(KnowledgeDraft(scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content))
+            switch Self.opening(try await client.send(Self.reading(file)), scope: scope) {
+            case let .draft(made): arrived(made)
+            case let .closed(words): (draft, editing, closed) = (nil, nil, words)
+            }
         } catch {
             failure = KnowledgeSaid.words(error)
         }
@@ -389,11 +398,11 @@ struct KnowledgeEditScreen: View {
     }
 
     private func send() {
-        guard var held = draft, Self.sends(editing) else { return }
+        guard var held = draft, Self.sends(editing), let client = hub.reach() else { return }
         if let editing, held.changed { held.text = editing.text }
         let write = held.save()
         draft = held
-        guard let write, let client = hub.reach() else { return }
+        guard let write else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
             endpoint = try .writeKnowledge(held.scope, path: held.path, content: write.content, expectedRevision: write.over)
@@ -431,6 +440,17 @@ struct KnowledgeEditScreen: View {
             still = false
         }
         if still { draft?.conflicted(conflict) } else { draft?.refused(KnowledgeWords.moved(at)) }
+    }
+
+    /// What a read opens: a draft of it, or, where it is too large for a phone or not the file exactly, why not.
+    enum Opening: Equatable {
+        case draft(KnowledgeDraft)
+        case closed(String)
+    }
+
+    static func opening(_ read: KnowledgeRead, scope: KnowledgeScope) -> Opening {
+        if let words = KnowledgeDraft.refusal(opening: read) { return .closed(words) }
+        return .draft(KnowledgeDraft(scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content))
     }
 
     /// The read an editor opens: the file exactly as stored, so a save of it changes nothing the person did not touch.

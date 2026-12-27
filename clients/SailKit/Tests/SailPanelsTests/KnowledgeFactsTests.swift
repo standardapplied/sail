@@ -18,10 +18,10 @@ import Testing
         return try endpoint.decode(HTTPResponse(status: response["status"] as? Int ?? 200, body: body))
     }
 
-    private func file(_ path: String, protected: Bool = false, lines: Int = 4, by name: String? = "Bob", daysAgo: Double = 0) -> KnowledgeFile {
+    private func file(_ path: String, protected: Bool = false, lines: Int = 4, by name: String? = "Bob", daysAgo: Double = 0, size: Int = 10) -> KnowledgeFile {
         let at = Self.now.addingTimeInterval(-daysAgo * 86_400 - 7200)
         return KnowledgeFile(
-            id: "knw_" + path, scope: .known(.company), path: path, sizeBytes: 10, lineCount: lines, revision: 1, protected: protected,
+            id: "knw_" + path, scope: .known(.company), path: path, sizeBytes: size, lineCount: lines, revision: 1, protected: protected,
             createdBy: "fde_1", createdAt: at, updatedBy: "fde_2", updatedByName: name, updatedAt: at
         )
     }
@@ -227,19 +227,20 @@ import Testing
         #expect(draft.save() == KnowledgeDraft.Write(content: "a\nB\n", over: 3))
     }
 
-    /// The rule every save keeps (WIRE.md 4zw, AA6): read exactly, a save sends the person's words and every byte they did not touch as
-    /// it was stored: CRLF, a final line break, none, an empty file.
-    @Test func aSaveNeverChangesBytesThePersonDidNotTouch() throws {
+    /// An editor opens only an exact, whole read of a file a phone can type in (WIRE.md 4zw, AA6): a windowed read (its final line break
+    /// dropped, CRLF joined as LF) or a truncated one would be saved whole over bytes the person never saw.
+    @Test func anEditorOpensOnlyAnExactWholeReadWithinTheCeiling() throws {
         let raw = try recorded("knowledge-file-read-raw", .exactKnowledgeFile("knw"))
-        let stored = [raw.content, "a\r\nb\r\nc\r\n", "a\nb\nc", "a\r\nb\r\nc", ""]
-        for content in stored {
-            var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 2, content: content)
-            #expect(draft.save() == nil, "opened and saved untouched writes nothing")
-            let edited = content.isEmpty ? "x" : content.replacingOccurrences(of: content.hasPrefix("a") ? "b" : "Team", with: "B")
-            draft.text = edited
-            #expect(draft.save() == KnowledgeDraft.Write(content: edited, over: 2))
-        }
-        #expect(raw.content == "# Sales Decisions\n\n- Offer annual billing on Team.\n- Ship SSO before Q2 rollout.\n", "the final break is read")
+        #expect(KnowledgeDraft.refusal(opening: raw) == nil)
+        let windowed = try recorded("knowledge-file-read", .knowledgeFile("knw"))
+        #expect(KnowledgeDraft.refusal(opening: windowed) == KnowledgeWords.notExact)
+        let cut = KnowledgeRead(file: raw.file, content: raw.content, startLine: 1, endLine: 2, totalLines: 4, truncated: true, raw: true)
+        #expect(KnowledgeDraft.refusal(opening: cut) == KnowledgeWords.notExact)
+        let large = file("big.md", size: KnowledgeDraft.largest + 1)
+        #expect(KnowledgeDraft.refusal(opening: KnowledgeRead(file: large, content: "", startLine: 1, endLine: 1, totalLines: 1, truncated: false, raw: true)) == KnowledgeWords.tooLargeToEdit)
+        let largest = file("edge.md", size: KnowledgeDraft.largest)
+        #expect(KnowledgeDraft.refusal(opening: KnowledgeRead(file: largest, content: "", startLine: 1, endLine: 1, totalLines: 1, truncated: false, raw: true)) == nil)
+        #expect(KnowledgeDraft.edits(large) == false && KnowledgeDraft.edits(largest))
     }
 
     @Test func aNewFileSavesEmptyAndAPathTakenIsTheServersWords() async throws {

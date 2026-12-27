@@ -113,11 +113,13 @@ struct KnowledgeFileScreen: View {
                     .accessibilityLabel(KnowledgeWords.history)
                     .accessibilityIdentifier("knowledge-history")
                 if reach.writes(protected: file.protected) {
-                    Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
-                        .disabled(deleting)
-                        .tip(KnowledgeWords.edit)
-                        .accessibilityLabel(KnowledgeWords.edit)
-                        .accessibilityIdentifier("knowledge-edit")
+                    if KnowledgeDraft.edits(file) {
+                        Button { shell?.push(.knowledge(.edit(scope, file: file.id, path: file.path))) } label: { BarSymbol.edit.image }
+                            .disabled(deleting)
+                            .tip(KnowledgeWords.edit)
+                            .accessibilityLabel(KnowledgeWords.edit)
+                            .accessibilityIdentifier("knowledge-edit")
+                    }
                     more
                 }
             }

@@ -141,6 +141,25 @@ public struct KnowledgeDraft: Equatable, Sendable {
     }
 }
 
+extension KnowledgeDraft {
+    /// The largest file, in stored bytes, the phone opens to edit: past it a phone's text view is slow to type in.
+    public static let largest = 512 * 1024
+
+    /// Whether `file` is small enough for the phone to edit.
+    public static func edits(_ file: KnowledgeFile) -> Bool {
+        file.sizeBytes <= largest
+    }
+
+    /// Why `read` is not opened to edit, or nil where it is: only an exact, whole read (WIRE.md 4zw, AA6) of a file within ``largest``.
+    /// A windowed read drops the final line break and joins CRLF as LF, and a truncated one is not all of it: either saved whole would
+    /// rewrite bytes the person never saw.
+    public static func refusal(opening read: KnowledgeRead) -> String? {
+        if !edits(read.file) { return KnowledgeWords.tooLargeToEdit }
+        guard read.raw, !read.truncated else { return KnowledgeWords.notExact }
+        return nil
+    }
+}
+
 /// A row to add to the end of a table (WIRE.md 4zw, AA8): one value a column of its header, in the header's order, each as typed; sent
 /// once anything but spaces is typed, busy while it goes, the server's words kept where it is refused (and let go once typed again).
 public struct KnowledgeRowDraft: Equatable, Sendable {

@@ -210,4 +210,23 @@ import Testing
             #expect(KnowledgeSaid.words(error) == "Knowledge path 'glossary.md' is already in use.")
         }
     }
+
+    /// The editor opens only an exact, whole read of a file within the ceiling: a read without `raw`, a truncated one and a file past the
+    /// ceiling are each said, never opened (and so never saved whole).
+    @Test func theEditorOpensOnlyAnExactWholeReadWithinTheCeiling() async throws {
+        func read(_ reading: DemoKnowledge.Reading) async throws -> KnowledgeRead {
+            let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(reading: reading)]), token: "demo")
+            return try await client.send(KnowledgeEditScreen.reading(DemoKnowledge.Known.pricing))
+        }
+        let exact = try await read(.exact)
+        guard case let .draft(made) = KnowledgeEditScreen.opening(exact, scope: .company) else {
+            Issue.record("an exact read opens")
+            return
+        }
+        #expect(made.original == exact.content && made.revision == 4)
+        #expect(KnowledgeEditScreen.opening(try await read(.windowed), scope: .company) == .closed(KnowledgeWords.notExact))
+        #expect(KnowledgeEditScreen.opening(try await read(.large), scope: .company) == .closed(KnowledgeWords.tooLargeToEdit))
+        let cut = KnowledgeRead(file: exact.file, content: "# Pricing", startLine: 1, endLine: 1, totalLines: 13, truncated: true, raw: true)
+        #expect(KnowledgeEditScreen.opening(cut, scope: .company) == .closed(KnowledgeWords.notExact))
+    }
 }

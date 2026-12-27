@@ -171,6 +171,7 @@ import SailTouchChat
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
 ///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
 ///                                 fields; -knowledge-row-adds presses Add
+///     -knowledge-read exact|windowed|large   how an exact read answers: as recorded, without raw, or every file past the editing ceiling
 ///     -knowledge-rename NAME      a file's page opens with its rename asked and NAME typed; -knowledge-renames presses Rename
 ///     -knowledge-menu             the Knowledge page opens with its title's card up
 ///     -knowledge-search TEXT      the Knowledge page opens searching TEXT
@@ -263,6 +264,7 @@ public struct DemoLaunch: Equatable, Sendable {
     public var knowledge = DemoKnowledge.Mode.full
     public var knowledgeSave = DemoKnowledge.Save.ok
     public var knowledgeHistory = DemoKnowledge.History.many
+    public var knowledgeReading = DemoKnowledge.Reading.exact
     public var knowledgeMoreFails = false
     /// What the app is asked to open with.
     public var app = AppLaunch()
@@ -394,6 +396,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-row-adds": app.knowledge.rowAdds = true
             case "-knowledge-rename": app.knowledge.renameTyped = arguments.next()
             case "-knowledge-renames": app.knowledge.renames = true
+            case "-knowledge-read": knowledgeReading = arguments.next().flatMap(DemoKnowledge.Reading.init(rawValue:)) ?? .exact
             default: break
             }
         }
@@ -619,7 +622,7 @@ public struct DemoLaunch: Equatable, Sendable {
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
-        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, moreFails: knowledgeMoreFails))
+        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

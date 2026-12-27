@@ -167,6 +167,7 @@ struct DemoLaunchTests {
         #expect(row.addsRow && row.rowTyped == ["Initech", "Ada", ""] && row.rowAdds)
         let rename = DemoLaunch(arguments: ["-knowledge-rename", "pricing-2025", "-knowledge-renames"]).app.knowledge
         #expect(rename.renameTyped == "pricing-2025" && rename.renames)
+        #expect(DemoLaunch(arguments: ["-knowledge-read", "windowed"]).knowledgeReading == .windowed)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

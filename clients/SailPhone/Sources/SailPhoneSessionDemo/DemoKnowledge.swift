@@ -7,8 +7,8 @@ import SailAPI
 /// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision`, rows added as
 /// `knowledge-file-appended-rows-plain` or refused as `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a
 /// delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
-/// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`) and how a history does (`-knowledge-history`)
-/// are the launch's.
+/// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
+/// how an exact read does (`-knowledge-read`) are the launch's.
 public struct DemoKnowledge: DemoScript {
     /// The lists: every scope's files; none; never answered; refused.
     public enum Mode: String, Sendable {
@@ -18,6 +18,12 @@ public struct DemoKnowledge: DemoScript {
     /// A save, and a restore of a version: taken; never answered; refused for someone else's write between; refused as protected.
     public enum Save: String, Sendable {
         case ok, hangs, conflict, refused
+    }
+
+    /// An exact read: as the server sends it; without `raw` (an older server's windowed answer); of files past the phone's editing
+    /// ceiling.
+    public enum Reading: String, Sendable {
+        case exact, windowed, large
     }
 
     /// A file's history: every version since its first; only its first; never answered; refused.
@@ -44,14 +50,19 @@ public struct DemoKnowledge: DemoScript {
     private let mode: Mode
     private let save: Save
     private let history: History
+    private let reading: Reading
     /// Every window of a file past its first is refused, for a frame of a next window that failed.
     private let moreFails: Bool
     private let now: @Sendable () -> Date
 
-    public init(mode: Mode = .full, save: Save = .ok, history: History = .many, moreFails: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        mode: Mode = .full, save: Save = .ok, history: History = .many, reading: Reading = .exact, moreFails: Bool = false,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.mode = mode
         self.save = save
         self.history = history
+        self.reading = reading
         self.moreFails = moreFails
         self.now = now
     }
@@ -155,9 +166,11 @@ public struct DemoKnowledge: DemoScript {
         }
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
         if query["raw"] == "true" {
-            return object([
-                "file": row(file), "content": file.text, "start_line": 1, "end_line": lines.count, "total_lines": lines.count, "truncated": false, "raw": true,
-            ])
+            var exact: [String: Any] = [
+                "file": row(file), "content": file.text, "start_line": 1, "end_line": lines.count, "total_lines": lines.count, "truncated": false,
+            ]
+            if reading != .windowed { exact["raw"] = true }
+            return object(exact)
         }
         let start = max(1, Int(query["start_line"] ?? "") ?? 1)
         if moreFails, start > 1 {
@@ -304,7 +317,7 @@ public struct DemoKnowledge: DemoScript {
     private func row(_ file: File) -> [String: Any] {
         let at = stamp(now().addingTimeInterval(-file.hours * 3600))
         var row: [String: Any] = [
-            "id": file.id, "scope": file.scope, "path": file.path, "size_bytes": file.text.utf8.count,
+            "id": file.id, "scope": file.scope, "path": file.path, "size_bytes": reading == .large ? 600_000 : file.text.utf8.count,
             "line_count": file.text.split(separator: "\n", omittingEmptySubsequences: false).count, "revision": file.revision, "protected": file.protected,
             "created_by": "fde_demo", "created_by_name": file.by, "created_at": at, "updated_by": "fde_demo", "updated_by_name": file.by, "updated_at": at,
         ]
