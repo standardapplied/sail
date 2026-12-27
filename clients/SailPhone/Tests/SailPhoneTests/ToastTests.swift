@@ -1,3 +1,4 @@
+import SailPhoneShell
 @testable import SailTouchLook
 import Testing
 
@@ -66,9 +67,36 @@ struct ToastTests {
         let toasts = Toasts(wait: { _ in await Task.yield() }, announce: { _ in })
         var undone = 0
         toasts.show("Deleted plan.md", action: "Undo") { undone += 1 }
-        toasts.act()
-        toasts.act()
+        let id = toasts.shown?.id ?? -1
+        toasts.act(id)
+        toasts.act(id)
         #expect(undone == 1 && toasts.shown == nil)
+    }
+
+    /// A tap on a toast that a new one has replaced (it is fading out) does nothing: never the replacement's action.
+    @Test func aTapOnAReplacedToastDoesNotDoTheNewOnesAction() {
+        let toasts = Toasts(wait: { _ in }, announce: { _ in })
+        var done: [String] = []
+        toasts.show("Marked done", action: "Undo") { done.append("reopen") }
+        let fading = toasts.shown?.id ?? -1
+        toasts.show("Deleted plan.md", action: "Undo") { done.append("restore") }
+        toasts.act(fading)
+        #expect(done.isEmpty && toasts.shown?.words == "Deleted plan.md")
+    }
+
+    /// Signing out, or another company's session, puts the toast away and lets go of VoiceOver's hold: no toast acts on a session
+    /// that is gone.
+    @Test func aSignOutOrACompanyChangePutsTheToastAway() {
+        let shell = PhoneShellModel(phase: .signedOut)
+        let toasts = shell.toasts
+        toasts.show("Marked done", action: "Undo") {}
+        toasts.hold(true)
+        shell.signOut()
+        #expect(toasts.shown == nil)
+        shell.keep(scope: "a")
+        toasts.show("Row added")
+        shell.keep(scope: "b")
+        #expect(toasts.shown == nil)
     }
 
     @Test func anActionWithNothingToDoIsNotDrawn() {

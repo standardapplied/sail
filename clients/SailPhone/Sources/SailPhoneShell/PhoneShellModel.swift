@@ -187,6 +187,7 @@ public final class PhoneShellModel {
     /// Signs out. `forgetting`, the person did it (or another signs in): what was kept for them goes off the device; else (their
     /// session ended, or they signed in again) it waits, for them, and goes if another person comes instead.
     public func signOut(forgetting: Bool = true) {
+        toasts.dismiss()
         terminalsNeedYou = 0
         phase = .signedOut
         unsaved = nil
@@ -388,6 +389,7 @@ public final class PhoneShellModel {
     /// shown. A scope already held changes nothing.
     public func keep(scope: String?) {
         guard scope != self.scope else { return }
+        toasts.dismiss()
         if let scope, let left = leftScope, left != scope, let defaults { Self.forget(scope: left, in: defaults) }
         if scope != nil { leftScope = nil }
         self.scope = scope

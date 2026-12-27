@@ -9,7 +9,9 @@ import UIKit
 ///
 /// The rule for using it: only for an action whose result is off screen (a file deleted from a page that then goes, a thread marked
 /// done whose page shows nothing else) or that can be undone. Never for an error: a refusal is said in place, in the server's words,
-/// where the person acted. Never for what the screen already shows changing.
+/// where the person acted. Never for what the screen already shows changing. One narrow exception: a toast's own Undo that the server
+/// refused is said by the toast that replaces it, in the server's words ("Couldn't restore plan.md. <words>"), as nowhere else on
+/// screen is left to say it.
 ///
 /// The shell holds one and hosts it once (``ToastStage``); any screen posts through the environment (``EnvironmentValues/toasts``).
 @MainActor
@@ -60,17 +62,20 @@ public final class Toasts {
         time(toast.id)
     }
 
-    /// The shown toast's action, done once; the toast goes.
-    public func act() {
-        let perform = shown?.perform
+    /// The action of toast `id`, done once, where it is still the one shown (a tap on one fading out never does the action of the one
+    /// that replaced it); the toast goes.
+    public func act(_ id: Int) {
+        guard let toast = shown, toast.id == id else { return }
         dismiss()
-        perform?()
+        toast.perform?()
     }
 
-    /// The toast goes now.
+    /// The toast goes now, and with it any hold of VoiceOver's: a sign-out or a change of company calls this, so no toast acts on a
+    /// session that is gone.
     public func dismiss() {
         timer?.cancel()
         timer = nil
+        held = false
         shown = nil
     }
 
@@ -165,7 +170,7 @@ struct ToastStage: View {
             ZStack(alignment: .bottom) {
                 Color.clear
                 if let toast = toasts.shown {
-                    ToastView(toast: toast, act: toasts.act, hold: toasts.hold)
+                    ToastView(toast: toast, act: { toasts.act(toast.id) }, hold: toasts.hold)
                         .id(toast.id)
                         .padding(.horizontal, ToastMeasure.side)
                         .padding(.bottom, max(Double(room.size.height) - floor, 0) + ToastMeasure.above)
