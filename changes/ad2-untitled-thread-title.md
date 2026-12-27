@@ -1,1 +1,0 @@
-- **Auto-title untitled threads from their first message.** Threads created without a title now derive a concise first-line title (with mention tokens and Markdown prefixes stripped, cut at a word boundary around 60 characters), and new-thread routine wakes derive their title from the first message instead of repeating the agent's name (AD2).
