@@ -23,10 +23,20 @@ import Testing
         var pages = 3
         var recorded: Data
         let paged: Data
+        let knowing: Data
 
         init() throws {
             recorded = try Exchange("search-all", in: "wire").body
             paged = try Exchange("search-messages-paged", in: "wire").body
+            knowing = try Exchange("search-knowledge", in: "wire").body
+        }
+
+        /// Every search of everything answered with the recorded knowledge hit beside the rest, as `scope=all` sends one (WIRE.md 4zx).
+        func findKnowledge() {
+            var object = (try? JSONSerialization.jsonObject(with: recorded)) as? [String: Any] ?? [:]
+            let found = (try? JSONSerialization.jsonObject(with: knowing)) as? [String: Any] ?? [:]
+            object["knowledge"] = found["knowledge"]
+            recorded = (try? JSONSerialization.data(withJSONObject: object)) ?? recorded
         }
 
         /// Every search answered from the recorded one that found artifacts too.
@@ -78,6 +88,7 @@ import Testing
             if let refusing { return HTTPResponse(status: refusing.status, body: Data(refusing.body.utf8)) }
             if request.path.hasPrefix("/v1/artifacts") { return HTTPResponse(status: 200, headers: ["seq": "1"], body: artifacts(cursor: cursor)) }
             if value("scope") == "messages" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: page(query, before: cursor)) }
+            if value("scope") == "knowledge" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: knowledge(query, before: cursor)) }
             if value("scope") == "people" { return HTTPResponse(status: 200, headers: ["seq": "1"], body: people(query)) }
             return HTTPResponse(status: 200, headers: ["seq": "23"], body: answer(query, from: recorded))
         }
@@ -104,6 +115,20 @@ import Testing
             object["messages"] = messages
             object["next"] = number < pages ? "p\(number + 1)" : nil
             return (try? JSONSerialization.data(withJSONObject: object)) ?? paged
+        }
+
+        /// The recorded knowledge hit, one a page, its id numbered by its cursor; the second page is the last.
+        private func knowledge(_ query: String, before: String?) -> Data {
+            let number = before.flatMap { Int($0.dropFirst("k".count)) } ?? 1
+            var object = (try? JSONSerialization.jsonObject(with: answer(query, from: knowing))) as? [String: Any] ?? [:]
+            var files = object["knowledge"] as? [[String: Any]] ?? []
+            if var first = files.first {
+                first["id"] = "knw_\(number)"
+                files = [first]
+            }
+            object["knowledge"] = files
+            object["next"] = number < 2 ? "k\(number + 1)" : nil
+            return (try? JSONSerialization.data(withJSONObject: object)) ?? knowing
         }
 
         /// As many people as the server's most: the People scope's page is full.
@@ -400,6 +425,41 @@ import Testing
         #expect(await settled())
         #expect(await server.asked.last?.path == "/v1/artifacts?q=northwind&limit=20&cursor=c2")
         #expect(model.shown?.artifacts.map(\.id) == ["art_1", "art_2"])
+    }
+
+    @Test func knowledgeIsAScopeOfTheSearchThatPages() async throws {
+        model.type("globex")
+        model.choose(.knowledge)
+        #expect(await settled())
+        #expect(await server.asked.first?.path == "/v1/search?q=globex&scope=knowledge&limit=20")
+        #expect(model.shown?.knowledge.map(\.path) == ["leads.csv"])
+        #expect(model.shown?.counted(.knowledge) == nil)
+        model.more()
+        #expect(await settled())
+        #expect(await server.asked.last?.path == "/v1/search?q=globex&scope=knowledge&limit=20&before=k2")
+        #expect(model.shown?.knowledge.map(\.id) == ["knw_1", "knw_2"])
+        #expect(model.shown?.whole(.knowledge) == true && model.shown?.counted(.knowledge) == "2")
+        #expect(await server.searches == 2)
+    }
+
+    /// Knowledge the search of everything found is a kind of its own beside threads, messages and people, counted as they are.
+    @Test func allHoldsTheKnowledgeItFoundAsAKindOfItsOwn() async throws {
+        await server.findKnowledge()
+        #expect(await typed("northwind"))
+        let shown = try #require(model.shown)
+        #expect(shown.knowledge.map(\.path) == ["leads.csv"])
+        #expect(shown.count(.knowledge) == 1 && shown.whole(.knowledge) && shown.counted(.knowledge) == "1")
+        #expect(shown.count(.all) == shown.threads.count + shown.messages.count + shown.people.count + 1)
+    }
+
+    @Test func resultsOfKnowledgeAloneAreNotEmpty() throws {
+        let key = SearchModel.Key(query: "globex", scope: .knowledge, channel: nil)
+        let hit = SearchKnowledge(
+            id: "knw_1", scope: .known(.company), path: "leads.csv", sizeBytes: 1, lineCount: 1, revision: 1, updatedBy: "fde_1",
+            updatedAt: Date(timeIntervalSince1970: 0), snippet: "Globex"
+        )
+        #expect(!SearchModel.Results(key: key, knowledge: [hit]).isEmpty)
+        #expect(SearchModel.Results(key: key).isEmpty)
     }
 
     // MARK: Channel, encoding, failure, going

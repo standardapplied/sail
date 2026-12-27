@@ -90,6 +90,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "search-all": { try wrote(try await $0.send(.search("Northwind"))) },
     "search-all-with-artifacts": { try wrote(try await $0.send(.search("Northwind", limit: 1))) },
     "search-messages-paged": { try wrote(try await $0.send(.search("Northwind", scope: .messages, limit: 1))) },
+    "search-knowledge": { try wrote(try await $0.send(.search("Globex", scope: .knowledge))) },
     "thread": { try wrote(try await $0.send(.thread(thread))) },
     "thread-created": {
         try wrote(try await $0.send(.startThread(

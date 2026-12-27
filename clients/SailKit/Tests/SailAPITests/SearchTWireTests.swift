@@ -60,4 +60,31 @@ import Testing
         let expected = (try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any])?.filter { $0.key != "schema_version" }
         #expect(encoded as NSDictionary? == expected as NSDictionary?)
     }
+
+    /// Knowledge in `GET /v1/search` (WIRE.md 4zx): `scope=knowledge` pages, and a hit names its file, whose it is and where the
+    /// query matched in its snippet; `knowledge` and `more.knowledge` are left out of an answer that found none.
+    @Test func searchKnowledgeScopeDecodesItsFilesAndPages() async throws {
+        #expect(SearchScope.knowledge.pages == true)
+        #expect(Endpoint.search("Globex", scope: .knowledge, before: "s4").request.route == "GET /v1/search?q=Globex&scope=knowledge&before=s4")
+
+        let exchange = try Exchange("search-knowledge", in: "wire")
+        let (results, seq) = try await SailClient(transport: RecordedServer([exchange]), token: "tok").read(.search("Globex", scope: .knowledge))
+        #expect(seq > Cursor(0))
+        let hit = try #require(results.knowledge.first)
+        #expect(results.knowledge.map(\.id) == ["knw_00000000-0000-7000-8000-000000000186"])
+        #expect(hit.path == "leads.csv" && hit.scope == .known(.channel))
+        #expect(hit.channelID == "00000000-0000-7000-8000-000000000182" && hit.channelName == "sales")
+        #expect(hit.updatedByName == "Bob" && hit.revision == 3 && hit.lineCount == 4 && hit.sizeBytes == 34 && !hit.protected)
+        #expect(hit.matches == [SearchMatch(start: 17, length: 6)])
+        #expect(KnowledgeScope(of: hit) == .channel("00000000-0000-7000-8000-000000000182"))
+        #expect(results.more?.knowledge == false)
+    }
+
+    @Test func anAnswerThatFoundNoKnowledgeWritesNone() async throws {
+        let exchange = try Exchange("search-all", in: "wire")
+        let (results, _) = try await SailClient(transport: RecordedServer([exchange]), token: "tok").read(.search("Northwind"))
+        #expect(results.knowledge.isEmpty && results.more?.knowledge == nil)
+        let encoded = try #require(try JSONSerialization.jsonObject(with: SailJSON.encode(results)) as? [String: Any])
+        #expect(encoded["knowledge"] == nil)
+    }
 }

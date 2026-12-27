@@ -1,23 +1,26 @@
 import Foundation
 
-/// What `GET /v1/search` finds for the caller (WIRE.md section 4x K5g, section 4zp T1–T5): messages, threads, people and artifacts,
-/// each only where the caller may see it (an active member of a channel not archived, a restricted thread only to its participants),
+/// What `GET /v1/search` finds for the caller (WIRE.md section 4x K5g, section 4zp T1–T5, section 4zx): messages, threads, people,
+/// artifacts and knowledge files, each only where the caller may see it (an active member of a channel not archived, a restricted thread only to its participants),
 /// ranked by the server. Its snippets are plain text cut by the server to about 160 characters around the first match, with `…` where
 /// cut; hits carry optional UTF-16 `matches` ranges into `snippet`. `more` tells per kind whether more hits exist past `limit`. `next`
 /// is the cursor of the next page, given only for a scope that pages (``SearchScope/pages``) and only while more are left.
 public struct SearchResults: Codable, Equatable, Sendable {
-    /// Whether more hits exist past `limit` for each kind.
+    /// Whether more hits exist past `limit` for each kind; knowledge's only where the answer holds knowledge at all (always for
+    /// `scope=knowledge`, on `scope=all` only where some matched).
     public struct More: Codable, Equatable, Sendable {
         public let messages: Bool
         public let threads: Bool
         public let people: Bool
         public let artifacts: Bool
+        public let knowledge: Bool?
 
-        public init(messages: Bool = false, threads: Bool = false, people: Bool = false, artifacts: Bool = false) {
+        public init(messages: Bool = false, threads: Bool = false, people: Bool = false, artifacts: Bool = false, knowledge: Bool? = nil) {
             self.messages = messages
             self.threads = threads
             self.people = people
             self.artifacts = artifacts
+            self.knowledge = knowledge
         }
     }
 
@@ -27,18 +30,22 @@ public struct SearchResults: Codable, Equatable, Sendable {
     public let threads: [SearchThread]
     public let people: [SearchPerson]
     public let artifacts: [SearchArtifact]
+    /// The knowledge files found (WIRE.md 4zx); the server leaves the key out of an answer of everything that found none, and so
+    /// does this when it is written.
+    public let knowledge: [SearchKnowledge]
     public let more: More?
     public let next: String?
 
     public init(
         query: String, messages: [SearchMessage] = [], threads: [SearchThread] = [], people: [SearchPerson] = [],
-        artifacts: [SearchArtifact] = [], more: More? = nil, next: String? = nil
+        artifacts: [SearchArtifact] = [], knowledge: [SearchKnowledge] = [], more: More? = nil, next: String? = nil
     ) {
         self.query = query
         self.messages = messages
         self.threads = threads
         self.people = people
         self.artifacts = artifacts
+        self.knowledge = knowledge
         self.more = more
         self.next = next
     }
@@ -50,12 +57,25 @@ public struct SearchResults: Codable, Equatable, Sendable {
         threads = try values.decodeIfPresent([SearchThread].self, forKey: .threads) ?? []
         people = try values.decodeIfPresent([SearchPerson].self, forKey: .people) ?? []
         artifacts = try values.decodeIfPresent([SearchArtifact].self, forKey: .artifacts) ?? []
+        knowledge = try values.decodeIfPresent([SearchKnowledge].self, forKey: .knowledge) ?? []
         more = try values.decodeIfPresent(More.self, forKey: .more)
         next = try values.decodeIfPresent(String.self, forKey: .next)
     }
 
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(query, forKey: .query)
+        try values.encode(messages, forKey: .messages)
+        try values.encode(threads, forKey: .threads)
+        try values.encode(people, forKey: .people)
+        try values.encode(artifacts, forKey: .artifacts)
+        if !knowledge.isEmpty { try values.encode(knowledge, forKey: .knowledge) }
+        try values.encodeIfPresent(more, forKey: .more)
+        try values.encodeIfPresent(next, forKey: .next)
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case query, messages, threads, people, artifacts, more, next
+        case query, messages, threads, people, artifacts, knowledge, more, next
     }
 }
 
@@ -223,6 +243,58 @@ public struct SearchArtifact: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A knowledge file whose words matched (WIRE.md section 4zx): the file (its id, whose it is, the channel of a channel's by id and
+/// name, its path, size, lines and revision, whether only admins write it, who changed it last and when) and the server's snippet of
+/// its words with optional UTF-16 match ranges. The answer's `owner_id` of a person's own file is not read: nothing recorded holds
+/// one, and a person's own file is the caller's.
+public struct SearchKnowledge: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let scope: Open<KnowledgeFile.Kind>
+    public let channelID: String?
+    public let channelName: String?
+    public let path: String
+    public let sizeBytes: Int
+    public let lineCount: Int
+    public let revision: Int
+    public let protected: Bool
+    public let updatedBy: String
+    public let updatedByName: String?
+    public let updatedAt: Date
+    public let snippet: String
+    public let matches: [SearchMatch]?
+
+    public init(
+        id: String, scope: Open<KnowledgeFile.Kind>, channelID: String? = nil, channelName: String? = nil, path: String, sizeBytes: Int, lineCount: Int,
+        revision: Int, protected: Bool = false, updatedBy: String, updatedByName: String? = nil, updatedAt: Date, snippet: String, matches: [SearchMatch]? = nil
+    ) {
+        self.id = id
+        self.scope = scope
+        self.channelID = channelID
+        self.channelName = channelName
+        self.path = path
+        self.sizeBytes = sizeBytes
+        self.lineCount = lineCount
+        self.revision = revision
+        self.protected = protected
+        self.updatedBy = updatedBy
+        self.updatedByName = updatedByName
+        self.updatedAt = updatedAt
+        self.snippet = snippet
+        self.matches = matches
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, scope, path, revision, protected, snippet, matches
+        case channelID = "channel_id"
+        case channelName = "channel_name"
+        case sizeBytes = "size_bytes"
+        case lineCount = "line_count"
+        case updatedBy = "updated_by"
+        case updatedByName = "updated_by_name"
+        case updatedAt = "updated_at"
+    }
+}
+
 /// A person whose handle or name holds the query: an active person of the company, or of the channel the search is in.
 public struct SearchPerson: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -237,13 +309,14 @@ public struct SearchPerson: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// What a search looks through: everything (a first page of each, unpaged), or one kind, which messages, threads and artifacts page.
+/// What a search looks through: everything (a first page of each, unpaged), or one kind, which messages, threads, artifacts and
+/// knowledge page.
 public enum SearchScope: String, CaseIterable, Sendable {
-    case all, messages, threads, people, artifacts
+    case all, messages, threads, people, artifacts, knowledge
 
-    /// Whether the server takes a `before` cursor with it: messages, threads and artifacts; it refuses one with any other.
+    /// Whether the server takes a `before` cursor with it: messages, threads, artifacts and knowledge; it refuses one with any other.
     public var pages: Bool {
-        self == .messages || self == .threads || self == .artifacts
+        self == .messages || self == .threads || self == .artifacts || self == .knowledge
     }
 }
 
