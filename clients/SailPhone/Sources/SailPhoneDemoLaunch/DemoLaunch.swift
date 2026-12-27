@@ -162,8 +162,8 @@ import SailTouchChat
 ///     -place knowledge            the company's Knowledge (as the drawer opens it); knowledge:mine, knowledge:channel the person's own or
 ///                                 the first channel's; knowledge-folder:PREFIX a folder of the company's over it (policies/); and
 ///                                 over it knowledge-file:ID a file (``DemoKnowledge/Known``: knw_demo_pricing, knw_demo_accounts,
-///                                 knw_demo_agents), knowledge-edit:ID its editor over the file, knowledge-diff:ID a change of it over
-///                                 the editor, knowledge-new:PATH a new file's editor
+///                                 knw_demo_agents, knw_demo_launch), knowledge-edit:ID its editor over the file, knowledge-diff:ID
+///                                 a change of it over the editor, knowledge-new:PATH a new file's editor
 ///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
 ///     -knowledge-save ok|hangs|conflict|refused   how a save answers
 ///     -knowledge-menu             the Knowledge page opens with its title's card up
@@ -175,6 +175,10 @@ import SailTouchChat
 ///     -knowledge-table-end        a table opens scrolled to its last column
 ///     -knowledge-more-fails       every window of a file past its first is refused; -knowledge-reads-more asks a file's next window
 ///                                 as it shows, standing at its foot
+///     -knowledge-mode rich|text   a Markdown file's editor opens as rich text or as Markdown text
+///     -knowledge-select TEXT      the editor selects the first TEXT once it opens
+///     -knowledge-styles           the editor opens with its text styles' menu up; -knowledge-link with its link sheet asked;
+///                                 -knowledge-edit-menu with its More menu up
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -370,6 +374,11 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-table-end": app.knowledge.tableScrolled = true
             case "-knowledge-more-fails": knowledgeMoreFails = true
             case "-knowledge-reads-more": app.knowledge.readsMore = true
+            case "-knowledge-mode": app.knowledge.mode = arguments.next().flatMap(MarkdownMode.init(rawValue:))
+            case "-knowledge-select": app.knowledge.select = arguments.next()
+            case "-knowledge-styles": app.knowledge.styles = true
+            case "-knowledge-link": app.knowledge.linking = true
+            case "-knowledge-edit-menu": app.knowledge.moreMenu = true
             default: break
             }
         }
@@ -533,7 +542,7 @@ public struct DemoLaunch: Equatable, Sendable {
     }
 
     /// The paths of the demo's files a launch opens the editor of.
-    static let knowledgePaths = [DemoKnowledge.Known.pricing: "pricing.md", DemoKnowledge.Known.accounts: "accounts.csv", DemoKnowledge.Known.agents: "AGENTS.md"]
+    static let knowledgePaths = [DemoKnowledge.Known.pricing: "pricing.md", DemoKnowledge.Known.accounts: "accounts.csv", DemoKnowledge.Known.agents: "AGENTS.md", DemoKnowledge.Known.launch: "playbooks/launch.md"]
 
     /// `agent:NAME`: the Agents page with that agent's page over it.
     private static func agent(_ name: String) -> PhoneLaunch.Place? {

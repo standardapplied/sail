@@ -4,28 +4,37 @@ import UIKit
 /// A layout manager that draws the wells behind words that stand in one: inline code and mentions, each a rounded ground a little
 /// taller than its words. The one place a well is drawn, for the composer's text and for a message's; each says which attributes
 /// mark a well (``wellKeys``).
-class WellLayoutManager: NSLayoutManager {
-    var look = Look.light
+open class WellLayoutManager: NSLayoutManager {
+    public var look = Look.light
     /// The attributes whose runs stand in a well.
-    var wellKeys: [NSAttributedString.Key] = []
+    public var wellKeys: [NSAttributedString.Key] = []
+
+    override public init() {
+        super.init()
+    }
+
+    @available(*, unavailable)
+    public required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
 
     /// Whether a run marked by `key` at `index` stands in a well: all do unless a subclass says otherwise.
-    func draws(_: NSAttributedString.Key, at _: Int) -> Bool {
+    open func draws(_: NSAttributedString.Key, at _: Int) -> Bool {
         true
     }
 
     /// How far a well stands out before and after its run marked by `key` at `index`.
-    func outset(_: NSAttributedString.Key, at _: Int) -> (lead: Double, trail: Double) {
+    open func outset(_: NSAttributedString.Key, at _: Int) -> (lead: Double, trail: Double) {
         (2, 2)
     }
 
-    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+    override open func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let container = textContainers.first else { return }
         drawWells(in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil), container: container, origin: origin)
     }
 
-    func drawWells(in characters: NSRange, container: NSTextContainer, origin: CGPoint) {
+    public func drawWells(in characters: NSRange, container: NSTextContainer, origin: CGPoint) {
         guard let storage = textStorage else { return }
         for key in wellKeys {
             storage.enumerateAttribute(key, in: characters) { value, range, _ in

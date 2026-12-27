@@ -177,6 +177,18 @@ import Testing
         #expect(!draft.changed && draft.notice == nil && draft.revision == 1 && draft.file == saved.id && draft.original == "one two")
     }
 
+    /// The rich editor keeps the words itself and marks the draft once; a save of words that came back to the file's writes nothing.
+    @Test func aTouchedDraftWhoseWordsAreTheFilesSavesNothing() {
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 3, content: "a\nb\n", sizeBytes: 4)
+        draft.touch()
+        #expect(draft.changed && draft.saves)
+        draft.text = "a\nb\n"
+        #expect(draft.save() == nil && !draft.changed && draft.step == .editing)
+        draft.touch()
+        draft.text = "a\nB\n"
+        #expect(draft.save() == .whole(content: "a\nB\n", over: 3))
+    }
+
     /// A read that is not the stored file is saved by its changed lines alone, never whole, and refused here where they cannot be placed.
     @Test func aReadThatIsNotTheFileIsSavedByItsChangedLinesAlone() {
         var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 3, content: "a\nb\nc", sizeBytes: 6)

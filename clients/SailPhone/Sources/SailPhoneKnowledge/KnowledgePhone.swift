@@ -24,6 +24,14 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     public var replaces = false
     /// A file's page asks its next window once its first is read, and stands at its foot.
     public var readsMore = false
+    /// A Markdown file's editor opens as rich text or as Markdown text, whatever was chosen last.
+    public var mode: MarkdownMode?
+    /// The editor selects the first of these words once it opens.
+    public var select: String?
+    /// The editor opens with its text styles' menu up, its link sheet asked, or its More menu up.
+    public var styles = false
+    public var linking = false
+    public var moreMenu = false
 
     public init(
         menu: Bool = false, search: String? = nil, newName: String? = nil, creates: Bool = false, typed: String? = nil, saves: Bool = false,
@@ -56,7 +64,7 @@ public enum KnowledgePhone {
             case let .diff(file, path, from, to):
                 return AnyView(KnowledgeDiffScreen(hub: hub, file: file, path: path, from: from, to: to))
             case let .edit(scope, file, path):
-                return AnyView(KnowledgeEditScreen(session: context.session, hub: hub, scope: scope, file: file, path: path, launch: launch))
+                return AnyView(KnowledgeEditScreen(session: context.session, hub: hub, scope: scope, file: file, path: path, person: context.me.person.id, launch: launch))
             }
         }
     }
