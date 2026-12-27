@@ -1009,6 +1009,69 @@ class ThreadAsksTest {
     return thread.id();
   }
 
+  @Test
+  void answeringFileWriteAndEditAsksUnderArtifactsSucceedsAndResumesTurn() throws Exception {
+    var writeAskLine =
+        """
+        {"type":"control_request","request_id":"req-write-artifact","request":{"subtype":"can_use_tool","tool_name":"Write","display_name":"Write","description":"Write /home/dev/workspace/artifacts/hello-world.md","input":{"file_path":"/home/dev/workspace/artifacts/hello-world.md","content":"# Hello World\\n"},"tool_use_id":"toolu_write_artifact"}}""";
+    var editAskLine =
+        """
+        {"type":"control_request","request_id":"req-edit-artifact","request":{"subtype":"can_use_tool","tool_name":"Edit","display_name":"Edit","description":"Edit /home/dev/workspace/artifacts/hello-world.md","input":{"file_path":"/home/dev/workspace/artifacts/hello-world.md","old_string":"","new_string":"# Hello World\\n"},"tool_use_id":"toolu_edit_artifact"}}""";
+
+    var threadId = startAgentThread("t-artifact-write");
+    var fake = bench.chat.says(INIT, writeAskLine);
+
+    var writeAskMsg = latestMessage(threadId, "sam");
+    assertEquals("ask", writeAskMsg.get("kind"));
+    var writeAsk = mapOf(writeAskMsg, "ask");
+    assertEquals("req-write-artifact", writeAsk.get("request_id"));
+    assertEquals(List.of("allow", "deny"), writeAsk.get("options"));
+    var writeReq = mapOf(writeAsk, "request");
+    assertEquals("edit", writeReq.get("kind"));
+
+    var writeAnswerRes =
+        answerAsk(
+            threadId,
+            writeAskMsg.get("id").toString(),
+            "sam",
+            Map.of("client_id", "c-write-allow", "decision", "allow"));
+    assertEquals(201, writeAnswerRes.statusCode(), writeAnswerRes.body());
+    var writeAnsweredAsk =
+        mapOf(findMessage(threadId, writeAskMsg.get("id").toString(), "sam"), "ask");
+    assertEquals("allow", mapOf(writeAnsweredAsk, "answered").get("decision"));
+
+    var writeResponses = controlResponses(fake);
+    assertEquals(1, writeResponses.size());
+    var writePayload = mapOf(mapOf(writeResponses.getFirst(), "response"), "response");
+    assertEquals("allow", writePayload.get("behavior"));
+    assertEquals(
+        Map.of(
+            "file_path",
+            "/home/dev/workspace/artifacts/hello-world.md",
+            "content",
+            "# Hello World\n"),
+        writePayload.get("updatedInput"));
+
+    fake.says(editAskLine);
+    fake.settle();
+    var editAskMsg = latestMessage(threadId, "sam");
+    assertEquals("ask", editAskMsg.get("kind"));
+    assertEquals("req-edit-artifact", mapOf(editAskMsg, "ask").get("request_id"));
+
+    var editAnswerRes =
+        answerAsk(
+            threadId,
+            editAskMsg.get("id").toString(),
+            "sam",
+            Map.of("client_id", "c-edit-allow", "decision", "allow"));
+    assertEquals(201, editAnswerRes.statusCode(), editAnswerRes.body());
+    assertEquals(2, controlResponses(fake).size());
+
+    fake.says(TEXT_STARTS, TEXT, ENDS);
+    fake.settle();
+    assertFalse(bench.stores.threads().thread(bench.samId, threadId).value().turnOpen());
+  }
+
   private HttpResponse<String> answerAsk(
       String threadId, String messageId, String handle, Map<String, Object> body) throws Exception {
     return http.send(

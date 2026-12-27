@@ -354,9 +354,8 @@ final class ChannelTurnPolicy implements TurnPolicy {
       return decidePermission(threadId, permission);
     }
     if (request instanceof ChatItem.Plan) {
-      return routines
-          .activeRunForThread(threadId)
-          .filter(run -> run.approvalPolicy() == ApprovalPolicy.AUTO)
+      return RoutineSummaries.approvalPolicyForThread(db, threadId)
+          .filter(policy -> policy == ApprovalPolicy.AUTO)
           .map(ignored -> Decision.ALLOW)
           .orElse(Decision.ASK_INBOX);
     }
@@ -460,7 +459,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
   }
 
   private Decision decidePermission(String threadId, ChatItem.Permission permission) {
-    var activeRoutine = routines.activeRunForThread(threadId);
+    var approvalPolicy = RoutineSummaries.approvalPolicyForThread(db, threadId);
     if (permission.kind() == ChatItem.ToolKind.MCP) {
       var channelId =
           db.read(
@@ -481,18 +480,18 @@ final class ChannelTurnPolicy implements TurnPolicy {
       if (policy == ToolPolicy.ASK_INBOX) {
         return Decision.ASK_INBOX;
       }
-      if (activeRoutine.isPresent()) {
-        var approval = activeRoutine.get().approvalPolicy();
+      if (approvalPolicy.isPresent()) {
+        var approval = approvalPolicy.get();
         if (approval == ApprovalPolicy.ASK_ALL || approval == ApprovalPolicy.ASK_OUTBOUND) {
           return Decision.ASK_INBOX;
         }
       }
       return Decision.ALLOW;
     }
-    if (activeRoutine.isEmpty()) {
+    if (approvalPolicy.isEmpty()) {
       return Decision.ASK_INBOX;
     }
-    return switch (activeRoutine.get().approvalPolicy()) {
+    return switch (approvalPolicy.get()) {
       case AUTO, ASK_BLUEPRINT -> Decision.ALLOW;
       case ASK_OUTBOUND ->
           permission.kind() == ChatItem.ToolKind.WEB

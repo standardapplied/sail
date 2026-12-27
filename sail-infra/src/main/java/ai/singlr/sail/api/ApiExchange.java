@@ -24,6 +24,9 @@ import java.util.Map;
  */
 final class ApiExchange {
 
+  /** User-facing remedy for unexpected internal server failures (never assumes CLI log access). */
+  static final String INTERNAL_REMEDY = "Try again, or tell whoever runs this server.";
+
   @FunctionalInterface
   interface Dispatch {
     ApiResponse run() throws Exception;
@@ -58,7 +61,7 @@ final class ApiExchange {
                       : new Result.Failure<>(
                           ErrorCode.INTERNAL,
                           "sail API request failed.",
-                          Remedy.of("Check sail API logs."),
+                          Remedy.of(INTERNAL_REMEDY),
                           null,
                           e)));
     } catch (Error e) {
@@ -73,7 +76,7 @@ final class ApiExchange {
                       new Result.Failure<>(
                           ErrorCode.INTERNAL,
                           "sail API request failed.",
-                          Remedy.of("Check sail API logs."),
+                          Remedy.of(INTERNAL_REMEDY),
                           null,
                           e)));
         }

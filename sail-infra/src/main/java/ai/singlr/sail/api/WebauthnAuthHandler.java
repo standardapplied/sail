@@ -105,13 +105,14 @@ public final class WebauthnAuthHandler implements HttpHandler, RouteTable {
           ApiResponse.error(
               new Result.Failure<>(ErrorCode.INVALID_REQUEST, e.getMessage(), null, null, e)));
     } catch (Exception e) {
+      ApiLog.unexpected(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath(), e);
       write(
           exchange,
           ApiResponse.error(
               new Result.Failure<>(
                   ErrorCode.INTERNAL,
                   "Passkey request failed.",
-                  Remedy.of("Check sail API logs."),
+                  Remedy.of(ApiExchange.INTERNAL_REMEDY),
                   null,
                   e)));
     } finally {

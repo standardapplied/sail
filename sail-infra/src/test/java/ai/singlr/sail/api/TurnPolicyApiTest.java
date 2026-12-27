@@ -429,6 +429,282 @@ class TurnPolicyApiTest {
     }
   }
 
+  @Test
+  void interactiveTurnsOnRoutineDeskAndRunThreadsInheritEnabledApprovalPolicy() {
+    try (var bench = new ThreadBench(tempDir)) {
+      var db = bench.chat.db;
+      var clock = bench.chat.clock;
+      var routines = new RoutineStore(db, clock);
+      var secrets = IntegrationSecrets.at(tempDir.resolve("desk-secrets.key"));
+      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
+      var policy =
+          new ChannelTurnPolicy(db, routines, integrations, bench.stores.messages(), clock);
+      var channelId = bench.acmeChannel.id();
+      var samId = bench.samId;
+
+      integrations.create(
+          samId,
+          new CreateIntegration(
+              "linear",
+              "Linear",
+              IntegrationKind.MCP_STDIO,
+              true,
+              Map.of("command", "npx"),
+              Map.of(),
+              Map.of("list_issues", ToolPolicy.AUTO),
+              true));
+
+      assertTrue(
+          ai.singlr.sail.routine.RoutineSummaries.approvalPolicyForThread(db, null).isEmpty());
+      assertTrue(
+          ai.singlr.sail.routine.RoutineSummaries.approvalPolicyForThread(db, "   ").isEmpty());
+
+      var deskRoutine =
+          routines
+              .create(
+                  samId,
+                  new CreateSpec(
+                      "chief-desk",
+                      "Chief of Staff",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      channelId,
+                      samId,
+                      "claude-code",
+                      "brief",
+                      ThreadMode.REUSE_THREAD,
+                      500L,
+                      ApprovalPolicy.ASK_OUTBOUND),
+                  true)
+              .value()
+              .routine();
+      var deskThreadId = deskRoutine.threadId();
+
+      assertEquals(
+          TurnPolicy.Decision.ALLOW,
+          policy.decide(deskThreadId, editPermission("edit-desk", "artifacts/hello-world.md")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(deskThreadId, commandPermission("cmd-desk")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX, policy.decide(deskThreadId, webPermission("web-desk")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(deskThreadId, mcpPermission("mcp-desk", "mcp__linear__list_issues")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(deskThreadId, new ChatItem.Plan("plan-desk", "c-plan", "plan", false)));
+
+      var newThreadRoutine =
+          routines
+              .create(
+                  samId,
+                  new CreateSpec(
+                      "chief-new",
+                      "Chief New",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      channelId,
+                      samId,
+                      "claude-code",
+                      "brief",
+                      ThreadMode.NEW_THREAD,
+                      500L,
+                      ApprovalPolicy.ASK_OUTBOUND),
+                  true)
+              .value()
+              .routine();
+      var claimed =
+          routines
+              .claimTriggered(newThreadRoutine.id(), "manual", false, clock.instant())
+              .orElseThrow();
+      var runThreadId =
+          bench
+              .stores
+              .threads()
+              .createThread(
+                  samId,
+                  channelId,
+                  "cl-chief-new",
+                  "Chief New",
+                  "brief",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of(),
+                  "claude-code")
+              .value()
+              .id();
+      routines.attachThread(claimed.run().id(), newThreadRoutine.id(), runThreadId, false);
+      policy.onTurnClosed(runThreadId, new TurnStore.Usage(5L, 5L, 0.01, 50L));
+      assertTrue(routines.activeRunForThread(runThreadId).isEmpty());
+
+      assertEquals(
+          TurnPolicy.Decision.ALLOW,
+          policy.decide(runThreadId, editPermission("edit-run", "artifacts/hello-world.md")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX, policy.decide(runThreadId, commandPermission("cmd-run")));
+
+      var disabledSpec =
+          new ai.singlr.sail.routine.RoutineTypes.UpdateSpec(
+              null, null, false, null, null, null, null, null, null, null, null, null, null);
+      routines.update(samId, deskRoutine.id(), disabledSpec, true);
+      routines.update(samId, newThreadRoutine.id(), disabledSpec, true);
+
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(deskThreadId, editPermission("edit-desk-off", "artifacts/hello-world.md")));
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(runThreadId, editPermission("edit-run-off", "artifacts/hello-world.md")));
+
+      var autoDesk =
+          routines
+              .create(
+                  samId,
+                  new CreateSpec(
+                      "auto-desk",
+                      "Auto Desk",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      channelId,
+                      samId,
+                      "claude-code",
+                      "auto",
+                      ThreadMode.REUSE_THREAD,
+                      500L,
+                      ApprovalPolicy.AUTO),
+                  true)
+              .value()
+              .routine();
+      assertEquals(
+          TurnPolicy.Decision.ALLOW,
+          policy.decide(
+              autoDesk.threadId(), editPermission("edit-auto", "artifacts/hello-world.md")));
+      assertEquals(
+          TurnPolicy.Decision.ALLOW,
+          policy.decide(
+              autoDesk.threadId(), mcpPermission("mcp-auto", "mcp__linear__list_issues")));
+      assertEquals(
+          TurnPolicy.Decision.ALLOW,
+          policy.decide(
+              autoDesk.threadId(), new ChatItem.Plan("plan-auto", "c-auto", "plan", false)));
+
+      var movedChannel =
+          bench.stores.channels().createChannel(samId, "ch-moved", "moved", "claude-code").value();
+      var autoRun =
+          routines.claimTriggered(autoDesk.id(), "manual", false, clock.instant()).orElseThrow();
+      routines.attachThread(autoRun.run().id(), autoDesk.id(), autoDesk.threadId(), true);
+      policy.onTurnClosed(autoDesk.threadId(), new TurnStore.Usage(1L, 1L, 0.01, 10L));
+      var oldAutoDeskThreadId = autoDesk.threadId();
+      routines.update(
+          samId,
+          autoDesk.id(),
+          new ai.singlr.sail.routine.RoutineTypes.UpdateSpec(
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              movedChannel.id(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null),
+          true);
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(
+              oldAutoDeskThreadId, editPermission("edit-detached", "artifacts/hello-world.md")),
+          "detached desk thread must not continue inheriting moved routine policy");
+
+      var askAllDesk =
+          routines
+              .create(
+                  samId,
+                  new CreateSpec(
+                      "strict-desk",
+                      "Strict Desk",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      channelId,
+                      samId,
+                      "claude-code",
+                      "strict",
+                      ThreadMode.REUSE_THREAD,
+                      500L,
+                      ApprovalPolicy.ASK_ALL),
+                  true)
+              .value()
+              .routine();
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(
+              askAllDesk.threadId(), editPermission("edit-strict", "artifacts/hello-world.md")));
+
+      var mentionedThread =
+          bench
+              .stores
+              .threads()
+              .createThread(
+                  samId,
+                  channelId,
+                  "cl-mention-human",
+                  "Ordinary Human Thread",
+                  "hi",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of(),
+                  "claude-code")
+              .value()
+              .id();
+      ai.singlr.sail.routine.RoutineSummaries.recordMentionRun(
+          routines,
+          autoDesk.id(),
+          mentionedThread,
+          RunStatus.COMPLETED,
+          0L,
+          "subscription",
+          "ok",
+          null,
+          clock.instant(),
+          clock.instant());
+      assertEquals(
+          TurnPolicy.Decision.ASK_INBOX,
+          policy.decide(
+              mentionedThread, editPermission("edit-mention-leak", "artifacts/hello-world.md")),
+          "a past @mention ledger row must not leak routine approval policy onto a human thread");
+    }
+  }
+
+  private static ChatItem.Permission editPermission(String id, String path) {
+    return new ChatItem.Permission(
+        id,
+        "call-" + id,
+        null,
+        ChatItem.ToolKind.EDIT,
+        "Write " + path,
+        null,
+        new ChatItem.Detail.Edit(
+            List.of(
+                new ChatItem.Change(
+                    ChatItem.ChangeKind.CHANGE, path, null, null, "# Hello\n", false, false))),
+        List.of(),
+        false);
+  }
+
   private static String mcpControlRequest(String requestId, String toolName) {
     return "{\"type\":\"control_request\",\"request_id\":\""
         + requestId

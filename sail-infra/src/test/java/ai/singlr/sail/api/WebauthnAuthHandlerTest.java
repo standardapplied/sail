@@ -160,8 +160,10 @@ class WebauthnAuthHandlerTest {
   @Test
   void registerStartMapsUnexpectedToInternal() throws Exception {
     startWith(new FakeCeremonies());
-    assertEquals(
-        500, post("/v1/auth/register/start", adminToken, "{\"fde\":\"boom\"}").statusCode());
+    var response = post("/v1/auth/register/start", adminToken, "{\"fde\":\"boom\"}");
+    assertEquals(500, response.statusCode());
+    var error = (Map<?, ?>) YamlUtil.parseMap(response.body()).get("error");
+    assertEquals(ApiExchange.INTERNAL_REMEDY, error.get("action"));
   }
 
   @Test
