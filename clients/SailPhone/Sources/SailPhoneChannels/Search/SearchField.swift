@@ -68,8 +68,10 @@ public struct SearchField: View {
             }
             .frame(width: lens, height: lens)
             .accessibilityHidden(true)
-            if let channel { token(channel) }
-            TextField(SearchWords.prompt, text: $text)
+            if let channel {
+                SearchChip(words: SearchWords.inChannel(channel), said: SearchWords.removeChannel(channel), id: "search-channel", action: everywhere)
+            }
+            TextField(SearchWords.prompt(.all), text: $text)
                 .sailText(.body)
                 .foregroundStyle(Color(look.text))
                 .focused(focused)
@@ -94,11 +96,21 @@ public struct SearchField: View {
             .foregroundStyle(Color(look.textTertiary))
     }
 
-    /// The channel it is narrowed to: `# app` and a cross, in a capsule on the field's well; tapped, every channel is searched.
-    private func token(_ name: String) -> some View {
-        Button(action: everywhere) {
+}
+
+/// What a search field is narrowed to, at its leading edge: its words (`# app`, "Threads") and a cross, in a capsule on the field's
+/// well, 44 to the finger; tapped, it lets go. To VoiceOver, `said`.
+struct SearchChip: View {
+    let words: String
+    let said: String
+    let id: String
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: Look.Space.xs) {
-                Text(SearchWords.inChannel(name)).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(1)
+                Text(words).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(1)
                 Image(systemName: Symbol.close.rawValue).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
             }
             .padding(.horizontal, Look.Space.s)
@@ -109,8 +121,8 @@ public struct SearchField: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel(SearchWords.removeChannel(name))
-        .accessibilityIdentifier("search-channel")
+        .accessibilityLabel(said)
+        .accessibilityIdentifier(id)
     }
 }
 

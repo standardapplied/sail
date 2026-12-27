@@ -121,8 +121,64 @@ struct SearchPersonRow: View, Equatable {
         }
     }
 
-    private var handle: some View {
-        Text(line.handle.text).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1)
+    @ViewBuilder private var handle: some View {
+        if !line.handle.text.isEmpty {
+            Text(line.handle.text).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1)
+        }
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.line == rhs.line
+    }
+}
+
+/// A knowledge file found: its kind's glyph in the slot, its name with the query marked and, beside it, quiet, whose it is and its
+/// folder, its age at the end; under them the server's snippet of its words, the query marked (one line, four at the accessibility
+/// sizes, where whose it is stands under the name).
+struct SearchKnowledgeRow: View, Equatable {
+    let line: SearchLines.Knowledge
+    @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+
+    var body: some View {
+        let stacked = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
+            HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
+                Image(systemName: line.symbol.rawValue)
+                    .sailSymbol(.m)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .frame(width: slot)
+                HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
+                    SearchMarkedText(line.name, style: .body, ink: look.text, marking: look.text)
+                        .lineLimit(stacked ? 3 : 1)
+                        .layoutPriority(1)
+                    if !stacked { place }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !stacked { SearchAge(age: line.age) }
+            }
+            VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
+                if let snippet = line.snippet {
+                    SearchMarkedText(snippet, style: .small, ink: look.textSecondary, marking: look.text)
+                        .lineLimit(stacked ? 4 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if stacked {
+                    HStack(spacing: Look.Space.s) {
+                        place
+                        SearchAge(age: line.age)
+                    }
+                }
+            }
+            .padding(.leading, slot + Look.Space.m)
+        }
+        .searchRow()
+        .accessibilityLabel(line.said)
+    }
+
+    private var place: some View {
+        Text(line.place).sailText(.micro).foregroundStyle(Color(look.textTertiary)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {

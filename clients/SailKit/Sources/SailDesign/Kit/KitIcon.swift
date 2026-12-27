@@ -29,6 +29,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case clock
     /// Unread threads.
     case bubble = "bubble.left"
+    /// Messages, as a search narrows to them: lines of text, apart from a thread's bubble.
+    case messages = "text.alignleft"
     case bell
     case archive = "archivebox"
     case leave = "rectangle.portrait.and.arrow.right"

@@ -3,9 +3,8 @@ import SailPanels
 /// What Search says, each once.
 enum SearchWords {
     static let title = "Search"
-    static let prompt = "Search"
     static let hintTitle = "Search your company"
-    static let hint = "Threads, messages and people in your channels."
+    static let hint = "Threads, messages, people and knowledge in your channels."
     static let recent = "Recent"
     static let clear = "Clear"
     static let clearSaid = "Clear recent searches"
@@ -16,14 +15,33 @@ enum SearchWords {
     static let cannotSearch = "Sail can’t search"
     static let refused = "Can’t search for that"
     static let everywhere = "Search all channels"
-    /// What All looks through, as the way out of a narrowed search says it: artifacts are not among it.
-    static let allKinds = "Search threads, messages and people"
+    /// The way out of a search narrowed to one kind that found nothing: the filter let go, everything searched.
+    static let allKinds = "Clear filter"
     static let tooLong = "Searches are at most 200 characters."
     static let moreFailed = "The next results did not load."
     static let copyHandle = "Copy handle"
     static let you = "You", youMark = "(you)"
     static let searchAgain = "Searches for it again"
     static let scopes = "Search in"
+    static let filters = "Search for"
+    static let narrows = "Searches only these"
+
+    static let loadingArtifacts = "Loading artifacts"
+
+    /// The head over a filter's newest before words.
+    static func latest(_ scope: SearchModel.Scope) -> String {
+        scope == .people ? name(scope) : "Recent " + name(scope).lowercased()
+    }
+
+    /// The field's placeholder: what it searches, the kind it is narrowed to where it is.
+    static func prompt(_ scope: SearchModel.Scope) -> String {
+        scope == .all ? "Search" : "Search " + name(scope).lowercased()
+    }
+
+    /// The chip in the field of a search narrowed to `scope`, to VoiceOver: what it is and what a tap does.
+    static func removeFilter(_ scope: SearchModel.Scope) -> String {
+        "Searching \(name(scope).lowercased()) only. Remove filter"
+    }
 
     /// A scope's chip, and its section's head.
     static func name(_ scope: SearchModel.Scope) -> String {
@@ -33,6 +51,7 @@ enum SearchWords {
         case .messages: "Messages"
         case .people: "People"
         case .artifacts: "Artifacts"
+        case .knowledge: "Knowledge"
         }
     }
 

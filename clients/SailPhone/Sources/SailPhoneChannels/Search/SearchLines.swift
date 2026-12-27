@@ -45,8 +45,26 @@ struct SearchLines: Equatable {
     struct Person: Equatable, Identifiable {
         let id: String
         let name: Marked
+        /// Their handle with its `@`; empty where none is known.
         let handle: Shown
         let you: Bool
+    }
+
+    /// A knowledge file found (WIRE.md 4zx): its kind's glyph, its name with the query marked, whose it is and its folder, the
+    /// server's snippet of its words on one line with the query marked, and when it last changed; whose it is opens its page.
+    struct Knowledge: Equatable, Identifiable {
+        let id: String
+        let scope: KnowledgeScope
+        let symbol: Symbol
+        let name: Marked
+        /// Whose it is ("Company", "Mine", "# sales"), then its folder where it is in one.
+        let place: String
+        let snippet: Marked?
+        let age: String
+
+        var said: String {
+            [name.text, place, snippet?.text, age].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        }
     }
 
     /// Cleaned words and the ranges of them a row marks.
@@ -66,6 +84,7 @@ struct SearchLines: Equatable {
     let messages: [Message]
     let people: [Person]
     let artifacts: [ArtifactRow]
+    let knowledge: [Knowledge]
 
     @MainActor
     init(
@@ -102,6 +121,25 @@ struct SearchLines: Equatable {
             )
         }
         artifacts = results.artifacts.map(artifact)
+        knowledge = results.knowledge.compactMap { found in Self.knowledge(found, query: query, age: age(found.updatedAt)) }
+    }
+
+    /// A knowledge file found as its row reads it; nil for one of a scope this app does not know, which opens nowhere.
+    static func knowledge(_ found: SearchKnowledge, query: String, age: String) -> Knowledge? {
+        guard let scope = KnowledgeScope(of: found) else { return nil }
+        let named = DiffFacts.split(found.path)
+        let whose: String
+        switch scope {
+        case .company: whose = KnowledgeWords.company
+        case .mine: whose = KnowledgeWords.mine
+        case .channel: whose = "# " + Shown(found.channelName ?? "", otherwise: "channel").text
+        }
+        let folder = Shown(named.folder, otherwise: "").text
+        let snippet = Marked(found.snippet, query: query)
+        return Knowledge(
+            id: found.id, scope: scope, symbol: KnowledgeKind.symbol(found.path), name: Marked(named.name, query: query, otherwise: found.path), place: folder.isEmpty ? whose : whose + " · " + folder,
+            snippet: snippet.text.isEmpty ? nil : snippet, age: age
+        )
     }
 
     /// A member's face as People and agents draws it.

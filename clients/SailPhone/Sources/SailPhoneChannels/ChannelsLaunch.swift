@@ -27,7 +27,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     /// Search opens with these words typed and asked; then, once they are found, these next words typed.
     public var search: String?
     public var searchNext: String?
-    /// Search opens on this scope (`threads`, `messages`, `people`, `artifacts`).
+    /// Search opens on this scope (`threads`, `messages`, `people`, `artifacts`, `knowledge`): on the tab, narrowed to that kind with
+    /// the field focused, as its tile leaves it.
     public var searchScope: String?
     /// Searches the person made before, newest first, kept as Search opens.
     public var searchRecents: [String] = []
