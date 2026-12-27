@@ -194,6 +194,29 @@ public struct KnowledgeLevel: Codable, Equatable, Sendable {
     }
 }
 
+/// How many active files each scope the caller reads holds (WIRE.md 4zw, AA5): the company's, the caller's own, and each channel that
+/// holds any (a channel left out holds none).
+public struct KnowledgeCounts: Codable, Equatable, Sendable {
+    public let company: Int
+    public let person: Int
+    public let channels: [String: Int]
+
+    public init(company: Int, person: Int, channels: [String: Int] = [:]) {
+        self.company = company
+        self.person = person
+        self.channels = channels
+    }
+
+    /// The files `scope` holds.
+    public func count(_ scope: KnowledgeScope) -> Int {
+        switch scope {
+        case .company: company
+        case .mine: person
+        case let .channel(id): channels[id] ?? 0
+        }
+    }
+}
+
 /// A knowledge file read, whole or a window of its lines: the file, its words in the window (`startLine` to `endLine`, counted from 1),
 /// how many lines it holds, and whether the window left lines out. A windowed read is the file's lines joined by `\n`, its final line
 /// break dropped; an exact one (`raw`, WIRE.md 4zw AA6) is the stored bytes verbatim, CRLF and a final line break kept, and is what an
@@ -526,6 +549,13 @@ extension Endpoint where Response == KnowledgeLevel {
         asked.append(("limit", limit.map(String.init)))
         asked.append(("cursor", cursor))
         return Self(.get, Route.knowledge, query: asked)
+    }
+}
+
+extension Endpoint where Response == KnowledgeCounts {
+    /// How many files each scope the caller reads holds.
+    public static var knowledgeCounts: Self {
+        Self(.get, Route.knowledge + ["counts"])
     }
 }
 

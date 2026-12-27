@@ -233,6 +233,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "environment-template-take-over": { try wrote(try await $0.send(try .template(.takeOver(from: try sent("environment-template-take-over", "from")), channel: environed))) },
     "knowledge-list": { try wrote(try await $0.send(.knowledge(.channel(knowing)))) },
     "knowledge-list-depth1": { try wrote(try await $0.send(.knowledgeLevel(.company))) },
+    "knowledge-counts": { try wrote(try await $0.send(.knowledgeCounts)) },
     "knowledge-file-read": { try wrote(try await $0.send(.knowledgeFile(knownFile))) },
     "knowledge-file-read-raw": { try wrote(try await $0.send(.exactKnowledgeFile(knownFile))) },
     "knowledge-file-created": {

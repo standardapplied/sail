@@ -118,6 +118,13 @@ import Testing
         #expect(deeper == "/v1/knowledge?scope=channel&channel_id=c1&prefix=docs/&depth=1&limit=200&cursor=c2")
     }
 
+    /// How many files each scope holds (WIRE.md 4zw, AA5): the company's and the caller's own, and each channel holding any.
+    @Test func theCountsSayEachScopesFiles() async throws {
+        let counts = try await client("knowledge-counts").send(.knowledgeCounts)
+        #expect(counts.company == 3 && counts.person == 1 && counts.channels == [channel: 2])
+        #expect(counts.count(.company) == 3 && counts.count(.mine) == 1 && counts.count(.channel(channel)) == 2 && counts.count(.channel("gone")) == 0)
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

@@ -81,6 +81,18 @@ import Testing
         #expect(KnowledgeScopes.name(.channel("c1"), channels: [deals]) == "# deals" && KnowledgeScopes.name(.mine, channels: []) == "Mine")
     }
 
+    /// The card says a scope's count where it holds files, and nothing where it holds none or the counts are not read (WIRE.md 4zw, AA5).
+    @Test func theCardSaysAScopesCountOnlyWhereItHoldsFiles() throws {
+        let counts = try recorded("knowledge-counts", .knowledgeCounts)
+        let deals = Channel(id: "00000000-0000-7000-8000-000000000182", name: "deals", agentsPaused: false, unread: false)
+        let app = Channel(id: "c2", name: "app", agentsPaused: false, unread: false)
+        let counted = KnowledgeScopes(channels: [deals, app], current: .company, counts: counts)
+        #expect(counted.groups.map { $0.map(\.value) } == [["3", "1"], ["2", nil]])
+        let empty = KnowledgeScopes(channels: [deals], current: .company, counts: KnowledgeCounts(company: 0, person: 1_204))
+        #expect(empty.groups.map { $0.map(\.value) } == [[nil, "1,204"], [nil]])
+        #expect(KnowledgeScopes(channels: [deals], current: .company).groups.joined().allSatisfy { $0.value == nil })
+    }
+
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
         #expect(!KnowledgeReach(role: .known(.viewer)).writes(protected: false))
         #expect(KnowledgeReach(role: .known(.admin)).writes(protected: true))

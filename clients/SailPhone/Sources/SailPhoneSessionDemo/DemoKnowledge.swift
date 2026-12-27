@@ -60,6 +60,7 @@ public struct DemoKnowledge: DemoScript {
         switch (request.method, path) {
         case (.get, "/v1/knowledge"): return await list(query)
         case (.get, "/v1/knowledge/grep"): return grep(query)
+        case (.get, "/v1/knowledge/counts"): return counts()
         case (.put, "/v1/knowledge/file"): return await write(request, goldens)
         default: break
         }
@@ -93,6 +94,14 @@ public struct DemoKnowledge: DemoScript {
             let found = words.map { (typed: String) -> [File] in held.filter { $0.path.lowercased().contains(typed) || $0.text.lowercased().contains(typed) } } ?? held
             return object(["files": found.sorted { $0.path < $1.path }.map(row)])
         }
+    }
+
+    /// How many files each scope holds (WIRE.md 4zw, AA5): the demo's channel files are the first channel's.
+    private func counts() -> HTTPResponse {
+        let held = mode == .full ? Self.files : []
+        let count = { (scope: String) -> Int in held.filter { $0.scope == scope }.count }
+        let channels = count("channel") > 0 ? [Self.channel: count("channel")] : [:]
+        return object(["company": count("company"), "person": count("person"), "channels": channels])
     }
 
     /// One level under `prefix` (WIRE.md 4zw, AA3): the folders right under it, each counted at any depth and protected where every

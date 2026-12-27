@@ -172,4 +172,18 @@ import Testing
         ]
         #expect(KnowledgeHistoryScreen.agents(members) == ["codex", "chief"])
     }
+
+    /// The counts are read when the card comes up, again on a change while it is up, and never while it is down.
+    @Test func theCountsAreReadWhileTheCardIsUpAndOnAChange() async {
+        let (hub, server) = served()
+        hub.counts.show()
+        #expect(await eventually { hub.counts.counts != nil })
+        #expect(hub.counts.counts == KnowledgeCounts(company: 14, person: 2, channels: [DemoCompany.recordedChannel: 3]))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_x", scope: .known(.person), path: "x.md", revision: 1)]))
+        #expect(await eventually { await asked(server, "/v1/knowledge/counts") == 2 })
+        hub.counts.hide()
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_y", scope: .known(.person), path: "y.md", revision: 1)]))
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(await asked(server, "/v1/knowledge/counts") == 2, "nothing is read while the card is down")
+    }
 }

@@ -17,10 +17,13 @@ public final class KnowledgeHub {
     private var files: [Weak<KnowledgeFileRead>] = []
     private weak var watched: PhoneSession?
     private var subscription: Subscription?
+    /// How many files each scope holds, read while the card of whose knowledge to show is up.
+    let counts: KnowledgeCountsRead
 
     /// `reach` is the server as the signed-in person, nil while no one is.
     public init(reach: @escaping @MainActor () -> SailClient?) {
         self.reach = reach
+        counts = KnowledgeCountsRead(reach: reach)
     }
 
     /// Listens to `session`'s knowledge changes, once however many pages ask; another session in place of the one listened to.
@@ -68,6 +71,7 @@ public final class KnowledgeHub {
 
     /// What the stream told: the folders and files it touches read again; every one after a break.
     func told(_ told: KnowledgeTold) {
+        if told.afterBreak || !told.changes.isEmpty { counts.changed() }
         if told.afterBreak {
             for folder in folders.compactMap(\.held) { folder.refresh() }
             for file in files.compactMap(\.held) { file.refresh() }
@@ -97,6 +101,58 @@ public final class KnowledgeHub {
             for file in files.compactMap(\.held) where file.id == change.id {
                 if change.deleted { file.gone() } else if change.revision != file.revision { file.refresh() }
             }
+        }
+    }
+}
+
+/// How many files each scope holds (WIRE.md 4zw, AA5), as the card of whose knowledge to show says them: read once each time the card
+/// comes up, and again when the stream says knowledge changed while it is up; never while it is down. A read that fails leaves the
+/// counts unsaid. One read at a time: one asked while another is out is made once it answers.
+@MainActor @Observable
+final class KnowledgeCountsRead {
+    private(set) var counts: KnowledgeCounts?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var shown = false
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var owed = false
+
+    init(reach: @escaping @MainActor () -> SailClient?) {
+        self.reach = reach
+    }
+
+    /// The card came up: the counts are read.
+    func show() {
+        shown = true
+        read()
+    }
+
+    /// The card went down: nothing is read until it comes up again.
+    func hide() {
+        shown = false
+    }
+
+    /// Knowledge changed: read again where the card is up.
+    func changed() {
+        if shown { read() }
+    }
+
+    private func read() {
+        guard !reading else {
+            owed = true
+            return
+        }
+        guard let client = reach() else { return }
+        reading = true
+        Task {
+            repeat {
+                owed = false
+                do throws(SailError) {
+                    counts = try await client.send(.knowledgeCounts)
+                } catch {
+                    counts = nil
+                }
+            } while owed && shown
+            reading = false
         }
     }
 }

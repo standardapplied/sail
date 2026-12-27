@@ -233,7 +233,8 @@ public struct KnowledgeReach: Equatable, Sendable {
 }
 
 /// Whose knowledge the page can show, as its title's card lists it: the company's and the person's own, then each of their channels in
-/// the order they are listed; the one shown marked. A file count is said nowhere: no list read gives one without a read per scope.
+/// the order they are listed; the one shown marked; each with how many files it holds where the counts are read (WIRE.md 4zw, AA5) and
+/// it holds any, else nothing.
 public struct KnowledgeScopes: Equatable, Sendable {
     public struct Item: Equatable, Identifiable, Sendable {
         public let id: String
@@ -241,20 +242,19 @@ public struct KnowledgeScopes: Equatable, Sendable {
         public let title: String
         public let symbol: Symbol
         public let isCurrent: Bool
+        public let value: String?
     }
 
     /// The company and the person's own, then the channels.
     public let groups: [[Item]]
 
-    public init(channels: [Channel], current: KnowledgeScope) {
-        let first = [
-            Item(id: Self.id(.company), scope: .company, title: KnowledgeWords.company, symbol: .company, isCurrent: current == .company),
-            Item(id: Self.id(.mine), scope: .mine, title: KnowledgeWords.mine, symbol: .lock, isCurrent: current == .mine),
-        ]
-        let listed = channels.map { (channel: Channel) -> Item in
-            let scope = KnowledgeScope.channel(channel.id)
-            return Item(id: Self.id(scope), scope: scope, title: channel.name, symbol: .hash, isCurrent: current == scope)
+    public init(channels: [Channel], current: KnowledgeScope, counts: KnowledgeCounts? = nil) {
+        func item(_ scope: KnowledgeScope, _ title: String, _ symbol: Symbol) -> Item {
+            let count = counts?.count(scope) ?? 0
+            return Item(id: Self.id(scope), scope: scope, title: title, symbol: symbol, isCurrent: current == scope, value: count > 0 ? count.formatted() : nil)
         }
+        let first = [item(.company, KnowledgeWords.company, .company), item(.mine, KnowledgeWords.mine, .lock)]
+        let listed = channels.map { (channel: Channel) -> Item in item(.channel(channel.id), channel.name, .hash) }
         groups = listed.isEmpty ? [first] : [first, listed]
     }
 
