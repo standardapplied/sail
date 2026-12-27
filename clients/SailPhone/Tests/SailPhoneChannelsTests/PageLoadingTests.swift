@@ -23,7 +23,7 @@ struct PageLoadingTests {
     }
 
     @Test func eachPagesSkeletonIsTheShapeOfWhatTakesItsPlace() {
-        #expect(ChannelPage.skeleton == [.head, .thread, .thread, .thread, .thread] && ChannelPage.paging == [.thread, .thread])
+        #expect(ChannelPage.skeleton == [TouchSkeletonRow](repeating: .authored, count: 5) && ChannelPage.paging == [.authored, .authored])
         #expect(AcrossFacts.skeleton == [TouchSkeletonRow](repeating: .thread, count: SkeletonMeasure.most) && AcrossFacts.paging == [.thread, .thread])
         #expect(ChatThreadView.skeleton == [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)])
         #expect(ChatThreadView.skeleton.count <= SkeletonMeasure.most)
