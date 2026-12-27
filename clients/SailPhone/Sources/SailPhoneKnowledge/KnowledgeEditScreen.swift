@@ -348,7 +348,11 @@ struct KnowledgeEditScreen: View {
             guard let held = draft.wrappedValue, !held.changed || held.step == .saving else { return }
             draft.wrappedValue?.touch()
         }
-        made.saves = { save() }
+        made.saves = { [draft = $draft, editing = made] in
+            guard draft.wrappedValue?.saves == true, Self.sends(editing) else { return }
+            save()
+        }
+        made.returned = { [draft = $draft] words in draft.wrappedValue?.returned(to: words) }
         editing = made
         let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
         Task {

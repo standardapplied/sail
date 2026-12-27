@@ -145,6 +145,13 @@ final class MarkdownLayoutManager: WellLayoutManager, NSLayoutManagerDelegate {
     }
 }
 
+/// Refuses every drop of text into the editor: a drop is not an edit the editor can answer before it lands (drag text out still works).
+final class MarkdownDrops: NSObject, UITextDropDelegate {
+    func textDroppableView(_: UIView & UITextDroppable, proposalForDrop _: UITextDropRequest) -> UITextDropProposal {
+        UITextDropProposal(operation: .forbidden)
+    }
+}
+
 /// The editor's text view: TextKit 1 over ``MarkdownLayoutManager``, plain words in and out (a paste is the pasteboard's words, never
 /// rich text), its own undo (so a mode's change keeps the steps, and nothing typed elsewhere is undone here), and the keys of the
 /// registry for bold, italic, a link, code and save on a hardware keyboard.
@@ -179,6 +186,8 @@ final class MarkdownTextView: UITextView {
         smartInsertDeleteType = .no
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
+        writingToolsBehavior = .none
+        textDropDelegate = MarkdownTextView.drops
         accessibilityIdentifier = "knowledge-editor"
     }
 
@@ -220,12 +229,44 @@ final class MarkdownTextView: UITextView {
         type(words)
     }
 
-    /// A cut copies the selection and asks the editor for its deletion, as Backspace over it does.
+    /// Whether the words are shown as rich text (their marks hidden): what a copy and a cut put on the pasteboard is then the words
+    /// shown, plain, never a fragment of Markdown whose marks would not pair when pasted back.
+    var rich = true
+
+    /// The selection's words as copied: the words shown, the marks the editor hides left out, in rich text; the Markdown itself in
+    /// Markdown text.
+    func copied(_ selection: NSRange) -> String {
+        guard rich else { return textStorage.mutableString.substring(with: selection) }
+        let shown = NSMutableString(string: textStorage.mutableString.substring(with: selection))
+        var hidden: [NSRange] = []
+        textStorage.enumerateAttribute(MarkdownKey.hidden, in: selection) { value, range, _ in
+            if value != nil { hidden.append(NSRange(location: range.location - selection.location, length: range.length)) }
+        }
+        for range in hidden.reversed() {
+            shown.replaceCharacters(in: range, with: "")
+        }
+        return shown as String
+    }
+
+    override func copy(_ sender: Any?) {
+        guard selectedRange.length > 0 else { return }
+        UIPasteboard.general.string = copied(selectedRange)
+    }
+
+    /// A cut copies the selection's words as shown and asks the editor for its deletion, as Backspace over it does.
     override func cut(_ sender: Any?) {
         let selection = selectedRange
         guard selection.length > 0 else { return }
-        UIPasteboard.general.string = textStorage.mutableString.substring(with: selection)
-        if asks(selection, "") { super.cut(sender) }
+        UIPasteboard.general.string = copied(selection)
+        if asks(selection, "") { replace(selection) }
+    }
+
+    /// The selection taken as the text view's own deletion, the editor having left it to it.
+    private func replace(_ selection: NSRange) {
+        guard let start = position(from: beginningOfDocument, offset: selection.location), let end = position(from: start, offset: selection.length),
+              let range = textRange(from: start, to: end)
+        else { return }
+        replace(range, withText: "")
     }
 
     /// `words` typed over the selection, asked of the editor first (a call of `insertText` from code does not ask the delegate as
@@ -240,6 +281,7 @@ final class MarkdownTextView: UITextView {
     }
 
     static let keys: [KeyAction] = [.bold, .italic, .link, .code, .save]
+    static let drops = MarkdownDrops()
 
     override var keyCommands: [UIKeyCommand]? {
         Self.keys.map { (action: KeyAction) -> UIKeyCommand in

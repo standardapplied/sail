@@ -223,22 +223,34 @@ public struct MarkdownEditor {
         let forward = caret >= previous.location
         switch marks.role {
         case .underline, .rule:
-            if forward, index + 1 < outline.lines.count { return NSRange(location: outline.lines[index + 1].start, length: 0) }
-            if index > 0 { return NSRange(location: outline.lines[index - 1].end, length: 0) }
-            return selection
+            if forward, index + 1 < outline.lines.count {
+                let next = NSRange(location: outline.lines[index + 1].start, length: 0)
+                return snap(next, from: NSRange(location: outline.lines[index].start, length: 0))
+            }
+            if !forward, index > 0 { return NSRange(location: outline.lines[index - 1].end, length: 0) }
+            return NSRange(location: forward ? marks.line.end : marks.line.start, length: 0)
         default:
             break
         }
-        if marks.lead.length > 0, caret >= marks.lead.location, caret < NSMaxRange(marks.lead) {
-            return NSRange(location: NSMaxRange(marks.lead), length: 0)
+        let leadEnd = NSMaxRange(marks.lead)
+        let back = !forward && index > 0 ? NSRange(location: outline.lines[index - 1].end, length: 0) : NSRange(location: leadEnd, length: 0)
+        if marks.lead.length > 0, caret >= marks.lead.location, caret < leadEnd {
+            guard back.location == leadEnd else { return back }
+            return snap(back, from: NSRange(location: marks.lead.location, length: 0))
         }
         for span in marks.spans where span.kind == .escape && caret == NSMaxRange(span.open) {
             let ahead = forward && previous.location <= span.open.location
             return NSRange(location: ahead ? NSMaxRange(span.words) : span.open.location, length: 0)
         }
+        if marks.spans.contains(where: { $0.kind == .escape && $0.open.location == caret }) { return selection }
         let runs = Self.merged(marks.hidden)
         for run in runs where run.location < caret && caret < NSMaxRange(run) {
-            return NSRange(location: forward ? NSMaxRange(run) : run.location, length: 0)
+            if forward {
+                let end = NSMaxRange(run)
+                if let escape = marks.spans.first(where: { $0.kind == .escape && NSMaxRange($0.open) == end }) { return NSRange(location: escape.open.location, length: 0) }
+                return NSRange(location: end, length: 0)
+            }
+            return run.location <= leadEnd && marks.lead.length > 0 ? back : NSRange(location: run.location, length: 0)
         }
         if let run = runs.first(where: { NSMaxRange($0) == caret }), marks.spans.contains(where: { Self.styled($0) && $0.close.location == run.location }) {
             let stepping = previous.location >= run.location && previous.location <= caret
@@ -268,9 +280,14 @@ public struct MarkdownEditor {
 
     /// Bold, italic or code on or off: off where the selection stands in a run of it (its marks taken away, its words kept), or,
     /// for a collapsed caret at the run's end, the caret stepped out past its closing marks so what is typed next is plain; on, the
-    /// selection's words wrapped in the file's marker (the word at a collapsed caret, or a pair to type between); code across lines
-    /// is a fence round them where every line is plain words.
+    /// selection's words wrapped in the file's marker (the word at a collapsed caret); code across lines is a fence round them where
+    /// every line is plain words. Nil for a collapsed caret in no word: the style waits for what is typed next
+    /// (``typing(_:at:styled:)``), so no empty marks are ever put in.
     public func toggle(_ style: MarkdownInlineStyle, _ selection: NSRange) -> MarkdownChange? {
+        acted(toggling(style, whole(selection)))
+    }
+
+    private func toggling(_ style: MarkdownInlineStyle, _ selection: NSRange) -> MarkdownChange? {
         let kind: MarkdownSpan.Kind = style == .bold ? .strong : style == .italic ? .emphasis : .code
         let range = lines(selection)
         if range.count == 1, let span = marks(range.lowerBound).spans.first(where: { $0.kind == kind && Self.covers(selection, $0) }) {
@@ -290,10 +307,7 @@ public struct MarkdownEditor {
         guard words.location >= NSMaxRange(marks.lead) || marks.lead.length == 0 else { return nil }
         let mark = marker(style, around: words)
         let length = (mark as NSString).length
-        if words.length == 0 {
-            let edit = MarkdownEdit(range: NSRange(location: selection.location, length: 0), text: mark + mark)
-            return MarkdownChange(edits: [edit], selection: NSRange(location: selection.location + length, length: 0))
-        }
+        if words.length == 0 { return nil }
         let edits = [MarkdownEdit(range: NSRange(location: words.location, length: 0), text: mark), MarkdownEdit(range: NSRange(location: NSMaxRange(words), length: 0), text: mark)]
         let moved = selection.length == 0 ? NSRange(location: selection.location + length, length: 0) : NSRange(location: words.location + length, length: words.length)
         let change = MarkdownChange(edits: edits, selection: moved)
@@ -338,6 +352,18 @@ public struct MarkdownEditor {
             out.replaceCharacters(in: range, with: "")
         }
         return out as String
+    }
+
+    /// `words` typed at a collapsed caret in the styles waiting for them: wrapped in the file's marks, the caret after the words,
+    /// inside the marks, so typing goes on in those styles.
+    public func typing(_ words: String, at selection: NSRange, styled styles: [MarkdownInlineStyle]) -> MarkdownChange {
+        let at = NSRange(location: selection.location, length: 0)
+        let marks = styles.map { marker($0, around: at) }
+        let open = marks.joined(), close = marks.reversed().joined()
+        let typed = broken(words)
+        let edit = MarkdownEdit(range: at, text: open + typed + close)
+        let caret = at.location + (open as NSString).length + (typed as NSString).length
+        return kept(MarkdownChange(edits: [edit], selection: NSRange(location: caret, length: 0)), typed: true)
     }
 
     /// Whether `selection` stands in `span`: inside its words, or over the whole of it, marks and all.
@@ -498,6 +524,10 @@ public struct MarkdownEditor {
     /// kept); else the selection's words (or the word at the caret) linked, or the address itself put in as a link. A reference
     /// link's address is in its definition and is not rewritten here.
     public func link(_ address: String, _ selection: NSRange) -> MarkdownChange? {
+        acted(linking(address, whole(selection)))
+    }
+
+    private func linking(_ address: String, _ selection: NSRange) -> MarkdownChange? {
         let written = Self.written(address)
         if let span = linkSpan(selection) {
             guard span.kind == .link, let at = span.target else { return nil }
@@ -513,11 +543,13 @@ public struct MarkdownEditor {
         if words.length == 0 {
             let link = "[" + address + "](" + written + ")"
             let edit = MarkdownEdit(range: NSRange(location: selection.location, length: 0), text: link)
-            return MarkdownChange(edits: [edit], selection: NSRange(location: selection.location + (link as NSString).length, length: 0))
+            let change = MarkdownChange(edits: [edit], selection: NSRange(location: selection.location + (link as NSString).length, length: 0))
+            return kept(change, typed: true).edits.isEmpty ? nil : change
         }
         let tail = "](" + written + ")"
         let edits = [MarkdownEdit(range: NSRange(location: words.location, length: 0), text: "["), MarkdownEdit(range: NSRange(location: NSMaxRange(words), length: 0), text: tail)]
-        return MarkdownChange(edits: edits, selection: NSRange(location: NSMaxRange(words) + 1 + (tail as NSString).length, length: 0))
+        let change = MarkdownChange(edits: edits, selection: NSRange(location: NSMaxRange(words) + 1 + (tail as NSString).length, length: 0))
+        return keepsWords(change, lines: lines(selection)) ? change : nil
     }
 
     /// An address as a link's destination is written: trimmed, and in angle brackets where it holds a space or a bracket.

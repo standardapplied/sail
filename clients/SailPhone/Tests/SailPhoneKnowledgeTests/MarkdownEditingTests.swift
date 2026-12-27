@@ -2,6 +2,7 @@ import Foundation
 import SailDesign
 import SailPanels
 @testable import SailPhoneKnowledge
+import SwiftUI
 import Testing
 import UIKit
 
@@ -123,7 +124,7 @@ import UIKit
         let (editing, _) = await opened("x **bold** y")
         editing.view.selectedRange = NSRange(location: 6, length: 5)
         editing.view.type("Z\nnew")
-        #expect(editing.text == "x **boZ\nnew**y")
+        #expect(editing.text == "x **boZ**\n**new**y")
     }
 
     /// Typing the editor makes (Return in a list, words on a blank line, Backspace lowering a heading) mixed with acts: undone step by
@@ -182,6 +183,55 @@ import UIKit
     @Test func voiceOverReadsNoHiddenMark() async {
         let (editing, _) = await opened("# Head\n\n**bold** [l](u)")
         #expect(editing.view.accessibilityValue == "Head\n\nbold l")
+    }
+
+    @Test func boldWaitsForWordsAndPutsInNoEmptyMarks() async {
+        let (editing, _) = await opened("a ")
+        editing.view.selectedRange = NSRange(location: 2, length: 0)
+        editing.perform(.bold)
+        #expect(editing.text == "a " && editing.state.bold)
+        editing.view.type("x")
+        #expect(editing.text == "a **x**")
+        editing.view.type(" ")
+        #expect(editing.text == "a **x** " && !editing.state.bold)
+        editing.perform(.bold)
+        editing.perform(.bold)
+        #expect(editing.text == "a **x** ", "on and off again with nothing typed puts nothing in")
+    }
+
+    @Test func aCopyIsTheWordsShownAndACutTakesThemSafely() async {
+        let (editing, _) = await opened("a **bold** b")
+        editing.view.selectedRange = NSRange(location: 4, length: 5)
+        #expect(editing.view.copied(editing.view.selectedRange) == "bold")
+        await editing.show(.text)
+        #expect(editing.view.copied(NSRange(location: 4, length: 5)) == "bold*")
+    }
+
+    @Test func anEditTheEditorDidNotAnswerIsHeldToTheRule() async {
+        let (editing, _) = await opened("a *em* b")
+        editing.view.textStorage.replaceCharacters(in: NSRange(location: 3, length: 0), with: " ")
+        editing.view.delegate?.textViewDidChange?(editing.view)
+        #expect(editing.text == "a  *em* b")
+    }
+
+    @Test func theEditorIsLetGoWhenItsPageGoes() async {
+        weak var gone: MarkdownEditing?
+        do {
+            let editing = MarkdownEditing(mode: .rich)
+            gone = editing
+            let host = MarkdownEditorHost(editing: editing, bar: UIHostingController(rootView: AnyView(MarkdownBarStack(editing: editing))))
+            host.teardown()
+        }
+        turn()
+        #expect(gone == nil)
+    }
+
+    @Test func anEmptyAnswerIsNoStepOfTheUndo() async {
+        let (editing, _) = await opened("ab")
+        editing.view.selectedRange = NSRange(location: 0, length: 0)
+        editing.view.deleteBackward()
+        turn()
+        #expect(!editing.canUndo && editing.text == "ab")
     }
 }
 

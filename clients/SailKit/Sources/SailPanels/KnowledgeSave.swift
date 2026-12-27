@@ -120,6 +120,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
     /// What the person typed; setting it marks the draft changed.
     public var text: String {
         didSet {
+            guard !oldValue.utf8.elementsEqual(text.utf8) else { return }
             version += 1
             if !edited { edited = true }
         }
@@ -157,6 +158,14 @@ public struct KnowledgeDraft: Equatable, Sendable {
     public mutating func touch() {
         version += 1
         if !edited { edited = true }
+    }
+
+    /// The editor's undo came back to a step: where its words are the file's bytes as last read or saved, nothing is left to save.
+    /// Asked only when an undo or a redo lands, so no keystroke compares the whole text.
+    public mutating func returned(to words: String) {
+        guard step == .editing, words.utf8.elementsEqual(original.utf8) else { return }
+        text = words
+        edited = false
     }
 
     /// The person typed something.
