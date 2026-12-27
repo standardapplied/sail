@@ -10,7 +10,7 @@ import SwiftUI
 
 /// What a channel's board shows of the store, apart from how it draws: being read (the board not held for this channel, or held
 /// with no card yet and no failure), its first read failed, empty, or its list (``BoardList``), with whether a later read failed.
-struct BoardPage {
+struct BoardScreen {
     enum Phase: Equatable {
         case loading
         case failed(String, again: Bool)
@@ -22,8 +22,9 @@ struct BoardPage {
     let list: BoardList
     /// A read of a further page failed: said at the list's foot, with Try again.
     let pageFailed: Bool
-    /// The next page to ask as the list's foot shows, by how many cards are held: it moves on with every page read.
-    let paging: Int?
+    /// The next page to ask as the list's foot shows, by the server's token: it moves on with every page read, whatever the page
+    /// brought.
+    let paging: String?
 
     @MainActor
     init(_ store: SessionStore, channel: String, doneOpen: Bool) {
@@ -36,7 +37,7 @@ struct BoardPage {
         let failed = store.failed[.board(scope)] ?? store.failed[.cards(scope)]
         list = BoardList(cards: cards, more: board.more, doneOpen: doneOpen, said: Self.said(store, channel, cards, me: me))
         pageFailed = board.isRead && failed != nil && board.more
-        paging = pageFailed || !list.pages ? nil : cards.count
+        paging = pageFailed || !list.pages ? nil : board.nextPage
         if cards.isEmpty, !board.isRead {
             phase = failed.map { .failed($0.description, again: $0.mayTryAgain) } ?? .loading
         } else {
@@ -73,7 +74,7 @@ struct BoardPage {
 /// A channel's board, its second view: one list of its tasks under the heads of their stages in the server's order (Ready, In
 /// progress, In review, then Done folded behind its count), a stage with no task not drawn; each row the task's thread, which it opens.
 /// It reads the board as it shows and the next page as its foot shows, and the stream keeps it true through the store. Pulled, it reads
-/// its first page again.
+/// its first page again, the cards standing until it answers.
 struct ChannelBoardView: View {
     let session: PhoneSession
     let channel: String
@@ -83,21 +84,22 @@ struct ChannelBoardView: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
 
     var body: some View {
         Watching(session, [.board, .threads, .me, .connection]) { store in
-            content(BoardPage(store, channel: channel, doneOpen: doneOpen))
+            content(BoardScreen(store, channel: channel, doneOpen: doneOpen))
         }
         .task(id: channel) { session.store.open(board: .channel(channel)) }
         .accessibilityIdentifier("board-screen")
     }
 
     @ViewBuilder
-    private func content(_ page: BoardPage) -> some View {
+    private func content(_ page: BoardScreen) -> some View {
         switch page.phase {
         case .loading:
             ScrollView {
-                TouchLoader(rows: BoardPage.skeleton, waitsOn: PanelWords.waitingForServer, said: TaskWords.reading) { arrived = true }
+                TouchLoader(rows: BoardScreen.skeleton, waitsOn: PanelWords.waitingForServer, said: TaskWords.reading) { arrived = true }
             }
         case let .failed(why, again):
             BoardMessage(title: PanelWords.cannotList, words: why, action: again ? Said.tryAgain : nil) { retry() }
@@ -111,7 +113,7 @@ struct ChannelBoardView: View {
         }
     }
 
-    private func list(_ page: BoardPage) -> some View {
+    private func list(_ page: BoardScreen) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(page.list.items) { item($0) }
@@ -125,14 +127,14 @@ struct ChannelBoardView: View {
                     }
                     .buttonStyle(.plain)
                 } else if let token = page.paging {
-                    TouchSkeletonRows(rows: BoardPage.paging)
+                    TouchSkeletonRows(rows: BoardScreen.paging)
                         .task(id: token) { session.store.moreCards() }
                 }
             }
             .padding(.bottom, Look.Space.xl)
             .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: page.list.items)
         }
-        .refreshable { session.store.retry(.board(.channel(channel))) }
+        .refreshable { session.store.readBoardAgain() }
     }
 
     @ViewBuilder
@@ -156,7 +158,7 @@ struct ChannelBoardView: View {
                 Text(TaskWords.showDone(count))
                     .sailText(.label)
                     .foregroundStyle(Color(look.textSecondary))
-                    .padding(.leading, ThreadRowMeasure.inset + ThreadRowMeasure.markSlot + ThreadRowMeasure.markGap)
+                    .padding(.leading, ThreadRowMeasure.inset + slot + ThreadRowMeasure.markGap)
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                     .contentShape(Rectangle())
             }

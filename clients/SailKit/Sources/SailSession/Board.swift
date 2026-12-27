@@ -96,6 +96,12 @@ public struct Board: Equatable, Sendable {
         next != nil
     }
 
+    /// The token of the page after those held, as the server gave it; none after the last. A screen asks for the next page each time
+    /// it changes, so a page that brings no card it shows still moves the list on.
+    public var nextPage: String? {
+        next
+    }
+
     /// The cards held, in the board's order, each with the tasks it waits for that are not done.
     public var cards: [BoardCard] {
         threads.map { BoardCard(thread: $0, blockedBy: blockers(of: $0.task)) }

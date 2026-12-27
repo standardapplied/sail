@@ -67,19 +67,21 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
 
 /// A field of a thread's task a person may change, where the server takes it from them (WIRE.md section 4g): who is accountable, the
 /// accountable person's; whom it waits on, the claimant's or the accountable person's while it is neither done nor dropped; what it
-/// waits for, the accountable person's. Handing the task on once the accountable person has left the thread is anyone's who can post,
-/// which the app does not know of a thread: it offers it to the accountable person alone, and the server says the rest.
+/// waits for, the accountable person's, and no one's on a restricted thread, whose task waits for nothing. Handing the task on once
+/// the accountable person has left the thread is anyone's who can post, which the app does not know of a thread: it offers it to the
+/// accountable person alone, and the server says the rest.
 public enum TaskEdit: CaseIterable, Equatable, Sendable {
     case accountable, needs, waitsFor
 
-    /// What `me` may change of `task`, in the order a sheet lists them; none of a task of a stage this app does not know.
-    public static func allowed(_ task: ChannelThread.BoardTask, me: String) -> [TaskEdit] {
+    /// What `me` may change of `task`, on a thread `restricted` to its participants or not, in the order a sheet lists them; none of a
+    /// task of a stage this app does not know.
+    public static func allowed(_ task: ChannelThread.BoardTask, me: String, restricted: Bool = false) -> [TaskEdit] {
         guard case let .known(stage) = task.stage else { return [] }
         let accountable = task.accountable == me, claimant = task.claimant == me
         var edits: [TaskEdit] = []
         if accountable { edits.append(.accountable) }
         if accountable || claimant, stage != .done, stage != .dropped { edits.append(.needs) }
-        if accountable { edits.append(.waitsFor) }
+        if accountable, !restricted { edits.append(.waitsFor) }
         return edits
     }
 }

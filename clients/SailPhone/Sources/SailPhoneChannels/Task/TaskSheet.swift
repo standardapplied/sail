@@ -8,9 +8,9 @@ import SwiftUI
 
 /// A thread's task, from the line under its bar: a sheet as tall as what it holds (``TaskSheetFacts``). Its title, its stage line, a
 /// row for each field that holds a value, which opens its picker where the person may change it; the one thing its state is for, its
-/// pair beside it and the rare one quiet under them; the rest in More, dropping asked first. A write turns its button busy in place;
-/// the server's refusal is said under the buttons in its own words, until the person asks again or puts the sheet away. Live: a change
-/// told by the stream redraws it, and a thread taken off the board puts it away.
+/// pair beside it and the rare one quiet under them; the rest in More, dropping and taking it off asked first. A write turns its button
+/// busy in place; the server's refusal is said under the buttons in its own words, until the person asks again, the task changes, or
+/// the sheet is put away. Live: a change told by the stream redraws it, and a thread taken off the board puts it away.
 struct TaskSheet: View {
     let session: PhoneSession
     let thread: String
@@ -18,7 +18,8 @@ struct TaskSheet: View {
     var presses = false
     /// The button last pressed, which shows busy while its write is on its way.
     @State private var pressed: TaskOffer?
-    @State private var asksDrop = false
+    /// What takes the task away, asked first: dropping it or taking it off the board.
+    @State private var asking: TaskOffer?
     @State private var picking: Picking?
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -31,7 +32,7 @@ struct TaskSheet: View {
         let held = store.held(thread: thread)
         let me = store.me?.person.id ?? ""
         let said = held.map { TaskSaid.of(store, channel: $0.channelID, me: me, waited: Set($0.task?.waitsFor ?? [])) }
-        let facts = held.flatMap { thread in said.flatMap { TaskSheetFacts(thread: thread, me: me, now: Date(), waitedOn: store.waitedOn(thread), said: $0) } }
+        let facts = held.flatMap { thread in said.flatMap { TaskSheetFacts(thread: thread, me: me, now: Date(), waitedOn: store.waitedOn(thread), blocked: store.blocked(thread), said: $0) } }
         let outcome = store.outcome(ofTask: thread)
         VStack(alignment: .leading, spacing: 0) {
             if let facts { sheet(facts, outcome: outcome) }
@@ -49,15 +50,12 @@ struct TaskSheet: View {
             guard presses, pressed == nil, let first else { return }
             act(first)
         }
+        .onChange(of: held?.task) { _, _ in if Self.refusal(outcome) != nil { store.discard(task: thread) } }
         .onDisappear { session.store.discard(task: thread) }
         .sheet(item: $picking) { picked in
             TaskPicker(session: session, thread: thread, edit: picked.edit)
         }
-        .confirmationDialog(TaskWords.dropAsk, isPresented: $asksDrop, titleVisibility: .visible) {
-            Button(TaskWords.title(.drop), role: .destructive) { act(.drop) }
-        } message: {
-            Text(TaskWords.dropSaid)
-        }
+        .takeAwayAsked($asking) { act($0) }
         .accessibilityIdentifier("task-sheet")
     }
 
@@ -137,7 +135,6 @@ struct TaskSheet: View {
                 .frame(width: Look.Size.bar, height: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        // A finger's target that takes no height from the title's line: the stage line stays under the title.
         .padding(.vertical, -TaskSheetMeasure.moreReach)
         .disabled(busy)
         .tip(TaskWords.more)
@@ -146,7 +143,7 @@ struct TaskSheet: View {
 
     private func choose(_ item: TaskSheetFacts.MoreItem) {
         switch item {
-        case .offer(.drop): asksDrop = true
+        case let .offer(offer) where offer.takesAway: asking = offer
         case let .offer(offer): act(offer)
         case let .edit(edit): picking = Picking(edit: edit)
         }
@@ -241,11 +238,39 @@ extension TaskSaid {
     @MainActor
     static func of(_ store: SessionStore, channel: String, me: String, waited: Set<String> = []) -> TaskSaid {
         let cards = waited.isEmpty ? [] : store.board.map { $0.scope == .channel(channel) ? $0.cards : [] } ?? []
-        return BoardPage.said(store, channel, cards, me: me, waited: waited)
+        return BoardScreen.said(store, channel, cards, me: me, waited: waited)
+    }
+}
+
+extension View {
+    /// Asks before what takes a task away (`asking`: dropping it or taking it off the board), and on yes sends it (`act`).
+    func takeAwayAsked(_ asking: Binding<TaskOffer?>, act: @escaping (TaskOffer) -> Void) -> some View {
+        let offer = asking.wrappedValue
+        let up = Binding<Bool>(get: { () -> Bool in asking.wrappedValue != nil }, set: { (shown: Bool) in if !shown { asking.wrappedValue = nil } })
+        let question = offer == .drop ? TaskWords.dropAsk : TaskWords.takeOffAsk
+        return confirmationDialog(question, isPresented: up, titleVisibility: .visible) {
+            if let offer { Button(TaskWords.title(offer), role: .destructive) { act(offer) } }
+        } message: {
+            Text(offer == .drop ? TaskWords.dropSaid : TaskWords.takeOffSaid)
+        }
     }
 }
 
 extension SessionStore {
+    /// Whether the app knows `thread`'s task waits for a task not done: its card on the open board says so, or a task it waits for is
+    /// held (on the board or in its channel's list) and not done. Not known otherwise, when the server says it.
+    func blocked(_ thread: ChannelThread) -> Bool {
+        guard let waits = thread.task?.waitsFor, !waits.isEmpty else { return false }
+        let cards = board.map { $0.scope.covers(thread.channelID) ? $0.cards : [] } ?? []
+        if let card = cards.first(where: { $0.thread.id == thread.id }) { return !card.blockedBy.isEmpty }
+        let listed = threads[thread.channelID] ?? []
+        return waits.contains { id in
+            let held = cards.first { $0.thread.id == id }?.thread ?? listed.first { $0.id == id }
+            guard let stage = held?.task?.stage else { return false }
+            return stage != .known(.done)
+        }
+    }
+
     /// Whether the open board of `thread`'s channel holds a task, neither done nor dropped, that waits for it: dropping it or taking it
     /// off is then refused. Not known where no such board is held, when the server says it.
     func waitedOn(_ thread: ChannelThread) -> Bool {

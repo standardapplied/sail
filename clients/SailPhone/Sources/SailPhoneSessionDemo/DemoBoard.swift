@@ -9,6 +9,8 @@ import SailAPI
 ///   progress (one the person holds, waiting on Ada; one Ada holds, waiting on the person, which they are accountable for), one in
 ///   review the person is accountable for, and fourteen done.
 /// - none by default: the demo's other screens show its threads as they were, off the board.
+/// - `raced`: the `full` board, every claim refused as one Ada made first ("Ada Lovelace holds this task."), a refusal the app cannot
+///   foresee.
 /// - `one`: the two ready tasks alone; `needs`: three tasks of three stages waiting on the person; `empty`: no task; `loading`: a
 ///   board never answered; `failed`: a board the server cannot be reached for.
 ///
@@ -17,7 +19,7 @@ import SailAPI
 /// write's answer as it does the server's.
 public enum DemoBoard {
     public enum Mode: String, Sendable {
-        case full, one, needs, empty, loading, failed
+        case full, one, needs, empty, loading, failed, raced
     }
 
     static let me = DemoThreads.me, ada = DemoThreads.bob
@@ -42,7 +44,7 @@ public enum DemoBoard {
                 ready: task(.ready, 40, needs: me), theirs: task(.inProgress, 25, needs: me, accountable: me, claimant: ada),
                 review: task(.inReview, 15, needs: me),
             ]
-        case .full:
+        case .full, .raced:
             var tasks: [String: ChannelThread.BoardTask] = [
                 ready: task(.ready, 40, waits: [theirs]), readyMine: task(.ready, 90, accountable: me),
                 held: task(.inProgress, 120, needs: ada, claimant: me), theirs: task(.inProgress, 25, needs: me, accountable: me, claimant: ada),
@@ -52,8 +54,6 @@ public enum DemoBoard {
             return tasks
         }
     }
-
-    // MARK: Reads
 
     /// A page of `channel`'s board as the server answers it: its tasks but dropped ones in the board's order, each with the tasks it
     /// waits for that are not done, paged by an offset as the demo's tokens are.
@@ -87,8 +87,6 @@ public enum DemoBoard {
     private static func value(_ name: String, in query: String) -> String? {
         query.split(separator: "&").first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) }
     }
-
-    // MARK: Writes
 
     /// What a write of a task asks: its thread, and what it does.
     enum Write {
@@ -224,6 +222,9 @@ public enum DemoBoard {
     private static func name(_ id: String?) -> String {
         id == ada ? "Ada Lovelace" : "Uday"
     }
+
+    /// The refusal of a claim Ada made first (`raced`).
+    static let raced = Refusal(status: 409, code: "conflict", message: "Ada Lovelace holds this task.")
 
     /// `refusal` as the server answers it.
     static func response(_ refusal: Refusal) -> HTTPResponse {

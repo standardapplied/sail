@@ -27,11 +27,11 @@ struct ChannelMenuTests {
         let facts = ChannelMenuFacts(name: "deals", members: Self.members, shown: .board, knowledge: false)
         #expect(facts.title == "# deals" && facts.actions.map(\.title) == ["Add", "Search"])
         #expect(facts.groups.map { $0.map(\.id) } == [["threads", "board"], ["people", "environment"]])
-        #expect(facts.groups[0].map(\.isCurrent) == [false, true])
-        #expect(facts.groups[1].map(\.value) == ["4", nil] && facts.groups[1].map(\.goes) == [true, true])
+        #expect(facts.groups.map { $0.map(\.isCurrent) } == [[false, true], [false, false]])
+        #expect(facts.groups.map { $0.map(\.value) } == [[nil, nil], ["4", nil]] && facts.groups.map { $0.map(\.goes) } == [[false, false], [true, true]])
         let wired = ChannelMenuFacts(name: "deals", members: nil, shown: .threads, knowledge: true)
         #expect(wired.groups.map { $0.map(\.id) } == [["threads", "board", "knowledge"], ["people", "environment"]])
-        #expect(wired.groups[0].map(\.isCurrent) == [true, false, false])
-        #expect(wired.groups[1].map(\.value) == [nil, nil], "no count while the members are read")
+        #expect(wired.groups.map { $0.map(\.isCurrent) } == [[true, false, false], [false, false]])
+        #expect(wired.groups.map { $0.map(\.value) } == [[nil, nil, nil], [nil, nil]], "no count while the members are read")
     }
 }

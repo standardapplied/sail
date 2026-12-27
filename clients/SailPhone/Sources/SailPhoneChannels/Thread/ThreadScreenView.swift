@@ -58,6 +58,8 @@ public struct ThreadScreenView: View {
     private let taskPress: Bool
     /// The write of the task the bar's menu sent (on the board, or off it), which the line under the bar says busy or refused.
     @State private var boardWrite: TaskOffer?
+    /// Taking the task off the board, asked first.
+    @State private var asking: TaskOffer?
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -117,6 +119,7 @@ public struct ThreadScreenView: View {
                     model.answer(edit.key, with: .allowEdited(words))
                 }
             }
+            .takeAwayAsked($asking) { sendBoard($0) }
             .sheet(isPresented: $taskSheet) {
                 TaskSheet(session: session, thread: thread, presses: taskPress)
             }
@@ -182,13 +185,13 @@ public struct ThreadScreenView: View {
     }
 
     /// The slot under the bar: the task's line, which opens its sheet, or the bar's menu's write of the task on its way or refused.
+    /// Nothing is read for a thread off the board with no such write; the line names only who holds the task and whom it waits on.
     @ViewBuilder
     private var taskSlot: some View {
         let store = session.store
-        let me = store.me?.person.id ?? ""
         let held = model.held
-        let said = TaskSaid.of(store, channel: held?.channelID ?? "", me: me)
-        if let slot = TaskSlot(thread: held, me: me, outcome: store.outcome(ofTask: thread), sent: taskSheet ? nil : boardWrite, said: said) {
+        let outcome = store.outcome(ofTask: thread)
+        if held?.task != nil || outcome != nil, let slot = TaskSlot(thread: held, me: store.me?.person.id ?? "", outcome: outcome, sent: taskSheet ? nil : boardWrite, said: lineSaid(held)) {
             TaskLineView(slot: slot, open: {
                 boardWrite = nil
                 taskSheet = true
@@ -198,6 +201,24 @@ public struct ThreadScreenView: View {
             })
             .transition(.opacity)
         }
+    }
+
+    /// The bar's menu's write of the task, which the line says busy or refused.
+    private func sendBoard(_ offer: TaskOffer) {
+        boardWrite = offer
+        session.store.act(offer, on: thread)
+    }
+
+    /// How the task line names the two people it may: each by the store's name for them in the thread's channel.
+    private func lineSaid(_ held: ChannelThread?) -> TaskSaid {
+        let store = session.store
+        let channel = held?.channelID ?? ""
+        var names: [String: String] = [:]
+        for id in [held?.task?.claimant, held?.task?.waitsOn].compactMap(\.self) { names[id] = store.name(of: id, in: channel) ?? SessionStore.someone }
+        return TaskSaid(
+            me: store.me?.person.id ?? "", name: { (id: String) -> String in names[id] ?? SessionStore.someone }, isAgent: { (_: String) -> Bool in false },
+            title: { (_: String) -> String? in nil }
+        )
     }
 
     /// The agents' list held while a note may offer Sign in, which it does only while the person is signed out still; let go after.
@@ -265,9 +286,8 @@ public struct ThreadScreenView: View {
                     Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
                 }
                 ForEach(TaskWords.menuOffers(model.held?.task, me: session.store.me?.person.id ?? ""), id: \.self) { offer in
-                    Button(TaskWords.title(offer), systemImage: offer == .addToBoard ? Symbol.board.rawValue : Symbol.close.rawValue) {
-                        boardWrite = offer
-                        session.store.act(offer, on: thread)
+                    Button(TaskWords.title(offer), systemImage: offer == .addToBoard ? Symbol.board.rawValue : Symbol.close.rawValue, role: offer.takesAway ? .destructive : nil) {
+                        if offer.takesAway { asking = offer } else { sendBoard(offer) }
                     }
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }

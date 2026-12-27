@@ -247,7 +247,6 @@ private struct TouchMenuPresenter<Card: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: isPresented, initial: true) { _, up in
-                // Put away, the card eases out on the cover first (``TouchMenuStage``), which then goes by itself.
                 guard up, !covered else { return }
                 var still = Transaction()
                 still.disablesAnimations = true

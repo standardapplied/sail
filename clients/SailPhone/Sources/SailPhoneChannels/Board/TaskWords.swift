@@ -77,6 +77,18 @@ enum TaskWords {
     /// What VoiceOver adds to a row that waits on the person.
     static let needsYou = "needs you"
 
+    /// What VoiceOver says of who holds a row's task: "Codex holds it", "you hold it"; and of whom it is in review with.
+    static func holds(_ who: String, me: Bool) -> String {
+        me ? "\(who) hold it" : "\(who) holds it"
+    }
+
+    static func reviews(_ who: String, me: Bool) -> String {
+        me ? "\(who) review it" : "\(who) reviews it"
+    }
+
+    /// The question before taking a task off the board, and what it does.
+    static let takeOffAsk = "Take this off the board?", takeOffSaid = "Its stage and who holds it are let go. Anyone can put it back."
+
     /// The sheet's rows' labels.
     static let accountable = "Accountable", waitingOnLabel = "Waiting on", waitsForLabel = "Waits for"
     /// More's items that set a field with no value yet, which no row stands for.

@@ -94,6 +94,22 @@ func ids(_ bench: Bench) -> [String] {
         #expect(bench.store.board == nil && bench.store.boardColumns() == nil)
     }
 
+    /// Pulled, a board held is read again from its first page, the cards it holds standing until the page answers in their place;
+    /// asked while a read is on its way, or of a board not held at a cursor, it asks nothing more. The next page's token is told, so
+    /// a screen asks for a page each time it moves on.
+    @Test func aBoardHeldIsReadAgainFromItsFirstPageWhenThePersonAsks() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await openBoard(bench, cards: [try card(shipping)], next: "page-2")
+        #expect(bench.store.board?.nextPage == "page-2")
+        bench.store.readBoardAgain()
+        #expect(ids(bench) == [shipping], "the cards stand while the page is read")
+        bench.store.readBoardAgain()
+        try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try boardPage([try card(testing)], seq: 12))
+        await bench.until { ids(bench) == [testing] }
+        #expect(bench.store.board?.nextPage == nil && bench.desk.asked.count == 0, "asked once")
+    }
+
     @Test func aBoardReadThatFailedIsSaidAndAskedAgain() async throws {
         let bench = Bench()
         _ = try await bench.launch()

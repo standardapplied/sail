@@ -148,15 +148,16 @@ import SailTouchChat
 ///                                 no pushes (default off)
 ///     -passkeys loading|failed    the demo server never answers the person's passkeys, or cannot be reached for them
 ///     -session ending             the session signed in ends in two days, which the Account page says ends soon
-///     -fake-board full|one|needs|empty|loading|failed   the first channel's board (``DemoBoard``): a board of every stage, the ready
-///                                 tasks alone, three waiting on the person, none, never answered, the server out of reach (with no
-///                                 flag the demo's threads are off the board)
+///     -fake-board full|one|needs|empty|loading|failed|raced   the first channel's board (``DemoBoard``): a board of every stage, the
+///                                 ready tasks alone, three waiting on the person, none, never answered, the server out of reach, or
+///                                 every claim refused as Ada's came first (with no flag the demo's threads are off the board)
 ///     -board                      a channel's page (-place channel:NAME) opens on its board
 ///     -channel-menu               a channel's page opens with its menu card up
 ///     -task-sheet                 a thread (-place thread:ID) opens with its task's sheet up: the demo's board tasks are on
 ///                                 thread:00000000-0000-7000-8000-000000000704 (ready, waiting), …715 (the person's), …701 (Ada's,
 ///                                 the person accountable), …702 (in review)
-///     -task-press                 ... and its first button pressed as it shows (on …704, refused: it waits for a task not done)
+///     -task-press                 ... and its first button pressed as it shows (with -fake-board raced on …703, a ready task of the
+///                                 person's, the claim is refused)
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {

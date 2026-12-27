@@ -19,14 +19,14 @@ struct BoardListTests {
 
     static func card(
         _ id: String, _ stage: TaskStage, at seconds: Double = 0, needs: String = ChannelThread.BoardTask.nobody, accountable: String = ada,
-        claimant: String? = nil, waits: [String] = [], blocked: [String] = [], title: String? = nil
+        claimant: String? = nil, waits: [String] = [], blocked: [String] = [], title: String? = nil, restricted: Bool = false
     ) -> BoardCard {
         let task = ChannelThread.BoardTask(
             stage: .known(stage), stageAt: Date(timeIntervalSince1970: seconds), needs: needs, accountable: accountable,
             claimant: stage == .inProgress ? (claimant ?? ada) : nil, claimedAt: stage == .inProgress ? Date(timeIntervalSince1970: seconds) : nil, waitsFor: waits
         )
         let thread = ChannelThread(
-            id: id, channelID: "c", title: title ?? "Title " + id, visibility: .known(.channel), owner: ada, participants: [ada],
+            id: id, channelID: "c", title: title ?? "Title " + id, visibility: .known(restricted ? .restricted : .channel), owner: ada, participants: [ada, me],
             last: .init(seq: 1, author: ada, text: "words", at: Date(timeIntervalSince1970: 0)), lastReadSeq: 1,
             computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Date(timeIntervalSince1970: 0), task: task
         )
@@ -46,22 +46,24 @@ struct BoardListTests {
         #expect(!list.pages)
     }
 
+    /// Folded, Done's head says "Done" alone and its fold the count, so the count is said once; open, the head counts.
     @Test func doneIsFoldedBehindItsCountAndOpensInPlace() {
         let cards = [Self.card("r1", .ready), Self.card("d1", .done), Self.card("d2", .done)]
         let folded = BoardList(cards: cards, more: false, doneOpen: false, said: Self.said)
         #expect(Self.ids(folded) == ["head.ready", "r1", "head.done", "fold"])
-        #expect(folded.items.last == .fold(count: 2))
+        #expect(Array(folded.items.suffix(2)) == [.head(.done, count: nil, open: false), .fold(count: 2)])
         #expect(TaskWords.showDone(2) == "Show 2 done" && TaskWords.showDone(nil) == "Show done")
         let open = BoardList(cards: cards, more: false, doneOpen: true, said: Self.said)
         #expect(Self.ids(open) == ["head.ready", "r1", "head.done", "d1", "d2"])
+        #expect(open.items.first { $0.id == "head.done" } == .head(.done, count: 2, open: true))
     }
 
     /// While pages are left, a stage's count is known only once a later stage's card is held; Done's never is, and the next page is
     /// asked only where what it brings can show: not behind Done's fold.
     @Test func countsAreSaidOnlyWhereKnownAndTheNextPageIsAskedOnlyWhereItCanShow() {
         let early = BoardList(cards: [Self.card("r1", .ready), Self.card("p1", .inProgress)], more: true, doneOpen: false, said: Self.said)
-        #expect(early.items.first == .head(.ready, count: 1, open: nil))
-        #expect(early.items[2] == .head(.inProgress, count: nil, open: nil))
+        let heads = early.items.filter { if case .head = $0 { true } else { false } }
+        #expect(heads == [.head(.ready, count: 1, open: nil), .head(.inProgress, count: nil, open: nil)])
         #expect(early.pages)
         let inDone = BoardList(cards: [Self.card("r1", .ready), Self.card("d1", .done)], more: true, doneOpen: false, said: Self.said)
         #expect(Self.ids(inDone) == ["head.ready", "r1", "head.done", "fold"])
@@ -102,6 +104,8 @@ struct BoardListTests {
         let both = BoardList(cards: [Self.card("x", .ready, needs: Self.me, waits: ["t-tiers"], blocked: ["t-tiers"])], more: false, doneOpen: false, said: Self.said)
         let row = try #require(both.items.compactMap { item -> BoardRowFacts? in if case let .card(row) = item { row } else { nil } }.first)
         #expect(row.detail == "Waiting on you · Waits for Price the tiers")
-        #expect(row.spoken == "Title x, Waiting on you · Waits for Price the tiers, needs you")
+        #expect(row.spoken == "Title x, Waiting on you, Waits for Price the tiers, needs you")
+        let spoken = rows.map(\.spoken).suffix(3)
+        #expect(Array(spoken) == ["Title p1, Waiting on you, Codex holds it, needs you", "Title p2, Waiting on Ada, you hold it", "Title v1, Ada Lovelace reviews it"])
     }
 }

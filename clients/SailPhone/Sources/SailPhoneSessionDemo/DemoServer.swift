@@ -147,6 +147,7 @@ public actor DemoServer: Transport {
             }
         }
         guard let (thread, write) = DemoBoard.write(request) else { return nil }
+        if board == .raced, case .claim = write { return DemoBoard.response(DemoBoard.raced) }
         switch DemoBoard.apply(write, to: thread, in: tasks, now: now()) {
         case let .failure(refusal): return DemoBoard.response(refusal)
         case let .success(next):

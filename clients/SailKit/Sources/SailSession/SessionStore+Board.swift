@@ -34,6 +34,14 @@ extension SessionStore {
         open(board: .everyChannel)
     }
 
+    /// The open board read again from its first page, as the person asks (a pull): its cards stand until the page answers in their
+    /// place, as after a break. Nothing is asked while a read of it is on its way, or of a board not held at a cursor.
+    public func readBoardAgain() {
+        guard let held = board, held.at != nil else { return }
+        board?.at = nil
+        open(board: held.scope)
+    }
+
     /// A screen shows no board: what was held of it is let go, and what failed of it, so a board opened again says only its own reads.
     public func closeBoard() {
         guard board != nil else { return }

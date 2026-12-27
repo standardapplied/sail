@@ -7,9 +7,10 @@ import SailTouchLook
 import SwiftUI
 
 /// What a field of a task may be changed to, a pure function of what the store holds: for who is accountable or whom it waits on, the
-/// people of its channel (an agent is never accountable nor waited on), the one it names now chosen, and for whom it waits on a way to
-/// clear it once it names someone; for what it waits for, the other tasks of its channel held on its board or in its list, none
-/// dropped, each it waits for now chosen.
+/// people who act in its thread (the channel's people, or a restricted thread's participants; an agent is never accountable nor
+/// waited on), the one it names now chosen, and for whom it waits on a way to clear it once it names someone; for what it waits for,
+/// the other channel-visible tasks of its channel held on its board or in its list, each it waits for now chosen. A dropped task is
+/// listed only where the task waits for it already, so it can stop: nothing waits for a dropped task anew (WIRE.md 4g).
 struct TaskPickerFacts: Equatable {
     struct Choice: Equatable, Identifiable {
         let id: String
@@ -25,11 +26,14 @@ struct TaskPickerFacts: Equatable {
     /// Each pick is one of many: what it waits for.
     let many: Bool
 
-    init(edit: TaskEdit, task: ChannelThread.BoardTask, thread: String, members: [Member], tasks: [ChannelThread], me: String) {
+    /// The picker of `edit` of `thread`'s task; with no task, nothing to pick.
+    init(edit: TaskEdit, thread: ChannelThread, members: [Member], tasks: [ChannelThread], me: String) {
+        let task = thread.task
         switch edit {
         case .accountable, .needs:
-            let current = edit == .accountable ? task.accountable : task.waitsOn
-            let people = members.filter { !$0.left && $0.kind == .known(.person) }
+            let current = edit == .accountable ? task?.accountable : task?.waitsOn
+            let restricted = thread.visibility == .known(.restricted)
+            let people = members.filter { !$0.left && $0.kind == .known(.person) && (!restricted || thread.participants.contains($0.id)) }
             let mine = people.filter { $0.id == me }
             let others = people.filter { $0.id != me }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             title = edit == .accountable ? TaskWords.accountable : TaskWords.waitingOnLabel
@@ -39,12 +43,15 @@ struct TaskPickerFacts: Equatable {
             clears = edit == .needs && current != nil
             many = false
         case .waitsFor:
-            var seen: Set<String> = [thread]
+            let waited = task?.waitsFor ?? []
+            var seen: Set<String> = [thread.id]
             var choices: [Choice] = []
             for other in tasks where !seen.contains(other.id) {
                 seen.insert(other.id)
-                guard let stage = other.task?.stage, stage != .known(.dropped) else { continue }
-                choices.append(Choice(id: other.id, title: ThreadWords.title(other.title), mark: nil, chosen: task.waitsFor.contains(other.id)))
+                guard let stage = other.task?.stage, other.visibility == .known(.channel) else { continue }
+                let chosen = waited.contains(other.id)
+                guard stage != .known(.dropped) || chosen else { continue }
+                choices.append(Choice(id: other.id, title: ThreadWords.title(other.title), mark: nil, chosen: chosen))
             }
             title = TaskWords.waitsForLabel
             self.choices = choices
@@ -61,7 +68,8 @@ struct TaskPickerFacts: Equatable {
 
 /// The picker of one field of a task, over its sheet: a pick list of what it may be (``TaskPickerFacts``), the one chosen checked. A
 /// person picked is sent as the task's change and the picker goes once the server takes it; a task it waits for is added or taken away
-/// in place, the picker staying. While a change is on its way the rows wait; the server's refusal is said over them in its words.
+/// in place, the picker staying. While a change is on its way the rows wait; the server's refusal is said over them in its words. It
+/// goes by itself once the person may no longer change the field (the task moved on, or someone else was made accountable).
 struct TaskPicker: View {
     let session: PhoneSession
     let thread: String
@@ -78,13 +86,13 @@ struct TaskPicker: View {
         let store = session.store
         let held = store.held(thread: thread)
         let outcome = store.outcome(ofTask: thread)
+        let me = store.me?.person.id ?? ""
+        let allowed = held.flatMap { thread in thread.task.map { TaskEdit.allowed($0, me: me, restricted: thread.visibility == .known(.restricted)) } } ?? []
         let facts = held.flatMap { thread -> TaskPickerFacts? in
-            guard let task = thread.task else { return nil }
+            guard thread.task != nil else { return nil }
             let cards = store.board.map { $0.scope == .channel(thread.channelID) ? $0.cards.map(\.thread) : [] } ?? []
             let listed = (store.threads[thread.channelID] ?? []).filter { $0.task != nil }
-            return TaskPickerFacts(
-                edit: edit, task: task, thread: thread.id, members: store.members[thread.channelID] ?? [], tasks: cards + listed, me: store.me?.person.id ?? ""
-            )
+            return TaskPickerFacts(edit: edit, thread: thread, members: store.members[thread.channelID] ?? [], tasks: cards + listed, me: me)
         }
         NavigationStack {
             List {
@@ -115,7 +123,7 @@ struct TaskPicker: View {
             }
         }
         .onChange(of: outcome) { _, now in if sent, now == nil { dismiss() } }
-        .onChange(of: facts == nil) { _, gone in if gone { dismiss() } }
+        .onChange(of: allowed.contains(edit)) { _, still in if !still { dismiss() } }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))

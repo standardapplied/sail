@@ -15,14 +15,17 @@ struct TaskSheetTests {
     static let now = Date(timeIntervalSince1970: 7200)
 
     static func thread(
-        _ stage: TaskStage, needs: String = ChannelThread.BoardTask.nobody, accountable: String = ada, claimant: String? = nil, waits: [String] = []
+        _ stage: TaskStage, needs: String = ChannelThread.BoardTask.nobody, accountable: String = ada, claimant: String? = nil, waits: [String] = [],
+        restricted: Bool = false
     ) -> ChannelThread {
-        let card = BoardListTests.card("t", stage, at: 0, needs: needs, accountable: accountable, claimant: claimant, waits: waits, title: "Draft the renewal quote")
+        let card = BoardListTests.card(
+            "t", stage, at: 0, needs: needs, accountable: accountable, claimant: claimant, waits: waits, title: "Draft the renewal quote", restricted: restricted
+        )
         return card.thread
     }
 
-    static func facts(_ thread: ChannelThread, waitedOn: Bool = false) throws -> TaskSheetFacts {
-        try #require(TaskSheetFacts(thread: thread, me: me, now: now, waitedOn: waitedOn, said: said))
+    static func facts(_ thread: ChannelThread, waitedOn: Bool = false, blocked: Bool = false) throws -> TaskSheetFacts {
+        try #require(TaskSheetFacts(thread: thread, me: me, now: now, waitedOn: waitedOn, blocked: blocked, said: said))
     }
 
     static func titles(_ buttons: [TaskSheetFacts.Action]) -> [String] {
@@ -35,11 +38,11 @@ struct TaskSheetTests {
             id: card.thread.id, channelID: "c", title: "t", visibility: .known(.channel), owner: Self.ada, participants: [], last: card.thread.last, lastReadSeq: 1,
             computer: card.thread.computer, createdAt: card.thread.createdAt
         )
-        #expect(TaskSheetFacts(thread: off, me: Self.me, now: Self.now, waitedOn: false, said: Self.said) == nil)
+        #expect(TaskSheetFacts(thread: off, me: Self.me, now: Self.now, waitedOn: false, blocked: false, said: Self.said) == nil)
     }
 
     /// A ready task nobody holds: its stage alone, Accountable with a value, Waits for only where it waits, and Take it, the one primary,
-    /// offered while it waits too: the server says why it refuses, in place.
+    /// while the app does not know that what it waits for is not done (the server then says why it refuses, in place).
     @Test func aReadyTaskOffersTakeIt() throws {
         let facts = try Self.facts(Self.thread(.ready, waits: ["t-tiers"]))
         #expect(facts.title == "Draft the renewal quote" && facts.stage == .ready && facts.stageLine == "Ready")
@@ -52,6 +55,21 @@ struct TaskSheetTests {
         #expect(plain.rows.map(\.label) == ["Accountable"], "no row says nobody or nothing")
     }
 
+    /// A task the app knows waits for others not done offers no Take it, which the server always refuses: its Waits for row says why.
+    @Test func aTaskKnownToWaitOffersNoTakeIt() throws {
+        let waiting = try Self.facts(Self.thread(.ready, waits: ["t-tiers"]), blocked: true)
+        #expect(waiting.buttons.isEmpty && waiting.quiet.isEmpty && waiting.more.isEmpty)
+        #expect(waiting.rows.map(\.label) == ["Accountable", "Waits for"])
+        let accountable = try Self.facts(Self.thread(.ready, accountable: Self.me, waits: ["t-tiers"]), blocked: true)
+        #expect(accountable.buttons.isEmpty && accountable.more.map(\.title) == ["Done", "Wait on someone", "Take off the board", "Drop"])
+    }
+
+    /// On a restricted thread a task waits for nothing: what it waits for is offered to no one.
+    @Test func aRestrictedThreadsTaskOffersNothingToWaitFor() throws {
+        let facts = try Self.facts(Self.thread(.ready, accountable: Self.me, restricted: true))
+        #expect(facts.more.map(\.title) == ["Done", "Wait on someone", "Take off the board", "Drop"])
+    }
+
     /// The accountable person's ready task: the rows they may change carry a chevron; what they may do besides taking it is in More,
     /// dropping last; a field with no value is offered there, never drawn as an empty row.
     @Test func theAccountablePersonChangesTheRowsAndFindsTheRestInMore() throws {
@@ -59,7 +77,7 @@ struct TaskSheetTests {
         #expect(facts.rows.map(\.value) == ["You"] && facts.rows.map(\.editable) == [true])
         #expect(Self.titles(facts.buttons) == ["Take it"])
         #expect(facts.more.map(\.title) == ["Done", "Wait on someone", "Wait for a task", "Take off the board", "Drop"])
-        #expect(facts.more.last?.confirms == true && facts.more.filter(\.confirms).count == 1)
+        #expect(facts.more.filter(\.confirms).map(\.title) == ["Take off the board", "Drop"], "taking it away is asked first")
         let waited = try Self.facts(Self.thread(.ready, accountable: Self.me), waitedOn: true)
         #expect(waited.more.map(\.title) == ["Done", "Wait on someone", "Wait for a task"], "nothing that waits on it is dropped")
     }
@@ -101,8 +119,10 @@ struct TaskSheetTests {
     /// The line under the thread's bar: its stage, who holds it, whom it waits on; nothing that says nobody.
     @Test func theThreadsLineSaysTheStageTheClaimantAndTheWait() {
         let line = TaskLineFacts(Self.thread(.inProgress, needs: Self.me, claimant: Self.codex).task, me: Self.me, said: Self.said)
-        #expect(line == TaskLineFacts(stage: .inProgress, lead: "In progress", trail: "Codex · waiting on you"))
-        #expect(TaskLineFacts(Self.thread(.ready).task, me: Self.me, said: Self.said) == TaskLineFacts(stage: .ready, lead: "Ready", trail: nil))
+        #expect(line == TaskLineFacts(stage: .inProgress, lead: "In progress", parts: ["Codex", "waiting on you"]))
+        #expect(line?.trail == "Codex · waiting on you" && line?.spoken == "In progress, Codex, waiting on you")
+        let ready = TaskLineFacts(Self.thread(.ready).task, me: Self.me, said: Self.said)
+        #expect(ready == TaskLineFacts(stage: .ready, lead: "Ready", parts: []) && ready?.trail == nil && ready?.spoken == "Ready")
         let mine = TaskLineFacts(Self.thread(.inProgress, needs: Self.ada, claimant: Self.me).task, me: Self.me, said: Self.said)
         #expect(mine?.trail == "you · waiting on Ada")
         #expect(TaskLineFacts(nil, me: Self.me, said: Self.said) == nil)
@@ -117,24 +137,30 @@ struct TaskSheetTests {
         #expect(TaskWords.title(.addToBoard) == "Add to board" && TaskWords.title(.takeOff) == "Take off the board")
     }
 
-    /// A person's field picks among the channel's people (the person first, as "You"), never an agent; whom it waits on can be cleared
-    /// once it names someone; what it waits for picks among the channel's other tasks, none dropped, each toggled in place.
+    /// A person's field picks among the people who act in the thread (the channel's, or a restricted thread's participants; the person
+    /// first, as "You"), never an agent; whom it waits on can be cleared once it names someone; what it waits for picks among the
+    /// channel's other channel-visible tasks, a dropped one listed only where the task already waits for it, so it can stop.
     @Test func eachPickerOffersWhatTheFieldMayBe() throws {
+        let grace = "fde_grace"
         let members = [
             ChannelMenuTests.member(Self.ada, .person), ChannelMenuTests.member(Self.me, .person), ChannelMenuTests.member("gone", .person, left: true),
-            ChannelMenuTests.member(Self.codex, .agent),
+            ChannelMenuTests.member(Self.codex, .agent), ChannelMenuTests.member(grace, .person),
         ]
-        let task = try #require(Self.thread(.inProgress, needs: Self.ada, claimant: Self.me, waits: ["t2"]).task)
-        let people = TaskPickerFacts(edit: .needs, task: task, thread: "t", members: members, tasks: [], me: Self.me)
-        #expect(people.choices.map(\.title) == ["You", "Name " + Self.ada] && people.choices.map(\.chosen) == [false, true])
+        let thread = Self.thread(.inProgress, needs: Self.ada, claimant: Self.me, waits: ["t2", "t5"])
+        let people = TaskPickerFacts(edit: .needs, thread: thread, members: members, tasks: [], me: Self.me)
+        #expect(people.choices.map(\.title) == ["You", "Name " + Self.ada, "Name " + grace] && people.choices.map(\.chosen) == [false, true, false])
         #expect(people.clears && !people.many)
-        #expect(!TaskPickerFacts(edit: .accountable, task: task, thread: "t", members: members, tasks: [], me: Self.me).clears)
+        #expect(!TaskPickerFacts(edit: .accountable, thread: thread, members: members, tasks: [], me: Self.me).clears)
+        let restricted = Self.thread(.inProgress, needs: Self.ada, claimant: Self.me, restricted: true)
+        let participants = TaskPickerFacts(edit: .accountable, thread: restricted, members: members, tasks: [], me: Self.me)
+        #expect(participants.choices.map(\.id) == [Self.me, Self.ada], "a restricted thread's people are its participants")
         let others = [
             BoardListTests.card("t", .ready).thread, BoardListTests.card("t2", .ready, title: "Price the tiers").thread,
-            BoardListTests.card("t3", .dropped).thread, BoardListTests.card("t2", .ready).thread,
+            BoardListTests.card("t3", .dropped).thread, BoardListTests.card("t2", .ready).thread, BoardListTests.card("t4", .ready, restricted: true).thread,
+            BoardListTests.card("t5", .dropped).thread,
         ]
-        let waits = TaskPickerFacts(edit: .waitsFor, task: task, thread: "t", members: members, tasks: others, me: Self.me)
-        #expect(waits.choices.map(\.id) == ["t2"] && waits.choices.map(\.chosen) == [true] && waits.many)
+        let waits = TaskPickerFacts(edit: .waitsFor, thread: thread, members: members, tasks: others, me: Self.me)
+        #expect(waits.choices.map(\.id) == ["t2", "t5"] && waits.choices.map(\.chosen) == [true, true] && waits.many)
         #expect(TaskPickerFacts.toggled(["t2"], "t2").isEmpty && TaskPickerFacts.toggled(["t2"], "t4") == ["t2", "t4"])
     }
 }

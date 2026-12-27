@@ -166,7 +166,10 @@ public struct ChannelScreenView: View {
         }
         .turnsWithTheDay($day)
         .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
-        .onDisappear { session.store.unsort(channel: channel.id) }
+        .onDisappear {
+            session.store.unsort(channel: channel.id)
+            closeBoardIfLeft()
+        }
         .accessibilityIdentifier("channel-screen")
     }
 
@@ -225,6 +228,13 @@ public struct ChannelScreenView: View {
         default: break
         }
         menu = false
+    }
+
+    /// The channel's board is let go once its page is gone back from, not while a thread opened from it is over it: the shell's paths
+    /// no longer hold the page.
+    private func closeBoardIfLeft() {
+        guard shown == .board, session.store.board?.scope == .channel(channel.id), shell?.holds(.channel(channel.id)) != true else { return }
+        session.store.closeBoard()
     }
 
     private func openAfterMenu() {

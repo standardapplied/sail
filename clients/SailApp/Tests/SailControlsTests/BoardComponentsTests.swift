@@ -5,85 +5,11 @@ import SailKitTestSupport
 import SailLook
 import Testing
 
-/// What a task offers each person, the board's columns and cards, the channel header's switch and the thread header's task chip, each
+/// How a task's offers make a menu (what each person is offered is the kit's, `TaskOfferTests`), the board's columns and cards, the channel header's switch and the thread header's task chip, each
 /// laid out offscreen (no window ordered in, no menu opened) and put in its states through what it takes.
 @MainActor @Suite struct BoardComponentsTests {
     init() {
         ExitWatch.install()
-    }
-
-    nonisolated static let me = "ada", grace = "grace", carol = "carol"
-
-    /// Who the person is to a task.
-    enum Role: String, CaseIterable, Sendable {
-        /// Accountable, someone else holding it while it is in progress.
-        case accountable
-        /// Holding it, someone else accountable.
-        case claimant
-        /// Accountable and holding it.
-        case both
-        /// Neither.
-        case other
-    }
-
-    static func task(_ stage: TaskStage, _ role: Role) -> ChannelThread.BoardTask {
-        let accountable = [.accountable, .both].contains(role) ? me : grace
-        let claimant = stage == .inProgress ? ([.claimant, .both].contains(role) ? me : carol) : nil
-        return ChannelThread.BoardTask(stage: .known(stage), stageAt: Date(timeIntervalSince1970: 0), accountable: accountable, claimant: claimant, claimedAt: claimant.map { _ in Date() })
-    }
-
-    /// WIRE.md section 4g, as a person is offered it: a ready task is claimed by anyone once what it waits for is done; the claimant
-    /// or the accountable person moves a claimed one to review or done; the claimant releases and the accountable person takes over
-    /// or sends back; the accountable person alone closes a ready or reviewed task as done, sends a reviewed one back, reopens,
-    /// drops and takes off, the last two not while another task not done waits for it. Nothing else, for no one.
-    nonisolated static let table: [(TaskStage, Role, blocked: Bool, waitedOn: Bool, [TaskOffer])] = [
-        (.ready, .other, false, false, [.claim]),
-        (.ready, .other, true, false, []),
-        (.ready, .accountable, false, false, [.claim, .moveToDone, .drop, .takeOff]),
-        (.ready, .accountable, true, false, [.moveToDone, .drop, .takeOff]),
-        (.ready, .accountable, false, true, [.claim, .moveToDone]),
-        (.inProgress, .claimant, false, false, [.moveToReview, .moveToDone, .release]),
-        (.inProgress, .accountable, false, false, [.moveToReview, .moveToDone, .takeOver, .sendBack, .drop, .takeOff]),
-        (.inProgress, .accountable, false, true, [.moveToReview, .moveToDone, .takeOver, .sendBack]),
-        (.inProgress, .both, false, false, [.moveToReview, .moveToDone, .release, .drop, .takeOff]),
-        (.inProgress, .other, false, false, []),
-        (.inReview, .accountable, false, false, [.moveToDone, .sendBack, .drop, .takeOff]),
-        (.inReview, .other, false, false, []),
-        (.done, .accountable, false, false, [.reopen, .drop, .takeOff]),
-        (.done, .other, false, false, []),
-        (.dropped, .accountable, false, false, [.reopen, .takeOff]),
-        (.dropped, .other, false, false, []),
-    ]
-
-    @Test(arguments: 0 ..< table.count)
-    func eachPersonIsOfferedWhatTheServerTakesFromThem(_ row: Int) {
-        let (stage, role, blocked, waitedOn, wanted) = Self.table[row]
-        let offered = TaskOffer.offered(Self.task(stage, role), me: Self.me, blocked: blocked, waitedOn: waitedOn)
-        #expect(offered == wanted, "\(stage) \(role.rawValue)\(blocked ? ", blocked" : "")\(waitedOn ? ", waited on" : ""): \(offered)")
-    }
-
-    /// The moves the server refuses everyone are offered to no one: a ready task to review, anything but a claim into progress, a
-    /// dropped one to review or done; and a thread off the board offers only Add to Board, a stage this app does not know nothing.
-    @Test func whatNoOneMayDoIsNeverOffered() {
-        for stage in TaskStage.allCases {
-            for role in Role.allCases {
-                for blocked in [false, true] {
-                    for waitedOn in [false, true] {
-                        let offered = TaskOffer.offered(Self.task(stage, role), me: Self.me, blocked: blocked, waitedOn: waitedOn)
-                        #expect(!offered.contains(.addToBoard))
-                        if stage == .ready { #expect(!offered.contains(.moveToReview) && !offered.contains(.release) && !offered.contains(.takeOver)) }
-                        if stage == .dropped { #expect(!offered.contains(.moveToReview) && !offered.contains(.moveToDone) && !offered.contains(.drop)) }
-                        if stage != .ready { #expect(!offered.contains(.claim)) }
-                        if blocked { #expect(!offered.contains(.claim)) }
-                        if waitedOn { #expect(!offered.contains(.drop) && !offered.contains(.takeOff)) }
-                        if role == .other { #expect(offered == (stage == .ready && !blocked ? [.claim] : []), "\(stage): \(offered)") }
-                    }
-                }
-            }
-        }
-        #expect(TaskOffer.offered(nil, me: Self.me, blocked: false, waitedOn: false) == [.addToBoard])
-        let unknown = ChannelThread.BoardTask(stage: .unknown("paused"), stageAt: Date(), accountable: Self.me)
-        #expect(TaskOffer.offered(unknown, me: Self.me, blocked: false, waitedOn: false).isEmpty)
     }
 
     /// A menu of offers: each group under a separator, the moves first, who holds it next, taking it away last in the error's ink.

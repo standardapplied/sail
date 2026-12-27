@@ -47,6 +47,26 @@ import Testing
         #expect(offered == wanted, "\(stage) \(role.rawValue)\(blocked ? ", blocked" : "")\(waitedOn ? ", waited on" : ""): \(offered)")
     }
 
+    /// The moves the server refuses everyone are offered to no one, whatever the person is to the task and whatever it waits for.
+    @Test func whatNoOneMayDoIsNeverOffered() {
+        for stage in TaskStage.allCases {
+            for role in Role.allCases {
+                for blocked in [false, true] {
+                    for waitedOn in [false, true] {
+                        let offered = TaskOffer.offered(Self.task(stage, role), me: Self.me, blocked: blocked, waitedOn: waitedOn)
+                        #expect(!offered.contains(.addToBoard))
+                        if stage == .ready { #expect(!offered.contains(.moveToReview) && !offered.contains(.release) && !offered.contains(.takeOver)) }
+                        if stage == .dropped { #expect(!offered.contains(.moveToReview) && !offered.contains(.moveToDone) && !offered.contains(.drop)) }
+                        if stage != .ready { #expect(!offered.contains(.claim)) }
+                        if blocked { #expect(!offered.contains(.claim)) }
+                        if waitedOn { #expect(!offered.contains(.drop) && !offered.contains(.takeOff)) }
+                        if role == .other { #expect(offered == (stage == .ready && !blocked ? [.claim] : []), "\(stage): \(offered)") }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func aThreadOffTheBoardOffersOnlyAddingItAndAStageNotKnownOffersNothing() {
         #expect(TaskOffer.offered(nil, me: Self.me, blocked: false, waitedOn: false) == [.addToBoard])
         let unknown = ChannelThread.BoardTask(stage: .unknown("paused"), stageAt: Date(timeIntervalSince1970: 0), accountable: Self.me)
@@ -75,5 +95,11 @@ import Testing
         for stage in TaskStage.allCases {
             #expect(TaskEdit.allowed(Self.task(stage, .other), me: Self.me).isEmpty, "\(stage)")
         }
+    }
+
+    /// A restricted thread's task waits for nothing (WIRE.md 4g): what it waits for is no one's to change there.
+    @Test func aRestrictedThreadsTaskWaitsForNothing() {
+        #expect(TaskEdit.allowed(Self.task(.ready, .accountable), me: Self.me, restricted: true) == [.accountable, .needs])
+        #expect(TaskEdit.allowed(Self.task(.inProgress, .claimant), me: Self.me, restricted: true) == [.needs])
     }
 }

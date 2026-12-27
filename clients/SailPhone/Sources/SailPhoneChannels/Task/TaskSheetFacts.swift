@@ -9,8 +9,10 @@ import SailSession
 /// (``TaskEdit``); then what the person may do (``TaskOffer``), the one thing a state is for as the primary, its pair beside it, the
 /// rare as a quiet button, and the rest in More, a field with no value yet among them and dropping last, asked first.
 ///
-/// Take it is offered while the task waits for others, as to anyone: the server refuses it then, in its own words, which the sheet says
-/// in place. Dropping and taking it off are withheld only where the app knows a task not done waits for it (`waitedOn`).
+/// Take it is not offered where the app knows the task waits for others not done (`blocked`), which the server always refuses: the
+/// Waits for row says why. Where the app does not know, it is offered, and a refusal is said in the server's words. Dropping and taking
+/// it off are withheld only where the app knows a task not done waits for it (`waitedOn`), and each is asked first. On a restricted
+/// thread the task waits for nothing (``TaskEdit``).
 struct TaskSheetFacts: Equatable {
     struct Row: Equatable, Identifiable {
         let edit: TaskEdit
@@ -55,9 +57,9 @@ struct TaskSheetFacts: Equatable {
             }
         }
 
-        /// It is asked first: dropping.
+        /// It is asked first: what takes the task away.
         var confirms: Bool {
-            self == .offer(.drop)
+            if case let .offer(offer) = self { offer.takesAway } else { false }
         }
 
         var id: String {
@@ -79,13 +81,13 @@ struct TaskSheetFacts: Equatable {
     let more: [MoreItem]
 
     /// The sheet of `thread`'s task as `said.me` sees it at `now`; nil while the thread is off the board.
-    init?(thread: ChannelThread, me: String, now: Date, waitedOn: Bool, said: TaskSaid) {
+    init?(thread: ChannelThread, me: String, now: Date, waitedOn: Bool, blocked: Bool, said: TaskSaid) {
         guard let task = thread.task else { return nil }
         let stage: TaskStage? = if case let .known(stage) = task.stage { stage } else { nil }
         title = ThreadWords.title(thread.title)
         self.stage = stage
         stageLine = Self.stageLine(task, stage: stage, now: now, said: said)
-        let edits = TaskEdit.allowed(task, me: me)
+        let edits = TaskEdit.allowed(task, me: me, restricted: thread.visibility == .known(.restricted))
         var rows = [Row(edit: .accountable, label: TaskWords.accountable, value: Self.who(task.accountable, said), mark: Self.mark(task.accountable, said), editable: edits.contains(.accountable))]
         if let waitsOn = task.waitsOn {
             rows.append(Row(edit: .needs, label: TaskWords.waitingOnLabel, value: Self.who(waitsOn, said), mark: Self.mark(waitsOn, said), editable: edits.contains(.needs)))
@@ -94,7 +96,7 @@ struct TaskSheetFacts: Equatable {
             rows.append(Row(edit: .waitsFor, label: TaskWords.waitsForLabel, value: waited, mark: nil, editable: edits.contains(.waitsFor)))
         }
         self.rows = rows
-        let offers = TaskOffer.offered(task, me: me, blocked: false, waitedOn: waitedOn)
+        let offers = TaskOffer.offered(task, me: me, blocked: blocked, waitedOn: waitedOn)
         let (buttons, quiet) = Self.actions(offers, stage: stage, claimant: task.claimant == me)
         self.buttons = buttons
         self.quiet = quiet
@@ -153,16 +155,25 @@ struct TaskSheetFacts: Equatable {
 }
 
 /// The one quiet line under a thread's bar while it is on the board: its stage, who holds it, whom it waits on ("In progress", then
-/// "Codex · waiting on you"); nothing said of a field with no value.
+/// "Codex · waiting on you"); nothing said of a field with no value. VoiceOver hears the parts apart, by commas.
 struct TaskLineFacts: Equatable {
     let stage: TaskStage
     let lead: String
-    let trail: String?
+    let parts: [String]
 
-    init(stage: TaskStage, lead: String, trail: String?) {
+    init(stage: TaskStage, lead: String, parts: [String]) {
         self.stage = stage
         self.lead = lead
-        self.trail = trail
+        self.parts = parts
+    }
+
+    /// The parts after the stage as the line draws them; nil where there are none.
+    var trail: String? {
+        parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var spoken: String {
+        ([lead] + parts).joined(separator: ", ")
     }
 
     /// The line of `task` as `me` reads it; nil for a thread off the board or a stage this app does not know.
@@ -172,7 +183,6 @@ struct TaskLineFacts: Equatable {
         lead = stage.said
         let holder = stage == .inProgress ? task.claimant.map(said.short) : nil
         let waits = task.waitsOn.map { TaskWords.waitingOnInLine(said.short($0)) }
-        let parts = [holder, waits].compactMap(\.self)
-        trail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+        parts = [holder, waits].compactMap(\.self)
     }
 }

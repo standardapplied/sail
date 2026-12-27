@@ -16,11 +16,8 @@ struct BoardRowFacts: Equatable, Identifiable {
     let detail: String?
     let mark: Mark?
     let needsYou: Bool
-
-    /// What VoiceOver reads of the row.
-    var spoken: String {
-        [title, detail, needsYou ? TaskWords.needsYou : nil].compactMap(\.self).joined(separator: ", ")
-    }
+    /// What VoiceOver reads of the row: its title, its line's parts, who holds it, and that it needs the person.
+    let spoken: String
 
     init(_ card: BoardCard, said: TaskSaid) {
         let thread = card.thread, task = thread.task
@@ -38,11 +35,17 @@ struct BoardRowFacts: Equatable, Identifiable {
         }
         mark = holder.map(said.mark)
         needsYou = task?.waitsOn == said.me
+        let holds: String? = holder.map { id in
+            let who = id == said.me ? TaskWords.you : said.named(id)
+            return stage == .inReview ? TaskWords.reviews(who, me: id == said.me) : TaskWords.holds(who, me: id == said.me)
+        }
+        spoken = ([title] + parts + [holds, needsYou ? TaskWords.needsYou : nil].compactMap(\.self)).joined(separator: ", ")
     }
 }
 
 /// A channel's board on the phone as one list, a pure function of the cards the store holds (in the server's order): a stage's head
-/// with its count, then its cards, each stage drawn only where it holds one; Done folded behind "Show 14 done" until it is opened. While
+/// with its count, then its cards, each stage drawn only where it holds one; Done folded behind "Show 14 done" until it is opened (its
+/// head then says no count, which the fold says). While
 /// pages are left a stage's count is known only once a card of a later stage is held (the board's order), and Done's not at all; the
 /// next page is asked as the list's foot shows, but not while what it would bring stands behind Done's fold.
 struct BoardList: Equatable {
@@ -83,7 +86,7 @@ struct BoardList: Equatable {
             let later = order.drop { $0 != stage }.dropFirst().contains { byStage[$0] != nil }
             let count: Int? = !more || later ? shown.count : nil
             if stage == .done {
-                items.append(.head(stage, count: count, open: doneOpen))
+                items.append(.head(stage, count: doneOpen ? count : nil, open: doneOpen))
                 if doneOpen {
                     items += shown.map { .card(BoardRowFacts($0, said: said)) }
                 } else {

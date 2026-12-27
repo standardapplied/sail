@@ -49,7 +49,7 @@ struct TaskLineView: View {
                 Button(action: open) { lineBody(line) }
                     .buttonStyle(TaskLinePress())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel([line.lead, line.trail].compactMap(\.self).joined(separator: ", "))
+                    .accessibilityLabel(line.spoken)
                     .accessibilityHint("Shows the task")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("task-line")
@@ -86,7 +86,6 @@ struct TaskLineView: View {
     private func lineBody(_ line: TaskLineFacts) -> some View {
         HStack(spacing: Look.Space.s) {
             StatusGlyphView(glyph: StatusGlyph(line.stage))
-            // One run of text, so at the accessibility sizes it wraps as a sentence does rather than being cut short.
             (Text(line.lead).foregroundStyle(Color(look.text)).fontWeight(.medium) + Text(line.trail.map { " · " + $0 } ?? "").foregroundStyle(Color(look.textSecondary)))
                 .sailText(.small)
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
@@ -98,7 +97,6 @@ struct TaskLineView: View {
         }
         .padding(.horizontal, Look.Space.m)
         .frame(minHeight: TaskLineMeasure.height)
-        // The well is drawn a small control high; a finger's target reaches the air round it.
         .contentShape(Rectangle().inset(by: -TaskLineMeasure.reach))
     }
 }
