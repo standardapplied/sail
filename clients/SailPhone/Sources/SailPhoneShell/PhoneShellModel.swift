@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailTouchLook
 
 /// A page holding words the person has not saved (the knowledge editor): the shell asks it before any change of place takes its page off
 /// its path, and makes the change only once the person lets the words go.
@@ -42,6 +43,8 @@ public final class PhoneShellModel {
     public var searches: [String] { searched.items }
     /// How many times a place asked the Inbox to show its open list (Home's Show all under Needs you): the Inbox chooses it each time.
     public private(set) var inboxOpenListAsked = 0
+    /// The app's one toast, hosted by the shell over every screen (``Toasts``).
+    @ObservationIgnored public let toasts = Toasts()
 
     // One stored path for each tab, so a page pushed in one tab is seen only by what reads that tab's path.
     private var homePath: [PhoneDestination] = []

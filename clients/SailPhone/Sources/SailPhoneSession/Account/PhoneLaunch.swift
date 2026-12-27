@@ -19,6 +19,8 @@ public struct PhoneLaunch: Equatable, Sendable {
     public var markHeld: Double?
     /// What Settings shows once it shows: a frame of a step of it.
     public var settings: SettingsLaunch?
+    /// A toast shows once the shell is ready, with Undo: a frame of it.
+    public var toast: String?
 
     /// A place by what can be named before anything is read: a channel is named, not identified.
     public enum Place: Equatable, Sendable {

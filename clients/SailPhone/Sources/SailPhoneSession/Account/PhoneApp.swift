@@ -310,6 +310,7 @@ public final class PhoneApp: PushHost {
         case nil: break
         }
         if launch.drawer { shell.openDrawer() }
+        if let words = launch.toast { shell.toasts.show(words, action: "Undo") {} }
         notices.shellReady()
         reportViewedThread()
     }
