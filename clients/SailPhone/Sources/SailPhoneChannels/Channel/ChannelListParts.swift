@@ -14,10 +14,6 @@ struct ChannelGroupHead: View, Equatable {
         self.count = count
     }
 
-    init(group: ChannelLayout.Group, count: Int?) {
-        self.init(title: group.title, count: count.map(String.init))
-    }
-
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
             Text(title).sailText(ThreadRowMeasure.headStyle)
@@ -38,8 +34,8 @@ struct ChannelGroupHead: View, Equatable {
     }
 }
 
-/// The fold at the foot of Recent: a chevron in the marks' slot that turns down while it is open, Earlier, and how many threads it
-/// holds where the page knows (every page read); never a guess. One element, a button, that says whether it is open.
+/// The fold at the foot of a channel's page: a chevron that turns down while it is open, Earlier, and how many threads it holds, in
+/// digits, where the page knows (every page read); never a guess. One element, a button, that says whether it is open.
 struct EarlierRow: View, Equatable {
     let count: Int?
     let open: Bool
@@ -58,7 +54,7 @@ struct EarlierRow: View, Equatable {
                     .frame(width: slot)
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                     Text("Earlier").sailText(.body)
-                    if let words { Text(words).sailText(.micro) }
+                    if let count { Text(String(count)).sailText(.small).monospacedDigit() }
                 }
                 Spacer(minLength: 0)
             }

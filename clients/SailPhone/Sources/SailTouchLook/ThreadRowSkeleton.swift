@@ -17,6 +17,20 @@ public enum ThreadRowMeasure {
     }
 }
 
+/// The measures of a thread's row on a channel's page (owner, 27 Dec): its last author's mark, 36 pt, from the screen's edge by the
+/// page's inset; the title a row's gap after it; a row's air above and under; and between its title and its line, so a row of two
+/// lines stands about 62 pt at the default type size and one of one line, the mark's height and its air.
+public enum AuthoredRowMeasure {
+    public static let mark = 36.0
+    public static let inset = Look.Space.l, gap = Look.Space.m, vertical = Look.Space.m, between = Look.Space.xs
+    public static let title = TextStyle<TextFace.Sans>.body, line = TextStyle<TextFace.Sans>.small, time = TextStyle<TextFace.Sans>.small
+
+    /// Where a row's words start, its mark `mark` wide (as Dynamic Type has grown it).
+    public static func words(mark: Double) -> Double {
+        inset + mark + gap
+    }
+}
+
 /// A row of a phone skeleton: one of the design's (``SkeletonRow``), drawn on the design's measures; or one of the phone's own rows,
 /// drawn on the measures its row is laid out on, so it stands exactly where the row will, at every type size.
 public enum TouchSkeletonRow: Equatable, Sendable {
@@ -25,6 +39,8 @@ public enum TouchSkeletonRow: Equatable, Sendable {
     case thread
     /// A group's head over thread rows.
     case head
+    /// A thread's row on a channel's page, led by its last author's mark (``AuthoredRowMeasure``).
+    case authored
 
     /// Where its words start, at the default type size: what a slow wait's line under it lines up with.
     public var words: Double {
@@ -32,6 +48,7 @@ public enum TouchSkeletonRow: Equatable, Sendable {
         case let .design(row): SkeletonMeasure.bars(row, index: 0).first { $0.shape == .bar }?.x ?? 0
         case .thread: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
         case .head: ThreadRowMeasure.inset
+        case .authored: AuthoredRowMeasure.words(mark: AuthoredRowMeasure.mark)
         }
     }
 }
@@ -60,6 +77,33 @@ struct ThreadRowSkeleton: View {
         .padding(.horizontal, ThreadRowMeasure.inset)
         .padding(.vertical, ThreadRowMeasure.vertical)
         .frame(minHeight: Look.Size.bar)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A channel page row's skeleton: the mark's disc, the title's and the time's bars, and the line's under them, on the row's own
+/// measures.
+struct AuthoredRowSkeleton: View {
+    let index: Int
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var mark = AuthoredRowMeasure.mark
+
+    var body: some View {
+        HStack(alignment: .center, spacing: AuthoredRowMeasure.gap) {
+            Circle()
+                .fill(Color(look.fillWellStrong))
+                .frame(width: mark, height: mark)
+            VStack(alignment: .leading, spacing: AuthoredRowMeasure.between) {
+                HStack(spacing: Look.Space.m) {
+                    SkeletonLine(style: AuthoredRowMeasure.title, part: SkeletonMeasure.parts[index % SkeletonMeasure.parts.count], bar: SkeletonMeasure.bar)
+                    SkeletonLine(style: AuthoredRowMeasure.time, part: 1, bar: SkeletonMeasure.bar)
+                        .frame(width: SkeletonMeasure.pageEnd * 2 / 3)
+                }
+                SkeletonLine(style: AuthoredRowMeasure.line, part: SkeletonMeasure.twoLineDetail, bar: SkeletonMeasure.detail)
+            }
+        }
+        .padding(.horizontal, AuthoredRowMeasure.inset)
+        .padding(.vertical, AuthoredRowMeasure.vertical)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

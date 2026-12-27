@@ -7,9 +7,10 @@ import SailSession
 ///
 /// - A routine's desk (``ThreadRowFacts/desk``) is pinned above everything, whatever it asks; it says that on its own row, and at
 ///   rest where its routine stands (``RoutineWords``), said as of the layout's `now`.
-/// - Then the groups, in order, each drawn only when it holds something, each thread in exactly one: **Needs you** (an ask or a task
-///   waits on the person; it wins over a turn), **Working** (an agent's turn is open and nothing ranks above it), and **Recent**,
-///   everything else, the threads the person is starting first, then newest activity first.
+/// - Then the groups, in order, each thread in exactly one: **Needs you** (an ask or a task waits on the person; it wins over a turn),
+///   **Working** (an agent's turn is open and nothing ranks above it), and **Recent**, everything else, the threads the person is
+///   starting first, then newest activity first. No group has a head (owner, 27 Dec): each row says its own state on its line, so
+///   the groups are an order and nothing more.
 /// - Recent folds behind **Earlier**: it keeps every thread the person has not read and the first ``keptRead`` read ones whose
 ///   newest message is of the last ``recentDays`` days; every other read thread folds, as does one that holds no message. A thread
 ///   being started never folds. While older pages are left to read, Earlier stands at Recent's foot though nothing held folds
@@ -18,27 +19,16 @@ struct ChannelLayout: Equatable {
     enum Group: String, Equatable, CaseIterable, Sendable {
         case needsYou, working, recent
 
-        /// Its head's words.
-        var title: String {
-            switch self {
-            case .needsYou: "Needs you"
-            case .working: "Working"
-            case .recent: "Recent"
-            }
-        }
     }
 
     /// One line of the page, by an id that stays the thread's whichever group it moves to, so a move is a move.
     enum Item: Equatable, Identifiable {
-        /// A group's head, with how many threads it holds; none for Recent, which pages on.
-        case head(Group, count: Int?)
         case thread(ChannelThreadLine)
         /// The fold at Recent's foot, open or not, with how many threads it holds where every page is read.
         case earlier(count: Int?, open: Bool)
 
         var id: String {
             switch self {
-            case let .head(group, _): "head." + group.rawValue
             case let .thread(line): line.id
             case .earlier: "earlier"
             }
@@ -92,16 +82,12 @@ struct ChannelLayout: Equatable {
         !earlier.isEmpty || more
     }
 
-    /// The page's lines, top to bottom, with Earlier open or not: a group with nothing in it has no head.
+    /// The page's lines, top to bottom, with Earlier open or not.
     func items(earlierOpen open: Bool) -> [Item] {
         var items = pinned.map { Item.thread(ChannelThreadLine($0, in: nil, routine: routines[$0.id])) }
-        for (group, rows) in [(Group.needsYou, needsYou), (.working, working)] where !rows.isEmpty {
-            items.append(.head(group, count: rows.count))
+        for (group, rows) in [(Group.needsYou, needsYou), (.working, working), (.recent, recent)] {
             items += rows.map { .thread(ChannelThreadLine($0, in: group)) }
         }
-        guard !recent.isEmpty || folds else { return items }
-        items.append(.head(.recent, count: nil))
-        items += recent.map { .thread(ChannelThreadLine($0, in: .recent)) }
         guard folds else { return items }
         items.append(.earlier(count: more ? nil : earlier.count, open: open))
         if open { items += earlier.map { .thread(ChannelThreadLine($0, in: .recent)) } }

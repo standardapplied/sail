@@ -311,39 +311,25 @@ struct PeopleTests {
         #expect(roster.agents[1].desk == "t-desk" && roster.count == 5)
     }
 
-    // MARK: The pile
+    // MARK: The count in the bar
 
-    @Test func aChannelsPileShowsThePersonThenPeopleThenAgentsThreeAtMostAndCountsWhatTheSheetLists() {
-        let pile = PeoplePile(channel: members, me: me)
-        #expect(pile.count == PeopleRoster(channel: members, me: me).count)
-        #expect(pile.faces == [.person("Uday"), .person("Zed"), .person("Ada Lovelace")], "the people in the server's order, the person first")
-        let few = PeoplePile(channel: [harness("codex", "Codex"), person(me, "Uday")], me: me)
-        #expect(few.faces == [.person("Uday"), .agent("Codex", harness: "codex")] && few.count == 2)
-        #expect(PeoplePile(channel: [], me: me) == PeoplePile(faces: [], count: 0))
+    @Test func aChannelsCountIsEveryoneTheSheetLists() {
+        let count = PeopleCount(channel: members)
+        #expect(count.count == PeopleRoster(channel: members, me: me).count)
+        #expect(PeopleCount(channel: [harness("codex", "Codex"), person(me, "Uday")]).count == 2)
+        #expect(PeopleCount(channel: []).count == 0)
         #expect(PeopleWords.pile(5) == "People and agents, 5")
         #expect([0, 9, 99, 100, 128, 1_100].map(PeopleWords.pileCount) == ["0", "9", "99", "99+", "99+", "99+"])
         #expect(PeopleWords.pile(128) == "People and agents, 128", "VoiceOver is told the true count")
     }
 
-    @Test func aThreadsPileShowsThePersonThenItsAgentsThenOthersTwoAtMostBesideMore() {
+    @Test func aThreadsCountIsItsPeopleAndAgents() {
         let thread = ThreadMembers(
             people: [.init(id: me, name: "Uday", you: true), .init(id: "fde-ada", name: "Ada Lovelace")],
             agents: [.init(id: "r-chief", name: "Chief of Staff"), .init(id: "claude-code", name: "Claude Code")]
         )
-        #expect(PeoplePile(thread: thread, members: members) == PeoplePile(faces: [.person("Uday"), .companyAgent("Chief of Staff")], count: 4, shown: 2))
-        let four = PeoplePile(thread: thread, members: members, shown: 4)
-        #expect(four.faces == [.person("Uday"), .companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code"), .person("Ada Lovelace")])
-        let alone = ThreadMembers(people: [.init(id: "fde-ada", name: "Ada Lovelace")])
-        #expect(PeoplePile(thread: alone, members: members).faces == [.person("Ada Lovelace")], "one who reads a thread they are not in sees its people")
-    }
-
-    @Test func aPileWaitingForItsMembersHoldsItsRoomAndSaysNoCount() {
-        let waiting = PeoplePile.waiting()
-        #expect(!waiting.known && waiting.faces.isEmpty && waiting.shown == 3)
-        #expect(PeoplePile(channel: members, me: me).known && PeoplePile(channel: members, me: me).shown == waiting.shown, "the same room, known or not")
-        #expect(PeoplePile.waiting(shown: 2).shown == 2)
-        #expect(PileMeasure.room(3) > PileMeasure.room(2) && PileMeasure.room(0) == 0)
-        #expect(PileMeasure.room(1) == PileMeasure.side && PileMeasure.room(3) == PileMeasure.side + 2 * (PileMeasure.side - PileMeasure.overlap), "overlapping, a face less the overlap a step")
+        #expect(PeopleCount(thread: thread).count == 4)
+        #expect(PeopleCount.waiting.count == nil)
     }
 
     // MARK: Adding to a thread
@@ -378,8 +364,8 @@ struct PeopleTests {
     }
 
     @Test func theDemosChannelOfManyMembersCountsPastTwoDigits() {
-        let pile = PeoplePile(channel: ManyMembers.members(of: channel), me: DemoThreads.me)
-        #expect(pile.count == ManyMembers.count && PeopleWords.pileCount(pile.count) == "99+" && pile.faces.first == .person("Uday"))
+        let count = PeopleCount(channel: ManyMembers.members(of: channel)).count
+        #expect(count == ManyMembers.count && PeopleWords.pileCount(count ?? 0) == "99+")
     }
 
     @Test func aCompanyAgentsLettersAreItsCapitalisedWordsInitials() {
@@ -389,10 +375,9 @@ struct PeopleTests {
         #expect(PeopleRoster.initials(of: "triage") == "TR")
     }
 
-    @Test func aPileOfHundredsCountsThemAllAndDrawsThree() {
+    @Test func aCountOfHundredsCountsThemAll() {
         let many = (0 ..< 800).map { person("fde-\($0)", "Person \($0)") } + (0 ..< 300).map { company("r-\($0)", "Agent \($0)") }
-        let pile = PeoplePile(channel: many, me: "fde-500")
-        #expect(pile.count == 1_100 && pile.faces.count == 3 && pile.faces.first == .person("Person 500"))
+        #expect(PeopleCount(channel: many).count == 1_100)
     }
 
     /// Hundreds of members, each saying what the server says of it, make the roster in one pass each: their order and what each says.

@@ -50,10 +50,10 @@ struct ChannelPage: Equatable {
         self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now)
     }
 
-    /// The page's shape while its first page of threads is read: a group's head over thread rows, each where its row will stand.
-    static let skeleton: [TouchSkeletonRow] = [.head, .thread, .thread, .thread, .thread]
+    /// The page's shape while its first page of threads is read: thread rows, each where its row will stand.
+    static let skeleton: [TouchSkeletonRow] = Array(repeating: .authored, count: 5)
     /// The rows that stand under Earlier while the next page is read.
-    static let paging: [TouchSkeletonRow] = [.thread, .thread]
+    static let paging: [TouchSkeletonRow] = [.authored, .authored]
 }
 
 /// What a channel's page says of its own.
@@ -64,11 +64,12 @@ enum ChannelPageWords {
     static let threads = "Threads"
 }
 
-/// A channel's page, where its name is chosen in the drawer: a routine's desk pinned first, then its threads in the groups of what they
-/// ask of the person (Needs you, Working, Recent), the read ones of before folded behind Earlier, which opens them in place and reads
-/// older ones as the person reaches the end; and the pencil that starts a new thread in it. A thread that moves between groups moves
-/// calmly, and the line the person is reading stays where it is. A row opens the thread over the page, pushed on the shell's path.
-/// The pile of its people and agents in the bar opens People and agents.
+/// A channel's page, where its name is chosen in the drawer: a routine's desk pinned first, then its threads in the order of what they
+/// ask of the person (those that need them, then those at work, then the rest), each row saying its own state on its line, no head
+/// over them; the read ones of before folded behind Earlier, which opens them in place and reads older ones as the person reaches the
+/// end. A thread that moves moves calmly, and the line the person is reading stays where it is. A row opens the thread over the page,
+/// pushed on the shell's path. In the bar, one glass group: People and agents (its glyph and how many), Search, and the pencil that
+/// starts a new thread in it.
 ///
 /// Its title, the view shown under it, opens the channel's menu card (owner, 26 Dec, after Slack's: no tab strip): Add and Search,
 /// its views (Threads, its Board, its Knowledge once wired), its People and agents and its Environment. The Board is the page's second
@@ -184,11 +185,10 @@ public struct ChannelScreenView: View {
         switch shown {
         case .threads:
             ToolbarItem(placement: .topBarTrailing) {
-                Button { people = true } label: { Watching(session, [.threads, .me]) { PeoplePileLabel(pile: Self.pile(channel.id, in: $0)).equatable() } }
+                Button { people = true } label: { Watching(session, [.threads, .me]) { PeopleCountLabel(people: Self.count(channel.id, in: $0)).equatable() } }
                     .tip(PeopleWords.title)
                     .accessibilityIdentifier("channel-people")
             }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button { shell?.push(.search(channel: channel.id)) } label: { BarSymbol.search.image }
                     .tip("Search in # " + channel.name)
@@ -246,9 +246,9 @@ public struct ChannelScreenView: View {
         }
     }
 
-    /// The bar's pile: the channel's members as held; none counted until they are read.
-    private static func pile(_ channel: String, in store: SessionStore) -> PeoplePile {
-        store.members[channel].map { PeoplePile(channel: $0, me: store.me?.person.id) } ?? .waiting()
+    /// How many the bar says are in the channel: its members as held; none counted until they are read.
+    private static func count(_ channel: String, in store: SessionStore) -> PeopleCount {
+        store.members[channel].map(PeopleCount.init(channel:)) ?? .waiting
     }
 
     @ViewBuilder
@@ -293,8 +293,6 @@ public struct ChannelScreenView: View {
     @ViewBuilder
     private func item(_ item: ChannelLayout.Item) -> some View {
         switch item {
-        case let .head(group, count):
-            ChannelGroupHead(group: group, count: count).equatable()
         case let .thread(line):
             row(line)
         case let .earlier(count, open):
@@ -306,10 +304,10 @@ public struct ChannelScreenView: View {
     private func row(_ line: ChannelThreadLine) -> some View {
         switch line.facts.key {
         case let .thread(id):
-            Button { shell?.push(.thread(id)) } label: { ThreadListRow(line: line).equatable() }
+            Button { shell?.push(.thread(id)) } label: { ChannelRowView(line: line).equatable() }
                 .buttonStyle(.plain)
         case let .starting(client):
-            ThreadListRow(line: line).equatable()
+            ChannelRowView(line: line).equatable()
                 .opacity(Look.dim)
                 .contextMenu {
                     if line.facts.offer == .askAgain { Button("Ask again", systemImage: "arrow.clockwise") { session.store.retry(client) } }

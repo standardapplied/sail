@@ -67,6 +67,63 @@ struct ChannelThreadLine: Equatable, Identifiable {
         return facts.row.new ? written ?? routine : routine ?? written
     }
 
+    /// What a row on its channel's page says first on its line: it needs the person, or an agent's turn is open; nil when neither.
+    enum State: Equatable {
+        case needsYou, working
+
+        var words: String {
+            switch self {
+            case .needsYou: "Needs you"
+            case .working: "Working"
+            }
+        }
+    }
+
+    /// Its state on its channel's page; nil for a thread at rest.
+    var state: State? {
+        switch facts.lead {
+        case .needsYou?: .needsYou
+        case .working?: .working
+        case nil: nil
+        }
+    }
+
+    /// Who leads its row on its channel's page: whoever wrote its newest message (a person's disc, an agent's square); a desk with no
+    /// message yet, its routine's agent; nil where nothing names anyone (a thread being started, one with no words).
+    var author: PeopleRoster.Face? {
+        if let last = facts.last {
+            switch last.kind {
+            case .person: return .person(last.name)
+            case let .agent(harness): return .agent(last.name, harness: harness)
+            case .companyAgent: return .companyAgent(last.name)
+            }
+        }
+        return facts.desk.map(PeopleRoster.Face.companyAgent)
+    }
+
+    /// The words of its line on its channel's page after its state: "Mira: Can we move this to 3 pm?" (the author's first name, or
+    /// an agent's whole one; "You" for the person), a desk at rest where its routine stands, a thread being started what it waits
+    /// on; nil where it has none, and it stands on one line.
+    var pageLine: String? {
+        if case .starting = facts.key { return facts.row.detail }
+        if pinned, facts.lead == nil, let routine, !facts.row.new || facts.last == nil { return routine }
+        guard let last = facts.last else { return nil }
+        return Self.who(last) + ": " + last.words
+    }
+
+    /// How a row names who wrote last: "You", a person's first name, an agent's whole name.
+    static func who(_ last: LastLine) -> String {
+        if last.you { return "You" }
+        guard last.kind == .person else { return last.name }
+        return last.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? last.name
+    }
+
+    /// Its row on its channel's page to VoiceOver, as one: its state, unread, its title, its line, its sub-threads, its time.
+    var saidOnPage: String {
+        let first = [state?.words, pinned ? "Pinned" : nil, facts.row.new ? "Unread" : nil].compactMap(\.self).joined(separator: ", ")
+        return [first, title, pageLine ?? "", children ?? "", facts.row.time].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     /// The sub-threads it has, in words.
     var children: String? {
         switch facts.children {

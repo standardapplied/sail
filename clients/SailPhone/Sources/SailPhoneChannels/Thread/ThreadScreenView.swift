@@ -275,7 +275,7 @@ public struct ThreadScreenView: View {
         .sharedBackgroundVisibility(.hidden)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: {
-                PeoplePileLabel(pile: screen?.members.map { PeoplePile(thread: $0, members: model.members) } ?? .waiting(shown: 2), roomy: false).equatable()
+                PeopleCountLabel(people: screen?.members.map(PeopleCount.init(thread:)) ?? .waiting).equatable()
             }
             .tip(ThreadWords.members)
             .accessibilityIdentifier("thread-people")
