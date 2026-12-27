@@ -91,6 +91,7 @@ struct DrawerRecentRow: View {
                 trail
             }
             .padding(.horizontal, DrawerMeasure.side)
+            .padding(.vertical, Look.Space.s)
             .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
             .contentShape(Rectangle())
         }

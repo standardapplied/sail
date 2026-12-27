@@ -81,6 +81,7 @@ private struct DrawerPlace: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, DrawerMeasure.side)
+            .padding(.vertical, Look.Space.s)
             .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -90,7 +91,7 @@ private struct DrawerPlace: View {
     }
 }
 
-/// The foot of the drawer: the person, their avatar on a disc of the bar's glass and their name, the way into Settings; and at the
+/// The foot of the drawer: the person, their initials on a disc of the bar's glass and their name, the way into Settings; and at the
 /// trailing edge the ink circle with the new-thread glyph, the drawer's one primary, which starts a new thread as Home's bar does.
 /// It sits down into the home indicator's band as the system's own bottom bars do.
 private struct DrawerFoot: View {
@@ -103,9 +104,12 @@ private struct DrawerFoot: View {
         HStack(spacing: Look.Space.s) {
             Button(action: settings) {
                 HStack(spacing: Look.Space.m) {
-                    PersonAvatar(name: me.person.name)
+                    Text(Initials.of(me.person.name))
+                        .font(Initials.font(side: TouchIcon.tile))
+                        .foregroundStyle(Color(look.text))
                         .frame(width: Look.Size.bar, height: Look.Size.bar)
                         .glassEffect(.regular, in: .circle)
+                        .accessibilityHidden(true)
                     Text(me.person.name)
                         .sailText(.label)
                         .foregroundStyle(Color(look.textSecondary))
