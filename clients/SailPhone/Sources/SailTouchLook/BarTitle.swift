@@ -22,28 +22,54 @@ public struct BarTitle: View {
 }
 
 /// ``BarTitle`` where the system puts a page's title: the bar's centre, with no glass under it, said to VoiceOver as the page's header.
+/// A `detail` is one quiet line under it (what the page is doing just now); it eases in and out and the title keeps its line.
 public struct BarTitleItem: ToolbarContent {
     let title: String
+    let detail: String?
 
-    public init(_ title: String) {
+    public init(_ title: String, detail: String? = nil) {
         self.title = title
+        self.detail = detail
     }
 
     public var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            BarTitle(title)
+            BarTitleStack(title: title, detail: detail)
+                .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
         }
         .sharedBackgroundVisibility(.hidden)
     }
 }
 
+/// The title with its quiet line under it where it has one.
+private struct BarTitleStack: View {
+    let title: String
+    let detail: String?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(spacing: 0) {
+            BarTitle(title)
+            if let detail {
+                Text(detail)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .lineLimit(1)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("bar-detail")
+            }
+        }
+        .animation(.linear(duration: Look.Timing.fade), value: detail)
+    }
+}
+
 public extension View {
     /// The page's title, in the bar where the system puts it (inline, centred) but drawn as ``BarTitle``; the system keeps it as the
-    /// page's navigation title, which VoiceOver and the Back button's long-press menu read.
-    func barTitle(_ title: String) -> some View {
+    /// page's navigation title, which VoiceOver and the Back button's long-press menu read. `detail` is a quiet line under it.
+    func barTitle(_ title: String, detail: String? = nil) -> some View {
         navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { BarTitleItem(title) }
+            .toolbar { BarTitleItem(title, detail: detail) }
     }
 }

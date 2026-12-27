@@ -9,30 +9,37 @@ import SailTouchTerminalDemo
 /// that is played, by the surface demo's shell and its full-screen program (the `claude` session shows the program).
 @MainActor
 public final class DemoTerminalLinks: TerminalLinks {
-    public init() {}
+    /// Whether every session's connection is lost and being made again (`-terminals-reconnecting`).
+    private let lost: Bool
+
+    public init(lost: Bool = false) {
+        self.lost = lost
+    }
 
     public func attach(thread: String, session: String, reach: Reach) async throws(SailError) -> any SessionLink {
         _ = try await reach.client.send(try .threadTerminalTicket(thread, session: session))
-        return try Self.shell(fullScreen: session.contains("claude"))
+        return try shell(fullScreen: session.contains("claude"))
     }
 
     public func open(thread: String, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink) {
         let answer = try await reach.client.send(try .threadTerminalTicket(thread, open: true))
-        return (answer.session, try Self.shell(fullScreen: false))
+        return (answer.session, try shell(fullScreen: false))
     }
 
     public func signIn(to harness: String, thread: String?, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink) {
         let answer = try await reach.client.send(try .agentSignInTicket(harness, thread: thread))
-        return (answer.session, try Self.shell(fullScreen: false))
+        return (answer.session, try shell(fullScreen: false))
     }
 
     public func computers(running _: Set<String>) -> Set<String> {
         []
     }
 
-    private static func shell(fullScreen: Bool) throws(SailError) -> any SessionLink {
+    private func shell(fullScreen: Bool) throws(SailError) -> any SessionLink {
         do {
-            return try DemoLink(fullScreen: fullScreen)
+            let link = try DemoLink(fullScreen: fullScreen)
+            if lost { link.lose() }
+            return link
         } catch {
             throw .unsendable("The demo's terminal could not be made: \(error)")
         }
@@ -41,7 +48,7 @@ public final class DemoTerminalLinks: TerminalLinks {
 
 extension DemoLink: SessionLink {
     public var phase: SessionPhase {
-        .attached
+        lost ? .reconnecting(attempt: 1) : .attached
     }
 
     public func start() {}

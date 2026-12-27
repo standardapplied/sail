@@ -1,0 +1,1 @@
+- iPhone: a terminal whose connection dropped says "Reconnecting…" in a quiet line under its title, with nothing over the screen and nothing to press; one that gave up says why in a small capsule under the bar with "Retry".

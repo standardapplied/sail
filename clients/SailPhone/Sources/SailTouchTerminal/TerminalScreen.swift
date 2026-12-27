@@ -11,8 +11,8 @@ import SwiftUI
 /// What it says of the connection is the Mac's, in the same words at the same moments (``TerminalLife``): a first attach is the
 /// terminal's ground and then its loader (``AttachCover``), which lifts when the screen first shows, never while its replay paints or
 /// before it has its size (``FirstShowGate``, the Mac's decision); a lost connection keeps the last screen under a wash and says so in a
-/// card once 150 ms passed (``LifeCard``); a session that is parked, over or could not be reached says why in the card, with what
-/// helps. While the session cannot be typed into it takes no keys. The owner gives the link once it has one (a Cloud terminal is
+/// quiet line under the title once 150 ms passed; a connection that gave up says why in a capsule under the bar that asks again
+/// (``LifePill``); a session that is over or could not be reached says why in the card, with what helps (``LifeCard``). While the session cannot be typed into it takes no keys. The owner gives the link once it has one (a Cloud terminal is
 /// opened through a runner's door); until then the screen is connecting.
 public struct TerminalScreen: View {
     private let title: String
@@ -54,6 +54,10 @@ public struct TerminalScreen: View {
     @State private var lostSaid = false
     @AppStorage("sail.terminal.fontPoints") private var points = TerminalView.startingPoints
     @Environment(\.look) private var look
+
+    /// The quiet line under the title while the connection is made again: nothing covers the screen and nothing is pressed, since
+    /// the app is already trying.
+    static let reconnecting = "Reconnecting…"
 
     /// What is said: the owner's phase while it is not live, the session's own after.
     var shown: TerminalLife {
@@ -100,11 +104,15 @@ public struct TerminalScreen: View {
             if handle.failure == nil {
                 AttachCover(place: place, fonts: fonts, points: points, ready: gate.shown, hushed: hushed)
             }
-            if let card {
-                LifeCard(card: card, act: retry)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, Look.Space.x3l)
-                    .transition(.opacity)
+            if let card, !card.typing {
+                if card.offer == .reconnectNow {
+                    LifePill(card: card, act: retry).transition(.opacity)
+                } else {
+                    LifeCard(card: card, act: retry)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, Look.Space.x3l)
+                        .transition(.opacity)
+                }
             }
         }
         .animation(.linear(duration: Look.Timing.fade), value: lostSaid)
@@ -115,7 +123,7 @@ public struct TerminalScreen: View {
             try? await Task.sleep(for: .seconds(shown.quiet))
             if !Task.isCancelled { lostSaid = true }
         }
-        .barTitle(title)
+        .barTitle(title, detail: card?.typing == true ? Self.reconnecting : nil)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { handle.toggleKeyboard() } label: {

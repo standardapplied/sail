@@ -121,6 +121,7 @@ import SailTouchChat
 ///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
+///     -terminals-reconnecting     every terminal's connection is lost and being made again
 ///     -place computer:THREAD      a thread's computer over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
 ///                                 (PATH under the computer's folder) over Files; file:THREAD/PATH a file's reader over its folder (the
 ///                                 demo's computer is thread:00000000-0000-7000-8000-000000000725, ``DemoComputer``)
@@ -240,6 +241,8 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-computer`, `-files`: the demo thread's computer and how its files answer.
     public var computer = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
+    /// Whether every terminal's connection is lost and being made again.
+    public var terminalsLost = false
     /// `-kept`, `-kept-restore`, `-kept-changes`: the demo computer's kept points, how a restore of one answers, and what changed since
     /// one.
     public var kept = DemoComputer.Kept.loaded
@@ -343,6 +346,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
+            case "-terminals-reconnecting": terminalsLost = true
             case "-computer": computer = arguments.next().flatMap(DemoComputer.Mode.init(rawValue:)) ?? .running
             case "-computer-delete": app.computer.deleting = true
             case "-files": files = arguments.next().flatMap(DemoFilesDoor.Mode.init(rawValue:)) ?? .ok
@@ -612,6 +616,7 @@ public struct DemoLaunch: Equatable, Sendable {
     public func composition() -> PhoneComposition {
         guard fake else { return PhoneComposition(environment: environment(), launch: app) }
         let files = files
-        return PhoneComposition(environment: environment(), launch: app, terminalLinks: { _ in DemoTerminalLinks() }, filesDoor: { _ in DemoFilesDoor(mode: files) })
+        let lost = terminalsLost
+        return PhoneComposition(environment: environment(), launch: app, terminalLinks: { _ in DemoTerminalLinks(lost: lost) }, filesDoor: { _ in DemoFilesDoor(mode: files) })
     }
 }

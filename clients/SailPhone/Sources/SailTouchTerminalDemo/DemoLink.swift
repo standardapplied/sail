@@ -20,6 +20,7 @@ public final class DemoLink: TerminalLink {
         var size = GridSize(columns: 80, rows: 24)
         var ticks = 0
         var outputs = 0
+        var lost = false
     }
 
     private enum Program { case top }
@@ -38,6 +39,17 @@ public final class DemoLink: TerminalLink {
     public func selectListing() {
         _ = screen.select(.word(at: CellPoint(x: 2, y: Self.listingRow)))
         listener(.now)
+    }
+
+    /// The connection drops and is made again, for as long as the demo runs: what a screen says of a lost connection.
+    public func lose() {
+        state.withLock { $0.lost = true }
+        sink.yield(.phase(.reconnecting(attempt: 1)))
+    }
+
+    /// Whether ``lose()`` was asked.
+    public var lost: Bool {
+        state.withLock { $0.lost }
     }
 
     // MARK: TerminalLink
