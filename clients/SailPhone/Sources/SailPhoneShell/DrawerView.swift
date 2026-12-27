@@ -17,6 +17,7 @@ struct DrawerView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 TouchCardGroup {
                     DrawerPlace(destination: .agents, identifier: "drawer-agents") { model.select(.agents) }
+                    DrawerPlace(destination: .knowledge(.top(.company)), identifier: "drawer-knowledge") { model.select(.knowledge(.top(.company))) }
                     DrawerPlace(destination: .configure(.home), identifier: "drawer-configure") { model.select(.configure(.home)) }
                 }
                 .padding(.top, Look.Space.l)

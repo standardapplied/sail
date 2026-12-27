@@ -52,7 +52,9 @@ extension SessionStore {
             if resumed {
                 // The stream is asked after this read: a checkpoint changed in the break is told by nothing.
                 checkpointsTold.afterBreak = true
+                knowledgeTold.afterBreak = true
                 onChange(.checkpoints)
+                onChange(.knowledge)
             }
         case let .failure(error)?:
             failed[.me] = error
@@ -354,6 +356,9 @@ extension SessionStore {
         case "checkpoints.changed":
             checkpointsTold.threads.insert(try change.object(CheckpointsChange.self).threadID)
             return .checkpoints
+        case "knowledge.changed":
+            knowledgeTold.told(try change.object(KnowledgeChange.self))
+            return .knowledge
         case "foundations.changed":
             return switch try change.object(FoundationChange.self).kind {
             case .known(.routine): .routines

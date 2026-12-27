@@ -47,13 +47,19 @@ extension View {
 
 /// A section's head on a page: small and strong in the secondary ink, a count after it where one is said (as a number, or in words
 /// such as "12+" for a count that is a floor); a heading to VoiceOver.
-struct SectionHead: View {
+public struct SectionHead: View {
     let title: String
     var count: Int?
     var counted: String?
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(title: String, count: Int? = nil, counted: String? = nil) {
+        self.title = title
+        self.count = count
+        self.counted = counted
+    }
+
+    public var body: some View {
         let said = counted ?? count?.formatted()
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
             Text(title).sailText(.small.weighted(.semibold))
@@ -72,7 +78,7 @@ struct SectionHead: View {
 
 /// A row of a page: a glyph in its column, a title and the line under it, and what stands at its end; no hairline, a finger's height
 /// at the least. Drawn as a button by whoever presses it.
-struct PageRow<Trail: View>: View {
+public struct PageRow<Trail: View>: View {
     let symbol: Symbol
     let title: String
     var detail: String?
@@ -80,7 +86,15 @@ struct PageRow<Trail: View>: View {
     @ViewBuilder let trail: () -> Trail
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(symbol: Symbol, title: String, detail: String? = nil, dimmed: Bool = false, @ViewBuilder trail: @escaping () -> Trail) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+        self.dimmed = dimmed
+        self.trail = trail
+    }
+
+    public var body: some View {
         HStack(spacing: Look.Space.m) {
             Image(systemName: symbol.rawValue)
                 .sailSymbol(.m)
@@ -113,10 +127,12 @@ struct PageRow<Trail: View>: View {
 }
 
 /// What stands at a row's end where it opens a page: the trailing chevron, small, in the tertiary ink.
-struct Chevron: View {
+public struct Chevron: View {
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         Image(systemName: Symbol.chevronTrailing.rawValue)
             .sailSymbol(.xs, weight: .semibold)
             .foregroundStyle(Color(look.textTertiary))
@@ -140,12 +156,17 @@ struct RowWord: View {
 }
 
 /// A quiet line of a page: a refusal in the error's ink, or what something means in the secondary ink.
-struct PageLine: View {
+public struct PageLine: View {
     let words: String
     var error = false
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(words: String, error: Bool = false) {
+        self.words = words
+        self.error = error
+    }
+
+    public var body: some View {
         Text(words)
             .sailText(.small)
             .foregroundStyle(error ? Color(look.error) : Color(look.textSecondary))

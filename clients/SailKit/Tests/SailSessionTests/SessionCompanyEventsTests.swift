@@ -100,6 +100,55 @@ import Testing
         #expect(bench.store.takeCheckpointsTold() == CheckpointsTold(afterBreak: true) && !bench.store.checkpointsTold.afterBreak)
     }
 
+    /// Knowledge files told changed (`knowledge.changed`, WIRE.md 4zu) are held in the order told until taken, and said apart, as
+    /// `knowledge`, so only the pages that show knowledge hear of them.
+    @Test func knowledgeToldChangedIsHeldInOrderUntilTaken() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        #expect(bench.store.takeKnowledgeTold() == KnowledgeTold())
+        stream.write(try Wire.frame("knowledge-changed", id: 21))
+        stream.write(try Wire.frame("knowledge-changed", id: 22) { (data: inout [String: Any]) in
+            var object = data["object"] as? [String: Any] ?? [:]
+            (object["id"], object["path"], object["revision"], object["deleted"]) = ("knw_other", "notes/old.md", 3, true)
+            data["object"] = object
+        })
+        await bench.until { bench.store.cursor == Cursor(22) }
+        #expect(bench.said.last == .knowledge)
+        let told = bench.store.takeKnowledgeTold()
+        #expect(told.changes.map(\.path) == ["decisions.md", "notes/old.md"] && told.changes.map(\.deleted) == [false, true])
+        #expect(told.changes.map(\.channelID) == ["00000000-0000-7000-8000-000000000182", "00000000-0000-7000-8000-000000000182"])
+        #expect(bench.store.takeKnowledgeTold() == KnowledgeTold(), "taken, it is let go")
+    }
+
+    /// What is told of knowledge stays small however long no page takes it: a file's latest change in place of its earlier, and past
+    /// the most files held, what a break says.
+    @Test func knowledgeToldKeepsEachFilesLatestChangeAndPastItsCeilingSaysABreak() {
+        func change(_ id: String, _ revision: Int) -> KnowledgeChange {
+            KnowledgeChange(id: id, scope: .known(.company), path: id + ".md", revision: revision)
+        }
+        var told = KnowledgeTold()
+        told.told(change("a", 1))
+        told.told(change("b", 1))
+        told.told(change("a", 2))
+        #expect(told.changes.map(\.id) == ["a", "b"] && told.changes.map(\.revision) == [2, 1])
+        for index in 0 ..< KnowledgeTold.most { told.told(change("f\(index)", 1)) }
+        #expect(told.changes.isEmpty && told.afterBreak)
+    }
+
+    /// The stream back after a break says any knowledge file may have changed untold, once.
+    @Test func theStreamBackAfterABreakSaysKnowledgeMayHaveChanged() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        #expect(bench.store.knowledgeTold == KnowledgeTold(), "the first connection is no break")
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 9))
+        await bench.until { bench.store.knowledgeTold.afterBreak }
+        #expect(bench.said.contains(.knowledge))
+        #expect(bench.store.takeKnowledgeTold() == KnowledgeTold(afterBreak: true))
+    }
+
     /// A channel joined or left changes which agents the person's channels offer (WIRE.md 4n): each is said to touch them.
     @Test func aChannelJoinedOrLeftTouchesTheAgents() async throws {
         let bench = Bench()

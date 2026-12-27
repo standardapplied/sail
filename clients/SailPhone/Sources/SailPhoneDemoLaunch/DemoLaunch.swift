@@ -8,6 +8,7 @@ import SailPhoneComposition
 import SailPhoneComputer
 import SailPhoneComputerDemo
 import SailPhoneInbox
+import SailPhoneKnowledge
 import SailPhoneSession
 import SailPhoneSessionDemo
 import SailPhoneShell
@@ -158,6 +159,22 @@ import SailTouchChat
 ///                                 the person accountable), …702 (in review)
 ///     -task-press                 ... and its first button pressed as it shows (with -fake-board raced on …703, a ready task of the
 ///                                 person's, the claim is refused)
+///     -place knowledge            the company's Knowledge (as the drawer opens it); knowledge:mine, knowledge:channel the person's own or
+///                                 the first channel's; knowledge-folder:PREFIX a folder of the company's over it (policies/); and
+///                                 over it knowledge-file:ID a file (``DemoKnowledge/Known``: knw_demo_pricing, knw_demo_accounts,
+///                                 knw_demo_agents), knowledge-edit:ID its editor over the file, knowledge-diff:ID a change of it over
+///                                 the editor, knowledge-new:PATH a new file's editor
+///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
+///     -knowledge-save ok|hangs|conflict|refused   how a save answers
+///     -knowledge-menu             the Knowledge page opens with its title's card up
+///     -knowledge-search TEXT      the Knowledge page opens searching TEXT
+///     -knowledge-new TEXT         the Knowledge page opens with New file's name asked and TEXT typed; -knowledge-create presses Create
+///     -knowledge-typed TEXT       the editor opens with TEXT in place of the file's words; -knowledge-saves presses Save as it shows
+///     -knowledge-delete           a file's page opens with its delete asked
+///     -knowledge-replace          the editor, told of someone else's write, presses its check again (Replace is asked)
+///     -knowledge-table-end        a table opens scrolled to its last column
+///     -knowledge-more-fails       every window of a file past its first is refused; -knowledge-reads-more asks a file's next window
+///                                 as it shows, standing at its foot
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -232,6 +249,10 @@ public struct DemoLaunch: Equatable, Sendable {
     public var passkeys: DemoPasskeysRead.Mode?
     /// `-fake-board`: the demo's board, none where it is not asked for.
     public var board: DemoBoard.Mode?
+    /// `-knowledge`, `-knowledge-save`: the demo's knowledge and how a save answers.
+    public var knowledge = DemoKnowledge.Mode.full
+    public var knowledgeSave = DemoKnowledge.Save.ok
+    public var knowledgeMoreFails = false
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -336,6 +357,19 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-channel-menu": app.channels.channelMenu = true
             case "-task-sheet": app.channels.taskSheet = true
             case "-task-press": (app.channels.taskSheet, app.channels.taskPress) = (true, true)
+            case "-knowledge": knowledge = arguments.next().flatMap(DemoKnowledge.Mode.init(rawValue:)) ?? .full
+            case "-knowledge-save": knowledgeSave = arguments.next().flatMap(DemoKnowledge.Save.init(rawValue:)) ?? .ok
+            case "-knowledge-menu": app.knowledge.menu = true
+            case "-knowledge-search": app.knowledge.search = arguments.next()
+            case "-knowledge-new": app.knowledge.newName = arguments.next()
+            case "-knowledge-create": app.knowledge.creates = true
+            case "-knowledge-typed": app.knowledge.typed = arguments.next()
+            case "-knowledge-saves": app.knowledge.saves = true
+            case "-knowledge-delete": app.knowledge.deleting = true
+            case "-knowledge-replace": app.knowledge.replaces = true
+            case "-knowledge-table-end": app.knowledge.tableScrolled = true
+            case "-knowledge-more-fails": knowledgeMoreFails = true
+            case "-knowledge-reads-more": app.knowledge.readsMore = true
             default: break
             }
         }
@@ -431,6 +465,7 @@ public struct DemoLaunch: Equatable, Sendable {
         case "agents": .destination(.agents)
         case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
         case _ where name == "configure" || name.hasPrefix("configure:"): configure(String(name.dropFirst("configure".count)))
+        case _ where name.hasPrefix("knowledge"): knowledge(name)
         case "environment": .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel))
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
@@ -474,6 +509,31 @@ public struct DemoLaunch: Equatable, Sendable {
         default: return nil
         }
     }
+
+    /// `knowledge`, `knowledge:mine|channel`, `knowledge-folder:PREFIX`, `knowledge-file:ID`, `knowledge-edit:ID`, `knowledge-diff:ID`,
+    /// `knowledge-new:PATH`: Knowledge's pages, each over the one it is opened from.
+    private static func knowledge(_ name: String) -> PhoneLaunch.Place? {
+        let parts = name.split(separator: ":", maxSplits: 1).map(String.init)
+        let arg = parts.count > 1 ? parts[1] : ""
+        let top = PhoneDestination.knowledge(.top(.company))
+        let file = PhoneDestination.knowledge(.file(.company, id: arg))
+        switch parts[0] {
+        case "knowledge" where arg == "mine": return .destination(.knowledge(.top(.mine)))
+        case "knowledge" where arg == "channel": return .destination(.knowledge(.top(.channel(DemoCompany.recordedChannel))))
+        case "knowledge": return .destination(top)
+        case "knowledge-folder": return .over(top, .knowledge(.folder(.company, prefix: arg)))
+        case "knowledge-file": return .over(top, file)
+        case "knowledge-edit": return .pages(top, [file, .knowledge(.edit(.company, file: arg, path: Self.knowledgePaths[arg] ?? "pricing.md"))])
+        case "knowledge-diff":
+            let path = Self.knowledgePaths[arg] ?? "pricing.md"
+            return .pages(top, [file, .knowledge(.edit(.company, file: arg, path: path)), .knowledge(.diff(file: arg, path: path, from: 4, to: 5))])
+        case "knowledge-new": return .over(top, .knowledge(.edit(.company, file: nil, path: arg)))
+        default: return nil
+        }
+    }
+
+    /// The paths of the demo's files a launch opens the editor of.
+    static let knowledgePaths = [DemoKnowledge.Known.pricing: "pricing.md", DemoKnowledge.Known.accounts: "accounts.csv", DemoKnowledge.Known.agents: "AGENTS.md"]
 
     /// `agent:NAME`: the Agents page with that agent's page over it.
     private static func agent(_ name: String) -> PhoneLaunch.Place? {
@@ -525,6 +585,7 @@ public struct DemoLaunch: Equatable, Sendable {
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
+        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, moreFails: knowledgeMoreFails))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

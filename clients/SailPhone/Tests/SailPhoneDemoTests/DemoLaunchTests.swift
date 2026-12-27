@@ -1,8 +1,10 @@
+import SailAPI
 import SailPanels
 import SailPhoneChannels
 import SailPhoneComposition
 import SailPhoneConfigure
 import SailPhoneInbox
+import SailPhoneKnowledge
 import SailPhoneSession
 import SailPhoneSessionDemo
 import SailPhoneShell
@@ -138,6 +140,20 @@ struct DemoLaunchTests {
         let pages: [PhoneDestination] = [.computer(thread: "t1"), .kept(thread: "t1"), .keptChanges(thread: "t1", checkpoint: "cp_demo_1")]
         #expect(launch.app.phone.place == .pages(.thread("t1"), pages))
         #expect(DemoLaunch(arguments: ["-fake"]).changes == .few && DemoLaunch(arguments: ["-kept-changes", "nonsense"]).changes == .few)
+    }
+
+    /// Knowledge's pages, each over the one it opens from, and the states a launch asks of them.
+    @Test func theLaunchNamesKnowledgesPagesAndTheirStates() {
+        let top = PhoneDestination.knowledge(.top(.company))
+        let file = PhoneDestination.knowledge(.file(.company, id: DemoKnowledge.Known.pricing))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge"]).app.phone.place == .destination(top))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge:mine"]).app.phone.place == .destination(.knowledge(.top(.mine))))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-file:knw_demo_pricing"]).app.phone.place == .over(top, file))
+        let edit = PhoneDestination.knowledge(.edit(.company, file: DemoKnowledge.Known.pricing, path: "pricing.md"))
+        #expect(DemoLaunch(arguments: ["-place", "knowledge-edit:knw_demo_pricing"]).app.phone.place == .pages(top, [file, edit]))
+        let launch = DemoLaunch(arguments: ["-fake", "-knowledge", "empty", "-knowledge-save", "conflict", "-knowledge-typed", "x", "-knowledge-saves", "-knowledge-menu"])
+        #expect(launch.knowledge == .empty && launch.knowledgeSave == .conflict)
+        #expect(launch.app.knowledge == KnowledgeLaunch(menu: true, typed: "x", saves: true))
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

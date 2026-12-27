@@ -109,7 +109,7 @@ public final class ChannelsFeed {
         case let .channel(id), let .environment(id): (id, nil)
         case let .thread(id), let .subthread(id), let .artifacts(thread: id?): (store.held(thread: id)?.channelID, id)
         case .home, .inbox, .terminals, .terminal, .settings, .account, .newThread, .search, .working, .artifact, .agents, .agent, .configure: (nil, nil)
-        case .unread, .recent, .artifacts(thread: nil): (nil, nil)
+        case .unread, .recent, .artifacts(thread: nil), .knowledge: (nil, nil)
         case let .computer(thread: id), let .threadFiles(thread: id, _), let .threadFile(thread: id, _): (store.held(thread: id)?.channelID, id)
         case let .kept(thread: id), let .threadDiff(thread: id, _, _), let .keptChanges(thread: id, _): (store.held(thread: id)?.channelID, id)
         }

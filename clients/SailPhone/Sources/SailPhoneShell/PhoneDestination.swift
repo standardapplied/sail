@@ -1,3 +1,4 @@
+import SailAPI
 import SailDesign
 
 /// Where the person is in the app: a tab's root, a page pushed over it, or Settings presented over everything.
@@ -55,12 +56,14 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case threadDiff(thread: String, path: String, base: String?)
     /// The files of a thread's computer changed since one of its kept points, by the point's id: pushed over Kept.
     case keptChanges(thread: String, checkpoint: String)
+    /// Knowledge, from the drawer or a channel's menu, and the pages it opens: a scope's folder, a file, a change, the editor.
+    case knowledge(KnowledgePlace)
 
     public var id: Self { self }
 
     /// The destinations the regular width's side column lists above the channels, in order: the compact width's tabs, then the
-    /// company's agents, which the compact width reaches from its drawer.
-    public static let listed: [PhoneDestination] = [.inbox, .terminals, .search(channel: nil), .agents, .configure(.home)]
+    /// company's agents and its knowledge, which the compact width reaches from its drawer.
+    public static let listed: [PhoneDestination] = [.inbox, .terminals, .search(channel: nil), .agents, .knowledge(.top(.company)), .configure(.home)]
 
     /// Whether its page is a list with what it opens beside it: such a page wants the width the side column would take.
     public var holdsItsOwnList: Bool {
@@ -104,6 +107,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .kept: "Kept"
         case .threadDiff: "Changes"
         case .keptChanges: "Changed since"
+        case let .knowledge(place): place.title
         }
     }
 
@@ -130,6 +134,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .kept: .clock
         case .threadDiff: .document
         case .keptChanges: .document
+        case .knowledge: .knowledge
         }
     }
 
@@ -138,6 +143,30 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         switch self {
         case let .thread(id), let .subthread(id): id
         default: nil
+        }
+    }
+}
+
+/// A page of Knowledge (WIRE.md 4zu): a scope's files under a folder (`prefix` its path with its slash; "" the scope's top, the
+/// Knowledge page itself), one file by its id, what changed in a file between two revisions, or the editor of a file (by its id) or of a
+/// new one at `path`.
+public enum KnowledgePlace: Hashable, Sendable {
+    case folder(KnowledgeScope, prefix: String)
+    case file(KnowledgeScope, id: String)
+    case diff(file: String, path: String, from: Int, to: Int)
+    case edit(KnowledgeScope, file: String?, path: String)
+
+    /// The Knowledge page of `scope`.
+    public static func top(_ scope: KnowledgeScope) -> Self {
+        .folder(scope, prefix: "")
+    }
+
+    public var title: String {
+        switch self {
+        case .folder: "Knowledge"
+        case .file: "File"
+        case .diff: "Their change"
+        case .edit: "Edit"
         }
     }
 }

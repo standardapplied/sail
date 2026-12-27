@@ -5,6 +5,7 @@ import SailPhoneChannels
 import SailPhoneConfigure
 import SailPhoneComputer
 import SailPhoneInbox
+import SailPhoneKnowledge
 import SailPhoneSession
 import SailPhoneShell
 import SailPhoneTerminals
@@ -23,6 +24,8 @@ public struct AppLaunch: Equatable, Sendable {
     public var signIn: GuidedSignInLaunch?
     /// What a thread's computer's pages open with.
     public var computer = ComputerLaunch()
+    /// What Knowledge's pages open with.
+    public var knowledge = KnowledgeLaunch()
 
     public init(
         phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch(),
@@ -51,6 +54,8 @@ public struct PhoneComposition {
     let signIns: SignInDoors
     /// Each thread's one visit to its files, shared by its pages.
     let files: ThreadFilesHub
+    /// The knowledge pages' one listener to the stream: a channel's menu opens ``KnowledgeScreen`` with it.
+    public let knowledge: KnowledgeHub
 
     /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default;
     /// `filesDoor`, the way a thread's files are.
@@ -83,6 +88,9 @@ public struct PhoneComposition {
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
         let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)
         ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.computer)
+        let knowledge = KnowledgeHub(reach: { [weak app] () -> SailClient? in app?.flow.client() })
+        KnowledgePhone.install(into: &destinations, hub: knowledge, launch: launch.knowledge)
+        self.knowledge = knowledge
         self.files = files
         self.app = app
         self.terminals = terminals

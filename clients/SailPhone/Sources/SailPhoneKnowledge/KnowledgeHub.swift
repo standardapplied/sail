@@ -1,0 +1,414 @@
+import Foundation
+import Observation
+import SailAPI
+import SailChat
+import SailPanels
+import SailPhoneSession
+import SailSession
+
+/// The one listener to the stream's knowledge changes (`knowledge.changed`, WIRE.md 4zu) for every knowledge page: each page owns what
+/// it reads (a folder's files, a file's words) for as long as it stands on a path, and lets the hub know of it, held weakly; told a file
+/// changed, the hub reads again only the folders of its scope that hold its path and the page of that file, and after a break in the
+/// stream, in which a change may have gone untold, every one held once. Nothing is read per row, and nothing is polled.
+@MainActor
+public final class KnowledgeHub {
+    let reach: @MainActor () -> SailClient?
+    private var folders: [Weak<KnowledgeFolderRead>] = []
+    private var files: [Weak<KnowledgeFileRead>] = []
+    private weak var watched: PhoneSession?
+    private var subscription: Subscription?
+
+    /// `reach` is the server as the signed-in person, nil while no one is.
+    public init(reach: @escaping @MainActor () -> SailClient?) {
+        self.reach = reach
+    }
+
+    /// Listens to `session`'s knowledge changes, once however many pages ask; another session in place of the one listened to.
+    func watch(_ session: PhoneSession) {
+        guard session !== watched else { return }
+        subscription?.cancel()
+        watched = session
+        _ = session.store.takeKnowledgeTold()
+        subscription = session.subscribe(to: .knowledge) { [weak self, weak session] _ in
+            guard let session else { return }
+            self?.told(session.store.takeKnowledgeTold())
+        }
+    }
+
+    /// The folder `prefix` of `scope`, read from its first page.
+    func folder(_ scope: KnowledgeScope, prefix: String) -> KnowledgeFolderRead {
+        let made = KnowledgeFolderRead(scope: scope, prefix: prefix, reach: reach)
+        folders = folders.filter { $0.held != nil } + [Weak(made)]
+        made.start()
+        return made
+    }
+
+    /// File `id`, read a window of lines at a time.
+    func file(_ id: String) -> KnowledgeFileRead {
+        let made = KnowledgeFileRead(id: id, reach: reach)
+        files = files.filter { $0.held != nil } + [Weak(made)]
+        made.start()
+        return made
+    }
+
+    /// A write of the person's took: the pages that show that file read it again, and the folders that hold it, as an event of it would
+    /// have them do (it comes too, at the revision now held, and asks nothing more).
+    func saved(_ file: KnowledgeFile) {
+        guard let scope = KnowledgeScope(of: file) else { return }
+        let change = KnowledgeChange(id: file.id, scope: file.scope, channelID: file.channelID, path: file.path, revision: file.revision)
+        apply([change], scope: scope)
+    }
+
+    /// File `file` was put in the trash by the person.
+    func deleted(_ file: KnowledgeFile) {
+        guard let scope = KnowledgeScope(of: file) else { return }
+        let change = KnowledgeChange(id: file.id, scope: file.scope, channelID: file.channelID, path: file.path, revision: file.revision, deleted: true)
+        apply([change], scope: scope)
+    }
+
+    /// What the stream told: the folders and files it touches read again; every one after a break.
+    func told(_ told: KnowledgeTold) {
+        if told.afterBreak {
+            for folder in folders.compactMap(\.held) { folder.refresh() }
+            for file in files.compactMap(\.held) { file.refresh() }
+            return
+        }
+        guard !told.changes.isEmpty else { return }
+        for change in told.changes {
+            guard let scope = KnowledgeScope(of: change) else { continue }
+            apply([change], scope: scope)
+        }
+    }
+
+    /// Each change to the folders it touches (of its scope, holding its path now or its file before, as a move leaves it) and to its
+    /// file's pages: a folder patches the one file in place, a page reads it again where its revision moved.
+    private func apply(_ changes: [KnowledgeChange], scope: KnowledgeScope) {
+        for change in changes {
+            for folder in folders.compactMap(\.held) where folder.scope == scope && (change.path.hasPrefix(folder.prefix) || folder.holds(change.id)) {
+                folder.patch(change)
+            }
+            for file in files.compactMap(\.held) where file.id == change.id {
+                if change.deleted { file.gone() } else if change.revision != file.revision { file.refresh() }
+            }
+        }
+    }
+}
+
+/// A reference held without keeping it.
+struct Weak<Held: AnyObject> {
+    weak var held: Held?
+
+    init(_ held: Held) {
+        self.held = held
+    }
+}
+
+/// The server's words for what went wrong, or the error's own where it has none.
+enum KnowledgeSaid {
+    static func words(_ error: SailError) -> String {
+        ChatWords.refusal(error) ?? error.description
+    }
+
+    /// Whether the server said the file is not there (or not the person's to see).
+    static func gone(_ error: SailError) -> Bool {
+        if case let .refused(refusal) = error { refusal.code == .known(.notFound) } else { false }
+    }
+}
+
+/// One folder of one scope's knowledge as its page shows it: the files under it, read a page at a time by the server's cursor when the
+/// person asks for more (never chained by itself), and its listing built once each time they change, not as the page draws. Told one
+/// file changed, it reads that file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the
+/// scroll kept; read again whole (after a break), what it showed stands until the answer. Reads are one at a time: one asked while
+/// another is out is made once that one answers. A read that fails before anything is shown says so; a next page that fails says so
+/// at the foot, with Try again.
+@MainActor @Observable
+final class KnowledgeFolderRead {
+    enum State: Equatable {
+        case reading
+        case read
+        case failed(String)
+    }
+
+    /// The most files a page asks for, the server's ceiling.
+    static let page = 200
+
+    let scope: KnowledgeScope
+    let prefix: String
+    private(set) var files: [KnowledgeFile] = [] {
+        didSet { list() }
+    }
+    private(set) var next: String? {
+        didSet { list() }
+    }
+    private(set) var state = State.reading {
+        didSet { list() }
+    }
+    /// The page's rows, built from what is held.
+    private(set) var listing = KnowledgeListing([], under: "", complete: false, now: Date())
+    /// A next page is on its way.
+    private(set) var reachingMore = false
+    /// Why the last next page could not be read.
+    private(set) var moreFailure: String?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var owed = false
+    @ObservationIgnored private var generation = 0
+
+    init(scope: KnowledgeScope, prefix: String, reach: @escaping @MainActor () -> SailClient?) {
+        self.scope = scope
+        self.prefix = prefix
+        self.reach = reach
+    }
+
+    /// Every file under it is read: its folders can say how many they hold, and whether all are protected.
+    var complete: Bool {
+        state == .read && next == nil
+    }
+
+    /// Whether file `id` is among those held.
+    func holds(_ id: String) -> Bool {
+        files.contains { $0.id == id }
+    }
+
+    func start() {
+        refresh()
+    }
+
+    /// Reads its first page again, once the read out now answers where one is.
+    func refresh() {
+        Task { await reload() }
+    }
+
+    /// Reads its first page again and returns once it is answered (a pull to refresh waits on it).
+    func reload() async {
+        guard !reading else {
+            owed = true
+            return
+        }
+        reading = true
+        repeat {
+            owed = false
+            await read(after: nil)
+        } while owed
+        reading = false
+    }
+
+    /// The next page, where there is one and none is on its way.
+    func more() {
+        guard let next, !reachingMore, state == .read else { return }
+        reachingMore = true
+        moreFailure = nil
+        Task {
+            await read(after: next)
+            reachingMore = false
+        }
+    }
+
+    /// One file told changed: read alone by its id and put in place, taken out where it is gone or no longer under this folder.
+    func patch(_ change: KnowledgeChange) {
+        guard state == .read else { return refresh() }
+        guard !change.deleted else {
+            files.removeAll { $0.id == change.id }
+            return
+        }
+        guard let client = reach() else { return }
+        let asked = generation
+        let endpoint: Endpoint<KnowledgeRead> = .knowledgeFile(change.id, from: 1, count: 1)
+        Task {
+            let answer: KnowledgeFile?
+            do throws(SailError) {
+                answer = try await client.send(endpoint).file
+            } catch {
+                answer = nil
+                guard KnowledgeSaid.gone(error) else { return refresh() }
+            }
+            guard asked == generation else { return }
+            place(answer, id: change.id)
+        }
+    }
+
+    private func place(_ file: KnowledgeFile?, id: String) {
+        var held = files.filter { $0.id != id }
+        if let file, file.path.hasPrefix(prefix) {
+            let at = held.firstIndex { $0.path > file.path } ?? held.endIndex
+            if at < held.endIndex || next == nil { held.insert(file, at: at) }
+        }
+        files = held
+    }
+
+    private func read(after cursor: String?) async {
+        guard let client = reach() else {
+            state = .failed(SailError.signIn(.signedOut).description)
+            return
+        }
+        let endpoint: Endpoint<KnowledgePage> = .knowledge(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
+        do throws(SailError) {
+            let listed = try await client.send(endpoint)
+            if cursor == nil { generation += 1 }
+            files = cursor == nil ? listed.files : files + listed.files
+            next = listed.nextCursor
+            state = .read
+        } catch {
+            if cursor != nil {
+                moreFailure = KnowledgeSaid.words(error)
+            } else if files.isEmpty {
+                state = .failed(KnowledgeSaid.words(error))
+            }
+        }
+    }
+
+    private func list() {
+        listing = KnowledgeListing(files, under: prefix, complete: complete, now: Date())
+    }
+}
+
+/// What a file's page draws of its words, parsed off the main actor as they arrive: Markdown's blocks, a table's rows, or lines.
+enum KnowledgeShown: Equatable, Sendable {
+    case markdown([MessageBlocks.Block])
+    case table([[String]])
+    case text([String])
+
+    static func parse(_ content: String, path: String) -> Self {
+        switch KnowledgeKind(path) {
+        case .markdown: .markdown(MessageBlocks.split(content))
+        case let .table(separator): .table(KnowledgeTable.rows(of: content, separator: separator))
+        case .text: .text(content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
+        }
+    }
+}
+
+/// One knowledge file as its page shows it: its words read a window of lines at a time as the page scrolls (``more()``), parsed off the
+/// main actor into what the page draws (``shown``); read again when told it changed, as many lines as were read, so the page keeps its
+/// length; gone, when the server says it is not there or the stream says it went to the trash. A next window that fails says so.
+@MainActor @Observable
+final class KnowledgeFileRead {
+    enum State: Equatable {
+        case reading
+        case read
+        case failed(String)
+        case gone
+    }
+
+    /// The lines a window reads.
+    static let window = 300
+
+    let id: String
+    private(set) var file: KnowledgeFile?
+    /// The words read so far, from the first line.
+    private(set) var content = ""
+    /// The words parsed for drawing, nil until the first are.
+    private(set) var shown: KnowledgeShown?
+    private(set) var state = State.reading
+    /// The line the next window starts at, while lines are left.
+    private(set) var nextLine: Int?
+    private(set) var reachingMore = false
+    /// Why the last next window could not be read.
+    private(set) var moreFailure: String?
+    @ObservationIgnored private let reach: @MainActor () -> SailClient?
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var parsed = 0
+    @ObservationIgnored private var rereading = false
+    @ObservationIgnored private var owed = false
+
+    init(id: String, reach: @escaping @MainActor () -> SailClient?) {
+        self.id = id
+        self.reach = reach
+    }
+
+    /// The revision held, 0 before the first read.
+    var revision: Int {
+        file?.revision ?? 0
+    }
+
+    /// Every line of it is read.
+    var whole: Bool {
+        state == .read && nextLine == nil
+    }
+
+    func start() {
+        read(from: 1, count: Self.window)
+    }
+
+    /// Reads it again from the top, as many lines as are held; once the read out now answers, where one is.
+    func refresh() {
+        guard state != .gone else { return }
+        guard !rereading else {
+            owed = true
+            return
+        }
+        rereading = true
+        let held = (nextLine ?? (file?.lineCount ?? 0) + 1) - 1
+        read(from: 1, count: max(Self.window, held))
+    }
+
+    func gone() {
+        asked += 1
+        state = .gone
+    }
+
+    func more() {
+        guard let nextLine, !reachingMore, state == .read else { return }
+        moreFailure = nil
+        read(from: nextLine, count: Self.window)
+    }
+
+    private func read(from line: Int, count: Int) {
+        guard let client = reach() else {
+            state = .failed(SailError.signIn(.signedOut).description)
+            return
+        }
+        asked += 1
+        let ticket = asked
+        if line > 1 { reachingMore = true }
+        let endpoint: Endpoint<KnowledgeRead> = .knowledgeFile(id, from: line, count: count)
+        Task { [weak self] in
+            let result: Result<KnowledgeRead, SailError>
+            do throws(SailError) {
+                result = .success(try await client.send(endpoint))
+            } catch {
+                result = .failure(error)
+            }
+            self?.answered(result, ticket: ticket, from: line)
+        }
+    }
+
+    private func answered(_ result: Result<KnowledgeRead, SailError>, ticket: Int, from line: Int) {
+        if line == 1, rereading {
+            rereading = false
+            if owed {
+                owed = false
+                return refresh()
+            }
+        }
+        guard ticket == asked else { return }
+        reachingMore = false
+        switch result {
+        case let .success(window):
+            if line > 1, window.file.revision != file?.revision { return refresh() }
+            file = window.file
+            content = line > 1 ? content + "\n" + window.content : window.content
+            nextLine = window.endLine < window.totalLines ? window.endLine + 1 : nil
+            state = .read
+            parse()
+        case let .failure(error):
+            if KnowledgeSaid.gone(error) {
+                state = .gone
+            } else if line > 1 {
+                moreFailure = KnowledgeSaid.words(error)
+            } else if file == nil {
+                state = .failed(KnowledgeSaid.words(error))
+            }
+        }
+    }
+
+    private func parse() {
+        parsed += 1
+        let turn = parsed
+        let (words, path) = (content, file?.path ?? "")
+        Task { [weak self] in
+            let made = await Task.detached(priority: .userInitiated) { KnowledgeShown.parse(words, path: path) }.value
+            guard let self, turn == self.parsed else { return }
+            self.shown = made
+        }
+    }
+}

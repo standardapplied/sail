@@ -2,6 +2,18 @@ import Foundation
 import Observation
 import SailAPI
 
+/// A page holding words the person has not saved (the knowledge editor): the shell asks it before any change of place takes its page off
+/// its path, and makes the change only once the person lets the words go.
+@MainActor
+public protocol UnsavedWork: AnyObject {
+    /// The page it guards.
+    var page: PhoneDestination { get }
+    /// Whether it holds words not saved now.
+    var holdsUnsaved: Bool { get }
+    /// Asks the person whether to let the words go; calls `leave` if they do, nothing if they keep editing.
+    func askToLeave(_ leave: @escaping @MainActor () -> Void)
+}
+
 /// What the shell shows and where the person is: signed out, or signed in as `Me` on a tab with a stack of pages over it, the places
 /// last opened, and a page presented over the app. The path of each tab is the one truth about what is on screen: a screen is shown
 /// because its destination is in a path, and goes when it is taken out. A model of the shell alone: what a destination holds is the
@@ -44,6 +56,8 @@ public final class PhoneShellModel {
     @ObservationIgnored private var settledFrom: PhoneTab?
     private var kept = Recents()
     private var searched = SearchRecents()
+    /// The page holding words not saved, which is asked before it is taken off its path.
+    @ObservationIgnored private weak var unsaved: (any UnsavedWork)?
 
     /// A shell signed out or, given `phase`, signed in and at `selection`. What is kept for a person (the places last opened, the tab
     /// shown) is kept in `defaults`, none where it is nil.
@@ -76,8 +90,31 @@ public final class PhoneShellModel {
         }
     }
 
-    /// The path of `tab` as the stack that shows it reports it (a Back, an edge swipe, a push the stack made).
+    /// The path of `tab` as the stack that shows it reports it (a Back, an edge swipe, a push the stack made), and every change of
+    /// place: where it takes off a page holding words not saved, that page is asked first and the change waits for its answer.
     public func setPath(_ path: [PhoneDestination], of tab: PhoneTab) {
+        if let work = unsaved, work.holdsUnsaved, self.path(of: tab).contains(work.page), !path.contains(work.page) {
+            work.askToLeave { [weak self, weak work] in
+                guard let self else { return }
+                if let work { self.releaseUnsaved(work) }
+                self.write(path, of: tab)
+            }
+            return
+        }
+        write(path, of: tab)
+    }
+
+    /// `work` is asked before its page is taken off its path, in place of any page that was.
+    public func guardUnsaved(_ work: any UnsavedWork) {
+        unsaved = work
+    }
+
+    /// `work` no longer guards its page.
+    public func releaseUnsaved(_ work: any UnsavedWork) {
+        if unsaved === work { unsaved = nil }
+    }
+
+    private func write(_ path: [PhoneDestination], of tab: PhoneTab) {
         switch tab {
         case .home: homePath = path
         case .inbox: inboxPath = path
@@ -149,7 +186,8 @@ public final class PhoneShellModel {
     public func signOut(forgetting: Bool = true) {
         terminalsNeedYou = 0
         phase = .signedOut
-        for tab in PhoneTab.allCases { setPath([], of: tab) }
+        unsaved = nil
+        for tab in PhoneTab.allCases { write([], of: tab) }
         settledFrom = nil
         tab = .home
         presented = nil
@@ -185,6 +223,7 @@ public final class PhoneShellModel {
         case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure, .environment: show(.home, over: [destination])
         case .computer, .threadFiles, .threadFile: show(.home, over: [destination])
         case .kept, .threadDiff, .keptChanges: show(.home, over: [destination])
+        case .knowledge: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
         case .settings, .account: break

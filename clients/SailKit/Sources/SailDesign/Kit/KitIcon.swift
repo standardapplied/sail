@@ -73,6 +73,9 @@ public enum Symbol: String, CaseIterable, Sendable {
     case board = "square.split.2x1"
     /// What a company, a person or a channel keeps written down (its knowledge).
     case knowledge = "book.closed"
+    /// An editor's undo and redo.
+    case undo = "arrow.uturn.backward"
+    case redo = "arrow.uturn.forward"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

@@ -7,7 +7,7 @@ import SwiftUI
 /// 150 ms, so a fast answer shows none: a wait that belongs to a control is drawn in the control, DESIGN-SYSTEM.md 3.6); the channel
 /// the search is narrowed to, as a token that lets go when tapped; the words; and a clear button while there are any. A bar high,
 /// a capsule of the bar's own glass. It is the page's head: beside it, at its end, the cross that closes the search, a bar's round glass.
-struct SearchField: View {
+public struct SearchField: View {
     @Binding var text: String
     /// A query's read is in flight: the lens turns, and VoiceOver hears it. Not while typing waits out its pause.
     let reading: Bool
@@ -22,7 +22,22 @@ struct SearchField: View {
     @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
     @ScaledMetric(relativeTo: .body) private var lens = SearchFieldMeasure.lens
 
-    var body: some View {
+    /// The field of `text`, its lens busy while `reading`, narrowed to `channel` by name where one is (``everywhere`` lets it go), its
+    /// cross `close`; Knowledge's search draws it too.
+    public init(
+        text: Binding<String>, reading: Bool, channel: String?, focused: FocusState<Bool>.Binding, submit: @escaping () -> Void,
+        everywhere: @escaping () -> Void, close: @escaping () -> Void
+    ) {
+        _text = text
+        self.reading = reading
+        self.channel = channel
+        self.focused = focused
+        self.submit = submit
+        self.everywhere = everywhere
+        self.close = close
+    }
+
+    public var body: some View {
         HStack(spacing: Look.Space.s) {
             field
             Button(action: close) {

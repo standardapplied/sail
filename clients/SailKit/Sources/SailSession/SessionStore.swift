@@ -141,6 +141,9 @@ public final class SessionStore {
         public static let connectors = Self(rawValue: 4_194_304)
         /// A thread computer's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt): apart, so an open Kept page re-reads once.
         public static let checkpoints = Self(rawValue: 8_388_608)
+        /// A knowledge file written, moved or put in the trash (`knowledge.changed`, WIRE.md 4zu): apart, so the knowledge pages that show
+        /// it read again and nothing else redraws.
+        public static let knowledge = Self(rawValue: 16_777_216)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 
@@ -272,6 +275,16 @@ public final class SessionStore {
     /// taken (``takeCheckpointsTold()``), and whether the stream came back after a break, in which such a change may have gone untold.
     /// Told the owner alone; nothing else is held of them, and a thread removed leaves the set.
     public internal(set) var checkpointsTold = CheckpointsTold()
+    /// The knowledge files the stream told changed (`knowledge.changed`, WIRE.md 4zu) since they were last taken
+    /// (``takeKnowledgeTold()``), in the order told, and whether the stream came back after a break, in which a change may have gone
+    /// untold. Nothing else is held of them: the pages that show knowledge read it themselves.
+    public internal(set) var knowledgeTold = KnowledgeTold()
+
+    /// What the stream told of knowledge since this was last asked; taken, it is let go.
+    public func takeKnowledgeTold() -> KnowledgeTold {
+        defer { knowledgeTold = KnowledgeTold() }
+        return knowledgeTold
+    }
 
     /// What the stream told of checkpoints since this was last asked: the threads whose checkpoints changed, or that any may have
     /// (`afterBreak`). Taken, it is let go, so it holds no more than what changed between two asks.
@@ -564,6 +577,7 @@ public final class SessionStore {
         refreshed(sent: .max)
         letGoMembersRead()
         (computerEnds, computerLook, checkpointsTold) = ([:], nil, CheckpointsTold())
+        knowledgeTold = KnowledgeTold()
         letGoDownloads()
         set(.stopped)
     }
@@ -961,6 +975,35 @@ public final class SessionStore {
 extension SailError {
     /// What a thread taken away says in place of a server's refusal, in the words one says: the thread is not found.
     static let threadGone = SailError.refused(Refusal(code: .known(.notFound), message: ThreadWords.gone))
+}
+
+/// What the stream told of knowledge files since it was last taken: the latest change of each file, in the order first told, and
+/// whether it came back after a break, in which a change of any file may have gone untold. It holds at most ``most`` files: past them
+/// it lets the changes go and says what a break says, that any file may have changed, so a store no page takes from stays small.
+public struct KnowledgeTold: Equatable, Sendable {
+    /// The most files whose changes are held.
+    public static let most = 200
+
+    public private(set) var changes: [KnowledgeChange] = []
+    public var afterBreak = false
+
+    public init(changes: [KnowledgeChange] = [], afterBreak: Bool = false) {
+        self.afterBreak = afterBreak
+        for change in changes { told(change) }
+    }
+
+    /// `change` told: in place of an earlier change of its file; past ``most`` files, every change let go for `afterBreak`.
+    public mutating func told(_ change: KnowledgeChange) {
+        guard !afterBreak else { return }
+        if let at = changes.firstIndex(where: { $0.id == change.id }) {
+            changes[at] = change
+        } else if changes.count < Self.most {
+            changes.append(change)
+        } else {
+            changes = []
+            afterBreak = true
+        }
+    }
 }
 
 /// What the stream told of a thread computer's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).

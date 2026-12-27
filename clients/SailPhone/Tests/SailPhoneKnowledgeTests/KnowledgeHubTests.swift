@@ -1,0 +1,145 @@
+import Foundation
+import SailAPI
+import SailPanels
+@testable import SailPhoneKnowledge
+import SailPhoneSessionDemo
+import SailSession
+import Testing
+
+/// Knowledge on the phone over the demo server (its answers in the recorded shapes): a folder read whole then paged, a file read a
+/// window at a time, and the stream's changes reading again only what they touch.
+@MainActor
+@Suite struct KnowledgeHubTests {
+    private static let goldens = DemoGoldens(
+        root: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "SailKit/Tests/Goldens")
+    )
+
+    private func served(_ mode: DemoKnowledge.Mode = .full, moreFails: Bool = false) -> (KnowledgeHub, DemoServer) {
+        let server = DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(mode: mode, moreFails: moreFails)])
+        let client = SailClient(transport: server, token: "demo")
+        return (KnowledgeHub(reach: { client }), server)
+    }
+
+    private func asked(_ server: DemoServer, _ path: String) async -> Int {
+        await server.asked.filter { $0.path.split(separator: "?").first.map(String.init) == path }.count
+    }
+
+    /// Yields until `condition` holds, counted in turns.
+    private func eventually(_ condition: () async -> Bool) async -> Bool {
+        for _ in 0 ..< 5000 {
+            if await condition() { return true }
+            await Task.yield()
+        }
+        return await condition()
+    }
+
+    @Test func theCompanysTopListsItsFoldersFirstAndCountsThemOnceEverythingIsRead() async {
+        let (hub, _) = served()
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state == .read })
+        #expect(top.complete)
+        let listing = top.listing
+        #expect(listing.entries.map(\.id).prefix(3) == ["folder:customers/", "folder:playbooks/", "folder:policies/"])
+        let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
+            if case let .folder(folder) = entry { folder } else { nil }
+        }
+        #expect(folders.map(\.detail) == ["3 files", "2 files", "4 files"] && folders.map(\.locked) == [false, false, true])
+    }
+
+    @Test func aFileIsReadAWindowOfLinesAtATimeAsItScrolls() async {
+        let (hub, server) = served()
+        let file = hub.file(DemoKnowledge.Known.accounts)
+        #expect(await eventually { file.state == .read })
+        #expect(file.nextLine == KnowledgeFileRead.window + 1 && file.content.split(separator: "\n").count == KnowledgeFileRead.window)
+        file.more()
+        #expect(await eventually { file.nextLine == nil && !file.reachingMore })
+        #expect(file.content.split(separator: "\n").count == 413)
+        #expect(await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.accounts)") == 2)
+    }
+
+    @Test func aChangeIsPatchedInPlaceInTheFoldersOfItsScopeThatHoldItAndItsFileReadAgain() async {
+        let (hub, server) = served()
+        let top = hub.folder(.company, prefix: "")
+        let policies = hub.folder(.company, prefix: "policies/")
+        let mine = hub.folder(.mine, prefix: "")
+        let pricing = hub.file(DemoKnowledge.Known.pricing)
+        #expect(await eventually { top.state == .read && policies.state == .read && mine.state == .read && pricing.state == .read })
+        let file = "/v1/knowledge/\(DemoKnowledge.Known.pricing)"
+        let lists = await asked(server, "/v1/knowledge"), reads = await asked(server, file)
+        #expect(lists == 3 && reads == 1)
+        let rows = top.listing.entries.map(\.id)
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 9)]))
+        #expect(await eventually { await asked(server, file) == 3 }, "the top reads the one file, its page reads it again")
+        #expect(await asked(server, "/v1/knowledge") == 3, "no folder is read again whole: not the top, not policies/, not Mine")
+        #expect(top.listing.entries.map(\.id) == rows)
+        let gone = KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 10, deleted: true)
+        hub.told(KnowledgeTold(changes: [gone]))
+        #expect(pricing.state == .gone && !top.holds(DemoKnowledge.Known.pricing), "taken out in place")
+        hub.told(KnowledgeTold(afterBreak: true))
+        #expect(await eventually { await asked(server, "/v1/knowledge") == 6 }, "after a break every folder held is read again")
+    }
+
+    @Test func aFileMovedAwayIsReadByTheFolderThatHeldItAndNoOther() async {
+        let (hub, server) = served()
+        let policies = hub.folder(.company, prefix: "policies/")
+        #expect(await eventually { policies.state == .read })
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
+        let refunds = "knw_demo_refunds"
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: refunds, scope: .known(.company), path: "old/refunds.md", revision: 4)]))
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(refunds)") == 1 }, "it held the file, so its move reaches it")
+        #expect(await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)") == 0, "a file it never held, elsewhere, touches nothing")
+    }
+
+    @Test func readsAskedWhileOneIsOutAreMadeOnceAfterIt() async {
+        let (hub, server) = served()
+        let top = hub.folder(.company, prefix: "")
+        top.refresh()
+        top.refresh()
+        top.refresh()
+        #expect(await eventually { top.state == .read })
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(await asked(server, "/v1/knowledge") == 2, "the first, then one for every ask made while it was out")
+    }
+
+    @Test func aNextWindowThatFailsSaysSoAndIsAskedAgain() async {
+        let (hub, server) = served(moreFails: true)
+        let file = hub.file(DemoKnowledge.Known.accounts)
+        #expect(await eventually { file.state == .read })
+        file.more()
+        #expect(await eventually { file.moreFailure != nil })
+        #expect(file.moreFailure == "The server is busy; try again in a moment." && file.nextLine == KnowledgeFileRead.window + 1 && file.state == .read)
+        file.more()
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.accounts)") == 3 })
+    }
+
+    @Test func aTableIsParsedOffTheMainActorIntoRows() async {
+        let (hub, _) = served()
+        let file = hub.file(DemoKnowledge.Known.accounts)
+        #expect(await eventually { file.shown != nil })
+        guard case let .table(rows)? = file.shown else {
+            Issue.record("a csv is a table")
+            return
+        }
+        #expect(rows.first == ["account", "owner", "seats", "plan", "renews"] && rows.count == KnowledgeFileRead.window)
+    }
+
+    @Test func aFolderThatCannotBeReadSaysTheServersWords() async {
+        let (hub, _) = served(.failed)
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state != .reading })
+        #expect(top.state == .failed("The server could not read knowledge just now."))
+    }
+
+    @Test func theDemosSaveAnswersInTheRecordedShapes() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .conflict)]), token: "demo")
+        let endpoint: Endpoint<KnowledgeSaved> = try .writeKnowledge(.company, path: "pricing.md", content: "x", expectedRevision: 4)
+        guard case let .conflict(conflict) = try await client.writeKnowledge(endpoint) else {
+            Issue.record("the demo's conflict is one")
+            return
+        }
+        #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
+        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
+        await #expect(throws: SailError.self) { _ = try await refusing.writeKnowledge(endpoint) }
+    }
+}
