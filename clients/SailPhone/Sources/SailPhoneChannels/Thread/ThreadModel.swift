@@ -339,20 +339,23 @@ final class ThreadModel {
         return write.failed == nil ? write.done : said
     }
 
-    /// The mark of it done or open again was answered: none is on its way, and none failed.
-    var doneSettled: Bool {
-        store.threadDoneWrites[id] == nil
-    }
-
     /// What the bar says under the title (``subtitle``), and "Done" after it once the thread is done: "# stead · Done".
     var headSubtitle: String? {
         guard isDone else { return subtitle }
         return subtitle.map { $0 + " · " + ThreadDoneWords.done } ?? ThreadDoneWords.done
     }
 
-    /// Marks the thread done for the person, or open again.
-    func mark(done: Bool) {
+    /// What the thread's toast says of the person's marks of it done or open again (``DoneToast``).
+    var doneToast = DoneToast()
+
+    /// Marks the thread done for the person, or open again; whether the store sent it (it made a write, now on its way: none while
+    /// another is, or while it does not ask the server).
+    @discardableResult
+    func mark(done: Bool) -> Bool {
+        let before = store.threadDoneWrites[id]
         store.mark(thread: id, done: done)
+        guard let after = store.threadDoneWrites[id], after.failed == nil else { return false }
+        return before == nil || before?.failed != nil
     }
 
     func stop() {

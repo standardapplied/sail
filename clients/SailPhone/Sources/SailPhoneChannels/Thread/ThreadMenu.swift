@@ -74,4 +74,9 @@ struct ThreadMenuFacts: Equatable {
 /// What a thread says of its being done: under its title, and in the toast its mark brings.
 enum ThreadDoneWords {
     static let done = "Done", marked = "Marked done", reopened = "Reopened", undo = "Undo"
+
+    /// Undo after Mark done, refused, in the server's words.
+    static func notReopened(_ words: String) -> String {
+        "Couldn’t reopen. " + words
+    }
 }

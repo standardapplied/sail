@@ -61,8 +61,6 @@ public struct ThreadScreenView: View {
     @State private var menu: Bool
     /// What a choice on the menu card opens once the card is gone.
     @State private var afterMenu: AfterMenu?
-    /// The person marked the thread done (true) or open again (false) from its menu: the toast says so once the server took it.
-    @State private var marked: Bool?
     /// The launch asks Mark done pressed once the thread is held.
     @State private var marksDone: Bool
     /// The launch asks the first agent's steps opened once they are drawn.
@@ -131,7 +129,7 @@ public struct ThreadScreenView: View {
                 let facts = menuFacts(screen)
                 TouchMenuCard(title: facts.title, detail: facts.detail, actions: facts.actions, groups: facts.groups, heads: facts.heads, close: { menu = false }, act: choose, pick: choose)
             }
-            .onChange(of: DoneShown(done: model.isDone, settled: model.doneSettled)) { _, shown in toast(shown) }
+            .onChange(of: DoneShown(done: model.isDone, outcome: session.store.outcome(ofDone: thread))) { _, shown in toast(shown) }
             .onChange(of: Self.firstFold(live), initial: true) { _, fold in
                 guard stepsOpen, let fold else { return }
                 stepsOpen = false
@@ -322,10 +320,10 @@ public struct ThreadScreenView: View {
 }
 
 extension ThreadScreenView {
-    /// Whether the thread is done, and whether the mark of it the server was asked for is answered.
+    /// Whether the thread is done, and where a mark of it stands.
     fileprivate struct DoneShown: Equatable {
         let done: Bool
-        let settled: Bool
+        let outcome: CommandOutcome?
     }
 
     /// The message whose agent's steps are the first folded line of `screen`; nil where it has none.
@@ -379,21 +377,20 @@ extension ThreadScreenView {
         }
     }
 
-    /// Marks the thread done or open again; the toast waits on the server's answer.
+    /// Marks the thread done or open again; the toast waits on the server's answer (``DoneToast``).
     fileprivate func mark(done: Bool) {
-        marked = done
-        model.mark(done: done)
+        model.doneToast.marked(done: done, sent: model.mark(done: done))
     }
 
-    /// The thread's mark answered as the person asked from its menu: said in the toast, Mark done with Undo.
+    /// What the thread's mark, as the person asked it here, says in the toast once answered: Mark done with Undo, Reopen, or Undo
+    /// refused in the server's words.
     fileprivate func toast(_ shown: DoneShown) {
-        guard let asked = marked, shown.settled else { return }
-        marked = nil
-        guard shown.done == asked else { return }
-        if asked {
-            toasts?.show(ThreadDoneWords.marked, action: ThreadDoneWords.undo) { [model] in model.mark(done: false) }
-        } else {
-            toasts?.show(ThreadDoneWords.reopened)
+        guard let say = model.doneToast.settle(done: shown.done, outcome: shown.outcome) else { return }
+        switch say {
+        case .marked:
+            toasts?.show(ThreadDoneWords.marked, action: ThreadDoneWords.undo) { [model] in model.doneToast.undid(sent: model.mark(done: false)) }
+        case .reopened: toasts?.show(ThreadDoneWords.reopened)
+        case let .undoFailed(words): toasts?.show(ThreadDoneWords.notReopened(words))
         }
     }
 }
