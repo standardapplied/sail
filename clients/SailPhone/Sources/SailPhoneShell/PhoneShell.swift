@@ -10,6 +10,8 @@ import SwiftUI
 public struct PhoneShell<Screens: PhoneScreens>: View {
     let model: PhoneShellModel
     let screens: Screens
+    /// The app's one toast, hosted here over every screen and posted to through the environment.
+    @State private var toasts = Toasts()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     public init(model: PhoneShellModel, screens: Screens) {
@@ -31,8 +33,9 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
             }
         }
         .environment(\.phoneShell, model)
+        .toastStage(toasts)
         .sheet(item: Binding(get: { model.presented }, set: { if $0 == nil { model.dismissPresented() } })) { destination in
-            if let me = model.me { Presented(model: model, me: me, screens: screens, destination: destination) }
+            if let me = model.me { Presented(model: model, me: me, screens: screens, destination: destination).environment(\.toasts, toasts) }
         }
         .sailLook()
     }
