@@ -80,12 +80,19 @@ public final class KnowledgeHub {
         }
     }
 
-    /// Each change to the folders it touches (of its scope, holding its path now or its file before, as a move leaves it) and to its
-    /// file's pages: a folder patches the one file in place, a page reads it again where its revision moved.
+    /// Each change to the folders it touches and to its file's pages: the folder that holds its path right under it, or held its file
+    /// before (as a move leaves it), patches the one file in place; a folder it is deeper under reads its level again, as the counts of
+    /// its folders may have moved; a page reads its file again where its revision moved.
     private func apply(_ changes: [KnowledgeChange], scope: KnowledgeScope) {
         for change in changes {
-            for folder in folders.compactMap(\.held) where folder.scope == scope && (change.path.hasPrefix(folder.prefix) || folder.holds(change.id)) {
-                folder.patch(change)
+            for folder in folders.compactMap(\.held) where folder.scope == scope {
+                let under = change.path.hasPrefix(folder.prefix)
+                let deeper = under && change.path.dropFirst(folder.prefix.count).contains("/")
+                if deeper {
+                    folder.refresh()
+                } else if under || folder.holds(change.id) {
+                    folder.patch(change)
+                }
             }
             for file in files.compactMap(\.held) where file.id == change.id {
                 if change.deleted { file.gone() } else if change.revision != file.revision { file.refresh() }
@@ -115,10 +122,11 @@ enum KnowledgeSaid {
     }
 }
 
-/// One folder of one scope's knowledge as its page shows it: the files under it, read a page at a time by the server's cursor when the
-/// person asks for more (never chained by itself), and its listing built once each time they change, not as the page draws. Told one
-/// file changed, it reads that file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the
-/// scroll kept; read again whole (after a break), what it showed stands until the answer. Reads are one at a time: one asked while
+/// One folder of one scope's knowledge as its page shows it, read a level at a time (WIRE.md 4zw, AA3): the folders right under it with
+/// the server's counts, and its own files, read a page at a time by the server's cursor when the person asks for more (never chained by
+/// itself); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
+/// file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the scroll kept; read again whole
+/// (after a break, or a change deeper under it), what it showed stands until the answer. Reads are one at a time: one asked while
 /// another is out is made once that one answers. A read that fails before anything is shown says so; a next page that fails says so
 /// at the foot, with Try again.
 @MainActor @Observable
@@ -134,17 +142,18 @@ final class KnowledgeFolderRead {
 
     let scope: KnowledgeScope
     let prefix: String
+    private(set) var folders: [KnowledgeLevel.Folder] = [] {
+        didSet { list() }
+    }
     private(set) var files: [KnowledgeFile] = [] {
         didSet { list() }
     }
-    private(set) var next: String? {
-        didSet { list() }
-    }
-    private(set) var state = State.reading {
-        didSet { list() }
-    }
+    /// The server left folders out past its cap.
+    private(set) var foldersCut = false
+    private(set) var next: String?
+    private(set) var state = State.reading
     /// The page's rows, built from what is held.
-    private(set) var listing = KnowledgeListing([], under: "", complete: false, now: Date())
+    private(set) var listing = KnowledgeListing(folders: [], files: [], now: Date())
     /// A next page is on its way.
     private(set) var reachingMore = false
     /// Why the last next page could not be read.
@@ -158,11 +167,6 @@ final class KnowledgeFolderRead {
         self.scope = scope
         self.prefix = prefix
         self.reach = reach
-    }
-
-    /// Every file under it is read: its folders can say how many they hold, and whether all are protected.
-    var complete: Bool {
-        state == .read && next == nil
     }
 
     /// Whether file `id` is among those held.
@@ -204,7 +208,7 @@ final class KnowledgeFolderRead {
         }
     }
 
-    /// One file told changed: read alone by its id and put in place, taken out where it is gone or no longer under this folder.
+    /// One file told changed: read alone by its id and put in place, taken out where it is gone or no longer right under this folder.
     func patch(_ change: KnowledgeChange) {
         guard state == .read else { return refresh() }
         guard !change.deleted else {
@@ -229,7 +233,7 @@ final class KnowledgeFolderRead {
 
     private func place(_ file: KnowledgeFile?, id: String) {
         var held = files.filter { $0.id != id }
-        if let file, file.path.hasPrefix(prefix) {
+        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/") {
             let at = held.firstIndex { $0.path > file.path } ?? held.endIndex
             if at < held.endIndex || next == nil { held.insert(file, at: at) }
         }
@@ -241,24 +245,28 @@ final class KnowledgeFolderRead {
             state = .failed(SailError.signIn(.signedOut).description)
             return
         }
-        let endpoint: Endpoint<KnowledgePage> = .knowledge(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
+        let endpoint: Endpoint<KnowledgeLevel> = .knowledgeLevel(scope, prefix: prefix.isEmpty ? nil : prefix, cursor: cursor, limit: Self.page)
         do throws(SailError) {
-            let listed = try await client.send(endpoint)
-            if cursor == nil { generation += 1 }
-            files = cursor == nil ? listed.files : files + listed.files
-            next = listed.nextCursor
+            let level = try await client.send(endpoint)
+            if cursor == nil {
+                generation += 1
+                folders = level.folders
+                foldersCut = level.foldersTruncated
+            }
+            files = cursor == nil ? level.files : files + level.files
+            next = level.nextCursor
             state = .read
         } catch {
             if cursor != nil {
                 moreFailure = KnowledgeSaid.words(error)
-            } else if files.isEmpty {
+            } else if files.isEmpty, folders.isEmpty {
                 state = .failed(KnowledgeSaid.words(error))
             }
         }
     }
 
     private func list() {
-        listing = KnowledgeListing(files, under: prefix, complete: complete, now: Date())
+        listing = KnowledgeListing(folders: folders, files: files, now: Date())
     }
 }
 

@@ -28,7 +28,7 @@ import Testing
 
     @Test func theRecordedFileIsARowSayingWhoChangedItAndWhen() throws {
         let page = try recorded("knowledge-list", .knowledge(.channel("c")))
-        let listing = KnowledgeListing(page.files, under: "", complete: page.nextCursor == nil, now: Self.now, timeZone: Self.utc)
+        let listing = KnowledgeListing(folders: [], files: page.files, now: Self.now, timeZone: Self.utc)
         guard case let .file(row)? = listing.entries.first else {
             Issue.record("the recorded file is a row")
             return
@@ -37,33 +37,29 @@ import Testing
         #expect(row.name == "decisions.md" && row.detail == "Bob · 2 h ago" && row.symbol == .docText && !row.locked)
     }
 
-    @Test func foldersComeFirstFromTheFlatPathsCountedOnlyOnceEveryFileIsRead() {
-        let files = [
-            file("policies/refunds.md", protected: true), file("policies/discounts.md", protected: true), file("customers/acme.md"),
-            file("customers/deep/northwind.md"), file("pricing.md"), file("AGENTS.md", protected: true), file("accounts.csv", lines: 413, by: "Codex", daysAgo: 1),
-        ]
-        let whole = KnowledgeListing(files, under: "", complete: true, now: Self.now, timeZone: Self.utc)
-        #expect(whole.entries.map(\.id) == [
-            "folder:customers/", "folder:policies/", "file:knw_accounts.csv", "file:knw_AGENTS.md", "file:knw_pricing.md",
-        ])
-        let folders = whole.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
+    /// One level as the server reads it (WIRE.md 4zw, AA3): its folders first, each counted where it holds files and locked where the
+    /// server says it is protected, then its own files by name.
+    @Test func aLevelListsItsFoldersCountedThenItsFiles() throws {
+        let level = try recorded("knowledge-list-depth1", .knowledgeLevel(.company))
+        let listing = KnowledgeListing(folders: level.folders, files: level.files, now: Self.now, timeZone: Self.utc)
+        #expect(listing.entries.map(\.id) == ["folder:playbooks/", "folder:policies/", "file:knw_00000000-0000-7000-8000-000000000188"])
+        let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
             if case let .folder(folder) = entry { folder } else { nil }
         }
-        #expect(folders.map(\.detail) == ["2 files", "2 files"] && folders.map(\.locked) == [false, true])
-        let rows = whole.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Row? in
-            if case let .file(row) = entry { row } else { nil }
+        #expect(folders.map(\.detail) == ["1 file", "1 file"] && folders.map(\.locked) == [false, true] && folders.map(\.name) == ["playbooks", "policies"])
+        let nested = [KnowledgeLevel.Folder(path: "customers/deep", fileCount: 0), KnowledgeLevel.Folder(path: "customers/acme", fileCount: 12)]
+        let files = [file("customers/pricing.md"), file("customers/AGENTS.md", protected: true), file("customers/accounts.csv", lines: 413, by: "Codex", daysAgo: 1)]
+        let deeper = KnowledgeListing(folders: nested, files: files, now: Self.now, timeZone: Self.utc)
+        #expect(deeper.entries.map(\.id) == [
+            "folder:customers/acme/", "folder:customers/deep/", "file:knw_customers/accounts.csv", "file:knw_customers/AGENTS.md", "file:knw_customers/pricing.md",
+        ])
+        let details = deeper.entries.map { (entry: KnowledgeListing.Entry) -> String? in
+            switch entry {
+            case let .folder(folder): folder.detail
+            case let .file(row): row.detail
+            }
         }
-        #expect(rows.map(\.detail) == ["Codex · Yesterday", "Bob · 2 h ago", "Bob · 2 h ago"], "rows are said by the file, once parsed")
-        #expect(rows.map(\.symbol) == [.sheet, .docText, .docText] && rows.map(\.locked) == [false, true, false])
-        let partial = KnowledgeListing(files, under: "", complete: false, now: Self.now, timeZone: Self.utc)
-        #expect(partial.entries.compactMap { (entry: KnowledgeListing.Entry) -> String?? in
-            if case let .folder(folder) = entry { folder.detail } else { nil }
-        } == [nil, nil], "a count is said only once every file is read")
-        #expect(partial.entries.compactMap { (entry: KnowledgeListing.Entry) -> Bool? in
-            if case let .folder(folder) = entry { folder.locked } else { nil }
-        } == [false, false], "nor a lock: a page not read may hold a file that is not protected")
-        let customers = KnowledgeListing(files, under: "customers/", complete: true, now: Self.now, timeZone: Self.utc)
-        #expect(customers.entries.map(\.id) == ["folder:customers/deep/", "file:knw_customers/acme.md"])
+        #expect(details == ["12 files", nil, "Codex · Yesterday", "Bob · 2 h ago", "Bob · 2 h ago"], "a folder holding nothing says nothing")
     }
 
     @Test func aRowSaysOnlyThePartsThereAre() {

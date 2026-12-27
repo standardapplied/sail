@@ -34,11 +34,11 @@ import Testing
         return await condition()
     }
 
-    @Test func theCompanysTopListsItsFoldersFirstAndCountsThemOnceEverythingIsRead() async {
-        let (hub, _) = served()
+    @Test func theCompanysTopListsItsFoldersFirstWithTheServersCounts() async {
+        let (hub, server) = served()
         let top = hub.folder(.company, prefix: "")
         #expect(await eventually { top.state == .read })
-        #expect(top.complete)
+        #expect(await server.asked.map(\.path) == ["/v1/knowledge?scope=company&depth=1&limit=200"], "one level, never every file")
         let listing = top.listing
         #expect(listing.entries.map(\.id).prefix(3) == ["folder:customers/", "folder:playbooks/", "folder:policies/"])
         let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
@@ -72,12 +72,15 @@ import Testing
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 9)]))
         #expect(await eventually { await asked(server, file) == 3 }, "the top reads the one file, its page reads it again")
         #expect(await asked(server, "/v1/knowledge") == 3, "no folder is read again whole: not the top, not policies/, not Mine")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_demo_refunds", scope: .known(.company), path: "policies/refunds.md", revision: 4)]))
+        #expect(await eventually { await asked(server, "/v1/knowledge") == 4 }, "a change deeper under the top reads its level again, for its counts")
+        #expect(await asked(server, "/v1/knowledge/knw_demo_refunds") == 1, "policies/ holds it right under it and reads it alone")
         #expect(top.listing.entries.map(\.id) == rows)
         let gone = KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 10, deleted: true)
         hub.told(KnowledgeTold(changes: [gone]))
         #expect(pricing.state == .gone && !top.holds(DemoKnowledge.Known.pricing), "taken out in place")
         hub.told(KnowledgeTold(afterBreak: true))
-        #expect(await eventually { await asked(server, "/v1/knowledge") == 6 }, "after a break every folder held is read again")
+        #expect(await eventually { await asked(server, "/v1/knowledge") == 7 }, "after a break every folder held is read again")
     }
 
     @Test func aFileMovedAwayIsReadByTheFolderThatHeldItAndNoOther() async {

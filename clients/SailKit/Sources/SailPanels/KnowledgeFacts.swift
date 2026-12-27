@@ -16,6 +16,7 @@ public enum KnowledgeWords {
     public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
     public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
     public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
+    public static let foldersCut = "Only the first 500 folders are shown."
     public static let kept = "The server keeps the last \(KnowledgeRevisions.kept) versions."
     public static let unchanged = "No changes"
     public static let leave = "Discard your changes?", leaveNote = "What you typed is not saved.", discard = "Discard", keepEditing = "Keep editing"
@@ -77,7 +78,7 @@ public enum KnowledgeWords {
         return parts.year == calendar.component(.year, from: now) ? day : day + " \(parts.year ?? 0)"
     }
 
-    /// A folder's files, once every file of the scope is listed: "4 files", "1 file".
+    /// A folder's files, as the server counts them: "4 files", "1 file".
     public static func files(_ count: Int) -> String {
         count == 1 ? "1 file" : "\(count.formatted()) files"
     }
@@ -280,9 +281,8 @@ public struct KnowledgeScopes: Equatable, Sendable {
     }
 }
 
-/// A folder of knowledge as its page lists it, built from the flat paths of the files read under it: its folders first, then its files,
-/// each by name. A folder says how many files it holds, and is locked when every file of it is protected, only once every file of the
-/// scope under it is read (`complete`): a partial read could say either wrong. A file says who changed it last and when.
+/// One level of knowledge as its page lists it (WIRE.md 4zw, AA3): its folders first, each by its name, how many files it holds where it
+/// holds any, and locked where the server says it is protected; then its files by name, each saying who changed it last and when.
 public struct KnowledgeListing: Equatable, Sendable {
     public struct Folder: Equatable, Identifiable, Sendable {
         /// Its path, with its trailing slash: the prefix its own page lists.
@@ -315,25 +315,17 @@ public struct KnowledgeListing: Equatable, Sendable {
 
     public let entries: [Entry]
 
-    public init(_ files: [KnowledgeFile], under prefix: String, complete: Bool, now: Date, timeZone: TimeZone = .current) {
-        var folders: [String: (count: Int, locked: Bool)] = [:]
-        var rows: [Row] = []
-        for file in files where file.path.hasPrefix(prefix) {
-            let rest = file.path.dropFirst(prefix.count)
-            if let slash = rest.firstIndex(of: "/") {
-                let name = String(rest[..<slash])
-                let held = folders[name] ?? (0, true)
-                folders[name] = (held.count + 1, held.locked && file.protected)
-            } else {
-                let detail = KnowledgeWords.line(file, now: now, timeZone: timeZone)
-                rows.append(Row(id: file.id, name: String(rest), detail: detail, symbol: KnowledgeKind.symbol(file.path), locked: file.protected, file: file))
-            }
+    public init(folders: [KnowledgeLevel.Folder], files: [KnowledgeFile], now: Date, timeZone: TimeZone = .current) {
+        let named = folders.map { (folder: KnowledgeLevel.Folder) -> Folder in
+            let name = folder.path.split(separator: "/").last.map(String.init) ?? folder.path
+            let detail = folder.fileCount > 0 ? KnowledgeWords.files(folder.fileCount) : nil
+            return Folder(id: folder.path + "/", name: name, detail: detail, locked: folder.protected)
         }
-        let named = folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let shown = named.map { (name: String) -> Entry in
-            let held = folders[name] ?? (0, false)
-            let detail = complete ? KnowledgeWords.files(held.count) : nil
-            return .folder(Folder(id: prefix + name + "/", name: name, detail: detail, locked: complete && held.locked))
+        let shown = named.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map { (folder: Folder) -> Entry in .folder(folder) }
+        let rows = files.map { (file: KnowledgeFile) -> Row in
+            let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+            let detail = KnowledgeWords.line(file, now: now, timeZone: timeZone)
+            return Row(id: file.id, name: name, detail: detail, symbol: KnowledgeKind.symbol(file.path), locked: file.protected, file: file)
         }
         let sorted = rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         entries = shown + sorted.map { (row: Row) -> Entry in .file(row) }

@@ -107,6 +107,17 @@ import Testing
         #expect(try Endpoint<KnowledgeSaved>.restoreKnowledge(file, revision: 1).request.path == "/v1/knowledge/\(file):restore")
     }
 
+    /// One level of a scope (WIRE.md 4zw, AA3): its folders with how many files each holds under it, protected ones said, then its
+    /// own files; a page's cursor and the folders' cap only where there are.
+    @Test func aLevelListsItsFoldersWithTheirCountsThenItsFiles() async throws {
+        let level = try await client("knowledge-list-depth1").send(.knowledgeLevel(.company))
+        #expect(level.folders.map(\.path) == ["playbooks", "policies"] && level.folders.map(\.fileCount) == [1, 1])
+        #expect(level.folders.map(\.protected) == [false, true] && !level.foldersTruncated && level.nextCursor == nil)
+        #expect(level.files.map(\.path) == ["handbook.md"])
+        let deeper = Endpoint<KnowledgeLevel>.knowledgeLevel(.channel("c1"), prefix: "docs/", cursor: "c2", limit: 200).request.path
+        #expect(deeper == "/v1/knowledge?scope=channel&channel_id=c1&prefix=docs/&depth=1&limit=200&cursor=c2")
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

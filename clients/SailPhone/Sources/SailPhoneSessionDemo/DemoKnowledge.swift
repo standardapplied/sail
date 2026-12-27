@@ -83,15 +83,39 @@ public struct DemoKnowledge: DemoScript {
         case .failed:
             return object(["error": ["code": "unavailable", "message": "The server could not read knowledge just now.", "field_errors": []]], status: 503)
         case .empty:
-            return object(["files": []])
+            return object(query["depth"] == "1" ? ["folders": [], "files": []] : ["files": []])
         case .full:
             let scope = Self.scope(query)
             let prefix = query["prefix"] ?? ""
             let words = query["q"]?.lowercased()
             let held = Self.files.filter { $0.scope == scope && $0.path.hasPrefix(prefix) }
+            if query["depth"] == "1" { return level(held, under: prefix) }
             let found = words.map { (typed: String) -> [File] in held.filter { $0.path.lowercased().contains(typed) || $0.text.lowercased().contains(typed) } } ?? held
             return object(["files": found.sorted { $0.path < $1.path }.map(row)])
         }
+    }
+
+    /// One level under `prefix` (WIRE.md 4zw, AA3): the folders right under it, each counted at any depth and protected where every
+    /// file of it is, then the files right under it.
+    private func level(_ held: [File], under prefix: String) -> HTTPResponse {
+        var counts: [String: (count: Int, protected: Bool)] = [:]
+        var files: [File] = []
+        for file in held {
+            let rest = file.path.dropFirst(prefix.count)
+            guard let slash = rest.firstIndex(of: "/") else {
+                files.append(file)
+                continue
+            }
+            let path = prefix + rest[..<slash]
+            let was = counts[path] ?? (0, true)
+            counts[path] = (was.count + 1, was.protected && file.protected)
+        }
+        let folders = counts.keys.sorted().map { (path: String) -> [String: Any] in
+            var folder: [String: Any] = ["path": path, "file_count": counts[path]?.count ?? 0]
+            if counts[path]?.protected == true { folder["protected"] = true }
+            return folder
+        }
+        return object(["folders": folders, "files": files.sorted { $0.path < $1.path }.map(row)])
     }
 
     private func grep(_ query: [String: String]) -> HTTPResponse? {

@@ -8,9 +8,10 @@ import SailPhoneShell
 import SailTouchLook
 import SwiftUI
 
-/// A scope's knowledge, or one folder of it (WIRE.md 4zu): its folders first, then its files, no rules between rows, a lock on what only
-/// admins write; read a page at a time by the server's cursor as the list scrolls, and read again when the stream says something under it
-/// changed. The bar: Back, the title (Knowledge, or the folder's name) over whose knowledge it is; on the Knowledge page the title opens
+/// A scope's knowledge, or one folder of it (WIRE.md 4zu, 4zw AA3): its folders first, each with how many files it holds where it holds
+/// any, then its files, no rules between rows, a lock on what only admins write; read a level at a time, its files a page at a time by
+/// the server's cursor, and read again when the stream says something under it changed. Where the server left folders out, one quiet
+/// line says so. The bar: Back, the title (Knowledge, or the folder's name) over whose knowledge it is; on the Knowledge page the title opens
 /// the card of whose knowledge to show (Company, Mine, each channel). At its end one glass group: Search, which turns the bar into the
 /// search field, and New, where the person may write here. The page's final shape stands as skeleton rows while it is read; an empty
 /// scope says so quietly and offers New file.
@@ -155,6 +156,9 @@ struct KnowledgeFolderScreen: View {
         }
         Group {
             ForEach(entries) { entry in entryRow(entry) }
+            if shown?.foldersCut == true {
+                PageLine(words: KnowledgeWords.foldersCut).accessibilityIdentifier("knowledge-folders-cut")
+            }
         }
         .transition(TouchLoader.arrival(arrived))
         if let shown, shown.next != nil {

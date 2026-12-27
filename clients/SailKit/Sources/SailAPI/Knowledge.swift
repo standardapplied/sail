@@ -121,6 +121,79 @@ public struct KnowledgePage: Codable, Equatable, Sendable {
     }
 }
 
+/// One level of a scope's knowledge (WIRE.md 4zw, AA3): the folders right under a prefix, by path, each with how many files it holds at
+/// any depth and whether it is a protected folder, on the first page alone (at most 500; `foldersTruncated` where more were left out);
+/// and the files at that level, a page at a time by `nextCursor`.
+public struct KnowledgeLevel: Codable, Equatable, Sendable {
+    public struct Folder: Codable, Equatable, Sendable {
+        /// Its path from the scope's top, with no trailing slash.
+        public let path: String
+        public let fileCount: Int
+        public let protected: Bool
+
+        public init(path: String, fileCount: Int, protected: Bool = false) {
+            self.path = path
+            self.fileCount = fileCount
+            self.protected = protected
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            path = try fields.decode(String.self, forKey: .path)
+            fileCount = try fields.decode(Int.self, forKey: .fileCount)
+            protected = try fields.decodeIfPresent(Bool.self, forKey: .protected) ?? false
+        }
+
+        /// As the server writes it: `protected` only when true.
+        public func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            try fields.encode(path, forKey: .path)
+            try fields.encode(fileCount, forKey: .fileCount)
+            if protected { try fields.encode(true, forKey: .protected) }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case path, protected
+            case fileCount = "file_count"
+        }
+    }
+
+    public let folders: [Folder]
+    public let foldersTruncated: Bool
+    public let files: [KnowledgeFile]
+    public let nextCursor: String?
+
+    public init(folders: [Folder] = [], foldersTruncated: Bool = false, files: [KnowledgeFile] = [], nextCursor: String? = nil) {
+        self.folders = folders
+        self.foldersTruncated = foldersTruncated
+        self.files = files
+        self.nextCursor = nextCursor
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        folders = try fields.decode([Folder].self, forKey: .folders)
+        foldersTruncated = try fields.decodeIfPresent(Bool.self, forKey: .foldersTruncated) ?? false
+        files = try fields.decode([KnowledgeFile].self, forKey: .files)
+        nextCursor = try fields.decodeIfPresent(String.self, forKey: .nextCursor)
+    }
+
+    /// As the server writes it: `folders_truncated` only when true, `next_cursor` only where more follow.
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(folders, forKey: .folders)
+        if foldersTruncated { try fields.encode(true, forKey: .foldersTruncated) }
+        try fields.encode(files, forKey: .files)
+        try fields.encodeIfPresent(nextCursor, forKey: .nextCursor)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case folders, files
+        case foldersTruncated = "folders_truncated"
+        case nextCursor = "next_cursor"
+    }
+}
+
 /// A knowledge file read, whole or a window of its lines: the file, its words in the window (`startLine` to `endLine`, counted from 1),
 /// how many lines it holds, and whether the window left lines out. A windowed read is the file's lines joined by `\n`, its final line
 /// break dropped; an exact one (`raw`, WIRE.md 4zw AA6) is the stored bytes verbatim, CRLF and a final line break kept, and is what an
@@ -437,6 +510,19 @@ extension Endpoint where Response == KnowledgePage {
         var asked = scope.query
         asked.append(("prefix", prefix))
         asked.append(("q", query))
+        asked.append(("limit", limit.map(String.init)))
+        asked.append(("cursor", cursor))
+        return Self(.get, Route.knowledge, query: asked)
+    }
+}
+
+extension Endpoint where Response == KnowledgeLevel {
+    /// One level of `scope`: the folders and files right under `prefix` (a folder's path with its slash; none for the top), the first
+    /// page, or the one after `cursor`, passed back as it came.
+    public static func knowledgeLevel(_ scope: KnowledgeScope, prefix: String? = nil, cursor: String? = nil, limit: Int? = nil) -> Self {
+        var asked = scope.query
+        asked.append(("prefix", prefix))
+        asked.append(("depth", "1"))
         asked.append(("limit", limit.map(String.init)))
         asked.append(("cursor", cursor))
         return Self(.get, Route.knowledge, query: asked)
