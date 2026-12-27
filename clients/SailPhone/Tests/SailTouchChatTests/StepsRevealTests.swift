@@ -23,9 +23,37 @@ struct StepsRevealTests {
         #expect(StepsReveal.anchor(fold: 50 ... 300, visible: view) == .top, "one whose first line is above the view brings it down")
     }
 
-    @Test func onlyOpenStepsAreCounted() {
-        let open = ThreadLine(key: .message("a"), facts: .message(.steps(MessageFacts.Steps(count: 3, worked: 18, open: true))))
-        let shut = ThreadLine(key: .message("b"), facts: .message(.steps(MessageFacts.Steps(count: 2, worked: 4))))
-        #expect(StepsReveal.open(in: [open, shut]) == [.message("a")])
+    private func fold(_ id: String, open: Bool, read: Bool) -> ThreadLine {
+        let lines = read ? [MessageFacts.Step("Read", target: "a.swift")] : []
+        return ThreadLine(key: .message(id), facts: .message(.steps(MessageFacts.Steps(count: 3, worked: 18, open: open, lines: lines))))
+    }
+
+    /// Steps the person opened whose read answers late: nothing until they are read, then ready.
+    @Test func stepsThatArriveLateAreRevealedOnceRead() {
+        var ask = StepsRevealAsk()
+        ask.tapped(.message("a"), wasOpen: false)
+        #expect(!ask.ready(fold("a", open: true, read: false)), "open, its steps still being read")
+        #expect(ask.ready(fold("a", open: true, read: true)))
+        ask.revealed()
+        #expect(!ask.ready(fold("a", open: true, read: true)), "revealed once")
+    }
+
+    /// The person scrolls while the steps are read: they went themselves, so nothing moves them after.
+    @Test func aScrollOfThePersonsMeanwhileLetsTheRevealGo() {
+        var ask = StepsRevealAsk()
+        ask.tapped(.message("a"), wasOpen: false)
+        ask.scrolledByPerson()
+        #expect(!ask.ready(fold("a", open: true, read: true)))
+    }
+
+    /// A thread read again, or a page of older lines, brings a fold open that was opened before: not the person's tap now, so no
+    /// scroll; closing the fold asked lets it go too.
+    @Test func aFoldFoundOpenOrClosedAgainIsNotRevealed() {
+        var ask = StepsRevealAsk()
+        #expect(!ask.ready(fold("old", open: true, read: true)), "re-read with a fold opened earlier")
+        ask.tapped(.message("a"), wasOpen: false)
+        #expect(!ask.ready(fold("old", open: true, read: true)), "another fold than the one asked")
+        ask.tapped(.message("a"), wasOpen: true)
+        #expect(ask.pending == nil && !ask.ready(fold("a", open: true, read: true)))
     }
 }

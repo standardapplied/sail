@@ -108,7 +108,13 @@ public struct ConversationView: View {
             opened = true
         }
                 .scrollDismissesKeyboard(.interactively)
-        .onScrollPhaseChange { _, new in phase = new }
+        .onScrollPhaseChange { _, new in
+            phase = new
+            if new == .interacting {
+                places.ask.scrolledByPerson()
+                places.settling?.cancel()
+            }
+        }
         .onScrollGeometryChange(for: Double.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height
         } action: { _, distance in
@@ -125,8 +131,8 @@ public struct ConversationView: View {
         .onChange(of: speaking) { _, _ in follow(proxy) }
         .onChange(of: quiet) { _, _ in follow(proxy) }
         .onChange(of: lines.first?.key) { old, new in keepPlace(from: old, to: new, proxy) }
-        .onChange(of: StepsReveal.open(in: lines)) { old, new in
-            if let key = new.subtracting(old).first { reveal(key, proxy) }
+        .onChange(of: readyFold) { _, key in
+            if let key { reveal(key, proxy) }
         }
         .onScrollGeometryChange(for: StepsView.self) { geometry in
             StepsView(height: geometry.containerSize.height, top: geometry.contentInsets.top, bottom: geometry.contentInsets.bottom)
@@ -151,7 +157,7 @@ public struct ConversationView: View {
     }
 
     private func row(_ line: ThreadLine) -> some View {
-        let view = ThreadLineView(line, actions: actions)
+        let view = ThreadLineView(line, actions: Self.folds(line) ? asking(actions, line) : actions)
         return VStack(alignment: .leading, spacing: 0) {
             if let day = line.day, !view.saysDay {
                 DateSeparator(ThreadWords.day(day, now: .now, calendar: .current))
@@ -169,13 +175,41 @@ public struct ConversationView: View {
         if case .message(.steps) = line.facts { true } else { false }
     }
 
-    /// The person opened the steps of `key`: once they have eased open, the conversation scrolls so they are in view, unless they
-    /// are already; eased, and at once under Reduce Motion.
+    /// `actions` with the fold's tap noted first (``StepsRevealAsk``), so only the person's own opening of it brings it into view.
+    private func asking(_ actions: ChatActions, _ line: ThreadLine) -> ChatActions {
+        var asking = actions
+        let open: Bool = if case let .message(.steps(steps)) = line.facts { steps.open } else { false }
+        let places = places, toggle = actions.toggleSteps
+        asking.toggleSteps = { key in
+            places.ask.tapped(key, wasOpen: open)
+            if open { places.settling?.cancel() }
+            toggle(key)
+        }
+        return asking
+    }
+
+    /// The fold the person asked to see, once its steps are read; nil while none is asked or it is not ready. Looked for only while
+    /// one is asked.
+    private var readyFold: ThreadLine.Key? {
+        guard let key = places.ask.pending, let line = lines.last(where: { $0.key == key }) else { return nil }
+        return places.ask.ready(line) ? key : nil
+    }
+
+    /// The fold of `key` is open and read: once its height has settled (two frames alike), the conversation scrolls so it is in view,
+    /// unless it is already; eased, and at once under Reduce Motion. Let go if the person scrolls or closes it meanwhile.
     private func reveal(_ key: ThreadLine.Key, _ proxy: ScrollViewProxy) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Look.Timing.fold + 0.05))
-            guard let fold = places.folds[key], let view = places.visible else { return }
-            guard let anchor = StepsReveal.anchor(fold: fold, visible: view) else { return }
+        places.settling?.cancel()
+        places.settling = Task { @MainActor [places, reduceMotion] in
+            var last: ClosedRange<Double>?
+            for _ in 0 ..< 60 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, places.ask.pending == key else { return }
+                let now = places.folds[key]
+                if let now, now == last { break }
+                last = now
+            }
+            places.ask.revealed()
+            guard let fold = places.folds[key], let view = places.visible, let anchor = StepsReveal.anchor(fold: fold, visible: view) else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.panel)) { proxy.scrollTo(key, anchor: anchor) }
         }
     }

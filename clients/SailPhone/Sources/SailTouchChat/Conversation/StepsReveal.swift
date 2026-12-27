@@ -14,11 +14,39 @@ public enum StepsReveal {
         return fits && fold.lowerBound >= visible.lowerBound - slack ? .bottom : .top
     }
 
-    /// The keys of the lines in `lines` whose steps are open.
-    static func open(in lines: [ThreadLine]) -> Set<ThreadLine.Key> {
-        Set(lines.compactMap { (line: ThreadLine) -> ThreadLine.Key? in
-            if case let .message(.steps(steps)) = line.facts, steps.open { line.key } else { nil }
-        })
+}
+
+/// Which fold the person asked to see, apart from any view: set by their tap that opens it (never by a fold found open, as a thread
+/// read again or a page of older lines brings), ready once its steps are read, let go once revealed, when they close it, or when
+/// they scroll the conversation themselves meanwhile.
+public struct StepsRevealAsk: Equatable, Sendable {
+    public private(set) var pending: ThreadLine.Key?
+
+    public init() {}
+
+    /// The person tapped the fold of `key`, open or not before the tap.
+    public mutating func tapped(_ key: ThreadLine.Key, wasOpen: Bool) {
+        if !wasOpen {
+            pending = key
+        } else if pending == key {
+            pending = nil
+        }
+    }
+
+    /// The person scrolled the conversation: what they asked to see they have gone to find themselves.
+    public mutating func scrolledByPerson() {
+        pending = nil
+    }
+
+    /// The fold was brought into view.
+    public mutating func revealed() {
+        pending = nil
+    }
+
+    /// Whether `line` is the fold asked for, open with its steps read: its height is about to settle where it will stay.
+    public func ready(_ line: ThreadLine) -> Bool {
+        guard line.key == pending, case let .message(.steps(steps)) = line.facts else { return false }
+        return steps.open && !steps.lines.isEmpty
     }
 }
 
@@ -27,6 +55,9 @@ public enum StepsReveal {
 @MainActor
 final class StepsPlaces {
     var folds: [ThreadLine.Key: ClosedRange<Double>] = [:]
+    /// The fold the person asked to see (``StepsRevealAsk``), and the wait for its height to settle.
+    var ask = StepsRevealAsk()
+    var settling: Task<Void, Never>?
     /// The view's top on screen, its height, and the insets of its scroll at its top and its foot (the bar's, the composer's).
     var top: Double?
     var height = 0.0, insetTop = 0.0, insetBottom = 0.0

@@ -130,7 +130,7 @@ public struct ThreadScreenView: View {
                 TouchMenuCard(title: facts.title, detail: facts.detail, actions: facts.actions, groups: facts.groups, heads: facts.heads, close: { menu = false }, act: choose, pick: choose)
             }
             .onChange(of: DoneShown(done: model.isDone, outcome: session.store.outcome(ofDone: thread))) { _, shown in toast(shown) }
-            .onChange(of: Self.firstFold(live), initial: true) { _, fold in
+            .onChange(of: stepsOpen ? Self.firstFold(live) : nil, initial: true) { _, fold in
                 guard stepsOpen, let fold else { return }
                 stepsOpen = false
                 session.store.toggle(steps: fold)
