@@ -36,6 +36,7 @@ public struct SearchScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.rootHasMenu) private var rootHasMenu
 
     /// The search of `session`, narrowed to channel `channel` where one is given (its id).
     public init(session: PhoneSession, channel: String? = nil, launch: ChannelsLaunch = ChannelsLaunch()) {
@@ -55,7 +56,8 @@ public struct SearchScreen: View {
     }
 
     /// The Search tab: the tiles or what was found, the scopes over it once there are words, and the field at the foot, over the tab
-    /// bar and riding on the keyboard; the menu's bar over it as on every tab's root. A channel's search: the field as the page's
+    /// bar and riding on the keyboard; the menu's bar over it as on every tab's root, and no bar where the root has no menu (a
+    /// regular width's side column standing beside it), so no empty band stands over the tiles. A channel's search: the field as the page's
     /// head with the cross that goes back, the scopes, then what was found, with no bar.
     @ViewBuilder private var page: some View {
         if channel == nil {
@@ -72,6 +74,7 @@ public struct SearchScreen: View {
             .background(Color(shows == .tiles ? look.panel : look.surface).ignoresSafeArea())
             .easesSteps(on: shows)
             .navigationTitle(SearchWords.title)
+            .toolbar(rootHasMenu ? .automatic : .hidden, for: .navigationBar)
         } else {
             VStack(spacing: 0) {
                 SearchField(

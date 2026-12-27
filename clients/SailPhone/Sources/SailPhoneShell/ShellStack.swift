@@ -41,6 +41,7 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if menu != nil { Color.clear.frame(height: 0).toastFloor() }
                 }
+                .environment(\.rootHasMenu, menu != nil)
                 .navigationDestination(for: PhoneDestination.self) { destination in
                     OnTop(model: model, destination: destination, tab: tab) { screens.screen(for: destination, me: me) }
                         .toolbar(.hidden, for: .tabBar)
