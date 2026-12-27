@@ -245,6 +245,11 @@
     "allRecordComponents": true
   },
   {
+    "name": "ai.singlr.sail.engine.ChatWire$Reply",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
     "name": "ai.singlr.sail.engine.ChatWire$Told",
     "allDeclaredMethods": true,
     "allRecordComponents": true

@@ -278,14 +278,33 @@ public final class ChatWire {
   }
 
   /**
-   * The wire fields of {@code reply}: {@code decision}, plus {@code message} or {@code answers}
-   * only when present, matching {@link Answered}.
+   * The wire fields of {@code reply}: {@code decision}, plus {@code message}, {@code answers}, or
+   * {@code edited_text} only when present, matching {@link Answered}. Encoded directly without
+   * reflection so native images never depend on reflective record-component metadata for {@link
+   * Reply}.
    */
   public static Map<String, Object> replyFields(Reply reply) {
     Objects.requireNonNull(reply, "reply");
-    var map = fields(reply);
-    if (reply.answers().isEmpty()) {
-      map.remove("answers");
+    var map = new LinkedHashMap<String, Object>();
+    map.put("decision", reply.decision().wire());
+    if (reply.message() != null) {
+      map.put("message", reply.message());
+    }
+    if (!reply.answers().isEmpty()) {
+      map.put("answers", reply.answers().stream().map(ChatWire::answerFields).toList());
+    }
+    if (reply.editedText() != null) {
+      map.put("edited_text", reply.editedText());
+    }
+    return map;
+  }
+
+  private static Map<String, Object> answerFields(Answer answer) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("question", answer.question());
+    map.put("chosen", answer.chosen());
+    if (answer.own() != null) {
+      map.put("own", answer.own());
     }
     return map;
   }

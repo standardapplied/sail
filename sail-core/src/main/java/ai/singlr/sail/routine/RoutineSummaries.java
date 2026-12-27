@@ -189,6 +189,88 @@ public final class RoutineSummaries {
   }
 
   /**
+   * Resolves the effective routine {@link RoutineTypes.ApprovalPolicy} governing {@code threadId}:
+   * an active routine run's policy takes precedence; otherwise an enabled routine that owns {@code
+   * threadId} as its desk thread ({@code routines.thread_id}) or created it for a non-mention
+   * {@code new_thread} run in the same channel ({@code routine_runs.thread_id}) supplies its
+   * policy so interactive follow-up turns inherit the routine's configured approvals without
+   * leaking policy into disabled/moved desk threads or ordinary human threads that merely {@code
+   * @mentioned} a company agent.
+   */
+  public static Optional<RoutineTypes.ApprovalPolicy> approvalPolicyForThread(
+      Sqlite db, String threadId) {
+    Objects.requireNonNull(db, "db");
+    if (Strings.isBlank(threadId)) {
+      return Optional.empty();
+    }
+    return db.read(
+        () -> {
+          var active = activeRunForThreadInTx(db, threadId);
+          if (active.isPresent()) {
+            return Optional.of(active.get().approvalPolicy());
+          }
+          record DeskPolicy(boolean enabled, RoutineTypes.ApprovalPolicy policy) {}
+          var desk =
+              db.queryOne(
+                  """
+                  SELECT enabled, approval_policy
+                  FROM routines
+                  WHERE thread_id = ?1
+                  ORDER BY created_at ASC, id ASC
+                  LIMIT 1""",
+                  row ->
+                      new DeskPolicy(
+                          row.integer(0) != 0,
+                          RoutineTypes.ApprovalPolicy.of(row.text(1))
+                              .orElse(RoutineTypes.ApprovalPolicy.ASK_OUTBOUND)),
+                  threadId);
+          if (desk.isPresent()) {
+            return desk.get().enabled() ? Optional.of(desk.get().policy()) : Optional.empty();
+          }
+          return db.queryOne(
+              """
+              SELECT r.approval_policy
+              FROM routine_runs rr
+              JOIN routines r ON r.id = rr.routine_id
+              JOIN threads t ON t.id = rr.thread_id
+              WHERE rr.thread_id = ?1
+                AND rr.trigger_source NOT LIKE 'mention:%'
+                AND r.enabled != 0
+                AND r.thread_mode = 'new_thread'
+                AND r.channel_id = t.channel_id
+              ORDER BY rr.started_at DESC
+              LIMIT 1""",
+              row ->
+                  RoutineTypes.ApprovalPolicy.of(row.text(0))
+                      .orElse(RoutineTypes.ApprovalPolicy.ASK_OUTBOUND),
+              threadId);
+        });
+  }
+
+  static Optional<RoutineTypes.ActiveRun> activeRunForThreadInTx(Sqlite db, String threadId) {
+    return db.queryOne(
+        """
+        SELECT rr.id, rr.routine_id, r.budget_cents, r.approval_policy, rr.cost_cents,
+               rr.trigger_source
+        FROM routine_runs rr
+        JOIN routines r ON r.id = rr.routine_id
+        WHERE rr.thread_id = ?1
+          AND rr.status IN ('queued', 'running', 'waiting_approval')
+        ORDER BY rr.started_at DESC
+        LIMIT 1""",
+        row ->
+            new RoutineTypes.ActiveRun(
+                row.text(0),
+                row.text(1),
+                row.integer(2),
+                RoutineTypes.ApprovalPolicy.of(row.text(3))
+                    .orElse(RoutineTypes.ApprovalPolicy.ASK_OUTBOUND),
+                row.integer(4),
+                row.text(5)),
+        threadId);
+  }
+
+  /**
    * Returns a human-readable refusal when {@code routine}'s or the company's UTC-day API budget
    * ceiling has been reached as of {@code now}.
    */

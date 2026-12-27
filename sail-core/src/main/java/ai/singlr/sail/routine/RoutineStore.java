@@ -813,27 +813,7 @@ public final class RoutineStore {
     if (Strings.isBlank(threadId)) {
       return Optional.empty();
     }
-    return db.read(
-        () ->
-            db.queryOne(
-                """
-                SELECT rr.id, rr.routine_id, r.budget_cents, r.approval_policy, rr.cost_cents,
-                       rr.trigger_source
-                FROM routine_runs rr
-                JOIN routines r ON r.id = rr.routine_id
-                WHERE rr.thread_id = ?1
-                  AND rr.status IN ('queued', 'running', 'waiting_approval')
-                ORDER BY rr.started_at DESC
-                LIMIT 1""",
-                row ->
-                    new ActiveRun(
-                        row.text(0),
-                        row.text(1),
-                        row.integer(2),
-                        ApprovalPolicy.of(row.text(3)).orElse(ApprovalPolicy.ASK_OUTBOUND),
-                        row.integer(4),
-                        row.text(5)),
-                threadId));
+    return db.read(() -> RoutineSummaries.activeRunForThreadInTx(db, threadId));
   }
 
   /**

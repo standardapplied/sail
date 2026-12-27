@@ -221,4 +221,31 @@ class ChatWireTest {
     assertEquals(
         List.of(Map.of("question", "First?", "chosen", List.of("A"))), answered.get("answers"));
   }
+
+  @Test
+  void replyFieldsMatchesReflectiveFieldsWithoutReflectionAcrossAllReplyShapes() {
+    var samples =
+        List.of(
+            new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of()),
+            new ChatWire.Reply(ChatWire.Decision.ALLOW_ALWAYS, null, List.of()),
+            new ChatWire.Reply(ChatWire.Decision.ALLOW_ALWAYS, null, List.of(), "Edited always"),
+            new ChatWire.Reply(ChatWire.Decision.DENY, null, List.of()),
+            new ChatWire.Reply(ChatWire.Decision.DENY, "Not now", List.of()),
+            new ChatWire.Reply(
+                ChatWire.Decision.ANSWER,
+                null,
+                List.of(
+                    new ChatWire.Answer("Q1?", List.of("A", "B"), null),
+                    new ChatWire.Answer("Q2?", List.of(), "custom words"))),
+            new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of(), "Edited message body"));
+
+    for (var reply : samples) {
+      var expected = ChatWire.fields(reply);
+      if (reply.answers().isEmpty()) {
+        expected.remove("answers");
+      }
+      var actual = ChatWire.replyFields(reply);
+      assertEquals(List.copyOf(expected.entrySet()), List.copyOf(actual.entrySet()));
+    }
+  }
 }
