@@ -11,8 +11,8 @@ import SwiftUI
 /// it. The bar, as Slack's editor has it: Back, a glass group of Undo and Redo (enabled as the undo manager says), the file's name in
 /// the middle, and at its end a filled ink circle with a check that saves, busy in place, and quiet until something changed.
 ///
-/// A save sends the revision the words were read at (``KnowledgeDraft``), whole where the server's read is the file byte for byte, else
-/// only the changed lines (sail-plan/BACKEND-GAPS.md AA6); a file the server would not read whole is not opened. Where someone wrote
+/// The file is read exactly as stored (``reading(_:)``, WIRE.md 4zw AA6), and a save sends the words whole over the revision they were
+/// read at (``KnowledgeDraft``), so no byte the person did not touch changes. Where someone wrote
 /// between, the person's words stay and a notice under the bar says who, with their change to see and Use theirs (asked first); the
 /// check then asks before it replaces their change. A 409 for another file than this one (moved, or a new file at its path) is said, and
 /// nothing is sent again. Any other refusal is said there in the server's words. Leaving with words not saved asks first, whatever
@@ -316,15 +316,8 @@ struct KnowledgeEditScreen: View {
         }
         guard let client = hub.reach() else { return }
         do throws(SailError) {
-            let read = try await client.send(.knowledgeFile(file))
-            guard !read.truncated else {
-                failure = KnowledgeWords.tooLongToEdit
-                return
-            }
-            let made = KnowledgeDraft(
-                scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content, sizeBytes: read.file.sizeBytes
-            )
-            arrived(made)
+            let read = try await client.send(Self.reading(file))
+            arrived(KnowledgeDraft(scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content))
         } catch {
             failure = KnowledgeSaid.words(error)
         }
@@ -403,7 +396,7 @@ struct KnowledgeEditScreen: View {
         guard let write, let client = hub.reach() else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
-            endpoint = try Self.endpoint(write, of: held)
+            endpoint = try .writeKnowledge(held.scope, path: held.path, content: write.content, expectedRevision: write.over)
         } catch {
             held.refused(KnowledgeSaid.words(error))
             draft = held
@@ -440,13 +433,9 @@ struct KnowledgeEditScreen: View {
         if still { draft?.conflicted(conflict) } else { draft?.refused(KnowledgeWords.moved(at)) }
     }
 
-    static func endpoint(_ write: KnowledgeDraft.Write, of draft: KnowledgeDraft) throws(SailError) -> Endpoint<KnowledgeSaved> {
-        switch write {
-        case let .whole(content, over):
-            try .writeKnowledge(draft.scope, path: draft.path, content: content, expectedRevision: over)
-        case let .lines(span, over):
-            try .writeKnowledge(draft.scope, path: draft.path, replacing: span.old, with: span.new, expectedRevision: over)
-        }
+    /// The read an editor opens: the file exactly as stored, so a save of it changes nothing the person did not touch.
+    static func reading(_ file: String) -> Endpoint<KnowledgeRead> {
+        .exactKnowledgeFile(file)
     }
 }
 

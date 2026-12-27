@@ -1,0 +1,1 @@
+- **Knowledge files on the iPhone are edited from their exact bytes.** The editors read a file exactly as it is stored and save it whole, so CRLF, a final line break, no final line break and an empty file all come back as they were, and the old changed-lines workaround is gone.

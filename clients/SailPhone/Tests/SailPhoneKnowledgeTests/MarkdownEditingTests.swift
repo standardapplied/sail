@@ -1,4 +1,5 @@
 import Foundation
+import SailAPI
 import SailDesign
 import SailPanels
 @testable import SailPhoneKnowledge
@@ -232,6 +233,23 @@ import UIKit
         editing.view.deleteBackward()
         turn()
         #expect(!editing.canUndo && editing.text == "ab")
+    }
+
+    /// An exact read (WIRE.md 4zw, AA6) opens as it was stored, a final line break, none, CRLF and an empty file alike, and a word
+    /// typed at the end of its first line changes that line alone: every other byte goes back to the server as it came.
+    @Test(arguments: ["# Sales Decisions\n\n- Offer annual billing on Team.\n", "Team\r\n- b\r\n", "Team\n- b", ""])
+    func anExactReadOpensByteForByteAndATypedWordTouchesItsLineAlone(stored: String) async {
+        let (editing, touched) = await opened(stored)
+        #expect(editing.text == stored && touched() == 0)
+        let first = (stored as NSString).range(of: "Team")
+        editing.view.selectedRange = NSRange(location: first.location == NSNotFound ? 0 : first.location + first.length, length: 0)
+        editing.view.insertText("s")
+        let expected = stored.isEmpty ? "s" : stored.replacingOccurrences(of: "Team", with: "Teams")
+        #expect(editing.text == expected)
+    }
+
+    @Test func theEditorReadsItsFileExactly() {
+        #expect(KnowledgeEditScreen.reading("knw_a").request.path == "/v1/knowledge/knw_a?raw=true")
     }
 }
 

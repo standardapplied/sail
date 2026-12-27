@@ -106,6 +106,11 @@ public struct DemoKnowledge: DemoScript {
             return object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
         }
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
+        if query["raw"] == "true" {
+            return object([
+                "file": row(file), "content": file.text, "start_line": 1, "end_line": lines.count, "total_lines": lines.count, "truncated": false, "raw": true,
+            ])
+        }
         let start = max(1, Int(query["start_line"] ?? "") ?? 1)
         if moreFails, start > 1 {
             return object(["error": ["code": "unavailable", "message": "The server is busy; try again in a moment.", "field_errors": []]], status: 503)

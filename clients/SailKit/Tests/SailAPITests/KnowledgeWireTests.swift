@@ -34,6 +34,15 @@ import Testing
         #expect(read.content.split(separator: "\n", omittingEmptySubsequences: false).count == 4)
     }
 
+    /// The exact read (WIRE.md 4zw, AA6): the stored bytes verbatim, its final line break kept, never a window.
+    @Test func anExactReadIsTheStoredBytesWithTheirFinalBreak() async throws {
+        let read = try await client("knowledge-file-read-raw").send(.exactKnowledgeFile(file))
+        #expect(read.raw && read.content.utf8.count == read.file.sizeBytes && read.content.hasSuffix("rollout.\n"))
+        #expect(Endpoint<KnowledgeRead>.exactKnowledgeFile(file).request.path == "/v1/knowledge/\(file)?raw=true")
+        let windowed = try await client("knowledge-file-read").send(.knowledgeFile(file))
+        #expect(!windowed.raw, "a windowed read says nothing of raw")
+    }
+
     @Test func aWriteOverAnotherRevisionSaysWhoChangedItAndTheRevisionItIsAt() async throws {
         let written = try await client("knowledge-file-conflict").writeKnowledge(
             try .writeKnowledge(.channel(channel), path: "decisions.md", content: "stale overwrite", expectedRevision: 1)

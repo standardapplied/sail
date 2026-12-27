@@ -365,17 +365,17 @@ import Testing
     )
 
     @Test func wordsTypedWhileASaveIsOnItsWayStayUnsavedAndAreSentNext() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one")
         draft.text = "one two"
-        #expect(draft.save() == .whole(content: "one two", over: 1))
+        #expect(draft.save() == KnowledgeDraft.Write(content: "one two", over: 1))
         draft.text = "one two three"
         draft.saved(file)
         #expect(draft.changed && draft.original == "one two" && draft.revision == 2)
-        #expect(draft.save() == .whole(content: "one two three", over: 2))
+        #expect(draft.save() == KnowledgeDraft.Write(content: "one two three", over: 2))
     }
 
     @Test func aTouchWhileSavingKeepsTheDraftChanged() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one")
         draft.text = "one two"
         _ = draft.save()
         draft.touch()
@@ -384,7 +384,7 @@ import Testing
     }
 
     @Test func settingTheSameWordsChangesNothing() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one")
         draft.text = "one two"
         _ = draft.save()
         draft.text = "one two"
@@ -393,7 +393,7 @@ import Testing
     }
 
     @Test func undoingBackToTheSavedBytesLeavesNothingToSave() {
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one", sizeBytes: 3)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: "one")
         draft.touch()
         draft.returned(to: "one two")
         #expect(draft.changed)
@@ -403,9 +403,8 @@ import Testing
 
     @Test func wordsThatOnlyLookTheSameAreAChange() {
         let composed = "caf\u{E9}", decomposed = "cafe\u{301}"
-        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: composed, sizeBytes: composed.utf8.count)
+        var draft = KnowledgeDraft(scope: .company, path: "a.md", file: "knw_a", revision: 1, content: composed)
         draft.text = decomposed
-        #expect(draft.save() == .whole(content: decomposed, over: 1))
-        #expect(KnowledgeSpan.find(from: "a\n" + composed, to: "a\n" + decomposed) == .span(KnowledgeSpan(old: composed, new: decomposed)))
+        #expect(draft.save() == KnowledgeDraft.Write(content: decomposed, over: 1))
     }
 }

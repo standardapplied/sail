@@ -122,7 +122,9 @@ public struct KnowledgePage: Codable, Equatable, Sendable {
 }
 
 /// A knowledge file read, whole or a window of its lines: the file, its words in the window (`startLine` to `endLine`, counted from 1),
-/// how many lines it holds, and whether the window left lines out.
+/// how many lines it holds, and whether the window left lines out. A windowed read is the file's lines joined by `\n`, its final line
+/// break dropped; an exact one (`raw`, WIRE.md 4zw AA6) is the stored bytes verbatim, CRLF and a final line break kept, and is what an
+/// editor opens and a save is made from.
 public struct KnowledgeRead: Codable, Equatable, Sendable {
     public let file: KnowledgeFile
     public let content: String
@@ -130,18 +132,43 @@ public struct KnowledgeRead: Codable, Equatable, Sendable {
     public let endLine: Int
     public let totalLines: Int
     public let truncated: Bool
+    public let raw: Bool
 
-    public init(file: KnowledgeFile, content: String, startLine: Int, endLine: Int, totalLines: Int, truncated: Bool) {
+    public init(file: KnowledgeFile, content: String, startLine: Int, endLine: Int, totalLines: Int, truncated: Bool, raw: Bool = false) {
         self.file = file
         self.content = content
         self.startLine = startLine
         self.endLine = endLine
         self.totalLines = totalLines
         self.truncated = truncated
+        self.raw = raw
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        file = try fields.decode(KnowledgeFile.self, forKey: .file)
+        content = try fields.decode(String.self, forKey: .content)
+        startLine = try fields.decode(Int.self, forKey: .startLine)
+        endLine = try fields.decode(Int.self, forKey: .endLine)
+        totalLines = try fields.decode(Int.self, forKey: .totalLines)
+        truncated = try fields.decode(Bool.self, forKey: .truncated)
+        raw = try fields.decodeIfPresent(Bool.self, forKey: .raw) ?? false
+    }
+
+    /// As the server writes it: `raw` only on an exact read.
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(file, forKey: .file)
+        try fields.encode(content, forKey: .content)
+        try fields.encode(startLine, forKey: .startLine)
+        try fields.encode(endLine, forKey: .endLine)
+        try fields.encode(totalLines, forKey: .totalLines)
+        try fields.encode(truncated, forKey: .truncated)
+        if raw { try fields.encode(true, forKey: .raw) }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case file, content, truncated
+        case file, content, truncated, raw
         case startLine = "start_line"
         case endLine = "end_line"
         case totalLines = "total_lines"
@@ -317,15 +344,12 @@ public struct KnowledgeChange: Codable, Equatable, Sendable {
     }
 }
 
-/// The body of a write: whose, where, over which revision (0 for a file not there yet), the words whole or one unique run of them
-/// replaced (`old_text` by `new_text`), and a summary where one is said.
+/// The body of a write: whose, where, over which revision (0 for a file not there yet), the words whole, and a summary where one is said.
 private struct KnowledgeWritten: Encodable {
     let scope: KnowledgeScope
     let path: String
     let expectedRevision: Int
-    var content: String?
-    var oldText: String?
-    var newText: String?
+    let content: String
     let summary: String?
 
     func encode(to encoder: any Encoder) throws {
@@ -335,9 +359,7 @@ private struct KnowledgeWritten: Encodable {
         try fields.encodeIfPresent(named[1].1, forKey: .channelID)
         try fields.encode(path, forKey: .path)
         try fields.encode(expectedRevision, forKey: .expectedRevision)
-        try fields.encodeIfPresent(content, forKey: .content)
-        try fields.encodeIfPresent(oldText, forKey: .oldText)
-        try fields.encodeIfPresent(newText, forKey: .newText)
+        try fields.encode(content, forKey: .content)
         try fields.encodeIfPresent(summary, forKey: .summary)
     }
 
@@ -345,8 +367,6 @@ private struct KnowledgeWritten: Encodable {
         case scope, path, content, summary
         case channelID = "channel_id"
         case expectedRevision = "expected_revision"
-        case oldText = "old_text"
-        case newText = "new_text"
     }
 }
 
@@ -390,6 +410,12 @@ extension Endpoint where Response == KnowledgeRead {
     public static func knowledgeFile(_ id: String, from start: Int? = nil, count: Int? = nil) -> Self {
         Self(.get, Route.knowledge(id), query: [("start_line", start.map(String.init)), ("line_count", count.map(String.init))])
     }
+
+    /// Knowledge file `id` exactly as stored (`raw=true`, WIRE.md 4zw AA6): every byte, CRLF and the final line break as they are,
+    /// whole, never a window. What an editor opens, so a save of it changes nothing the person did not touch.
+    public static func exactKnowledgeFile(_ id: String) -> Self {
+        Self(.get, Route.knowledge(id), query: [("raw", "true")])
+    }
 }
 
 extension Endpoint where Response == KnowledgeSaved {
@@ -403,15 +429,6 @@ extension Endpoint where Response == KnowledgeSaved {
         return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
     }
 
-    /// Replaces `old`, which must occur exactly once in the file at `path` of `scope`, by `new`, over revision `expectedRevision`
-    /// (WIRE.md 4zu's `old_text` + `new_text`): the rest of the file's bytes stay as stored. Refused where `old` is not found or not
-    /// unique, and `409` as a whole write is. No golden records this form yet (sail-plan/BACKEND-GAPS.md AA7).
-    public static func writeKnowledge(
-        _ scope: KnowledgeScope, path: String, replacing old: String, with new: String, expectedRevision: Int
-    ) throws(SailError) -> Self {
-        let body = KnowledgeWritten(scope: scope, path: path, expectedRevision: expectedRevision, oldText: old, newText: new, summary: nil)
-        return Self(.put, Route.knowledge + ["file"], body: try SailJSON.encode(body))
-    }
 }
 
 extension Endpoint where Response == KnowledgeDiff {
