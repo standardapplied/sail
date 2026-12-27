@@ -143,13 +143,14 @@ public struct TwoLineRow: Equatable, Sendable {
         self.keepsGlyphSlot = keepsGlyphSlot
     }
 
-    /// A channel's thread: its title, how long ago its newest message came, that message's author and words on one line, new while
-    /// unread, and the one state it leads with (``Status/init(_:stage:)``), its slot kept while it has none. `words` are that
+    /// A channel's thread: its title, how long ago its newest message came, that message's author (where it is known: an author not
+    /// yet named says no name, the words alone) and words on one line, new while unread, and the one state it leads with (``Status/init(_:stage:)``), its slot kept while it has none. `words` are that
     /// message's as a preview shows them, its mentions named; nil, as the server sent them.
-    public static func thread(_ thread: ChannelThread, author: String, words: String? = nil, state: ThreadState, now: Date) -> Self {
+    public static func thread(_ thread: ChannelThread, author: String?, words: String? = nil, state: ThreadState, now: Date) -> Self {
         let stage: TaskStage? = if case let .known(stage)? = thread.task?.stage { stage } else { nil }
+        let said = oneLine(words ?? thread.last.text)
         return Self(
-            title: ThreadWords.title(thread.title), time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(words ?? thread.last.text))", new: thread.isUnread,
+            title: ThreadWords.title(thread.title), time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: author.map { "\($0): \(said)" } ?? said, new: thread.isUnread,
             status: Status(state, stage: stage), keepsGlyphSlot: true
         )
     }

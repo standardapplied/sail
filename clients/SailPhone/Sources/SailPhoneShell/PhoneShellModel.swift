@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailTouchLook
 
 /// A page holding words the person has not saved (the knowledge editor): the shell asks it before any change of place takes its page off
 /// its path, and makes the change only once the person lets the words go.
@@ -30,7 +31,12 @@ public final class PhoneShellModel {
     /// What is presented over the app: Settings (on Account, where that was asked).
     public private(set) var presented: PhoneDestination?
     /// Whether the drawer is drawn over the page, as a phone's compact width draws it. A regular width has its side column always.
-    public private(set) var isDrawerOpen = false
+    public private(set) var isDrawerOpen = false {
+        didSet { if !isDrawerOpen { recentsUnfolded = false } }
+    }
+    /// Whether the drawer's Recents shows every place kept (its Show more taken): for as long as the drawer is out, folded again as it
+    /// is put away.
+    public private(set) var recentsUnfolded = false
     /// How many terminals want the person (a bell, a program blocked, one that failed): the count on the Terminals tab, told by the
     /// Terminals destination, which holds the list.
     public private(set) var terminalsNeedYou = 0
@@ -42,6 +48,8 @@ public final class PhoneShellModel {
     public var searches: [String] { searched.items }
     /// How many times a place asked the Inbox to show its open list (Home's Show all under Needs you): the Inbox chooses it each time.
     public private(set) var inboxOpenListAsked = 0
+    /// The app's one toast, hosted by the shell over every screen (``Toasts``).
+    @ObservationIgnored public let toasts = Toasts()
 
     // One stored path for each tab, so a page pushed in one tab is seen only by what reads that tab's path.
     private var homePath: [PhoneDestination] = []
@@ -184,6 +192,7 @@ public final class PhoneShellModel {
     /// Signs out. `forgetting`, the person did it (or another signs in): what was kept for them goes off the device; else (their
     /// session ended, or they signed in again) it waits, for them, and goes if another person comes instead.
     public func signOut(forgetting: Bool = true) {
+        toasts.dismiss()
         terminalsNeedYou = 0
         phase = .signedOut
         unsaved = nil
@@ -315,6 +324,11 @@ public final class PhoneShellModel {
         isDrawerOpen = false
     }
 
+    /// The drawer's Show more: Recents shows every place kept until the drawer is put away.
+    public func unfoldRecents() {
+        recentsUnfolded = true
+    }
+
     public func setDrawer(open: Bool) {
         open ? openDrawer() : closeDrawer()
     }
@@ -385,6 +399,7 @@ public final class PhoneShellModel {
     /// shown. A scope already held changes nothing.
     public func keep(scope: String?) {
         guard scope != self.scope else { return }
+        toasts.dismiss()
         if let scope, let left = leftScope, left != scope, let defaults { Self.forget(scope: left, in: defaults) }
         if scope != nil { leftScope = nil }
         self.scope = scope

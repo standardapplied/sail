@@ -143,10 +143,13 @@ public struct ThreadRowFacts: Equatable, Sendable {
     /// When its newest message came; nil for a thread not started yet, and for one that holds no message (a routine's desk before its
     /// first run).
     public let at: Date?
+    /// Its newest message as a channel's page says it (``LastLine``); nil for a thread not started yet, one that holds no message,
+    /// and on a list that does not ask for it.
+    public let last: LastLine?
 
     public init(
         key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil,
-        lead: Lead? = nil, routine: ChannelThread.Desk? = nil, at: Date? = nil
+        lead: Lead? = nil, routine: ChannelThread.Desk? = nil, at: Date? = nil, last: LastLine? = nil
     ) {
         self.key = key
         self.row = row
@@ -158,6 +161,7 @@ public struct ThreadRowFacts: Equatable, Sendable {
         self.lead = lead
         self.routine = routine
         self.at = at
+        self.last = last
     }
 
     public var id: String {
@@ -224,8 +228,9 @@ extension SessionStore {
         }
     }
 
-    /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`.
-    public func channelScreen(_ id: String, now: Date) -> ChannelScreen? {
+    /// The screen of channel `id`, one of the person's; its rows' times are said as of `now`, and each row's last line said where
+    /// `lastLines` asks (a channel's page draws it; a list that counts or lists channels does not).
+    public func channelScreen(_ id: String, now: Date, lastLines: Bool = false) -> ChannelScreen? {
         guard let me, let channel = me.channels.first(where: { $0.id == id }) else { return nil }
         let named = { [self] (member: String) in name(of: member, in: id) ?? Self.someone }
         let starting = starting(in: id).map { post in
@@ -234,8 +239,9 @@ extension SessionStore {
             let offer: ThreadRowFacts.Offer? = post.failed == nil ? nil : post.mayBeTaken ? .askAgain : .discard
             return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail, keepsGlyphSlot: true), offer: offer)
         }
+        let byID: [String: Member]? = lastLines ? Dictionary((members[id] ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : nil
         let rows = threads[id].map { threads in
-            starting + threads.map { row(of: $0, now: now) }
+            starting + threads.map { row(of: $0, now: now, members: byID) }
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0
         return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, next: next[id], connection: connection)

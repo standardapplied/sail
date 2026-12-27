@@ -76,6 +76,7 @@ public struct ChatThreadView: View {
                 }
                 .animation(.easeOut(duration: Look.Timing.panel), value: activity == nil)
                 .background(Color(look.surface))
+                .toastFloor()
             }
             .barGround()
             .scrollEdgeEffectStyle(.hard, for: .top)

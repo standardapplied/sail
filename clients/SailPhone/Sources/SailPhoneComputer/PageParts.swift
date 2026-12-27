@@ -177,9 +177,8 @@ public struct PageLine: View {
     }
 }
 
-/// The pages' measures: a row's glyph column; the state card's inset from the page's sides, its padding and its dot.
+/// The pages' measures: a row's glyph column; a card's inset from the page's sides, and the state card's padding.
 enum PageMeasure {
     static let glyph = 20.0
     static let cardInset = Look.Space.l, cardPadding = Look.Space.l
-    static let dot = 8.0
 }

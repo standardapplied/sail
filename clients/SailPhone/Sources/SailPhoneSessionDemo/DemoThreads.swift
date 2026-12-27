@@ -71,11 +71,15 @@ public struct DemoThreads: Sendable {
     private let titles: [String: String]
     /// The tasks on the board, by thread (``DemoBoard``): none unless the launch asks for a board.
     private let tasks: [String: ChannelThread.BoardTask]
+    /// The threads the person marked done (true) or open again (false) since the demo began.
+    private let dones: [String: Bool]
 
     init(
         company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
-        deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], tasks: [String: ChannelThread.BoardTask] = [:]
+        deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], tasks: [String: ChannelThread.BoardTask] = [:],
+        dones: [String: Bool] = [:]
     ) {
+        self.dones = dones
         self.titles = titles
         self.tasks = tasks
         self.quietFolds = quietFolds
@@ -113,6 +117,17 @@ public struct DemoThreads: Sendable {
         else { return nil }
         let title = sent["title"] as? String ?? ""
         return (parts[2], title.allSatisfy(\.isWhitespace) ? "" : title)
+    }
+
+    /// The thread `request` marks done or open again, if it does, and which way.
+    func marking(_ request: HTTPRequest) -> (thread: String, done: Bool)? {
+        let parts = request.path.split(separator: "?").first.map { $0.split(separator: "/").map(String.init) } ?? []
+        guard request.method == .post, parts.count == 3, parts[0] == "v1", parts[1] == "threads" else { return nil }
+        for (action, done) in [(":done", true), (":reopen", false)] where parts[2].hasSuffix(action) {
+            let id = String(parts[2].dropLast(action.count))
+            return thread(id) == nil ? nil : (id, done)
+        }
+        return nil
     }
 
     /// The thread `request` starts, if it starts one: what the server would make of it. Answered by ``answer(_:)`` once the demo holds it.
@@ -170,6 +185,9 @@ public struct DemoThreads: Sendable {
             case (.get, "threads", 4) where parts[3] == "children":
                 let kids = all.filter { $0.parentThreadID == parts[2] }
                 return try ok(ThreadPage(threads: kids))
+            case (.post, "threads", 3) where parts[2].hasSuffix(":done") || parts[2].hasSuffix(":reopen"):
+                guard let marked = marking(request), let thread = thread(marked.thread) else { return nil }
+                return try ok(thread, later: true)
             case (.post, "threads", 3) where parts[2].hasSuffix(":read"):
                 guard var thread = thread(String(parts[2].dropLast(5))) else { return nil }
                 thread = thread.withRead(thread.last.seq)
@@ -456,7 +474,7 @@ public struct DemoThreads: Sendable {
                 activity: 2_500, lastReadSeq: chatLines, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at.addingTimeInterval(-86_400), direct: .known(.owner)
             ), at: 0)
         }
-        let titled = (started.reversed() + rows).map { thread in titles[thread.id].map(thread.titled) ?? thread }
+        let titled = (started.reversed() + rows).map { thread in (titles[thread.id].map(thread.titled) ?? thread).marked(dones[thread.id]) }
         return tasks.isEmpty ? titled : titled.map { thread in tasks[thread.id].map(thread.tasked) ?? thread }
     }
 
@@ -663,6 +681,17 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: channel, turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
+        )
+    }
+
+    /// The thread marked done or open again where `done` says so; as it is where it says nothing.
+    func marked(_ done: Bool?) -> ChannelThread {
+        guard let done else { return self }
+        return ChannelThread(
+            id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
+            activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
+            channel: channel, turn: turn, ask: ask, task: task, done: done ? true : nil, queue: queue, parentThreadID: parentThreadID,
             spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
         )
     }

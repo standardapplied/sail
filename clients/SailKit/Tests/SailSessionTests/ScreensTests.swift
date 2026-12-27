@@ -78,7 +78,7 @@ import Testing
         await bench.until { bench.store.cursor == Cursor(14) }
         let screen = try #require(bench.store.channelScreen(channelID, now: Self.now))
         #expect(screen.rows?.map(\.id) == ["t-new", "t-mid", "t-old"])
-        #expect(screen.rows?.map(\.row.detail) == ["Ada Lovelace: Tests are green.", "Bob: Tests are green.", "Someone: Tests are green."])
+        #expect(screen.rows?.map(\.row.detail) == ["Ada Lovelace: Tests are green.", "Bob: Tests are green.", "Tests are green."])
         #expect(screen.rows?.map(\.row.new) == [true, false, false])
         #expect(screen.rows?.first?.row == TwoLineRow(title: "Launch checklist", time: "5 min", detail: "Ada Lovelace: Tests are green.", new: true, keepsGlyphSlot: true))
         #expect(screen.people == 1)

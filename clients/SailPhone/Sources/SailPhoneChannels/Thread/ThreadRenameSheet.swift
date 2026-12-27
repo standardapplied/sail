@@ -11,6 +11,8 @@ import UIKit
 /// The words of a thread's rename.
 enum RenameWords {
     static let head = "Rename thread"
+    /// The thread's menu's action that opens its rename.
+    static let rename = "Rename"
     static let placeholder = "Thread title"
     static let save = "Save"
     static let saving = "Saving"

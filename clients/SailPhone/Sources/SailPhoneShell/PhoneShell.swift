@@ -31,8 +31,9 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
             }
         }
         .environment(\.phoneShell, model)
+        .toastStage(model.toasts)
         .sheet(item: Binding(get: { model.presented }, set: { if $0 == nil { model.dismissPresented() } })) { destination in
-            if let me = model.me { Presented(model: model, me: me, screens: screens, destination: destination) }
+            if let me = model.me { Presented(model: model, me: me, screens: screens, destination: destination).environment(\.toasts, model.toasts) }
         }
         .sailLook()
     }

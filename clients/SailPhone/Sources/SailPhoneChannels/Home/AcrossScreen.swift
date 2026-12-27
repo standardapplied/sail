@@ -54,8 +54,8 @@ struct AcrossFacts: Equatable {
 
     static let reading = AcrossFacts(phase: .reading, rows: [], next: nil, pageFailed: false)
     /// The list's shape while it is first read, and under its rows while the next page is: thread rows, each where its row will stand.
-    static let skeleton = [TouchSkeletonRow](repeating: .thread, count: SkeletonMeasure.most)
-    static let paging: [TouchSkeletonRow] = [.thread, .thread]
+    static let skeleton = [TouchSkeletonRow](repeating: .unmarked, count: SkeletonMeasure.most)
+    static let paging: [TouchSkeletonRow] = [.unmarked, .unmarked]
 
     @MainActor
     init(store: SessionStore, list: AcrossList, now: Date) {

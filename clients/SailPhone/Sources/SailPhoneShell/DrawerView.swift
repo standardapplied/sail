@@ -3,210 +3,157 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The drawer of a compact width, who and where rather than what: the company at the top, a card of its places (Agents, Configure),
-/// Recent (the threads and terminals the person last opened, newest first) as a card of one line each, and the person floating on
-/// glass at the foot, who opens Settings. The list scrolls under the head and the person, which the system's soft edge sets off.
-/// Choosing a place of Recent shows it in its tab with nothing over it.
-struct DrawerView: View {
+/// The drawer of a compact width, who and where rather than what, plain on the page's ground as the Claude app's (owner, 27 Dec: the
+/// cards are for Settings and Account, not the main drawer): the company's name as the title at the top; Recents (``DrawerRecents``,
+/// the threads and terminals the person last opened); More, the company's places (Agents, Knowledge, Configure), each a row led by
+/// its outline glyph; and at the foot the person, who opens Settings, and the ink circle that starts a new thread as Home's bar does.
+/// No card, no rule: rows and heads alone. The list scrolls under the head and the foot, which the system's soft edge sets off.
+/// Choosing a place shows it with nothing over it.
+struct DrawerView<Recents: View>: View {
     let model: PhoneShellModel
     let me: Me
+    @ViewBuilder let recents: Recents
     @Environment(\.look) private var look
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                TouchCardGroup {
-                    DrawerPlace(destination: .agents, identifier: "drawer-agents") { model.select(.agents) }
-                    DrawerPlace(destination: .knowledge(.top(.company)), identifier: "drawer-knowledge") { model.select(.knowledge(.top(.company))) }
-                    DrawerPlace(destination: .configure(.home), identifier: "drawer-configure") { model.select(.configure(.home)) }
+                recents
+                DrawerHeading(DrawerWords.more)
+                ForEach(Self.places, id: \.self) { place in
+                    DrawerPlace(destination: place) { model.select(place) }
                 }
-                .padding(.top, Look.Space.l)
-                recent
             }
-                .padding(.horizontal, Look.Space.m)
-                .padding(.bottom, Look.Space.xxl)
+            .padding(.top, Look.Space.s)
+            .padding(.bottom, Look.Space.xxl)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .safeAreaBar(edge: .top, spacing: 0) { DrawerHead(me: me, address: model.serverAddress) }
-        .safeAreaBar(edge: .bottom, spacing: 0) { DrawerPerson(me: me) { model.openSettings() } }
+        .safeAreaBar(edge: .top, spacing: 0) { DrawerHead(me: me) }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            DrawerFoot(me: me, settings: { model.openSettings() }, newThread: { model.select(.newThread(channel: nil)) })
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.panel).ignoresSafeArea())
+        .background(Color(look.surface).ignoresSafeArea())
     }
 
-    @ViewBuilder private var recent: some View {
-        TouchCardHead("Recent")
-        if model.recents.isEmpty {
-            Text("The threads and terminals you open show here.")
-                .sailText(.body)
-                .foregroundStyle(Color(look.textTertiary))
-                .padding(.horizontal, TouchCard.lead)
-                .padding(.vertical, Look.Space.s)
-        } else {
-            TouchCardGroup(ruleInset: TouchCard.lead) {
-                ForEach(model.recents) { recent in
-                    DrawerRow(line: DrawerLine(recent), identifier: "drawer-recent-" + recent.place) { model.select(recent.destination) }
-                }
-            }
-        }
+    /// The company's places the drawer leads to, in order.
+    static var places: [PhoneDestination] {
+        [.agents, .knowledge(.top(.company)), .configure(.home)]
     }
 }
 
-/// The company at the head of the drawer: its tile and its name in the title's serif, on the line of the page's bar (so the name
-/// stands level with the menu button that brought the drawer out), and the server's address under the name.
+/// The company at the head of the drawer: its name, plain, in the serif at the phone's display step (``TouchScale/display``), on the line of the page's bar (so it stands level
+/// with the menu button that brought the drawer out). The server's address is Settings' to say.
 private struct DrawerHead: View {
     let me: Me
-    let address: String?
     @Environment(\.look) private var look
 
     var body: some View {
-        let company = Company.named(me.server.name)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Look.Space.m) {
-                CompanyTile(company: company)
-                Text(company.name)
-                    .sailTitle(.title)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-            }
-            .frame(minHeight: Look.Size.bar)
-            if let address {
-                Text(address)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .lineLimit(1)
-                    .padding(.leading, TouchIcon.tile + Look.Space.m)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Look.Space.xxl)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        Text(Company.named(me.server.name).name)
+            .sailDisplay()
+            .foregroundStyle(Color(look.text))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+            .padding(.horizontal, DrawerMeasure.side)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// A place of Recent as the drawer lists it, a row of its card: one line, its title in the body's ink and where it is after it in the
-/// tertiary ink, the where giving way first where the line is short; a terminal's glyph quiet at the trailing edge. The whole row is
-/// the target.
-private struct DrawerRow: View {
-    let line: DrawerLine
-    let identifier: String
+/// A place of the company's under More: its outline glyph in the secondary ink, in the card rows' glyph box, and its name in the
+/// body's ink; the whole row the target.
+private struct DrawerPlace: View {
+    let destination: PhoneDestination
     let action: () -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: TouchCard.gap) {
-                HStack(spacing: Look.Space.s) {
-                    Text(line.title)
-                        .foregroundStyle(Color(look.text))
-                        .layoutPriority(1)
-                    if let context = line.context {
-                        Text(context)
-                            .foregroundStyle(Color(look.textTertiary))
-                    }
-                }
-                .sailText(.body)
-                .lineLimit(1)
+            HStack(spacing: Look.Space.m) {
+                TouchCardGlyph(destination.symbol)
+                    .symbolInk(destination.symbol, Color(look.textSecondary))
+                    .frame(width: TouchCard.glyphBox, height: TouchCard.glyphBox)
+                    .accessibilityHidden(true)
+                Text(destination.title)
+                    .sailText(.body)
+                    .foregroundStyle(Color(look.text))
+                    .lineLimit(typeSize.drawerLines)
                 Spacer(minLength: 0)
-                if let glyph = line.glyph {
-                    Image(systemName: glyph.rawValue)
-                        .sailSymbol(TouchIcon.row)
-                        .foregroundStyle(Color(look.textTertiary))
-                        .accessibilityHidden(true)
-                }
             }
-            .padding(.leading, TouchCard.lead)
-            .padding(.trailing, TouchCard.trail)
+            .padding(.horizontal, DrawerMeasure.side)
+            .padding(.vertical, Look.Space.s)
             .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(TouchCardPress())
-        .accessibilityLabel(line.said)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// A place of the company's the drawer leads to, over Recent, a row of its card: its glyph, its name in the body's ink, the chevron of
-/// a page it opens; the whole row the target.
-private struct DrawerPlace: View {
-    let destination: PhoneDestination
-    let identifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            TouchCardRow(destination.title, opens: true) { TouchCardGlyph(destination.symbol) }
-        }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(DrawerPress())
         .accessibilityLabel(destination.title)
-        .accessibilityIdentifier(identifier)
+        .accessibilityIdentifier("drawer-" + destination.title.lowercased())
     }
 }
 
-/// The person at the foot of the drawer, floating on glass over the list: their avatar and name, the way into Settings.
-private struct DrawerPerson: View {
+/// The foot of the drawer: the person, their initials on a disc of the bar's glass and their name, the way into Settings; and at the
+/// trailing edge the ink circle with the new-thread glyph, the drawer's one primary, which starts a new thread as Home's bar does.
+/// It sits down into the home indicator's band as the system's own bottom bars do.
+private struct DrawerFoot: View {
     let me: Me
-    let open: () -> Void
+    let settings: () -> Void
+    let newThread: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
-        HStack {
-            Button(action: open) {
-                HStack(spacing: Look.Space.s) {
-                    PersonAvatar(name: me.person.name)
+        HStack(spacing: Look.Space.s) {
+            Button(action: settings) {
+                HStack(spacing: Look.Space.m) {
+                    Text(Initials.of(me.person.name))
+                        .font(Initials.font(side: TouchIcon.tile))
+                        .foregroundStyle(Color(look.text))
+                        .frame(width: Look.Size.bar, height: Look.Size.bar)
+                        .glassEffect(.regular, in: .circle)
+                        .accessibilityHidden(true)
                     Text(me.person.name)
                         .sailText(.label)
-                        .foregroundStyle(Color(look.text))
+                        .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(1)
                 }
-                .padding(.leading, Look.Space.s)
-                .padding(.trailing, Look.Space.l)
-                .frame(minHeight: Look.Size.bar + Look.Space.xs)
-                .contentShape(.capsule)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityLabel(me.person.name)
-            .accessibilityHint("Opens settings")
+            .accessibilityHint(DrawerWords.opensSettings)
             .accessibilityIdentifier("side-account")
             Spacer(minLength: 0)
+            Button(action: newThread) {
+                Image(systemName: BarSymbol.newThread.rawValue)
+                    .font(TouchFont.symbol(points: BarSymbol.newThread.shape.points, weight: BarSymbol.newThread.shape.weight))
+                    .imageScale(.large)
+                    .foregroundStyle(Color(look.onInverse))
+                    .frame(width: DrawerFootMeasure.disc, height: DrawerFootMeasure.disc)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(InkDiscPress())
+            .tip(DrawerWords.newThread)
+            .accessibilityLabel(DrawerWords.newThread)
+            .accessibilityIdentifier("drawer-new-thread")
         }
-        .padding(.horizontal, Look.Space.xxl)
+        .padding(.leading, Look.Space.l)
+        .padding(.trailing, Look.Space.xxl)
         .padding(.top, Look.Space.s)
-        // Down into the home indicator's band as the system's own bottom bars sit, the capsule's foot level with theirs.
         .padding(.bottom, -Look.Space.xs)
     }
 }
 
-/// What a row of the drawer's Recent says, from the place kept: a title always, where it is (a thread's channel, a terminal's
-/// computer) where that is known, and the glyph that marks a terminal. A thread's channel says it is a thread; a terminal's kind is
-/// its glyph, so its computer is named alone.
-struct DrawerLine: Equatable {
-    let title: String
-    let context: String?
-    let glyph: Symbol?
-    /// What VoiceOver reads for the row, the glyph's kind in words.
-    let said: String
+/// The foot's ink circle: a bar high and a step more, as the person's glass is beside it.
+private enum DrawerFootMeasure {
+    static let disc = Look.Size.bar + Look.Space.xs
+}
 
-    /// How a terminal's line under its title was kept (`Terminal · computer`), which the drawer names by its glyph instead.
-    static let terminalLead = "Terminal · "
+/// The ink disc pressed: `inverse` at rest, `inverse-pressed` while a finger is down, as every primary.
+private struct InkDiscPress: ButtonStyle {
+    @Environment(\.look) private var look
 
-    init(_ recent: Recent) {
-        var context = recent.subtitle.trimmingCharacters(in: .whitespaces)
-        if recent.kind == .terminal, context.hasPrefix(Self.terminalLead) {
-            context = String(context.dropFirst(Self.terminalLead.count)).trimmingCharacters(in: .whitespaces)
-        }
-        let named = recent.title.trimmingCharacters(in: .whitespaces)
-        let kind = recent.kind == .terminal ? "Terminal" : "Thread"
-        switch (named.isEmpty, context.isEmpty) {
-        case (false, false): (title, self.context) = (named, context)
-        case (false, true): (title, self.context) = (named, nil)
-        case (true, false): (title, self.context) = (context, nil)
-        case (true, true): (title, self.context) = (kind, nil)
-        }
-        glyph = recent.kind == .terminal ? .terminals : nil
-        let words = [title, self.context].compactMap(\.self)
-        said = (recent.kind == .terminal && title != kind ? words + [kind] : words).joined(separator: ", ")
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color(configuration.isPressed ? look.inversePressed : Tint(look.inverse)), in: Circle())
     }
 }

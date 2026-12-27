@@ -15,6 +15,7 @@ struct KnowledgeRowSheet: View {
     @State private var draft: KnowledgeRowDraft
     @FocusState private var focused: Int?
     @Environment(\.look) private var look
+    @Environment(\.toasts) private var toasts
     private let pressesAdd: Bool
 
     init(file: KnowledgeFile, columns: [String], hub: KnowledgeHub, typed: [String] = [], adds: Bool = false, done: @escaping () -> Void) {
@@ -81,6 +82,7 @@ struct KnowledgeRowSheet: View {
         }
     }
 
+    /// Adds the row; once the server took it the sheet goes and a toast says so.
     private func add() {
         guard let scope = KnowledgeScope(of: file), let client = hub.reach(), let rows = draft.send() else { return }
         let endpoint: Endpoint<KnowledgeAppended>
@@ -96,6 +98,7 @@ struct KnowledgeRowSheet: View {
                 draft.added()
                 hub.saved(added.file)
                 done()
+                toasts?.show(KnowledgeToastWords.rowAdded)
             } catch {
                 draft.refused(KnowledgeSaid.words(error))
             }

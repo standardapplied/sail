@@ -9,9 +9,10 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread: its title and, under it, its channel (a sub-thread's parent), which open the title's rename where the thread offers one
-/// (``ThreadRenameSheet``), with the pile of its people and agents (which opens People
-/// and agents) and More beside them in the bar;
+/// A thread: its title and, under it, its channel (a sub-thread's parent) and "Done" once it is, which open the title's rename where
+/// the thread offers one (``ThreadRenameSheet``), with its people control (which opens People and agents) and More beside them in the
+/// bar, More opening the thread's menu card (``ThreadMenuFacts``); marking it done or open again from there says so in a toast, with
+/// Undo after Mark done;
 /// the conversation (its lines, oldest first, pinned to the newest, older ones read as the person reaches them), the one line that
 /// says what is happening in it, which opens "In this thread", and the composer. The sub-threads block and the sheet open a
 /// sub-thread over this one, a page pushed on the shell's path (the system's back goes to this thread again); a sub-thread's line
@@ -56,6 +57,14 @@ public struct ThreadScreenView: View {
     @State private var taskSheet: Bool
     /// The task's sheet presses its first button as it shows: the launch asked for it.
     private let taskPress: Bool
+    /// The menu card is up.
+    @State private var menu: Bool
+    /// What a choice on the menu card opens once the card is gone.
+    @State private var afterMenu: AfterMenu?
+    /// The launch asks Mark done pressed once the thread is held.
+    @State private var marksDone: Bool
+    /// The launch asks the first agent's steps opened once they are drawn.
+    @State private var stepsOpen: Bool
     /// The write of the task the bar's menu sent (on the board, or off it), which the line under the bar says busy or refused.
     @State private var boardWrite: TaskOffer?
     /// Taking the task off the board, asked first.
@@ -72,6 +81,12 @@ public struct ThreadScreenView: View {
     @Environment(\.threadIsOnTop) private var onTop
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.toasts) private var toasts
+
+    /// What a choice on the menu card opens once the card is gone.
+    private enum AfterMenu {
+        case rename, people, computer, artifacts, board(TaskOffer)
+    }
 
     public init(session: PhoneSession, thread: String) {
         self.init(session: session, thread: thread, fromParent: false)
@@ -93,6 +108,9 @@ public struct ThreadScreenView: View {
         _renameLaunch = State(initialValue: launch.rename)
         _taskSheet = State(initialValue: launch.taskSheet)
         taskPress = launch.taskPress
+        _menu = State(initialValue: launch.threadMenu)
+        _marksDone = State(initialValue: launch.marksDone)
+        _stepsOpen = State(initialValue: launch.stepsOpen)
     }
 
     public var body: some View {
@@ -107,6 +125,21 @@ public struct ThreadScreenView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
+            .touchMenuCard(isPresented: $menu, onDismiss: openAfterMenu) {
+                let facts = menuFacts(screen)
+                TouchMenuCard(title: facts.title, detail: facts.detail, actions: facts.actions, groups: facts.groups, heads: facts.heads, close: { menu = false }, act: choose, pick: choose)
+            }
+            .onChange(of: DoneShown(done: model.isDone, outcome: session.store.outcome(ofDone: thread))) { _, shown in toast(shown) }
+            .onChange(of: stepsOpen ? Self.firstFold(live) : nil, initial: true) { _, fold in
+                guard stepsOpen, let fold else { return }
+                stepsOpen = false
+                session.store.toggle(steps: fold)
+            }
+            .onChange(of: model.held != nil, initial: true) { _, held in
+                guard held, marksDone else { return }
+                marksDone = false
+                mark(done: true)
+            }
             .sheet(isPresented: $people) {
                 PeopleSheet(session: session, place: .thread(model), large: peopleLarge, adding: peopleAdding) { id in
                     people = false
@@ -257,12 +290,12 @@ public struct ThreadScreenView: View {
         // the thread offers its rename the column is the button that opens it, pressed anywhere in it, drawn the same: no glass under
         // it, which the bar gives its buttons.
         ToolbarItem(placement: .principal) {
-            let head = ThreadHead(title: screen?.head?.title, subtitle: model.subtitle)
+            let head = ThreadHead(title: screen?.head?.title, subtitle: model.headSubtitle)
             if model.renames {
                 Button { renaming = true } label: { head }
                     .buttonStyle(HeadPressStyle())
                     .accessibilityLabel(RenameWords.label(screen?.head?.title ?? ""))
-                    .accessibilityValue(model.subtitle ?? "")
+                    .accessibilityValue(model.headSubtitle ?? "")
                     .accessibilityHint(RenameWords.hint)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("thread-title")
@@ -275,27 +308,89 @@ public struct ThreadScreenView: View {
         .sharedBackgroundVisibility(.hidden)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: {
-                PeoplePileLabel(pile: screen?.members.map { PeoplePile(thread: $0, members: model.members) } ?? .waiting(shown: 2), roomy: false).equatable()
+                PeopleCountLabel(people: screen?.members.map(PeopleCount.init(thread:)) ?? .waiting).equatable()
             }
             .tip(ThreadWords.members)
             .accessibilityIdentifier("thread-people")
-            Menu {
-                let done = model.held?.done == true
-                Button(done ? PanelWords.reopen : PanelWords.markDone, systemImage: done ? "arrow.uturn.backward" : "checkmark") { model.mark(done: !done) }
-                if screen?.composer.canInterrupt == true {
-                    Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
-                }
-                ForEach(TaskWords.menuOffers(model.held?.task, me: session.store.me?.person.id ?? ""), id: \.self) { offer in
-                    Button(TaskWords.title(offer), systemImage: offer == .addToBoard ? Symbol.board.rawValue : Symbol.close.rawValue, role: offer.takesAway ? .destructive : nil) {
-                        if offer.takesAway { asking = offer } else { sendBoard(offer) }
-                    }
-                }
-                Button("People and agents", systemImage: "person.2") { people = true }
-                Button(ArtifactWords.title, systemImage: Symbol.document.rawValue) { shell?.push(.artifacts(thread: thread)) }
-                Button(ComputerPageWords.title, systemImage: Symbol.computer.rawValue) { shell?.push(.computer(thread: thread)) }
-            } label: { BarSymbol.more.image }
+            Button { menu = true } label: { BarSymbol.more.image }
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")
+        }
+    }
+}
+
+extension ThreadScreenView {
+    /// Whether the thread is done, and where a mark of it stands.
+    fileprivate struct DoneShown: Equatable {
+        let done: Bool
+        let outcome: CommandOutcome?
+    }
+
+    /// The message whose agent's steps are the first folded line of `screen`; nil where it has none.
+    fileprivate static func firstFold(_ screen: ThreadScreen?) -> String? {
+        for line in screen?.lines ?? [] {
+            if case .message(.steps) = line.facts, case let .message(id) = line.key { return id }
+        }
+        return nil
+    }
+
+    /// The thread's menu card as the screen holds it.
+    fileprivate func menuFacts(_ screen: ThreadScreen?) -> ThreadMenuFacts {
+        let store = session.store
+        let held = model.held
+        let me = store.me?.person.id ?? ""
+        let starter: String? = held.flatMap { thread in
+            thread.owner == me ? nil : store.name(of: thread.owner, in: thread.channelID) ?? SessionStore.someone
+        }
+        let artifacts = store.artifactsScreen(thread: thread)
+        return ThreadMenuFacts(
+            title: screen?.head?.title ?? model.title, place: model.subtitle, starter: starter, renames: model.renames, done: model.isDone, computer: held?.computer,
+            artifacts: artifacts.more ? nil : artifacts.rows?.count, people: screen?.members?.count, offers: TaskWords.menuOffers(held?.task, me: me)
+        )
+    }
+
+    /// A choice on the menu card: Mark done or Reopen at once; anything else opened once the card is gone.
+    fileprivate func choose(_ id: String) {
+        typealias ID = ThreadMenuFacts.ID
+        switch id {
+        case ID.done: mark(done: !model.isDone)
+        case ID.rename: afterMenu = .rename
+        case ID.people: afterMenu = .people
+        case ID.computer: afterMenu = .computer
+        case ID.artifacts: afterMenu = .artifacts
+        default:
+            let offers = TaskWords.menuOffers(model.held?.task, me: session.store.me?.person.id ?? "")
+            if let offer = offers.first(where: { ThreadMenuFacts.id(of: $0) == id }) { afterMenu = .board(offer) }
+        }
+        menu = false
+    }
+
+    fileprivate func openAfterMenu() {
+        guard let then = afterMenu else { return }
+        afterMenu = nil
+        switch then {
+        case .rename: renaming = true
+        case .people: people = true
+        case .computer: shell?.push(.computer(thread: thread))
+        case .artifacts: shell?.push(.artifacts(thread: thread))
+        case let .board(offer): if offer.takesAway { asking = offer } else { sendBoard(offer) }
+        }
+    }
+
+    /// Marks the thread done or open again; the toast waits on the server's answer (``DoneToast``).
+    fileprivate func mark(done: Bool) {
+        model.doneToast.marked(done: done, sent: model.mark(done: done))
+    }
+
+    /// What the thread's mark, as the person asked it here, says in the toast once answered: Mark done with Undo, Reopen, or Undo
+    /// refused in the server's words.
+    fileprivate func toast(_ shown: DoneShown) {
+        guard let say = model.doneToast.settle(done: shown.done, outcome: shown.outcome) else { return }
+        switch say {
+        case .marked:
+            toasts?.show(ThreadDoneWords.marked, action: ThreadDoneWords.undo) { [model] in model.doneToast.undid(sent: model.mark(done: false)) }
+        case .reopened: toasts?.show(ThreadDoneWords.reopened)
+        case let .undoFailed(words): toasts?.show(ThreadDoneWords.notReopened(words))
         }
     }
 }

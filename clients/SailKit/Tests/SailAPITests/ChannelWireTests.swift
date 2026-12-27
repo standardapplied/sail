@@ -249,6 +249,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-grep": { try wrote(try await $0.send(.knowledgeLines(holding: "SSO", context: 1))) },
     "knowledge-diff": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 1, to: 2))) },
     "knowledge-revisions": { try wrote(try await $0.send(.knowledgeRevisions(knownFile))) },
+    "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
     "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
 ]

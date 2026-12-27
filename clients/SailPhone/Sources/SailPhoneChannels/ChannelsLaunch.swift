@@ -33,6 +33,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var searchRecents: [String] = []
     /// A channel's page opens its search, narrowed to it, as it shows.
     public var searchOpens = false
+    /// The Search tab opens with its field focused and the keyboard up.
+    public var searchFocused = false
     /// Home opens with New channel up, as this says.
     public var newChannel: NewChannelLaunch?
     /// A channel's page opens on its board.
@@ -43,6 +45,12 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var taskSheet = false
     /// ... and its first button pressed as it shows.
     public var taskPress = false
+    /// A thread opens with its menu card up.
+    public var threadMenu = false
+    /// A thread presses Mark done once it is held, as its menu card would.
+    public var marksDone = false
+    /// A thread opens its first agent's steps once they are drawn.
+    public var stepsOpen = false
 
     public enum Activity: Equatable, Sendable {
         case medium, large

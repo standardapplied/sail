@@ -2,9 +2,11 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// A thread's row on a channel's page (``ChannelThreadLine``): its mark in a slot the width of the design's 20 pt glyph box, a row's gap,
-/// its title at full weight where it is unread or needs the person, its sub-threads and its time at the end; and under the title, its
-/// one line where it has one. A row of one line stands a bar high; one of two, a little more. No hairline: the groups breathe instead.
+/// A thread's row on a list of many channels (Home's Recent, Working and Unread; ``ChannelThreadLine``): its title, at full weight
+/// while unread, its sub-threads and its time at the end; and under the title its one line where it has one: its state in words first
+/// ("Needs you" in flare, any other in the secondary ink, then " · "), then what the state is about or its newest line, and its channel
+/// at the end. No dot or glyph says a state (owner, 27 Dec): the words and their weight do. A row of one line stands a bar high; one
+/// of two, a little more. No hairline: the groups breathe instead.
 /// The whole row is one element to VoiceOver and to a finger. At the accessibility sizes the title and its line wrap rather than
 /// being cut short, and the channel, sub-threads and time stand on a line of their own under them, so neither gives way to them.
 /// Equatable: a list of them draws again only the rows that changed.
@@ -12,38 +14,33 @@ struct ThreadListRow: View, Equatable {
     let line: ChannelThreadLine
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
     @ScaledMetric(relativeTo: .caption) private var channelTag = ChannelRowMeasure.channelTag
 
     var body: some View {
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
-            HStack(alignment: .center, spacing: ThreadRowMeasure.markGap) {
-                ThreadMarkView(mark: line.mark).frame(width: slot, height: slot)
+            HStack(alignment: .firstTextBaseline, spacing: ThreadRowMeasure.markGap) {
                 Text(line.title)
-                    .sailText(line.strong ? ThreadRowMeasure.title.weighted(.semibold) : ThreadRowMeasure.title)
+                    .sailText(line.facts.row.new ? ThreadRowMeasure.title.weighted(.semibold) : ThreadRowMeasure.title.weighted(.medium))
                     .foregroundStyle(Color(look.text))
                     .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !stacked { trailing }
             }
-            if let detail = line.detail {
+            if let words = lineText {
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
-                    Text(detail)
+                    words
                         .sailText(ThreadRowMeasure.detail)
-                        .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(stacked ? 3 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !stacked, let channel = line.channel { tag(channel) }
                 }
-                .padding(.leading, slot + ThreadRowMeasure.markGap)
             }
             if stacked, line.channel != nil || line.facts.children > 0 || !line.facts.row.time.isEmpty {
                 HStack(spacing: Look.Space.s) {
                     if let channel = line.channel { tag(channel) }
                     cluster
                 }
-                .padding(.leading, slot + ThreadRowMeasure.markGap)
             }
         }
         .padding(.horizontal, ThreadRowMeasure.inset)
@@ -55,11 +52,21 @@ struct ThreadListRow: View, Equatable {
         .accessibilityLabel(line.said)
     }
 
+    /// Its line: its state's word, then what it is about or its newest line; nil where it says neither.
+    private var lineText: Text? {
+        let said = line.listLine.map { Text($0).foregroundStyle(Color(look.textSecondary)) }
+        guard let state = line.state else { return said }
+        let ink = state == .needsYou ? Color(look.accent) : Color(look.textSecondary)
+        let word = Text(state.words).fontWeight(.medium).foregroundStyle(ink)
+        guard let said else { return word }
+        return Text("\(word)\(Text(" · ").foregroundStyle(Color(look.textSecondary)))\(said)")
+    }
+
     /// Its sub-threads and its time, never cut short; on a list of many channels, before them its channel where the row has no line
     /// under its title to stand at the end of, cut short before the title gives way.
     private var trailing: some View {
         HStack(spacing: Look.Space.s) {
-            if let channel = line.channel, line.detail == nil { tag(channel) }
+            if let channel = line.channel, lineText == nil { tag(channel) }
             if line.facts.children > 0 || !line.facts.row.time.isEmpty { cluster }
         }
         .layoutPriority(line.channel == nil ? 1 : 0)

@@ -61,25 +61,29 @@ public enum TouchMenu {
 /// A floating card that switches a place's views and opens what is its own, after Slack's channel menu: its head (the close, the title,
 /// a quiet line under it where there is one), its actions as a row of bordered buttons, then its groups of rows. A whole row is its
 /// target; the view shown now is filled and said "selected". Choosing an action or a row says so (`act`, `pick`, by id); the one who
-/// shows it closes it. Groups stand apart by space, never by a rule.
+/// shows it closes it. Groups stand apart by space, never by a rule; a group may have a quiet head over it (`heads`, by the group's
+/// place; nil or missing, none).
 public struct TouchMenuCard: View {
     let title: String
     let detail: String?
     let actions: [TouchMenuAction]
     let groups: [[TouchMenuItem]]
+    let heads: [String?]
     let close: () -> Void
     let act: (String) -> Void
     let pick: (String) -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(
-        title: String, detail: String?, actions: [TouchMenuAction] = [], groups: [[TouchMenuItem]], close: @escaping () -> Void,
+        title: String, detail: String?, actions: [TouchMenuAction] = [], groups: [[TouchMenuItem]], heads: [String?] = [], close: @escaping () -> Void,
         act: @escaping (String) -> Void, pick: @escaping (String) -> Void
     ) {
         self.title = title
         self.detail = detail
         self.actions = actions
         self.groups = groups
+        self.heads = heads
         self.close = close
         self.act = act
         self.pick = pick
@@ -90,7 +94,8 @@ public struct TouchMenuCard: View {
             head
             if !actions.isEmpty { actionRow }
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if index < heads.count, let head = heads[index] { groupHead(head) }
                     ForEach(group) { item in row(item) }
                 }
                 .padding(.top, index == 0 ? 0 : TouchMenu.apart)
@@ -142,23 +147,43 @@ public struct TouchMenuCard: View {
         .padding(.bottom, Look.Space.s)
     }
 
-    private var actionRow: some View {
-        HStack(spacing: TouchMenu.actionGap) {
-            ForEach(actions) { action in
-                Button { act(action.id) } label: {
-                    HStack(spacing: Look.Space.s) {
-                        Image(systemName: action.symbol.rawValue).sailSymbol(.l, weight: .medium)
-                        Text(action.title).lineLimit(1)
-                    }
-                    .sailText(.labelStrong)
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
-                .accessibilityIdentifier("menu-card-action-" + action.id)
+    /// A group's quiet head, lined up with its rows' glyphs.
+    private func groupHead(_ words: String) -> some View {
+        Text(words)
+            .sailText(.small.weighted(.semibold))
+            .foregroundStyle(Color(look.textSecondary))
+            .padding(.horizontal, TouchMenu.rowInset + TouchMenu.rowLead)
+            .padding(.bottom, Look.Space.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The actions side by side, or one over the other at the accessibility type sizes, where their words would be cut beside each
+    /// other.
+    @ViewBuilder private var actionRow: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: TouchMenu.actionGap) { actionButtons }
+            } else {
+                HStack(spacing: TouchMenu.actionGap) { actionButtons }
             }
         }
         .padding(.horizontal, Look.Space.l)
         .padding(.bottom, Look.Space.m)
+    }
+
+    private var actionButtons: some View {
+        ForEach(actions) { action in
+            Button { act(action.id) } label: {
+                HStack(spacing: Look.Space.s) {
+                    Image(systemName: action.symbol.rawValue).sailSymbol(.l, weight: .medium)
+                    Text(action.title).lineLimit(1)
+                }
+                .sailText(.labelStrong)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+            .accessibilityIdentifier("menu-card-action-" + action.id)
+        }
     }
 
     private func row(_ item: TouchMenuItem) -> some View {
@@ -184,7 +209,7 @@ private struct TouchMenuRow: View {
         HStack(spacing: TouchMenu.gap) {
             Image(systemName: item.symbol.rawValue)
                 .sailSymbol(TouchCard.glyph(item.symbol), weight: .regular)
-                .foregroundStyle(Color(item.isCurrent ? look.text : look.textSecondary))
+                .symbolInk(item.symbol, Color(item.isCurrent ? look.text : look.textSecondary))
                 .frame(width: TouchMenu.glyphBox, height: TouchMenu.glyphBox)
             Text(item.title)
                 .sailText(.body)

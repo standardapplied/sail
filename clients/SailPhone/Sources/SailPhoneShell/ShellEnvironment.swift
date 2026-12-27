@@ -12,6 +12,10 @@ public extension EnvironmentValues {
     /// Whether this list (the Inbox's, the Terminals') is drawn with its first page beside it, as a wide page does: its rows then show
     /// the one open, and choosing a row replaces it. Where it is false the list is the root of its stack and a row pushes a page.
     @Entry var listHasPageBeside = false
+
+    /// Whether this tab's root has the menu button in its bar (a compact width, or a regular one whose side column is brought out):
+    /// a root that draws nothing else in its bar hides the bar where it would stand empty.
+    @Entry var rootHasMenu = false
 }
 
 public extension View {

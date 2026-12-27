@@ -23,8 +23,8 @@ struct PageLoadingTests {
     }
 
     @Test func eachPagesSkeletonIsTheShapeOfWhatTakesItsPlace() {
-        #expect(ChannelPage.skeleton == [.head, .thread, .thread, .thread, .thread] && ChannelPage.paging == [.thread, .thread])
-        #expect(AcrossFacts.skeleton == [TouchSkeletonRow](repeating: .thread, count: SkeletonMeasure.most) && AcrossFacts.paging == [.thread, .thread])
+        #expect(ChannelPage.skeleton == [TouchSkeletonRow](repeating: .authored, count: 5) && ChannelPage.paging == [.authored, .authored])
+        #expect(AcrossFacts.skeleton == [TouchSkeletonRow](repeating: .unmarked, count: SkeletonMeasure.most) && AcrossFacts.paging == [.unmarked, .unmarked])
         #expect(ChatThreadView.skeleton == [.message(lines: 2), .message(lines: 1), .message(lines: 3), .message(lines: 1)])
         #expect(ChatThreadView.skeleton.count <= SkeletonMeasure.most)
     }
@@ -33,15 +33,20 @@ struct PageLoadingTests {
     /// and its line, at the default type size and at the largest that is not an accessibility one.
     @Test func aThreadRowsSkeletonStandsWhereItsRowWill() throws {
         #expect(TouchSkeletonRow.thread.words == ThreadRowMeasure.words(slot: ChannelRowMeasure.markSlot))
+        #expect(TouchSkeletonRow.authored.words == AuthoredRowMeasure.words(mark: AuthoredRowMeasure.mark))
         #expect(ThreadRowMeasure.words(slot: ChannelRowMeasure.markSlot) == Look.Space.xl + StatusGlyph.side + Look.Space.xs + Look.Space.m)
         // A row starting says its line under its title: a row of two lines, the shape the skeleton draws.
         let row = ThreadRowFacts(key: .starting(ClientID()), row: .init(title: "Ship the inbox", time: "9 min", detail: "Starting"))
         let line = ChannelThreadLine(row, in: .recent)
         try #require(line.detail != nil)
+        #expect(TouchSkeletonRow.unmarked.words == ThreadRowMeasure.inset)
         for size in [DynamicTypeSize.large, .xxxLarge] {
             let drawn = Self.height(ThreadListRow(line: line).environment(\.dynamicTypeSize, size))
-            let skeleton = Self.height(TouchSkeletonRows(rows: [.thread]).environment(\.dynamicTypeSize, size))
+            let skeleton = Self.height(TouchSkeletonRows(rows: [.unmarked]).environment(\.dynamicTypeSize, size))
             #expect(abs(drawn - skeleton) < 0.5, "at \(size) the row stands \(drawn) tall and its skeleton \(skeleton)")
+            let authored = Self.height(ChannelRowView(line: line).environment(\.dynamicTypeSize, size))
+            let itsSkeleton = Self.height(TouchSkeletonRows(rows: [.authored]).environment(\.dynamicTypeSize, size))
+            #expect(abs(authored - itsSkeleton) < 0.5, "at \(size) a channel's row stands \(authored) tall and its skeleton \(itsSkeleton)")
         }
         let head = Self.height(ChannelGroupHead(title: "Recent", count: nil))
         #expect(abs(head - Self.height(TouchSkeletonRows(rows: [.head]))) < 0.5)

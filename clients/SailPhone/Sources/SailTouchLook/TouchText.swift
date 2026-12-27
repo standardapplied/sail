@@ -22,6 +22,10 @@ public enum TouchScale {
         default: (design * growth).rounded()
         }
     }
+
+    /// The phone's display step, over every title: the serif name at the head of the drawer, as the Claude app's drawer sets its own
+    /// (owner, 27 Dec). The design has no step this large; the phone alone draws it, and Dynamic Type scales it from here.
+    public static let display = 28.0
 }
 
 private struct SailText<Face>: ViewModifier {
@@ -29,10 +33,11 @@ private struct SailText<Face>: ViewModifier {
     let make: (TextStyle<Face>, Double) -> CTFont
     @ScaledMetric private var size: Double
 
-    init(_ style: TextStyle<Face>, make: @escaping (TextStyle<Face>, Double) -> CTFont) {
+    /// `style` at the phone's size for it, or at `points` where the phone sets a step the design has not.
+    init(_ style: TextStyle<Face>, points: Double? = nil, make: @escaping (TextStyle<Face>, Double) -> CTFont) {
         self.style = style
         self.make = make
-        _size = ScaledMetric(wrappedValue: TouchScale.points(style.size), relativeTo: .body)
+        _size = ScaledMetric(wrappedValue: points ?? TouchScale.points(style.size), relativeTo: .body)
     }
 
     func body(content: Content) -> some View {
@@ -58,6 +63,12 @@ public extension View {
     /// Sets this text in one of the titles' styles (the serif), scaled for the phone and with Dynamic Type.
     func sailTitle(_ style: TextStyle<TextFace.Serif>) -> some View {
         modifier(SailText(style, make: { TouchFont.serif($0, size: $1) }))
+    }
+
+    /// Sets this text in the serif at the phone's display step (``TouchScale/display``), with Dynamic Type: a name at the head of the
+    /// drawer.
+    func sailDisplay() -> some View {
+        modifier(SailText(TextStyle<TextFace.Serif>.display, points: TouchScale.display, make: { TouchFont.serif($0, size: $1) }))
     }
 
     /// Sets this text in one of the mono styles, scaled for the phone and with Dynamic Type.

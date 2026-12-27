@@ -198,14 +198,16 @@ extension ChannelThread.Computer {
 
 /// The words of a thread's checkpoints and its files' diffs, each once.
 public enum CheckpointWords {
-    public static let title = "Kept", yours = "Yours", automatic = "Automatic", row = "Kept points"
+    public static let title = "Restore points", yours = "Yours", automatic = "Automatic", row = "Restore points"
+    /// Under Restore points on the computer's page, before the newest point's age.
+    public static let savedBefore = "Saved before each agent turn"
     public static let keep = "Keep", keeping = "Keeping"
     public static let restore = "Restore", restoring = "Restoring", stopAndRestore = "Stop and restore"
     public static let delete = "Delete", deleting = "Deleting"
-    public static let untitled = "Kept point", beforeTurn = "Before a turn", beforeRestore = "Before a restore"
-    public static let empty = "Nothing kept yet."
+    public static let untitled = "Restore point", beforeTurn = "Before a turn", beforeRestore = "Before a restore"
+    public static let empty = "No restore points yet."
     public static let restoreNote = "Restoring puts every file back to this point. Sail keeps the present first, so you can come back."
-    public static let interruptNote = "Restoring now stops its turn. What it has written since this point is kept as “Before a restore”."
+    public static let interruptNote = "Restoring now stops its turn. What it has written since this point is saved as “Before a restore”."
     public static let seeChanges = "See what changed since", openFile = "Open file", changedTitle = "Changed since"
     public static let nothingChanged = "Nothing changed since this point."
     public static let sinceCommit = "since the last commit"
@@ -251,9 +253,9 @@ public enum CheckpointWords {
         "\(count.formatted())+ files changed since"
     }
 
-    /// A point's page under its title: "Kept 40 min ago".
+    /// A point's page under its title: "Saved 40 min ago".
     public static func kept(_ when: String) -> String {
-        "Kept \(when)"
+        "Saved \(when)"
     }
 
     /// Who is working in the thread, over the choice to stop its turn and restore: "Claude Code is working".

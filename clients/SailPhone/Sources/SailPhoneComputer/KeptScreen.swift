@@ -546,7 +546,7 @@ enum PointStep: Equatable {
 
 /// The words of Kept's pages and sheets that the kit's do not say, each once.
 enum KeptWords {
-    static let reading = "Reading what this thread kept"
+    static let reading = "Reading the restore points"
     static let keepTitle = "Keep this point", keepBody = "Sail keeps every file of this computer as it is now, to come back to.", name = "Name (optional)"
     static let deleteTitle = "Delete this point?", deleteBody = "It can’t be brought back. The files as they are now stay."
 

@@ -244,39 +244,65 @@ struct DrawerRestTests {
 }
 
 struct DrawerLineTests {
-    @Test func aTerminalIsNamedByItsComputerAloneItsKindByItsGlyph() {
-        let line = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "Agy Main", subtitle: "Terminal · build-ud"))
+    @Test func aTerminalIsItsTitleAloneTrailedByTheTerminalGlyphAndSaysItsComputerToVoiceOver() {
+        let line = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "Agy Main", subtitle: "Terminal · build-ud"), working: false)
         #expect(line.title == "Agy Main")
-        #expect(line.context == "build-ud")
-        #expect(line.glyph == .terminals)
+        #expect(line.trail == .terminal)
         #expect(line.said == "Agy Main, build-ud, Terminal")
     }
 
-    @Test func aThreadIsNamedByItsChannelAndHasNoGlyph() {
-        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Chief of Staff", subtitle: "# stead"))
+    @Test func aThreadAtRestIsItsTitleAloneWithNothingTrailingAndSaysItsChannelToVoiceOver() {
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Chief of Staff", subtitle: "# stead"), working: false)
         #expect(line.title == "Chief of Staff")
-        #expect(line.context == "# stead")
-        #expect(line.glyph == nil)
+        #expect(line.trail == nil)
         #expect(line.said == "Chief of Staff, # stead")
     }
 
+    @Test func aThreadWhoseTurnIsOpenTrailsTheWorkingMarkAndSaysSo() {
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Release", subtitle: "# app"), working: true)
+        #expect(line.trail == .working)
+        #expect(line.said == "Release, # app, Working")
+    }
+
+    @Test func aTerminalIsATerminalWhateverIsSaidOfTurns() {
+        #expect(DrawerLine(Recent(kind: .terminal, place: "c/s", title: "zsh", subtitle: ""), working: true).trail == .terminal)
+    }
+
     @Test func aPlaceWithNoWhereIsItsTitleAlone() {
-        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Release", subtitle: " "))
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Release", subtitle: " "), working: false)
         #expect(line.title == "Release")
-        #expect(line.context == nil)
+        #expect(line.said == "Release")
     }
 
     @Test func aPlaceWithNoTitleIsNamedByWhereItIsOrElseItsKind() {
-        #expect(DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: "Terminal · build-ud")).title == "build-ud")
-        #expect(DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: "Terminal · build-ud")).context == nil)
-        let bare = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: ""))
+        let named = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: "Terminal · build-ud"), working: false)
+        #expect(named.title == "build-ud")
+        #expect(named.said == "build-ud, Terminal")
+        let bare = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: ""), working: false)
         #expect(bare.title == "Terminal")
         #expect(bare.said == "Terminal")
-        #expect(DrawerLine(Recent(kind: .thread, place: "t", title: "", subtitle: "")).title == "Thread")
+        #expect(DrawerLine(Recent(kind: .thread, place: "t", title: "", subtitle: ""), working: false).title == "Thread")
     }
 
     @Test func onlyATerminalsLineLosesTheTerminalLead() {
-        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Notes", subtitle: "Terminal · talk"))
-        #expect(line.context == "Terminal · talk")
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Notes", subtitle: "Terminal · talk"), working: false)
+        #expect(line.said == "Notes, Terminal · talk")
+    }
+}
+
+struct DrawerRecentsFoldTests {
+    @Test func theFirstFiveShowAndTheRestWaitBehindShowMore() {
+        #expect(DrawerRecents.Fold(count: 8, opened: false) == DrawerRecents.Fold(shown: 5, more: true))
+        #expect(DrawerRecents.Fold(count: 6, opened: false) == DrawerRecents.Fold(shown: 5, more: true))
+    }
+
+    @Test func fiveOrFewerShowWithNoShowMore() {
+        #expect(DrawerRecents.Fold(count: 5, opened: false) == DrawerRecents.Fold(shown: 5, more: false))
+        #expect(DrawerRecents.Fold(count: 2, opened: false) == DrawerRecents.Fold(shown: 2, more: false))
+        #expect(DrawerRecents.Fold(count: 0, opened: false) == DrawerRecents.Fold(shown: 0, more: false))
+    }
+
+    @Test func showMoreShowsEveryOneKept() {
+        #expect(DrawerRecents.Fold(count: 8, opened: true) == DrawerRecents.Fold(shown: 8, more: false))
     }
 }

@@ -283,6 +283,24 @@ struct HomeTests {
         session.stop()
     }
 
+    /// The drawer's Recents marks the threads whose agent's turn is open, as the store holds them, and never a terminal; the mark goes
+    /// as the turn closes.
+    @Test func theDrawersRecentsMarkTheThreadsAtWorkAndNoTerminal() async throws {
+        let (session, server) = await session()
+        let home = feed(session)
+        home.show(true)
+        #expect(await Support.eventually { Self.read(home.facts) })
+        let disk = try #require(session.store.runningThreads?.threads.first { $0.id == DemoThreads.id(731) })
+        let spec = DemoThreads.Known.designSpec
+        let recents = [Recent(kind: .thread, place: disk.id, title: "Disk alerts", subtitle: "# ops"),
+                       Recent(kind: .thread, place: spec, title: "Update the design spec", subtitle: "# design"),
+                       Recent(kind: .terminal, place: disk.id, title: "zsh", subtitle: "Mac")]
+        #expect(RecentWork.working(recents, session.store) == [disk.id])
+        await server.emit(try Self.changed(Self.turned(disk, nil), at: 100_000))
+        #expect(await Support.eventually { RecentWork.working(recents, session.store).isEmpty })
+        session.stop()
+    }
+
     /// The Unread list reads the server's unread threads across channels, once a showing, and pages on.
     @Test func unreadListsTheServersUnreadThreadsAndReadsThemAgainWhenShownAgain() async throws {
         let (session, server) = await session()
@@ -299,6 +317,19 @@ struct HomeTests {
         #expect(list.facts.phase == .rows, "shown again, it paints what is held")
         _ = await Self.settled(server)
         #expect(await server.asked.filter { $0.route.hasPrefix("GET /v1/threads?filter=unread") }.count == 2)
+        session.stop()
+    }
+
+    /// A thread at work whose channel's members are not read yet names its newest message's author where it can (a harness by its
+    /// name) and never "Someone": an author nobody names says no name.
+    @Test func theWorkingListNamesNoOneItCannotName() async throws {
+        let (session, _) = await session()
+        let list = AcrossFeed(session: session, list: .working)
+        list.show(true)
+        #expect(await Support.eventually { list.facts.phase == .rows })
+        let steps = try #require(list.facts.rows.first { $0.id == DemoThreads.Known.driveSteps })
+        #expect(steps.listLine == "Claude Code: Running the terminal suites.")
+        #expect(!list.facts.rows.contains { $0.listLine?.hasPrefix(SessionStore.someone) == true })
         session.stop()
     }
 

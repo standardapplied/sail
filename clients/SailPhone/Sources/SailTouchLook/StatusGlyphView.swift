@@ -6,19 +6,27 @@ import SwiftUI
 public struct StatusGlyphView: View {
     let glyph: StatusGlyph
     var side: Double
+    /// Whether it is in sight: a glyph drawn where nobody sees it (the drawer while it is shut) stands still, so it costs no frame.
+    var seen: Bool
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    public init(glyph: StatusGlyph, side: Double = StatusGlyph.side) {
+    public init(glyph: StatusGlyph, side: Double = StatusGlyph.side, seen: Bool = true) {
         self.glyph = glyph
         self.side = side
+        self.seen = seen
+    }
+
+    /// Whether `glyph` turns: one that turns, in sight, unless Reduce Motion is on.
+    public static func turns(_ glyph: StatusGlyph, seen: Bool, reduceMotion: Bool) -> Bool {
+        glyph.turns && seen && !reduceMotion
     }
 
     public var body: some View {
         let side = side * scale
         Group {
-            if glyph.turns, !reduceMotion {
+            if Self.turns(glyph, seen: seen, reduceMotion: reduceMotion) {
                 TimelineView(.animation) { timeline in
                     draw(angle: timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: StatusGlyph.turn) / StatusGlyph.turn * 360)
                 }

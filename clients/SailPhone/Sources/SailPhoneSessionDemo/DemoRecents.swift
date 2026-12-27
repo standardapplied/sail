@@ -9,4 +9,15 @@ public enum DemoRecents {
         Recent(kind: .thread, place: DemoThreads.Known.release, title: "Release 0.84.18", subtitle: "# app"),
         Recent(kind: .thread, place: DemoThreads.Known.shipHeader, title: "Ship terminal header", subtitle: "# app"),
     ]
+
+    /// More than the drawer shows before Show more (`-fake-recents-many`).
+    public static let many = places + [
+        Recent(kind: .thread, place: DemoThreads.id(731), title: "Disk alerts on node 4", subtitle: "# infra"),
+        Recent(kind: .thread, place: DemoThreads.Known.chiefOfStaff, title: "Chief of Staff", subtitle: "# app"),
+        Recent(kind: .thread, place: DemoThreads.Known.launchChecklist, title: "Launch checklist", subtitle: "# app"),
+        Recent(kind: .thread, place: DemoThreads.Known.signedOut, title: "Flaky resize test", subtitle: "# app"),
+    ]
+
+    /// Two places (`-fake-recents-few`).
+    public static let few = Array(places.prefix(2))
 }

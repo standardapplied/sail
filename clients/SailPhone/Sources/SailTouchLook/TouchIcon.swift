@@ -106,6 +106,8 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case checklist = "checkmark.square"
     case link
     case code = "chevron.left.forwardslash.chevron.right"
+    /// People and agents, on a channel's and a thread's page, beside how many they are. Twice as wide as tall, so drawn at the flat step.
+    case people = "person.2"
 
     public var shape: BarSymbolShape {
         switch self {
@@ -113,7 +115,7 @@ public enum BarSymbol: String, CaseIterable, Sendable {
         case .back, .edit: .tall
         case .share, .link, .history: .upright
         case .bold, .italic: .letter
-        case .code: .flat
+        case .code, .people: .flat
         case .newThread, .more, .search, .bullets, .checklist: .square
         }
     }

@@ -13,7 +13,7 @@ struct ChannelLayoutTests {
 
     private func thread(
         _ id: String, lead: ThreadRowFacts.Lead? = nil, new: Bool = false, hours: Double? = 1, desk: String? = nil, children: Int = 0,
-        status: StatusGlyph? = nil, run: ChannelThread.Desk.Run? = nil, next: Date? = nil
+        status: StatusGlyph? = nil, run: ChannelThread.Desk.Run? = nil, next: Date? = nil, last: LastLine? = nil
     ) -> ThreadRowFacts {
         let said: Status? = switch lead {
         case .needsYou?: Status(.needsYou, said: "Needs you")
@@ -23,7 +23,7 @@ struct ChannelLayoutTests {
         return ThreadRowFacts(
             key: .thread(id), row: TwoLineRow(title: "Title " + id, time: "1 h", detail: "Ada: words of " + id, new: new, status: said, keepsGlyphSlot: true),
             children: children, lead: lead, routine: desk.map { ChannelThread.Desk(id: "r", slug: "chief", name: $0, lastRun: run, nextRunAt: next) },
-            at: hours.map { now.addingTimeInterval(-$0 * 3600) }
+            at: hours.map { now.addingTimeInterval(-$0 * 3600) }, last: last
         )
     }
 
@@ -35,26 +35,21 @@ struct ChannelLayoutTests {
         items.map(\.id)
     }
 
-    @Test func theGroupsStandInOrderEachWithItsHeadAndCountAndRecentCountsNothing() {
+    /// The groups are an order and nothing more (owner, 27 Dec): those that need the person, then those at work, then the rest, no
+    /// head over any; each row says its own state.
+    @Test func theGroupsStandInOrderWithNoHead() {
         let rows = [thread("a"), thread("w1", lead: .working(by: "Codex")), thread("n", lead: .needsYou(by: "Claude Code")), thread("w2", lead: .working(by: nil))]
         let items = ChannelLayout(rows, more: false, now: now).items(earlierOpen: false)
-        #expect(ids(items) == ["head.needsYou", "n", "head.working", "w1", "w2", "head.recent", "a"])
-        #expect(items[0] == .head(.needsYou, count: 1) && items[2] == .head(.working, count: 2) && items[5] == .head(.recent, count: nil))
-    }
-
-    @Test func aGroupWithNothingInItHasNoHead() {
-        let quiet = ChannelLayout([thread("a"), thread("b", new: true)], more: false, now: now).items(earlierOpen: false)
-        #expect(ids(quiet) == ["head.recent", "a", "b"])
-        let busy = ChannelLayout([thread("n", lead: .needsYou(by: nil))], more: false, now: now).items(earlierOpen: false)
-        #expect(ids(busy) == ["head.needsYou", "n"])
+        #expect(ids(items) == ["n", "w1", "w2", "a"])
+        let states = items.map { (item: ChannelLayout.Item) -> ChannelThreadLine.State? in if case let .thread(line) = item { line.state } else { nil } }
+        #expect(states == [.needsYou, .working, .working, nil])
         #expect(ChannelLayout([], more: false, now: now).items(earlierOpen: false).isEmpty)
     }
 
     @Test func aDeskIsPinnedFirstOnceWhateverItAsksAndSaysItOnItsOwnRow() {
         let rows = [thread("n", lead: .needsYou(by: nil)), thread("d", lead: .needsYou(by: "Claude Code"), desk: "Chief of Staff"), thread("r")]
         let items = ChannelLayout(rows, more: false, now: now).items(earlierOpen: false)
-        #expect(ids(items) == ["d", "head.needsYou", "n", "head.recent", "r"])
-        #expect(items[1] == .head(.needsYou, count: 1))
+        #expect(ids(items) == ["d", "n", "r"])
         guard case let .thread(desk) = items[0] else { Issue.record("not a thread"); return }
         #expect(desk.pinned && desk.title == "Chief of Staff" && desk.mark == .needsYou && desk.detail == "Claude Code is waiting on you")
     }
@@ -119,22 +114,22 @@ struct ChannelLayoutTests {
 
     @Test func earlierStandsWhileOlderPagesAreLeftThoughNothingHeldFolds() {
         let items = ChannelLayout([thread("n", lead: .needsYou(by: nil))], more: true, now: now).items(earlierOpen: false)
-        #expect(ids(items) == ["head.needsYou", "n", "head.recent", "earlier"])
+        #expect(ids(items) == ["n", "earlier"])
         #expect(ChannelLayout([thread("r1")], more: false, now: now).items(earlierOpen: false).allSatisfy { $0.id != "earlier" })
     }
 
     @Test func earlierOpenShowsItsThreadsInPlaceUnderIt() {
         let rows = [thread("r1"), thread("o1", hours: 24 * 30), thread("o2", hours: 24 * 31)]
         let layout = ChannelLayout(rows, more: false, now: now)
-        #expect(ids(layout.items(earlierOpen: false)) == ["head.recent", "r1", "earlier"])
-        #expect(ids(layout.items(earlierOpen: true)) == ["head.recent", "r1", "earlier", "o1", "o2"])
-        #expect(layout.items(earlierOpen: true)[2] == .earlier(count: 2, open: true))
+        #expect(ids(layout.items(earlierOpen: false)) == ["r1", "earlier"])
+        #expect(ids(layout.items(earlierOpen: true)) == ["r1", "earlier", "o1", "o2"])
+        #expect(layout.items(earlierOpen: true)[1] == .earlier(count: 2, open: true))
     }
 
     @Test func aThreadThatComesToNeedThePersonMovesOutOfWorkingAndKeepsItsId() {
         let before = ChannelLayout([thread("t", lead: .working(by: "Claude Code"))], more: false, now: now).items(earlierOpen: false)
         let after = ChannelLayout([thread("t", lead: .needsYou(by: "Claude Code"))], more: false, now: now).items(earlierOpen: false)
-        #expect(ids(before) == ["head.working", "t"] && ids(after) == ["head.needsYou", "t"])
+        #expect(ids(before) == ["t"] && ids(after) == ["t"])
     }
 
     @Test func aThousandThreadsFallEachIntoOneGroupInTheirOrder() {
@@ -277,5 +272,79 @@ struct ChannelPageReadTests {
         let since = try #require(session.store.threads[Support.app]?.first { $0.id == DemoThreads.Known.chiefOfStaff }?.routine?.quietBefore?.since)
         #expect(desk.mark == .pinned && desk.detail == "2 quiet checks since " + since.formatted(Date.FormatStyle().hour().minute()))
         session.stop()
+    }
+
+}
+
+/// A row on its channel's page: its state, who wrote last and what, its mark.
+extension ChannelLayoutTests {
+
+    private static let mira = LastLine(author: "fde-mira", name: "Mira Kowalski", kind: .person, you: false, words: "Can we move this to 3 pm?")
+    private static let codex = LastLine(author: "codex", name: "Codex", kind: .agent(harness: "codex"), you: false, words: "Reading the Q3 actuals")
+    private static let mine = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "Looks right, ship it")
+
+    /// Its line says its state first, then what the state is about: what its ask of the person asks, the step its agent is on;
+    /// else who wrote last (a person by their first name, an agent whole, the person "You", no one the members do not name yet) and
+    /// the first line of what; no state at rest; one line where it holds no words.
+    @Test func aRowsLineSaysItsStateThenWhatItIsAbout() {
+        let asks = ThreadRowFacts.Lead.needsYou(by: "Claude Code", asks: "Tag and publish 0.84.18")
+        let asking = ChannelThreadLine(thread("n", lead: asks, last: Self.mira), in: .needsYou)
+        #expect(asking.state == .needsYou && asking.pageLine == "Claude Code: Tag and publish 0.84.18")
+        let doing = ChannelThreadLine(thread("w", lead: .working(by: "Codex", doing: "Reading the Q3 actuals"), last: Self.mira), in: .working)
+        #expect(doing.state == .working && doing.pageLine == "Codex: Reading the Q3 actuals")
+        #expect(ChannelThreadLine(thread("s", lead: .working(by: nil, doing: "Running the suites")), in: .working).pageLine == "Running the suites")
+        let waiting = ChannelThreadLine(thread("w2", lead: .working(by: "Codex"), last: Self.codex), in: .working)
+        #expect(waiting.pageLine == "Codex: Reading the Q3 actuals", "no step said: the last message")
+        let mentioned = ChannelThreadLine(thread("n2", lead: .needsYou(by: "Codex"), last: Self.mira), in: .needsYou)
+        #expect(mentioned.pageLine == "Mira: Can we move this to 3 pm?", "no ask's words: the last message")
+        let rest = ChannelThreadLine(thread("r", last: Self.mine), in: .recent)
+        #expect(rest.state == nil && rest.pageLine == "You: Looks right, ship it")
+        let stranger = LastLine(author: "fde-x", name: "", kind: .unknown, you: false, words: "Hello")
+        #expect(ChannelThreadLine(thread("x", last: stranger), in: .recent).pageLine == "Hello")
+        #expect(ChannelThreadLine(thread("e"), in: .recent).pageLine == nil, "no message, one line")
+        let blank = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "")
+        #expect(ChannelThreadLine(thread("b", last: blank), in: .recent).pageLine == nil, "no words, one line")
+        #expect(ChannelThreadLine(starting("s"), in: .recent).pageLine == "Starting")
+    }
+
+    /// A thread that neither needs the person nor is at work says whatever else its state says, in its own words: who it waits on,
+    /// its channel's agents paused, its task's stage; on its line and to VoiceOver.
+    @Test func aRowSaysItsOtherStatesInWords() {
+        func row(_ id: String, _ status: Status) -> ChannelThreadLine {
+            let facts = ThreadRowFacts(
+                key: .thread(id), row: TwoLineRow(title: "Title " + id, time: "1 h", detail: "", status: status, keepsGlyphSlot: true), at: now, last: Self.mira
+            )
+            return ChannelThreadLine(facts, in: .recent)
+        }
+        let waiting = row("w", Status(.waiting, said: "Waits on Ada"))
+        #expect(waiting.state == .other("Waits on Ada") && waiting.saidOnPage == "Waits on Ada, Title w, Mira: Can we move this to 3 pm?, 1 h")
+        #expect(row("p", Status(.paused, said: "Paused")).state?.words == "Paused")
+        #expect(row("t", Status(TaskStage.inReview)).state == .other(TaskStage.inReview.said))
+    }
+
+    /// Its mark is whoever wrote last, of their kind; a desk with no message, its routine's agent; nothing named, none.
+    @Test func aRowLeadsWithItsLastAuthorsMark() {
+        #expect(ChannelThreadLine(thread("w", last: Self.codex), in: .recent).author == .agent("Codex", harness: "codex"))
+        #expect(ChannelThreadLine(thread("m", last: Self.mira), in: .recent).author == .person("Mira Kowalski"))
+        #expect(ChannelThreadLine(thread("d", hours: nil, desk: "Chief of Staff"), in: nil).author == .companyAgent("Chief of Staff"))
+        #expect(ChannelThreadLine(starting("s"), in: .recent, you: "Uday Chandra").author == .person("Uday Chandra"), "the person starts it")
+        let blank = LastLine(author: "fde-me", name: "Uday Chandra", kind: .person, you: true, words: "")
+        #expect(ChannelThreadLine(thread("b", last: blank), in: .recent).author == .person("Uday Chandra"), "no words, the author still leads")
+    }
+
+    @Test func voiceOverReadsARowOnItsPageAsOne() {
+        let asking = ChannelThreadLine(thread("n", lead: .needsYou(by: "Codex"), new: true, children: 2, last: Self.mira), in: .needsYou)
+        #expect(asking.saidOnPage == "Needs you, Unread, Title n, Mira: Can we move this to 3 pm?, 2 sub-threads, 1 h")
+    }
+
+    /// On a list of many channels (Home), where no last line is read, a row's line says what its state is about where the server
+    /// says it, else its newest message as the row holds it; its state is said in words before it, never by a dot.
+    @Test func aRowOnHomeSaysItsStateInWordsAndWhatItIsAbout() {
+        let asking = ChannelThreadLine(thread("n", lead: .needsYou(by: "Claude Code", asks: "Tag it")), in: .recent, channel: "app")
+        #expect(asking.state == .needsYou && asking.listLine == "Claude Code: Tag it")
+        let waiting = ChannelThreadLine(thread("w", lead: .needsYou(by: "Claude Code")), in: .recent, channel: "app")
+        #expect(waiting.listLine == "Ada: words of w", "no ask's words: the newest message")
+        #expect(ChannelThreadLine(thread("u", new: true), in: .recent, channel: "app").listLine == "Ada: words of u")
+        #expect(ChannelThreadLine(thread("r"), in: .recent, channel: "app", otherwise: "Ada: hi").listLine == "Ada: hi")
     }
 }

@@ -30,11 +30,11 @@ struct CompactShell<Screens: PhoneScreens>: View {
             let slide = DrawerSlide(width: DrawerSlide.width(in: proxy.size.width))
             ZStack(alignment: .leading) {
                 // The drawer's ground across the whole width: what shows round the card's corners, as the drawer is narrower.
-                Color(look.panel)
+                Color(look.surface)
                     .ignoresSafeArea()
                 DisplayCorner { corner = $0 }
                     .ignoresSafeArea()
-                DrawerView(model: model, me: me)
+                DrawerView(model: model, me: me) { screens.recents(model: model) }
                     .frame(width: slide.width)
                     .modifier(Open(model: model, isDrawer: true))
                     .modifier(Slid(motion: motion, travel: slide.width * sign, from: -1))

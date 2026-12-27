@@ -145,10 +145,13 @@ private struct Refusal: View {
 }
 
 /// An agent's folded work: one quiet line in its message's text column, "› 14 steps · 2 min", that opens its steps under it in place
-/// and folds them again. Folded, it lays out nothing more than that line; open, at most ``shown`` steps, and says how many more.
+/// and folds them again, indented under the line with a quiet rule down their leading edge (owner, 27 Dec). Folded, it lays out
+/// nothing more than that line; open, at most ``shown`` steps, and says how many more.
 struct StepsRow: View {
     /// The most steps an open fold lays out: past them it says how many it leaves out.
     static let shown = 100
+    /// The rule down the open steps' leading edge: its width.
+    static let rule = 1.5
 
     let steps: MessageFacts.Steps
     let toggle: () -> Void
@@ -188,7 +191,11 @@ struct StepsRow: View {
                             .foregroundStyle(Color(look.textTertiary))
                     }
                 }
+                .padding(.vertical, Look.Space.xs)
                 .padding(.leading, ConversationMeasure.fold.indent + ConversationMeasure.markerGap)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Color(look.separator)).frame(width: Self.rule).accessibilityHidden(true)
+                }
                 .padding(.bottom, Look.Space.s)
                 .transition(.opacity)
             }
