@@ -184,8 +184,16 @@ struct DemoLaunchTests {
         #expect(named == [.running, .stopped, .starting, .other])
     }
 
+    @Test func theSearchTabOpensFocusedOnlyWhenAsked() {
+        #expect(DemoLaunch(arguments: ["-fake", "-search-focus"]).app.channels.searchFocused)
+        #expect(!DemoLaunch(arguments: ["-fake"]).app.channels.searchFocused)
+    }
+
     @Test func recentsAreTheDemosAndOnlyOnTheRecordedWire() {
         #expect(DemoLaunch(arguments: ["-fake-recents", "-fake"]).app.phone.recents == DemoRecents.places)
         #expect(DemoLaunch(arguments: ["-fake-recents"]).app.phone.recents.isEmpty)
+        #expect(DemoLaunch(arguments: ["-fake", "-fake-recents-many"]).app.phone.recents == DemoRecents.many)
+        #expect(DemoLaunch(arguments: ["-fake", "-fake-recents-few"]).app.phone.recents.map(\.place) == DemoRecents.places.prefix(2).map(\.place))
+        #expect(DemoRecents.many.count > DemoRecents.places.count + 1)
     }
 }

@@ -40,6 +40,7 @@ import SailTouchChat
 ///                                 quiet run, its ask answered
 ///     -desk-folded                that desk at rest folding six quiet checks before its wake and two since
 ///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
+///     -fake-recents-many          ... more of them than the drawer shows before Show more; -fake-recents-few, two
 ///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
 ///     -home-folded                Home starts with every section folded (kept for that launch alone)
 ///     -home-channels-many         the demo company has fifteen channels, for Home's Show all
@@ -100,6 +101,7 @@ import SailTouchChat
 ///     -search-scope SCOPE         Search opens on threads, messages, people or artifacts
 ///     -search-recents             Search lists searches the person made before
 ///     -search-open                a channel's page (-place channel:NAME) opens its search, narrowed to it
+///     -search-focus               the Search tab opens with its field focused and the keyboard up
 ///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
 ///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
 ///                                 answering the first search and never a later one
@@ -276,6 +278,7 @@ public struct DemoLaunch: Equatable, Sendable {
     public init(arguments: [String] = CommandLine.arguments) {
         terminals = TerminalsScript(arguments: arguments).mode
         var recents = false
+        var recentPlaces = DemoRecents.places
         var arguments = arguments.makeIterator()
         while let argument = arguments.next() {
             switch argument {
@@ -289,6 +292,8 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-welcome": app.phone.welcome = arguments.next().flatMap { DemoWelcome.state($0, on: .iPhone(.faceID)) }
             case "-drawer": app.phone.drawer = true
             case "-fake-recents": recents = true
+            case "-fake-recents-many": recents = true; recentPlaces = DemoRecents.many
+            case "-fake-recents-few": recents = true; recentPlaces = DemoRecents.few
             case "-home-scrolled": app.channels.homeScrolled = true
             case "-home-folded": app.channels.homeFolded = true
             case "-home-channels-many": company = .many
@@ -347,6 +352,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-search-scope": app.channels.searchScope = arguments.next()
             case "-search-recents": app.channels.searchRecents = Self.searches
             case "-search-open": app.channels.searchOpens = true
+            case "-search-focus": app.channels.searchFocused = true
             case "-fake-search": search = arguments.next().flatMap(DemoSearch.Mode.init(rawValue:)) ?? .found
             case "-fake-foundations": foundations = arguments.next().flatMap(DemoFoundations.Mode.init(rawValue:)) ?? .full
             case "-fake-environment": environments = arguments.next().flatMap(DemoFoundations.Environment.init(rawValue:)) ?? .current
@@ -410,7 +416,7 @@ public struct DemoLaunch: Equatable, Sendable {
             default: break
             }
         }
-        if fake, recents { app.phone.recents = DemoRecents.places }
+        if fake, recents { app.phone.recents = recentPlaces }
         if home == .quiet { inbox = .empty }
         if !fake { (app.signIn, guided) = (nil, nil) }
     }
