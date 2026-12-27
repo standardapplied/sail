@@ -67,21 +67,17 @@ struct KnowledgeFolderScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .touchMenuCard(isPresented: $menu) { card }
         .sheet(isPresented: $naming) {
-            KnowledgeNameSheet(prefix: prefix, typed: launch.newName ?? "", creates: launch.creates) { path in
+            KnowledgeNameSheet(prefix: prefix, admin: reach.admin, typed: launch.newName ?? "", creates: launch.creates) { path in
                 naming = false
                 shell?.push(.knowledge(.edit(scope, file: nil, path: path)))
             }
         }
         .onAppear(perform: arrive)
         .onChange(of: scope) { _, chosen in read = hub.folder(chosen, prefix: prefix) }
-        // The launch's card comes once the list is there, as a person's tap on the title would.
         .onChange(of: read?.state == .read) { _, shown in
             guard shown, isTop, launch.menu, !menuShown else { return }
             menuShown = true
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                menu = true
-            }
+            menu = true
         }
         .accessibilityIdentifier("knowledge-page")
     }
@@ -102,7 +98,7 @@ struct KnowledgeFolderScreen: View {
                 .tip(KnowledgeWords.search)
                 .accessibilityLabel(KnowledgeWords.search)
                 .accessibilityIdentifier("knowledge-search")
-            if reach.writes(protected: false) {
+            if reach.makes(in: prefix) {
                 Button { naming = true } label: { LineIconView(icon: .plus, size: TouchIcon.barLine) }
                     .tip(KnowledgeWords.newFile)
                     .accessibilityLabel(KnowledgeWords.newFile)
@@ -127,8 +123,6 @@ struct KnowledgeFolderScreen: View {
         )
     }
 
-    // MARK: The list
-
     @ViewBuilder private var list: some View {
         let shown = read
         ScrollView {
@@ -148,26 +142,23 @@ struct KnowledgeFolderScreen: View {
             .padding(.bottom, Look.Space.xxl)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .refreshable { shown?.refresh() }
+        .refreshable { await shown?.reload() }
     }
 
     @ViewBuilder private func rows(_ shown: KnowledgeFolderRead?) -> some View {
-        let listing = KnowledgeListing(shown?.files ?? [], under: prefix, complete: shown?.complete == true, now: Date())
-        if listing.entries.isEmpty, shown?.next == nil {
+        let entries = shown?.listing.entries ?? []
+        if entries.isEmpty, shown?.next == nil {
             KnowledgeLack(
-                title: KnowledgeWords.empty, words: KnowledgeWords.emptyNote, action: reach.writes(protected: false) ? KnowledgeWords.newFile : nil
+                title: KnowledgeWords.empty, words: KnowledgeWords.emptyNote, action: reach.makes(in: prefix) ? KnowledgeWords.newFile : nil
             ) { naming = true }
             .accessibilityIdentifier("knowledge-empty")
         }
         Group {
-            ForEach(listing.entries) { entry in entryRow(entry) }
+            ForEach(entries) { entry in entryRow(entry) }
         }
         .transition(TouchLoader.arrival(arrived))
-        if shown?.next != nil {
-            TouchSkeletonRows([.page(glyph: true)])
-                .padding(.horizontal, Look.Space.xl)
-                .onAppear { shown?.more() }
-                .accessibilityLabel(KnowledgeWords.reading)
+        if let shown, shown.next != nil {
+            KnowledgeMoreFoot(reaching: shown.reachingMore, failure: shown.moreFailure) { shown.more() }
         }
     }
 
@@ -321,12 +312,7 @@ struct KnowledgeSearchView: View {
     }
 
     private static func scope(of match: KnowledgeMatches.Match) -> KnowledgeScope? {
-        switch match.scope {
-        case .known(.company): .company
-        case .known(.channel): .channel(match.channelID ?? "")
-        case .known(.person): .mine
-        case .unknown: nil
-        }
+        KnowledgeScope(of: match)
     }
 
     private func open(_ id: String, scope found: KnowledgeScope?) {
@@ -344,7 +330,7 @@ struct KnowledgeSearchView: View {
         try? await Task.sleep(for: Self.pause)
         guard !Task.isCancelled, let client = hub.reach() else { return }
         reading = true
-        defer { reading = false }
+        defer { if !Task.isCancelled { reading = false } }
         let listed: Endpoint<KnowledgePage> = .knowledge(scope, matching: words, limit: 20)
         let grepped: Endpoint<KnowledgeMatches> = .knowledgeLines(holding: words, in: scope, limit: 20)
         async let files = Self.answer(client, listed)

@@ -15,8 +15,8 @@ import Testing
             .appending(path: "SailKit/Tests/Goldens")
     )
 
-    private func served(_ mode: DemoKnowledge.Mode = .full) -> (KnowledgeHub, DemoServer) {
-        let server = DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(mode: mode)])
+    private func served(_ mode: DemoKnowledge.Mode = .full, moreFails: Bool = false) -> (KnowledgeHub, DemoServer) {
+        let server = DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(mode: mode, moreFails: moreFails)])
         let client = SailClient(transport: server, token: "demo")
         return (KnowledgeHub(reach: { client }), server)
     }
@@ -39,7 +39,7 @@ import Testing
         let top = hub.folder(.company, prefix: "")
         #expect(await eventually { top.state == .read })
         #expect(top.complete)
-        let listing = KnowledgeListing(top.files, under: "", complete: top.complete, now: Date())
+        let listing = top.listing
         #expect(listing.entries.map(\.id).prefix(3) == ["folder:customers/", "folder:playbooks/", "folder:policies/"])
         let folders = listing.entries.compactMap { (entry: KnowledgeListing.Entry) -> KnowledgeListing.Folder? in
             if case let .folder(folder) = entry { folder } else { nil }
@@ -58,24 +58,70 @@ import Testing
         #expect(await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.accounts)") == 2)
     }
 
-    @Test func aChangeReadsAgainOnlyTheFoldersOfItsScopeThatHoldItsPathAndItsFile() async {
+    @Test func aChangeIsPatchedInPlaceInTheFoldersOfItsScopeThatHoldItAndItsFileReadAgain() async {
         let (hub, server) = served()
         let top = hub.folder(.company, prefix: "")
         let policies = hub.folder(.company, prefix: "policies/")
         let mine = hub.folder(.mine, prefix: "")
         let pricing = hub.file(DemoKnowledge.Known.pricing)
         #expect(await eventually { top.state == .read && policies.state == .read && mine.state == .read && pricing.state == .read })
-        #expect(await asked(server, "/v1/knowledge") == 3)
-        let change = KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 9)
-        hub.told(KnowledgeTold(changes: [change]))
-        #expect(await eventually { await asked(server, "/v1/knowledge") == 4 })
-        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)") == 2 })
+        let file = "/v1/knowledge/\(DemoKnowledge.Known.pricing)"
+        let lists = await asked(server, "/v1/knowledge"), reads = await asked(server, file)
+        #expect(lists == 3 && reads == 1)
+        let rows = top.listing.entries.map(\.id)
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 9)]))
+        #expect(await eventually { await asked(server, file) == 3 }, "the top reads the one file, its page reads it again")
+        #expect(await asked(server, "/v1/knowledge") == 3, "no folder is read again whole: not the top, not policies/, not Mine")
+        #expect(top.listing.entries.map(\.id) == rows)
         let gone = KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 10, deleted: true)
         hub.told(KnowledgeTold(changes: [gone]))
-        #expect(pricing.state == .gone)
-        #expect(await eventually { await asked(server, "/v1/knowledge") == 5 }, "the top that held it reads again, not policies/ nor Mine")
+        #expect(pricing.state == .gone && !top.holds(DemoKnowledge.Known.pricing), "taken out in place")
         hub.told(KnowledgeTold(afterBreak: true))
-        #expect(await eventually { await asked(server, "/v1/knowledge") == 8 }, "after a break every folder held is read again")
+        #expect(await eventually { await asked(server, "/v1/knowledge") == 6 }, "after a break every folder held is read again")
+    }
+
+    @Test func aFileMovedAwayIsReadByTheFolderThatHeldItAndNoOther() async {
+        let (hub, server) = served()
+        let policies = hub.folder(.company, prefix: "policies/")
+        #expect(await eventually { policies.state == .read })
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
+        let refunds = "knw_demo_refunds"
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: refunds, scope: .known(.company), path: "old/refunds.md", revision: 4)]))
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(refunds)") == 1 }, "it held the file, so its move reaches it")
+        #expect(await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)") == 0, "a file it never held, elsewhere, touches nothing")
+    }
+
+    @Test func readsAskedWhileOneIsOutAreMadeOnceAfterIt() async {
+        let (hub, server) = served()
+        let top = hub.folder(.company, prefix: "")
+        top.refresh()
+        top.refresh()
+        top.refresh()
+        #expect(await eventually { top.state == .read })
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(await asked(server, "/v1/knowledge") == 2, "the first, then one for every ask made while it was out")
+    }
+
+    @Test func aNextWindowThatFailsSaysSoAndIsAskedAgain() async {
+        let (hub, server) = served(moreFails: true)
+        let file = hub.file(DemoKnowledge.Known.accounts)
+        #expect(await eventually { file.state == .read })
+        file.more()
+        #expect(await eventually { file.moreFailure != nil })
+        #expect(file.moreFailure == "The server is busy; try again in a moment." && file.nextLine == KnowledgeFileRead.window + 1 && file.state == .read)
+        file.more()
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.accounts)") == 3 })
+    }
+
+    @Test func aTableIsParsedOffTheMainActorIntoRows() async {
+        let (hub, _) = served()
+        let file = hub.file(DemoKnowledge.Known.accounts)
+        #expect(await eventually { file.shown != nil })
+        guard case let .table(rows)? = file.shown else {
+            Issue.record("a csv is a table")
+            return
+        }
+        #expect(rows.first == ["account", "owner", "seats", "plan", "renews"] && rows.count == KnowledgeFileRead.window)
     }
 
     @Test func aFolderThatCannotBeReadSaysTheServersWords() async {

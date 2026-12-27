@@ -34,11 +34,14 @@ public struct DemoKnowledge: DemoScript {
 
     private let mode: Mode
     private let save: Save
+    /// Every window of a file past its first is refused, for a frame of a next window that failed.
+    private let moreFails: Bool
     private let now: @Sendable () -> Date
 
-    public init(mode: Mode = .full, save: Save = .ok, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(mode: Mode = .full, save: Save = .ok, moreFails: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
         self.mode = mode
         self.save = save
+        self.moreFails = moreFails
         self.now = now
     }
 
@@ -62,8 +65,6 @@ public struct DemoKnowledge: DemoScript {
         default: return nil
         }
     }
-
-    // MARK: Reads
 
     private func list(_ query: [String: String]) async -> HTTPResponse? {
         switch mode {
@@ -106,6 +107,9 @@ public struct DemoKnowledge: DemoScript {
         }
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
         let start = max(1, Int(query["start_line"] ?? "") ?? 1)
+        if moreFails, start > 1 {
+            return object(["error": ["code": "unavailable", "message": "The server is busy; try again in a moment.", "field_errors": []]], status: 503)
+        }
         let count = Int(query["line_count"] ?? "") ?? lines.count
         let end = min(lines.count, start + count - 1)
         let content = start <= end ? lines[(start - 1) ... (end - 1)].joined(separator: "\n") : ""
@@ -133,8 +137,6 @@ public struct DemoKnowledge: DemoScript {
             "unified": "", "schema_version": 1,
         ]
     }
-
-    // MARK: Writes
 
     private func write(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
         switch save {
@@ -165,8 +167,6 @@ public struct DemoKnowledge: DemoScript {
             "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": "agt_demo_chief", "updated_by_name": "Chief of Staff",
         ]
     }
-
-    // MARK: Shapes
 
     private func row(_ file: File) -> [String: Any] {
         let at = stamp(now().addingTimeInterval(-file.hours * 3600))

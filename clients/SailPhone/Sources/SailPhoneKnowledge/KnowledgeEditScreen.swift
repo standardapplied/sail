@@ -1,3 +1,4 @@
+import Combine
 import SailAPI
 import SailDesign
 import SailPanels
@@ -7,10 +8,15 @@ import SailTouchLook
 import SwiftUI
 
 /// A knowledge file's raw editor, or a new file's (WIRE.md 4zu): its words in the code face with the system's keyboard and nothing over
-/// it. The bar, as Slack's editor has it: Back, a glass group of Undo and Redo, the file's name in the middle, and at its end a filled ink
-/// circle with a check that saves, busy in place, and quiet until something changed. A save sends the revision the words were read at
-/// (``KnowledgeDraft``): where someone wrote between, the server refuses it, the person's words stay, and a notice under the bar says
-/// who, with their change to see. Any other refusal is said there in the server's words. Back with unsaved words asks first.
+/// it. The bar, as Slack's editor has it: Back, a glass group of Undo and Redo (enabled as the undo manager says), the file's name in
+/// the middle, and at its end a filled ink circle with a check that saves, busy in place, and quiet until something changed.
+///
+/// A save sends the revision the words were read at (``KnowledgeDraft``), whole where the server's read is the file byte for byte, else
+/// only the changed lines (sail-plan/BACKEND-GAPS.md AA6); a file the server would not read whole is not opened. Where someone wrote
+/// between, the person's words stay and a notice under the bar says who, with their change to see and Use theirs (asked first); the
+/// check then asks before it replaces their change. A 409 for another file than this one (moved, or a new file at its path) is said, and
+/// nothing is sent again. Any other refusal is said there in the server's words. Leaving with words not saved asks first, whatever
+/// takes the page away (its Back, a place chosen elsewhere: the shell asks this page, ``UnsavedWork``).
 struct KnowledgeEditScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
@@ -21,9 +27,12 @@ struct KnowledgeEditScreen: View {
     @State private var draft: KnowledgeDraft?
     @State private var failure: String?
     @State private var asksLeave = false
+    @State private var asksReplace = false
+    @State private var asksTheirs = false
     @State private var canUndo = false
     @State private var canRedo = false
     @State private var launched = false
+    @State private var watcher = EditWatcher()
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -65,16 +74,32 @@ struct KnowledgeEditScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
-        .onChange(of: draft?.text) { _, _ in
-            canUndo = undo?.canUndo == true
-            canRedo = undo?.canRedo == true
-        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidCloseUndoGroup)) { _ in steps() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in steps() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in steps() }
         .alert(KnowledgeWords.leave, isPresented: $asksLeave) {
-            Button(KnowledgeWords.discard, role: .destructive) { dismiss() }
-            Button(KnowledgeWords.keepEditing, role: .cancel) {}
+            Button(KnowledgeWords.discard, role: .destructive) { discard() }
+            Button(KnowledgeWords.keepEditing, role: .cancel) { watcher.leave = nil }
         } message: {
             Text(KnowledgeWords.leaveNote)
         }
+        .confirmationDialog(KnowledgeWords.replaceAsk(draft?.notice?.who), isPresented: $asksReplace, titleVisibility: .visible) {
+            Button(KnowledgeWords.replace, role: .destructive) { send() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(KnowledgeWords.replaceNote)
+        }
+        .confirmationDialog(KnowledgeWords.useTheirs + "?", isPresented: $asksTheirs, titleVisibility: .visible) {
+            Button(KnowledgeWords.useTheirs, role: .destructive) { Task { await load() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(KnowledgeWords.useTheirsNote)
+        }
+        .onChange(of: draft?.notice != nil) { _, told in
+            if told, launch.replaces { save() }
+        }
+        .onAppear(perform: guardWords)
+        .onDisappear { if let shell { shell.releaseUnsaved(watcher) } }
         .task { if draft == nil { await load() } }
         .accessibilityIdentifier("knowledge-edit-page")
     }
@@ -88,12 +113,12 @@ struct KnowledgeEditScreen: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarLeading)
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button { step(back: true) } label: { Image(systemName: Symbol.undo.rawValue).font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium)).imageScale(.large) }
+            Button { undo?.undo() } label: { EditGlyph(symbol: .undo) }
                 .disabled(!canUndo)
                 .tip("Undo")
                 .accessibilityLabel("Undo")
                 .accessibilityIdentifier("knowledge-undo")
-            Button { step(back: false) } label: { Image(systemName: Symbol.redo.rawValue).font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium)).imageScale(.large) }
+            Button { undo?.redo() } label: { EditGlyph(symbol: .redo) }
                 .disabled(!canRedo)
                 .tip("Redo")
                 .accessibilityLabel("Redo")
@@ -109,23 +134,27 @@ struct KnowledgeEditScreen: View {
         .sharedBackgroundVisibility(.hidden)
     }
 
-    /// Someone else's write, or the server's refusal, under the bar; nothing while there is neither.
+    /// Someone else's write, or a refusal, under the bar; nothing while there is neither.
     @ViewBuilder private func notice(_ draft: KnowledgeDraft) -> some View {
         if let notice = draft.notice, let file = draft.file {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: Look.Space.xs) {
-                    Text(notice.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                Text(notice.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Look.Space.l) {
                     Button(KnowledgeWords.seeTheirChange) {
                         shell?.push(.knowledge(.diff(file: file, path: path, from: notice.from, to: notice.to)))
                     }
                     .sailText(.small.weighted(.semibold))
                     .foregroundStyle(Color(look.text))
-                    .buttonStyle(.plain)
-                    .frame(minHeight: Look.Size.controlRegular)
                     .accessibilityIdentifier("knowledge-see-their-change")
+                    Button(KnowledgeWords.useTheirs) { asksTheirs = true }
+                        .sailText(.small.weighted(.medium))
+                        .foregroundStyle(Color(look.textSecondary))
+                        .accessibilityIdentifier("knowledge-use-theirs")
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+                .frame(minHeight: Look.Size.controlRegular)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Look.Space.m)
             .padding(.top, Look.Space.m)
             .padding(.bottom, Look.Space.xs)
@@ -148,6 +177,17 @@ struct KnowledgeEditScreen: View {
         }
     }
 
+    /// The shell asks this page before anything takes it off its path while it holds words not saved.
+    private func guardWords() {
+        watcher.page = .knowledge(.edit(scope, file: file, path: path))
+        watcher.holds = { [draft = $draft] in draft.wrappedValue?.changed == true }
+        watcher.ask = { [asks = $asksLeave, watcher] leave in
+            watcher.leave = leave
+            asks.wrappedValue = true
+        }
+        shell?.guardUnsaved(watcher)
+    }
+
     private func load() async {
         failure = nil
         guard let file else {
@@ -157,7 +197,14 @@ struct KnowledgeEditScreen: View {
         guard let client = hub.reach() else { return }
         do throws(SailError) {
             let read = try await client.send(.knowledgeFile(file))
-            arrived(KnowledgeDraft(scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content))
+            guard !read.truncated else {
+                failure = KnowledgeWords.tooLongToEdit
+                return
+            }
+            let made = KnowledgeDraft(
+                scope: scope, path: read.file.path, file: read.file.id, revision: read.file.revision, content: read.content, sizeBytes: read.file.sizeBytes
+            )
+            arrived(made)
         } catch {
             failure = KnowledgeSaid.words(error)
         }
@@ -173,8 +220,7 @@ struct KnowledgeEditScreen: View {
         if launch.saves { save() }
     }
 
-    private func step(back: Bool) {
-        if back { undo?.undo() } else { undo?.redo() }
+    private func steps() {
         canUndo = undo?.canUndo == true
         canRedo = undo?.canRedo == true
     }
@@ -183,13 +229,30 @@ struct KnowledgeEditScreen: View {
         if draft?.changed == true { asksLeave = true } else { dismiss() }
     }
 
+    /// The person let their words go: whatever was taking the page away goes on, or the page goes back.
+    private func discard() {
+        shell?.releaseUnsaved(watcher)
+        if let leave = watcher.leave {
+            watcher.leave = nil
+            leave()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// The check: past a notice of someone else's write, asked first.
     private func save() {
-        guard var held = draft, let expected = held.save(), let client = hub.reach() else { return }
+        if draft?.notice != nil { asksReplace = true } else { send() }
+    }
+
+    private func send() {
+        guard var held = draft else { return }
+        let write = held.save()
         draft = held
-        let content = held.text
+        guard let write, let client = hub.reach() else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
-            endpoint = try .writeKnowledge(held.scope, path: held.path, content: content, expectedRevision: expected)
+            endpoint = try Self.endpoint(write, of: held)
         } catch {
             held.refused(KnowledgeSaid.words(error))
             draft = held
@@ -199,15 +262,69 @@ struct KnowledgeEditScreen: View {
             do throws(SailError) {
                 switch try await client.writeKnowledge(endpoint) {
                 case let .saved(file):
-                    draft?.saved(file, content: content)
+                    draft?.saved(file)
                     hub.saved(file)
                 case let .conflict(conflict):
-                    draft?.conflicted(conflict)
+                    await conflicted(conflict, client: client)
                 }
             } catch {
                 draft?.refused(KnowledgeSaid.words(error))
             }
         }
+    }
+
+    /// A 409: told as someone else's write where this file is still at this path; said as a move where it is not (the save went to
+    /// another file, or to none).
+    private func conflicted(_ conflict: KnowledgeConflict, client: SailClient) async {
+        guard let id = draft?.file, let at = draft?.path else {
+            draft?.conflicted(conflict)
+            return
+        }
+        let still: Bool
+        do throws(SailError) {
+            still = try await client.send(.knowledgeFile(id, from: 1, count: 1)).file.path == at
+        } catch {
+            still = false
+        }
+        if still { draft?.conflicted(conflict) } else { draft?.refused(KnowledgeWords.moved(at)) }
+    }
+
+    static func endpoint(_ write: KnowledgeDraft.Write, of draft: KnowledgeDraft) throws(SailError) -> Endpoint<KnowledgeSaved> {
+        switch write {
+        case let .whole(content, over):
+            try .writeKnowledge(draft.scope, path: draft.path, content: content, expectedRevision: over)
+        case let .lines(span, over):
+            try .writeKnowledge(draft.scope, path: draft.path, replacing: span.old, with: span.new, expectedRevision: over)
+        }
+    }
+}
+
+/// What the shell asks of the editor (``UnsavedWork``): its page, whether it holds words not saved, and the ask, with the leave the
+/// person's Discard goes on with.
+@MainActor
+final class EditWatcher: UnsavedWork {
+    var page = PhoneDestination.home
+    var holds: @MainActor () -> Bool = { false }
+    var ask: @MainActor (_ leave: @escaping @MainActor () -> Void) -> Void = { _ in }
+    var leave: (@MainActor () -> Void)?
+
+    var holdsUnsaved: Bool {
+        holds()
+    }
+
+    func askToLeave(_ leave: @escaping @MainActor () -> Void) {
+        ask(leave)
+    }
+}
+
+/// Undo or Redo in the bar, at a bar glyph's size.
+private struct EditGlyph: View {
+    let symbol: Symbol
+
+    var body: some View {
+        Image(systemName: symbol.rawValue)
+            .font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium))
+            .imageScale(.large)
     }
 }
 

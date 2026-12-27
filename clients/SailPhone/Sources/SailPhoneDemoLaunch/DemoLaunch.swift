@@ -161,6 +161,10 @@ import SailTouchChat
 ///     -knowledge-new TEXT         the Knowledge page opens with New file's name asked and TEXT typed; -knowledge-create presses Create
 ///     -knowledge-typed TEXT       the editor opens with TEXT in place of the file's words; -knowledge-saves presses Save as it shows
 ///     -knowledge-delete           a file's page opens with its delete asked
+///     -knowledge-replace          the editor, told of someone else's write, presses its check again (Replace is asked)
+///     -knowledge-table-end        a table opens scrolled to its last column
+///     -knowledge-more-fails       every window of a file past its first is refused; -knowledge-reads-more asks a file's next window
+///                                 as it shows, standing at its foot
 ///
 /// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
 public struct DemoLaunch: Equatable, Sendable {
@@ -236,6 +240,7 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-knowledge`, `-knowledge-save`: the demo's knowledge and how a save answers.
     public var knowledge = DemoKnowledge.Mode.full
     public var knowledgeSave = DemoKnowledge.Save.ok
+    public var knowledgeMoreFails = false
     /// What the app is asked to open with.
     public var app = AppLaunch()
 
@@ -344,6 +349,10 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-typed": app.knowledge.typed = arguments.next()
             case "-knowledge-saves": app.knowledge.saves = true
             case "-knowledge-delete": app.knowledge.deleting = true
+            case "-knowledge-replace": app.knowledge.replaces = true
+            case "-knowledge-table-end": app.knowledge.tableScrolled = true
+            case "-knowledge-more-fails": knowledgeMoreFails = true
+            case "-knowledge-reads-more": app.knowledge.readsMore = true
             default: break
             }
         }
@@ -559,7 +568,7 @@ public struct DemoLaunch: Equatable, Sendable {
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
-        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave))
+        scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, moreFails: knowledgeMoreFails))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

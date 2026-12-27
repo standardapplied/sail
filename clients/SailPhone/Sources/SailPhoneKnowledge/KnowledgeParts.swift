@@ -65,30 +65,37 @@ private struct KnowledgeHeadPress: ButtonStyle {
     }
 }
 
-/// A comma- or tab-separated file as a table: its header line on the quiet fill over its rows, no rules between them, each column as wide
-/// as its widest cell of the first rows (within bounds), the whole scrolling sideways where it is wider than the page; rows drawn as they
-/// scroll into view. A cell is one line, cut at its end.
-struct KnowledgeTableView: View {
+/// A comma- or tab-separated file as a table, the page's own scroll in both directions: its header line on the quiet fill over its rows,
+/// no rules between them, each column as wide as its widest cell of the first rows (within bounds), figures set to the trailing edge;
+/// the rows drawn as they scroll into view and the whole moving sideways as one where it is wider than the page. A cell is one line,
+/// cut at its end. `foot` stands under the rows (the next window's Show more).
+struct KnowledgeTableView<Foot: View>: View {
     let rows: [[String]]
+    let anchor: UnitPoint
+    @ViewBuilder let foot: () -> Foot
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var unit = 8.0
 
-    /// How many rows are measured for the columns' widths.
-    static let measured = 60
+    /// How many rows are measured for the columns' widths and kinds.
+    static var measured: Int { 60 }
 
     var body: some View {
         let widths = columns
         let numbers = numeric(widths.count)
-        ScrollView(.horizontal) {
+        ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: Look.Space.xs / 2) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
                     row(cells, widths: widths, numbers: numbers, head: index == 0)
                 }
+                foot()
             }
             .padding(.horizontal, Look.Space.l)
+            .padding(.top, Look.Space.s)
+            .padding(.bottom, Look.Space.xxl)
         }
         .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+        .defaultScrollAnchor(anchor)
         .accessibilityIdentifier("knowledge-table")
     }
 
@@ -132,12 +139,12 @@ struct KnowledgeTableView: View {
 
 /// A file's lines in the code face, a row each, drawn as they scroll into view; selectable.
 struct KnowledgeTextView: View {
-    let lines: [Substring]
+    let lines: [String]
     @Environment(\.look) private var look
 
     var body: some View {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-            Text(line.isEmpty ? " " : String(line))
+            Text(line.isEmpty ? " " : line)
                 .sailMono(.code)
                 .foregroundStyle(Color(look.text))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,21 +157,23 @@ struct KnowledgeTextView: View {
 /// disabled until a name is typed. Created, the editor of the new file opens.
 struct KnowledgeNameSheet: View {
     let prefix: String
+    let admin: Bool
     let create: (String) -> Void
     @State private var typed: String
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     private let pressesCreate: Bool
 
-    init(prefix: String, typed: String = "", creates: Bool = false, create: @escaping (String) -> Void) {
+    init(prefix: String, admin: Bool, typed: String = "", creates: Bool = false, create: @escaping (String) -> Void) {
         self.prefix = prefix
+        self.admin = admin
         self.create = create
         _typed = State(initialValue: typed)
         pressesCreate = creates
     }
 
     var body: some View {
-        let checked = KnowledgeName.check(typed, under: prefix)
+        let checked = KnowledgeName.check(typed, under: prefix, admin: admin)
         VStack(alignment: .leading, spacing: Look.Space.m) {
             Text(KnowledgeWords.nameTitle).sailTitle(.heading).foregroundStyle(Color(look.text)).accessibilityAddTraits(.isHeader)
             TextField(KnowledgeWords.namePrompt, text: $typed)
@@ -242,5 +251,44 @@ struct KnowledgeLack: View {
         .padding(.top, Look.Space.xxl * 3)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The foot of a list or a file with more to read: a quiet Show more, busy in place while the next is read; where it failed, what
+/// the server said and Try again.
+struct KnowledgeMoreFoot: View {
+    let reaching: Bool
+    let failure: String?
+    /// Its inset from the side of what holds it: a page's words', or a table cell's.
+    var inset = Look.Space.xl
+    let more: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.xs) {
+            if let failure {
+                Text(KnowledgeWords.moreUnread + " " + failure)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("knowledge-more-failed")
+            }
+            Button(action: more) {
+                HStack(spacing: BusyLabel.spinnerGap) {
+                    if reaching { ProgressView().controlSize(.mini) }
+                    Text(reaching ? KnowledgeWords.reading : failure == nil ? KnowledgeWords.showMore : Said.tryAgain)
+                }
+                    .sailText(.label)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .frame(minHeight: Look.Size.bar)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(reaching)
+            .accessibilityIdentifier("knowledge-more")
+        }
+        .padding(.horizontal, inset)
+        .padding(.top, Look.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -18,10 +18,16 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     public var saves = false
     /// A file's page opens with its delete asked.
     public var deleting = false
+    /// A table opens scrolled to its last column.
+    public var tableScrolled = false
+    /// The editor, told of someone else's write, presses its check again (the replace is asked).
+    public var replaces = false
+    /// A file's page asks its next window once its first is read, and stands at its foot.
+    public var readsMore = false
 
     public init(
         menu: Bool = false, search: String? = nil, newName: String? = nil, creates: Bool = false, typed: String? = nil, saves: Bool = false,
-        deleting: Bool = false
+        deleting: Bool = false, tableScrolled: Bool = false
     ) {
         self.menu = menu
         self.search = search
@@ -30,6 +36,7 @@ public struct KnowledgeLaunch: Equatable, Sendable {
         self.typed = typed
         self.saves = saves
         self.deleting = deleting
+        self.tableScrolled = tableScrolled
     }
 }
 
@@ -45,7 +52,7 @@ public enum KnowledgePhone {
             case let .folder(scope, prefix):
                 return AnyView(KnowledgeFolderScreen(session: context.session, hub: hub, scope: scope, prefix: prefix, reach: reach, launch: launch))
             case let .file(scope, id):
-                return AnyView(KnowledgeFileScreen(session: context.session, hub: hub, scope: scope, id: id, reach: reach, deleting: launch.deleting))
+                return AnyView(KnowledgeFileScreen(session: context.session, hub: hub, scope: scope, id: id, reach: reach, launch: launch))
             case let .diff(file, path, from, to):
                 return AnyView(KnowledgeDiffScreen(hub: hub, file: file, path: path, from: from, to: to))
             case let .edit(scope, file, path):
@@ -55,7 +62,9 @@ public enum KnowledgePhone {
     }
 }
 
-/// A scope's Knowledge page, for a place that opens one directly (a channel's menu): the same page the drawer pushes.
+/// A scope's Knowledge page, the same page the drawer pushes, for a place that draws it itself rather than pushing
+/// `.knowledge(.top(scope))`: the channel's menu hook, which the lead wires with ``PhoneComposition``'s hub. Nothing in this slice
+/// draws it.
 public struct KnowledgeScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
