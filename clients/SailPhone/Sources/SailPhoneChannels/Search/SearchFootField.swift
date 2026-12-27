@@ -70,6 +70,7 @@ struct SearchFootField: View {
                     unfilter()
                     focused.wrappedValue = true
                 }
+                .dynamicTypeSize(...SearchFootMeasure.chipType)
             }
             TextField(text: words, prompt: prompt) { Text(SearchWords.prompt(filter)) }
                 .sailText(.body)
@@ -85,10 +86,10 @@ struct SearchFootField: View {
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("search-field")
                 .accessibilityValue(reading ? SearchWords.searching : "")
-            if text.isEmpty {
-                Color.clear.frame(width: lens, height: lens).accessibilityHidden(true)
-            } else {
+            if !text.isEmpty {
                 SearchClear(text: $text, focused: focused)
+            } else if !chip {
+                Color.clear.frame(width: lens, height: lens).accessibilityHidden(true)
             }
         }
         .padding(.leading, Look.Space.l)
@@ -131,4 +132,6 @@ struct SearchFootField: View {
 enum SearchFootMeasure {
     static let height = Look.Size.bar + Look.Space.xs
     static let lens = 20.0
+    /// The largest type the chip takes: past it, at the accessibility sizes, the chip would leave the words no room in the field.
+    static let chipType = DynamicTypeSize.xxLarge
 }

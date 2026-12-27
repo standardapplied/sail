@@ -283,10 +283,12 @@ public struct SearchScreen: View {
                     TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.loadingArtifacts)
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.s)
+                } else {
+                    Color.clear
                 }
             }
         case .all, .messages, .knowledge:
-            EmptyView()
+            Color.clear
         }
     }
 
@@ -302,6 +304,8 @@ public struct SearchScreen: View {
                 .padding(.bottom, Look.Space.xxl)
             }
             .scrollDismissesKeyboard(.immediately)
+        } else {
+            Color.clear
         }
     }
 

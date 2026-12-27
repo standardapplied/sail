@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 import SailPanels
 import SailPhoneShell
 import SailSession
@@ -44,9 +45,15 @@ enum SearchLatest {
             return SearchLines.Thread(
                 id: recent.place, mark: held.map(ThreadMark.init) ?? .idle, state: held.map(ThreadMark.said) ?? "",
                 title: SearchLines.Marked(recent.title, query: "", otherwise: ArtifactWords.untitled), snippet: nil,
-                channel: Shown(recent.subtitle, otherwise: "channel"), restricted: false, age: ""
+                channel: Shown(channel(of: recent), otherwise: "channel"), restricted: false, age: ""
             )
         }
+    }
+
+    /// A recent thread's channel by name: its line under the title says it with its sign (`# app`), which a search's row draws itself.
+    private static func channel(of recent: Recent) -> String {
+        let signed = ChannelRow.sign + " "
+        return recent.subtitle.hasPrefix(signed) ? String(recent.subtitle.dropFirst(signed.count)) : recent.subtitle
     }
 
     /// The company's people among `members` (each channel's, as the store holds them): people only, not those who left, once each,

@@ -101,7 +101,7 @@ struct SearchRestTests {
 
     @Test func threadsBeforeWordsAreThePersonsRecentThreadsInTheirOrder() {
         let recents = [
-            Recent(kind: .thread, place: "t2", title: "Ship the header", subtitle: "app"),
+            Recent(kind: .thread, place: "t2", title: "Ship the header", subtitle: "# app"),
             Recent(kind: .terminal, place: "t9/s1", title: "zsh", subtitle: "Computer"),
             Recent(kind: .thread, place: "t1", title: "", subtitle: "deals"),
         ]
