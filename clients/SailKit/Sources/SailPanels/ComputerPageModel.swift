@@ -162,8 +162,8 @@ public struct ComputerPageModel: Equatable, Sendable {
         }
     }
 
-    /// Delete computer at the foot: on while it is stopped, busy while its delete is on its way, off while it runs (a running computer
-    /// is refused a delete), with the line saying why; none where there is nothing to delete.
+    /// Delete computer: offered while it is stopped, busy while its delete is on its way; none while it runs (the server refuses a
+    /// running computer a delete, so nothing offers one) or where there is nothing to delete.
     private static func foot(_ stand: Stand) -> Foot? {
         let words = ComputerWords.delete
         switch stand {
@@ -171,9 +171,7 @@ public struct ComputerPageModel: Equatable, Sendable {
             return Foot(press: Press(act: .delete, words: words, busyWords: ComputerPageWords.deleting, busy: false, enabled: true), note: ComputerPageWords.deleteNote)
         case .deleting:
             return Foot(press: Press(act: .delete, words: words, busyWords: ComputerPageWords.deleting, busy: true, enabled: false), note: ComputerPageWords.deleteNote)
-        case .running, .stopping:
-            return Foot(press: Press(act: .delete, words: words, busyWords: ComputerPageWords.deleting, busy: false, enabled: false), note: ComputerPageWords.stopFirst)
-        case .none, .starting, .failed, .deleted:
+        case .none, .starting, .running, .stopping, .failed, .deleted:
             return nil
         }
     }
@@ -239,15 +237,16 @@ public enum ComputerPageWords {
     public static let running = "Running", stopped = "Stopped", starting = "Starting", stopping = "Stopping", deleting = "Deleting"
     public static let deleted = "Computer deleted", deletedBody = "Start computer makes a new one from the channel’s template."
     public static let failedBody = "Try again starts it once more."
-    public static let openTerminal = "Open terminal", opening = "Opening", stop = "Stop"
+    public static let openTerminal = "Terminal", opening = "Opening", stop = "Stop"
     public static let inIt = "In it", files = "Files", terminals = "Terminals"
     public static let deleteNote = "Shows what would be lost before anything is deleted."
-    public static let stopFirst = "Stop it first to delete it."
+    /// The page's foot: what the computer is, and how long its files last.
+    public static let belongs = "This computer belongs to this thread. Its files stay until it is deleted."
     public static let cancel = "Cancel"
 
-    /// How long it has stood so: "For 2 h".
+    /// How long it has stood so: "2 h".
     public static func span(_ seconds: Double) -> String {
-        "For " + Ago.span(seconds)
+        Ago.span(seconds)
     }
 
     /// The runner it runs on, where it is not the server's own: "on studio-mini".

@@ -53,12 +53,12 @@ import Testing
             now: since.addingTimeInterval(2 * 3600 + 14 * 60)
         )
         #expect(model.stand == .running && model.title == "Running")
-        #expect(model.detail == "For 2 h · environment v4")
-        #expect(model.primary?.act == .openTerminal && model.primary?.words == "Open terminal" && model.primary?.enabled == true)
+        #expect(model.detail == "2 h · environment v4")
+        #expect(model.primary?.act == .openTerminal && model.primary?.words == "Terminal" && model.primary?.enabled == true)
         #expect(model.secondary?.act == .stop && model.secondary?.busy == false)
         #expect(model.inIt.map(\.kind) == [.files, .terminals])
         #expect(model.inIt.map(\.count) == [nil, "2"])
-        #expect(model.foot?.press.enabled == false && model.foot?.note == ComputerPageWords.stopFirst, "a running computer is refused a delete")
+        #expect(model.foot == nil, "a running computer is offered no delete: the server refuses one")
         #expect(model.whose == nil && model.refusal == nil)
     }
 
@@ -69,7 +69,7 @@ import Testing
             thread: thread(remote), me: Self.me, facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil,
             now: since.addingTimeInterval(2 * 3600 + 14 * 60)
         )
-        #expect(model.detail == "For 2 h · on studio-mini · environment v2")
+        #expect(model.detail == "2 h · on studio-mini · environment v2")
         #expect(page(try told("stream-computer-changed-running")).detail?.contains(" on ") == false, "no runner named, none said")
     }
 

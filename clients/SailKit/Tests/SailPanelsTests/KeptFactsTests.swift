@@ -80,7 +80,7 @@ import Testing
             point("d", .autoPreTurn, minutesAgo: 90), point("e", .autoPreTurn, minutesAgo: 120), point("f", .manual, label: " ", minutesAgo: 30),
         ]
         let list = CheckpointList(points, now: Self.kept, timeZone: Self.utc)
-        #expect(list.yours.map(\.id) == ["b", "f"] && list.yours.map(\.title) == ["Kept point", "Kept point"])
+        #expect(list.yours.map(\.id) == ["b", "f"] && list.yours.map(\.title) == ["Restore point", "Restore point"])
         #expect(list.automatic.map(\.id) == ["c", "a", "d"] && list.automatic.map(\.title) == ["Before a restore", "Before a turn", "Before a turn"])
         #expect(list.hidden == 1 && CheckpointWords.showMore(list.hidden) == "Show 1 more")
         let all = CheckpointList(points, showsAll: true, now: Self.kept, timeZone: Self.utc)
@@ -91,7 +91,7 @@ import Testing
     @Test func aPointOfAnEarlierDayIsSaidByItsDayAndTime() {
         let now = Self.kept.addingTimeInterval(24 * 3600)
         #expect(CheckpointWords.when(Self.kept, now: now, timeZone: Self.utc) == "Yesterday at 22:00")
-        #expect(CheckpointWords.kept("40 min ago") == "Kept 40 min ago")
+        #expect(CheckpointWords.kept("40 min ago") == "Saved 40 min ago")
     }
 
     @Test func theRecordedDiffSaysHowTheFileChangedLineByLine() throws {
