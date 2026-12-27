@@ -4,14 +4,6 @@ import SailPhoneSession
 import SailTouchLook
 import SwiftUI
 
-/// What the composition hangs on a channel's page that another part of the app draws. Each is nil until the one who composes the app
-/// wires it, and draws nothing until then.
-public enum ChannelView {
-    /// The channel's Knowledge, by the channel's id: its menu card's Knowledge row opens it over the channel's page. With none, the
-    /// card draws no such row.
-    @MainActor public static var knowledge: (@MainActor (_ session: PhoneSession, _ channel: String) -> AnyView)?
-}
-
 /// The channel's menu card, a pure function of what the channel holds (owner, 26 Dec, after Slack's): its name, and under it how many
 /// people and agents are in it (only the counts it has); Add and Search; its views, the one shown filled (Threads, Board, and Knowledge
 /// once it is wired); then its People and agents, counted, and its Environment, each a page of its own.

@@ -101,7 +101,6 @@ public struct ChannelScreenView: View {
     /// People and agents opens on Add people.
     @State private var adding: Bool
     /// The channel's Knowledge is pushed over the page.
-    @State private var knowledgeOpen = false
 
     /// What the menu card's choice opens once the card is gone.
     private enum AfterMenu {
@@ -143,7 +142,7 @@ public struct ChannelScreenView: View {
         .toolbar { bar }
         .touchMenuCard(isPresented: $menu, onDismiss: openAfterMenu) {
             Watching(session, [.threads, .me]) { store in
-                let facts = ChannelMenuFacts(name: channel.name, members: store.members[channel.id], shown: shown, knowledge: ChannelView.knowledge != nil)
+                let facts = ChannelMenuFacts(name: channel.name, members: store.members[channel.id], shown: shown, knowledge: true)
                 TouchMenuCard(title: facts.title, detail: facts.detail, actions: facts.actions, groups: facts.groups, close: { menu = false }, act: choose, pick: choose)
             }
         }
@@ -152,9 +151,6 @@ public struct ChannelScreenView: View {
                 people = false
                 shell?.push(.thread(id))
             }
-        }
-        .navigationDestination(isPresented: $knowledgeOpen) {
-            if let knowledge = ChannelView.knowledge { knowledge(session, channel.id) }
         }
         .onAppear {
             guard searchOpens else { return }
@@ -246,7 +242,7 @@ public struct ChannelScreenView: View {
             people = true
         case .search: shell?.push(.search(channel: channel.id))
         case .environment: shell?.push(.environment(channel.id))
-        case .knowledge: knowledgeOpen = true
+        case .knowledge: shell?.push(.knowledge(.top(.channel(channel.id))))
         }
     }
 

@@ -61,24 +61,3 @@ public enum KnowledgePhone {
         }
     }
 }
-
-/// A scope's Knowledge page, the same page the drawer pushes, for a place that draws it itself rather than pushing
-/// `.knowledge(.top(scope))`: the channel's menu hook, which the lead wires with ``PhoneComposition``'s hub. Nothing in this slice
-/// draws it.
-public struct KnowledgeScreen: View {
-    let session: PhoneSession
-    let hub: KnowledgeHub
-    let scope: KnowledgeScope
-
-    public init(session: PhoneSession, hub: KnowledgeHub, scope: KnowledgeScope) {
-        self.session = session
-        self.hub = hub
-        self.scope = scope
-    }
-
-    public var body: some View {
-        KnowledgeFolderScreen(
-            session: session, hub: hub, scope: scope, prefix: "", reach: KnowledgeReach(role: session.store.me?.person.role), launch: KnowledgeLaunch()
-        )
-    }
-}

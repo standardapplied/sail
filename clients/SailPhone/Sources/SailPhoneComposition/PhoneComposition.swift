@@ -54,7 +54,7 @@ public struct PhoneComposition {
     let signIns: SignInDoors
     /// Each thread's one visit to its files, shared by its pages.
     let files: ThreadFilesHub
-    /// The knowledge pages' one listener to the stream: a channel's menu opens ``KnowledgeScreen`` with it.
+    /// The knowledge pages' one listener to the stream.
     public let knowledge: KnowledgeHub
 
     /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default;
