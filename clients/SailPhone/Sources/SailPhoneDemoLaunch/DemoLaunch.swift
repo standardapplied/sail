@@ -171,6 +171,7 @@ import SailTouchChat
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
 ///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
 ///                                 fields; -knowledge-row-adds presses Add
+///     -knowledge-rename NAME      a file's page opens with its rename asked and NAME typed; -knowledge-renames presses Rename
 ///     -knowledge-menu             the Knowledge page opens with its title's card up
 ///     -knowledge-search TEXT      the Knowledge page opens searching TEXT
 ///     -knowledge-new TEXT         the Knowledge page opens with New file's name asked and TEXT typed; -knowledge-create presses Create
@@ -391,6 +392,8 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-add-row": app.knowledge.addsRow = true
             case "-knowledge-row": app.knowledge.rowTyped = arguments.next().map { $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init) } ?? []
             case "-knowledge-row-adds": app.knowledge.rowAdds = true
+            case "-knowledge-rename": app.knowledge.renameTyped = arguments.next()
+            case "-knowledge-renames": app.knowledge.renames = true
             default: break
             }
         }

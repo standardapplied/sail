@@ -39,6 +39,9 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     public var addsRow = false
     public var rowTyped: [String] = []
     public var rowAdds = false
+    /// A file's page opens with its rename asked, this name typed, and Rename pressed where `renames`.
+    public var renameTyped: String?
+    public var renames = false
 
     public init(
         menu: Bool = false, search: String? = nil, newName: String? = nil, creates: Bool = false, typed: String? = nil, saves: Bool = false,

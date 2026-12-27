@@ -111,6 +111,23 @@ import Testing
         #expect(row.step == .added)
     }
 
+    /// A rename asks the file's name in its folder: sent only as a new path the server would take, busy while it goes, the server's
+    /// words kept where it is refused.
+    @Test func aRenameKeepsTheFolderAndSendsOnlyANewPathTheServerWouldTake() {
+        var rename = KnowledgeRenameDraft(path: "customers/acme.md", admin: false)
+        #expect(rename.typed == "acme.md" && rename.target == nil, "the name as it is renames nothing")
+        rename.typed = "acme-2025"
+        #expect(rename.target == "customers/acme-2025.md" && rename.note == nil)
+        rename.typed = "AGENTS.md"
+        #expect(rename.target == nil && rename.note == KnowledgeWords.reserved)
+        rename.typed = "acme.csv"
+        #expect(rename.send() == "customers/acme.csv" && rename.step == .saving && rename.send() == nil)
+        rename.refused("Knowledge path 'customers/acme.csv' is already in use.")
+        #expect(rename.step == .editing && rename.note == "Knowledge path 'customers/acme.csv' is already in use.")
+        rename.typed = "acme.txt"
+        #expect(rename.note == nil, "typing again lets the refusal go")
+    }
+
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
         #expect(!KnowledgeReach(role: .known(.viewer)).writes(protected: false))
         #expect(KnowledgeReach(role: .known(.admin)).writes(protected: true))

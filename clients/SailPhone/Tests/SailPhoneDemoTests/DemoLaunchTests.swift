@@ -165,6 +165,8 @@ struct DemoLaunchTests {
         #expect(restoring.knowledgeHistory == .loading && restoring.app.knowledge.restoreAsked && restoring.app.knowledge.restores)
         let row = DemoLaunch(arguments: ["-knowledge-add-row", "-knowledge-row", "Initech|Ada|", "-knowledge-row-adds"]).app.knowledge
         #expect(row.addsRow && row.rowTyped == ["Initech", "Ada", ""] && row.rowAdds)
+        let rename = DemoLaunch(arguments: ["-knowledge-rename", "pricing-2025", "-knowledge-renames"]).app.knowledge
+        #expect(rename.renameTyped == "pricing-2025" && rename.renames)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

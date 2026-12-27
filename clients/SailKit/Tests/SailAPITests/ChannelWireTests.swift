@@ -234,6 +234,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-list": { try wrote(try await $0.send(.knowledge(.channel(knowing)))) },
     "knowledge-list-depth1": { try wrote(try await $0.send(.knowledgeLevel(.company))) },
     "knowledge-counts": { try wrote(try await $0.send(.knowledgeCounts)) },
+    "knowledge-file-renamed": { try wrote(try await $0.send(try .renameKnowledge(knownFile, to: "archive/decisions.md", expectedRevision: 3))) },
+    "knowledge-file-deleted": { try wrote(try await $0.send(.deleteKnowledge(knownFile))) },
     "knowledge-file-appended-rows-plain": {
         let summary = try sent("knowledge-file-appended-rows-plain", "summary")
         return try wrote(try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["3", "Initech"]], summary: summary)))

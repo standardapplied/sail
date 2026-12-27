@@ -13,8 +13,8 @@ import SwiftUI
 /// the page's own scroll both ways, anything else in the code face a line at a time; each parsed off the main actor as its windows of
 /// lines arrive, a quiet Show more at the foot while lines are left; a table the person may write has Add row at the page's foot, which
 /// asks the row on a sheet (``KnowledgeRowSheet``). One glass group at the bar's end: History, its versions; and where
-/// the person may write it, Edit, and More, which holds Delete (asked first: it goes to the server's trash for 30 days), busy in place
-/// while it runs. Read again when the stream says it changed; gone, said so.
+/// the person may write it, Edit, and More, which holds Rename (a sheet, ``KnowledgeRenameSheet``) and Delete (asked first: it goes to
+/// the server's trash for 30 days), busy in place while it runs. Read again when the stream says it changed; gone, said so.
 struct KnowledgeFileScreen: View {
     let session: PhoneSession
     let hub: KnowledgeHub
@@ -32,6 +32,8 @@ struct KnowledgeFileScreen: View {
     @State private var arrived = false
     @State private var addingRow = false
     @State private var rowAsked = false
+    @State private var renaming = false
+    @State private var renameAsked = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -56,6 +58,11 @@ struct KnowledgeFileScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
             .background(Color(look.surface).ignoresSafeArea())
+            .sheet(isPresented: $renaming) {
+                if let file {
+                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { renaming = false }
+                }
+            }
             .sheet(isPresented: $addingRow) {
                 if let file, let columns = header {
                     KnowledgeRowSheet(file: file, columns: columns, hub: hub, typed: launch.rowTyped, adds: launch.rowAdds) { addingRow = false }
@@ -75,6 +82,10 @@ struct KnowledgeFileScreen: View {
                 if launch.readsMore, !moreAsked {
                     moreAsked = true
                     read?.more()
+                }
+                if launch.renameTyped != nil, !renameAsked {
+                    renameAsked = true
+                    renaming = true
                 }
                 guard deletesOnRead else { return }
                 deletesOnRead = false
@@ -141,6 +152,8 @@ struct KnowledgeFileScreen: View {
     /// More: what else the person may do to the file.
     private var more: some View {
         Menu {
+            Button(KnowledgeWords.rename, systemImage: Symbol.pencil.rawValue) { renaming = true }
+                .accessibilityIdentifier("knowledge-rename-open")
             Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
                 .accessibilityIdentifier("knowledge-delete")
         } label: {

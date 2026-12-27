@@ -62,6 +62,16 @@ public final class KnowledgeHub {
         apply([change], scope: scope)
     }
 
+    /// The person moved `old` to where `new` is: the folders that held it let it go, those that hold it now take it, its page reads it.
+    func moved(from old: KnowledgeFile, to new: KnowledgeFile) {
+        saved(new)
+        guard old.path != new.path, let scope = KnowledgeScope(of: old) else { return }
+        let left = KnowledgeChange(id: old.id, scope: old.scope, channelID: old.channelID, path: old.path, revision: new.revision, deleted: true)
+        for folder in folders.compactMap(\.held) where folder.scope == scope && !new.path.hasPrefix(folder.prefix) && old.path.hasPrefix(folder.prefix) {
+            if old.path.dropFirst(folder.prefix.count).contains("/") { folder.refresh() } else { folder.patch(left) }
+        }
+    }
+
     /// File `file` was put in the trash by the person.
     func deleted(_ file: KnowledgeFile) {
         guard let scope = KnowledgeScope(of: file) else { return }

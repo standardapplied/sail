@@ -138,6 +138,16 @@ import Testing
         }
     }
 
+    /// A rename (WIRE.md 4zw, AA2) sends the revision the file was read at and answers it at its new path and revision; a delete answers
+    /// when it went to the trash.
+    @Test func aRenameAnswersTheFileAtItsNewPathAndADeleteWhenItWent() async throws {
+        let renamed = try await client("knowledge-file-renamed").send(try .renameKnowledge(file, to: "archive/decisions.md", expectedRevision: 3))
+        #expect(renamed.file.path == "archive/decisions.md" && renamed.file.revision == 4)
+        let deleted = try await client("knowledge-file-deleted").send(.deleteKnowledge(file))
+        let went = try instant("2026-12-26T10:04:00.000Z")
+        #expect(deleted.id == file && deleted.deletedAt == went)
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

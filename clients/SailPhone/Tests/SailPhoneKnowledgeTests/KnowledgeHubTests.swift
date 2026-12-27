@@ -196,4 +196,18 @@ import Testing
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
         await #expect(throws: SailError.self) { _ = try await refusing.send(endpoint) }
     }
+
+    /// A rename over the demo answers the file at its new path and next revision; refused, in the server's words.
+    @Test func aRenameAnswersTheNewPathAndARefusalTheServersWords() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let renamed = try await client.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "archive/pricing.md", expectedRevision: 4))
+        #expect(renamed.file.path == "archive/pricing.md" && renamed.file.revision == 5)
+        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
+        do {
+            _ = try await refusing.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "glossary.md", expectedRevision: 4))
+            Issue.record("a path taken is refused")
+        } catch {
+            #expect(KnowledgeSaid.words(error) == "Knowledge path 'glossary.md' is already in use.")
+        }
+    }
 }

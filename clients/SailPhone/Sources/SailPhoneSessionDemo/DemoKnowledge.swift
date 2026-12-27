@@ -73,6 +73,7 @@ public struct DemoKnowledge: DemoScript {
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
         case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
+        case (.patch, 1): return await rename(id, request)
         default: return nil
         }
     }
@@ -232,6 +233,23 @@ public struct DemoKnowledge: DemoScript {
                 text: ([file.text] + lines).joined(separator: "\n"), revision: file.revision + 1
             )
             return object(["file": row(made), "appended_lines": rows.count])
+        }
+    }
+
+    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused where the path is taken.
+    private func rename(_ id: String, _ request: HTTPRequest) async -> HTTPResponse? {
+        let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+        guard let file = Self.files.first(where: { $0.id == id }), let path = sent["path"] as? String else { return nil }
+        switch save {
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            return nil
+        case .conflict, .refused:
+            let words = "Knowledge path '\(path)' is already in use."
+            return object(["error": ["code": "conflict", "message": words, "field_errors": []]], status: 409)
+        case .ok:
+            let made = File(id: id, scope: file.scope, path: path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+            return object(["file": row(made)])
         }
     }
 

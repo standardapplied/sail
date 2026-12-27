@@ -475,13 +475,19 @@ public struct KnowledgeRevisions: Codable, Equatable, Sendable {
     }
 }
 
-/// A knowledge file put in the server's trash, where it stays 30 days. WIRE.md 4zu says the answer is `{ id, deleted_at }`; no golden
-/// records it yet, so only its id is read.
-public struct KnowledgeDeleted: Decodable, Equatable, Sendable {
+/// A knowledge file put in the server's trash, where it stays 30 days: its id and when it went (WIRE.md 4zw, AA2).
+public struct KnowledgeDeleted: Codable, Equatable, Sendable {
     public let id: String
+    public let deletedAt: Date
 
-    public init(id: String) {
+    public init(id: String, deletedAt: Date) {
         self.id = id
+        self.deletedAt = deletedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case deletedAt = "deleted_at"
     }
 }
 
@@ -649,6 +655,17 @@ extension Endpoint where Response == KnowledgeAppended {
     }
 }
 
+/// The body of a rename: the new path, over the revision the file was read at.
+private struct KnowledgeRenamed: Encodable {
+    let path: String
+    let expectedRevision: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case path
+        case expectedRevision = "expected_revision"
+    }
+}
+
 /// The body of a restore of a version: the revision written back.
 private struct KnowledgeRestored: Encodable {
     let revision: Int
@@ -666,6 +683,12 @@ extension Endpoint where Response == KnowledgeSaved {
     /// it replaces stays in its history. Answers the file at its new revision.
     public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
         Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    }
+
+    /// Moves knowledge file `id` to `path` (WIRE.md 4zw, AA2) over revision `expectedRevision`, so a write between is never moved
+    /// unseen. Answers the file at its new path and revision; refused in the server's words where the path is taken or not one it takes.
+    public static func renameKnowledge(_ id: String, to path: String, expectedRevision: Int) throws(SailError) -> Self {
+        Self(.patch, Route.knowledge(id), body: try SailJSON.encode(KnowledgeRenamed(path: path, expectedRevision: expectedRevision)))
     }
 }
 

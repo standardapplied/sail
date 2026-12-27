@@ -184,3 +184,59 @@ public struct KnowledgeRowDraft: Equatable, Sendable {
         refusal = words
     }
 }
+
+/// A knowledge file's rename, asked by its name in its folder (WIRE.md 4zw, AA2): the name typed, the path it makes there (``KnowledgeName``
+/// rules, ".md" added where it names no kind), sent only where that is a new path the server would take; busy while it goes; the
+/// server's words kept where it is refused, and let go once typed again.
+public struct KnowledgeRenameDraft: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case editing
+        case saving
+    }
+
+    public let path: String
+    public let admin: Bool
+    public var typed: String {
+        didSet { if typed != oldValue { refusal = nil } }
+    }
+    public private(set) var step = Step.editing
+    private var refusal: String?
+
+    public init(path: String, admin: Bool) {
+        self.path = path
+        self.admin = admin
+        typed = path.split(separator: "/").last.map(String.init) ?? path
+    }
+
+    /// The folder it stays in, its slash included; "" at the top.
+    public var folder: String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[...slash])
+    }
+
+    /// The new path the name makes, where it is one the server would take.
+    public var target: String? {
+        guard case let .path(made) = KnowledgeName.check(typed, under: folder, admin: admin), made != path else { return nil }
+        return made
+    }
+
+    /// What is said under the field: the server's refusal, or why the name cannot be one; nil for nothing.
+    public var note: String? {
+        if let refusal { return refusal }
+        if case let .refused(words) = KnowledgeName.check(typed, under: folder, admin: admin) { return words }
+        return nil
+    }
+
+    /// The path a rename sends, the draft then busy; nil where none may be sent.
+    public mutating func send() -> String? {
+        guard step == .editing, let made = target else { return nil }
+        step = .saving
+        refusal = nil
+        return made
+    }
+
+    public mutating func refused(_ words: String) {
+        step = .editing
+        refusal = words
+    }
+}
