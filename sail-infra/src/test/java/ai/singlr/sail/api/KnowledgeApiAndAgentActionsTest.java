@@ -6,6 +6,8 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1269,6 +1271,380 @@ class KnowledgeApiAndAgentActionsTest {
                   bob.token(),
                   null)
               .statusCode());
+    }
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void slice2RoutineKnowledgeReadGrantsAndGlobalSearchIntegration(@TempDir Path tempDir)
+      throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-27T09:00:00Z"), Duration.ofHours(1));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
+      var ada = fixture.addPerson("ada", "Ada", "admin");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var carol = fixture.addPerson("carol", "Carol", "member");
+
+      var opsId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          ada.token(),
+                          Map.of("client_id", "ch-ops", "name", "ops"))
+                      .body())
+              .get("id")
+              .toString();
+      fixture.send(
+          "POST", "/v1/channels/" + opsId + "/members", ada.token(), Map.of("id", bob.id()));
+
+      var salesId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          ada.token(),
+                          Map.of("client_id", "ch-sales", "name", "sales"))
+                      .body())
+              .get("id")
+              .toString();
+      fixture.send(
+          "POST", "/v1/channels/" + salesId + "/members", ada.token(), Map.of("id", bob.id()));
+
+      var secretId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          carol.token(),
+                          Map.of("client_id", "ch-secret", "name", "secret"))
+                      .body())
+              .get("id")
+              .toString();
+
+      // Seed knowledge across company, sales, secret, and person scopes.
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  ada.token(),
+                  Map.of(
+                      "scope",
+                      "company",
+                      "path",
+                      "policies/nebula.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "Nebula company billing policy.\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  bob.token(),
+                  Map.of(
+                      "scope",
+                      "channel",
+                      "channel_id",
+                      salesId,
+                      "path",
+                      "deals/nebula.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "Nebula enterprise renewal notes.\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  carol.token(),
+                  Map.of(
+                      "scope",
+                      "channel",
+                      "channel_id",
+                      secretId,
+                      "path",
+                      "board/nebula.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "Nebula confidential board deck.\n"))
+              .statusCode());
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  bob.token(),
+                  Map.of(
+                      "scope",
+                      "person",
+                      "path",
+                      "nebula-scratch.md",
+                      "expected_revision",
+                      0,
+                      "content",
+                      "Bob personal Nebula ideas.\n"))
+              .statusCode());
+
+      // Item 1: Create a routine in #ops owned by Bob and grant cross-channel knowledge_read on
+      // #sales via HTTP POST /v1/routines/{id}/grants.
+      var routineRes =
+          fixture.send(
+              "POST",
+              "/v1/routines",
+              bob.token(),
+              Map.of(
+                  "slug",
+                  "ops-bot",
+                  "name",
+                  "Ops Bot",
+                  "trigger_kind",
+                  "manual",
+                  "channel_id",
+                  opsId,
+                  "agent",
+                  "claude-code",
+                  "prompt",
+                  "Summarize deals."));
+      assertEquals(201, routineRes.statusCode(), routineRes.body());
+      var routineId = YamlUtil.parseMap(routineRes.body()).get("id").toString();
+
+      // Refusals: unknown field, unsupported action, non-member of target channel, invisible
+      // routine.
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/routines/" + routineId + "/grants",
+                  bob.token(),
+                  Map.of("channel_id", salesId, "action", "knowledge_read", "extra", true))
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/routines/" + routineId + "/grants",
+                  bob.token(),
+                  Map.of("channel_id", salesId, "action", "knowledge_write"))
+              .statusCode());
+      assertEquals(
+          403,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/routines/" + routineId + "/grants",
+                  bob.token(),
+                  Map.of("channel_id", secretId, "action", "knowledge_read"))
+              .statusCode());
+      assertEquals(
+          404,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/routines/" + routineId + "/grants",
+                  carol.token(),
+                  Map.of("channel_id", secretId, "action", "knowledge_read"))
+              .statusCode());
+
+      // 201 on first grant, 200 idempotent replay on second.
+      var grant1 =
+          fixture.send(
+              "POST",
+              "/v1/routines/" + routineId + "/grants",
+              bob.token(),
+              Map.of("channel_id", salesId, "action", "knowledge_read"));
+      assertEquals(201, grant1.statusCode(), grant1.body());
+      var grant1Body = YamlUtil.parseMap(grant1.body());
+      assertEquals("knowledge_read", grant1Body.get("action"));
+      assertEquals(salesId, grant1Body.get("channel_id"));
+      assertEquals("sales", grant1Body.get("channel_name"));
+
+      var grant2 =
+          fixture.send(
+              "POST",
+              "/v1/routines/" + routineId + "/grants",
+              ada.token(),
+              Map.of("channel_id", salesId, "action", "knowledge_read"));
+      assertEquals(200, grant2.statusCode(), grant2.body());
+      assertEquals(grant1Body.get("id"), YamlUtil.parseMap(grant2.body()).get("id"));
+
+      // End-to-end Company Agent check over SailCompanySocket: can read granted #sales knowledge,
+      // STILL cannot write to #sales, and STILL cannot read Bob's personal knowledge.
+      var opsThreadId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels/" + opsId + "/threads",
+                          bob.token(),
+                          Map.of(
+                              "client_id",
+                              "th-ops-grant",
+                              "title",
+                              "Ops run",
+                              "text",
+                              "Check deals.",
+                              "visibility",
+                              "channel"))
+                      .body())
+              .get("id")
+              .toString();
+      var sessionId = openTurn(fixture, clock, bob.id(), opsThreadId, "claude-code");
+      var companyStores =
+          CompanyStores.open(
+              fixture.db(),
+              fixture.stores().streamLog(),
+              clock,
+              null,
+              new ai.singlr.sail.engine.ScriptedShellExecutor(),
+              null);
+      var companyScope =
+          new CompanyActionScope(
+              opsThreadId,
+              opsId,
+              bob.id(),
+              sessionId,
+              ApprovalPolicy.AUTO,
+              0,
+              5,
+              Set.of(opsThreadId),
+              "claude-code",
+              routineId,
+              "Ops Bot",
+              false,
+              false);
+      var companyActions = new SailCompanyActions(companyStores, companyScope);
+      try (var sock = SailCompanySocket.start(tempDir.resolve("grant.sock"), companyActions)) {
+        var readSales =
+            runCli(
+                "--socket",
+                sock.socketPath().toString(),
+                "knowledge",
+                "read",
+                "deals/nebula.md",
+                "--scope",
+                "channel",
+                "--channel",
+                salesId);
+        assertEquals(0, readSales.exitCode(), readSales.stdout());
+        assertTrue(readSales.stdout().contains("Nebula enterprise renewal notes."));
+
+        var writeSales =
+            runCli(
+                "--socket",
+                sock.socketPath().toString(),
+                "knowledge",
+                "write",
+                "deals/nebula.md",
+                "--scope",
+                "channel",
+                "--channel",
+                salesId,
+                "--rev",
+                "1",
+                "--content",
+                "hijack");
+        assertNotEquals(0, writeSales.exitCode(), "knowledge_read must never allow writes");
+
+        var readPerson =
+            runCli(
+                "--socket",
+                sock.socketPath().toString(),
+                "knowledge",
+                "read",
+                "nebula-scratch.md",
+                "--scope",
+                "person");
+        assertNotEquals(0, readPerson.exitCode(), "Company Agent must never read person scope");
+      }
+
+      // Item 2: Global /v1/search with scope=knowledge (paged) and scope=all.
+      var allHits = fixture.send("GET", "/v1/search?q=Nebula&scope=all", bob.token(), null);
+      assertEquals(200, allHits.statusCode(), allHits.body());
+      var allBody = YamlUtil.parseMap(allHits.body());
+      var allKnowledge = (List<Map<String, Object>>) allBody.get("knowledge");
+      assertEquals(3, allKnowledge.size());
+      assertTrue(
+          allKnowledge.stream().noneMatch(h -> "board/nebula.md".equals(h.get("path"))),
+          "Secret channel knowledge must not leak into search");
+      var allMore = (Map<String, Object>) allBody.get("more");
+      assertEquals(Boolean.FALSE, allMore.get("knowledge"));
+
+      // When no knowledge hits match on scope=all, "knowledge" key is omitted cleanly.
+      var noKnw = fixture.send("GET", "/v1/search?q=UnmatchedTermXyz&scope=all", bob.token(), null);
+      assertEquals(200, noKnw.statusCode(), noKnw.body());
+      var noKnwBody = YamlUtil.parseMap(noKnw.body());
+      assertFalse(noKnwBody.containsKey("knowledge"));
+      assertFalse(((Map<String, Object>) noKnwBody.get("more")).containsKey("knowledge"));
+
+      // scope=knowledge with limit=1 paginates cleanly via opaque before cursor to exhaustion.
+      var kp1 =
+          fixture.send("GET", "/v1/search?q=Nebula&scope=knowledge&limit=1", bob.token(), null);
+      assertEquals(200, kp1.statusCode(), kp1.body());
+      var kp1Body = YamlUtil.parseMap(kp1.body());
+      var kp1List = (List<Map<String, Object>>) kp1Body.get("knowledge");
+      assertEquals(1, kp1List.size());
+      assertEquals(Boolean.TRUE, ((Map<String, Object>) kp1Body.get("more")).get("knowledge"));
+      var id1 = kp1List.getFirst().get("id").toString();
+
+      var kp2 =
+          fixture.send(
+              "GET",
+              "/v1/search?q=Nebula&scope=knowledge&limit=1&before=" + kp1Body.get("next"),
+              bob.token(),
+              null);
+      assertEquals(200, kp2.statusCode(), kp2.body());
+      var kp2Body = YamlUtil.parseMap(kp2.body());
+      var kp2List = (List<Map<String, Object>>) kp2Body.get("knowledge");
+      assertEquals(1, kp2List.size());
+      var id2 = kp2List.getFirst().get("id").toString();
+      assertNotEquals(id1, id2, "Page 2 must advance past page 1");
+
+      var kp3 =
+          fixture.send(
+              "GET",
+              "/v1/search?q=Nebula&scope=knowledge&limit=1&before=" + kp2Body.get("next"),
+              bob.token(),
+              null);
+      assertEquals(200, kp3.statusCode(), kp3.body());
+      var kp3Body = YamlUtil.parseMap(kp3.body());
+      var kp3List = (List<Map<String, Object>>) kp3Body.get("knowledge");
+      assertEquals(1, kp3List.size());
+      assertEquals(Boolean.FALSE, ((Map<String, Object>) kp3Body.get("more")).get("knowledge"));
+      assertFalse(kp3Body.containsKey("next"));
+      assertEquals(3, Set.of(id1, id2, kp3List.getFirst().get("id").toString()).size());
+
+      // Channel-scoped search returns strictly #sales knowledge file with channel metadata.
+      var salesSearch =
+          fixture.send(
+              "GET",
+              "/v1/search?q=Nebula&scope=knowledge&channel_id=" + salesId,
+              bob.token(),
+              null);
+      assertEquals(200, salesSearch.statusCode(), salesSearch.body());
+      var salesKnw =
+          (List<Map<String, Object>>) YamlUtil.parseMap(salesSearch.body()).get("knowledge");
+      assertEquals(1, salesKnw.size());
+      assertEquals("deals/nebula.md", salesKnw.getFirst().get("path"));
+      assertEquals("sales", salesKnw.getFirst().get("channel_name"));
+      assertNotNull(salesKnw.getFirst().get("matches"));
     }
   }
 

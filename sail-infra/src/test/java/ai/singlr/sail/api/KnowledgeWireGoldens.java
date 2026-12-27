@@ -473,6 +473,55 @@ final class KnowledgeWireGoldens {
           null);
       recorder.record(
           fixture::send, "knowledge-counts", "GET", "/v1/knowledge/counts", bob.token(), null);
+
+      // --- Knowledge Slice 2 goldens appended strictly below so earlier goldens never shift ---
+
+      // 13. Global search scope=knowledge (BM25 + snippet + match ranges + channel metadata).
+      recorder.record(
+          fixture::send,
+          "search-knowledge",
+          "GET",
+          "/v1/search?q=Globex&scope=knowledge",
+          bob.token(),
+          null);
+
+      // 14. Cross-channel knowledge_read routine grant (POST /v1/routines/{id}/grants).
+      clock.advance(Duration.ofMinutes(1));
+      var opsRes =
+          fixture.send(
+              "POST", "/v1/channels", ada.token(), Map.of("client_id", "ch-ops-k2", "name", "ops"));
+      assertEquals(201, opsRes.statusCode(), opsRes.body());
+      var opsId = YamlUtil.parseMap(opsRes.body()).get("id").toString();
+      recorder.canonicalId(opsId);
+      var routineRes =
+          fixture.send(
+              "POST",
+              "/v1/routines",
+              ada.token(),
+              Map.of(
+                  "slug",
+                  "ops-analyst",
+                  "name",
+                  "Ops Analyst",
+                  "trigger_kind",
+                  "manual",
+                  "channel_id",
+                  opsId,
+                  "agent",
+                  "claude-code",
+                  "prompt",
+                  "Review sales pipeline notes."));
+      assertEquals(201, routineRes.statusCode(), routineRes.body());
+      var routineId = YamlUtil.parseMap(routineRes.body()).get("id").toString();
+      recorder.canonicalId(routineId);
+      clock.advance(Duration.ofMinutes(1));
+      recorder.record(
+          fixture::send,
+          "routine-grant-knowledge-read",
+          "POST",
+          "/v1/routines/" + routineId + "/grants",
+          ada.token(),
+          Map.of("channel_id", channelId, "action", "knowledge_read"));
     }
   }
 }

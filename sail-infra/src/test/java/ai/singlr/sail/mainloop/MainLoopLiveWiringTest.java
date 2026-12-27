@@ -602,4 +602,89 @@ final class MainLoopLiveWiringTest {
       }
     }
   }
+
+  @Test
+  void mainLoopOnTheBoxPurgesExpiredKnowledgeTrashAtBootAndPeriodically() throws Exception {
+    try (var world = new CompanyTestWorld(tempDir)) {
+      var now =
+          new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+      var streamLog = new StreamLog(world.db, (event, audience) -> {});
+      var knowledge =
+          new ai.singlr.sail.store.KnowledgeStore(
+              world.db, new ai.singlr.sail.store.BlobStore(world.db), streamLog, now::get);
+
+      // File 1 trashed 31 days before boot -> purged immediately on open().
+      now.set(Instant.parse("2026-10-30T00:00:00Z"));
+      var oldFile =
+          knowledge.write(
+              new ai.singlr.sail.store.KnowledgeTypes.WriteRequest(
+                  ai.singlr.sail.store.KnowledgePath.Scope.COMPANY,
+                  "",
+                  "",
+                  "old.md",
+                  0,
+                  "old\n",
+                  null,
+                  null,
+                  "",
+                  null,
+                  world.adaId,
+                  true));
+      knowledge.softDelete(oldFile.file().id(), world.adaId, true);
+
+      // File 2 trashed 5 days before boot -> retained on boot, purged after clock advances 26 days.
+      now.set(Instant.parse("2026-11-26T00:00:00Z"));
+      var recentFile =
+          knowledge.write(
+              new ai.singlr.sail.store.KnowledgeTypes.WriteRequest(
+                  ai.singlr.sail.store.KnowledgePath.Scope.COMPANY,
+                  "",
+                  "",
+                  "recent.md",
+                  0,
+                  "recent\n",
+                  null,
+                  null,
+                  "",
+                  null,
+                  world.adaId,
+                  true));
+      knowledge.softDelete(recentFile.file().id(), world.adaId, true);
+
+      // Boot at Dec 1 with a fast 25ms periodic interval for deterministic testing.
+      now.set(Instant.parse("2026-12-01T00:00:00Z"));
+      var inputs =
+          new MainLoopInputs(
+              world.db,
+              streamLog,
+              new RoutineStore(world.db, now::get),
+              new WakeStore(world.db, now::get),
+              now::get,
+              new ScriptedShellExecutor(),
+              tempDir.resolve("locks"),
+              tempDir.resolve("socks"),
+              tempDir.resolve("traces"),
+              (c, o) -> {},
+              id -> false,
+              null,
+              null,
+              null);
+      try (var box = MainLoopOnTheBox.open(inputs, Duration.ofMillis(25))) {
+        var access = ai.singlr.sail.store.KnowledgeTypes.AccessContext.forPerson(world.adaId);
+        assertTrue(knowledge.findById(access, oldFile.file().id(), true).isEmpty());
+        assertTrue(knowledge.findById(access, recentFile.file().id(), true).isPresent());
+
+        // Advance clock past 30-day retention for recentFile and wait for the periodic pass.
+        now.set(Instant.parse("2026-12-27T00:00:00Z"));
+        var deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while (knowledge.findById(access, recentFile.file().id(), true).isPresent()
+            && System.nanoTime() < deadline) {
+          Thread.sleep(15);
+        }
+        assertTrue(
+            knowledge.findById(access, recentFile.file().id(), true).isEmpty(),
+            "Periodic purge must remove trashed files once past 30-day retention");
+      }
+    }
+  }
 }

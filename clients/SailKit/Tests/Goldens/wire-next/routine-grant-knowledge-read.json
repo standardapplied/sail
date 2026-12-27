@@ -1,0 +1,26 @@
+{
+  "request": {
+    "body": {
+      "action": "knowledge_read",
+      "channel_id": "00000000-0000-7000-8000-000000000182"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000190/grants"
+  },
+  "response": {
+    "body": {
+      "action": "knowledge_read",
+      "channel_id": "00000000-0000-7000-8000-000000000182",
+      "channel_name": "sales",
+      "created_at": "2026-12-26T10:12:00.000Z",
+      "granted_by": "fde_00000000000000000000000000000001",
+      "id": "00000000-0000-7000-8000-000000000191",
+      "routine_id": "00000000-0000-7000-8000-000000000190",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "20"
+    },
+    "status": 201
+  }
+}

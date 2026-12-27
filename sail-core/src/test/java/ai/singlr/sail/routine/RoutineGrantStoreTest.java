@@ -397,4 +397,111 @@ class RoutineGrantStoreTest {
     assertEquals(0, inbox.page(bobId, null, 20).value().items().size());
     assertEquals(null, threads.thread(bobId, moved.threadId()).value().routine());
   }
+
+  @Test
+  void createForPersonGrantsKnowledgeReadIdempotentlyAndEnforcesMembership() {
+    var routine =
+        routines
+            .create(
+                bobId,
+                new CreateSpec(
+                    "analyst",
+                    "Analyst",
+                    "",
+                    true,
+                    TriggerKind.MANUAL,
+                    null,
+                    "UTC",
+                    opsChannelId,
+                    bobId,
+                    "claude-code",
+                    "Analyze deals.",
+                    ThreadMode.NEW_THREAD,
+                    200L,
+                    ApprovalPolicy.AUTO),
+                false)
+            .value()
+            .routine();
+
+    // Non-owner non-admin refused.
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            grants.createForPerson(
+                adaId,
+                routine.id(),
+                salesChannelId,
+                RoutineGrantStore.ACTION_KNOWLEDGE_READ,
+                false));
+    // Non-member of target channel refused even if owner/admin.
+    var secretChannelId = channels.createChannel(carolId, "ch-secret", "secret").value().id();
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            grants.createForPerson(
+                bobId,
+                routine.id(),
+                secretChannelId,
+                RoutineGrantStore.ACTION_KNOWLEDGE_READ,
+                false));
+    // Unsupported action refused.
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            grants.createForPerson(bobId, routine.id(), salesChannelId, "knowledge_write", false));
+    // Invisible routine returns 404.
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            grants.createForPerson(
+                carolId,
+                routine.id(),
+                secretChannelId,
+                RoutineGrantStore.ACTION_KNOWLEDGE_READ,
+                false));
+
+    // Owner grants knowledge_read on salesChannelId -> created=true, emits foundations.changed.
+    var beforeSeq = streamLog.position();
+    var first =
+        grants
+            .createForPerson(
+                bobId,
+                routine.slug(),
+                salesChannelId,
+                RoutineGrantStore.ACTION_KNOWLEDGE_READ,
+                false)
+            .value();
+    assertTrue(first.created());
+    assertEquals(RoutineGrantStore.ACTION_KNOWLEDGE_READ, first.grant().action());
+    assertEquals(salesChannelId, first.grant().channelId());
+    assertEquals("sales", first.grant().channelName());
+    assertTrue(streamLog.position() > beforeSeq);
+
+    // Idempotent second call -> created=false, same id, no new stream event.
+    var midSeq = streamLog.position();
+    var second =
+        grants
+            .createForPerson(
+                bobId, routine.id(), salesChannelId, RoutineGrantStore.ACTION_KNOWLEDGE_READ, false)
+            .value();
+    assertFalse(second.created());
+    assertEquals(first.grant().id(), second.grant().id());
+    assertEquals(midSeq, streamLog.position());
+    assertTrue(
+        grants.hasGrant(routine.id(), salesChannelId, RoutineGrantStore.ACTION_KNOWLEDGE_READ));
+
+    // Archived channel cannot be newly granted.
+    channels.addMember(carolId, secretChannelId, bobId);
+    db.execute(
+        "UPDATE channels SET archived_at = ?1 WHERE id = ?2", T0.toEpochMilli(), secretChannelId);
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            grants.createForPerson(
+                bobId,
+                routine.id(),
+                secretChannelId,
+                RoutineGrantStore.ACTION_KNOWLEDGE_READ,
+                true));
+  }
 }

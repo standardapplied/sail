@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.store.ActiveChannelThreads;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.SearchStore;
@@ -135,7 +136,7 @@ final class ScaleEndpoints {
             query.get("channel_id"),
             limit,
             MessagingRequest.before(query));
-    return searchView(found);
+    return searchView(found, scope);
   }
 
   ApiResponse typing(String personId, HttpExchange exchange, Map<String, String> params)
@@ -156,15 +157,24 @@ final class ScaleEndpoints {
     return ApiResponse.noContent();
   }
 
-  private static ApiResponse searchView(Positioned<SearchStore.Result> positioned) {
+  private static ApiResponse searchView(
+      Positioned<SearchStore.Result> positioned, SearchStore.Scope scope) {
     var result = positioned.value();
+    var includeKnowledge =
+        scope == SearchStore.Scope.KNOWLEDGE
+            || !result.knowledge().isEmpty()
+            || result.more().knowledge();
     var body = new LinkedHashMap<String, Object>();
     body.put("query", result.query());
     body.put("messages", result.messages().stream().map(ScaleEndpoints::searchMessage).toList());
     body.put("threads", result.threads().stream().map(ScaleEndpoints::searchThread).toList());
     body.put("people", result.people().stream().map(ScaleEndpoints::searchPerson).toList());
     body.put("artifacts", result.artifacts().stream().map(ScaleEndpoints::searchArtifact).toList());
-    body.put("more", searchMore(result.more()));
+    if (includeKnowledge) {
+      body.put(
+          "knowledge", result.knowledge().stream().map(ScaleEndpoints::searchKnowledge).toList());
+    }
+    body.put("more", searchMore(result.more(), includeKnowledge));
     result.next().ifPresent(next -> body.put("next", next));
     return MessagingViews.positioned(body, positioned.seq());
   }
@@ -244,12 +254,43 @@ final class ScaleEndpoints {
     return map;
   }
 
-  private static Map<String, Object> searchMore(SearchStore.More more) {
+  private static Map<String, Object> searchKnowledge(SearchStore.KnowledgeHit hit) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", hit.id());
+    map.put("scope", hit.scope().wire());
+    if (hit.channelId() != null) {
+      map.put("channel_id", hit.channelId());
+    }
+    if (hit.channelName() != null) {
+      map.put("channel_name", hit.channelName());
+    }
+    if (hit.ownerId() != null) {
+      map.put("owner_id", hit.ownerId());
+    }
+    map.put("path", hit.path());
+    map.put("size_bytes", hit.sizeBytes());
+    map.put("line_count", hit.lineCount());
+    map.put("revision", hit.revision());
+    map.put("protected", hit.isProtected());
+    map.put("updated_by", hit.updatedBy());
+    if (!Strings.isBlank(hit.updatedByName())) {
+      map.put("updated_by_name", hit.updatedByName());
+    }
+    map.put("updated_at", DateTimeUtils.format(hit.updatedAt()));
+    map.put("snippet", hit.snippet());
+    putMatches(map, hit.matches());
+    return map;
+  }
+
+  private static Map<String, Object> searchMore(SearchStore.More more, boolean includeKnowledge) {
     var map = new LinkedHashMap<String, Object>();
     map.put("messages", more.messages());
     map.put("threads", more.threads());
     map.put("people", more.people());
     map.put("artifacts", more.artifacts());
+    if (includeKnowledge) {
+      map.put("knowledge", more.knowledge());
+    }
     return map;
   }
 

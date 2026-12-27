@@ -33,7 +33,8 @@ public final class SearchStore {
     MESSAGES("messages"),
     THREADS("threads"),
     PEOPLE("people"),
-    ARTIFACTS("artifacts");
+    ARTIFACTS("artifacts"),
+    KNOWLEDGE("knowledge");
 
     private final String wire;
 
@@ -55,7 +56,8 @@ public final class SearchStore {
           .orElseThrow(
               () ->
                   new IllegalArgumentException(
-                      "scope must be one of: all, messages, threads, people, artifacts."));
+                      "scope must be one of: all, messages, threads, people, artifacts,"
+                          + " knowledge."));
     }
   }
 
@@ -123,8 +125,34 @@ public final class SearchStore {
     }
   }
 
+  public record KnowledgeHit(
+      String id,
+      KnowledgePath.Scope scope,
+      String channelId,
+      String channelName,
+      String ownerId,
+      String path,
+      long sizeBytes,
+      int lineCount,
+      int revision,
+      boolean isProtected,
+      String updatedBy,
+      String updatedByName,
+      Instant updatedAt,
+      String snippet,
+      List<MatchRange> matches) {
+    public KnowledgeHit {
+      matches = List.copyOf(matches);
+    }
+  }
+
   /** Whether more hits exist past {@code limit} for each entity kind (T3). */
-  public record More(boolean messages, boolean threads, boolean people, boolean artifacts) {}
+  public record More(
+      boolean messages, boolean threads, boolean people, boolean artifacts, boolean knowledge) {
+    public More(boolean messages, boolean threads, boolean people, boolean artifacts) {
+      this(messages, threads, people, artifacts, false);
+    }
+  }
 
   public record Result(
       String query,
@@ -132,6 +160,7 @@ public final class SearchStore {
       List<ThreadHit> threads,
       List<PersonHit> people,
       List<ArtifactHit> artifacts,
+      List<KnowledgeHit> knowledge,
       More more,
       Optional<String> next) {
 
@@ -140,6 +169,7 @@ public final class SearchStore {
       threads = List.copyOf(threads);
       people = List.copyOf(people);
       artifacts = List.copyOf(artifacts);
+      knowledge = List.copyOf(knowledge);
       Objects.requireNonNull(more, "more");
     }
   }
@@ -179,6 +209,7 @@ public final class SearchStore {
     SearchQuery.MessageCursor msgCursor = null;
     SearchQuery.ThreadCursor threadCursor = null;
     SearchQuery.ArtifactCursor artifactCursor = null;
+    SearchKnowledge.KnowledgeCursor knowledgeCursor = null;
     if (beforeToken != null) {
       if (scope == Scope.MESSAGES) {
         msgCursor = SearchQuery.decodeMessageCursor(beforeToken);
@@ -186,10 +217,12 @@ public final class SearchStore {
         threadCursor = SearchQuery.decodeThreadCursor(beforeToken);
       } else if (scope == Scope.ARTIFACTS) {
         artifactCursor = SearchQuery.decodeArtifactCursor(beforeToken);
+      } else if (scope == Scope.KNOWLEDGE) {
+        knowledgeCursor = SearchKnowledge.decodeCursor(beforeToken);
       } else {
         throw new IllegalArgumentException(
-            "before cursor is supported only with scope=messages, scope=threads, or"
-                + " scope=artifacts.");
+            "before cursor is supported only with scope=messages, scope=threads, scope=artifacts,"
+                + " or scope=knowledge.");
       }
     }
     var tokens = SearchQuery.extractTokens(query);
@@ -197,6 +230,7 @@ public final class SearchStore {
     var finalMsgCursor = msgCursor;
     var finalThreadCursor = threadCursor;
     var finalArtifactCursor = artifactCursor;
+    var finalKnowledgeCursor = knowledgeCursor;
     return db.read(
         () -> {
           if (channelId != null) {
@@ -207,10 +241,12 @@ public final class SearchStore {
           var threads = List.<ThreadHit>of();
           var people = List.<PersonHit>of();
           var artifacts = List.<ArtifactHit>of();
+          var knowledge = List.<KnowledgeHit>of();
           var moreMessages = false;
           var moreThreads = false;
           var morePeople = false;
           var moreArtifacts = false;
+          var moreKnowledge = false;
           var next = Optional.<String>empty();
 
           if ((scope == Scope.ALL || scope == Scope.MESSAGES) && ftsQuery != null) {
@@ -272,9 +308,27 @@ public final class SearchStore {
             }
           }
 
-          var more = new More(moreMessages, moreThreads, morePeople, moreArtifacts);
+          if ((scope == Scope.ALL || scope == Scope.KNOWLEDGE) && ftsQuery != null) {
+            var ranked =
+                SearchKnowledge.query(
+                    db, ftsQuery, tokens, personId, channelId, finalKnowledgeCursor, limit + 1);
+            moreKnowledge = ranked.size() > limit;
+            var page = moreKnowledge ? ranked.subList(0, limit) : ranked;
+            knowledge = page.stream().map(SearchKnowledge.RankedKnowledge::hit).toList();
+            if (moreKnowledge && scope == Scope.KNOWLEDGE) {
+              var last = page.getLast();
+              next =
+                  Optional.of(
+                      SearchKnowledge.encodeCursor(
+                          new SearchKnowledge.KnowledgeCursor(
+                              last.rankKey(), last.updatedAtMillis(), last.hit().id())));
+            }
+          }
+
+          var more = new More(moreMessages, moreThreads, morePeople, moreArtifacts, moreKnowledge);
           return new Positioned<>(
-              new Result(query, messages, threads, people, artifacts, more, next), position);
+              new Result(query, messages, threads, people, artifacts, knowledge, more, next),
+              position);
         });
   }
 
