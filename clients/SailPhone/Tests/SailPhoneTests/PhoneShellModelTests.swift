@@ -25,6 +25,27 @@ struct PhoneShellModelTests {
         Recent(kind: .thread, place: id, title: title, subtitle: "# sail")
     }
 
+    // MARK: The drawer's Recents
+
+    @Test func showMoreHoldsWhileTheDrawerIsOutAndFoldsAgainOnceItIsPutAway() {
+        let model = signedIn()
+        model.openDrawer()
+        model.unfoldRecents()
+        #expect(model.recentsUnfolded)
+        model.openDrawer()
+        #expect(model.recentsUnfolded)
+        model.closeDrawer()
+        #expect(!model.recentsUnfolded)
+        model.openDrawer()
+        model.unfoldRecents()
+        model.select(.inbox)
+        #expect(!model.recentsUnfolded, "a place chosen puts the drawer away, and folds Recents with it")
+        model.openDrawer()
+        model.unfoldRecents()
+        model.setDrawer(open: false)
+        #expect(!model.recentsUnfolded)
+    }
+
     // MARK: The thread looked at
 
     @Test func theThreadOnTopIsTheOneLookedAt() {

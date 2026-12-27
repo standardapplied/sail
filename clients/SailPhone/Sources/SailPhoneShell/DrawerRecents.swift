@@ -5,15 +5,14 @@ import SwiftUI
 
 /// The drawer's Recents (owner, 27 Dec, the Claude app's drawer as the model): its head, then the threads and terminals the person
 /// last opened, newest first, each one plain line of its title alone on the drawer's ground, no card and no rule; a mark at the end
-/// only where it says something (``DrawerLine/Trail``). The first five show, and Show more, quiet words, shows the rest kept. With
-/// nothing opened yet the section is not drawn at all.
+/// only where it says something (``DrawerLine/Trail``), the working mark turning only while the drawer is out. The first five show,
+/// and Show more, quiet words, shows the rest kept until the drawer is put away. With nothing opened yet the section is not drawn.
 ///
 /// Which threads have an open turn is the store's, which the shell does not know: the channels feature hands it in (`working`,
 /// through ``PhoneScreens/recents(model:)``); left alone, none is.
 public struct DrawerRecents: View {
     let model: PhoneShellModel
     let working: Set<String>
-    @State private var opened = false
     @Environment(\.look) private var look
 
     /// The Recents of `model`, the threads of `working` (their ids) marked as at work.
@@ -24,14 +23,14 @@ public struct DrawerRecents: View {
 
     public var body: some View {
         let recents = model.recents
-        let fold = Fold(count: recents.count, opened: opened)
+        let fold = Fold(count: recents.count, opened: model.recentsUnfolded)
         if !recents.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 DrawerHeading(DrawerWords.recents)
                 ForEach(recents.prefix(fold.shown)) { recent in
-                    DrawerRecentRow(line: DrawerLine(recent, working: working.contains(recent.place)), identifier: "drawer-recent-" + recent.place) {
-                        model.select(recent.destination)
-                    }
+                    DrawerRecentRow(
+                        line: DrawerLine(recent, working: working.contains(recent.place)), seen: model.isDrawerOpen, identifier: "drawer-recent-" + recent.place
+                    ) { model.select(recent.destination) }
                 }
                 if fold.more { more }
             }
@@ -40,7 +39,7 @@ public struct DrawerRecents: View {
 
     /// Show more: quiet words on the rows' line, a bar high to the finger.
     private var more: some View {
-        Button { opened = true } label: {
+        Button { model.unfoldRecents() } label: {
             Text(DrawerWords.showMore)
                 .sailText(.small)
                 .foregroundStyle(Color(look.textTertiary))
@@ -72,13 +71,16 @@ public struct DrawerRecents: View {
     }
 }
 
-/// A place of Recents: its title in the body's ink on one line, cut at its end, and at the trailing edge the mark that says something
-/// of it, in the secondary ink. The whole row is the target; VoiceOver hears where it is too.
+/// A place of Recents: its title in the body's ink on one line, cut at its end (up to three lines at the accessibility sizes, wrapped
+/// rather than cut to a few letters), and at the trailing edge the mark that says something of it, in the secondary ink, still while
+/// the drawer is not `seen`. The whole row is the target; VoiceOver hears where it is too.
 struct DrawerRecentRow: View {
     let line: DrawerLine
+    let seen: Bool
     let identifier: String
     let action: () -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
@@ -86,7 +88,7 @@ struct DrawerRecentRow: View {
                 Text(line.title)
                     .sailText(.body)
                     .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
+                    .lineLimit(typeSize.drawerLines)
                 Spacer(minLength: 0)
                 trail
             }
@@ -103,7 +105,7 @@ struct DrawerRecentRow: View {
     @ViewBuilder private var trail: some View {
         switch line.trail {
         case .working?:
-            StatusGlyphView(glyph: .working, side: DrawerMeasure.mark)
+            StatusGlyphView(glyph: .working, side: DrawerMeasure.mark, seen: seen)
         case .terminal?:
             Image(systemName: Symbol.terminals.rawValue)
                 .sailSymbol(TouchIcon.row)
@@ -183,6 +185,14 @@ struct DrawerPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? Color(look.fillPressed) : .clear)
+    }
+}
+
+extension DynamicTypeSize {
+    /// How many lines a drawer row's words may take: one, until the accessibility sizes, where they wrap to three in place of being
+    /// cut to a few letters.
+    var drawerLines: Int {
+        isAccessibilitySize ? 3 : 1
     }
 }
 

@@ -31,7 +31,12 @@ public final class PhoneShellModel {
     /// What is presented over the app: Settings (on Account, where that was asked).
     public private(set) var presented: PhoneDestination?
     /// Whether the drawer is drawn over the page, as a phone's compact width draws it. A regular width has its side column always.
-    public private(set) var isDrawerOpen = false
+    public private(set) var isDrawerOpen = false {
+        didSet { if !isDrawerOpen { recentsUnfolded = false } }
+    }
+    /// Whether the drawer's Recents shows every place kept (its Show more taken): for as long as the drawer is out, folded again as it
+    /// is put away.
+    public private(set) var recentsUnfolded = false
     /// How many terminals want the person (a bell, a program blocked, one that failed): the count on the Terminals tab, told by the
     /// Terminals destination, which holds the list.
     public private(set) var terminalsNeedYou = 0
@@ -317,6 +322,11 @@ public final class PhoneShellModel {
 
     public func closeDrawer() {
         isDrawerOpen = false
+    }
+
+    /// The drawer's Show more: Recents shows every place kept until the drawer is put away.
+    public func unfoldRecents() {
+        recentsUnfolded = true
     }
 
     public func setDrawer(open: Bool) {

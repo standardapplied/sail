@@ -43,7 +43,7 @@ struct DrawerView<Recents: View>: View {
     }
 }
 
-/// The company at the head of the drawer: its name, plain, in the title's serif, on the line of the page's bar (so it stands level
+/// The company at the head of the drawer: its name, plain, in the serif at the phone's display step (``TouchScale/display``), on the line of the page's bar (so it stands level
 /// with the menu button that brought the drawer out). The server's address is Settings' to say.
 private struct DrawerHead: View {
     let me: Me
@@ -51,7 +51,7 @@ private struct DrawerHead: View {
 
     var body: some View {
         Text(Company.named(me.server.name).name)
-            .sailTitle(.title)
+            .sailDisplay()
             .foregroundStyle(Color(look.text))
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
@@ -66,6 +66,7 @@ private struct DrawerPlace: View {
     let destination: PhoneDestination
     let action: () -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
@@ -77,7 +78,7 @@ private struct DrawerPlace: View {
                 Text(destination.title)
                     .sailText(.body)
                     .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
+                    .lineLimit(typeSize.drawerLines)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, DrawerMeasure.side)
