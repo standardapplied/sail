@@ -313,6 +313,26 @@ import Testing
         #expect(MarkdownEditor.reconciled(old: "x\n- a", new: "x- a", top: true, lineBreak: "\n") == "x\n- a")
     }
 
+    // MARK: Third review: lines the edit does not span are left alone
+
+    @Test func aTableThatDissolvesLeavesItsOtherRowsAlone() {
+        let text = "| a | *b* |\n|---|---|\n| __strong__ | c |"
+        #expect(after(text) { $0.replace(range(12, 4), with: "", selection: range(12, 4)) } == "| a | *b* |\n|---|\n| __strong__ | c |")
+        #expect(after(text) { $0.backspace(caret(21)) } == "| a | *b* |\n|---|---\n| __strong__ | c |")
+    }
+
+    @Test func aFenceWhoseClosingLineGoesLeavesTheLinesAfterAlone() {
+        #expect(after("```\ncode *x*\n```\nafter *y* __z__") { $0.replace(range(13, 4), with: "", selection: range(13, 4)) } == "```\ncode *x*\nafter *y* __z__")
+    }
+
+    @Test func aHeadingWhoseUnderlineGoesLeavesItsWordsAlone() {
+        #expect(after("Title *a*\n---\nb") { $0.replace(range(10, 4), with: "", selection: range(10, 4)) } == "Title *a*\nb")
+    }
+
+    @Test func frontMatterWhoseCloserGoesLeavesTheLinesAfterAlone() {
+        #expect(after("---\ntitle: *x*\n---\n# Head *y*") { $0.replace(range(15, 4), with: "", selection: range(15, 4)) } == "---\ntitle: *x*\n# Head *y*")
+    }
+
     // MARK: Nits
 
     @Test func nothingAtTheTextsEndsIsAnEmptyStep() {

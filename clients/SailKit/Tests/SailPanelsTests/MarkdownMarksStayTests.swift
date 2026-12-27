@@ -9,7 +9,10 @@ import Testing
 /// - no character that was a visible mark character becomes hidden (but for marks the person typed: shorthand, `**bold**` typed,
 ///   pairs on purpose; and a list's or a heading's lead an act makes, which hides the line's marker by design);
 /// - the answer's selection stands inside the text and never inside a hidden mark (but right before an escape's backslash: the one
-///   place to type before an escaped character at the edge of other hidden marks); the text stays whole UTF-16.
+///   place to type before an escaped character at the edge of other hidden marks); the text stays whole UTF-16;
+/// - every line the edit does not span (the request's lines, with the line a deleted line break joins) is byte for byte as it was,
+///   a whole line still (third review: a table or a fence dissolving leaves its other lines alone).
+/// The first two are held over the lines the edit spans.
 @Suite struct MarkdownMarksStayTests {
     struct Tally: CustomStringConvertible {
         var ops = 0
@@ -18,14 +21,15 @@ import Testing
         var typedHidden = 0
         var selection = 0
         var broken = 0
+        var outside = 0
         var examples: [String] = []
 
         var violations: Int {
-            orphaned + newlyHidden + selection + broken
+            orphaned + newlyHidden + selection + broken + outside
         }
 
         var description: String {
-            "ops \(ops) orphaned \(orphaned) newly hidden \(newlyHidden) selection \(selection) utf16 \(broken) (typed-mark shorthand pairs \(typedHidden))"
+            "ops \(ops) orphaned \(orphaned) newly hidden \(newlyHidden) selection \(selection) utf16 \(broken) other lines changed \(outside) (typed-mark shorthand pairs \(typedHidden))"
         }
     }
 
@@ -132,16 +136,23 @@ enum MarkdownDriver {
             let span = NSRange(location: low, length: high - low)
             var typed = false
             var near = span
+            var joins = 0
+            var replaced = ""
             let change: MarkdownChange
             switch random.int(6) {
             case 0:
-                near = caret(low)
-                change = editor.backspace(near)
-            case 1: change = editor.backspace(span)
+                let at = caret(low)
+                near = at
+                joins = joining(text, editor.outline, at, back: true)
+                change = editor.backspace(at)
+            case 1:
+                joins = joining(text, editor.outline, span, back: true)
+                change = editor.backspace(span)
             case 2: change = editor.replace(span, with: "", selection: span)
             case 3:
                 let words = random.pick(pastes)
                 typed = words.contains(where: { "*_`[]()\\>-~#+=!<|".contains($0) })
+                replaced = words
                 change = editor.replace(span, with: words, selection: span)
             case 4:
                 let words = random.pick(["x", " ", "a", "😀", "\n"])
@@ -153,9 +164,10 @@ enum MarkdownDriver {
                 let at = caret(low)
                 guard at.location < length else { continue }
                 near = at
+                joins = joining(text, editor.outline, at, back: false)
                 change = editor.replace(text.rangeOfComposedCharacterSequence(at: at.location), with: "", selection: at)
             }
-            check(text, editor.outline, change, typed: typed, near: near, into: &tally)
+            check(text, editor.outline, change, typed: typed, near: near, joins: joins, words: replaced, into: &tally)
         }
     }
 
@@ -191,33 +203,64 @@ enum MarkdownDriver {
                     typed = true
                     change = editor.style(random.pick(MarkdownStyle.allCases), caret)
                 case 7:
-                    let words = random.pick(pastes)
+                    let words = random.pick(pastes.filter { !$0.hasSuffix("\n") && !$0.hasSuffix("\r") })
                     typed = words.contains(where: { "*_`[]()\\>-~#+=!<|".contains($0) })
                     change = editor.replace(span, with: words, selection: span)
                 default: change = editor.link("http://x.y", span)
                 }
                 guard let change else { continue }
                 let near = [1, 4, 7, 8].contains(kind) ? span : caret
-                check(source, editor.outline, change, typed: typed, near: near, into: &tally)
+                var block: ClosedRange<Int>?
+                if kind == 5 || kind == 6 {
+                    let lines = editor.outline.blocks[editor.outline.block(atLine: editor.outline.line(at: caret.location))].lines
+                    block = lines.lowerBound ... (lines.upperBound - 1)
+                }
+                check(source, editor.outline, change, typed: typed, near: near, joins: kind == 0 ? joining(source, editor.outline, caret, back: true) : 0, words: kind == 7 ? "x" : "", block: block, into: &tally)
                 text = change.applied(to: text)
             }
         }
     }
 
-    /// The review's checks of one answer against the text it was given, over the lines of the request (`near`) and one either side, as
-/// the review's driver reads them.
-    static func check(_ text: NSString, _ outline: MarkdownOutline, _ change: MarkdownChange, typed: Bool, near: NSRange, into tally: inout MarkdownMarksStayTests.Tally) {
+    /// Whether a Backspace (`back`) or a forward delete at a caret (on whole characters) joins its line with the one before (-1) or
+    /// after (1): only hidden marks between the caret and the line's start (Backspace) or end (delete).
+    static func joining(_ text: NSString, _ outline: MarkdownOutline, _ caret: NSRange, back: Bool) -> Int {
+        guard caret.length == 0 else { return 0 }
+        if back {
+            guard caret.location > 0 else { return 0 }
+            let at = caret.location < text.length ? text.rangeOfComposedCharacterSequence(at: caret.location).location : caret.location
+            let marks = outline.marks(line: outline.line(at: at), in: text)
+            return hidden(text, marks, from: marks.line.start, to: at) ? -1 : 0
+        }
+        guard caret.location < text.length else { return 0 }
+        let at = text.rangeOfComposedCharacterSequence(at: caret.location).location
+        let marks = outline.marks(line: outline.line(at: at), in: text)
+        return hidden(text, marks, from: at, to: marks.line.end) ? 1 : 0
+    }
+
+    /// Whether every unit from `start` to `end` of a line is hidden (a Backspace or a delete over only hidden marks reaches the line
+    /// break beyond them).
+    static func hidden(_ text: NSString, _ marks: MarkdownLineMarks, from start: Int, to end: Int) -> Bool {
+        (start ..< max(start, end)).allSatisfy { unit in marks.hidden.contains { $0.location <= unit && unit < NSMaxRange($0) } }
+    }
+
+    /// The review's checks of one answer against the text it was given, over the lines the request (`near`) spans: a selection's
+    /// lines (whole lines taken with their breaks join no line after them), an act's block, and for a Backspace (`joins` -1) or a
+    /// forward delete (1) at a caret the line it joins.
+    static func check(
+        _ text: NSString, _ outline: MarkdownOutline, _ change: MarkdownChange, typed: Bool, near: NSRange, joins: Int = 0, words: String = "", block: ClosedRange<Int>? = nil,
+        into tally: inout MarkdownMarksStayTests.Tally
+    ) {
         tally.ops += 1
         let after = change.applied(to: text as String) as NSString
         let fresh = MarkdownOutline(after)
         if !whole(after) {
             tally.broken += 1
-            tally.examples.append("utf16 \(text.debugDescription) -> \(after.debugDescription)")
+            tally.examples.append("utf16 \((text as String).debugDescription) -> \((after as String).debugDescription)")
         }
         let selection = change.selection
         if selection.location < 0 || NSMaxRange(selection) > after.length {
             tally.selection += 1
-            tally.examples.append("selection \(selection) \(text.debugDescription) -> \(after.debugDescription)")
+            tally.examples.append("selection \(selection) \((text as String).debugDescription) -> \((after as String).debugDescription)")
             return
         }
         if selection.length == 0 {
@@ -227,12 +270,15 @@ enum MarkdownDriver {
             let inLead = marks.lead.length > 0 && selection.location >= marks.lead.location && selection.location < NSMaxRange(marks.lead) && marks.role != .underline && marks.role != .rule
             if inside || inLead {
                 tally.selection += 1
-                tally.examples.append("caret in hidden \(selection) \(text.debugDescription) -> \(after.debugDescription)")
+                tally.examples.append("caret in hidden \(selection) \((text as String).debugDescription) -> \((after as String).debugDescription)")
             }
         }
         guard !change.edits.isEmpty else { return }
-        let first = outline.line(at: near.location), last = outline.line(at: NSMaxRange(near))
-        let region = max(0, first - 1) ... min(outline.lines.count - 1, last + 1)
+        var first = outline.line(at: near.location), last = outline.line(at: NSMaxRange(near))
+        if near.length > 0, words.isEmpty, last > first, outline.lines[last].start == NSMaxRange(near), outline.lines[first].start == near.location { last -= 1 }
+        if joins < 0 { first = max(0, first - 1) }
+        if joins > 0 { last = min(outline.lines.count - 1, last + 1) }
+        let region = first ... last
         let before = hidden(text, outline, region)
         let now = hidden(after, fresh, 0 ... (fresh.lines.count - 1))
         func mapped(_ unit: Int) -> Int? {
@@ -246,12 +292,25 @@ enum MarkdownDriver {
             }
             return unit + shift
         }
+        let allowed = block.map { min($0.lowerBound, first) ... max($0.upperBound, last) } ?? region
+        for index in outline.lines.indices where !allowed.contains(index) {
+            let line = outline.lines[index]
+            guard let start = mapped(line.start), let end = line.end > line.start ? mapped(line.end - 1).map({ $0 + 1 }) : start,
+                  end - start == line.end - line.start,
+                  after.substring(with: NSRange(location: start, length: end - start)) == text.substring(with: NSRange(location: line.start, length: line.end - line.start)),
+                  start == 0 || breaks(after.character(at: start - 1)), end == after.length || breaks(after.character(at: end))
+            else {
+                tally.outside += 1
+                tally.examples.append("other line \(index) near \(near) \(change.edits.map { "\($0.range)=\($0.text.debugDescription)" }) \((text as String).debugDescription) -> \((after as String).debugDescription)")
+                return
+            }
+        }
         let marksText = "*_~`[]()\\#>-+.=!<".utf16
         for unit in outline.lines[region.lowerBound].start ..< outline.lines[region.upperBound].end {
             guard let moved = mapped(unit) else { continue }
             if before.contains(unit), !now.contains(moved) {
                 tally.orphaned += 1
-                tally.examples.append("orphan \(text.debugDescription) -> \(after.debugDescription) @\(unit)")
+                tally.examples.append("orphan near \(near) \(change.edits.map { "\($0.range)=\($0.text.debugDescription)" }) \((text as String).debugDescription) -> \((after as String).debugDescription) @\(unit)")
                 return
             }
             if !before.contains(unit), now.contains(moved), marksText.contains(text.character(at: unit)) {
@@ -259,7 +318,7 @@ enum MarkdownDriver {
                     tally.typedHidden += 1
                 } else {
                     tally.newlyHidden += 1
-                    tally.examples.append("newly hidden \(text.debugDescription) -> \(after.debugDescription) @\(unit)")
+                    tally.examples.append("newly hidden near \(near) \(change.edits.map { "\($0.range)=\($0.text.debugDescription)" }) \((text as String).debugDescription) -> \((after as String).debugDescription) @\(unit)")
                 }
                 return
             }
@@ -274,6 +333,10 @@ enum MarkdownDriver {
             }
         }
         return found
+    }
+
+    static func breaks(_ unit: unichar) -> Bool {
+        unit == 10 || unit == 13
     }
 
     static func whole(_ text: NSString) -> Bool {

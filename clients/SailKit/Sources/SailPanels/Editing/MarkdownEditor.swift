@@ -284,7 +284,7 @@ public struct MarkdownEditor {
     /// every line is plain words. Nil for a collapsed caret in no word: the style waits for what is typed next
     /// (``typing(_:at:styled:)``), so no empty marks are ever put in.
     public func toggle(_ style: MarkdownInlineStyle, _ selection: NSRange) -> MarkdownChange? {
-        acted(toggling(style, whole(selection)))
+        acted(toggling(style, whole(selection)), inline: true)
     }
 
     private func toggling(_ style: MarkdownInlineStyle, _ selection: NSRange) -> MarkdownChange? {
@@ -524,7 +524,7 @@ public struct MarkdownEditor {
     /// kept); else the selection's words (or the word at the caret) linked, or the address itself put in as a link. A reference
     /// link's address is in its definition and is not rewritten here.
     public func link(_ address: String, _ selection: NSRange) -> MarkdownChange? {
-        acted(linking(address, whole(selection)))
+        acted(linking(address, whole(selection)), inline: true)
     }
 
     private func linking(_ address: String, _ selection: NSRange) -> MarkdownChange? {

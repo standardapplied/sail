@@ -320,9 +320,11 @@ public extension MarkdownEditor {
     }
 
     /// An act's change as it may be answered (``kept(_:typed:)``), nil where the act's change cannot be made without breaking a mark.
-    internal func acted(_ change: MarkdownChange?) -> MarkdownChange? {
+    /// An `inline` act (bold, italic, code, a link) makes no line's lead, so no visible mark character of before may become hidden by
+    /// it either; a line's act (a style, a list) may hide the marker it makes.
+    internal func acted(_ change: MarkdownChange?, inline: Bool = false) -> MarkdownChange? {
         guard let change else { return nil }
-        let answer = kept(change, typed: true, act: true)
+        let answer = kept(change, typed: !inline, act: true)
         return answer.edits.isEmpty && !change.edits.isEmpty ? nil : answer
     }
 
@@ -339,7 +341,7 @@ public extension MarkdownEditor {
     func replace(_ range: NSRange, with words: String, selection: NSRange) -> MarkdownChange {
         let typed = words.contains { "*_`[]()\\>-~#+=!<|".contains($0) }
         let shorthand = words == " " && box(whole(range), typed: " ") != nil
-        return kept(replacing(range, with: words, selection: selection), typed: typed || shorthand)
+        return kept(replacing(range, with: words, selection: selection), typed: typed || shorthand, asked: MarkdownEdit(range: whole(range), text: words))
     }
 
     private func replacing(_ asked: NSRange, with words: String, selection: NSRange) -> MarkdownChange {
@@ -409,7 +411,7 @@ public extension MarkdownEditor {
     /// else the character before the caret; each as ``protect(_:)`` keeps marks. At the text's start, nothing.
     func backspace(_ selection: NSRange) -> MarkdownChange {
         guard selection.length == 0 else { return replace(selection, with: "", selection: selection) }
-        return kept(backspacing(selection))
+        return kept(backspacing(selection), asked: MarkdownEdit(range: whole(selection), text: ""))
     }
 
     private func backspacing(_ asked: NSRange) -> MarkdownChange {

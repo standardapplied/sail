@@ -15,23 +15,29 @@ extension MarkdownEditor {
     /// How many repairs one answer may take (each takes one: an escape, a move, a switch) before it is not answered.
     static let keptRepairs = 64
 
-    /// `change` as it may be answered: checked over the blocks it touches and the ones either side, repaired where it breaks a mark,
-    /// its selection out of any hidden mark; or no change where no repair holds. `typed` says the change put in marks the person
+    /// `change` as it may be answered: read over the blocks it touches and the ones either side, held to the post-condition over the
+    /// lines its edits and the edit `asked` for (a Backspace's caret line, whose break a blank line's removal may leave) span (so a line it does not span is never repaired: a table, fence or underline that forms or dissolves leaves
+    /// its other lines as they are, read again as what they now are), repaired where it breaks a mark, its selection out of any hidden
+    /// mark; or no change where no repair holds inside those lines. `typed` says the change put in marks the person
     /// typed, which may pair with old ones.
-    func kept(_ change: MarkdownChange, typed: Bool = false, act: Bool = false) -> MarkdownChange {
+    func kept(_ change: MarkdownChange, typed: Bool = false, act: Bool = false, asked: MarkdownEdit? = nil) -> MarkdownChange {
         guard !change.edits.isEmpty else { return MarkdownChange(edits: [], selection: within(change.selection)) }
         let rested = within(NSRange(location: change.edits.map(\.range.location).min() ?? change.selection.location, length: 0))
-        let window = keptWindow(change.edits)
+        let spanning = change.edits + (asked.map { [$0] } ?? [])
+        let window = keptWindow(spanning)
         guard window.length <= Self.keptWindow else { return change }
         var draft = KeptDraft(text, window: window, change: change, act: act)
-        draft.checked = keptChecked(change.edits, window: window)
+        draft.checked = keptChecked(spanning, window: window)
+        draft.holdOutside()
         let top = window.location == 0
         let before = KeptReading(draft.old, top: top)
         for _ in 0 ..< Self.keptRepairs {
             let now = KeptReading(draft.units, top: top)
             let broken = before.broken(against: now, draft: draft, typed: typed)
             guard !broken.isEmpty else { return draft.change(window: window, reading: now) }
-            guard draft.repair(broken, before: before, breaks: lineBreak) else { break }
+            var trial = draft
+            guard trial.repair(broken, before: before, breaks: lineBreak), trial.keepsOutside(draft) else { break }
+            draft = trial
         }
         return MarkdownChange(edits: [], selection: rested)
     }
@@ -59,12 +65,23 @@ extension MarkdownEditor {
         return inside.length == 0 ? snap(inside, from: inside) : inside
     }
 
-    /// The units of the window whose marks the post-condition holds: the lines the edits touch and one either side.
+    /// The units of the window whose marks the post-condition holds and its repairs may touch: the lines the edits span (a deleted line
+    /// break spans the line it joins; words put in at a line's end stay on it, a Return's new line among them).
     private func keptChecked(_ edits: [MarkdownEdit], window: NSRange) -> Range<Int> {
-        let low = edits.map(\.range.location).min() ?? 0
-        let high = edits.map { NSMaxRange($0.range) }.max() ?? 0
-        let first = max(0, outline.line(at: low) - 1), last = min(outline.lines.count - 1, outline.line(at: high) + 1)
+        let first = edits.map { outline.line(at: $0.range.location) }.min() ?? 0
+        let last = edits.map(spannedLast).max() ?? 0
         return (outline.lines[first].start - window.location) ..< (outline.lines[last].next - window.location)
+    }
+
+    /// The last line `edit` spans: the line its end stands on, but for whole lines taken with their breaks (and nothing, or whole
+    /// lines, put in their place), which join no line: the line after them stays as it is.
+    private func spannedLast(_ edit: MarkdownEdit) -> Int {
+        let high = NSMaxRange(edit.range)
+        let line = outline.line(at: high)
+        guard edit.range.length > 0, line > 0, outline.lines[line].start == high, edit.text.isEmpty || edit.text.hasSuffix("\n") || edit.text.hasSuffix("\r"),
+              outline.lines[outline.line(at: edit.range.location)].start == edit.range.location
+        else { return line }
+        return line - 1
     }
 
     /// The lines the post-condition reads for `edits`: their blocks and one either side, from a block read with no list item before
@@ -91,8 +108,12 @@ struct KeptDraft {
     var typed: [Bool]
     var caret: Int
     var length: Int
-    /// The units of `old` whose marks are held.
+    /// The units of `old` whose marks are held, the only ones a repair may touch.
     var checked: Range<Int> = 0 ..< 0
+    /// How many units at the draft's start and end stand outside `checked`: no repair changes them, nor puts a unit in beside them
+    /// on their lines.
+    var head = 0
+    var tail = 0
 
     init(_ text: NSString, window: NSRange, change: MarkdownChange, act: Bool) {
         var old = [UInt16](repeating: 0, count: window.length)
@@ -148,6 +169,27 @@ struct KeptDraft {
         caret = new.count - tail
         length = 0
         checked = 0 ..< old.count
+    }
+
+    /// Notes the units outside `checked` as the change leaves them, which no repair may touch.
+    mutating func holdOutside() {
+        head = 0
+        while head < units.count, origin[head] >= 0, origin[head] < checked.lowerBound { head += 1 }
+        tail = 0
+        while tail < units.count - head, origin[units.count - 1 - tail] >= checked.upperBound { tail += 1 }
+    }
+
+    /// Whether this draft, a repair of `draft`, leaves the units outside `checked` as `draft` had them: the same units at the start
+    /// and the end, nothing put in at the start of the line after.
+    func keepsOutside(_ draft: KeptDraft) -> Bool {
+        guard units.count >= head + tail, Array(units[0 ..< head]) == Array(draft.units[0 ..< head]),
+              Array(units.suffix(tail)) == Array(draft.units.suffix(tail)), Array(origin.suffix(tail)) == Array(draft.origin.suffix(tail))
+        else { return false }
+        guard tail > 0, draft.units.count > tail else { return true }
+        func breaks(_ unit: UInt16) -> Bool {
+            unit == 10 || unit == 13
+        }
+        return units.count > tail && breaks(units[units.count - tail - 1]) == breaks(draft.units[draft.units.count - tail - 1])
     }
 
     /// Where a unit of `old` stands now, if it survives.
