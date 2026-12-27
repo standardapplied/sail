@@ -214,6 +214,7 @@ struct ToastView: View {
         }
         .foregroundStyle(Color(look.onInverse))
         .padding(.horizontal, ToastMeasure.inset)
+        .padding(.vertical, Look.Space.s)
         .frame(minHeight: ToastMeasure.height)
         .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.touchCard, style: .continuous))
         .sailDepth(.floating)
