@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.engine;
 
+import ai.singlr.sail.common.Ids;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -15,7 +16,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
 
@@ -91,7 +91,7 @@ public final class ContainerBinarySync {
     if (check.ok()) {
       return Result.ALREADY_PRESENT;
     }
-    var stagedPath = spec.containerPath() + ".sail-new." + UUID.randomUUID();
+    var stagedPath = spec.containerPath() + ".sail-new." + Ids.newId();
     try {
       ContainerFilePush.push(
           mutator,

@@ -284,8 +284,8 @@ final class ChatLaunch {
       if (!Strings.isBlank(companySock)) {
         extraEnv.put(CompanySocketClient.SOCKET_ENV, companySock);
       }
-      if (threadChat && "claude-code".equals(chat.harness())) {
-        extraEnv.put(HarnessChat.DISABLE_CLAUDEAI_MCP_ENV, "false");
+      if (threadChat) {
+        extraEnv.putAll(form.isolatedThreadEnv());
       }
       return new Started(
           processes.start(

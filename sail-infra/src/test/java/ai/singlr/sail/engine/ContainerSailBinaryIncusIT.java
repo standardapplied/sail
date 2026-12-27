@@ -56,7 +56,8 @@ class ContainerSailBinaryIncusIT extends AbstractIncusIT {
                   List.of(
                       "bash",
                       "-c",
-                      "set -eu; id -u dev >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash dev;"
+                      "set -eu; userdel -r ubuntu 2>/dev/null || true;"
+                          + " id -u dev >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash dev;"
                           + " runuser -u dev -- mkdir -p /home/dev/.sail /home/dev/workspace"));
           assertTrue(res.ok(), "could not create dev user: " + res.stderr());
         });

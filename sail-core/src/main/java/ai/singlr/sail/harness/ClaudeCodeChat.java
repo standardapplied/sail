@@ -89,6 +89,11 @@ final class ClaudeCodeChat implements HarnessChat {
     return List.copyOf(command);
   }
 
+  @Override
+  public Map<String, String> isolatedThreadEnv() {
+    return Map.of(DISABLE_CLAUDEAI_MCP_ENV, "false");
+  }
+
   /** Claude Code's streaming mode, the same for every launch ({@link ClaudeCodeWire}). */
   @Override
   public Wire wire(Launch launch) {
