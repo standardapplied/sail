@@ -139,13 +139,13 @@ struct TaskPicker: View {
                     Image(systemName: Symbol.check.rawValue).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.text))
                 }
             }
+            .padding(.horizontal, PickList.inset)
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .pickButton(on: look.surface)
         .disabled(busy)
         .accessibilityAddTraits(chosen ? .isSelected : [])
-        .pickRow(on: look.surface)
     }
 
     private func pick(_ choice: TaskPickerFacts.Choice, task: ChannelThread.BoardTask?) {

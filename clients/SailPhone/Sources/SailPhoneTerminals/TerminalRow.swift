@@ -5,18 +5,20 @@ import SwiftUI
 
 /// A Cloud terminal's row: what runs in it as the design's mark, its title, the folder it is in or what it runs, how long since it
 /// was opened or asked something, and, where it asks something of the person, one line saying so: the one strong mark in the flare
-/// for what needs them, the danger's for a failure, quiet ones for done and a bell.
+/// for what needs them, the danger's for a failure, quiet ones for done and a bell. It stands on Home's lines: the page's inset at
+/// its sides, its mark in the marks' slot, its words a row's gap after it.
 struct TerminalRow: View {
     let row: CloudTerminalsModel.Row
     var isChosen = false
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
 
     var body: some View {
-        HStack(alignment: .top, spacing: Look.Space.m) {
+        HStack(alignment: .top, spacing: ThreadRowMeasure.markGap) {
             LineIconView(icon: row.program.icon, size: TouchIcon.programMark)
                 .foregroundStyle(Color(look.textSecondary))
-                .frame(width: 28, height: 28)
+                .frame(width: slot, height: TerminalRowMeasure.markHeight)
             VStack(alignment: .leading, spacing: 2) {
                 // At an accessibility size the age goes under the title, which may then take two lines, so neither is cut to nothing.
                 let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Look.Space.s))
@@ -40,8 +42,9 @@ struct TerminalRow: View {
                 if let wants = row.wants { AttentionLine(wants: wants).padding(.top, 2) }
             }
         }
-        .padding(.vertical, Look.Space.s)
-        .frame(minHeight: Look.Size.bar, alignment: .top)
+        .padding(.horizontal, ThreadRowMeasure.inset)
+        .padding(.vertical, ThreadRowMeasure.vertical)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .topLeading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
@@ -109,29 +112,42 @@ struct AttentionLine: View {
     }
 }
 
-/// A sandbox's head: its channel, small, over its thread's title.
+/// A sandbox's head, as Home's sections' heads are drawn: its thread's title in the strong label on the rows' words' line, its channel
+/// quiet after it, a section head's height, on the page's ground.
 struct SandboxHead: View {
     let group: CloudTerminalsModel.Group
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
+    @ScaledMetric(relativeTo: .body) private var height = ThreadRowMeasure.sectionHead
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            if let channel = group.channelSaid {
-                Text(channel.uppercased())
-                    .sailMono(.eyebrow)
-                    .foregroundStyle(Color(look.textTertiary))
-                    .lineLimit(1)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
             Text(group.title)
                 .sailText(.labelStrong)
                 .foregroundStyle(Color(look.text))
                 .lineLimit(dynamicType.isAccessibilitySize ? 3 : 1)
+            if let channel = group.channelSaid {
+                Text(channel)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+            }
+            Spacer(minLength: 0)
         }
         .textCase(nil)
-        .padding(.vertical, Look.Space.xs)
+        .padding(.leading, ThreadRowMeasure.words(slot: slot))
+        .padding(.trailing, ThreadRowMeasure.inset)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .background(Color(look.ground))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(group.said)
         .accessibilityAddTraits(.isHeader)
     }
+}
+
+/// A terminal row's own measure: its program's mark stands in a box as tall as the title's first line.
+enum TerminalRowMeasure {
+    static let markHeight = 22.0
 }

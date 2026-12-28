@@ -4,7 +4,7 @@ import SailTouchLook
 import SwiftUI
 
 /// The block where an agent started sub-threads, in its message's text column: a small head ("2 sub-threads · 1 working"), then a
-/// row for each between hairlines, its state's glyph, its title, its agent's mark, a short state ("6 min" while it works, "Done")
+/// row for each, no rule between them, its state's glyph, its title, its agent's mark, a short state ("6 min" while it works, "Done")
 /// and a chevron. A press opens the sub-thread; its menu also takes it over.
 public struct SpawnBlockView: View {
     private let facts: SpawnFacts
@@ -26,18 +26,12 @@ public struct SpawnBlockView: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .padding(.bottom, SpawnRowMeasure.headGap)
                 .accessibilityAddTraits(.isHeader)
-            hairline
             ForEach(facts.rows) { row in
                 SpawnRow(row: row, inspect: { inspect(row.id) }, takeOver: { takeOver(row.id) })
-                hairline
             }
         }
         .padding(.leading, indent)
         .accessibilityElement(children: .contain)
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
     }
 
     /// The block's head: how many sub-threads it lists and how many of them work, unsaid at none.
@@ -87,7 +81,7 @@ struct SpawnRow: View {
             .frame(minHeight: SpawnRowMeasure.height)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SpawnRowStyle())
+        .buttonStyle(.row(.reaching))
         .disabled(row.pending)
         .contextMenu {
             if !row.pending {
@@ -102,15 +96,5 @@ struct SpawnRow: View {
         .accessibilityActions {
             if row.takesOver { Button(SubThreadWords.takeOver, action: takeOver) }
         }
-    }
-}
-
-/// A sub-thread's row pressed: the pressed fill under it, edge to edge of its hairlines.
-private struct SpawnRowStyle: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color(look.fillPressed) : .clear)
     }
 }

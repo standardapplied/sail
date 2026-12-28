@@ -5,7 +5,8 @@ import SwiftUI
 /// Inbox's rows answer with the same buttons, and the phone's one full-width primary is the primary across the width (the guided
 /// sign-in's Continue in browser, the welcome's). The primary is turned over to ink and pressed in `inverse-pressed`, never flare, a
 /// card's lead and a screen's alike (owner, 24 Dec). Each kind means here what it means on the Mac. What it holds is tinted its ink, so
-/// a ``BusyLabel``'s spinner turns in the words' own colour, on a fill or on a disabled primary's well alike.
+/// a ``BusyLabel``'s spinner turns in the words' own colour, on a fill or on a disabled primary's well alike. Inside a pressable row it
+/// answers its own touch and the row shows no press (``SwiftUI/View/claimsTouch()``).
 public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
@@ -32,6 +33,7 @@ public struct CardButtonStyle: ButtonStyle {
             }
             .opacity(isEnabled || stilled ? 1 : Look.dim)
             .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
+            .claimsTouch()
     }
 
     /// A primary that cannot be pressed is drawn as the design's disabled primary, `well-2` under `ink-3`, never a dimmed ink.

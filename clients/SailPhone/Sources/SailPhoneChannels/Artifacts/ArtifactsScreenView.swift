@@ -79,7 +79,7 @@ public struct ArtifactsScreenView: View {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
                     Button { shell?.push(.artifact(row.id)) } label: { ArtifactListRow(row: row).equatable() }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.row)
                         .disabled(row.deleting)
                         .contextMenu { menu(row) }
                 }
@@ -90,8 +90,9 @@ public struct ArtifactsScreenView: View {
                             Text(Said.tryAgain).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text))
                         }
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                 } else if more {
                     TouchSkeletonRows([.page(glyph: true), .page(glyph: true)])
                         .padding(.horizontal, Look.Space.xl)

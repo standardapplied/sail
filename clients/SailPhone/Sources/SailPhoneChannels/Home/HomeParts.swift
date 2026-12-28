@@ -9,7 +9,7 @@ enum HomeMeasure {
     static let tileWidth = 112.0
     static let tileGap = Look.Space.s
     static let tileGlyphRow = 22.0
-    static let headHeight = 52.0
+    static let headHeight = ThreadRowMeasure.sectionHead
     static let foldTarget = Look.Size.bar
     /// A mark in a one-line row's leading slot: an agent's square.
     static let rowMark = Look.Size.tileS
@@ -129,7 +129,7 @@ struct HomeSectionHead: View {
                 .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .accessibilityLabel(HomeWords.title(of: section))
             .accessibilityAddTraits(open == nil ? [.isHeader] : [.isHeader, .isButton])
             .accessibilityIdentifier("home-section-" + section.rawValue)
@@ -303,7 +303,7 @@ struct HomeFailedRow: View {
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .disabled(action == nil)
         .accessibilityElement(children: .combine)
     }
@@ -329,7 +329,7 @@ struct HomeShowAllRow: View {
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words)
         .accessibilityAddTraits(.isButton)

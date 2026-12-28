@@ -133,7 +133,7 @@ private struct SinceRow: View {
                 ChangeMark(mark: file.mark)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([file.name, file.said, file.folder].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)

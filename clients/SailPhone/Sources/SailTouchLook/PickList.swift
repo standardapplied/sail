@@ -13,10 +13,25 @@ public extension View {
             .background(Color(ground))
     }
 
-    /// Dresses one row of a pick list on `ground`.
+    /// Dresses one row of a pick list on `ground`: words alone, inset as a page's are.
     func pickRow(on ground: RGB) -> some View {
         listRowSeparator(.hidden)
             .listRowBackground(Color(ground))
-            .listRowInsets(EdgeInsets(top: 0, leading: Look.Space.l, bottom: 0, trailing: Look.Space.l))
+            .listRowInsets(EdgeInsets(top: 0, leading: PickList.inset, bottom: 0, trailing: PickList.inset))
     }
+
+    /// Dresses one row of a pick list that is pressed to choose it: edge to edge of the list, so its press (``RowPress``) stands in
+    /// from the sheet's edges as a page's rows' does; its label keeps ``PickList/inset`` at its sides itself. `id` names its press for a
+    /// frame.
+    func pickButton(on ground: RGB, id: String? = nil) -> some View {
+        buttonStyle(.row(id: id))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color(ground))
+            .listRowInsets(EdgeInsets())
+    }
+}
+
+/// A pick list's measure: the inset of its rows' words from the sheet's edges.
+public enum PickList {
+    public static let inset = Look.Space.l
 }

@@ -86,7 +86,7 @@ private struct DrawerPlace: View {
             .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(DrawerPress())
+        .buttonStyle(.row(id: "drawer-" + destination.title.lowercased()))
         .accessibilityLabel(destination.title)
         .accessibilityIdentifier("drawer-" + destination.title.lowercased())
     }

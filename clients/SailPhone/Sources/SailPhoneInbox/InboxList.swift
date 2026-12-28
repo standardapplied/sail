@@ -75,12 +75,13 @@ struct InboxList: View {
     }
 
     private func line(_ row: InboxRowLook) -> some View {
-        InboxRow(row: row, selected: panel.chosen == row.id, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, settle: { settle($0, on: row.id) }, resolve: { note in
+        InboxRow(row: row, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, settle: { settle($0, on: row.id) }, resolve: { note in
             switch note {
             case .refused: panel.discard(row.id)
             case .unconfirmed: panel.again(row.id)
             }
         })
+        .rowPress(rest: panel.chosen == row.id ? .chosen : .bare, id: "inbox.row." + row.id, opens: !row.pending)
         .onTapGesture { if !row.pending { feed.open(row.id) } }
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing, allowsFullSwipe: row.swipe.firm != nil) {
@@ -105,9 +106,7 @@ struct InboxList: View {
         }
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
-        .listRowSeparatorTint(Color(look.separator))
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+        .listRowSeparator(.hidden)
         .accessibilityIdentifier("inbox.row.\(row.id)")
     }
 
@@ -208,7 +207,6 @@ private struct SkeletonRows: View {
                 .foregroundStyle(Color(look.fillWellStrong))
                 .padding(.horizontal, Look.Space.l)
                 .padding(.vertical, Look.Space.l)
-                .overlay(alignment: .bottom) { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) }
             }
             Spacer(minLength: 0)
         }

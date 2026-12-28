@@ -128,7 +128,7 @@ struct SandboxScreen: View {
                     Button { open(row.kind) } label: {
                         TouchCardRow(row.title, value: row.count, opens: true) { TouchCardGlyph(row.kind == .files ? .folder : .terminals) }
                     }
-                    .buttonStyle(TouchCardPress())
+                    .buttonStyle(.row(.card))
                     .accessibilityIdentifier("sandbox-\(row.kind == .files ? "files" : "terminals")")
                 }
                 if let kept, KeptRow.drawn(kept) {
@@ -226,7 +226,7 @@ private struct KeptRow: View {
             TouchCardRow(CheckpointWords.row, detail: detail, opens: true) { TouchCardGlyph(.routine) }
                 .redacted(reason: reading ? .placeholder : [])
         }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(.row(.card))
         .accessibilityIdentifier("sandbox-kept")
     }
 }

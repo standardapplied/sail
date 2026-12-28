@@ -41,9 +41,8 @@ struct NewThreadChooser<Item: Identifiable, Row: View>: View {
                 } label: {
                     ChooserLine(chosen: chosen) { row(item, chosen) }
                 }
-                .buttonStyle(.plain)
+                .pickButton(on: look.surface, id: "pick-\(item.id)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
-                .pickRow(on: look.surface)
             }
             .pickList(on: look.surface)
         }
@@ -70,6 +69,7 @@ private struct ChooserLine<Content: View>: View {
                 .opacity(chosen ? 1 : 0)
                 .accessibilityHidden(true)
         }
+        .padding(.horizontal, PickList.inset)
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
     }

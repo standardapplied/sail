@@ -259,7 +259,7 @@ struct ChangedRow: View {
                 ChangeMark(mark: file.mark)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .disabled(!opens)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([file.name, file.said, file.folder].filter { !$0.isEmpty }.joined(separator: ", "))
@@ -304,7 +304,7 @@ private struct EntryRow: View, Equatable {
                 if item.kind == .folder { Chevron() }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .disabled(item.kind == .brokenLink || item.kind == .other)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.kind == .folder ? "\(item.name), folder" : item.name)
@@ -335,7 +335,7 @@ private struct FoundRows: View {
                 Button { open(file.path) } label: {
                     PageRow(symbol: .document, title: file.name, detail: file.folder.isEmpty ? nil : file.folder) { EmptyView() }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("files-found-row")
@@ -360,7 +360,7 @@ private struct ShowAll: View {
                 .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityIdentifier("files-show-all")
     }
 }

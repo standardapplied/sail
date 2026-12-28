@@ -63,7 +63,7 @@ struct EarlierRow: View, Equatable {
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(["Earlier", words].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(open ? "Shown" : "Folded")

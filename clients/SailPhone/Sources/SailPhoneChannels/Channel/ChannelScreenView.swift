@@ -174,7 +174,7 @@ public struct ChannelScreenView: View {
     private var bar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Button { menu = true } label: { ChannelHead(name: channel.name, view: shown == .board ? TaskWords.board : ChannelPageWords.threads) }
-                .buttonStyle(ChannelHeadPress())
+                .buttonStyle(DimPress())
                 .accessibilityLabel("# " + channel.name)
                 .accessibilityValue(shown == .board ? TaskWords.board : ChannelPageWords.threads)
                 .accessibilityHint("Shows the channel’s menu")
@@ -305,7 +305,7 @@ public struct ChannelScreenView: View {
         switch line.facts.key {
         case let .thread(id):
             Button { shell?.push(.thread(id)) } label: { ChannelRowView(line: line).equatable() }
-                .buttonStyle(.plain)
+                .buttonStyle(.row(id: "channel-thread-" + id))
         case let .starting(client):
             ChannelRowView(line: line).equatable()
                 .opacity(Look.dim)
@@ -323,8 +323,9 @@ public struct ChannelScreenView: View {
                 Text(action).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text))
             }
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
     }
 
     private func message(_ title: String, _ words: String, action: String?, perform: @escaping () -> Void) -> some View {
@@ -370,12 +371,5 @@ private struct ChannelHead: View {
         }
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// The head pressed: dimmed while held, as the system's bar items are.
-private struct ChannelHeadPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }

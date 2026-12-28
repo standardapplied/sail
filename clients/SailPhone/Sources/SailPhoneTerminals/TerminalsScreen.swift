@@ -152,35 +152,38 @@ struct TerminalList: View {
     private func rows(_ model: CloudTerminalsModel) -> some View {
         List {
             ForEach(model.groups) { group in
-                Section {
-                    ForEach(group.rows) { row in
-                        Button { open(row.id) } label: { TerminalRow(row: row) }
-                            .buttonStyle(.plain)
-                            .listRowBackground(rowBackground(row))
-                            .listRowSeparatorTint(Color(look.separator))
-                            .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
-                                    .tint(Color(look.error))
-                            }
-                            .contextMenu {
-                                Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
-                            }
-                    }
-                } header: {
-                    SandboxHead(group: group)
+                SandboxHead(group: group)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color(look.ground))
+                    .listRowSeparator(.hidden)
+                ForEach(group.rows) { row in
+                    Button { open(row.id) } label: { TerminalRow(row: row) }
+                        .buttonStyle(.row(rest: chosen(row) ? .chosen : .bare, id: "terminal-row-" + row.session))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color(look.ground))
+                        .listRowSeparator(.hidden)
+                        .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                                .tint(Color(look.error))
+                        }
+                        .contextMenu {
+                            Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", systemImage: "pencil") }
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                        }
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await model.refresh()?.value }
         .accessibilityIdentifier("terminals-list")
     }
 
-    private func rowBackground(_ row: CloudTerminalsModel.Row) -> Color {
-        beside && shell?.path(of: .terminals).first == .terminal(row.id) ? Color(look.fillChosen) : Color(look.ground)
+    /// Whether `row` is the terminal shown beside the list.
+    private func chosen(_ row: CloudTerminalsModel.Row) -> Bool {
+        beside && shell?.path(of: .terminals).first == .terminal(row.id)
     }
 
     /// A terminal running a program asks first, as the Mac does; a bare shell closes at once.
@@ -212,11 +215,11 @@ struct NewSessionSheet: View {
                             Text(channel).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1)
                         }
                     }
+                    .padding(.horizontal, PickList.inset)
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .pickRow(on: look.surfacePop)
+                .pickButton(on: look.surfacePop)
                 .accessibilityIdentifier("terminals-sandbox-" + group.id)
             }
             .pickList(on: look.surfacePop)

@@ -226,7 +226,7 @@ struct AcrossScreen: View {
                 LazyVStack(spacing: 0) {
                     ForEach(facts.rows) { line in
                         Button { shell?.push(.thread(line.id)) } label: { ThreadListRow(line: line).equatable() }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                     }
                     if facts.pageFailed {
                         HomeFailedRow(words: PanelWords.readFailed, action: Said.tryAgain) { feed?.retry(list.scopes.next) }

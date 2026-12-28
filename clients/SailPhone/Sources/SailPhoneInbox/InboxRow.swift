@@ -12,7 +12,6 @@ import SwiftUI
 /// row offers the buttons its kind can be settled with; under a write that failed, what became of it.
 struct InboxRow: View {
     let row: InboxRowLook
-    let selected: Bool
     let act: (InboxAct) -> Void
     let answer: (InboxAnswer) -> Void
     let settle: (InboxAskAction.Does) -> Void
@@ -62,7 +61,6 @@ struct InboxRow: View {
         .padding(.bottom, row.ask == nil ? Look.Space.m : Look.Space.l)
         .padding(.horizontal, Look.Space.l)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(selected ? Color(look.fillChosen) : .clear)
         .opacity(row.pending && !row.holdsButtons ? Look.dim : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -85,7 +83,8 @@ struct InboxRow: View {
 
 /// The actions of a row that settles what its item asks: the primary in ink and the next outlined, side by side, the rest under a
 /// ⋯ at the trailing end; the primary on a line of its own where they do not fit. Each is off while one is on its way, and the one on
-/// its way is busy in place, the ⋯ where it is one of those it holds (``AnswerButton``, the thread's card's own).
+/// its way is busy in place, the ⋯ where it is one of those it holds (``AnswerButton``, the thread's card's own). Each button presses
+/// alone; a touch between them is the row's.
 private struct AskActs: View {
     let ask: InboxRowLook.Ask
     let settle: (InboxAskAction.Does) -> Void
@@ -117,6 +116,7 @@ private struct AskActs: View {
             } label: {
                 MoreAnswersLabel(busy: ask.more.contains { $0 == ask.sending }, edged: false)
             }
+            .claimsTouch()
             .disabled(!ask.open)
             .tip(InboxWords.more)
             .accessibilityIdentifier("inbox.ask.more")
@@ -156,6 +156,7 @@ private struct InlineActs: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                .claimsTouch()
                 .accessibilityIdentifier("inbox.snooze")
             }
         }
@@ -179,6 +180,7 @@ private struct Note: View {
                 Text(note.resolution).sailText(.label).frame(minHeight: 36, alignment: .leading)
             }
             .buttonStyle(.borderless)
+            .claimsTouch()
             .accessibilityIdentifier("inbox.note.\(id).resolve")
         }
     }

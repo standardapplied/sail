@@ -145,6 +145,7 @@ struct ViewAgentButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .claimsTouch()
         .tip(PeopleWords.viewAgent)
         .accessibilityLabel(PeopleWords.viewAgent)
         .accessibilityIdentifier("members-view-agent")
@@ -240,7 +241,7 @@ private struct PeopleSheetList: View {
         }
     }
 
-    /// A row of the list's foot: a page of its own in the sheet; a hairline over the first.
+    /// A row of the list's foot: a page of its own in the sheet; a step of air over the first.
     private func addRow(_ page: AddPeoplePage, first: Bool) -> some View {
         NavigationLink(value: page) {
             HStack(spacing: PeopleMeasure.faceGap) {
@@ -256,8 +257,7 @@ private struct PeopleSheetList: View {
             .frame(minHeight: PeopleMeasure.rowHeight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .top) { if first { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) } }
+        .buttonStyle(.row(.reaching))
         .padding(.top, first ? Look.Space.s : 0)
         .accessibilityIdentifier(page.thread == nil ? "members-add" : "members-add-agents")
     }
@@ -288,6 +288,7 @@ private struct PeopleSheetList: View {
             }
             if company { ViewAgentButton { view(agent.id) } }
         }
+        .rowPress(.reaching, opens: desk != nil)
         .onTapGesture { if let desk { open(desk) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PeopleWords.spoken(

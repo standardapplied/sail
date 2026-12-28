@@ -1,6 +1,7 @@
 import SailPhoneComposition
 import SailPhoneDemoLaunch
 import SailPhoneShell
+import SailTouchLook
 import SailTouchTerminalDemo
 import SwiftUI
 
@@ -12,11 +13,15 @@ struct SailPhoneDemoApp: App {
     /// `-fake-terminal*`: the terminal surface alone, on a scripted shell, with no session.
     private let terminal: TerminalDemo?
     @State private var terminalModel: PhoneShellModel
+    /// `-press ID`: the row held down for the frame.
+    private let pressHeld: String?
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate
 
     init() {
         let terminal = TerminalDemo(arguments: CommandLine.arguments)
-        _composition = State(initialValue: DemoLaunch().composition())
+        let launch = DemoLaunch()
+        _composition = State(initialValue: launch.composition())
+        pressHeld = launch.pressHeld
         self.terminal = terminal
         _terminalModel = State(initialValue: terminal?.model() ?? PhoneShellModel())
     }
@@ -26,7 +31,7 @@ struct SailPhoneDemoApp: App {
             if let terminal {
                 PhoneShell(model: terminalModel, screens: terminal.screens)
             } else {
-                PhoneRoot(composition)
+                PhoneRoot(composition).environment(\.heldRow, pressHeld)
             }
         }
     }

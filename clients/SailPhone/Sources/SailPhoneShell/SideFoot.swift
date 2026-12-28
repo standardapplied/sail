@@ -13,20 +13,10 @@ struct PersonRow: View {
             PersonLabel(me: me)
                 .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
         }
-        .buttonStyle(SidePressStyle())
+        .buttonStyle(.row(.inPlace))
         .accessibilityLabel(me.person.name)
         .accessibilityHint("Opens settings")
         .accessibilityIdentifier("side-account")
-    }
-}
-
-/// A row of the side that shows it is held: the chosen fill under it while a finger is down.
-struct SidePressStyle: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
     }
 }
 

@@ -66,7 +66,7 @@ struct KnowledgeHistoryScreen: View {
         return Button { shell?.push(.knowledge(.version(file, shown))) } label: {
             KnowledgeVersionRow(row: row)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("knowledge-version-\(row.id)")

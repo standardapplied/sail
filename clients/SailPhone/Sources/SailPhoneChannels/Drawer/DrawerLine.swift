@@ -67,6 +67,7 @@ private struct ChannelLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .claimsTouch()
             .accessibilityLabel(open ? PanelWords.hideThreads : PanelWords.showThreads)
             .accessibilityHint(name)
             Button { panel.choose(id) } label: {
@@ -93,7 +94,7 @@ private struct ChannelLine: View {
             .disabled(pending)
         }
         .padding(.leading, Look.Space.xs)
-        .background(selected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .rowPress(.inPlace, rest: selected ? .chosen : .bare, id: "side-channel-" + name, opens: !pending)
         .contextMenu {
             Button("New thread", systemImage: "square.and.pencil") { panel.act(.newThread, on: id) }
             Button(open ? PanelWords.hideThreads : PanelWords.showThreads, systemImage: open ? "chevron.up" : "chevron.down") { panel.setOpen(id, !open) }
@@ -142,7 +143,7 @@ private struct ThreadLine: View {
             .buttonStyle(.plain)
             if facts.children > 0, level < ChannelsPanelModel.deepest { fold }
         }
-        .background(selected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .rowPress(.inPlace, rest: selected ? .chosen : .bare, id: "side-thread-" + facts.row.title)
         .contextMenu {
             if facts.offer == nil {
                 let item: ChannelsPanelModel.ThreadItem = facts.done ? .reopen : .markDone
@@ -180,6 +181,7 @@ private struct ThreadLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .claimsTouch()
         .accessibilityLabel(expanded ? PanelWords.collapse : PanelWords.expand)
         .accessibilityValue(needsYouBelow ? "\(facts.children) sub-threads, \(NeedsYouWords.said)" : "\(facts.children) sub-threads")
     }
@@ -197,7 +199,7 @@ private struct NoteLine: View {
                 Skeleton().accessibilityLabel(note.words)
             } else if note.press != nil {
                 Button { panel.press(note) } label: { words }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row(.inPlace))
             } else {
                 words
             }

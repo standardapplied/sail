@@ -84,7 +84,7 @@ private struct SettingsPage: View {
                 PersonAvatar(name: model.name, side: TouchCard.avatar)
             }
         }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(.row(.card, id: "settings-account"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(UserMenuContent.Item.account.rawValue)
         .accessibilityValue(model.name)
@@ -109,7 +109,7 @@ private struct SettingsPage: View {
                 .accessibilityIdentifier("settings-notifications")
         } else {
             Button { pressNotifications(tap) } label: { row.animation(.linear(duration: Look.Timing.fade), value: asking) }
-                .buttonStyle(TouchCardPress())
+                .buttonStyle(.row(.card))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(SettingsWords.notifications)
                 .accessibilityValue(asking ? SettingsWords.asking : model.noticesSaid ?? "")
@@ -131,7 +131,7 @@ private struct SettingsPage: View {
         Button { model.ask(.changeServer) } label: {
             TouchCardRow(AccountPage.controlPlane, value: model.host, cut: .middle, opens: true) { TouchCardGlyph(.server) }
         }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(.row(.card))
         .disabled(!model.canLeave)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AccountPage.controlPlane)
@@ -169,7 +169,7 @@ private struct SettingsPage: View {
             }
             .animation(.linear(duration: Look.Timing.fade), value: busy)
         }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(.row(.card))
         .disabled(!model.canLeave && !busy)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(busy ? SettingsWords.signingOut : UserMenuContent.Item.signOut.rawValue)

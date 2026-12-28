@@ -2,18 +2,17 @@ import SailPanels
 import SailTouchLook
 import SwiftUI
 
-/// What the list says before it has rows, as the Mac's Terminals panel says it (DESIGN-SYSTEM.md section 3.6, Loading): nothing for 150 ms,
-/// then a sandbox's head and two sessions as skeleton rows, and from 3 s a line saying what it waits on.
+/// What the list says before it has rows (DESIGN-SYSTEM.md section 3.6, Loading): nothing for 150 ms, then a sandbox's head and two
+/// terminals as skeleton rows on the list's own measures (Home's lines, as ``SandboxHead`` and ``TerminalRow`` stand), so the rows
+/// arrive where their skeleton stood; from 3 s a line saying what it waits on.
 struct TerminalsLoading: View {
-    /// A sandbox's sub-head and two sessions one level in, the Cloud being read.
-    static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
+    /// A sandbox's head and two of its terminals.
+    static let reading: [TouchSkeletonRow] = [.sectionHead, .thread, .thread]
     /// The skeleton showed, so the content after it fades in.
     let shown: () -> Void
 
     var body: some View {
-        TouchLoader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, shown: shown)
-            .padding(.horizontal, Look.Space.l)
-            .padding(.top, Look.Space.s)
+        TouchLoader(rows: Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, shown: shown)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("terminals-loading")
     }

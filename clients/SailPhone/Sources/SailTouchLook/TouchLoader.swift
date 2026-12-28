@@ -42,6 +42,7 @@ public struct TouchSkeletonRows: View {
                 .frame(height: SkeletonMeasure.height(design))
         case .thread: ThreadRowSkeleton(index: index)
         case .head: HeadSkeleton()
+        case .sectionHead: SectionHeadSkeleton()
         case .authored: AuthoredRowSkeleton(index: index)
         case .unmarked: ThreadRowSkeleton(index: index, marked: false)
         }

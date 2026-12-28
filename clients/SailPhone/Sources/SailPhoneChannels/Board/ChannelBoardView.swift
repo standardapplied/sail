@@ -124,8 +124,9 @@ struct ChannelBoardView: View {
                             Text(Said.tryAgain).sailText(.small.weighted(.semibold)).foregroundStyle(Color(look.text))
                         }
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                 } else if let token = page.paging {
                     TouchSkeletonRows(rows: BoardScreen.paging)
                         .task(id: token) { session.store.moreCards() }
@@ -143,7 +144,7 @@ struct ChannelBoardView: View {
         case let .head(stage, count, open):
             if let open {
                 Button { doneOpen.toggle() } label: { BoardStageHead(stage: stage, count: count) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                     .accessibilityValue(open ? "Shown" : "Folded")
                     .accessibilityIdentifier("board-done")
             } else {
@@ -151,7 +152,7 @@ struct ChannelBoardView: View {
             }
         case let .card(row):
             Button { shell?.push(.thread(row.id)) } label: { BoardRow(row: row).equatable() }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
                 .accessibilityIdentifier("board-row")
         case let .fold(count):
             Button { doneOpen = true } label: {
@@ -162,7 +163,7 @@ struct ChannelBoardView: View {
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .accessibilityIdentifier("board-show-done")
         }
     }
