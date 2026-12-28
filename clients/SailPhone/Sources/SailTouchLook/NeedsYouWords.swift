@@ -13,10 +13,20 @@ public struct NeedsYouWords: View {
     public init() {}
 
     public var body: some View {
-        Text(Self.said)
-            .sailText(.small.weighted(.medium))
-            .foregroundStyle(Color(look.accent))
+        Self.text(look)
+            .sailText(.small)
             .lineLimit(1)
             .fixedSize()
+    }
+
+    /// The words as text in `look`'s flare and medium weight, to lead a line ``leading(_:then:)`` composes.
+    public static func text(_ look: Look) -> Text {
+        Text(said).fontWeight(.medium).foregroundStyle(Color(look.accent))
+    }
+
+    /// One line led by the words, then " · " and `rest` in the secondary ink, which a row cuts at its end.
+    public static func leading(_ look: Look, then rest: String) -> Text {
+        let secondary = Color(look.textSecondary)
+        return Text("\(text(look))\(Text(" · ").foregroundStyle(secondary))\(Text(rest).foregroundStyle(secondary))")
     }
 }
