@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionFoundationsTests {
     private let runnersLine = "GET /v1/runners", skillsLine = "GET /v1/skills"
-    private let mineLine = "GET /v1/me/skills", connectorsLine = "GET /v1/connectors"
+    private let mineLine = "GET /v1/me/skills", connectorsLine = "GET /v1/connectors", myConnectorsLine = "GET /v1/me/connectors"
 
     private func count(_ bench: Bench, _ line: String) -> Int {
         bench.desk.requests.withLock { $0.filter { $0 == line }.count }
@@ -22,14 +22,16 @@ import Testing
         let stream = try await bench.launch()
         let token = bench.store.showFoundations(Set(Foundation.allCases))
         #expect(bench.store.foundations.runners == .reading && bench.store.foundations.skills == .reading)
-        let reads = try await bench.asked(together: [runnersLine, skillsLine, mineLine, connectorsLine])
+        let reads = try await bench.asked(together: [runnersLine, skillsLine, mineLine, connectorsLine, myConnectorsLine])
         reads[runnersLine]?.answer(try Wire.answer("runners", seq: 1))
         reads[skillsLine]?.answer(try Wire.answer("skills", seq: 1))
         reads[mineLine]?.answer(try Wire.answer("me-skills", seq: 1))
         reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 1))
+        reads[myConnectorsLine]?.answer(try Wire.answer("me-connectors", seq: 1))
         await bench.until {
             let held = bench.store.foundations
-            return held.runners?.value != nil && held.skills?.value != nil && held.personalSkills?.value != nil && held.connectors?.value != nil
+            let connectors = held.connectors?.value != nil && held.personalConnectors?.value != nil
+            return held.runners?.value != nil && held.skills?.value != nil && held.personalSkills?.value != nil && connectors
         }
         return (bench, stream, token)
     }
@@ -49,6 +51,7 @@ import Testing
         #expect(bench.store.foundations.skills?.value?.map(\.name) == ["Release Notes"])
         #expect(bench.store.foundations.personalSkills?.value?.map(\.name) == ["PR Checklist"], "the person's own, beside the company's")
         #expect(bench.store.foundations.connectors?.value?.map(\.name) == ["Ops Linear", "Company Stripe"])
+        #expect(bench.store.foundations.personalConnectors?.value?.map(\.name) == ["Bob GitHub"], "the person's own, beside the company's")
         let skills = bench.store.showFoundations([.skills])
         bench.store.hideFoundations(configure)
         bench.store.hideFoundations(configure)
@@ -124,23 +127,26 @@ import Testing
         bench.store.reconnectNow()
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 9))
         bench.clock.advance(by: SessionStore.agentsFloor)
-        let again = try await bench.asked(together: [runnersLine, skillsLine, mineLine, connectorsLine])
+        let again = try await bench.asked(together: [runnersLine, skillsLine, mineLine, connectorsLine, myConnectorsLine])
         #expect(bench.store.foundations.runners?.value?.count == 2, "shown meanwhile as it was")
         again[runnersLine]?.answer(try Wire.answer("runners-empty", seq: 9))
         await bench.until { bench.store.foundations.runners?.value?.isEmpty == true }
         bench.store.hideFoundations(token)
     }
 
-    /// W1: a connector's `foundations.changed` reads the connectors again, and nothing else, while a page shows them.
+    /// W1: a connector's `foundations.changed` reads the connectors again (it does not say whose, so the person's own too), and
+    /// nothing else, while a page shows them.
     @Test func aConnectorChangedReadsTheConnectorsAgain() async throws {
         let (bench, stream, token) = try await shown()
         stream.write(try Wire.frame("foundations-changed-connector", id: 50))
         await bench.until { bench.store.cursor == Cursor(50) }
-        #expect(await floorsWaited(bench, 1))
+        #expect(await floorsWaited(bench, 2))
         bench.clock.advance(by: SessionStore.agentsFloor)
-        try await bench.asked(connectorsLine).answer(try Wire.answer("connectors-list", seq: 51) { $0["connectors"] = [] })
+        let reads = try await bench.asked(together: [connectorsLine, myConnectorsLine])
+        reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 51) { $0["connectors"] = [] })
+        reads[myConnectorsLine]?.answer(try Wire.answer("me-connectors", seq: 51))
         await bench.until { bench.store.foundations.connectors?.value?.isEmpty == true && bench.store.running == 1 }
-        #expect(count(bench, connectorsLine) == 2 && count(bench, skillsLine) == 1 && count(bench, runnersLine) == 1)
+        #expect(count(bench, connectorsLine) == 2 && count(bench, myConnectorsLine) == 2 && count(bench, skillsLine) == 1 && count(bench, runnersLine) == 1)
         bench.store.hideFoundations(token)
     }
 
@@ -151,9 +157,11 @@ import Testing
         stream.write(try Wire.frame("foundations-changed-connector", id: 50) { (data: inout [String: Any]) in data["object"] = ["id": "00000000-0000-7000-8000-000000000163", "kind": "integration"] })
         stream.write(try Wire.frame("foundations-changed-connector", id: 51))
         await bench.until { bench.store.cursor == Cursor(51) }
-        #expect(await floorsWaited(bench, 1), "the connector's change alone waits out the floor")
+        #expect(await floorsWaited(bench, 2), "the connector's change alone waits out the floor, for both lists of connectors")
         bench.clock.advance(by: SessionStore.agentsFloor)
-        try await bench.asked(connectorsLine).answer(try Wire.answer("connectors-list", seq: 52))
+        let reads = try await bench.asked(together: [connectorsLine, myConnectorsLine])
+        reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 52))
+        reads[myConnectorsLine]?.answer(try Wire.answer("me-connectors", seq: 52))
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.requests.withLock { $0.filter { $0.hasSuffix("integrations") } }.isEmpty, "no app reads /v1/integrations")
         #expect(count(bench, connectorsLine) == 2 && count(bench, skillsLine) == 1 && count(bench, runnersLine) == 1 && count(bench, mineLine) == 1)

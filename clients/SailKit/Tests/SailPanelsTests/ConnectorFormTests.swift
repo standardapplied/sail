@@ -1,0 +1,266 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+import SailPanels
+import SailSession
+import Testing
+
+private let admin = AgentsStanding(admin: true, writes: true)
+private let member = AgentsStanding(admin: false, writes: true)
+private let viewer = AgentsStanding(admin: false, writes: false)
+
+private func catalog() throws -> PluginCatalog {
+    try ConfigurePanelModelTests.read(.pluginCatalog, "plugins-catalog")
+}
+
+private func plugin(_ id: String) throws -> Plugin {
+    try #require(try catalog().plugins.first { $0.id == id })
+}
+
+private func mcpConnector() throws -> Connector {
+    try ConfigurePanelModelTests.read(try .createConnector(ConnectorCreate(slug: "s", name: "n", provider: .customMCP), personal: false), "connector-mcp-created")
+}
+
+/// The form of a new or edited HTTP API or MCP server's connector, and the server's OAuth app: what may be chosen, what is valid, what
+/// changed, what is sent (only what changed on an edit; a key only where one is typed), and where a refusal lands.
+@Suite struct ConnectorFormTests {
+    @Test func whoseIsOfferedAsThePersonMay() {
+        #expect(ConnectorWhose.offered(standing: admin) == [.company, .channel(nil), .yours])
+        #expect(ConnectorWhose.offered(standing: member) == [.yours])
+        #expect(ConnectorWhose.offered(standing: viewer).isEmpty && ConnectorWhose.offered(standing: .unread("down")).isEmpty)
+        #expect(ConnectorWhose.offered([.known(.person)], standing: admin) == [.yours])
+        #expect(ConnectorWhose.channel("c").kind == .channel(nil) && ConnectorWhose.yours.kind == .yours && ConnectorWhose.yours.personal)
+        #expect([ConnectorWhose.company, .channel("c"), .yours].map(\.said) == ["Company", "A channel", "Yours"])
+    }
+
+    @Test func aSlugIsMadeOnceFromTheName() {
+        #expect(ConnectorDraft.slug(of: "Atlassian (Jira & Confluence)") == "atlassian-jira-confluence")
+        #expect(ConnectorDraft.slug(of: "  --Ünïcode API 2 -- ") == "n-code-api-2")
+        #expect(ConnectorDraft.slug(of: "!!!").isEmpty && ConnectorDraft.slug(of: String(repeating: "a", count: 80)).count == 64)
+    }
+
+    /// A preset's `config` is what a new connector starts from; the whole form is sent, its key as typed, whose by its route.
+    @Test func aNewConnectorFromAPresetSendsItsWholeForm() throws {
+        var draft = ConnectorDraft(new: .httpAPI, preset: try plugin("stripe"), standing: admin)
+        #expect(draft.name == "Stripe" && draft.hosts == "api.stripe.com" && draft.header == "Authorization" && draft.scheme == "Bearer")
+        #expect(draft.keyHint == "Stripe Restricted API Key (rk_live_... or rk_test_...)" && !draft.keySet)
+        #expect(draft.fields == [.name, .hosts, .header, .scheme, .key] && draft.offered == [.company, .channel(nil), .yours])
+        draft.key = " rk_test_1 "
+        let saving = draft.save()
+        let write = try #require(saving)
+        let create = ConnectorCreate(
+            slug: "stripe", name: "Stripe", provider: .httpAPI, config: ConnectorConfig(allowedHosts: ["api.stripe.com"], authHeader: "Authorization", authScheme: "Bearer"),
+            credentials: ["token": "rk_test_1"]
+        )
+        #expect(write == .create(create, personal: false))
+        let twice = draft.save()
+        #expect(draft.step == .saving && !draft.saves && twice == nil, "one save at a time")
+        draft.unsent()
+        #expect(draft.step == .editing && draft.key == " rk_test_1 ", "a save that could not go keeps what was typed")
+        _ = draft.save()
+        draft.saved()
+        #expect(draft.step == .editing && draft.key.isEmpty, "the key is forgotten once sent")
+        let masked = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        draft.key = "typed-secret"
+        let typedSaid = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        let leaked = (masked + typedSaid).contains { $0.contains("typed-secret") || $0.contains("rk_test_1") }
+        #expect(!leaked, "the form never describes its key")
+        _ = draft.save()
+        draft.key = "typed-meanwhile"
+        draft.saved()
+        #expect(draft.key == "typed-meanwhile", "a key typed while a save went stays, to be sent next")
+    }
+
+    @Test func aChannelsNeedsItsChannelAndYoursGoesUnderMe() throws {
+        var draft = ConnectorDraft(new: .httpAPI, preset: try plugin("linear"), standing: admin)
+        draft.whose = .channel(nil)
+        #expect(!draft.valid)
+        draft.whose = .channel("ops")
+        guard case let .create(create, personal)? = draft.save() else { Issue.record("not a create"); return }
+        #expect(create.channelID == "ops" && create.scope == .channel && !personal)
+        #expect(create.config?.authScheme == "", "Linear's scheme, set empty on purpose, is sent as it is")
+        var mine = ConnectorDraft(new: .httpAPI, preset: try plugin("github"), standing: member)
+        #expect(mine.whose == .yours)
+        guard case let .create(own, isMine)? = mine.save() else { Issue.record("not a create"); return }
+        #expect(isMine && own.scope == nil && own.config?.defaultHeaders == ["Accept": "application/vnd.github+json"], "what the form does not show is kept")
+    }
+
+    @Test func aCustomOneIsNamedByThePersonAndAnMCPServerNeedsAnHTTPSAddress() throws {
+        var api = ConnectorDraft(new: .httpAPI, preset: try plugin("custom-http-api"), standing: member)
+        #expect(api.name.isEmpty && !api.valid && !api.holdsUnsaved)
+        api.name = "Pricing"
+        #expect(!api.valid, "an HTTP API needs a host")
+        api.hosts = "api.pricing.example, eu.pricing.example\nus.pricing.example"
+        #expect(api.valid && api.hostList == ["api.pricing.example", "eu.pricing.example", "us.pricing.example"] && api.holdsUnsaved)
+        var mcp = ConnectorDraft(new: .customMCP, preset: try plugin("custom-mcp"), standing: member)
+        mcp.name = "Linear MCP"
+        #expect(mcp.fields == [.name, .address, .key])
+        mcp.address = "http://mcp.example.com"
+        #expect(!mcp.valid)
+        mcp.address = "https://mcp.example.com/sse"
+        guard case let .create(create, _)? = mcp.save() else { Issue.record("not a create"); return }
+        #expect(create.config == ConnectorConfig(url: "https://mcp.example.com/sse", authHeader: "Authorization", authScheme: "Bearer") && create.credentials == nil)
+        let bare = ConnectorDraft(new: .httpAPI, standing: viewer)
+        #expect(!bare.allowed && bare.offered.isEmpty)
+    }
+
+    /// An edit sends only what changed; a key set is said Set, never shown, and sent only where a new one is typed.
+    @Test func anEditSendsOnlyWhatChanged() throws {
+        let connector = try mcpConnector()
+        var draft = ConnectorDraft(editing: connector, standing: admin)
+        #expect(draft.keySet && draft.key.isEmpty && draft.address == "https://mcp.linear.app/sse" && draft.slug == "linear-mcp")
+        #expect(!draft.changed && !draft.saves && !draft.holdsUnsaved)
+        draft.name = "Linear Issues MCP"
+        let renamed = draft.save()
+        #expect(renamed == .change(connector.id, ConnectorChange(name: "Linear Issues MCP"), personal: false))
+        draft.saved()
+        var keyed = ConnectorDraft(editing: connector, standing: admin)
+        keyed.key = "new-key"
+        let rekeyed = keyed.save()
+        #expect(rekeyed == .change(connector.id, ConnectorChange(credentials: ["token": "new-key"]), personal: false))
+        var moved = ConnectorDraft(editing: connector, standing: admin)
+        moved.address = "https://mcp.linear.app/v2"
+        guard case let .change(_, change, _)? = moved.save() else { Issue.record("not a change"); return }
+        #expect(change.config?.url == "https://mcp.linear.app/v2" && change.name == nil && change.credentials == nil)
+        #expect(!ConnectorDraft(editing: connector, standing: member).allowed, "the company's is an admin's alone")
+    }
+
+    /// A key typed on an edit goes under the connector's own credential's name.
+    @Test func aKeyIsSentUnderTheConnectorsOwnCredential() throws {
+        let held = try mcpConnector()
+        let renamed = Connector(
+            id: held.id, slug: held.slug, name: held.name, provider: held.provider, scope: held.scope, status: held.status, config: held.config,
+            credentialKeys: ["api_key"], updatedAt: held.updatedAt
+        )
+        var draft = ConnectorDraft(editing: renamed, standing: admin)
+        draft.key = "k"
+        let sent = draft.save()
+        #expect(sent == .change(held.id, ConnectorChange(credentials: ["api_key": "k"]), personal: false))
+    }
+
+    /// Someone else's change read while the form is open: what the person did not touch takes it; what they both changed is said, and
+    /// a save asks before replacing it.
+    @Test func someoneElsesChangeIsTakenOrSaidBeforeItIsReplaced() throws {
+        let held = try mcpConnector()
+        func changed(name: String, url: String) -> Connector {
+            Connector(
+                id: held.id, slug: held.slug, name: name, provider: held.provider, scope: held.scope, status: held.status,
+                config: ConnectorConfig(url: url, authHeader: "Authorization", authScheme: "Bearer"), credentialKeys: held.credentialKeys,
+                updatedAt: Date(timeIntervalSince1970: 2_000_000_000), updatedBy: "bob"
+            )
+        }
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(draft.notice == nil && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
+        let sent = draft.save()
+        #expect(sent == .change(held.id, ConnectorChange(name: "Mine"), personal: false), "their address is not sent back")
+        draft.saved()
+        var clash = ConnectorDraft(editing: held, standing: admin)
+        clash.address = "https://mine.example/sse"
+        clash.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(clash.notice == "bob changed this." && clash.address == "https://mine.example/sse")
+        let held0 = clash.save()
+        #expect(held0 == nil, "not without the person's word")
+        let replaced = clash.save(replacing: true)
+        guard case let .change(_, change, _)? = replaced else { Issue.record("not sent"); return }
+        #expect(change.config?.url == "https://mine.example/sse" && clash.notice == nil)
+        var same = ConnectorDraft(editing: held, standing: admin)
+        same.arrived(held)
+        #expect(same.notice == nil && !same.changed, "the same read changes nothing")
+    }
+
+    @Test func anOAuthConnectorIsEditedByItsNameAlone() throws {
+        let google = try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete")
+        var draft = ConnectorDraft(editing: google, standing: admin)
+        #expect(draft.fields == [.name] && draft.valid)
+        draft.name = "Google"
+        let renamed = draft.save()
+        #expect(renamed == .change(google.id, ConnectorChange(name: "Google"), personal: false))
+    }
+
+    /// A refusal lands on the field it names, by its last part; one naming no field of the form, or none, is said under it.
+    @Test func aRefusalLandsOnItsField() throws {
+        var draft = ConnectorDraft(new: .httpAPI, preset: try plugin("stripe"), standing: admin)
+        _ = draft.save()
+        let fields = [FieldError(field: "config.allowed_hosts", message: "Not a public host."), FieldError(field: "slug", message: "Taken.")]
+        draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Invalid.", fieldErrors: fields)))
+        #expect(draft.refusals == [.hosts: "Not a public host.", .slug: "Taken."] && draft.refusal == nil && draft.step == .editing)
+        draft.hosts = "api.stripe.com, files.stripe.com"
+        #expect(draft.refusals == [.slug: "Taken."], "typing in a field lets its refusal go")
+        draft.name = "Stripe two"
+        #expect(draft.refusals.isEmpty, "the name makes the slug")
+        _ = draft.save()
+        draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Invalid.", fieldErrors: [FieldError(field: "weird", message: "Odd.")])))
+        #expect(draft.refusal == "Odd." && draft.refusals.isEmpty)
+        _ = draft.save()
+        draft.refused(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people.")))
+        #expect(draft.refusal == "Only an admin may manage people.")
+        _ = draft.save()
+        draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Whole.", fieldErrors: [FieldError(field: "url", message: "Bad address.")])))
+        #expect(draft.refusals == [.address: "Bad address."] && draft.refusal == nil)
+        #expect(["auth_header": ConnectorDraft.Field.header, "auth_scheme": .scheme, "credentials.token": .key, "channel_id": .channel, "name": .name].allSatisfy { ConnectorDraftFieldProbe.field($0.key) == $0.value })
+    }
+
+    @Test func theOAuthAppIsSetWithItsSecretWriteOnly() throws {
+        var draft = OAuthAppDraft(provider: .googleWorkspace, standing: admin)
+        #expect(draft.step == .reading && !draft.saves && !draft.holdsUnsaved)
+        draft.read(.success(try ConfigurePanelModelTests.read(.oauthApps, "connector-oauth-apps")))
+        #expect(draft.clientID == "sail-google-client-id" && draft.secretSet && draft.secret.isEmpty && draft.redirect == "https://sail.example.com")
+        draft.redirect = " "
+        #expect(draft.redirectRefusal == "Enter the address" && !draft.valid, "an address held is never blanked silently")
+        draft.redirect = "https://sail.example.com"
+        #expect(draft.redirectRefusal == nil)
+        #expect(!draft.changed && draft.deletes)
+        draft.secret = "new-secret"
+        let set = draft.save()
+        #expect(set == OAuthAppChange(clientID: "sail-google-client-id", clientSecret: "new-secret", redirectBaseURL: "https://sail.example.com"))
+        draft.saved(.failure(.refused(Refusal(code: .known(.invalidRequest), message: "No."))))
+        #expect(draft.refusal == "No." && draft.step == .editing && draft.secret == "new-secret")
+        _ = draft.save()
+        draft.unsent()
+        #expect(draft.step == .editing && draft.secret == "new-secret")
+        draft.unsent()
+        #expect(draft.step == .editing)
+        draft.secret = "newer"
+        #expect(draft.refusal == nil)
+        let reflected = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        let leaked = reflected.contains { $0.contains("newer") }
+        #expect(!leaked, "the form never describes its secret")
+        _ = draft.save()
+        draft.saved(.success(try ConfigurePanelModelTests.read(try .setOAuthApp(.googleWorkspace, OAuthAppChange(clientID: "x")), "connector-oauth-app-put")))
+        #expect(draft.secret.isEmpty && draft.step == .editing && !draft.changed)
+        let first = draft.delete(), second = draft.delete()
+        #expect(first && draft.step == .deleting && !second)
+        draft.deleted(.success(NoContent()))
+        #expect(draft.app == nil && draft.clientID.isEmpty && !draft.deletes)
+    }
+
+    @Test func aNewOAuthAppNeedsItsSecretAndOnlyAnAdminSetsOne() throws {
+        var draft = OAuthAppDraft(provider: .microsoft365, standing: admin)
+        draft.read(.success(try ConfigurePanelModelTests.read(.oauthApps, "connector-oauth-apps")))
+        #expect(draft.app == nil && !draft.deletes, "Google's app is not Microsoft's")
+        draft.clientID = "ms-client"
+        #expect(!draft.valid)
+        draft.secret = "s"
+        let set = draft.save()
+        #expect(set == OAuthAppChange(clientID: "ms-client", clientSecret: "s"))
+        draft.deleted(.failure(.unreachable("down")))
+        #expect(draft.refusal == SailError.unreachable("down").description)
+        var unread = OAuthAppDraft(provider: .googleWorkspace, standing: member)
+        unread.read(.failure(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people."))))
+        #expect(unread.unread == "Only an admin may manage people." && !unread.allowed)
+    }
+}
+
+/// The draft's field naming, reached through its refusal (the mapping is internal).
+private enum ConnectorDraftFieldProbe {
+    static func field(_ named: String) -> ConnectorDraft.Field? {
+        var draft = ConnectorDraft(new: .customMCP, standing: AgentsStanding(admin: true, writes: true))
+        draft.name = "n"
+        draft.address = "https://x.example"
+        _ = draft.save()
+        draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "m", fieldErrors: [FieldError(field: named, message: "x")])))
+        return draft.refusals.keys.first
+    }
+}

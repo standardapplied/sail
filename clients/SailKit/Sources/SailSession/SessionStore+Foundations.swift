@@ -2,9 +2,10 @@ import SailAPI
 
 /// The company's foundations a page of Configure lists, each read whole (WIRE.md 4o, 4x, 4y): the machines the person's work runs
 /// on (`GET /v1/runners`), the company's skills (`GET /v1/skills`) and the person's own beside them (`GET /v1/me/skills`), and its
-/// connectors and those of the person's channels (`GET /v1/connectors`).
+/// connectors and those of the person's channels (`GET /v1/connectors`) and the person's own beside them (`GET /v1/me/connectors`).
 public enum Foundation: CaseIterable, Hashable, Sendable {
     case runners, skills, personalSkills, connectors
+    case personalConnectors
 
     /// What a read of it, or the stream's word that it changed, tells a screen. A skill's `foundations.changed` does not say whose it
     /// is, so both kinds of skill are told by it.
@@ -13,6 +14,7 @@ public enum Foundation: CaseIterable, Hashable, Sendable {
         case .runners: .runners
         case .skills, .personalSkills: .skills
         case .connectors: .connectors
+        case .personalConnectors: .connectors
         }
     }
 
@@ -30,15 +32,18 @@ public struct Foundations: Equatable, Sendable {
     /// The person's own skills, held beside the company's under the same rules.
     public var personalSkills: PageRead<[Skill]>?
     public var connectors: PageRead<[Connector]>?
+    /// The person's own connectors, held beside the company's under the same rules.
+    public var personalConnectors: PageRead<[Connector]>?
 
     public init(
         runners: PageRead<[CompanyRunner]>? = nil, skills: PageRead<[Skill]>? = nil, personalSkills: PageRead<[Skill]>? = nil,
-        connectors: PageRead<[Connector]>? = nil
+        connectors: PageRead<[Connector]>? = nil, personalConnectors: PageRead<[Connector]>? = nil
     ) {
         self.runners = runners
         self.skills = skills
         self.personalSkills = personalSkills
         self.connectors = connectors
+        self.personalConnectors = personalConnectors
     }
 
     /// Whether `kind` was read and could not be, with nothing of it held.
@@ -48,6 +53,7 @@ public struct Foundations: Equatable, Sendable {
         case .skills: skills?.failure != nil
         case .personalSkills: personalSkills?.failure != nil
         case .connectors: connectors?.failure != nil
+        case .personalConnectors: personalConnectors?.failure != nil
         }
     }
 
@@ -57,6 +63,7 @@ public struct Foundations: Equatable, Sendable {
         case .skills: skills != nil
         case .personalSkills: personalSkills != nil
         case .connectors: connectors != nil
+        case .personalConnectors: personalConnectors != nil
         }
     }
 
@@ -67,6 +74,7 @@ public struct Foundations: Equatable, Sendable {
         case .skills: if skills?.value == nil { skills = .reading }
         case .personalSkills: if personalSkills?.value == nil { personalSkills = .reading }
         case .connectors: if connectors?.value == nil { connectors = .reading }
+        case .personalConnectors: if personalConnectors?.value == nil { personalConnectors = .reading }
         }
     }
 }
@@ -77,6 +85,7 @@ enum FoundationRead: Sendable {
     case skills([Skill])
     case personalSkills([Skill])
     case connectors([Connector])
+    case personalConnectors([Connector])
 
     var kind: Foundation {
         switch self {
@@ -84,6 +93,7 @@ enum FoundationRead: Sendable {
         case .skills: .skills
         case .personalSkills: .personalSkills
         case .connectors: .connectors
+        case .personalConnectors: .personalConnectors
         }
     }
 }
@@ -167,6 +177,7 @@ extension SessionStore {
         case .skills: .skills(try await client.send(.skills).skills)
         case .personalSkills: .personalSkills(try await client.send(.personalSkills).skills)
         case .connectors: .connectors(try await client.send(.connectors).connectors)
+        case .personalConnectors: .personalConnectors(try await client.send(.personalConnectors).connectors)
         }
     }
 
@@ -177,6 +188,7 @@ extension SessionStore {
         case let .skills(skills): foundations.skills = .read(skills)
         case let .personalSkills(skills): foundations.personalSkills = .read(skills)
         case let .connectors(connectors): foundations.connectors = .read(connectors)
+        case let .personalConnectors(connectors): foundations.personalConnectors = .read(connectors)
         }
         onChange(list.kind.changed)
     }
@@ -188,6 +200,7 @@ extension SessionStore {
         case .skills: if foundations.skills?.value == nil { foundations.skills = .failed(error) } else { return }
         case .personalSkills: if foundations.personalSkills?.value == nil { foundations.personalSkills = .failed(error) } else { return }
         case .connectors: if foundations.connectors?.value == nil { foundations.connectors = .failed(error) } else { return }
+        case .personalConnectors: if foundations.personalConnectors?.value == nil { foundations.personalConnectors = .failed(error) } else { return }
         }
         onChange(kind.changed)
     }

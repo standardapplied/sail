@@ -6,8 +6,6 @@ extension Route {
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
     package static let personalSkills = ["v1", "me", "skills"]
-    package static let connectors = ["v1", "connectors"]
-    package static let runners = ["v1", "runners"]
 }
 
 /// The company's people (`GET /v1/people`, WIRE.md 4n, I10): everyone signed in to it, in the order of their names.
@@ -478,125 +476,6 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The company's connectors and those of the channels the caller belongs to (`GET /v1/connectors`, WIRE.md 4y): never a person's own,
-/// and never a credential.
-public struct Connectors: Codable, Equatable, Sendable {
-    public let connectors: [Connector]
-
-    public init(connectors: [Connector]) {
-        self.connectors = connectors
-    }
-}
-
-/// A connector (WIRE.md 4y, 4x) as Connectors lists it: its name, what it reaches (its provider), whose it is (the company's or a
-/// channel's, and which channel), where it stands, and why its last check failed, where one did.
-public struct Connector: Codable, Equatable, Sendable, Identifiable {
-    /// What it reaches: an HTTP API through the host, Google Workspace or Microsoft 365 by OAuth, or an MCP server over HTTP.
-    public enum Provider: String, Sendable {
-        case httpAPI = "http_api"
-        case googleWorkspace = "google_workspace"
-        case microsoft365 = "microsoft_365"
-        case customMCP = "custom_mcp"
-    }
-
-    public enum Scope: String, Sendable {
-        case company, channel, person
-    }
-
-    /// Connected, or its OAuth grant lapsed and someone must sign in to it again (`needs_reauth`).
-    public enum Status: String, Sendable {
-        case connected
-        case needsReauth = "needs_reauth"
-    }
-
-    public let id: String
-    public let slug: String
-    public let name: String
-    public let provider: Open<Provider>
-    public let scope: Open<Scope>
-    public let channelID: String?
-    public let status: Open<Status>
-    public let lastError: String?
-
-    public init(
-        id: String, slug: String, name: String, provider: Open<Provider>, scope: Open<Scope>, channelID: String? = nil, status: Open<Status>,
-        lastError: String? = nil
-    ) {
-        self.id = id
-        self.slug = slug
-        self.name = name
-        self.provider = provider
-        self.scope = scope
-        self.channelID = channelID
-        self.status = status
-        self.lastError = lastError
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, slug, name, provider, scope, status
-        case channelID = "channel_id"
-        case lastError = "last_error"
-    }
-}
-
-/// The machines the caller's work runs on (`GET /v1/runners`, WIRE.md 4o): every Cloud runner of the company and the caller's own
-/// Macs, never another person's.
-public struct Runners: Codable, Equatable, Sendable {
-    public let runners: [CompanyRunner]
-
-    public init(runners: [CompanyRunner]) {
-        self.runners = runners
-    }
-}
-
-/// A runner (WIRE.md 4o) as Configure lists it: its name, Cloud or a person's Mac, whether it is reached, and how many of the sandboxes it may
-/// hold it holds.
-public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable {
-        case cloud = "cloud_incus"
-        case mac = "personal_mac"
-    }
-
-    /// Reached; not reached; reached and finishing the sandboxes it holds, taking no new one (W3).
-    public enum Status: String, Sendable {
-        case online, offline, draining
-    }
-
-    public let id: String
-    public let name: String
-    public let kind: Open<Kind>
-    public let status: Open<Status>
-    public let activeComputers: Int
-    public let maxComputers: Int
-    /// Its system and architecture as the runner reported them; empty until it connected once.
-    public let os: String?
-    public let arch: String?
-    /// When it was last heard from; none before its first heartbeat.
-    public let lastSeen: Date?
-
-    public init(
-        id: String, name: String, kind: Open<Kind>, status: Open<Status>, activeComputers: Int, maxComputers: Int, os: String? = nil, arch: String? = nil,
-        lastSeen: Date? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.kind = kind
-        self.status = status
-        self.activeComputers = activeComputers
-        self.maxComputers = maxComputers
-        self.os = os
-        self.arch = arch
-        self.lastSeen = lastSeen
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, name, kind, status, os, arch
-        case activeComputers = "active_computers"
-        case maxComputers = "max_computers"
-        case lastSeen = "last_seen"
-    }
-}
-
 /// What a `foundations.changed` tells (WIRE.md 4p, 4zr): that a routine, a skill, an agent's offer or a connector was made, changed or
 /// deleted, and which one, so a list of that kind is read again. Any other kind (a legacy integration's among them) is unknown, and
 /// reads nothing.
@@ -684,17 +563,5 @@ extension Endpoint where Response == Skills {
     /// The caller's own personal skills (`GET /v1/me/skills`, WIRE.md 4x, W2).
     public static var personalSkills: Self {
         Self(.get, Route.personalSkills)
-    }
-}
-
-extension Endpoint where Response == Connectors {
-    public static var connectors: Self {
-        Self(.get, Route.connectors)
-    }
-}
-
-extension Endpoint where Response == Runners {
-    public static var runners: Self {
-        Self(.get, Route.runners)
     }
 }

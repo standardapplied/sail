@@ -87,7 +87,7 @@ struct SkillCards: View {
             Button { pick(.name) } label: {
                 TouchCardRow(SkillFormWords.name, value: form.name.isEmpty ? nil : form.name, opens: form.may.writes, height: TouchCard.line)
             }
-            .buttonStyle(TouchCardPress())
+            .buttonStyle(.row(.card))
             .disabled(!changes)
             .accessibilityIdentifier("skill-name")
             if form.id == nil, !form.slug.isEmpty {
@@ -98,7 +98,7 @@ struct SkillCards: View {
             Button { pick(.description) } label: {
                 TouchCardRow(SkillFormWords.whenToUse, value: SkillCardsText.oneLine(form.description), opens: form.may.writes, height: TouchCard.line)
             }
-            .buttonStyle(TouchCardPress())
+            .buttonStyle(.row(.card))
             .disabled(!changes)
             .accessibilityIdentifier("skill-description")
             if form.scope == .company { everyChannel }
@@ -133,7 +133,7 @@ struct SkillCards: View {
                             if Self.attaching(write) { ProgressView().controlSize(.small) } else { TouchCardGlyph(.plus) }
                         }
                     }
-                    .buttonStyle(TouchCardPress())
+                    .buttonStyle(.row(.card))
                     .disabled(write?.underWay == true)
                     .accessibilityLabel(Self.attaching(write) ? SkillFormWords.attaching : SkillFormWords.attach)
                     .accessibilityIdentifier("skill-attach")

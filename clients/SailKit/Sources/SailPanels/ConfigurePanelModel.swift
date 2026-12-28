@@ -96,12 +96,12 @@ public struct ConfigurePanelModel: Equatable, Sendable {
             }
         }
 
-        /// The foundations it lists: Skills the company's and the person's own.
+        /// The foundations it lists: Skills and Connectors the company's and the person's own.
         public var foundations: Set<Foundation> {
             switch self {
             case .compute: [.runners]
             case .skills: [.skills, .personalSkills]
-            case .connectors: [.connectors]
+            case .connectors: [.connectors, .personalConnectors]
             }
         }
 
@@ -183,7 +183,7 @@ public struct ConfigurePanelModel: Equatable, Sendable {
             let runners = foundations.runners?.value
             return runners.map { FoundationWords.online($0.filter { $0.status == .known(.online) }.count, of: $0.count) }
         case .skills: return sum(foundations.skills, foundations.personalSkills)
-        case .connectors: return foundations.connectors?.value.map { $0.count.formatted() }
+        case .connectors: return sum(foundations.connectors, foundations.personalConnectors)
         }
     }
 

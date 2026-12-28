@@ -14,7 +14,7 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ConfigureTests {
     private func started(_ script: DemoFoundations = DemoFoundations(spend: .capped)) async -> PhoneSession {
-        let server = DemoServer(goldens: Goldens.root, scripts: [DemoAgents(mode: .busy), script])
+        let server = DemoServer(goldens: Goldens.root, scripts: [DemoAgents(mode: .busy), DemoConnectors(mode: script.mode), script])
         let session = PhoneSession(client: SailClient(transport: server, token: "demo"))
         session.start()
         await Self.until(session) { session.store.me != nil }
@@ -29,10 +29,10 @@ import Testing
         await Self.until(session) {
             let held = session.store.foundations
             return held.runners?.value != nil && held.skills?.value != nil && held.personalSkills?.value != nil && held.connectors?.value != nil
-                && session.store.companyAgents?.list != nil
+                && held.personalConnectors?.value != nil && session.store.companyAgents?.list != nil
         }
         let panel = ConfigurePanelModel(ConfigureScreen.facts(session.store, standing: AgentsStanding(admin: true, writes: true)))
-        #expect(panel.rows.map(\.count) == ["2 online", "7", "4"], "the company's skills and the person's; the connectors")
+        #expect(panel.rows.map(\.count) == ["3 online", "7", "6"], "the server and two clouds online; the company's skills and the person's; the connectors and the person's")
         #expect(panel.rows.map(\.page.place) == [.compute, .skills, .connectors])
         #expect(panel.spend?.said == AgentWords.spend(4180, of: 12000) && panel.spend?.share == 4180.0 / 12000.0)
         #expect(panel.running?.hold.act == .pauseAll)
@@ -82,17 +82,23 @@ import Testing
         let session = await started()
         let holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.connectors.foundations.union([.runners]))
         holds.appear()
-        await Self.until(session) { session.store.foundations.connectors?.value != nil && session.store.foundations.runners?.value != nil }
+        await Self.until(session) {
+            let held = session.store.foundations
+            return held.connectors?.value != nil && held.personalConnectors?.value != nil && held.runners?.value != nil
+        }
         let names = FoundationScreen.channelNames(session.store)
         let page = FoundationScreen.drawn(.connectors, session.store.foundations, finding: "", channelNames: names)
-        #expect(page.sections.map(\.title) == [FoundationWords.company, FoundationWords.channels])
+        #expect(page.sections.map(\.title) == [FoundationWords.yours, FoundationWords.company, FoundationWords.channels])
+        #expect(page.sections.flatMap(\.rows).allSatisfy { $0.opens }, "each opens its page")
         let channels = page.sections.last?.rows ?? []
         #expect(channels.map(\.title) == ["Ops SharePoint", "Pricing API"])
         #expect(channels.map(\.detail) == ["Microsoft 365 · # infra · Its sign-in ended", "An API, over HTTP · # app"])
         #expect(channels.map(\.note) == ["Needs you", nil])
-        #expect(page.sections.first?.rows.map(\.title) == ["Google Workspace", "Stripe"], "the company's connectors, no integration among them")
+        #expect(page.sections.dropFirst().first?.rows.map(\.title) == ["Google Workspace", "Linear MCP", "Stripe"], "the company's connectors, no integration among them")
         #expect(FoundationScreen.watched(.connectors) == [.connectors, .me] && FoundationScreen.watched(.compute) == .runners)
-        let machines = FoundationScreen.drawn(.compute, session.store.foundations, finding: "").sections.flatMap(\.rows)
+        let compute = FoundationScreen.drawn(.compute, session.store.foundations, finding: "")
+        #expect(compute.sections.map(\.title) == [FoundationWords.server, FoundationWords.cloud, FoundationWords.yourMacs], "the server itself first")
+        let machines = compute.sections.flatMap(\.rows)
         #expect(machines.first { $0.id == "run_demo_3" }?.note == FoundationWords.draining)
         #expect(machines.first { $0.id == "run_demo_1" }?.detail == "6 of 16 sandboxes running · linux amd64")
         #expect(FoundationScreen.emptySaid(.connectors) == FoundationWords.noConnectorsSaid && FoundationScreen.emptySaid(.compute) == FoundationWords.noComputeSaid)

@@ -88,12 +88,18 @@ struct ConfigureSymbol: View {
 
 /// The first read's wait: skeleton rows of the page's shape after the design's delay, the words of what it waits on after three
 /// seconds.
-struct ConfigureLoader: View {
+public struct ConfigureLoader: View {
     let rows: Int
     let said: String
     var shown: () -> Void = {}
 
-    var body: some View {
+    public init(rows: Int, said: String, shown: @escaping () -> Void = {}) {
+        self.rows = rows
+        self.said = said
+        self.shown = shown
+    }
+
+    public var body: some View {
         TouchLoader(Array(repeating: .page(glyph: true), count: rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
             .padding(.horizontal, ConfigureMeasure.inset)
             .padding(.top, Look.Space.s)
@@ -102,13 +108,19 @@ struct ConfigureLoader: View {
 
 /// What a page says in place of its rows: a list that could not be read (why, in the server's words, and Try again where asking again
 /// may help), or one that holds none, in one line.
-struct ConfigureLack: View {
+public struct ConfigureLack: View {
     let title: String
     var words: String?
     var retry: (() -> Void)?
     @Environment(\.look) private var look
 
-    var body: some View {
+    public init(title: String, words: String? = nil, retry: (() -> Void)? = nil) {
+        self.title = title
+        self.words = words
+        self.retry = retry
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
             Text(title).sailText(.label).foregroundStyle(Color(look.text))
             if let words { Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
@@ -124,25 +136,25 @@ struct ConfigureLack: View {
 /// The holds a page of Configure takes while it shows: of the foundations it lists, and of the agents' list where it counts them;
 /// each taken as it appears and given back as it goes, exactly once.
 @MainActor
-final class ConfigureHolds {
+public final class ConfigureHolds {
     private let store: SessionStore
     private let kinds: Set<Foundation>
     private let agents: Bool
     private var token: Int?
     private var watch: Int?
 
-    init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false) {
+    public init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false) {
         self.store = store
         self.kinds = kinds
         self.agents = agents
     }
 
-    func appear() {
+    public func appear() {
         if token == nil { token = store.showFoundations(kinds) }
         if agents, watch == nil, store.asks { watch = store.watchCompanyAgents() }
     }
 
-    func disappear() {
+    public func disappear() {
         store.hideFoundations(token)
         token = nil
         if let watch { store.unwatchCompanyAgents(watch) }

@@ -51,16 +51,16 @@ import Testing
 
     @Test func eachPageSaysItIsReadCouldNotBeOrHoldsNone() throws {
         #expect(FoundationPage.compute(nil).state == .reading)
-        #expect(FoundationPage.connectors(nil).state == .reading && FoundationPage.connectors(.reading).state == .reading)
+        #expect(FoundationPage.connectors(nil, personal: .read([])).state == .reading && FoundationPage.connectors(.read([]), personal: .reading).state == .reading)
         let noSkills = try ConfigurePanelModelTests.read(.skills, "skills-empty").skills
         let noneOfMine = try ConfigurePanelModelTests.read(.personalSkills, "me-skills-empty").skills
         #expect(FoundationPage.skills(.reading, personal: .read(noneOfMine)).state == .reading)
         #expect(FoundationPage.skills(.read(noSkills), personal: .reading).state == .reading, "read until both lists are, so it draws whole")
         let failed = SailError.unreachable("down")
-        #expect(FoundationPage.connectors(.failed(failed)).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
+        #expect(FoundationPage.connectors(.failed(failed), personal: .read([])).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
         #expect(FoundationPage.compute(.read(try ConfigurePanelModelTests.read(.runners, "runners-empty").runners)).state == .empty("No machines yet"))
         #expect(FoundationPage.skills(.read(noSkills), personal: .read(noneOfMine)).state == .empty("No skills yet"))
-        #expect(FoundationPage.connectors(.read([])).state == .empty("No connectors yet"))
+        #expect(FoundationPage.connectors(.read([]), personal: .read([])).state == .empty("No connectors yet"))
         #expect(FoundationWords.noComputeSaid == "Cloud servers and your Macs that run the work show here.")
         #expect(FoundationWords.unread(FoundationWords.machines) == "Sail can’t read the machines." && FoundationWords.reading("Connectors") == "Reading the connectors")
     }
@@ -124,7 +124,7 @@ import Testing
     @Test func connectorsAreTheCompanysThenTheirChannelsApart() throws {
         let connectors = try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors
         let names = ["00000000-0000-7000-8000-000000000094": "ops"]
-        let page = FoundationPage.connectors(.read(connectors), channelNames: names)
+        let page = FoundationPage.connectors(.read(connectors), personal: .read([]), channelNames: names)
         #expect(page.state == .listed && page.unread == nil)
         #expect(page.sections.map(\.title) == ["Company", "Channels"])
         #expect(page.sections.map(\.count) == [1, 1])
@@ -137,13 +137,39 @@ import Testing
             id: "c8", slug: "x", name: "Xylo", provider: .unknown("zapier_hook"), scope: .known(.channel), channelID: "gone", status: .unknown("disabled")
         )
         let named = Connector(id: "c7", slug: "g", name: "Google workspace", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.connected))
-        let rows = FoundationPage.connectors(.read([lapsed, odd, named])).sections.flatMap(\.rows)
+        let rows = FoundationPage.connectors(.read([lapsed, odd, named]), personal: .read([])).sections.flatMap(\.rows)
         #expect(rows.map(\.title) == ["Google workspace", "Mail", "Xylo"])
         #expect(rows.map(\.detail) == [nil, "Google Workspace · Its sign-in ended", "Zapier hook"], "a name that says what it reaches is not said twice; a channel not known is not said; a lapsed grant says its sign-in ended")
         #expect(rows.map(\.note) == [nil, "Needs you", "Disabled"])
         #expect(rows.map(\.needsYou) == [false, true, false], "a lapsed sign-in needs the person; a state the app does not know does not")
         #expect(page.sections.flatMap(\.rows).allSatisfy { !$0.needsYou } && FoundationWords.needsYou == "Needs you")
         #expect(FoundationWords.provider(.known(.microsoft365)) == "Microsoft 365" && FoundationWords.provider(.known(.customMCP)) == "MCP, over HTTP")
+    }
+
+    /// The person's own connectors stand under Yours above the company's (as their skills do), each opening its page where the app
+    /// has one; one of the two lists unread is said quietly under the other.
+    @Test func yourConnectorsStandAboveTheCompanysAndEachOpensWhereTheAppHasAPage() throws {
+        let company = try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors
+        let mine = try ConfigurePanelModelTests.read(.personalConnectors, "me-connectors").connectors
+        let page = FoundationPage.connectors(.read(company), personal: .read(mine), opens: true)
+        #expect(page.sections.map(\.title) == ["Yours", "Company", "Channels"])
+        #expect(page.sections.map { $0.rows.map(\.title) } == [["Bob GitHub"], ["Company Stripe"], ["Ops Linear"]])
+        #expect(page.sections.flatMap(\.rows).allSatisfy { $0.opens })
+        let partly = FoundationPage.connectors(.read(company), personal: .failed(.unreachable("down")))
+        #expect(partly.state == .listed && partly.unread == "Sail can’t read your connectors. " + SailError.unreachable("down").description)
+        #expect(FoundationPage.connectors(.read([]), personal: .read(mine)).sections.map(\.title) == ["Yours"])
+    }
+
+    /// The server itself stands first, under Server, then the Cloud and the person's Macs (WIRE.md 4zza); each opens its page where
+    /// the app has one.
+    @Test func theServerItselfStandsFirst() throws {
+        let local = try ConfigurePanelModelTests.read(.runners, "runners-with-local").runners
+        let page = FoundationPage.compute(.read(local + (try runners())), opens: true)
+        #expect(page.sections.map(\.title) == ["Server", "Cloud", "Your Macs"])
+        #expect(page.sections.map { $0.rows.map(\.title) } == [["This server"], ["cloud-eu-1"], ["ada-macbook"]])
+        #expect(page.sections.first?.rows.first?.detail == "0 of 16 sandboxes running · linux amd64")
+        #expect(page.sections.flatMap(\.rows).allSatisfy { $0.opens })
+        #expect(FoundationPage.compute(.read(local)).sections.flatMap(\.rows).allSatisfy { !$0.opens })
     }
 
     @Test func aSkillsPageSaysWhatTheWireGivesOfIt() throws {
