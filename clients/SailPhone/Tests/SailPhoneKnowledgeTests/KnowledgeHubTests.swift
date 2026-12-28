@@ -310,6 +310,43 @@ import Testing
         #expect(paths.filter { !$0.contains("cursor") }.count == 1 && paths.filter { $0.contains("cursor=c2") }.count == 1, "the first page never read again")
     }
 
+    /// A file told made while pages are left goes in where its path sorts at or before the edge the server listed to (the cursor's file,
+    /// which a delete never moves), even once every file held up to it is gone; one past the edge waits for the page that holds it.
+    @Test func aFileMadeBeforeTheListedEdgeIsShownWhateverWentFromWhatIsHeld() async {
+        let server = DemoServer(goldens: Self.goldens, scripts: [Edged()])
+        let client = SailClient(transport: server, token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state == .read && top.next == "c2" })
+        #expect(top.files.map(\.path) == ["a.md", "c.md"])
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_c", scope: .known(.company), path: "c.md", revision: 2, deleted: true)]))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_bb", scope: .known(.company), path: "b.md", revision: 1)]))
+        #expect(await eventually { top.holds("knw_bb") }, "b.md sorts before c.md, where the next page resumes")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_zz", scope: .known(.company), path: "z.md", revision: 1)]))
+        #expect(await eventually { await server.asked.contains { $0.path.hasPrefix("/v1/knowledge/knw_zz") } })
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(!top.holds("knw_zz"), "past the edge, the next page holds it")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_bb", scope: .known(.company), path: "b.md", revision: 2, deleted: true)]))
+        #expect(top.files.isEmpty && top.next == "c2")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_00", scope: .known(.company), path: "0.md", revision: 1)]))
+        #expect(await eventually { top.holds("knw_00") }, "with nothing held, the edge still decides")
+        top.more()
+        #expect(await eventually { top.next == nil && !top.reachingMore })
+        #expect(top.files.map(\.path) == ["0.md", "d.md"])
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_zz", scope: .known(.company), path: "z.md", revision: 2)]))
+        #expect(await eventually { top.holds("knw_zz") }, "every page read, a file goes in wherever it sorts")
+    }
+
+    /// The server's order, paths by their code points then ids, not a person's alphabet: "B.md" sorts before "a.md", and two files at
+    /// one path (never, but ordered all the same) by id.
+    @Test func theEdgeIsTheServersOrder() {
+        #expect(KnowledgeFolderRead.precedes(("B.md", "knw_2"), ("a.md", "knw_1")))
+        #expect(!KnowledgeFolderRead.precedes(("a.md", "knw_1"), ("B.md", "knw_2")))
+        #expect(KnowledgeFolderRead.precedes(("a.md", "knw_1"), ("a.md", "knw_2")) && !KnowledgeFolderRead.precedes(("a.md", "knw_2"), ("a.md", "knw_2")))
+        #expect(KnowledgeFolderRead.precedes(("e\u{301}.md", "knw_1"), ("\u{e9}.md", "knw_1")), "by code points, never folded")
+    }
+
     /// A file's history is read again when the stream says the file changed, and a version is not offered for restore while the file is
     /// known at a newer revision than the history lists.
     @Test func theHistoryReadsAgainOnAChangeAndWithholdsRestoreWhileBehind() async throws {
@@ -420,6 +457,26 @@ private struct Paged: DemoScript {
         if let next { body["next_cursor"] = next }
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
+    }
+}
+
+/// A company's top in two pages: `a.md` and `c.md` with a cursor, then `d.md`; a file read by its id is the file at the path its id
+/// names after `knw_`, doubled letters a single one (`knw_bb` is `b.md`).
+private struct Edged: DemoScript {
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        if request.path.hasPrefix("/v1/knowledge/knw_") {
+            let id = String(request.path.dropFirst("/v1/knowledge/".count).prefix { $0 != "?" })
+            let path = String(id.dropFirst("knw_".count).prefix(1)) + ".md"
+            let file = Moving.file(path, revision: 1).merging(["id": id]) { (_: Any, named: Any) -> Any in named }
+            return Moving.json(["file": file, "content": "x", "start_line": 1, "end_line": 1, "total_lines": 1, "truncated": false])
+        }
+        guard request.path.hasPrefix("/v1/knowledge?") else { return nil }
+        if request.path.contains("cursor=c2") { return Moving.json(["folders": [], "files": [Self.file("d.md")]]) }
+        return Moving.json(["folders": [], "files": [Self.file("a.md"), Self.file("c.md")], "next_cursor": "c2"])
+    }
+
+    static func file(_ path: String) -> [String: Any] {
+        Moving.file(path, revision: 1).merging(["id": "knw_" + path.prefix(1)]) { (_: Any, named: Any) -> Any in named }
     }
 }
 

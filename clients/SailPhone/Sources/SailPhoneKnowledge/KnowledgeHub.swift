@@ -330,6 +330,8 @@ final class KnowledgeFolderRead {
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var owed = false
     @ObservationIgnored private var generation = 0
+    /// The last file the server listed, by path and id, while more pages follow: where its cursor resumes. A delete never moves it.
+    @ObservationIgnored private var edge: (path: String, id: String)?
 
     init(scope: KnowledgeScope, prefix: String, reach: @escaping @MainActor () -> SailClient?) {
         self.scope = scope
@@ -401,13 +403,29 @@ final class KnowledgeFolderRead {
         }
     }
 
+    /// Puts `file` in place, where it is right under this folder and is listed by what was read: every page read, or its path at or
+    /// before the edge the next page resumes from (past it, that page holds it). In the server's order.
     private func place(_ file: KnowledgeFile?, id: String) {
         var held = files.filter { $0.id != id }
-        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/") {
-            let at = held.firstIndex { $0.path > file.path } ?? held.endIndex
-            if at < held.endIndex || next == nil { held.insert(file, at: at) }
+        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/"), listed(file) {
+            let key = (path: file.path, id: file.id)
+            let at = held.firstIndex { (other: KnowledgeFile) -> Bool in Self.precedes(key, (path: other.path, id: other.id)) } ?? held.endIndex
+            held.insert(file, at: at)
         }
         files = held
+    }
+
+    /// Whether `file` falls among what the pages read cover: all of it once no page is left, else up to the edge.
+    private func listed(_ file: KnowledgeFile) -> Bool {
+        guard next != nil else { return true }
+        guard let edge else { return false }
+        return !Self.precedes(edge, (path: file.path, id: file.id))
+    }
+
+    /// The server's order (WIRE.md 4zw AA3, `path` then `id`): by the UTF-8 bytes, which order as the code points do, never folded.
+    static func precedes(_ one: (path: String, id: String), _ other: (path: String, id: String)) -> Bool {
+        if !one.path.utf8.elementsEqual(other.path.utf8) { return one.path.utf8.lexicographicallyPrecedes(other.path.utf8) }
+        return one.id.utf8.lexicographicallyPrecedes(other.id.utf8)
     }
 
     private func read(after cursor: String?, of asked: Int? = nil) async {
@@ -426,6 +444,8 @@ final class KnowledgeFolderRead {
             }
             files = cursor == nil ? level.files : files + level.files
             next = level.nextCursor
+            if cursor == nil || level.nextCursor == nil { edge = nil }
+            if level.nextCursor != nil, let last = level.files.last { edge = (path: last.path, id: last.id) }
             state = .read
         } catch {
             if let asked, asked != generation { return }
