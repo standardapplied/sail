@@ -44,4 +44,15 @@ public final class JsonBody {
       throw new ApiException(ErrorCode.INVALID_JSON, "Request body is not valid JSON.", e);
     }
   }
+
+  public static Boolean optionalBoolean(Map<String, Object> body, String field) {
+    var raw = body.get(field);
+    if (raw == null) {
+      return null;
+    }
+    if (!(raw instanceof Boolean value)) {
+      throw new IllegalArgumentException(field + " must be true or false.");
+    }
+    return value;
+  }
 }

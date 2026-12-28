@@ -98,7 +98,8 @@ class ComputerStoreTest {
             null,
             null,
             null,
-            0),
+            0,
+            false),
         computer);
     assertEquals(events + 2, ChannelStoreTest.eventCount(db));
     assertEquals(log.position(), begun.seq());
@@ -296,7 +297,18 @@ class ComputerStoreTest {
     var begun = computers.begin(ada, first, List.of("ignored"), 0, true).value().computer();
     assertEquals(
         new ThreadStore.Computer(
-            "app", "ada", ComputerStore.State.STARTING, null, AT, true, null, null, null, null, 0),
+            "app",
+            "ada",
+            ComputerStore.State.STARTING,
+            null,
+            AT,
+            true,
+            null,
+            null,
+            null,
+            null,
+            0,
+            false),
         begun);
     assertTrue(computers.begin(ada, second, List.of("ignored"), 0, true).value().begun());
     var job = computers.job(first).orElseThrow();
@@ -526,7 +538,8 @@ class ComputerStoreTest {
             null,
             null,
             null,
-            0),
+            0,
+            false),
         begun);
     assertEquals(
         Map.of(
@@ -554,7 +567,8 @@ class ComputerStoreTest {
             null,
             null,
             null,
-            0);
+            0,
+            false);
     assertEquals(
         Map.of(
             "kind",
@@ -604,7 +618,8 @@ class ComputerStoreTest {
                 null,
                 null,
                 null,
-                0)),
+                0,
+                false)),
         lastChanged());
     assertEquals("v6", threads.thread(bob, thread).value().computer().templateCurrent());
     events = ChannelStoreTest.eventCount(db);
@@ -647,7 +662,18 @@ class ComputerStoreTest {
     assertEquals("v5", threads.thread(ada, own).value().computer().templateCurrent());
     var sharing =
         new ThreadStore.Computer(
-            "app", "ada", ComputerStore.State.STOPPED, null, AT, true, null, null, null, null, 0);
+            "app",
+            "ada",
+            ComputerStore.State.STOPPED,
+            null,
+            AT,
+            true,
+            null,
+            null,
+            null,
+            null,
+            0,
+            false);
     assertEquals(sharing, threads.thread(ada, shared).value().computer());
     assertEquals(
         Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(AT)),

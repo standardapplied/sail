@@ -480,7 +480,8 @@ class MessagingLimitsTest {
                 null,
                 null,
                 null,
-                0),
+                0,
+                false),
             null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
@@ -577,7 +578,8 @@ class MessagingLimitsTest {
             null,
             null,
             null,
-            0);
+            0,
+            false);
     assertEquals(
         List.of("kind", "state", "template_version", "template_current", "since"),
         List.copyOf(MessagingObjects.computerObject(behind).keySet()));
@@ -611,14 +613,26 @@ class MessagingLimitsTest {
             null,
             null,
             null,
-            0);
+            0,
+            false);
     assertEquals(
         Map.of("kind", "none", "state", "none"),
         MessagingObjects.computerObject(gone),
         "a computer that is gone is none");
     var shared =
         new ThreadStore.Computer(
-            "acme", "try", ComputerStore.State.STOPPED, null, at, true, null, null, null, null, 0);
+            "acme",
+            "try",
+            ComputerStore.State.STOPPED,
+            null,
+            at,
+            true,
+            null,
+            null,
+            null,
+            null,
+            0,
+            false);
     assertEquals(
         Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(at)),
         MessagingObjects.computerObject(shared),

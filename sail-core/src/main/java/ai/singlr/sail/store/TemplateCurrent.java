@@ -88,7 +88,8 @@ final class TemplateCurrent {
         id,
         name,
         kind,
-        base.changedFiles());
+        base.changedFiles(),
+        base.keepAlive());
   }
 
   /**

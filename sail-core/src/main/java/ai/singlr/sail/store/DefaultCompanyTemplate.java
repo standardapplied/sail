@@ -55,7 +55,7 @@ public final class DefaultCompanyTemplate {
   private static final String DEFAULT_COMPUTERS_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             dt.template_current, t.channel_id, t.visibility, %s, %s, h.changed_files
+             dt.template_current, t.channel_id, t.visibility, %s, %s, h.changed_files, h.keep_alive
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
@@ -213,10 +213,12 @@ public final class DefaultCompanyTemplate {
                     var base =
                         TemplateCurrent.withRunnerJson(
                             ThreadStore.Computer.map(row, 1), row.text(11));
-                    var computer =
+                    var withFiles =
                         base == null || row.isNull(12)
                             ? base
                             : base.withChangedFiles((int) row.integer(12));
+                    var computer =
+                        withFiles == null ? null : withFiles.withKeepAlive(row.integer(13) != 0);
                     return new Moved(
                         StreamLog.Audience.thread(
                             row.text(8),

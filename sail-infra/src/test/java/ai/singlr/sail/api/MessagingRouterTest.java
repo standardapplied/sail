@@ -838,6 +838,7 @@ class MessagingRouterTest {
           "POST /v1/agents/{harness}/sign-in/{id}/code",
           "DELETE /v1/agents/{harness}/sign-in/{id}",
           "GET /v1/threads/{thread}/computer",
+          "PATCH /v1/threads/{thread}/computer",
           "POST /v1/threads/{thread}/computer:start",
           "POST /v1/threads/{thread}/computer:stop",
           "GET /v1/threads/{thread}/computer/holdings",

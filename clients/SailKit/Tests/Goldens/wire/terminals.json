@@ -12,6 +12,9 @@
           "computer": {
             "state": "running"
           },
+          "runner_id": "local",
+          "runner_kind": "local_incus",
+          "runner_name": "This server",
           "sessions": [
             {
               "agent": {
@@ -55,6 +58,7 @@
               }
             }
           ],
+          "template_name": "acme",
           "thread_id": "00000000-0000-7000-8000-000000000046",
           "thread_state": "quiet",
           "title": "Fix the flaky upload test"

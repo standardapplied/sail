@@ -361,6 +361,9 @@ public final class MessagingObjects {
         map.put("runner_kind", computer.runnerKind());
       }
     }
+    if (computer.keepAlive()) {
+      map.put("keep_alive", true);
+    }
     map.put("since", DateTimeUtils.format(computer.since()));
     return map;
   }

@@ -73,15 +73,34 @@ final class ComputerEndpoints {
   }
 
   /**
-   * {@code GET /v1/terminals}: caller's own running thread computers with their thread state and
-   * live terminal sessions.
+   * {@code GET /v1/terminals}: caller's own present thread sandboxes ({@code running}, {@code
+   * starting}, and {@code stopped}) with their thread state and live terminal sessions.
    */
   ApiResponse terminals(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var listed =
         computers.terminals(
-            personId, ApiAuth.credentialOf(exchange), threads.runningActive(personId));
+            personId,
+            ApiAuth.credentialOf(exchange),
+            ActiveChannelThreads.terminalThreads(threads, personId));
     return MessagingViews.positioned(Map.of("terminals", listed.value()), listed.seq());
+  }
+
+  /**
+   * {@code PATCH /v1/threads/{t}/computer}: toggles {@code keep_alive} on the thread's present
+   * sandbox for its owner.
+   */
+  ApiResponse updateComputer(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var body = JsonBody.readMap(exchange);
+    MessagingRequest.rejectUnknown(body, Set.of("keep_alive"));
+    var keepAlive = JsonBody.optionalBoolean(body, "keep_alive");
+    if (keepAlive == null) {
+      throw new IllegalArgumentException("keep_alive is required.");
+    }
+    return MessagingViews.computer(
+        turns.computers().setKeepAlive(personId, params.get("thread"), keepAlive));
   }
 
   /**
@@ -101,11 +120,12 @@ final class ComputerEndpoints {
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var body = JsonBody.readMap(exchange);
-    MessagingRequest.rejectUnknown(body, Set.of("runner_id"));
+    MessagingRequest.rejectUnknown(body, Set.of("runner_id", "keep_alive"));
     var runnerId = MessagingRequest.optionalString(body, "runner_id");
+    var keepAlive = JsonBody.optionalBoolean(body, "keep_alive");
     var threadId = params.get("thread");
     return MessagingViews.computerBegun(
-        threadId, turns.computers().start(personId, threadId, runnerId));
+        threadId, turns.computers().start(personId, threadId, runnerId, keepAlive));
   }
 
   /**

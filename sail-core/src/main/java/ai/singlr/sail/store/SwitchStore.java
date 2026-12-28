@@ -453,7 +453,8 @@ public final class SwitchStore {
                       null,
                       null,
                       null,
-                      0),
+                      0,
+                      false),
                   now);
           db.execute(
               COMPUTER_SQL,

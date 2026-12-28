@@ -267,11 +267,13 @@ final class ComputerLifecycle {
     if (running && !tended.ownerActs()) {
       stop(tended, place);
     } else if (free
+        && !tended.computer().keepAlive()
         && done(tended, now)
         && memory.mayRetire(tended.threadId(), seen.kept().contains(place), now)) {
       retire(tended, place, running, now);
     } else if (running
         && free
+        && !tended.computer().keepAlive()
         && memory.idleSince(tended).plus(ComputerRules.IDLE).compareTo(now) <= 0) {
       rest(tended, place, now);
     }

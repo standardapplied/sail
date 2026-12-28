@@ -36,6 +36,25 @@ final class ThreadHttp implements AutoCloseable {
   ThreadHttp(
       ThreadBench bench, SailApiServer.PrivateNetwork network, SailApiServer.Automation automation)
       throws IOException {
+    this(bench, network, automation, RunnerRouter.LocalHost.none());
+  }
+
+  ThreadHttp(
+      ThreadBench bench, SailApiServer.PrivateNetwork network, RunnerRouter.LocalHost localHost)
+      throws IOException {
+    this(
+        bench,
+        network == null ? SailApiServer.PrivateNetwork.NONE : network,
+        SailApiServer.Automation.open(bench.stores),
+        localHost);
+  }
+
+  ThreadHttp(
+      ThreadBench bench,
+      SailApiServer.PrivateNetwork network,
+      SailApiServer.Automation automation,
+      RunnerRouter.LocalHost localHost)
+      throws IOException {
     var tokens = new TokenStore(bench.chat.db);
     this.samToken = tokens.create("tok-sam", "member", bench.samId, null).token();
     this.tomToken = tokens.create("tok-tom", "member", bench.tomId, null).token();
@@ -64,10 +83,11 @@ final class ThreadHttp implements AutoCloseable {
             network,
             Optional.of(
                 SailApiServer.Messaging.of(
-                    bench.stores,
-                    bench.turns,
-                    Environments.withoutEngine(bench.stores),
-                    automation)));
+                        bench.stores,
+                        bench.turns,
+                        Environments.withoutEngine(bench.stores),
+                        automation)
+                    .withLocalHost(localHost)));
     this.server.start();
     this.client = HttpClient.newHttpClient();
   }

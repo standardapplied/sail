@@ -5,10 +5,7 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -88,10 +85,15 @@ final class ComputerStarts {
    * thread's computer begun, or as it is when it is starting or running already.
    */
   Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
+    return start(personId, threadId, runnerId, null);
+  }
+
+  Positioned<ComputerStore.Begun> start(
+      String personId, String threadId, String runnerId, Boolean keepAlive) {
     while (true) {
       var owned = store.owned(personId, threadId, NOT_OWNER);
       var held = owned.value().computer();
-      if (held != null && held.state().up() && runnerId == null) {
+      if (held != null && held.state().up() && runnerId == null && keepAlive == null) {
         return new Positioned<>(new ComputerStore.Begun(held, false, 0L), owned.seq());
       }
       refused(owned.value(), Actor.current(), runnerId)
@@ -100,7 +102,7 @@ final class ComputerStarts {
                 throw refusal.toOwner();
               });
       try {
-        var begun = begin(personId, owned.value(), runnerId);
+        var begun = begin(personId, owned.value(), runnerId, keepAlive);
         if (begun.value().begun()) {
           schedule(threadId);
         }
@@ -128,7 +130,7 @@ final class ComputerStarts {
             var owned = store.owned(ownerId, threadId, NOT_OWNER).value();
             var refusal = refused(owned, owner.get(), null);
             if (refusal.isEmpty()) {
-              begin(ownerId, owned, null);
+              begin(ownerId, owned, null, null);
               schedule(threadId);
             }
             return refusal;
@@ -149,7 +151,7 @@ final class ComputerStarts {
    * #refused} decided on one; {@link ComputerStore.Changed} when it went since it was read.
    */
   private Positioned<ComputerStore.Begun> begin(
-      String personId, ComputerStore.Owned owned, String runnerId) {
+      String personId, ComputerStore.Owned owned, String runnerId, Boolean keepAlive) {
     var made = made(owned.computer());
     return store.begin(
         personId,
@@ -158,7 +160,8 @@ final class ComputerStarts {
             made ? owned.computer().project() : owned.project(), owned.threadId()),
         runningCap,
         !made,
-        runnerId);
+        runnerId,
+        keepAlive);
   }
 
   /** Whether {@code held} is a computer a start starts again rather than one it makes anew. */
@@ -308,7 +311,10 @@ final class ComputerStarts {
                           "This thread's owner may no longer act on this box."));
       var version =
           Actor.call(
-              owner, () -> maker.bringUp(place, job.threadId(), job.title(), computer.shared()));
+              owner,
+              () ->
+                  maker.bringUp(
+                      place, job.threadId(), job.title(), computer.shared(), job.pinLocal()));
       store.ran(job.threadId(), job.attempt(), version);
       lastFailure.remove(job.threadId());
     } catch (ComputerMaker.Gone gone) {
@@ -328,14 +334,7 @@ final class ComputerStarts {
    * with their remedy, a busy box), else the runner's, the failure itself to the server's log.
    */
   static String reasonOf(Exception failed) {
-    if (failed instanceof ApiException
-        || failed instanceof IllegalArgumentException
-        || failed instanceof Remedied
-        || failed instanceof Workspaces.Busy) {
-      return failed.getMessage();
-    }
-    ApiLog.unexpected("a thread's computer", failed);
-    return PtyAdmission.Unavailable.UNFINISHED;
+    return ComputerRules.reasonOf(failed);
   }
 
   private ReentrantLock lock(String threadId) {

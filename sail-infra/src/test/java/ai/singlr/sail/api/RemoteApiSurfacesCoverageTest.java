@@ -110,7 +110,14 @@ class RemoteApiSurfacesCoverageTest {
             public SignInPlace prepareSignIn(String p, String h, String t) {
               return null;
             }
+
+            @Override
+            public ai.singlr.sail.store.Positioned<Map<String, Object>> setKeepAlive(
+                String p, String t, boolean keepAlive) {
+              return null;
+            }
           };
+      stubDoors.start(sam, t0, "r-1");
       stubDoors.startRequestedIfCreated(sam, t0, "r-1", true);
 
       // 3. PortalsAndDocs.onTheBox with RunnerRegistry

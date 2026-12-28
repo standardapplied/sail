@@ -291,7 +291,7 @@ public final class MessagingAccess {
 
   /**
    * The running threads seen by {@code ?2}: caller's own starting/running computers plus visible
-   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 45
+   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 50
    * carrying {@code channels.agents_paused}.
    */
   static String runningSeen() {
@@ -380,7 +380,8 @@ public final class MessagingAccess {
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
                s.agents, s.done, s.parent_thread_id, s.spawn_depth, s.cloak_override,
                s.routine_ref, s.runner_ref, s.cross_channel_scope,
-               s.open_turn_doing, s.open_ask_by, s.open_ask_detail, s.computer_changed_files%s
+               s.open_turn_doing, s.open_ask_by, s.open_ask_detail, s.computer_changed_files,
+               s.computer_keep_alive%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -418,7 +419,8 @@ public final class MessagingAccess {
                      %s AS routine_ref,
                      %s AS runner_ref, t.cross_channel_scope,
                      u.doing AS open_turn_doing, a.author_id AS open_ask_by,
-                     a.detail AS open_ask_detail, h.changed_files AS computer_changed_files%s
+                     a.detail AS open_ask_detail, h.changed_files AS computer_changed_files,
+                     h.keep_alive AS computer_keep_alive%s
               %s
               %s
               WHERE %s AND %s
@@ -558,7 +560,7 @@ public final class MessagingAccess {
              %s,
              %s,
              t.cross_channel_scope,
-             u.doing, a.author_id, a.detail, h.changed_files
+             u.doing, a.author_id, a.detail, h.changed_files, h.keep_alive
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL

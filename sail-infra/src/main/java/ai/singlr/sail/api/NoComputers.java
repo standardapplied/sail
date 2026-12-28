@@ -22,6 +22,16 @@ record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
   }
 
   @Override
+  public Positioned<Map<String, Object>> setKeepAlive(
+      String personId, String threadId, boolean keepAlive) {
+    var updated = stores.computers().setKeepAlive(personId, threadId, keepAlive);
+    return new Positioned<>(
+        ai.singlr.sail.store.MessagingObjects.ownComputerObject(
+            updated.value().computer(), updated.value().reason(), updated.value().ended()),
+        updated.seq());
+  }
+
+  @Override
   public Positioned<ComputerStore.Begun> stop(String personId, String threadId) {
     throw none(personId, threadId, ComputerEnds.NOT_OWNER_STOPS);
   }

@@ -119,6 +119,13 @@ public interface ComputerMaker {
     }
   }
 
+  /**
+   * Whether local Incus is available on the control-plane box for explicit {@code "local"} pins.
+   */
+  default boolean localAvailable() {
+    return true;
+  }
+
   /** Whether the box holds a project named {@code project}. */
   boolean hasProject(String project);
 
@@ -141,6 +148,16 @@ public interface ComputerMaker {
    * (null for a workspace that says none).
    */
   String bringUp(Place place, String threadId, String title, boolean shared) throws Exception;
+
+  /**
+   * Makes or starts {@code place} for {@code threadId}, skipping automatic cloud runner selection
+   * when {@code pinLocal} is {@code true}.
+   */
+  default String bringUp(
+      Place place, String threadId, String title, boolean shared, boolean pinLocal)
+      throws Exception {
+    return bringUp(place, threadId, title, shared);
+  }
 
   /** The box's workspaces now ({@link Seen}). */
   Seen seen() throws Exception;
