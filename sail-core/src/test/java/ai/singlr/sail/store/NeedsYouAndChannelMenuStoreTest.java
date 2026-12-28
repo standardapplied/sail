@@ -571,12 +571,7 @@ class NeedsYouAndChannelMenuStoreTest {
           upgrading.query("PRAGMA foreign_key_check", row -> row.text(0)),
           "foreign keys intact after channels rebuild");
       for (var table :
-          List.of(
-              "routines",
-              "channel_environments",
-              "channel_skills",
-              "channel_integrations",
-              "template_edits")) {
+          List.of("routines", "channel_environments", "channel_skills", "template_edits")) {
         assertEquals(
             1L,
             upgrading
@@ -584,6 +579,12 @@ class NeedsYouAndChannelMenuStoreTest {
                 .orElseThrow(),
             table + " rows survive channels table rebuild");
       }
+      assertEquals(
+          List.of(),
+          upgrading.query(
+              "SELECT name FROM sqlite_master WHERE type = 'table'"
+                  + " AND name IN ('integrations', 'channel_integrations')",
+              row -> row.text(0)));
 
       // Archiving c1 allows inserting a new active channel with name 'app'
       upgrading.execute("UPDATE channels SET archived_at = 100 WHERE id = 'c1'");

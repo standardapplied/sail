@@ -376,29 +376,15 @@ class RemoteApiTurnsCoverageTest {
         remoteChat.say(session2, "remote hello", "cid-say-1");
         assertTrue(remoteChat.sent(session2, "cid-say-1"));
 
-        // ChannelTurnPolicy remote prepareTurn + MCP fingerprint diff + AUTH-2 seed + RPC failure
+        // ChannelTurnPolicy remote prepareTurn + skill fingerprint diff + AUTH-2 seed + RPC failure
         var automation = SailApiServer.Automation.open(stores);
         var skills = automation.skills();
-        var integrations = automation.integrations();
         var skill =
             skills.create(
                 admin,
                 new CapabilityTypes.CreateSkill("deploy", "Deploy", "Desc", "# Deploy", false));
-        var mcp =
-            integrations.create(
-                admin,
-                new CapabilityTypes.CreateIntegration(
-                    "docs",
-                    "Docs",
-                    CapabilityTypes.IntegrationKind.MCP_STDIO,
-                    true,
-                    Map.of("command", "npx", "args", List.of("docs")),
-                    Map.of(),
-                    Map.of(),
-                    false));
         skills.attachToChannel(sam, channelId, skill.id());
-        integrations.attachToChannel(sam, channelId, mcp.id(), Map.of(), true);
-        var materializer = new CapabilityMaterializer(skills, integrations);
+        var materializer = new CapabilityMaterializer(skills);
 
         var authRoot = Files.createDirectories(tempDir.resolve("person-auth"));
         var authStore = new PersonAuthStore(authRoot);
@@ -410,7 +396,6 @@ class RemoteApiTurnsCoverageTest {
             new ChannelTurnPolicy(
                 db,
                 automation.routines(),
-                integrations,
                 stores.messages(),
                 stores.clock(),
                 materializer,
@@ -426,9 +411,9 @@ class RemoteApiTurnsCoverageTest {
         assertFalse(policy.prepareTurn(threadId, channelId, "acme", "ws-1", "claude-code", false));
         assertEquals(1, prepareCalls.get());
         assertEquals(2, seedCalls.get());
-        // Changing MCP triggers mcpChanged = true
-        integrations.detachFromChannel(sam, channelId, mcp.id(), true);
-        assertTrue(policy.prepareTurn(threadId, channelId, "acme", "ws-1", "claude-code", false));
+        // Detaching a skill changes the fingerprint and triggers turn.prepare again
+        skills.detachFromChannel(sam, channelId, skill.id());
+        assertFalse(policy.prepareTurn(threadId, channelId, "acme", "ws-1", "claude-code", false));
         assertEquals(2, prepareCalls.get());
         // Shared remote computer (shared = 1) exercises excluded built-ins path cleanly
         db.execute("UPDATE thread_computers SET shared = 1 WHERE thread_id = ?1", threadId);
@@ -448,7 +433,6 @@ class RemoteApiTurnsCoverageTest {
             new ChannelTurnPolicy(
                 db,
                 automation.routines(),
-                integrations,
                 stores.messages(),
                 stores.clock(),
                 null,

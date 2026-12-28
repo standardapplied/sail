@@ -7,34 +7,12 @@ package ai.singlr.sail.capability;
 
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
-/** Value types and enums for the company skills and MCP integrations registries. */
+/** Value types and enums for the company skills registry and connector tool policies. */
 public final class CapabilityTypes {
 
   private CapabilityTypes() {}
-
-  /** Supported MCP connector transport kinds. */
-  public enum IntegrationKind {
-    MCP_STDIO("mcp_stdio"),
-    MCP_HTTP("mcp_http");
-
-    private final String wire;
-
-    IntegrationKind(String wire) {
-      this.wire = wire;
-    }
-
-    public String wire() {
-      return wire;
-    }
-
-    public static Optional<IntegrationKind> of(String wire) {
-      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
-    }
-  }
 
   /**
    * Fail-closed approval policy for an MCP tool call. Higher {@link #rank()} means strictly more
@@ -186,70 +164,8 @@ public final class CapabilityTypes {
       String createdBy,
       Instant createdAt) {}
 
-  /** Stored MCP integration metadata. Never carries plaintext secret values; only key names. */
-  public record Integration(
-      String id,
-      String slug,
-      String name,
-      IntegrationKind kind,
-      boolean enabled,
-      Map<String, Object> transport,
-      List<String> secretKeys,
-      Map<String, ToolPolicy> toolPolicies,
-      boolean autoAttach,
-      String createdBy,
-      String updatedBy,
-      Instant createdAt,
-      Instant updatedAt) {
-
-    public Integration {
-      transport = transport == null ? Map.of() : Map.copyOf(transport);
-      secretKeys = secretKeys == null ? List.of() : List.copyOf(secretKeys);
-      toolPolicies = toolPolicies == null ? Map.of() : Map.copyOf(toolPolicies);
-    }
-  }
-
   /** Skill attached to a specific channel. */
   public record ChannelSkill(Skill skill, String attachedBy, Instant attachedAt) {}
-
-  /** Integration attached to a specific channel, with optional tool policy overrides. */
-  public record ChannelIntegration(
-      Integration integration,
-      Map<String, ToolPolicy> toolPoliciesOverride,
-      String attachedBy,
-      Instant attachedAt) {
-
-    public ChannelIntegration {
-      toolPoliciesOverride =
-          toolPoliciesOverride == null ? Map.of() : Map.copyOf(toolPoliciesOverride);
-    }
-  }
-
-  /**
-   * Internal resolved integration for materialization inside a container or host MCP config,
-   * carrying decrypted secrets and merged channel tool policies. Never serialized to HTTP views.
-   */
-  public record EffectiveIntegration(
-      Integration integration,
-      Map<String, String> decryptedSecrets,
-      Map<String, ToolPolicy> effectivePolicies) {
-
-    public EffectiveIntegration {
-      decryptedSecrets = decryptedSecrets == null ? Map.of() : Map.copyOf(decryptedSecrets);
-      effectivePolicies = effectivePolicies == null ? Map.of() : Map.copyOf(effectivePolicies);
-    }
-
-    @Override
-    public String toString() {
-      return "EffectiveIntegration[integration="
-          + integration
-          + ", secretKeys="
-          + decryptedSecrets.keySet()
-          + ", effectivePolicies="
-          + effectivePolicies
-          + "]";
-    }
-  }
 
   /** Validated input for creating a company skill. */
   public record CreateSkill(
@@ -258,25 +174,4 @@ public final class CapabilityTypes {
   /** Validated input for updating an existing company skill. */
   public record UpdateSkill(
       String name, String description, String contentMd, Boolean autoAttach) {}
-
-  /** Validated input for creating an MCP integration. */
-  public record CreateIntegration(
-      String slug,
-      String name,
-      IntegrationKind kind,
-      boolean enabled,
-      Map<String, Object> transport,
-      Map<String, String> secrets,
-      Map<String, ToolPolicy> toolPolicies,
-      boolean autoAttach) {}
-
-  /** Validated input for updating an existing MCP integration. */
-  public record UpdateIntegration(
-      String name,
-      IntegrationKind kind,
-      Boolean enabled,
-      Map<String, Object> transport,
-      Map<String, String> secrets,
-      Map<String, ToolPolicy> toolPolicies,
-      Boolean autoAttach) {}
 }

@@ -76,7 +76,6 @@ final class ChatLaunch {
   private final ShellExec shell;
   private final RoleRule roles;
   private final Function<String, Harness> harnesses;
-  private volatile Function<String, String> mcpConfig = ignored -> null;
   private volatile Function<String, String> companySocket = ignored -> null;
 
   /**
@@ -100,13 +99,6 @@ final class ChatLaunch {
     this.shell = Objects.requireNonNull(shell, "shell");
     this.roles = Objects.requireNonNull(roles, "roles");
     this.harnesses = Objects.requireNonNull(harnesses, "harnesses");
-  }
-
-  /**
-   * Installs a resolver returning the materialized {@code mcp.json} path for an instance, or null.
-   */
-  void useMcpConfig(Function<String, String> resolver) {
-    this.mcpConfig = Objects.requireNonNull(resolver, "resolver");
   }
 
   /**
@@ -276,7 +268,7 @@ final class ChatLaunch {
               chat.conversation(),
               AgentUnit.dropsDir(chat.id()),
               login.isPresent(),
-              threadChat ? mcpConfig.apply(instance) : null,
+              null,
               threadChat);
       var wire = form.wire(launch);
       var companySock = threadChat ? companySocket.apply(chat.id()) : null;

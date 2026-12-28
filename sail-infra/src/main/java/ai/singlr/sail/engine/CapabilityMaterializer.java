@@ -5,18 +5,13 @@
 
 package ai.singlr.sail.engine;
 
-import ai.singlr.sail.capability.CapabilityTypes.EffectiveIntegration;
-import ai.singlr.sail.capability.CapabilityTypes.IntegrationKind;
 import ai.singlr.sail.capability.CapabilityTypes.Skill;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.common.Secrets;
-import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.harness.Harness;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -25,54 +20,48 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Materializes a channel's effective company skills (attached + {@code auto_attach}) into a
- * thread's container using {@link ProjectSkillInstaller}'s stamp pattern and pushes {@code
- * /home/dev/.sail/mcp.json} ({@code 0600}) when the channel's capability fingerprint changes.
+ * Materializes a channel's effective company and personal skills (attached + {@code auto_attach} +
+ * built-in skills) into a thread's container using {@link ProjectSkillInstaller}'s stamp pattern
+ * when the capability fingerprint changes.
  */
 public final class CapabilityMaterializer {
 
+  /** Legacy container MCP config path removed on materialization for pre-Slice-C sandboxes. */
   public static final String MCP_JSON_PATH = ContainerExec.DEV_HOME + "/.sail/mcp.json";
+
   private static final int SKILL_FILE_MODE = 0644;
   private static final int MAX_CACHED_TARGETS = 1024;
 
-  /** Outcome of container materialization: whether any capability changed, and whether MCP did. */
-  public record Outcome(boolean changed, boolean mcpChanged) {}
+  /** Outcome of container skill materialization. */
+  public record Outcome(boolean changed) {}
 
-  /** Pure-data capability bundle for remote runner materialization ({@code turn.prepare}). */
-  public record Bundle(
-      String fingerprint, String mcpFingerprint, Map<String, String> skillsMd, String mcpJson) {}
+  /** Pure-data skill bundle for remote runner materialization ({@code turn.prepare}). */
+  public record Bundle(String fingerprint, Map<String, String> skillsMd) {}
 
   private final SkillRegistryStore skills;
-  private final IntegrationStore integrations;
   private final Map<String, String> builtInSkills;
   private final Map<String, String> lastFingerprints;
-  private final Map<String, String> lastMcpFingerprints;
-  private final Set<String> containersWithMcp = ConcurrentHashMap.newKeySet();
 
-  public CapabilityMaterializer(SkillRegistryStore skills, IntegrationStore integrations) {
-    this(skills, integrations, Map.of());
+  public CapabilityMaterializer(SkillRegistryStore skills) {
+    this(skills, Map.of());
   }
 
   /**
    * Creates a materializer that also installs {@code builtInSkills} (slug to raw {@code SKILL.md}
    * content) under the company stamp unless overridden by a channel skill of the same slug.
    */
-  public CapabilityMaterializer(
-      SkillRegistryStore skills, IntegrationStore integrations, Map<String, String> builtInSkills) {
+  public CapabilityMaterializer(SkillRegistryStore skills, Map<String, String> builtInSkills) {
     this.skills = Objects.requireNonNull(skills, "skills");
-    this.integrations = Objects.requireNonNull(integrations, "integrations");
     this.builtInSkills = Map.copyOf(Objects.requireNonNull(builtInSkills, "builtInSkills"));
     this.lastFingerprints = boundedLru();
-    this.lastMcpFingerprints = boundedLru();
   }
 
   /**
-   * Renders a pure-data {@link Bundle} of effective skills and optional {@code mcp.json} for remote
-   * runner materialization without running any local container commands.
+   * Renders a pure-data {@link Bundle} of effective skills for remote runner materialization
+   * without running any local container commands.
    */
   public Bundle renderBundle(String channelId) {
     return renderBundle(channelId, null, false, Set.of());
@@ -80,16 +69,14 @@ public final class CapabilityMaterializer {
 
   /**
    * Renders a pure-data {@link Bundle} of effective skills (including the acting person's personal
-   * skills when {@code personalAllowed}, excluding any {@code excludedBuiltIns}) and optional
-   * {@code mcp.json} for remote runner materialization.
+   * skills when {@code personalAllowed}, excluding any {@code excludedBuiltIns}) for remote runner
+   * materialization.
    */
   public Bundle renderBundle(
       String channelId, String personId, boolean personalAllowed, Set<String> excludedBuiltIns) {
     var excluded = Objects.requireNonNullElse(excludedBuiltIns, Set.<String>of());
     var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
-    var effectiveIntegrations = integrations.effectiveForChannel(channelId);
-    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations, excluded);
-    var mcpFp = computeMcpFingerprint(effectiveIntegrations);
+    var fp = computeFingerprint(effectiveSkills, excluded);
     var renderedSkills = new LinkedHashMap<String, String>();
     for (var skill : effectiveSkills) {
       renderedSkills.put(skill.slug(), renderSkillMd(skill));
@@ -100,34 +87,15 @@ public final class CapabilityMaterializer {
       renderedSkills.putIfAbsent(
           builtIn.getKey(), renderBuiltInSkillMd(builtIn.getKey(), builtIn.getValue()));
     }
-    var mcpJson = effectiveIntegrations.isEmpty() ? null : renderMcpJson(effectiveIntegrations);
-    return new Bundle(fp, mcpFp, Map.copyOf(renderedSkills), mcpJson);
+    return new Bundle(fp, Map.copyOf(renderedSkills));
   }
 
-  /**
-   * Computes a deterministic SHA-256 fingerprint of all effective skills and enabled integrations
-   * for {@code channelId}.
-   */
+  /** Computes a deterministic SHA-256 fingerprint of all effective skills for {@code channelId}. */
   public String fingerprint(String channelId) {
-    return computeFingerprint(
-        skills.effectiveForChannel(channelId),
-        integrations.effectiveForChannel(channelId),
-        Set.of());
+    return computeFingerprint(skills.effectiveForChannel(channelId), Set.of());
   }
 
-  /** Returns whether {@code container} currently has a materialized {@code mcp.json} file. */
-  public boolean hasMcpConfig(String container) {
-    return container != null && containersWithMcp.contains(container);
-  }
-
-  /**
-   * Returns {@value #MCP_JSON_PATH} when {@code container} has a materialized config, else null.
-   */
-  public String mcpConfigPath(String container) {
-    return hasMcpConfig(container) ? MCP_JSON_PATH : null;
-  }
-
-  /** Evicts cached fingerprints and MCP state for {@code container} (e.g. after recreate). */
+  /** Evicts cached fingerprints for {@code container} (e.g. after recreate). */
   public void invalidateContainer(String container) {
     if (container == null) {
       return;
@@ -136,18 +104,12 @@ public final class CapabilityMaterializer {
     synchronized (lastFingerprints) {
       lastFingerprints.keySet().removeIf(k -> k.startsWith(prefix));
     }
-    synchronized (lastMcpFingerprints) {
-      lastMcpFingerprints.keySet().removeIf(k -> k.startsWith(prefix));
-    }
-    containersWithMcp.remove(container);
   }
 
   /**
    * Materializes effective skills via {@link ProjectSkillInstaller#installAll} using {@link
    * ProjectSkillInstaller#COMPANY_STAMP} (leaving project and {@code spec-board} skills untouched)
-   * and pushes (or removes when empty) {@value #MCP_JSON_PATH} ({@code 0600}) inside {@code
-   * container} when the container's materialized capability fingerprint changed or {@code force} is
-   * true.
+   * when the container's materialized capability fingerprint changed or {@code force} is true.
    */
   public Outcome materializeContainer(
       ShellExec shell, String container, Harness harness, String channelId, boolean force)
@@ -167,12 +129,10 @@ public final class CapabilityMaterializer {
       throws IOException, InterruptedException, TimeoutException {
     var excluded = Objects.requireNonNullElse(excludedBuiltIns, Set.<String>of());
     var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
-    var effectiveIntegrations = integrations.effectiveForChannel(channelId);
-    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations, excluded);
-    var mcpFp = computeMcpFingerprint(effectiveIntegrations);
+    var fp = computeFingerprint(effectiveSkills, excluded);
     var key = container + ":" + harness.yamlName();
     if (!force && fp.equals(lastFingerprints.get(key))) {
-      return new Outcome(false, false);
+      return new Outcome(false);
     }
     var byName = new LinkedHashMap<String, byte[]>();
     var stageSkills = new ArrayList<StageSkill>(effectiveSkills.size() + builtInSkills.size());
@@ -198,48 +158,20 @@ public final class CapabilityMaterializer {
         stageSkills,
         (skill, file) -> new ByteArrayInputStream(byName.get(skill.name())),
         ProjectSkillInstaller.COMPANY_STAMP);
-    var previousMcpFp = lastMcpFingerprints.get(key);
-    var mcpChanged = force || !mcpFp.equals(previousMcpFp);
-    if (effectiveIntegrations.isEmpty()) {
-      containersWithMcp.remove(container);
-      shell.exec(ContainerExec.asDevUser(container, List.of("rm", "-f", MCP_JSON_PATH)));
-    } else if (mcpChanged) {
-      pushContainerMcpJson(shell, container, effectiveIntegrations);
-      containersWithMcp.add(container);
+    var rmResult =
+        shell.exec(ContainerExec.asDevUser(container, List.of("rm", "-f", MCP_JSON_PATH)));
+    if (rmResult != null && rmResult.exitCode() != 0) {
+      System.err.println(
+          "  [capabilities] Warning: failed to remove legacy "
+              + MCP_JSON_PATH
+              + " in "
+              + container
+              + " (exit "
+              + rmResult.exitCode()
+              + ").");
     }
     lastFingerprints.put(key, fp);
-    lastMcpFingerprints.put(key, mcpFp);
-    return new Outcome(true, previousMcpFp != null && !mcpFp.equals(previousMcpFp));
-  }
-
-  /** Builds the JSON text for {@code mcp.json} from {@code effectiveIntegrations}. */
-  public static String renderMcpJson(List<EffectiveIntegration> effectiveIntegrations) {
-    var servers = new LinkedHashMap<String, Object>();
-    for (var entry : effectiveIntegrations) {
-      var integration = entry.integration();
-      var server = new LinkedHashMap<String, Object>();
-      if (integration.kind() == IntegrationKind.MCP_STDIO) {
-        server.put("command", integration.transport().get("command"));
-        if (integration.transport().containsKey("args")) {
-          server.put("args", integration.transport().get("args"));
-        }
-        var env = mergeMaps(integration.transport().get("env"), entry.decryptedSecrets());
-        if (!env.isEmpty()) {
-          server.put("env", env);
-        }
-      } else {
-        server.put("type", "http");
-        server.put("url", integration.transport().get("url"));
-        var headers = mergeMaps(integration.transport().get("headers"), entry.decryptedSecrets());
-        if (!headers.isEmpty()) {
-          server.put("headers", headers);
-        }
-      }
-      servers.put(integration.slug(), server);
-    }
-    var root = new LinkedHashMap<String, Object>();
-    root.put("mcpServers", servers);
-    return YamlUtil.dumpJson(root);
+    return new Outcome(true);
   }
 
   static String renderSkillMd(Skill skill) {
@@ -260,34 +192,7 @@ public final class CapabilityMaterializer {
         content);
   }
 
-  private static void pushContainerMcpJson(
-      ShellExec shell, String container, List<EffectiveIntegration> effective)
-      throws IOException, InterruptedException, TimeoutException {
-    var targetDir = ContainerExec.DEV_HOME + "/.sail";
-    var mkdir = shell.exec(ContainerExec.asDevUser(container, List.of("mkdir", "-p", targetDir)));
-    if (!mkdir.ok()) {
-      throw new IOException(
-          "Failed to create " + targetDir + " in " + container + ": " + mkdir.stderr());
-    }
-    var staged = Files.createTempFile("sail-mcp-", ".tmp");
-    try {
-      Files.writeString(staged, renderMcpJson(effective), StandardCharsets.UTF_8);
-      ContainerFilePush.push(
-          shell,
-          container,
-          MCP_JSON_PATH,
-          staged,
-          List.of(
-              "--uid", ContainerExec.DEV_UID, "--gid", ContainerExec.DEV_GID, "--mode", "0600"));
-    } finally {
-      Files.deleteIfExists(staged);
-    }
-  }
-
-  private String computeFingerprint(
-      List<Skill> effectiveSkills,
-      List<EffectiveIntegration> effectiveIntegrations,
-      Set<String> excludedBuiltIns) {
+  private String computeFingerprint(List<Skill> effectiveSkills, Set<String> excludedBuiltIns) {
     var sb = new StringBuilder();
     for (var s : effectiveSkills) {
       sb.append("S:").append(s.slug()).append(':').append(s.contentSha256()).append('\n');
@@ -301,7 +206,6 @@ public final class CapabilityMaterializer {
           .append(Secrets.hash(builtIn.getValue()))
           .append('\n');
     }
-    sb.append(computeMcpFingerprint(effectiveIntegrations));
     return Secrets.hash(sb.toString());
   }
 
@@ -315,39 +219,10 @@ public final class CapabilityMaterializer {
     stageSkills.add(StageSkill.of(slug, content, List.of(file)));
   }
 
-  private static String computeMcpFingerprint(List<EffectiveIntegration> effectiveIntegrations) {
-    var sb = new StringBuilder();
-    for (var entry : effectiveIntegrations) {
-      var i = entry.integration();
-      sb.append("I:")
-          .append(i.slug())
-          .append(':')
-          .append(i.kind().wire())
-          .append(':')
-          .append(YamlUtil.dumpJson(new LinkedHashMap<>(i.transport())))
-          .append(':')
-          .append(
-              Secrets.hash(
-                  YamlUtil.dumpJson(new LinkedHashMap<>(new TreeMap<>(entry.decryptedSecrets())))))
-          .append(':')
-          .append(new TreeMap<>(entry.effectivePolicies()))
-          .append('\n');
-    }
-    return Secrets.hash(sb.toString());
-  }
-
-  private static Map<String, String> mergeMaps(Object baseObj, Map<String, String> secrets) {
-    var merged = new LinkedHashMap<String, String>();
-    if (baseObj instanceof Map<?, ?> base) {
-      base.forEach((k, v) -> merged.put(String.valueOf(k), String.valueOf(v)));
-    }
-    merged.putAll(Objects.requireNonNullElse(secrets, Map.of()));
-    return merged;
-  }
-
+  /** Bounded synchronized LRU map preventing unbounded growth across short-lived sandboxes. */
   public static Map<String, String> boundedLru() {
     return Collections.synchronizedMap(
-        new LinkedHashMap<String, String>(64, 0.75f, true) {
+        new LinkedHashMap<>(64, 0.75f, true) {
           @Override
           protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
             return size() > MAX_CACHED_TARGETS;

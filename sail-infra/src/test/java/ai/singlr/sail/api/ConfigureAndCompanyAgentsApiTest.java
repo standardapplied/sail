@@ -381,11 +381,6 @@ class ConfigureAndCompanyAgentsApiTest {
           new ChannelTurnPolicy(
               bench.stores.db(),
               routines,
-              new ai.singlr.sail.capability.IntegrationStore(
-                  bench.stores.db(),
-                  ai.singlr.sail.capability.IntegrationSecrets.at(tempDir.resolve("k4e.key")),
-                  ai.singlr.sail.capability.TransportValidator.strict(),
-                  bench.stores.clock()),
               bench.stores.messages(),
               bench.stores.clock(),
               null,

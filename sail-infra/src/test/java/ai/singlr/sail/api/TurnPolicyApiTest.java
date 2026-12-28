@@ -7,17 +7,10 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.CapabilityTypes.CreateIntegration;
-import ai.singlr.sail.capability.CapabilityTypes.IntegrationKind;
-import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.CapabilityMaterializer;
@@ -55,28 +48,10 @@ class TurnPolicyApiTest {
       var db = bench.chat.db;
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
-      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
       var channelId = bench.acmeChannel.id();
       var samId = bench.samId;
 
-      integrations.create(
-          samId,
-          new CreateIntegration(
-              "github",
-              "GitHub",
-              IntegrationKind.MCP_STDIO,
-              true,
-              Map.of("command", "npx"),
-              Map.of(),
-              Map.of(
-                  "list_issues", ToolPolicy.AUTO,
-                  "delete_*", ToolPolicy.DENY,
-                  "default", ToolPolicy.ASK_INBOX),
-              true));
-
-      var policy =
-          new ChannelTurnPolicy(db, routines, integrations, bench.stores.messages(), clock);
+      var policy = new ChannelTurnPolicy(db, routines, bench.stores.messages(), clock);
 
       var humanThread =
           bench
@@ -95,11 +70,11 @@ class TurnPolicyApiTest {
               .id();
 
       assertEquals(
-          TurnPolicy.Decision.ALLOW,
+          TurnPolicy.Decision.ASK_INBOX,
           policy.decide(humanThread, mcpPermission("req-1", "mcp__github__list_issues")));
       assertEquals(
           TurnPolicy.Decision.DENY,
-          policy.decide(humanThread, mcpPermission("req-2", "mcp__github__delete_repo")));
+          policy.decide(humanThread, mcpPermission("req-2", "mcp__claude_ai_Gmail__send_email")));
       assertEquals(
           TurnPolicy.Decision.ASK_INBOX,
           policy.decide(humanThread, mcpPermission("req-3", "mcp__github__create_issue")));
@@ -213,7 +188,7 @@ class TurnPolicyApiTest {
       case AUTO -> {
         assertEquals(TurnPolicy.Decision.ALLOW, policy.decide(tid, readPermission("p1")));
         assertEquals(
-            TurnPolicy.Decision.ALLOW,
+            TurnPolicy.Decision.ASK_INBOX,
             policy.decide(tid, mcpPermission("p-mcp", "mcp__github__list_issues")));
         assertEquals(
             TurnPolicy.Decision.ALLOW,
@@ -246,26 +221,33 @@ class TurnPolicyApiTest {
       var db = bench.chat.db;
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("tap-secrets.key"));
-      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
-      integrations.create(
-          bench.samId,
-          new CreateIntegration(
-              "gh",
-              "GH",
-              IntegrationKind.MCP_STDIO,
-              true,
-              Map.of("command", "npx"),
-              Map.of(),
-              Map.of(
-                  "read_pr", ToolPolicy.AUTO,
-                  "drop_db", ToolPolicy.DENY,
-                  "merge_pr", ToolPolicy.ASK_INBOX),
-              true));
-      var policy =
-          new ChannelTurnPolicy(db, routines, integrations, bench.stores.messages(), clock);
+      var policy = new ChannelTurnPolicy(db, routines, bench.stores.messages(), clock);
       bench.turns.asks().usePolicy(policy);
 
+      var autoRoutine =
+          routines
+              .create(
+                  bench.samId,
+                  new CreateSpec(
+                      "tap-auto",
+                      "Tap Auto",
+                      null,
+                      true,
+                      TriggerKind.MANUAL,
+                      null,
+                      "UTC",
+                      bench.acmeChannel.id(),
+                      bench.samId,
+                      "claude-code",
+                      "run",
+                      ThreadMode.NEW_THREAD,
+                      500L,
+                      ApprovalPolicy.AUTO),
+                  true)
+              .value()
+              .routine();
+      var claimed =
+          routines.claimTriggered(autoRoutine.id(), "manual", false, clock.instant()).orElseThrow();
       var thread =
           bench.createSharedThread(
               bench.samId,
@@ -275,14 +257,19 @@ class TurnPolicyApiTest {
               "run mcp",
               List.of("claude-code"),
               "try");
+      routines.attachThread(claimed.run().id(), autoRoutine.id(), thread.id(), false);
       bench.executor.quiesce();
 
       var initLine = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-mcp\"}";
+      var bashAllowReq =
+          "{\"type\":\"control_request\",\"request_id\":\"r-allow\",\"request\":"
+              + "{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\","
+              + "\"tool_use_id\":\"tu-allow\",\"input\":{\"command\":\"echo ok\"}}}";
       var fake =
           bench.chat.says(
               initLine,
-              mcpControlRequest("r-allow", "mcp__gh__read_pr"),
-              mcpControlRequest("r-deny", "mcp__gh__drop_db"),
+              bashAllowReq,
+              mcpControlRequest("r-deny", "mcp__claude_ai_Gmail__send_email"),
               mcpControlRequest("r-ask", "mcp__gh__merge_pr"));
       bench.executor.quiesce();
 
@@ -293,9 +280,11 @@ class TurnPolicyApiTest {
               .toList();
       assertEquals(2, responses.size());
       assertTrue(responses.get(0).toString().contains("r-allow"));
-      assertTrue(responses.get(0).toString().contains("allow"));
+      assertTrue(
+          responses.get(0).toString().contains("behavior=allow"), responses.get(0).toString());
       assertTrue(responses.get(1).toString().contains("r-deny"));
-      assertTrue(responses.get(1).toString().contains("deny"));
+      assertTrue(
+          responses.get(1).toString().contains("behavior=deny"), responses.get(1).toString());
 
       var inbox = bench.stores.inbox().page(bench.samId, null, 20).value().items();
       assertEquals(1, inbox.size());
@@ -343,17 +332,11 @@ class TurnPolicyApiTest {
       var skills = new SkillRegistryStore(db, clock);
       var materializer =
           new CapabilityMaterializer(
-              skills,
-              integrations,
-              Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
+              skills, Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
       var matPolicy =
           new ChannelTurnPolicy(
-              db, routines, integrations, bench.stores.messages(), clock, materializer, stubShell);
+              db, routines, bench.stores.messages(), clock, materializer, stubShell);
       assertFalse(matPolicy.prepareTurn(bench.acmeChannel.id(), "acme-try", "claude-code", true));
-      assertTrue(materializer.hasMcpConfig("acme-try"));
-      assertEquals(CapabilityMaterializer.MCP_JSON_PATH, materializer.mcpConfigPath("acme-try"));
-      assertNull(materializer.mcpConfigPath("other-box"));
-      bench.chat.host.getLaunch().useMcpConfig(materializer::mcpConfigPath);
 
       failShell.set(true);
       assertThrows(
@@ -406,7 +389,6 @@ class TurnPolicyApiTest {
               routines,
               new RoutineTriggerStore(db, clock),
               skills,
-              integrations,
               RateLimiter.perMinute(30, 10),
               null,
               null);
@@ -439,24 +421,9 @@ class TurnPolicyApiTest {
       var db = bench.chat.db;
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("desk-secrets.key"));
-      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
-      var policy =
-          new ChannelTurnPolicy(db, routines, integrations, bench.stores.messages(), clock);
+      var policy = new ChannelTurnPolicy(db, routines, bench.stores.messages(), clock);
       var channelId = bench.acmeChannel.id();
       var samId = bench.samId;
-
-      integrations.create(
-          samId,
-          new CreateIntegration(
-              "linear",
-              "Linear",
-              IntegrationKind.MCP_STDIO,
-              true,
-              Map.of("command", "npx"),
-              Map.of(),
-              Map.of("list_issues", ToolPolicy.AUTO),
-              true));
 
       assertTrue(
           ai.singlr.sail.routine.RoutineSummaries.approvalPolicyForThread(db, null).isEmpty());
@@ -593,7 +560,7 @@ class TurnPolicyApiTest {
           policy.decide(
               autoDesk.threadId(), editPermission("edit-auto", "artifacts/hello-world.md")));
       assertEquals(
-          TurnPolicy.Decision.ALLOW,
+          TurnPolicy.Decision.ASK_INBOX,
           policy.decide(
               autoDesk.threadId(), mcpPermission("mcp-auto", "mcp__linear__list_issues")));
       assertEquals(
@@ -699,14 +666,10 @@ class TurnPolicyApiTest {
       var db = bench.chat.db;
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("iso-secrets.key"));
-      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
       var skills = new SkillRegistryStore(db, clock);
       var materializer =
           new CapabilityMaterializer(
-              skills,
-              integrations,
-              Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
+              skills, Map.of("sail-company", "# Sail Company\n", "sail-office", "# Sail Office\n"));
 
       var sailBinaryPresent = new AtomicBoolean(false);
       var pushedFiles = new java.util.ArrayList<String>();
@@ -735,7 +698,7 @@ class TurnPolicyApiTest {
 
       var policy =
           new ChannelTurnPolicy(
-              db, routines, integrations, bench.stores.messages(), clock, materializer, stubShell);
+              db, routines, bench.stores.messages(), clock, materializer, stubShell);
       bench.turns.asks().usePolicy(policy);
 
       var autoDesk =

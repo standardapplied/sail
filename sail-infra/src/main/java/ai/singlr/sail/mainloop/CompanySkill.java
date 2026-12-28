@@ -18,21 +18,22 @@ public final class CompanySkill {
   public static final String SKILL_MD =
       """
       # Sail Company CLI
-      Scoped to owner's permissions via `$SAIL_COMPANY_SOCKET`:
+      Owner-scoped via `$SAIL_COMPANY_SOCKET`:
       - `%s` — channels
       - `%s [--channel <id>]` — threads
-      - `%s` — read thread
+      - `%s` — read
       - `%s [--mine]` — tasks
       - `%s` — Inbox
-      - `%s` — connectors & tools
-      - `%s [--json '<args>'] [--workspace-file <f>|--artifact <id>] [--in <f>] [--out <f>]` — call connector (writes gate)
-      - `%s <path> --title <t> [--kind widget] [--artifact-id <id>] [--state-file <f>] [--reset-state] [--scope thread|channel|company|person]` — publish artifact/widget
-      - `%s` — widget state
-      - `%s <glob|grep|search|read|write|edit|append>` — shared company/channel/personal memory
-      - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child (depth<=2)
+      - `%s` — connectors
+      - `%s [--json '<args>'] [--workspace-file <f>|--artifact <id>] [--in <f>] [--out <f>]` — call (writes gate)
+      - `%s <path> --title <t> [--kind widget] [--artifact-id <id>] [--state-file <f>] [--reset-state] [--scope thread|channel|company|person]` — publish
+      - `%s` — state
+      - `%s <glob|grep|search|read|write|edit|append>` — shared memory
+      - `%s --name <n> --prompt <p> [--schedule|--event|--webhook]` — propose agent (gates)
+      - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn (depth<=2)
       - `%s [--mention <id>...]` — post (cross-thread gates)
-      - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
-      - `%s [--option <o>...]` — ask Inbox
+      - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — task
+      - `%s [--option <o>...]` — ask
       JSON stdout. Exit `0` ok, `2` approval_required, `1` error.
       """
           .formatted(
@@ -46,6 +47,7 @@ public final class CompanySkill {
               OperatorCommand.client("company artifact publish"),
               OperatorCommand.client("company widget state <artifact_id>"),
               OperatorCommand.client("company knowledge"),
+              OperatorCommand.client("company agent create"),
               OperatorCommand.client("company spawn"),
               OperatorCommand.client("company post <thread_id> <text>"),
               OperatorCommand.client("company task set <thread_id>"),

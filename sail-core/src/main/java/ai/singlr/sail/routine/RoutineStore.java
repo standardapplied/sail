@@ -5,19 +5,16 @@
 
 package ai.singlr.sail.routine;
 
-import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineTypes.ActiveRun;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
-import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.HardFailureResult;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
-import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
@@ -61,7 +58,7 @@ public final class RoutineStore {
 
   final Sqlite db;
   private final MessagingAccess access;
-  private final InstantSource clock;
+  final InstantSource clock;
 
   public RoutineStore(Sqlite db, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
@@ -143,115 +140,12 @@ public final class RoutineStore {
    * triggerKind == WEBHOOK}.
    */
   public Positioned<CreatedRoutine> create(String personId, CreateSpec spec, boolean isAdmin) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    Objects.requireNonNull(spec, "spec");
-    var slug = RoutineSupport.requireSlug(spec.slug());
-    var name =
-        RoutineSupport.requireBoundedText(spec.name(), "name", RoutineSupport.MAX_NAME_CHARS);
-    var description =
-        RoutineSupport.boundedOptional(
-            spec.description(), "description", RoutineSupport.MAX_DESCRIPTION_CHARS);
-    var triggerKind = Objects.requireNonNull(spec.triggerKind(), "trigger_kind");
-    var timezone = RoutineSupport.validateZone(spec.timezone());
-    var scheduleCron = RoutineSupport.validateCron(triggerKind, spec.scheduleCron(), timezone);
-    var agent = Strings.requireNonBlank(spec.agent(), "agent").trim();
-    var prompt =
-        RoutineSupport.requireBoundedText(spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS);
-    var threadMode = Objects.requireNonNullElse(spec.threadMode(), ThreadMode.NEW_THREAD);
-    var policy = Objects.requireNonNullElse(spec.approvalPolicy(), ApprovalPolicy.ASK_OUTBOUND);
-    RoutineSupport.requireNonNegative(spec.budgetCents(), "budget_cents");
-    var precheckCommand =
-        RoutineSupport.optionalBoundedText(
-            spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS);
-    var silentOnNoop = spec.silentOnNoop() == null || spec.silentOnNoop();
-    var runtimeKind = Objects.requireNonNullElse(spec.runtimeKind(), RuntimeKind.HARNESS);
-    var model =
-        RoutineSupport.optionalBoundedText(spec.model(), "model", RoutineSupport.MAX_MODEL_CHARS);
-    var cloakMode = Objects.requireNonNullElse(spec.cloakMode(), CloakMode.INHERIT);
-    var instructionsMd =
-        RoutineSupport.optionalBoundedText(
-            spec.instructionsMd(), "instructions_md", RoutineSupport.MAX_INSTRUCTIONS_CHARS);
-    var dailyBudgetCents = spec.dailyBudgetCents() == null ? 0L : spec.dailyBudgetCents();
-    RoutineSupport.requireNonNegative(dailyBudgetCents, "daily_budget_cents");
-    var ownerId = Strings.isBlank(spec.ownerId()) ? personId : spec.ownerId();
-    MessagingLimits.requirePersonId(ownerId, "owner_id");
-    RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
-    MessagingLimits.requireChannelId(spec.channelId());
-
+    var v = RoutineCreateValidation.parseCreate(personId, spec, isAdmin);
     var now = clock.instant();
-    var nextRunAt =
-        RoutineSupport.computeNextRun(spec.enabled(), triggerKind, scheduleCron, timezone, now);
-    var rawSecret = RoutineSupport.mintWebhookSecret(triggerKind);
-    var secretHash = RoutineSupport.hashSecret(rawSecret);
-    var id = Ids.newId().toString();
-
     return db.transaction(
         () -> {
-          access.checkChannelMember(personId, spec.channelId());
-          if (!isActiveMemberInTx(spec.channelId(), ownerId)) {
-            throw new IllegalArgumentException(
-                "Routine owner must be an active member of the target channel.");
-          }
-          if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug).isPresent()) {
-            throw new MessagingConflictException("Routine slug '" + slug + "' already exists.");
-          }
-          var deskThreadId =
-              threadMode == ThreadMode.REUSE_THREAD
-                  ? RoutineDeskThread.createInTx(
-                      db, spec.channelId(), ownerId, agent, id, slug, name, now)
-                  : null;
-          var pausedAt = spec.enabled() ? null : now;
-          var pausedBy = spec.enabled() ? null : personId;
-          db.execute(
-              """
-              INSERT INTO routines (
-                  id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
-                  webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
-                  thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-                  created_by, created_at, updated_at, precheck_command, silent_on_noop,
-                  runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents,
-                  paused_at, paused_by)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                      ?16, ?17, ?18, NULL, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-                      ?28, ?29)""",
-              id,
-              slug,
-              name,
-              description,
-              spec.enabled() ? 1 : 0,
-              triggerKind.wire(),
-              scheduleCron,
-              timezone.getId(),
-              secretHash,
-              spec.channelId(),
-              ownerId,
-              agent,
-              prompt,
-              threadMode.wire(),
-              deskThreadId,
-              spec.budgetCents(),
-              policy.wire(),
-              nextRunAt,
-              personId,
-              now,
-              precheckCommand,
-              silentOnNoop ? 1 : 0,
-              runtimeKind.wire(),
-              model,
-              cloakMode.wire(),
-              instructionsMd,
-              dailyBudgetCents,
-              pausedAt,
-              pausedBy);
-          var inserted =
-              db.queryOne(
-                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
-                      RoutineSupport::mapRoutine,
-                      id)
-                  .orElseThrow();
-          StreamLog.foundationChanged(
-              db, StreamLog.Audience.channel(inserted.channelId()), "routine", inserted.id(), now);
-          return new Positioned<>(new CreatedRoutine(inserted, rawSecret), StreamLog.position(db));
+          var created = RoutineCreateValidation.insertRoutineInTx(db, personId, v, now);
+          return new Positioned<>(created, StreamLog.position(db));
         });
   }
 

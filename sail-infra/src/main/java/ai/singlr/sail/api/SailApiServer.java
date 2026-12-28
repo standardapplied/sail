@@ -6,9 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.connector.ConnectorRouter;
@@ -108,12 +106,11 @@ public final class SailApiServer implements AutoCloseable {
     }
   }
 
-  /** Routines, triggers, skills, MCP integrations, connectors, wakes, and cold traces on API. */
+  /** Routines, triggers, skills, connectors, wakes, and cold traces on API. */
   public record Automation(
       RoutineStore routines,
       RoutineTriggerStore triggers,
       SkillRegistryStore skills,
-      IntegrationStore integrations,
       RateLimiter webhookLimiter,
       WakeStore wakes,
       ColdTraceStore traces,
@@ -126,24 +123,22 @@ public final class SailApiServer implements AutoCloseable {
         RoutineStore routines,
         RoutineTriggerStore triggers,
         SkillRegistryStore skills,
-        IntegrationStore integrations,
         RateLimiter webhookLimiter,
         WakeStore wakes,
         ColdTraceStore traces) {
-      this(routines, triggers, skills, integrations, webhookLimiter, wakes, traces, null);
+      this(routines, triggers, skills, webhookLimiter, wakes, traces, null);
     }
 
     public Automation {
       Objects.requireNonNull(routines, "routines");
       Objects.requireNonNull(triggers, "triggers");
       Objects.requireNonNull(skills, "skills");
-      Objects.requireNonNull(integrations, "integrations");
       Objects.requireNonNull(webhookLimiter, "webhookLimiter");
     }
 
     public Automation withTraces(ColdTraceStore coldTraces) {
       return new Automation(
-          routines, triggers, skills, integrations, webhookLimiter, wakes, coldTraces, connectors);
+          routines, triggers, skills, webhookLimiter, wakes, coldTraces, connectors);
     }
 
     public Automation withConnectors(Connectors nextConnectors) {
@@ -151,7 +146,6 @@ public final class SailApiServer implements AutoCloseable {
           routines,
           triggers,
           skills,
-          integrations,
           webhookLimiter,
           wakes,
           traces,
@@ -163,11 +157,6 @@ public final class SailApiServer implements AutoCloseable {
           new RoutineStore(stores.db(), stores.clock()),
           new RoutineTriggerStore(stores.db(), stores.clock()),
           new SkillRegistryStore(stores.db(), stores.clock()),
-          new IntegrationStore(
-              stores.db(),
-              IntegrationSecrets.defaultKey(),
-              TransportValidator.strict(),
-              stores.clock()),
           RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST),
           new WakeStore(stores.db(), stores.clock()),
           null,
@@ -377,7 +366,7 @@ public final class SailApiServer implements AutoCloseable {
       streamHandler = new StreamHandler(mounted.stores(), auth, rateLimits);
       var capabilities =
           new CapabilitiesRouter(
-              mounted.stores().fdes(), auto.skills(), auto.integrations(), auth, rateLimits);
+              mounted.stores().fdes(), auto.skills(), mounted.stores().db(), auth, rateLimits);
       var connectorDeps =
           auto.connectors() != null ? auto.connectors() : Connectors.open(mounted.stores());
       var connectorsRouter =

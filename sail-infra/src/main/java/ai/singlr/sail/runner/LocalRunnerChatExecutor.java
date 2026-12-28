@@ -241,15 +241,9 @@ public final class LocalRunnerChatExecutor implements RunnerChatExecutor {
 
   private final AtomicReference<java.util.function.Function<String, String>>
       companySocketPathProvider = new AtomicReference<>(ignored -> null);
-  private final AtomicReference<java.util.function.BiFunction<String, String, String>>
-      mcpConfigProvider = new AtomicReference<>((project, workspace) -> null);
 
   public void setCompanySocketPathProvider(java.util.function.Function<String, String> provider) {
     companySocketPathProvider.set(provider == null ? ignored -> null : provider);
-  }
-
-  public void setMcpConfigProvider(java.util.function.BiFunction<String, String, String> provider) {
-    mcpConfigProvider.set(provider == null ? (p, w) -> null : provider);
   }
 
   private RunningProcess startSessionProcess(
@@ -262,7 +256,6 @@ public final class LocalRunnerChatExecutor implements RunnerChatExecutor {
       boolean companySocket)
       throws IOException {
     requireOpen();
-    var mcpPath = mcpConfigProvider.get().apply(project, workspace);
     var effectiveLaunch =
         new HarnessChat.Launch(
             launch.mode(),
@@ -270,7 +263,7 @@ public final class LocalRunnerChatExecutor implements RunnerChatExecutor {
             launch.resumeSessionId(),
             launch.reads(),
             launch.stored(),
-            mcpPath != null && !mcpPath.isBlank() ? mcpPath : null,
+            null,
             true);
     var argv = harness.chat().orElseThrow().argv(effectiveLaunch);
     var subscriptionMode = !effectiveLaunch.stored();

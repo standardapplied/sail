@@ -526,55 +526,6 @@ class TasksCompanyFoundationsTest {
           assertEquals("foundations.changed", ev.get("type"));
           assertEquals(Map.of("kind", "skill", "id", skillId), ev.get("object"));
         }
-
-        // Integration create, update, delete emit company-wide foundations.changed.
-        var createdIntegration =
-            fixture.send(
-                "POST",
-                "/v1/integrations",
-                admin.token(),
-                Map.of(
-                    "slug", "gh",
-                    "name", "GitHub",
-                    "kind", "mcp_stdio",
-                    "transport", Map.of("command", "npx")));
-        assertEquals(201, createdIntegration.statusCode(), createdIntegration.body());
-        var intId = YamlUtil.parseMap(createdIntegration.body()).get("id").toString();
-        for (var s : List.of(adaStream, outsiderStream)) {
-          var ev = s.nextFrame(WAIT).json();
-          assertEquals("foundations.changed", ev.get("type"));
-          assertEquals("", ev.get("channel_id"));
-          assertEquals(Map.of("kind", "integration", "id", intId), ev.get("object"));
-        }
-
-        assertEquals(
-            200,
-            fixture
-                .send("PUT", "/v1/integrations/" + intId, admin.token(), Map.of("name", "GitHub 2"))
-                .statusCode());
-        for (var s : List.of(adaStream, outsiderStream)) {
-          var ev = s.nextFrame(WAIT).json();
-          assertEquals("foundations.changed", ev.get("type"));
-          assertEquals(Map.of("kind", "integration", "id", intId), ev.get("object"));
-        }
-
-        // No-op integration PUT skips write and emits no foundations.changed.
-        var posBeforeNoopInt = fixture.stores().streamLog().position();
-        assertEquals(
-            200,
-            fixture
-                .send("PUT", "/v1/integrations/" + intId, admin.token(), Map.of("name", "GitHub 2"))
-                .statusCode());
-        assertEquals(posBeforeNoopInt, fixture.stores().streamLog().position());
-
-        assertEquals(
-            204,
-            fixture.send("DELETE", "/v1/integrations/" + intId, admin.token(), null).statusCode());
-        for (var s : List.of(adaStream, outsiderStream)) {
-          var ev = s.nextFrame(WAIT).json();
-          assertEquals("foundations.changed", ev.get("type"));
-          assertEquals(Map.of("kind", "integration", "id", intId), ev.get("object"));
-        }
       }
     }
   }

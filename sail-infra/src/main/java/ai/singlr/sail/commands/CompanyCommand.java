@@ -45,6 +45,7 @@ import picocli.CommandLine.ScopeType;
       CompanyCommand.ArtifactGroup.class,
       CompanyCommand.WidgetGroup.class,
       CompanyKnowledgeCommand.class,
+      CompanyAgentCommand.class,
       CompanyCommand.Spawn.class,
       CompanyCommand.Post.class,
       CompanyCommand.TaskGroup.class,

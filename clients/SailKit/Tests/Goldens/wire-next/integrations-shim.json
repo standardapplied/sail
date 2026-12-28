@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/integrations"
+  },
+  "response": {
+    "body": {
+      "integrations": [],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 200
+  }
+}

@@ -65,7 +65,6 @@ class SchemaManagerTest {
             "blobs",
             "catalog",
             "channel_environments",
-            "channel_integrations",
             "channel_members",
             "channel_skills",
             "channels",
@@ -81,7 +80,6 @@ class SchemaManagerTest {
             "fde_ssh_keys",
             "fdes",
             "inbox_items",
-            "integrations",
             "knowledge_files",
             "knowledge_fts",
             "knowledge_fts_config",
@@ -283,7 +281,7 @@ class SchemaManagerTest {
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
             1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L, 1054L, 1055L,
-            1056L),
+            1056L, 1057L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -439,7 +437,8 @@ class SchemaManagerTest {
             Map.entry(1053, "56156e9a7d00c59be4146c1bb7abafc52f262e5da981b9d527b28ce2fd191396"),
             Map.entry(1054, "a9ee538fe7235b33d426fbdea33dabcf702b930021daf37ddd7edc25a8400885"),
             Map.entry(1055, "fdde9b6c286627c27a3ad06e9cf2a7a11b0926243ef014b7bf702ea8a24b2fb4"),
-            Map.entry(1056, "e0eb407246a0f6b733ca62f8b9dc6d973527824caf7b88c2e6d34914f5f71340")),
+            Map.entry(1056, "e0eb407246a0f6b733ca62f8b9dc6d973527824caf7b88c2e6d34914f5f71340"),
+            Map.entry(1057, "8ba0c9a268b6627de1b05f56e2fab17bb6bc82f0a4682fe1f8dc9defe9588e6a")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -671,9 +670,7 @@ class SchemaManagerTest {
     assertTrue(columns(db, "routine_runs").contains("cost_cents"));
     assertTrue(columns(db, "company_seeds").contains("seed_key"));
     assertTrue(columns(db, "skills").contains("content_sha256"));
-    assertTrue(columns(db, "integrations").contains("secrets_enc"));
     assertTrue(columns(db, "channel_skills").contains("skill_id"));
-    assertTrue(columns(db, "channel_integrations").contains("tool_policies_override_json"));
     var indexes =
         db.query(
             "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
@@ -684,7 +681,7 @@ class SchemaManagerTest {
     assertTrue(indexes.contains("idx_routine_runs_active"));
     assertTrue(indexes.contains("idx_routine_runs_thread"));
     assertTrue(indexes.contains("idx_skills_auto_attach"));
-    assertTrue(indexes.contains("idx_integrations_auto_attach"));
+    assertFalse(indexes.contains("idx_integrations_auto_attach"));
   }
 
   @Test
@@ -2125,6 +2122,26 @@ class SchemaManagerTest {
                 row -> row.integer(0))
             .orElseThrow());
     assertTrue(columns(db, "threads").contains("template"));
+    assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
+  }
+
+  @Test
+  void aV1056DatabaseDropsLegacyIntegrationsTables() {
+    stageReleaseThrough(1056);
+    db.execute(
+        "INSERT INTO integrations (id, slug, name, kind, transport_json, created_by,"
+            + " updated_by, created_at, updated_at)"
+            + " VALUES ('ig1', 'gh', 'GitHub', 'mcp_http', '{}', 'ada', 'ada', 1, 1)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(),
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+                + " AND name IN ('integrations', 'channel_integrations')",
+            row -> row.text(0)));
     assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
   }
 

@@ -29,7 +29,6 @@ public final class PersonalMacComputerExecutor implements RunnerComputerExecutor
 
   private final Path configuredRoot;
   private final Set<String> active = ConcurrentHashMap.newKeySet();
-  private final Map<String, String> mcpPaths = new ConcurrentHashMap<>();
 
   public PersonalMacComputerExecutor(Path workRoot) {
     this.configuredRoot = Objects.requireNonNull(workRoot, "workRoot").toAbsolutePath().normalize();
@@ -224,18 +223,8 @@ public final class PersonalMacComputerExecutor implements RunnerComputerExecutor
     var wsDir = PersonalMacWorkspaceStore.validatedPath(root, project, workspace);
     var realWs = PersonalMacWorkspaceStore.verifyContained(wsDir, root);
     PersonalMacWorkspaceStore.verifyThreadMarker(realWs, threadId);
-    var mcpPath = PersonalMacSkillSync.sync(realWs, root, harness, skills, mcpJson);
-    if (mcpPath == null) {
-      mcpPaths.remove(key(project, workspace));
-    } else {
-      mcpPaths.put(key(project, workspace), mcpPath);
-    }
+    PersonalMacSkillSync.sync(realWs, root, harness, skills);
     return Map.of("ok", true);
-  }
-
-  @Override
-  public String mcpConfigPath(String project, String workspace) {
-    return mcpPaths.get(key(project, workspace));
   }
 
   @Override
