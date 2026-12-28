@@ -285,8 +285,8 @@ public struct KnowledgeSaved: Codable, Equatable, Sendable {
     }
 }
 
-/// Rows added to a table (WIRE.md 4zw, AA8): the file as it is now, how many lines were added, and how many rows were skipped as
-/// duplicates where any were.
+/// Rows added to a table (WIRE.md 4zw AA8, 4zy AC7): the file as it is now, how many lines were added, and how many rows were skipped
+/// as duplicates where any were.
 public struct KnowledgeAppended: Codable, Equatable, Sendable {
     public let file: KnowledgeFile
     public let appendedLines: Int
@@ -639,35 +639,18 @@ extension Endpoint where Response == KnowledgeSaved {
 
 }
 
-/// The body of rows added to a table: whose, where, the rows, and a summary where one is said.
+/// The body of rows added to a table: the rows, and a summary where one is said.
 private struct KnowledgeRowsAdded: Encodable {
-    let scope: KnowledgeScope
-    let path: String
     let rows: [[String]]
     let summary: String?
-
-    func encode(to encoder: any Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        let named = scope.query
-        try fields.encode(named[0].1, forKey: .scope)
-        try fields.encodeIfPresent(named[1].1, forKey: .channelID)
-        try fields.encode(path, forKey: .path)
-        try fields.encode(rows, forKey: .rows)
-        try fields.encodeIfPresent(summary, forKey: .summary)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case scope, path, rows, summary
-        case channelID = "channel_id"
-    }
 }
 
 extension Endpoint where Response == KnowledgeAppended {
-    /// Adds `rows` to the end of the table at `path` of `scope` (WIRE.md 4zw, AA8), each a value a column in the header's order, with
-    /// `summary` where one is said. Refused `422` where a row is not the header's width.
-    public static func appendKnowledgeRows(_ scope: KnowledgeScope, path: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
-        let body = KnowledgeRowsAdded(scope: scope, path: path, rows: rows, summary: summary)
-        return Self(.post, Route.knowledge + ["file"], action: "append", body: try SailJSON.encode(body))
+    /// Adds `rows` to the end of table `id` (WIRE.md 4zy, AC7), each a value a column in the header's order (4zw, AA8), with `summary`
+    /// where one is said: the server finds the file by its id as it writes, so a rename between never sends the rows elsewhere.
+    /// Refused `422` where a row is not the header's width.
+    public static func appendKnowledgeRows(_ id: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
+        Self(.post, Route.knowledge(id), action: "append", body: try SailJSON.encode(KnowledgeRowsAdded(rows: rows, summary: summary)))
     }
 }
 

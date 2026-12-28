@@ -237,9 +237,9 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-counts": { try wrote(try await $0.send(.knowledgeCounts)) },
     "knowledge-file-renamed": { try wrote(try await $0.send(try .renameKnowledge(knownFile, to: "archive/decisions.md", expectedRevision: 3))) },
     "knowledge-file-deleted": { try wrote(try await $0.send(.deleteKnowledge(knownFile))) },
-    "knowledge-file-appended-rows-plain": {
-        let summary = try sent("knowledge-file-appended-rows-plain", "summary")
-        return try wrote(try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["3", "Initech"]], summary: summary)))
+    "knowledge-file-appended-by-id": {
+        let summary = try sent("knowledge-file-appended-by-id", "summary")
+        return try wrote(try await $0.send(try .appendKnowledgeRows("knw_00000000-0000-7000-8000-000000000195", rows: [["2026-12-27", "Added by file id"]], summary: summary)))
     },
     "knowledge-file-read": { try wrote(try await $0.send(.knowledgeFile(knownFile))) },
     "knowledge-file-read-raw": { try wrote(try await $0.send(.exactKnowledgeFile(knownFile))) },
@@ -354,9 +354,6 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
         _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "guides/renamed.md", expectedRevision: 99))
     }),
     "refusal-knowledge-rename-conflict": (.conflict, { _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "handbook.md", expectedRevision: 1)) }),
-    "refusal-knowledge-append-bad-columns": (.invalidRequest, {
-        _ = try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
-    }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
     "refusal-agent-sign-in-code-malformed": (.invalidRequest, {

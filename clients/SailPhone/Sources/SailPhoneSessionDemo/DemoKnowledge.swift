@@ -5,8 +5,8 @@ import SailAPI
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
 /// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff` (`knowledge-diff-first`), `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
 /// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
-/// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-rows-plain` or refused as
-/// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, `refusal-knowledge-rename-stale-revision` or
+/// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-by-id` or refused as
+/// `refusal-knowledge-append-bad-columns` (recorded by path, its words the same), a rename's `knowledge-file-renamed`, `refusal-knowledge-rename-stale-revision` or
 /// `refusal-knowledge-rename-conflict`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
 /// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
 /// how an exact read does (`-knowledge-read`) are the launch's.
@@ -78,12 +78,12 @@ public struct DemoKnowledge: DemoScript {
         case (.get, "/v1/knowledge/grep"): return grep(query)
         case (.get, "/v1/knowledge/counts"): return counts()
         case (.put, "/v1/knowledge/file"): return await write(request, goldens)
-        case (.post, "/v1/knowledge/file:append"): return await append(request, goldens)
         default: break
         }
         let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
         guard let id = rest.first else { return nil }
         if request.method == .post, rest.count == 1, id.hasSuffix(":restore") { return await restore(String(id.dropLast(":restore".count)), goldens) }
+        if request.method == .post, rest.count == 1, id.hasSuffix(":append") { return await append(String(id.dropLast(":append".count)), request, goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
         case (.get, 2) where rest[1] == "diff" && query["from"] == "0": return try? goldens.exchange("knowledge-diff-first").with(body: first(id)).response
@@ -248,16 +248,17 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    /// Rows added to a table (WIRE.md 4zw, AA8): the file a line longer at its next revision; refused as the recorded wrong width is.
-    private func append(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
+    /// Rows added to table `id` (WIRE.md 4zw AA8, 4zy AC7): the file a line longer at its next revision; refused as the recorded wrong
+    /// width is.
+    private func append(_ id: String, _ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
         let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
-        guard let file = Self.files.first(where: { $0.path == sent["path"] as? String }) else { return nil }
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
         switch save {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
         case .conflict, .refused:
-            return try? goldens.exchange("refusal-knowledge-append-bad-columns").response
+            return try? goldens.exchange("refusal-knowledge-append-bad-columns", in: "wire-next").response
         case .ok:
             let rows = sent["rows"] as? [[String]] ?? []
             let lines = rows.map { $0.joined(separator: ",") }

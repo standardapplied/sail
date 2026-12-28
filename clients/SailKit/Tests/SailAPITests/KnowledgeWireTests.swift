@@ -169,17 +169,22 @@ import Testing
         #expect(counts.count(.company) == 3 && counts.count(.mine) == 1 && counts.count(.channel(channel)) == 2 && counts.count(.channel("gone")) == 0)
     }
 
-    /// Rows added to a table (WIRE.md 4zw, AA8): each in the header's order, the file answered at its new revision; a duplicate skipped
-    /// is said only where there was one; a row of the wrong width refused in the server's words.
-    @Test func rowsAddedToATableAnswerTheFileAndAWrongWidthIsRefused() async throws {
-        let added = try await client("knowledge-file-appended-rows-plain").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["3", "Initech"]], summary: "Add Initech lead"))
-        #expect(added.appendedLines == 1 && added.skippedDuplicates == nil && added.file.revision == 3)
-        do {
-            _ = try await client("refusal-knowledge-append-bad-columns").send(try .appendKnowledgeRows(.channel(channel), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
-            Issue.record("a row of the wrong width is refused")
-        } catch let SailError.refused(refusal) {
-            #expect(refusal.code == .known(.invalidRequest) && refusal.message == "Appended row has 3 columns; expected 2.")
-        }
+    /// Rows added to a table by its id (WIRE.md 4zy, AC7; rows as 4zw AA8): each in the header's order, sent exactly as recorded, the
+    /// file answered at its new revision; a duplicate skipped is said only where there was one.
+    @Test func rowsAddedToATableByItsIdAnswerTheFile() async throws {
+        let table = "knw_00000000-0000-7000-8000-000000000195"
+        let exchange = try Exchange("knowledge-file-appended-by-id", in: "wire")
+        let server = RecordedServer([exchange])
+        let added = try await SailClient(transport: server, token: "tok").send(try .appendKnowledgeRows(table, rows: [["2026-12-27", "Added by file id"]], summary: "Append row by id"))
+        #expect(added.appendedLines == 1 && added.skippedDuplicates == nil && added.file.id == table && added.file.revision == 2)
+        let sent = try #require(await server.requests.first)
+        #expect(sent.method == .post && sent.path == "/v1/knowledge/\(table):append")
+        #expect(try JSONSerialization.jsonObject(with: sent.body ?? Data()) as? NSDictionary == ["rows": [["2026-12-27", "Added by file id"]], "summary": "Append row by id"])
+        let bare = try Endpoint<KnowledgeAppended>.appendKnowledgeRows(table, rows: [["a", "b"]]).request
+        #expect(try JSONSerialization.jsonObject(with: bare.body ?? Data()) as? NSDictionary == ["rows": [["a", "b"]]], "no summary, no key")
+        let skipped = try exchange.altered(at: ["skipped_duplicates"], to: 1)
+        let once = try await SailClient(transport: RecordedServer([skipped]), token: "tok").send(try .appendKnowledgeRows(table, rows: [["a", "b"]]))
+        #expect(once.skippedDuplicates == 1)
     }
 
     /// A rename (WIRE.md 4zw, AA2) sends the revision the file was read at and answers it at its new path and revision; a delete answers

@@ -211,10 +211,11 @@ import Testing
         #expect(hub.counts.counts == nil && hub.counts.isReading, "the card comes up saying no counts until they are read again")
     }
 
-    /// A row added to the demo's table answers in the recorded shape, the file a line longer; refused as the recorded wrong width is.
+    /// A row added to the demo's table by its id answers in the recorded shape, the file a line longer; refused as the recorded wrong
+    /// width is.
     @Test func aRowAddedToTheDemosTableAnswersTheFileALineLonger() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
-        let endpoint: Endpoint<KnowledgeAppended> = try .appendKnowledgeRows(.company, path: "accounts.csv", rows: [["Initech", "Ada", "12", "Team", "2027-01-15"]])
+        let endpoint: Endpoint<KnowledgeAppended> = try .appendKnowledgeRows(DemoKnowledge.Known.accounts, rows: [["Initech", "Ada", "12", "Team", "2027-01-15"]])
         let added = try await client.send(endpoint)
         #expect(added.appendedLines == 1 && added.file.revision == 13 && added.file.lineCount == 414)
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
