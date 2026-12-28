@@ -7,7 +7,7 @@ import SwiftUI
 /// What is happening in a thread, as its sheet says it, each section only where it has something: the agent whose turn is open and
 /// since when, with Stop for a person who may direct it and the server's refusal of the last stop; the agents queued behind it in
 /// the order they run, each with the words it will answer and what the person may do with it; the thread's sub-threads, a page at a
-/// time; and its computer, said in plain words.
+/// time; and its sandbox, said in plain words.
 public struct ActivitySheetFacts: Equatable, Sendable {
     /// The agent whose turn is open.
     public struct Working: Equatable, Sendable {
@@ -88,9 +88,9 @@ public struct ActivitySheetFacts: Equatable, Sendable {
         }
     }
 
-    /// The thread's computer: what it is and where it stands, in plain words, and how many of its files changed where the server
+    /// The thread's sandbox: what it is and where it stands, in plain words, and how many of its files changed where the server
     /// counted any.
-    public struct Computer: Equatable, Sendable {
+    public struct Sandbox: Equatable, Sendable {
         public let title: String
         public let state: String
         public let changed: Int?
@@ -108,7 +108,7 @@ public struct ActivitySheetFacts: Equatable, Sendable {
     }
 
     public enum Section: Equatable, Sendable {
-        case now, next, children, computer
+        case now, next, children, sandbox
     }
 
     public var now: Working?
@@ -118,15 +118,15 @@ public struct ActivitySheetFacts: Equatable, Sendable {
     public var moreChildren: Bool
     /// Why the last read of them failed.
     public var childrenFailed: String?
-    public var computer: Computer?
+    public var sandbox: Sandbox?
 
-    public init(now: Working? = nil, next: [Waiting] = [], children: [Child] = [], moreChildren: Bool = false, childrenFailed: String? = nil, computer: Computer? = nil) {
+    public init(now: Working? = nil, next: [Waiting] = [], children: [Child] = [], moreChildren: Bool = false, childrenFailed: String? = nil, sandbox: Sandbox? = nil) {
         self.now = now
         self.next = next
         self.children = children
         self.moreChildren = moreChildren
         self.childrenFailed = childrenFailed
-        self.computer = computer
+        self.sandbox = sandbox
     }
 
     /// The sections drawn, in order: each only where it has something to say.
@@ -135,7 +135,7 @@ public struct ActivitySheetFacts: Equatable, Sendable {
         if now != nil { sections.append(.now) }
         if !next.isEmpty { sections.append(.next) }
         if !children.isEmpty || childrenFailed != nil { sections.append(.children) }
-        if computer != nil { sections.append(.computer) }
+        if sandbox != nil { sections.append(.sandbox) }
         return sections
     }
 }
@@ -148,8 +148,8 @@ public struct ActivitySheetActions {
     public var open: @MainActor (String) -> Void = { _ in }
     public var more: @MainActor () -> Void = {}
     public var retryChildren: @MainActor () -> Void = {}
-    /// Opens the thread's computer's page.
-    public var computer: @MainActor () -> Void = {}
+    /// Opens the thread's sandbox's page.
+    public var sandbox: @MainActor () -> Void = {}
 
     public init() {}
 }
@@ -157,7 +157,7 @@ public struct ActivitySheetActions {
 /// The words of the sheet, each once.
 public enum ActivitySheetWords {
     public static let title = "In this thread"
-    public static let now = "Now", next = "Next", children = "Sub-threads", computer = "Computer"
+    public static let now = "Now", next = "Next", children = "Sub-threads", sandbox = "Sandbox"
     public static let stop = "Stop", stopping = "Stopping", removeFromQueue = "Remove from queue"
     /// The sheet once everything it said has ended while it is up.
     public static let quiet = "Nothing is happening in this thread now."
@@ -167,7 +167,7 @@ public enum ActivitySheetWords {
         SubThreadWords.working(for: seconds)
     }
 
-    /// How many files a computer changed: "1 file changed", "3 files changed".
+    /// How many files a sandbox changed: "1 file changed", "3 files changed".
     public static func changed(_ files: Int) -> String {
         "\(files) \(files == 1 ? "file" : "files") changed"
     }
@@ -214,10 +214,10 @@ public struct ActivitySheetView: View {
                         SheetSectionHead(ActivitySheetWords.next)
                         ForEach(facts.next) { waiting in WaitingRow(waiting: waiting) { actions.queue(waiting.id, $0) } }
                     case .children: children
-                    case .computer:
-                        if let computer = facts.computer {
-                            SheetSectionHead(ActivitySheetWords.computer)
-                            ComputerRow(computer: computer, open: actions.computer)
+                    case .sandbox:
+                        if let sandbox = facts.sandbox {
+                            SheetSectionHead(ActivitySheetWords.sandbox)
+                            SandboxRow(sandbox: sandbox, open: actions.sandbox)
                         }
                     }
                 }
@@ -477,20 +477,20 @@ private struct ChildRow: View {
     }
 }
 
-private struct ComputerRow: View {
-    let computer: ActivitySheetFacts.Computer
+private struct SandboxRow: View {
+    let sandbox: ActivitySheetFacts.Sandbox
     let open: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
         Button(action: open) {
-            SheetRow(title: computer.title) {
+            SheetRow(title: sandbox.title) {
                 Image(systemName: Symbol.computer.rawValue)
                     .sailSymbol(.xl)
                     .symbolInk(.computer, Color(look.textSecondary))
                     .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
             } detail: {
-                Detail(words: computer.detail)
+                Detail(words: sandbox.detail)
             } trail: {
                 Image(systemName: Symbol.chevronTrailing.rawValue)
                     .sailSymbol(.xs, weight: .semibold)
@@ -500,8 +500,8 @@ private struct ComputerRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .tip([computer.title, computer.detail].joined(separator: ", "))
-        .accessibilityHint("Opens the thread’s computer")
-        .accessibilityIdentifier("thread-activity-computer")
+        .tip([sandbox.title, sandbox.detail].joined(separator: ", "))
+        .accessibilityHint("Opens the thread’s sandbox")
+        .accessibilityIdentifier("thread-activity-sandbox")
     }
 }

@@ -6,8 +6,8 @@ import SailDesign
 import SailSession
 import SailVT
 
-/// The person's Cloud terminals as a list shows them: each running thread computer of theirs, and its sessions under it, read from
-/// `GET /v1/terminals` on first showing and again when the store says a computer or its terminal sessions changed (`terminal.sessions.changed`,
+/// The person's Cloud terminals as a list shows them: each running thread sandbox of theirs, and its sessions under it, read from
+/// `GET /v1/terminals` on first showing and again when the store says a sandbox or its terminal sessions changed (`terminal.sessions.changed`,
 /// `computer.changed`, the stream back after a break), never on a timer. It names a session as every place does (its title, else what it
 /// runs), carries what the host says the session asks of the person (WIRE.md 4t), and holds the person's own writes over the read: a
 /// rename shows at once and is taken back, the refusal said, where the server refuses it; a session just shown is not still asking.
@@ -107,8 +107,8 @@ public final class CloudTerminalsModel {
         }
     }
 
-    /// One running thread computer: its thread, its title, its channel's name where the person's channels hold it, and its sessions
-    /// (none, for a computer that runs with no terminal open: where a new session may be started).
+    /// One running thread sandbox: its thread, its title, its channel's name where the person's channels hold it, and its sessions
+    /// (none, for a sandbox that runs with no terminal open: where a new session may be started).
     public struct Group: Equatable, Identifiable, Sendable {
         public let id: String
         public let title: String
@@ -153,7 +153,7 @@ public final class CloudTerminalsModel {
     /// The list was drawn again (read, or a title sent or answered).
     @ObservationIgnored public var onChange: @MainActor () -> Void = {}
 
-    /// The last read's computers and the read that answered them; by row, the title sent and not yet answered, and the title the
+    /// The last read's sandboxes and the read that answered them; by row, the title sent and not yet answered, and the title the
     /// server answered with the newest read asked when it did, which stands over every read asked before it. One count numbers
     /// every read and rename asked, and the newest rename of each row.
     @ObservationIgnored private var listed: (read: Int, computers: [ThreadTerminals])?
@@ -178,13 +178,13 @@ public final class CloudTerminalsModel {
 
     // MARK: What is listed
 
-    /// The computers that list a session: the list's sections.
+    /// The sandboxes that list a session: the list's sections.
     public var groups: [Group] {
         guard case let .listed(groups) = state else { return [] }
         return groups.filter { !$0.rows.isEmpty }
     }
 
-    /// Every running computer, with or without a session: where a new one may be started.
+    /// Every running sandbox, with or without a session: where a new one may be started.
     public var computers: [Group] {
         guard case let .listed(groups) = state else { return [] }
         return groups
@@ -237,7 +237,7 @@ public final class CloudTerminalsModel {
         }
     }
 
-    /// What the store told: a computer changed (one that stops lists no sessions), its terminal sessions, or the connection (signed in
+    /// What the store told: a sandbox changed (one that stops lists no sessions), its terminal sessions, or the connection (signed in
     /// or out, or the stream back after a break, which may have missed a change), read again; the person's channels read, the heads
     /// said again.
     @discardableResult
@@ -277,7 +277,7 @@ public final class CloudTerminalsModel {
     }
 
     /// The Mac's naming of terminals nobody named (`LocalTerminals.rows`): each by its folder's name where its shell reported one, else
-    /// by what it runs, and numbered after the first of the same words in its computer ("Shell", "Shell 2"). The first is the oldest, so
+    /// by what it runs, and numbered after the first of the same words in its sandbox ("Shell", "Shell 2"). The first is the oldest, so
     /// a session opened later never renumbers those before it.
     static func numbered(_ rows: [Row]) -> [Row] {
         var rows = rows
@@ -290,7 +290,7 @@ public final class CloudTerminalsModel {
         return rows
     }
 
-    /// Whether a computer is a place for terminals: the host lists only running ones, and one it lists as anything else holds none.
+    /// Whether a sandbox is a place for terminals: the host lists only running ones, and one it lists as anything else holds none.
     private static func runs(_ computer: ThreadTerminals) -> Bool {
         computer.computer.state == .known(.running) || !computer.sessions.isEmpty
     }

@@ -773,7 +773,7 @@ public struct OpenFile: Sendable {
 
     /// What an unsaved pane says, and its save, once its file grew past the limit.
     public static func tooLargeNow(_ name: String) -> String {
-        "\(name) is now over \(amount(limit)) on the workspace, so Sail can't show or save it here. Your text is kept here."
+        "\(name) is now over \(amount(limit)) in the sandbox, so Sail can't show or save it here. Your text is kept here."
     }
 
     /// What a pane says, and its save, when the view did not take the whole of what was read.

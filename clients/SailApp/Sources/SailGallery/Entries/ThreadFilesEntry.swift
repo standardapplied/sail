@@ -8,7 +8,7 @@ import SailTerminal
 import SailTerminalWire
 
 /// A thread's Files in their drawer beside its conversation, to its owner: connecting as their first ticket is asked, refused with Try
-/// Again, Sail not connected, the computer none, starting, stopped and failed, each offering what Files offer (Start computer, Try
+/// Again, Sail not connected, the sandbox none, starting, stopped and failed, each offering what Files offer (Start sandbox, Try
 /// Again); the tree; a file over the tree with Preview | Raw, Show Files and its close; and the thread with its conversation and a
 /// file open beside it, as the approved sheet draws it, and right to left.
 @MainActor
@@ -29,7 +29,7 @@ extension GalleryEntry {
             let action = again ? Kit.EmptyAction(Said.tryAgain) {} : nil
             return standing(label, Column(side(.files), place: EmptyState(title: title, body: body, action: action, look: look, titleFont: titleFont), look: look))
         }
-        func computer(_ label: String, _ said: ComputerSaid) -> Specimen {
+        func computer(_ label: String, _ said: SandboxSaid) -> Specimen {
             standing(label, Column(side(.files), place: said.state(in: .files, look: look, titleFont: titleFont) {}, look: look))
         }
         func side(_ part: ThreadPart, inPlace: Bool = false) -> NSView {
@@ -67,11 +67,11 @@ extension GalleryEntry {
                             Halves(left, right, side: filesSide, look: look), width: filesThread, height: filesTall, rightToLeft: rightToLeft)
         }
         return [
-            said("connecting: its first ticket asked", title: RunnerLine.connecting(to: "this thread’s computer")),
-            said("its first ticket refused: why, with Try again", title: ThreadWords.filesRefused, body: "This thread's computer is stopped: start it to open its files.", again: true),
-            computer("none yet: Start computer", .none(start: nil)),
+            said("connecting: its first ticket asked", title: RunnerLine.connecting(to: "this thread’s sandbox")),
+            said("its first ticket refused: why, with Try again", title: ThreadWords.filesRefused, body: "This thread's sandbox is stopped: start it to open its files.", again: true),
+            computer("none yet: Start sandbox", .none(start: nil)),
             computer("starting", .starting),
-            computer("stopped: Start computer, no ticket asked", .stopped(start: nil)),
+            computer("stopped: Start sandbox, no ticket asked", .stopped(start: nil)),
             computer("failed: why, with Try again", .failed(reason: failedWhy, start: nil)),
             said("Sail not connected", title: ThreadWords.notConnected(.files, nil)),
             standing("the tree", Column(side(.files), place: tree(), look: look)),

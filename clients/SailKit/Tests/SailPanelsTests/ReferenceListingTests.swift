@@ -138,7 +138,7 @@ import Testing
         let base = ReferenceFacts(typed: "pri", search: found("pri"), skills: .read([]))
         var stopped = base
         stopped.files = .stopped(starting: false)
-        #expect(ReferenceListing.groups(stopped) == [ReferenceGroup(kind: .files, state: .startComputer(starting: false))])
+        #expect(ReferenceListing.groups(stopped) == [ReferenceGroup(kind: .files, state: .startSandbox(starting: false))])
         #expect(ReferenceListing.groups(base) == [], "a person who is not the owner is offered no files")
         var reading = base
         reading.files = .reading

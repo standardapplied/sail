@@ -94,7 +94,7 @@ public final class TerminalsHub {
 
     // MARK: Whose
 
-    /// The feed of the person signed in now, nil when no one is: the list is read for it and again as the store tells a computer or
+    /// The feed of the person signed in now, nil when no one is: the list is read for it and again as the store tells a sandbox or
     /// its terminal sessions changed; another feed (another person, a new sign-in) ends every session held.
     public func bind(_ session: PhoneSession?) {
         guard session !== bound else { return }
@@ -174,7 +174,7 @@ public final class TerminalsHub {
         }
     }
 
-    /// A new shell started in thread `thread`'s computer; `shown` is told its row's id once it is started and held, parked: the page
+    /// A new shell started in thread `thread`'s sandbox; `shown` is told its row's id once it is started and held, parked: the page
     /// that shows it asks for it shown, so a session started while the person is on another tab is not shown on a tab they cannot see.
     public func startSession(in thread: String, shown: (@MainActor (String) -> Void)? = nil) {
         guard creating == nil, let signed = reach() else { return }
@@ -283,7 +283,7 @@ public final class TerminalsHub {
         kept[id]?.firstShow
     }
 
-    /// The computer terminal `id` runs on, as its row's group names it.
+    /// The sandbox terminal `id` runs on, as its row's group names it.
     public func computer(of id: String) -> String? {
         list.groups.first { $0.rows.contains { $0.id == id } }?.title
     }
@@ -430,7 +430,7 @@ public final class TerminalsHub {
         list.heldChanged()
     }
 
-    /// The list was drawn: the count the drawer shows, and the computers' state the connections wait on.
+    /// The list was drawn: the count the drawer shows, and the sandboxes' state the connections wait on.
     private func listed() {
         onWanting(list.wanting)
         let running = Set(list.computers.map(\.id))

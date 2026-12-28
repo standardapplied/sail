@@ -62,19 +62,19 @@ public struct ComposerMessage: Equatable, Sendable {
 /// What the `@` list offers below its people and agents (WIRE.md 4zg): its groups of things for what is typed and how many things
 /// the words refer to already (``ReferenceListing``), the line under it while nothing is typed; told what is typed after the `@` as it
 /// changes (nil, the list closed), which asks what a list needs (a search, the thread's artifacts, the company's skills); and Start
-/// for a stopped computer whose files it would offer. Closures, so the live session, a gallery and a test each bring their own.
+/// for a stopped sandbox whose files it would offer. Closures, so the live session, a gallery and a test each bring their own.
 public struct ReferenceSource: Sendable {
     public var list: @MainActor (_ typed: String, _ held: Int) -> ReferenceList
     public var typing: @MainActor (String?) -> Void
-    public var startComputer: @MainActor () -> Void
+    public var startSandbox: @MainActor () -> Void
 
     public init(
         list: @escaping @MainActor (_ typed: String, _ held: Int) -> ReferenceList, typing: @escaping @MainActor (String?) -> Void = { _ in },
-        startComputer: @escaping @MainActor () -> Void = {}
+        startSandbox: @escaping @MainActor () -> Void = {}
     ) {
         self.list = list
         self.typing = typing
-        self.startComputer = startComputer
+        self.startSandbox = startSandbox
     }
 
     /// Nothing to refer to.

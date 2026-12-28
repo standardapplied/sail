@@ -6,7 +6,7 @@ import SailDesign
 /// What the open thread's pane draws: its header and the state it says, nil until the thread is read; who is in it; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
 /// what its composer offers, and over it the agents that wait behind the open turn, in the order they will run; the failure of the
-/// last read of it; the connection; the computer its owner's Terminal and Files are in, for its owner alone; and, on a routine's desk,
+/// last read of it; the connection; the sandbox its owner's Terminal and Files are in, for its owner alone; and, on a routine's desk,
 /// the quiet checks since its newest loud run in words, which stand at the tail of its lines (WIRE.md 4zh, O1).
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
@@ -27,7 +27,7 @@ public struct ThreadScreen: Equatable, Sendable {
     public let asksSignIn: Bool
 }
 
-/// A thread's computer as its owner's Terminal and Files say it: where it stands, why it failed when its owner's read of it has said
+/// A thread's sandbox as its owner's Terminal and Files say it: where it stands, why it failed when its owner's read of it has said
 /// (WIRE.md section 4i), and where the person's start of it stands: under way, refused in the server's words, or not confirmed.
 public struct ThreadComputerFacts: Equatable, Sendable {
     public enum State: Equatable, Sendable {
@@ -228,15 +228,15 @@ extension SessionStore {
         })
     }
 
-    /// Thread `id`'s computer as its owner's pages say it (where it stands, why it failed, their start of it, why their stop or delete
+    /// Thread `id`'s sandbox as its owner's pages say it (where it stands, why it failed, their start of it, why their stop or delete
     /// did nothing), read from the thread wherever the store holds it, with no screen laid out; nil for anyone but its owner, a thread
-    /// not held, or a computer this app does not know. Why it failed, and why an end did nothing, are known only while it is the open
+    /// not held, or a sandbox this app does not know. Why it failed, and why an end did nothing, are known only while it is the open
     /// thread (``readWhy()``, ``readWhyEnded(_:of:)``).
     public func computerFacts(of id: String) -> ThreadComputerFacts? {
         held(thread: id).flatMap { computer(of: $0, me: me?.person.id) }
     }
 
-    /// The open thread's computer as its owner's Terminal and Files say it; nil for anyone else, or for a computer this app does not
+    /// The open thread's sandbox as its owner's Terminal and Files say it; nil for anyone else, or for a sandbox this app does not
     /// know.
     private func computer(of thread: ChannelThread, me: String?) -> ThreadComputerFacts? {
         guard thread.owner == me else { return nil }
@@ -379,7 +379,7 @@ extension SessionStore {
     }
 
     /// Whether a note of the thread open may offer the person a sign-in: it is theirs (its turns run on its owner's sign-in), and its
-    /// computer is not a Mac, where the server makes no sign-in and says so (WIRE.md 4u, "sign in locally on your Mac"). A thread run
+    /// sandbox is not a Mac, where the server makes no sign-in and says so (WIRE.md 4u, "sign in locally on your Mac"). A thread run
     /// by a remote runner, which the server refuses too, is not told apart by anything the thread says.
     private func signsIn(me: String?) -> Bool {
         guard let me, let thread, thread.owner == me else { return false }

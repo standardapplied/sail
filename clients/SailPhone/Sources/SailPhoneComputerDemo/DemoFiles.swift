@@ -116,7 +116,7 @@ final class DemoFiles: FilesSource, @unchecked Sendable {
         root + "/tests": ["quote.test.ts"],
     ]
 
-    /// Every file of the demo's tree, by its path under the computer's folder.
+    /// Every file of the demo's tree, by its path under the sandbox's folder.
     static var paths: [String] {
         tree.flatMap { (folder: String, names: [String]) -> [String] in
             let under = folder == root ? "" : String(folder.dropFirst(root.count + 1)) + "/"

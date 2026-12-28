@@ -230,7 +230,7 @@ public final class PhoneShellModel {
             // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
             if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
         case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure, .environment: show(.home, over: [destination])
-        case .computer, .threadFiles, .threadFile: show(.home, over: [destination])
+        case .sandbox, .threadFiles, .threadFile: show(.home, over: [destination])
         case .kept, .threadDiff, .keptChanges: show(.home, over: [destination])
         case .knowledge: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])

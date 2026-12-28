@@ -7,10 +7,10 @@ import SailTerminalWire
 import SwiftUI
 import UIKit
 
-/// What a thread's computer's page asks of the person's terminals, by closure, so the page knows nothing of the Terminals hub: how many
+/// What a thread's sandbox's page asks of the person's terminals, by closure, so the page knows nothing of the Terminals hub: how many
 /// of the thread's terminals are open (nil where the list is not read), whether one is being opened in it, why the last open failed,
 /// and Open terminal, which shows the terminal once it is held.
-public struct ComputerTerminals {
+public struct SandboxTerminals {
     public var count: @MainActor (_ thread: String) -> Int?
     public var opening: @MainActor (_ thread: String) -> Bool
     public var failure: @MainActor () -> String?
@@ -31,15 +31,15 @@ public struct ComputerTerminals {
     }
 }
 
-/// What the one who composes the app asks the computer's pages to open with: nothing, for the app itself.
-public struct ComputerLaunch: Equatable, Sendable {
-    /// The computer's page opens with Delete computer's sheet up.
+/// What the one who composes the app asks the sandbox's pages to open with: nothing, for the app itself.
+public struct SandboxLaunch: Equatable, Sendable {
+    /// The sandbox's page opens with Delete sandbox's sheet up.
     public var deleting = false
     /// Files' Find opens with these words typed.
     public var find: String?
     /// Kept opens with one of its sheets up, as far into it as this says.
     public var kept: KeptLaunch?
-    /// The computer's page presses Stop as it opens.
+    /// The sandbox's page presses Stop as it opens.
     public var stops = false
 
     public init(deleting: Bool = false, find: String? = nil, kept: KeptLaunch? = nil, stops: Bool = false) {
@@ -58,17 +58,17 @@ public enum KeptLaunch: Equatable, Sendable {
     case restoring
 }
 
-/// A thread's computer and its files on the phone: the computer's page, pushed over the thread from its More menu or its activity
+/// A thread's sandbox and its files on the phone: the sandbox's page, pushed over the thread from its More menu or its activity
 /// sheet; Files, pushed from it; a folder over Files; a file's reader over either. Every page of one thread's files shares one visit
 /// (``ThreadFilesHub``).
-public enum ComputerPhone {
+public enum SandboxPhone {
     @MainActor
     public static func install(
-        into destinations: inout LiveScreens.Destinations, terminals: ComputerTerminals, files: ThreadFilesHub, kept: KeptHub,
-        launch: ComputerLaunch = ComputerLaunch()
+        into destinations: inout LiveScreens.Destinations, terminals: SandboxTerminals, files: ThreadFilesHub, kept: KeptHub,
+        launch: SandboxLaunch = SandboxLaunch()
     ) {
-        destinations.computer = { thread, context in
-            AnyView(ComputerScreen(session: context.session, thread: thread, terminals: terminals, kept: kept, deleting: launch.deleting, stops: launch.stops))
+        destinations.sandbox = { thread, context in
+            AnyView(SandboxScreen(session: context.session, thread: thread, terminals: terminals, kept: kept, deleting: launch.deleting, stops: launch.stops))
         }
         destinations.kept = { thread, context in
             AnyView(KeptScreen(session: context.session, thread: thread, hub: kept, launch: launch.kept))

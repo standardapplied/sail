@@ -4,7 +4,7 @@ import SailAPI
 extension SessionStore {
     /// A screen shows the threads at work across every channel (Home): their first page is read unless it is held at a cursor. Once
     /// read they stay held, kept true by the stream as every piece is (an agent's turn opening or ending is a `thread.changed`, a
-    /// message moves a thread's activity, a computer starts or stops), and read again after a break, so a screen shown again paints
+    /// message moves a thread's activity, a sandbox starts or stops), and read again after a break, so a screen shown again paints
     /// from them with no request first; the next page is read by ``moreRunning()``.
     ///
     /// What is held is always the head of the server's own list, in its order (the newest activity first, then by id): each event is
@@ -99,9 +99,9 @@ extension SessionStore {
         runningThreads = running
     }
 
-    /// A thread's computer as a `computer.changed` tells it, which is sent to everyone who reads the thread, whoever's the computer
-    /// is: a thread held takes it, and is let go once neither a turn nor a computer of the person's is at work on it. One not held is
-    /// not read for it: a computer of the person's own that starts moves their count (`counts.changed`), which reads the first page
+    /// A thread's sandbox as a `computer.changed` tells it, which is sent to everyone who reads the thread, whoever's the sandbox
+    /// is: a thread held takes it, and is let go once neither a turn nor a sandbox of the person's is at work on it. One not held is
+    /// not read for it: a sandbox of the person's own that starts moves their count (`counts.changed`), which reads the first page
     /// again where it differs from what is held (``apply(counts:)``).
     func computeRunning(_ computer: ChannelThread.Computer, of id: String, at cursor: Cursor) {
         guard var running = runningThreads, let held = running.threads.first(where: { $0.id == id }) ?? running.beyond[id] else { return }
@@ -126,7 +126,7 @@ extension SessionStore {
 
     /// The person's counts as a `counts.changed` tells them (WIRE.md 4x, K5e), unless they were told later: what is at work for them
     /// and their open tasks, a change of kind `counts`, which no list of the person's channels redraws for. A count of what is at work
-    /// that differs from the threads held once every page is read says something no event of the list told (a computer of theirs
+    /// that differs from the threads held once every page is read says something no event of the list told (a sandbox of theirs
     /// started, whose `computer.changed` is not read for): the first page is read again, one read at a time, merged with what is held.
     func apply(counts change: Change) throws(SailError) -> Changed {
         let told = try change.object(Counts.self)

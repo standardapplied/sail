@@ -90,8 +90,8 @@ struct TooltipPage: View {
                 }
                 Specimen("Disabled control · says why, no shortcut") {
                     VStack(spacing: TooltipStyle.gap) {
-                        Kit.IconButton(.symbol(.terminals), tip: "Terminal", offBecause: "No computer is running") {}
-                        Chip(words: "No computer is running", key: nil)
+                        Kit.IconButton(.symbol(.terminals), tip: "Terminal", offBecause: "No sandbox is running") {}
+                        Chip(words: "No sandbox is running", key: nil)
                     }
                 }
             }

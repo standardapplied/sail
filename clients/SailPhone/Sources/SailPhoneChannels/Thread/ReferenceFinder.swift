@@ -8,7 +8,7 @@ import SailTouchChat
 /// What a composer's `@` list finds to refer to (WIRE.md 4zg), for one page's composer: the thread's own artifacts, the company's
 /// skills and, where the server would hand them to the agent, the person's own (``offersPersonalSkills``), as the store holds them, a search of the thread's channel for what is typed (``SearchModel``: nothing under two
 /// characters, one request a pause, the newest answer taken), and the thread's files as its owner is offered them (``ReferenceFilesJoin``;
-/// none on a new thread's page, which has no computer). Nothing is asked until
+/// none on a new thread's page, which has no sandbox). Nothing is asked until
 /// the list first opens: then the thread's artifacts are listed and the skills held (``SessionStore/showFoundations(_:)``),
 /// both let go as it closes; skills read before paint at once the next time it opens.
 @MainActor @Observable
@@ -41,7 +41,7 @@ final class ReferenceFinder {
         ReferenceSource(
             list: { [weak self] typed, held in self?.list(typed: typed, held: held) ?? ReferenceList() },
             typing: { [weak self] typed in self?.typing(typed) },
-            startComputer: { [weak self] in self?.startComputer() }
+            startSandbox: { [weak self] in self?.startSandbox() }
         )
     }
 
@@ -115,7 +115,7 @@ final class ReferenceFinder {
         return held.owner == me && held.direct != .known(.participants)
     }
 
-    private func startComputer() {
+    private func startSandbox() {
         guard let thread else { return }
         store.startComputer(thread: thread)
     }

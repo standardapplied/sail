@@ -51,7 +51,7 @@ struct EmptyPage: View {
                 Caption("Only empty · solid edge · primary (the view's main action)").frame(maxWidth: .infinity)
             }
             Stage {
-                Kit.EmptyState(tile: .missing, title: "No computer to run on", sentence: "Open Sail on your Mac or start a Cloud computer.", button: Kit.EmptyAction("Open Computers") {})
+                Kit.EmptyState(tile: .missing, title: "No machine to run on", sentence: "Open Sail on your Mac or add a Cloud server.", button: Kit.EmptyAction("Open Compute") {})
                     .padding(.vertical, Look.Space.l)
                 Caption("Something missing · dashed line-3 · secondary M").frame(maxWidth: .infinity)
             }

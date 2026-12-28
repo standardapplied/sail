@@ -182,7 +182,7 @@ import Testing
             .init(by: Self.ada, startedAt: since, step: step, steps: 5, stepNames: ["a", "b", "c", "d", "e"], groups: groups, endedAt: reason.map { _ in since }, reason: reason)
         }
         let card = try #require(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token."))).build)
-        #expect(card.groups == [.init("Container created", .done), .init("Runtimes installed", .failed), .init("Ready for workspaces", .coming)], "the server's groups, one it does not know part of the one before")
+        #expect(card.groups == [.init("Container created", .done), .init("Runtimes installed", .failed), .init("Ready for sandboxes", .coming)], "the server's groups, one it does not know part of the one before")
         #expect(card.buildsAgain && card.foot == "Build again picks up at step 3; the 2 before it are kept." && card.reason == ["No token."])
         #expect(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token."))).offer == .init(.edit), "the card builds again, so the head edits")
         let members = try #require(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token.")), admin: false).build)
@@ -203,7 +203,7 @@ import Testing
         asked.answer(try Wire.answer("environment-template-build", seq: 9) { $0["channel_id"] = Wire.channel })
         await bench.until { (try? Self.template(bench))?.build != nil }
         let building = try #require(try Self.template(bench).build)
-        #expect(building.stage == .building && building.groups.map(\.name) == ["Container created", "Tools installed", "Runtimes installed", "Repositories cloned", "Services set up", "Agents installed", "Ready for workspaces"])
+        #expect(building.stage == .building && building.groups.map(\.name) == ["Container created", "Tools installed", "Runtimes installed", "Repositories cloned", "Services set up", "Agents installed", "Ready for sandboxes"])
         #expect(bench.store.templateWrite == nil && bench.view.environment.page.templateAction == nil)
         stream.write(try Wire.frame("environment-changed-building", id: 10) { data in
             data["channel_id"] = Wire.channel

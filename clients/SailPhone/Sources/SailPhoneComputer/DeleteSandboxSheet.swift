@@ -6,14 +6,14 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// Delete computer, asked first (V8 rule 16): a sheet as tall as what it holds, its question, what a delete does, then what Sail finds
+/// Delete sandbox, asked first (V8 rule 16): a sheet as tall as what it holds, its question, what a delete does, then what Sail finds
 /// it would lose, read as the sheet opens (skeleton lines in the list's place while it looks): each repository and the work it holds,
-/// in the Mac's words, or that it found nothing; why it could not look, with Look again. Cancel, quiet, and Delete computer, the one
+/// in the Mac's words, or that it found nothing; why it could not look, with Look again. Cancel, quiet, and Delete sandbox, the one
 /// destructive button, on once Sail looked; pressed, it sends that look's word and turns busy in place, and the sheet goes once the
-/// stream says the computer is gone. A refusal is said in the server's words, with Look again. Asked while the computer runs (the
-/// server refuses a running computer a delete), it says to stop it first and offers that one act, Stop computer, busy in place; once
+/// stream says the sandbox is gone. A refusal is said in the server's words, with Look again. Asked while the sandbox runs (the
+/// server refuses a running sandbox a delete), it says to stop it first and offers that one act, Stop sandbox, busy in place; once
 /// it is stopped the same sheet looks and asks the delete.
-struct DeleteComputerSheet: View {
+struct DeleteSandboxSheet: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection]
 
     let session: PhoneSession
@@ -33,7 +33,7 @@ struct DeleteComputerSheet: View {
         let outcome = store.computerEnds[thread].flatMap { end -> CommandOutcome? in
             if case .delete = end.verb { store.outcome(ofComputerEnd: thread) } else { nil }
         }
-        let model = DeleteComputerModel(holdings: holdings, failed: current?.failed, deleting: outcome == .underWay)
+        let model = DeleteSandboxModel(holdings: holdings, failed: current?.failed, deleting: outcome == .underWay)
         let state = store.held(thread: thread)?.computer.state
         if state == .known(.running) || state == .known(.starting) {
             stopFirst(store)
@@ -42,11 +42,11 @@ struct DeleteComputerSheet: View {
         }
     }
 
-    /// The sheet while the computer runs: stop it first, with Stop computer, busy in place while the stop is on its way.
+    /// The sheet while the sandbox runs: stop it first, with Stop sandbox, busy in place while the stop is on its way.
     private func stopFirst(_ store: SessionStore) -> some View {
         let stopping = store.computerEnds[thread]?.verb == .stop && store.outcome(ofComputerEnd: thread) == .underWay
         return VStack(alignment: .leading, spacing: Look.Space.m) {
-            Text(ComputerWords.deleteTitle)
+            Text(SandboxWords.deleteTitle)
                 .sailTitle(.heading)
                 .foregroundStyle(Color(look.text))
                 .accessibilityAddTraits(.isHeader)
@@ -55,15 +55,15 @@ struct DeleteComputerSheet: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Look.Space.s) {
-                Button(ComputerPageWords.cancel) { dismiss() }
+                Button(SandboxPageWords.cancel) { dismiss() }
                     .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
-                    .accessibilityIdentifier("delete-computer-cancel")
+                    .accessibilityIdentifier("delete-sandbox-cancel")
                 Button { store.stopComputer(thread: thread) } label: {
-                    BusyLabel(DeleteWords.stop, busy: stopping, saying: ComputerPageWords.stopping).frame(maxWidth: .infinity)
+                    BusyLabel(DeleteWords.stop, busy: stopping, saying: SandboxPageWords.stopping).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CardButtonStyle(kind: .primary, look: look))
                 .disabled(stopping)
-                .accessibilityIdentifier("delete-computer-stop")
+                .accessibilityIdentifier("delete-sandbox-stop")
             }
             .padding(.top, Look.Space.xs)
         }
@@ -77,17 +77,17 @@ struct DeleteComputerSheet: View {
         .onChange(of: store.held(thread: thread)?.computer.state) { _, now in
             if now == .known(.stopped), store.computerLook?.thread != thread { store.lookAtComputer(thread: thread) }
         }
-        .accessibilityIdentifier("delete-computer-stop-first")
+        .accessibilityIdentifier("delete-sandbox-stop-first")
     }
 
-    /// The sheet once the computer is stopped: what a delete does, what it would lose, and Delete computer.
-    private func asks(_ model: DeleteComputerModel, store: SessionStore, holdings: ComputerHoldings?, outcome: CommandOutcome?) -> some View {
+    /// The sheet once the sandbox is stopped: what a delete does, what it would lose, and Delete sandbox.
+    private func asks(_ model: DeleteSandboxModel, store: SessionStore, holdings: ComputerHoldings?, outcome: CommandOutcome?) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
-            Text(ComputerWords.deleteTitle)
+            Text(SandboxWords.deleteTitle)
                 .sailTitle(.heading)
                 .foregroundStyle(Color(look.text))
                 .accessibilityAddTraits(.isHeader)
-            Text(ComputerWords.deleteBody)
+            Text(SandboxWords.deleteBody)
                 .sailText(.body)
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
@@ -95,27 +95,27 @@ struct DeleteComputerSheet: View {
             if let refusal = Self.refusal(outcome) {
                 VStack(alignment: .leading, spacing: Look.Space.xs) {
                     Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-                    Button(ComputerWords.lookAgain) { lookAgain() }
+                    Button(SandboxWords.lookAgain) { lookAgain() }
                         .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
                         .fixedSize()
                 }
-                .accessibilityIdentifier("delete-computer-refusal")
+                .accessibilityIdentifier("delete-sandbox-refusal")
             }
             HStack(spacing: Look.Space.s) {
-                Button(ComputerPageWords.cancel) { dismiss() }
+                Button(SandboxPageWords.cancel) { dismiss() }
                     .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
-                    .accessibilityIdentifier("delete-computer-cancel")
+                    .accessibilityIdentifier("delete-sandbox-cancel")
                 Button {
                     guard let confirm = model.confirm else { return }
                     looked = holdings
                     store.deleteComputer(thread: thread, confirm: confirm)
                     sent()
                 } label: {
-                    BusyLabel(ComputerWords.delete, busy: model.deleting, saying: ComputerPageWords.deleting).frame(maxWidth: .infinity)
+                    BusyLabel(SandboxWords.delete, busy: model.deleting, saying: SandboxPageWords.deleting).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CardButtonStyle(kind: .destructivePrimary, look: look))
                 .disabled(!model.deletes || Self.refusal(outcome) != nil)
-                .accessibilityIdentifier("delete-computer-confirm")
+                .accessibilityIdentifier("delete-sandbox-confirm")
             }
             .padding(.top, Look.Space.xs)
         }
@@ -138,14 +138,14 @@ struct DeleteComputerSheet: View {
         .onChange(of: store.held(thread: thread)?.computer.state) { _, state in
             if state == .known(.none) { dismiss() }
         }
-        .accessibilityIdentifier("delete-computer-sheet")
+        .accessibilityIdentifier("delete-sandbox-sheet")
     }
 
     /// A delete the server refused, or whose answer never came, in words.
     private static func refusal(_ outcome: CommandOutcome?) -> String? {
         switch outcome {
         case let .refused(words)?: words
-        case .unconfirmed?: ComputerWords.notKnownDeleted
+        case .unconfirmed?: SandboxWords.notKnownDeleted
         case .underWay?, .made?, nil: nil
         }
     }
@@ -159,23 +159,23 @@ struct DeleteComputerSheet: View {
     }
 }
 
-/// What deleting it loses, line by line as ``ComputerLoss`` says it: a repository's path strong, each kind counted, its first names in
+/// What deleting it loses, line by line as ``SandboxLoss`` says it: a repository's path strong, each kind counted, its first names in
 /// the code face, the rest counted small, what Sail cannot see small and apart. Skeleton lines while Sail looks; why it could not,
 /// with Look again. It scrolls where it runs long, the sheet no taller than ``DeleteMeasure/list`` for it.
 private struct LossList: View {
-    let stage: DeleteComputerModel.Stage
+    let stage: DeleteSandboxModel.Stage
     let again: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
         switch stage {
         case .looking:
-            TouchLoader([.subHead, .list(level: 0, glyph: false), .list(level: 0, glyph: false)], waitsOn: "Waiting for the server", said: ComputerWords.looking)
-                .accessibilityIdentifier("delete-computer-looking")
+            TouchLoader([.subHead, .list(level: 0, glyph: false), .list(level: 0, glyph: false)], waitsOn: "Waiting for the server", said: SandboxWords.looking)
+                .accessibilityIdentifier("delete-sandbox-looking")
         case let .failed(words):
             VStack(alignment: .leading, spacing: Look.Space.s) {
                 Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-                Button(ComputerWords.lookAgain, action: again)
+                Button(SandboxWords.lookAgain, action: again)
                     .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
                     .fixedSize()
             }
@@ -192,15 +192,15 @@ private struct LossList: View {
             .frame(maxHeight: DeleteMeasure.list)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(ComputerWords.loses)
+            .accessibilityLabel(SandboxWords.loses)
             .accessibilityValue(lines.map(\.said).joined(separator: ", "))
-            .accessibilityIdentifier("delete-computer-loses")
+            .accessibilityIdentifier("delete-sandbox-loses")
         }
     }
 }
 
 private struct LossLine: View {
-    let line: ComputerLoss.Line
+    let line: SandboxLoss.Line
     let first: Bool
     @Environment(\.look) private var look
 
@@ -222,7 +222,7 @@ private struct LossLine: View {
     }
 
     /// A new part begins a paragraph apart: a repository, one missing, what Sail cannot see.
-    private static func above(_ line: ComputerLoss.Line) -> Double {
+    private static func above(_ line: SandboxLoss.Line) -> Double {
         switch line {
         case .repository, .missing, .notSeen, .unread: Look.Space.m
         case .kind: Look.Space.xs
@@ -231,13 +231,13 @@ private struct LossLine: View {
     }
 }
 
-/// What the delete's sheet says while the computer runs.
+/// What the delete's sheet says while the sandbox runs.
 enum DeleteWords {
-    static let stopFirst = "Stop this computer before deleting it.", stop = "Stop computer"
+    static let stopFirst = "Stop this sandbox before deleting it.", stop = "Stop sandbox"
 }
 
 enum DeleteMeasure {
-    /// The sheet's height while it asks to stop the computer first: its question, one line, its buttons.
+    /// The sheet's height while it asks to stop the sandbox first: its question, one line, its buttons.
     static let stopFirst = 200.0
     /// The sheet's height before it is measured: its question, a body of two lines, a look of three and its buttons.
     static let first = 340.0

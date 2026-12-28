@@ -91,7 +91,7 @@ extension ChannelThread {
         with(last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, task: task)
     }
 
-    /// This thread with its computer as a `computer.changed` or a start's answer tells it: a computer's change is told alone, with no
+    /// This thread with its sandbox as a `computer.changed` or a start's answer tells it: a sandbox's change is told alone, with no
     /// `thread.changed` (WIRE.md section 4i).
     func computed(_ computer: Computer) -> ChannelThread {
         with(last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, task: task)

@@ -149,7 +149,7 @@ struct ActivitySheetTests {
         let failed = sheet(.init(thread: thread(), childrenFailed: .unreachable("the network is down")))
         #expect(failed.sections == [.children] && failed.childrenFailed == SailError.unreachable("the network is down").description)
         let computer = sheet(.init(thread: thread(computer: .init(kind: .known(.workspace), state: .known(.running)))))
-        #expect(computer.sections == [.computer] && computer.computer == .init(title: "Cloud computer", state: "Running"))
+        #expect(computer.sections == [.sandbox] && computer.sandbox == .init(title: "Cloud sandbox", state: "Running"))
     }
 
     @Test func theOpenTurnSaysWhoAndSinceWhenAndStopIsOfferedOnlyToWhoMayDirectIt() throws {
@@ -200,20 +200,20 @@ struct ActivitySheetTests {
         #expect(facts.children[1].detail(now: Self.since.addingTimeInterval(6 * 60)) == "Claude Code · working for 6 min · notes.md")
     }
 
-    @Test func aComputerSaysHowManyFilesChangedAfterItsState() {
-        let three = ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.running), changedFiles: 3))
-        #expect(three == .init(title: "Cloud computer", state: "Running", changed: 3))
+    @Test func aSandboxSaysHowManyFilesChangedAfterItsState() {
+        let three = ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.running), changedFiles: 3))
+        #expect(three == .init(title: "Cloud sandbox", state: "Running", changed: 3))
         #expect(three?.detail == "Running · 3 files changed")
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.stopped), changedFiles: 1))?.detail == "Stopped · 1 file changed")
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.running)))?.detail == "Running")
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.stopped), changedFiles: 1))?.detail == "Stopped · 1 file changed")
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.running)))?.detail == "Running")
     }
 
-    @Test func aComputerIsSaidInPlainWordsAndNoneOrAnUnknownKindIsNotSaid() {
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.none), state: .known(.none))) == nil)
-        #expect(ThreadActivity.computer(of: .init(kind: .unknown("pod"), state: .known(.running))) == nil)
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.starting)))?.state == "Starting")
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.failed)))?.state == ThreadWords.couldNotStart)
-        #expect(ThreadActivity.computer(of: .init(kind: .known(.mac), state: .known(.stopped))) == .init(title: "Personal Mac", state: "Stopped"))
+    @Test func aSandboxIsSaidInPlainWordsAndNoneOrAnUnknownKindIsNotSaid() {
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.none), state: .known(.none))) == nil)
+        #expect(ThreadActivity.sandbox(of: .init(kind: .unknown("pod"), state: .known(.running))) == nil)
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.starting)))?.state == "Starting")
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.failed)))?.state == ThreadWords.couldNotStart)
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.mac), state: .known(.stopped))) == .init(title: "Personal Mac", state: "Stopped"))
     }
 }
 
@@ -263,7 +263,7 @@ struct ThreadActivityModelTests {
         let sheet = try #require(model.sheet(for: screen))
         #expect(sheet.now?.agent == "Claude Code" && sheet.now?.stops == true)
         #expect(sheet.next.map(\.name) == ["Codex"] && sheet.next[0].words == "review the change")
-        #expect(sheet.computer?.detail == "Running · 3 files changed")
+        #expect(sheet.sandbox?.detail == "Running · 3 files changed")
         #expect(await Support.eventually { model.screen().flatMap { model.sheet(for: $0) }?.children.count == 2 })
         let children = try #require(model.screen().flatMap { model.sheet(for: $0) }?.children)
         #expect(children.first { $0.id == DemoThreads.Known.designSpec }?.deliverable == "spec.md")

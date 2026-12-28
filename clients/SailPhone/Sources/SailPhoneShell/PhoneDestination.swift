@@ -38,23 +38,23 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case agents
     /// One company agent's page, by its routine's id, over the Agents page or a thread.
     case agent(String)
-    /// Configure, from the drawer, and the pages it opens: the company's computers, skills and integrations.
+    /// Configure, from the drawer, and the pages it opens: the company's compute, skills and connectors.
     case configure(ConfigurePlace)
     /// A channel's Environment, read-only, by the channel's id: pushed over its page.
     case environment(String)
-    /// A thread's computer, by the thread's id: pushed over the thread from its More menu or its activity sheet.
-    case computer(thread: String)
-    /// A thread's files, by the thread's id: its computer's folder (`folder` nil), or one folder under it by its path's key, pushed over
+    /// A thread's sandbox, by the thread's id: pushed over the thread from its More menu or its activity sheet.
+    case sandbox(thread: String)
+    /// A thread's files, by the thread's id: its sandbox's folder (`folder` nil), or one folder under it by its path's key, pushed over
     /// the folder it was opened from.
     case threadFiles(thread: String, folder: String?)
-    /// One file of a thread's computer, by its path's key, read over the folder or the list it was opened from.
+    /// One file of a thread's sandbox, by its path's key, read over the folder or the list it was opened from.
     case threadFile(thread: String, path: String)
-    /// A thread's kept points (its checkpoints), by the thread's id: pushed over its computer.
+    /// A thread's restore points (its checkpoints), by the thread's id: pushed over its sandbox.
     case kept(thread: String)
-    /// What changed in one file of a thread's computer, by its path under the workspace, against `base` (a checkpoint's id; nil, the
+    /// What changed in one file of a thread's sandbox, by its path under its home folder, against `base` (a checkpoint's id; nil, the
     /// last commit): pushed over the list it was opened from.
     case threadDiff(thread: String, path: String, base: String?)
-    /// The files of a thread's computer changed since one of its kept points, by the point's id: pushed over Kept.
+    /// The files of a thread's sandbox changed since one of its restore points, by the point's id: pushed over Restore points.
     case keptChanges(thread: String, checkpoint: String)
     /// Knowledge, from the drawer or a channel's menu, and the pages it opens: a scope's folder, a file, a change, the editor.
     case knowledge(KnowledgePlace)
@@ -101,7 +101,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .agent: "Agent"
         case let .configure(place): place.title
         case .environment: "Environment"
-        case .computer: "Computer"
+        case .sandbox: "Sandbox"
         case .threadFiles: "Files"
         case .threadFile: "File"
         case .kept: "Restore points"
@@ -128,7 +128,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .agents, .agent: .agent
         case let .configure(place): place.symbol
         case .environment: .environment
-        case .computer: .computer
+        case .sandbox: .computer
         case .threadFiles: .folder
         case .threadFile: .document
         case .kept: .clock
@@ -213,16 +213,16 @@ public enum KnowledgePlace: Hashable, Sendable {
 
 /// A page of Configure: its first, or one it opens.
 public enum ConfigurePlace: Hashable, Sendable {
-    case home, computers, skills, integrations
+    case home, compute, skills, connectors
     /// One skill's page, by its id.
     case skill(String)
 
     public var title: String {
         switch self {
         case .home: "Configure"
-        case .computers: "Computers"
+        case .compute: "Compute"
         case .skills: "Skills"
-        case .integrations: "Integrations"
+        case .connectors: "Connectors"
         case .skill: "Skill"
         }
     }
@@ -230,9 +230,9 @@ public enum ConfigurePlace: Hashable, Sendable {
     public var symbol: Symbol {
         switch self {
         case .home: .configure
-        case .computers: .computer
+        case .compute: .computer
         case .skills, .skill: .skill
-        case .integrations: .integration
+        case .connectors: .integration
         }
     }
 }

@@ -4,12 +4,12 @@ import SailControls
 import SailLook
 import SailSession
 
-/// What a thread's Terminal or Files say in their place of its computer, to its owner alone (WIRE.md section 4i), as the one
-/// ``EmptyState`` with its one primary button: none yet, with Start Computer; being made or started, Start Computer busy; stopped,
-/// in Files and in a Terminal made before it stopped, with Start Computer (a Terminal a person opens starts it); and failed, why,
+/// What a thread's Terminal or Files say in their place of its sandbox, to its owner alone (WIRE.md section 4i), as the one
+/// ``EmptyState`` with its one primary button: none yet, with Start Sandbox; being made or started, Start Sandbox busy; stopped,
+/// in Files and in a Terminal made before it stopped, with Start Sandbox (a Terminal a person opens starts it); and failed, why,
 /// with Try Again. A start of it refused says the server's words in place of the body, and one whose answer never came says it is
 /// not known; either button asks again, and one under way is busy.
-package enum ComputerSaid: Equatable {
+package enum SandboxSaid: Equatable {
     case none(start: CommandOutcome?)
     case starting
     case stopped(start: CommandOutcome?)
@@ -19,10 +19,10 @@ package enum ComputerSaid: Equatable {
     @MainActor
     package func state(in part: ThreadPart, look: Look, titleFont: TitleFont, press: @escaping @MainActor () -> Void) -> EmptyState {
         let (title, body, verb, start): (String, String, String, CommandOutcome?) = switch self {
-        case let .none(start): (ThreadWords.noComputer, ThreadWords.noComputerBody, ThreadWords.startComputer, start)
-        case .starting: (ThreadWords.startingComputer, ThreadWords.startingComputerBody, ThreadWords.startComputer, .underWay)
+        case let .none(start): (ThreadWords.noSandbox, ThreadWords.noSandboxBody, ThreadWords.startSandbox, start)
+        case .starting: (ThreadWords.startingSandbox, ThreadWords.startingSandboxBody, ThreadWords.startSandbox, .underWay)
         case let .stopped(start):
-            (ThreadWords.computerStopped, part == .files ? ThreadWords.computerStoppedBody : ThreadWords.computerStoppedTerminalBody, ThreadWords.startComputer, start)
+            (ThreadWords.sandboxStopped, part == .files ? ThreadWords.sandboxStoppedBody : ThreadWords.sandboxStoppedTerminalBody, ThreadWords.startSandbox, start)
         case let .failed(reason, start): (ThreadWords.couldNotStart, reason ?? "", Said.tryAgain, start)
         }
         let button = Kit.EmptyAction(verb, primary: true, busy: start == .underWay ? ThreadWords.startingWord : nil, press: press)
@@ -33,7 +33,7 @@ package enum ComputerSaid: Equatable {
     private static func said(_ start: CommandOutcome?) -> String? {
         switch start {
         case let .refused(words)?: words
-        case .unconfirmed?: ThreadWords.notKnownStartedComputer
+        case .unconfirmed?: ThreadWords.notKnownStartedSandbox
         case .underWay?, .made?, nil: nil
         }
     }

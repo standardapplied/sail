@@ -41,8 +41,8 @@ public enum EndOutcome: Equatable, Sendable {
         let after = switch (onThisMac, tabs.count > 1) {
         case (true, false): "If it is, it keeps running until someone ends it, and Sail opens it as a tab of its own at its next launch."
         case (true, true): "If they are, they keep running until someone ends them, and Sail opens each as a tab of its own at its next launch."
-        case (false, false): "If it is, it keeps running there, and keeps its workspace running, until someone ends it or stops the workspace."
-        case (false, true): "If they are, they keep running there, and keep their workspace running, until someone ends them or stops the workspace."
+        case (false, false): "If it is, it keeps running there, and keeps its sandbox running, until someone ends it or stops the sandbox."
+        case (false, true): "If they are, they keep running there, and keep their sandbox running, until someone ends them or stops the sandbox."
         }
         return (["\(named(tabs)) may still be running on \(onThisMac ? Device.mac.this : "the runner")."] + once(why) + [after]).joined(separator: " ")
     }

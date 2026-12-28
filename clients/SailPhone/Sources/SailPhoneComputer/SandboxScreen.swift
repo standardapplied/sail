@@ -8,36 +8,36 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread's computer (``ComputerPageModel``), pushed over the thread, on the grouped cards' ground (owner, 27 Dec): one card of where
+/// A thread's sandbox (``SandboxPageModel``), pushed over the thread, on the grouped cards' ground (owner, 27 Dec): one card of where
 /// it stands in a word ("Running", no dot) and, beside it, since when and from which environment, with its acts under them as equal
 /// outlined buttons (Terminal and Stop while it runs, one Start while it does not), each busy in place while what it sent is on its way;
-/// then one card of what is in it (its files, its open terminals) and its restore points; and a quiet line of what it is. Delete computer
-/// is in the bar's More, offered only while the computer is stopped; it shows what would be lost before anything is deleted. Its owner
+/// then one card of what is in it (its files, its open terminals) and its restore points; and a quiet line of what it is. Delete sandbox
+/// is in the bar's More, offered only while the sandbox is stopped; it shows what would be lost before anything is deleted. Its owner
 /// alone is offered anything; anyone else reads where it stands and whose it is. It draws at once from the store and follows the
 /// stream (`computer.changed`), never a clock but the one that says how long it has stood so. Its restore points are offered to its
-/// owner where the server keeps them (not on a person's own Mac, as the computer says of itself), and read again as the stream tells
+/// owner where the server keeps them (not on a person's own Mac, as the sandbox says of itself), and read again as the stream tells
 /// them changed (`checkpoints.changed`).
-struct ComputerScreen: View {
+struct SandboxScreen: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .people, .connection]
 
     let session: PhoneSession
     let thread: String
-    let terminals: ComputerTerminals
+    let terminals: SandboxTerminals
     let kept: KeptHub
     @State private var deleting: Bool
-    /// A delete asked from this page came back with the computer gone: the page says it was deleted, not that there never was one.
+    /// A delete asked from this page came back with the sandbox gone: the page says it was deleted, not that there never was one.
     @State private var deleted = false
     @State private var asked = false
-    /// A launch asks Stop pressed as the computer is first seen running.
+    /// A launch asks Stop pressed as the sandbox is first seen running.
     @State private var stops: Bool
     @State private var now = Date()
-    /// The thread's kept points, taken from the hub once the page offers them (its owner's, a computer that keeps points).
+    /// The thread's kept points, taken from the hub once the page offers them (its owner's, a sandbox that keeps points).
     @State private var points: ThreadCheckpointsVisit?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
 
-    init(session: PhoneSession, thread: String, terminals: ComputerTerminals, kept: KeptHub, deleting: Bool = false, stops: Bool = false) {
+    init(session: PhoneSession, thread: String, terminals: SandboxTerminals, kept: KeptHub, deleting: Bool = false, stops: Bool = false) {
         self.session = session
         self.thread = thread
         self.terminals = terminals
@@ -50,15 +50,15 @@ struct ComputerScreen: View {
         let _ = session.watch(Self.kinds)
         let store = session.store
         let held = store.held(thread: thread)
-        let model: ComputerPageModel? = held.map { (thread: ChannelThread) -> ComputerPageModel in page(of: thread, in: store) }
+        let model: SandboxPageModel? = held.map { (thread: ChannelThread) -> SandboxPageModel in page(of: thread, in: store) }
         let keepsPoints = held?.computer.keepsPoints ?? false
-        let offers = model.map { (shown: ComputerPageModel) -> Bool in Self.offersKept(shown, keepsPoints: keepsPoints) } ?? false
+        let offers = model.map { (shown: SandboxPageModel) -> Bool in Self.offersKept(shown, keepsPoints: keepsPoints) } ?? false
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let model {
                     shown(model, offersKept: offers)
                 } else {
-                    TouchLoader([.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s computer")
+                    TouchLoader([.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s sandbox")
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.l)
                 }
@@ -68,14 +68,14 @@ struct ComputerScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(look.panel).ignoresSafeArea())
-        .pageHead(ComputerPageWords.title, thread: held.map { ThreadWords.title($0.title) })
+        .pageHead(SandboxPageWords.title, thread: held.map { ThreadWords.title($0.title) })
         .toolbar {
             if let model, Self.deletable(model) {
                 ToolbarItem(placement: .topBarTrailing) { DeleteMore(busy: model.foot?.press.busy == true) { deleting = true } }
             }
         }
         .sheet(isPresented: $deleting) {
-            DeleteComputerSheet(session: session, thread: thread) { asked = true }
+            DeleteSandboxSheet(session: session, thread: thread) { asked = true }
         }
         .onChange(of: held?.computer.state) { _, state in
             if asked, state == .known(.none) { deleted = true }
@@ -101,26 +101,26 @@ struct ComputerScreen: View {
                 now = Date()
             }
         }
-        .accessibilityIdentifier("computer-page")
+        .accessibilityIdentifier("sandbox-page")
     }
 
-    private func page(of held: ChannelThread, in store: SessionStore) -> ComputerPageModel {
+    private func page(of held: ChannelThread, in store: SessionStore) -> SandboxPageModel {
         let end = store.computerEnds[thread]
         let owner = store.members[held.channelID]?.first { $0.id == held.owner }?.name
-        return ComputerPageModel(
+        return SandboxPageModel(
             thread: held, me: store.me?.person.id, facts: store.computerFacts(of: thread), ending: end?.verb, endOutcome: store.outcome(ofComputerEnd: thread),
             deleted: deleted, ownerName: owner, terminals: terminals.count(thread), now: now
         )
     }
 
     @ViewBuilder
-    private func shown(_ model: ComputerPageModel, offersKept: Bool) -> some View {
+    private func shown(_ model: SandboxPageModel, offersKept: Bool) -> some View {
         StateCard(model: model, opening: terminals.opening(thread), act: act)
         if let newer = model.newer { PageLine(words: newer) }
-        if let refusal = model.refusal { PageLine(words: refusal, error: true).accessibilityIdentifier("computer-refusal") }
-        if let ended = model.ended { PageLine(words: ended).accessibilityIdentifier("computer-ended") }
+        if let refusal = model.refusal { PageLine(words: refusal, error: true).accessibilityIdentifier("sandbox-refusal") }
+        if let ended = model.ended { PageLine(words: ended).accessibilityIdentifier("sandbox-ended") }
         if model.primary?.act == .openTerminal, let failed = terminals.failure() { PageLine(words: failed, error: true) }
-        if let whose = model.whose { PageLine(words: whose).accessibilityIdentifier("computer-whose") }
+        if let whose = model.whose { PageLine(words: whose).accessibilityIdentifier("sandbox-whose") }
         let kept = offersKept ? points : nil
         if !model.inIt.isEmpty || kept.map(KeptRow.drawn) == true {
             TouchCardGroup {
@@ -129,7 +129,7 @@ struct ComputerScreen: View {
                         TouchCardRow(row.title, value: row.count, opens: true) { TouchCardGlyph(row.kind == .files ? .folder : .terminals) }
                     }
                     .buttonStyle(TouchCardPress())
-                    .accessibilityIdentifier("computer-\(row.kind == .files ? "files" : "terminals")")
+                    .accessibilityIdentifier("sandbox-\(row.kind == .files ? "files" : "terminals")")
                 }
                 if let kept, KeptRow.drawn(kept) {
                     KeptRow(visit: kept) { shell?.push(.kept(thread: thread)) }
@@ -138,13 +138,13 @@ struct ComputerScreen: View {
             .padding(.horizontal, TouchCard.side)
             .padding(.top, Look.Space.xl)
         }
-        if let kept, case let .unkept(words) = kept.list { PageLine(words: words).accessibilityIdentifier("computer-kept-unkept") }
-        if Self.belongs(model.stand) { PageLine(words: ComputerPageWords.belongs).accessibilityIdentifier("computer-belongs") }
+        if let kept, case let .unkept(words) = kept.list { PageLine(words: words).accessibilityIdentifier("sandbox-kept-unkept") }
+        if Self.belongs(model.stand) { PageLine(words: SandboxPageWords.belongs).accessibilityIdentifier("sandbox-belongs") }
     }
 
-    /// Whether More offers Delete computer: to its owner, while there is a computer. A running one is asked to stop first, in the
-    /// delete's own sheet (``DeleteComputerSheet``).
-    static func deletable(_ model: ComputerPageModel) -> Bool {
+    /// Whether More offers Delete sandbox: to its owner, while there is a sandbox. A running one is asked to stop first, in the
+    /// delete's own sheet (``DeleteSandboxSheet``).
+    static func deletable(_ model: SandboxPageModel) -> Bool {
         guard model.owner else { return false }
         switch model.stand {
         case .running, .stopping, .stopped, .deleting: return true
@@ -152,29 +152,29 @@ struct ComputerScreen: View {
         }
     }
 
-    /// Whether the page says what the computer is at its foot: while there is one.
-    private static func belongs(_ stand: ComputerPageModel.Stand) -> Bool {
+    /// Whether the page says what the sandbox is at its foot: while there is one.
+    private static func belongs(_ stand: SandboxPageModel.Stand) -> Bool {
         switch stand {
         case .starting, .running, .stopping, .stopped, .failed: true
         case .none, .deleting, .deleted: false
         }
     }
 
-    /// Whether the page offers the thread's kept points: to its owner, of a computer that keeps them, where the server keeps any
-    /// (`keepsPoints`: not on a person's own Mac, ``SailAPI/ChannelThread/Computer/keepsPoints``).
-    static func offersKept(_ model: ComputerPageModel, keepsPoints: Bool = true) -> Bool {
+    /// Whether the page offers the thread's kept points: to its owner, of a sandbox that keeps them, where the server keeps any
+    /// (`keepsPoints`: not on a person's own Mac, ``SailAPI/ChannelThread/Sandbox/keepsPoints``).
+    static func offersKept(_ model: SandboxPageModel, keepsPoints: Bool = true) -> Bool {
         model.owner && keepsPoints && keeps(model.stand)
     }
 
-    /// Whether the computer has points to keep and go back to: one that runs or is stopped.
-    private static func keeps(_ stand: ComputerPageModel.Stand) -> Bool {
+    /// Whether the sandbox has points to keep and go back to: one that runs or is stopped.
+    private static func keeps(_ stand: SandboxPageModel.Stand) -> Bool {
         switch stand {
         case .running, .stopping, .stopped: true
         case .none, .starting, .failed, .deleting, .deleted: false
         }
     }
 
-    private func act(_ act: ComputerPageModel.Act) {
+    private func act(_ act: SandboxPageModel.Act) {
         let store = session.store
         switch act {
         case .start:
@@ -186,7 +186,7 @@ struct ComputerScreen: View {
         }
     }
 
-    private func open(_ kind: ComputerPageModel.InIt.Kind) {
+    private func open(_ kind: SandboxPageModel.InIt.Kind) {
         switch kind {
         case .files: shell?.push(.threadFiles(thread: thread, folder: nil))
         case .terminals: terminals.list()
@@ -194,9 +194,9 @@ struct ComputerScreen: View {
     }
 }
 
-/// Restore points: one row of the computer's card opening the thread's restore points, saying under it that one is saved before each
+/// Restore points: one row of the sandbox's card opening the thread's restore points, saying under it that one is saved before each
 /// agent turn and how long ago the newest was; the age's shape held while they are read. Drawn only where the points are read or being
-/// read: where the server keeps none of this computer its words stand under the card, and nothing where the read failed.
+/// read: where the server keeps none of this sandbox its words stand under the card, and nothing where the read failed.
 private struct KeptRow: View {
     let visit: ThreadCheckpointsVisit
     let open: () -> Void
@@ -227,17 +227,17 @@ private struct KeptRow: View {
                 .redacted(reason: reading ? .placeholder : [])
         }
         .buttonStyle(TouchCardPress())
-        .accessibilityIdentifier("computer-kept")
+        .accessibilityIdentifier("sandbox-kept")
     }
 }
 
-/// Where the computer stands: its state in a word, and beside it how long and from which environment (under it where they do not fit
+/// Where the sandbox stands: its state in a word, and beside it how long and from which environment (under it where they do not fit
 /// beside); its acts under them, equal outlined buttons each with its glyph, busy in place while what it sent is on its way. A card of
 /// the grouped ground, no dot.
 private struct StateCard: View {
-    let model: ComputerPageModel
+    let model: SandboxPageModel
     let opening: Bool
-    let act: (ComputerPageModel.Act) -> Void
+    let act: (SandboxPageModel.Act) -> Void
     @Environment(\.look) private var look
 
     var body: some View {
@@ -267,7 +267,7 @@ private struct StateCard: View {
             .sailText(.panelTitle)
             .foregroundStyle(Color(look.text))
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("computer-state")
+            .accessibilityIdentifier("sandbox-state")
     }
 
     @ViewBuilder private var detail: some View {
@@ -277,12 +277,12 @@ private struct StateCard: View {
                 .monospacedDigit()
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("computer-detail")
+                .accessibilityIdentifier("sandbox-detail")
         }
     }
 
     /// The card's acts in the order they stand: Terminal before Stop.
-    private var presses: [ComputerPageModel.Press] {
+    private var presses: [SandboxPageModel.Press] {
         [model.primary, model.secondary].compactMap(\.self)
     }
 
@@ -290,7 +290,7 @@ private struct StateCard: View {
         ForEach(presses, id: \.act) { press in button(press) }
     }
 
-    private func button(_ press: ComputerPageModel.Press) -> some View {
+    private func button(_ press: SandboxPageModel.Press) -> some View {
         let busy = press.busy || (press.act == .openTerminal && opening)
         return Button { act(press.act) } label: {
             Group {
@@ -308,11 +308,11 @@ private struct StateCard: View {
         }
         .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
         .disabled(!press.enabled || busy)
-        .accessibilityIdentifier("computer-\(Self.id(press.act))")
+        .accessibilityIdentifier("sandbox-\(Self.id(press.act))")
     }
 
     /// The glyph an act's button leads with, as the page's drawing has it: Terminal and Stop; none for Start.
-    static func glyph(_ act: ComputerPageModel.Act) -> Symbol? {
+    static func glyph(_ act: SandboxPageModel.Act) -> Symbol? {
         switch act {
         case .openTerminal: .terminals
         case .stop: .stop
@@ -320,7 +320,7 @@ private struct StateCard: View {
         }
     }
 
-    static func id(_ act: ComputerPageModel.Act) -> String {
+    static func id(_ act: SandboxPageModel.Act) -> String {
         switch act {
         case .start: "start"
         case .stop: "stop"
@@ -330,7 +330,7 @@ private struct StateCard: View {
     }
 }
 
-/// The bar's More: Delete computer, which asks first in its sheet (stopped, showing what would be lost; running, asking to stop it
+/// The bar's More: Delete sandbox, which asks first in its sheet (stopped, showing what would be lost; running, asking to stop it
 /// first); busy in place while its delete is on its way.
 private struct DeleteMore: View {
     let busy: Bool
@@ -338,14 +338,14 @@ private struct DeleteMore: View {
 
     var body: some View {
         Menu {
-            Button(ComputerWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
-                .accessibilityIdentifier("computer-delete")
+            Button(SandboxWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
+                .accessibilityIdentifier("sandbox-delete")
         } label: {
             if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
         }
         .disabled(busy)
         .tip(ThreadWords.more)
-        .accessibilityLabel(busy ? ComputerPageWords.deleting : ThreadWords.more)
-        .accessibilityIdentifier("computer-more")
+        .accessibilityLabel(busy ? SandboxPageWords.deleting : ThreadWords.more)
+        .accessibilityIdentifier("sandbox-more")
     }
 }

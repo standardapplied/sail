@@ -1,6 +1,6 @@
 import Foundation
 
-/// A point a thread's computer can be put back to (WIRE.md 4q, 4zr W6): a snapshot of its workspace, kept by its owner (`manual`,
+/// A point a thread's sandbox can be put back to (WIRE.md 4q, 4zr W6): a snapshot of its workspace, kept by its owner (`manual`,
 /// with the label they gave it), before an agent's turn (`auto_pre_turn`), or before a restore put another back (`pre_restore`).
 /// `gitHead` is the commit the workspace stood at, `createdBy` who kept it, where the server says them. A point kept before an agent's
 /// turn names the turn (`turnID`) and the agent whose it was (`agent`, its harness's or company agent's id), and that agent's name
@@ -53,7 +53,7 @@ public struct Checkpoint: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// What a `checkpoints.changed` carries (WIRE.md 4zt Y2): the thread whose computer's checkpoints changed, told to its owner alone.
+/// What a `checkpoints.changed` carries (WIRE.md 4zt Y2): the thread whose sandbox's checkpoints changed, told to its owner alone.
 public struct CheckpointsChange: Codable, Equatable, Sendable {
     public let threadID: String
 
@@ -132,7 +132,7 @@ extension Endpoint where Response == ThreadCheckpoints {
 }
 
 extension Endpoint where Response == CheckpointMade {
-    /// A checkpoint of thread `id`'s running computer kept now, named `label` where one is given: its owner's to ask.
+    /// A checkpoint of thread `id`'s running sandbox kept now, named `label` where one is given: its owner's to ask.
     public static func keepCheckpoint(thread id: String, label: String? = nil) throws(SailError) -> Self {
         Self(.post, Route.checkpoints(thread: id), body: try SailJSON.encode(CheckpointAsked(label: label)))
     }

@@ -62,7 +62,7 @@ struct AttentionLine: View {
         HStack(spacing: Look.Space.xs + 2) {
             mark
             Text(wants.said)
-                .sailText(.small.weighted(wants.mark == .needsYou ? .semibold : .regular))
+                .sailText(.small.weighted(wants.mark == .needsYou ? .medium : .regular))
                 .foregroundStyle(ink)
         }
     }
@@ -71,7 +71,7 @@ struct AttentionLine: View {
     private var mark: some View {
         switch wants.mark {
         case .needsYou:
-            Circle().fill(Color(look.accent)).frame(width: 8, height: 8)
+            EmptyView()
         case .failed:
             LineIconView(icon: .error, size: 14).foregroundStyle(Color(look.error))
         case .done:
@@ -83,15 +83,15 @@ struct AttentionLine: View {
 
     private var ink: Color {
         switch wants.mark {
-        case .needsYou: Color(look.text)
+        case .needsYou: Color(look.accent)
         case .failed: Color(look.error)
         case .done, .bell: Color(look.textSecondary)
         }
     }
 }
 
-/// A computer's head: its channel, small, over its thread's title.
-struct ComputerHead: View {
+/// A sandbox's head: its channel, small, over its thread's title.
+struct SandboxHead: View {
     let group: CloudTerminalsModel.Group
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var dynamicType

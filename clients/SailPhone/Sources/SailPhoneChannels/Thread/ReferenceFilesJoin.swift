@@ -16,10 +16,10 @@ public struct ThreadFilesReach {
 }
 
 /// The thread's files a composer's `@` list offers its owner (WIRE.md 4zg: a file is expanded only for the thread's owner, while its
-/// computer runs). While the computer runs, what is typed after the `@` is found by the server a moment after the last key: each
+/// sandbox runs). While the sandbox runs, what is typed after the `@` is found by the server a moment after the last key: each
 /// change of the words cancels the wait and the find before it, and an answer to words no longer typed is dropped; a find that failed
-/// is asked again at the next key or move of the computer, the words cut to the wire's longest. The list closed,
-/// the composer gone or the computer stopped, the find is let go. Where it does not run, the list offers Start
+/// is asked again at the next key or move of the sandbox, the words cut to the wire's longest. The list closed,
+/// the composer gone or the sandbox stopped, the find is let go. Where it does not run, the list offers Start
 /// (``ReferenceFiles/offered(facts:found:failed:)``), and finds by itself once the store says it runs.
 @MainActor @Observable
 final class ReferenceFilesJoin {
@@ -39,7 +39,7 @@ final class ReferenceFilesJoin {
     private var found: [ReferenceFile]?
     private var failed: String?
 
-    /// `facts` is the thread's computer as its owner's pages say it, nil for anyone else (``SessionStore/computerFacts(of:)``);
+    /// `facts` is the thread's sandbox as its owner's pages say it, nil for anyone else (``SessionStore/computerFacts(of:)``);
     /// `pause` the wait after a key before the words are found.
     init(
         thread: String, reach: ThreadFilesReach, facts: @escaping @MainActor () -> ThreadComputerFacts?,
@@ -67,7 +67,7 @@ final class ReferenceFilesJoin {
         settle()
     }
 
-    /// The store's word of the thread's computer changed: the files are found or let go as it runs or not.
+    /// The store's word of the thread's sandbox changed: the files are found or let go as it runs or not.
     func computerMoved(_: ChannelThread.Computer?) {
         settle()
     }

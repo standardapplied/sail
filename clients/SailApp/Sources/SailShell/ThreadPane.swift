@@ -52,7 +52,7 @@ import SailTerminalWire
 /// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. The session the
 /// Terminal shows ending by its program's own end (`exit`, an agent run directly that finished) closes the drawer, as its Close
 /// does; opening it again opens the thread's terminal as at first. Each drawer says the
-/// computer in its place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start computer;
+/// computer in its place while it is not there to open (``SandboxSaid``): none yet, or failed, why, each offering Start computer;
 /// being made or started; and stopped, offering Start computer, in Files (a files ticket never starts it) and in a Terminal made
 /// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them
 /// whatever the computer, and are off, saying why, only while Sail does not ask the server, when both drawers say the connection's
@@ -75,7 +75,7 @@ import SailTerminalWire
 /// state, its task's stage and claimant, and its agent; the header's ⋯ offers what the person may do with its task (``TaskOffer``) as
 /// its own fields allow, Add to Board off the board, in flight, offering nothing, while a write of it is under way; and, to its owner,
 /// Stop computer while it runs and Delete computer while it is stopped, each off and saying so while it is under way. Delete computer
-/// asks first in a sheet over what Sail finds the computer would lose (``DeleteComputerSheet``), its look let go however the sheet
+/// asks first in a sheet over what Sail finds the computer would lose (``DeleteSandboxSheet``), its look let go however the sheet
 /// ends; a delete refused because what it holds changed asks again over the new look. A write of the task, a stop or a delete that
 /// failed is said in a banner under the header line, as a new thread's row says one: refused, in the server's words with Discard; or
 /// not known, with Ask again. A store made again for another person lets go of what this one wrote and of the drawers it had open.
@@ -238,7 +238,7 @@ package final class ThreadPane: NSView {
     package private(set) var taskNote: Banner?
     private var noted: Noted?
     /// Delete computer's sheet while it is up: whose thread, and the sheet.
-    package private(set) var deleting: (thread: String, asked: DeleteComputerSheet)?
+    package private(set) var deleting: (thread: String, asked: DeleteSandboxSheet)?
     /// The thread whose computer's delete was confirmed while the store no longer asked the server, which sent nothing: said under
     /// the header line until Discard, or until the store asks again.
     private var unsent: String?
@@ -585,19 +585,19 @@ package final class ThreadPane: NSView {
         return ThreadTask(said: said, offers: offers, busy: store.busy(task: id))
     }
 
-    /// What the thread's owner may do with its computer from ⋯ (V8 rule 16, ``ComputerItem/offered(running:stopped:ending:free:)``):
+    /// What the thread's owner may do with its computer from ⋯ (V8 rule 16, ``SandboxItem/offered(running:stopped:ending:free:)``):
     /// Stop while it runs and Delete while it is stopped, while the person may write in the thread and no start of it is on its way;
     /// a stop or delete under way, off, until the thread is told its computer after it. None for anyone else, whom the screen tells
     /// no computer.
-    private func computerItems(_ screen: ThreadScreen) -> [ComputerItem] {
+    private func computerItems(_ screen: ThreadScreen) -> [SandboxItem] {
         guard let store, let held = screen.computer else { return [] }
-        let ending: ComputerOffer? = store.outcome(ofComputerEnd: screen.id) == .underWay ? store.computerEnds[screen.id].map { $0.verb == .stop ? .stop : .delete } : nil
-        return ComputerItem.offered(running: held.state == .running, stopped: held.state == .stopped, ending: ending, free: store.writable && held.start != .underWay)
+        let ending: SandboxOffer? = store.outcome(ofComputerEnd: screen.id) == .underWay ? store.computerEnds[screen.id].map { $0.verb == .stop ? .stop : .delete } : nil
+        return SandboxItem.offered(running: held.state == .running, stopped: held.state == .stopped, ending: ending, free: store.writable && held.start != .underWay)
     }
 
     /// The owner chose `offer` of the thread's computer: a stop is sent at once, losing nothing; a delete is asked first, over what
     /// Sail finds the computer holds.
-    private func chose(_ offer: ComputerOffer) {
+    private func chose(_ offer: SandboxOffer) {
         guard case let .thread(id) = showing, let store else { return }
         switch offer {
         case .stop: store.stopComputer(thread: id)
@@ -613,7 +613,7 @@ package final class ThreadPane: NSView {
     /// so no change of the store's is drawn while the pane is let go.
     private func askToDelete(_ id: String) {
         guard deleting == nil, let window, let store else { return }
-        let asked = DeleteComputerSheet(look: look, titleFont: titleFont, mono: mono)
+        let asked = DeleteSandboxSheet(look: look, titleFont: titleFont, mono: mono)
         asked.onLookAgain = { [weak store] in store?.lookAtComputer(thread: id) }
         deleting = (id, asked)
         store.lookAtComputer(thread: id)
@@ -671,7 +671,7 @@ package final class ThreadPane: NSView {
     private func noted(_ id: String) -> Noted? {
         guard let store else { return nil }
         if let unsent {
-            if unsent == id, let word = store.closed { return Noted(of: .computer(.delete(confirm: "")), outcome: .refused(ComputerWords.notDeleted(word))) }
+            if unsent == id, let word = store.closed { return Noted(of: .computer(.delete(confirm: "")), outcome: .refused(SandboxWords.notDeleted(word))) }
             self.unsent = nil
         }
         if let end = store.computerEnds[id], let outcome = store.outcome(ofComputerEnd: id).flatMap(WriteOutcome.init) {
@@ -1200,7 +1200,7 @@ package final class ThreadPane: NSView {
     private enum DrawerSaid: Equatable {
         case noComputer
         case notConnected(String?)
-        case computer(ComputerSaid)
+        case computer(SandboxSaid)
     }
 
     /// What each drawer says in its place, made again only where that changes.
@@ -1211,7 +1211,7 @@ package final class ThreadPane: NSView {
             drawerSaid[part]?.view.removeFromSuperview()
             drawerSaid[part] = now.map { now in
                 let made: EmptyState = switch now {
-                case .noComputer: EmptyState(title: ThreadWords.noComputer, body: ThreadWords.noComputerBody, look: look, titleFont: titleFont)
+                case .noComputer: EmptyState(title: ThreadWords.noSandbox, body: ThreadWords.noSandboxBody, look: look, titleFont: titleFont)
                 case let .notConnected(word): EmptyState(title: ThreadWords.notConnected(part, word), body: "", look: look, titleFont: titleFont)
                 case let .computer(said):
                     said.state(in: part, look: look, titleFont: titleFont) { [weak self] in part == .files ? self?.startFromFiles() : self?.startFromTerminal() }
@@ -1735,8 +1735,8 @@ package final class ThreadPane: NSView {
         var notKnown: String {
             switch of {
             case .task: BoardWords.notKnown
-            case .computer(.stop): ComputerWords.notKnownStopped
-            case .computer(.delete): ComputerWords.notKnownDeleted
+            case .computer(.stop): SandboxWords.notKnownStopped
+            case .computer(.delete): SandboxWords.notKnownDeleted
             }
         }
     }
@@ -1754,7 +1754,7 @@ package final class ThreadPane: NSView {
                 Banner(
                     .error, title: words, bold: false,
                     action: noted.changed
-                        ? SailButton(ComputerWords.lookAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(lookAgain))
+                        ? SailButton(SandboxWords.lookAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(lookAgain))
                         : SailButton(ThreadWords.discard, kind: .secondary, size: .small, look: look, target: self, action: #selector(discardTask)),
                     look: look
                 )

@@ -22,8 +22,8 @@ public struct AppLaunch: Equatable, Sendable {
     public var configure = ConfigureLaunch()
     /// A sign-in's sheet up over the app once someone is signed in, as its launch asks.
     public var signIn: GuidedSignInLaunch?
-    /// What a thread's computer's pages open with.
-    public var computer = ComputerLaunch()
+    /// What a thread's sandbox's pages open with.
+    public var sandbox = SandboxLaunch()
     /// What Knowledge's pages open with.
     public var knowledge = KnowledgeLaunch()
 
@@ -87,7 +87,7 @@ public struct PhoneComposition {
         )
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
         let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)
-        ComputerPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.computer)
+        SandboxPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.sandbox)
         let knowledge = KnowledgeHub(reach: { [weak app] () -> SailClient? in app?.flow.client() })
         KnowledgePhone.install(into: &destinations, hub: knowledge, launch: launch.knowledge)
         self.knowledge = knowledge
@@ -109,17 +109,17 @@ extension PhoneComposition {
         }
     }
 
-    /// How a thread's `@` list finds its files: the server's find, through the door the computer's pages share.
+    /// How a thread's `@` list finds its files: the server's find, through the door the sandbox's pages share.
     static func reach(_ hub: ThreadFilesHub) -> ThreadFilesReach {
         ThreadFilesReach { (thread: String, words: String, limit: Int) async throws(SailError) -> ThreadDocuments in
             try await hub.documents(thread: thread, matching: words, limit: limit)
         }
     }
 
-    /// What a thread's computer's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one
+    /// What a thread's sandbox's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one
     /// started where it has none), shown pushed over the page.
-    static func terminals(_ hub: TerminalsHub, shell: PhoneShellModel) -> ComputerTerminals {
-        ComputerTerminals(
+    static func terminals(_ hub: TerminalsHub, shell: PhoneShellModel) -> SandboxTerminals {
+        SandboxTerminals(
             count: { [weak hub] thread in hub.flatMap { $0.isListed ? $0.list.group(thread)?.rows.count ?? 0 : nil } },
             opening: { [weak hub] thread in hub?.creating == thread },
             failure: { [weak hub] in hub?.creationFailure },

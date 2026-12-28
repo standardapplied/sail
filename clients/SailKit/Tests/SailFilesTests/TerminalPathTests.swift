@@ -126,7 +126,7 @@ import Testing
         let found = Self.looked("../../notes.txt", cwd: "/home/dev/workspace/api", answers: ["/home/dev/notes.txt": Self.file])
         #expect(found.end == .found("/home/dev/notes.txt", Self.file))
         let everywhere = Self.looked("../../../etc/passwd", cwd: "/home/dev/workspace/api")
-        #expect(everywhere.asked.isEmpty && everywhere.end == .said("../../../etc/passwd is outside the workspace's home, so Sail does not look for it."), "\(everywhere)")
+        #expect(everywhere.asked.isEmpty && everywhere.end == .said("../../../etc/passwd is outside the sandbox's home, so Sail does not look for it."), "\(everywhere)")
     }
 
     /// R2-4: a folder is never the file: the next place is asked, and a folder alone found is said
@@ -153,7 +153,7 @@ import Testing
         _ = refused.start()
         #expect(refused.receive(.filesRefused(id: 1, kind: .known(.notPermitted), message: "The workspace's user may not read src.")) == .said("The workspace's user may not read src."))
         var outside = TerminalPath.Lookup(path: "../../etc/passwd", cwd: nil, workspace: "dock", in: FileTree(), firstID: 0)
-        #expect(outside.start() == .said("../../etc/passwd is outside the workspace's home, so Sail does not look for it."))
+        #expect(outside.start() == .said("../../etc/passwd is outside the sandbox's home, so Sail does not look for it."))
         var absolute = TerminalPath.Lookup(path: "/home/dev/workspace/Gone.java", cwd: "/home/dev/workspace/api", workspace: "dock", in: FileTree(), firstID: 0)
         #expect(absolute.start() == .ask(.filesStat(id: 1, path: "/home/dev/workspace/Gone.java")))
         #expect(absolute.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "No Gone.java.")) == .said("No file at /home/dev/workspace/Gone.java in dock."))

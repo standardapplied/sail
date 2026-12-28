@@ -31,7 +31,7 @@ public struct ReferenceOption: Equatable, Sendable, Identifiable {
     }
 }
 
-/// A file of the thread's computer that the list offers (its path in the workspace), and whether it changed in this thread's work.
+/// A file of the thread's sandbox that the list offers (its path in the workspace), and whether it changed in this thread's work.
 public struct ReferenceFile: Equatable, Sendable {
     public let path: String
     public let changed: Bool
@@ -42,8 +42,8 @@ public struct ReferenceFile: Equatable, Sendable {
     }
 }
 
-/// What the list can say of the thread's files: nothing (the person is not the thread's owner, the thread has no computer, or no
-/// reader is joined yet), the computer stopped (its owner may start it, and is starting it), being read, found, or not read.
+/// What the list can say of the thread's files: nothing (the person is not the thread's owner, the thread has no sandbox, or no
+/// reader is joined yet), the sandbox stopped (its owner may start it, and is starting it), being read, found, or not read.
 public enum ReferenceFiles: Equatable, Sendable {
     case absent
     case stopped(starting: Bool)
@@ -68,8 +68,8 @@ public struct ReferenceGroup: Equatable, Sendable, Identifiable {
         case loading(Int)
         /// Not read, in the server's words.
         case failed(String)
-        /// The thread's computer is stopped and the person owns it: they may start it to attach files.
-        case startComputer(starting: Bool)
+        /// The thread's sandbox is stopped and the person owns it: they may start it to attach files.
+        case startSandbox(starting: Bool)
     }
 
     public let kind: Kind
@@ -92,7 +92,7 @@ public struct ReferenceGroup: Equatable, Sendable, Identifiable {
 
 /// What the `@` list is drawn from, apart from its people and agents: what is typed after the `@`, the thread it is written in (none on
 /// a new thread's page), what the store holds of the thread's artifacts and the company's skills, what the search found, the files
-/// the thread's computer offers, and how many references the words hold already.
+/// the thread's sandbox offers, and how many references the words hold already.
 public struct ReferenceFacts: Equatable, Sendable {
     public var typed: String
     public var thread: String?
@@ -235,7 +235,7 @@ public enum ReferenceListing {
     private static func files(_ facts: ReferenceFacts, typed: String) -> ReferenceGroup? {
         switch facts.files {
         case .absent: return nil
-        case let .stopped(starting): return ReferenceGroup(kind: .files, state: .startComputer(starting: starting))
+        case let .stopped(starting): return ReferenceGroup(kind: .files, state: .startSandbox(starting: starting))
         case .reading: return ReferenceGroup(kind: .files, state: .loading(waiting))
         case let .failed(words): return ReferenceGroup(kind: .files, state: .failed(words))
         case let .found(files):
@@ -311,7 +311,7 @@ public enum ReferenceWords {
     public static let companySkill = "Company skill"
     public static let yourSkill = "Your skill"
     public static let full = "A message holds 20 references at most."
-    public static let startComputer = "Start the computer to attach files"
+    public static let startSandbox = "Start the sandbox to attach files"
     public static let start = "Start"
     public static let starting = "Starting"
     public static let changed = "Changed"

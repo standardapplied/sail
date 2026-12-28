@@ -32,7 +32,7 @@ public enum SignInStanding: Equatable, Sendable {
 public protocol AgentSignIns: AnyObject {
     /// Where the sign-in to `harness` stands for the place over thread `thread` (none for People and agents).
     func standing(of harness: String, in thread: String?) -> SignInStanding?
-    /// Signs the person in to `harness` (called `named`), in thread `thread`'s computer where it names one: on a sheet over `host`
+    /// Signs the person in to `harness` (called `named`), in thread `thread`'s sandbox where it names one: on a sheet over `host`
     /// where the server drives its sign-in, or the one up shown again; else in a terminal, or back to the one open, and once it is
     /// open, only if the place that asked `still` shows, `opened` is told (a sheet goes) and the terminal is shown; else it waits,
     /// open, for the person to come back to it.

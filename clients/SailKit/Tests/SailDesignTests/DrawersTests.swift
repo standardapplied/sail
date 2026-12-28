@@ -153,7 +153,7 @@ import Testing
     /// names under it and the rest counted, in the order uncommitted, untracked, stashes, unpushed; a missing repository; and what Sail
     /// cannot see, always last.
     @Test func whatADeleteLosesIsSaidRepositoryByRepository() {
-        let loss = ComputerLoss(Self.holdings([
+        let loss = SandboxLoss(Self.holdings([
             .init(
                 path: "workspace/app", uncommitted: .init(shown: ["src/a.ts", "src/b.ts"], count: 5), untracked: .init(shown: ["notes.md"], count: 1),
                 stashes: .init(shown: ["stash@{0}: WIP on main: 1c2d3e4 Try"], count: 1), unpushed: .init(shown: ["4f2a9c1 Retry"], count: 3)
@@ -169,26 +169,26 @@ import Testing
         #expect(loss.lines.map(\.said) == [
             "Deleting it loses this work:", "workspace/app", "5 uncommitted changes", "src/a.ts", "src/b.ts", "and 3 more", "1 untracked file", "notes.md", "1 stash",
             "stash@{0}: WIP on main: 1c2d3e4 Try", "3 unpushed commits", "4f2a9c1 Retry", "and 2 more", "workspace/docs is not in it.", ".", "2 unpushed commits",
-            "and 2 more", ComputerWords.notSeen,
+            "and 2 more", SandboxWords.notSeen,
         ])
     }
 
     /// Each kind counted in the singular for one and the plural for more.
     @Test func eachKindIsCountedInItsOwnWords() {
-        #expect(ComputerLoss.Kind.allCases.map { ComputerWords.counted($0, 1) } == ["1 uncommitted change", "1 untracked file", "1 stash", "1 unpushed commit"])
-        #expect(ComputerLoss.Kind.allCases.map { ComputerWords.counted($0, 2) } == ["2 uncommitted changes", "2 untracked files", "2 stashes", "2 unpushed commits"])
+        #expect(SandboxLoss.Kind.allCases.map { SandboxWords.counted($0, 1) } == ["1 uncommitted change", "1 untracked file", "1 stash", "1 unpushed commit"])
+        #expect(SandboxLoss.Kind.allCases.map { SandboxWords.counted($0, 2) } == ["2 uncommitted changes", "2 untracked files", "2 stashes", "2 unpushed commits"])
     }
 
     /// Nothing found says so; a look made but not inside the computer says why and that a delete may lose work, whatever its
     /// repositories; a shared computer says first that the owner's other threads lose it too.
     @Test func nothingFoundUnreadAndSharedAreSaid() {
-        #expect(ComputerLoss(Self.holdings([])).lines == [.nothing, .notSeen])
-        #expect(ComputerLoss(Self.holdings([], unread: "Incus did not answer")).lines == [.unread("Incus did not answer"), .notSeen])
-        #expect(ComputerLoss(Self.holdings([.init(path: "a", missing: true)], unread: "no git")).lines == [.unread("no git"), .notSeen])
-        #expect(ComputerLoss(Self.holdings([], shared: true)).lines == [.shared, .nothing, .notSeen])
-        #expect(ComputerLoss(Self.holdings([.init(path: "a", untracked: .init(shown: ["x"], count: 1))], shared: true)).lines == [.shared, .loses, .repository("a"), .kind(.untracked, count: 1), .named("x"), .notSeen])
-        #expect(ComputerLoss.Line.unread("Incus did not answer").said == "Sail could not look inside it (Incus did not answer), so deleting it may lose work.")
-        #expect(ComputerLoss.Line.shared.said == "Your other threads that use this computer lose it too.")
-        #expect(ComputerLoss.Line.nothing.said == ComputerWords.nothing && ComputerWords.lookFailed("Busy.") == "Sail could not look at what it holds. Busy.")
+        #expect(SandboxLoss(Self.holdings([])).lines == [.nothing, .notSeen])
+        #expect(SandboxLoss(Self.holdings([], unread: "Incus did not answer")).lines == [.unread("Incus did not answer"), .notSeen])
+        #expect(SandboxLoss(Self.holdings([.init(path: "a", missing: true)], unread: "no git")).lines == [.unread("no git"), .notSeen])
+        #expect(SandboxLoss(Self.holdings([], shared: true)).lines == [.shared, .nothing, .notSeen])
+        #expect(SandboxLoss(Self.holdings([.init(path: "a", untracked: .init(shown: ["x"], count: 1))], shared: true)).lines == [.shared, .loses, .repository("a"), .kind(.untracked, count: 1), .named("x"), .notSeen])
+        #expect(SandboxLoss.Line.unread("Incus did not answer").said == "Sail could not look inside it (Incus did not answer), so deleting it may lose work.")
+        #expect(SandboxLoss.Line.shared.said == "Your other threads that use this sandbox lose it too.")
+        #expect(SandboxLoss.Line.nothing.said == SandboxWords.nothing && SandboxWords.lookFailed("Busy.") == "Sail could not look at what it holds. Busy.")
     }
 }

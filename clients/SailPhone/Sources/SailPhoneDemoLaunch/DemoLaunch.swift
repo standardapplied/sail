@@ -105,15 +105,15 @@ import SailTouchChat
 ///     -fake-search found|none|failed|refused|long|hangs|later   how the demo server searches (``DemoSearch``): its small index,
 ///                                 nothing found, unable to, refusing the query, long and hostile words, never answering, or
 ///                                 answering the first search and never a later one
-///     -refs-files found|stopped|starting|none   the demo computer's thread's `@` list (thread:00000000-0000-7000-8000-000000000725)
-///                                 finds the demo's files (``DemoFilesDoor``) as its computer runs; offers Start as it is stopped,
+///     -refs-files found|stopped|starting|none   the demo sandbox's thread's `@` list (thread:00000000-0000-7000-8000-000000000725)
+///                                 finds the demo's files (``DemoFilesDoor``) as its sandbox runs; offers Start as it is stopped,
 ///                                 busy as it starts; or no files, as a person who is not its owner sees it. It sets the demo
-///                                 computer's state as -computer does: of the two, the later flag wins
-///     -place configure            Configure, from the drawer; configure:computers, configure:skills, configure:integrations its
+///                                 sandbox's state as -sandbox does: of the two, the later flag wins
+///     -place configure            Configure, from the drawer; configure:compute, configure:skills, configure:connectors its
 ///                                 pages over it, configure:skill:ID a skill's page over Skills (the demo's skills are
 ///                                 skill_demo_1 to skill_demo_5, ``DemoFoundations``); environment the first channel's Environment
 ///                                 over its page
-///     -fake-foundations full|empty|failed|loading   the demo's computers, skills and integrations: a company's worth, none, refused,
+///     -fake-foundations full|empty|failed|loading   the demo's machines, skills and connectors: a company's worth, none, refused,
 ///                                 never answered (default full)
 ///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
@@ -124,22 +124,22 @@ import SailTouchChat
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///     -terminals-reconnecting     every terminal's connection is lost and being made again
-///     -place computer:THREAD      a thread's computer over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
-///                                 (PATH under the computer's folder) over Files; file:THREAD/PATH a file's reader over its folder (the
-///                                 demo's computer is thread:00000000-0000-7000-8000-000000000725, ``DemoComputer``)
-///     -computer running|stopped|starting|failed|none|behind|other|clean   the demo computer's state (``DemoComputer/Mode``);
+///     -place sandbox:THREAD       a thread's sandbox over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
+///                                 (PATH under the sandbox's folder) over Files; file:THREAD/PATH a file's reader over its folder (the
+///                                 demo's sandbox is thread:00000000-0000-7000-8000-000000000725, ``DemoComputer``)
+///     -sandbox running|stopped|starting|failed|none|behind|other|clean   the demo sandbox's state (``DemoComputer/Mode``);
 ///                                 the later of it and -refs-files wins
-///     -computer-delete            the computer's page opens with Delete computer's sheet up
+///     -sandbox-delete             the sandbox's page opens with Delete sandbox's sheet up
 ///     -files ok|slow|lost         how the demo's files answer: at once, never, or losing the connection once it opened
 ///     -files-find TEXT            Files opens with TEXT in Find
-///     -computer remote|ended      (with -computer) the computer runs on a Mac runner, studio-mini; ended, a stop of it does nothing
-///     -computer-stop              the computer's page presses Stop as it opens (with -computer ended, the page says why it did nothing)
-///     -place kept:THREAD          a thread's kept points over its computer; diff:THREAD/PATH what changed in a file (PATH under the
-///                                 computer's folder) over Files: docs/northwind/pricing.md modified, docs/northwind/renewal-note.md
+///     -sandbox remote|ended       (with -sandbox) the sandbox runs on a Mac runner, studio-mini; ended, a stop of it does nothing
+///     -sandbox-stop               the sandbox's page presses Stop as it opens (with -sandbox ended, the page says why it did nothing)
+///     -place kept:THREAD          a thread's kept points over its sandbox; diff:THREAD/PATH what changed in a file (PATH under the
+///                                 sandbox's folder) over Files: docs/northwind/pricing.md modified, docs/northwind/renewal-note.md
 ///                                 added, docs/handbook.md deleted, export.bin binary, app/src/billing/quote.ts too large, README.md
 ///                                 unchanged (``DemoDiffs``)
-///     -kept loaded|empty|loading|refused|live   the demo computer's kept points (``DemoComputer/Kept``): refused as a Mac's own
-///                                 computer is; live, one more told by the stream a moment after the first read
+///     -kept loaded|empty|loading|refused|live   the demo sandbox's kept points (``DemoComputer/Kept``): refused as a Mac's own
+///                                 sandbox is; live, one more told by the stream a moment after the first read
 ///     -kept-changes few|many|none|truncated|reading|failed   what changed since a point (``DemoComputer/Changes``)
 ///     -place kept-changes:THREAD/POINT   the files changed since kept point POINT (cp_demo_1, the newest of the person's) over Kept
 ///     -kept-restore done|working|hangs     how a restore answers: done, refused as an agent works, never
@@ -241,19 +241,19 @@ public struct DemoLaunch: Equatable, Sendable {
     public var artifactBytes = DemoArtifacts.Bytes.arrive
     /// `-fake-search`: how the demo server searches.
     public var search = DemoSearch.Mode.found
-    /// `-fake-foundations`, `-fake-environment`, `-fake-spend`: the demo's computers, skills and integrations, its Environments and
+    /// `-fake-foundations`, `-fake-environment`, `-fake-spend`: the demo's machines, skills and connectors, its Environments and
     /// the day's spend.
     public var foundations = DemoFoundations.Mode.full
     public var environments = DemoFoundations.Environment.current
     public var spend = DemoFoundations.Spend.recorded
     /// `-fake-personal-skills none`: the person has no skills of their own.
     public var personalSkills = true
-    /// `-computer`, `-files`: the demo thread's computer and how its files answer.
-    public var computer = DemoComputer.Mode.running
+    /// `-sandbox`, `-files`: the demo thread's sandbox and how its files answer.
+    public var sandbox = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
     /// Whether every terminal's connection is lost and being made again.
     public var terminalsLost = false
-    /// `-kept`, `-kept-restore`, `-kept-changes`: the demo computer's kept points, how a restore of one answers, and what changed since
+    /// `-kept`, `-kept-restore`, `-kept-changes`: the demo sandbox's kept points, how a restore of one answers, and what changed since
     /// one.
     public var kept = DemoComputer.Kept.loaded
     public var restore = DemoComputer.Restore.done
@@ -347,7 +347,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-agent-run-now": app.agents.asksRunNow = true
             case "-agents-pause-all": app.agents.pausesAll = true
             case "-search": app.channels.search = arguments.next()
-            case "-refs-files": computer = Self.referenceFiles[arguments.next() ?? ""] ?? .running
+            case "-refs-files": sandbox = Self.referenceFiles[arguments.next() ?? ""] ?? .running
             case "-search-next": app.channels.searchNext = arguments.next()
             case "-search-scope": app.channels.searchScope = arguments.next()
             case "-search-recents": app.channels.searchRecents = Self.searches
@@ -363,15 +363,15 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true
-            case "-computer": computer = arguments.next().flatMap(DemoComputer.Mode.init(rawValue:)) ?? .running
-            case "-computer-delete": app.computer.deleting = true
+            case "-sandbox": sandbox = arguments.next().flatMap(DemoComputer.Mode.init(rawValue:)) ?? .running
+            case "-sandbox-delete": app.sandbox.deleting = true
             case "-files": files = arguments.next().flatMap(DemoFilesDoor.Mode.init(rawValue:)) ?? .ok
-            case "-files-find": app.computer.find = arguments.next()
-            case "-computer-stop": app.computer.stops = true
+            case "-files-find": app.sandbox.find = arguments.next()
+            case "-sandbox-stop": app.sandbox.stops = true
             case "-kept": kept = arguments.next().flatMap(DemoComputer.Kept.init(rawValue:)) ?? .loaded
             case "-kept-restore": restore = arguments.next().flatMap(DemoComputer.Restore.init(rawValue:)) ?? .done
             case "-kept-changes": changes = arguments.next().flatMap(DemoComputer.Changes.init(rawValue:)) ?? .few
-            case "-kept-sheet": app.computer.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
+            case "-kept-sheet": app.sandbox.kept = arguments.next().flatMap(KeptSheet.init(rawValue:))?.launch
             case "-settings": settings(arguments.next())
             case "-notices": notices = Self.notices[arguments.next() ?? ""] ?? .denied
             case "-passkeys": passkeys = arguments.next().flatMap(DemoPasskeysRead.Mode.init(rawValue:))
@@ -477,7 +477,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
     }
 
-    /// What `-refs-files` names, as the demo computer's state: running, stopped, starting, or someone else's.
+    /// What `-refs-files` names, as the demo sandbox's state: running, stopped, starting, or someone else's.
     static let referenceFiles: [String: DemoComputer.Mode] = ["found": .running, "stopped": .stopped, "starting": .starting, "none": .other]
 
     static let searches = ["northwind renewal", "release notes", "Ada", "disk alerts", "pricing page"]
@@ -517,7 +517,7 @@ public struct DemoLaunch: Equatable, Sendable {
             else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
             else if name.hasPrefix("artifacts:") { .over(.thread(String(name.dropFirst("artifacts:".count))), .artifacts(thread: String(name.dropFirst("artifacts:".count)))) }
             else if name.hasPrefix("artifact:") { artifact(String(name.dropFirst("artifact:".count))) }
-            else if let pages = computerPages(name) { pages }
+            else if let pages = sandboxPages(name) { pages }
             else { nil }
         }
     }
@@ -529,25 +529,25 @@ public struct DemoLaunch: Equatable, Sendable {
         return .over(.thread(parts[0]), .artifact(parts[1]))
     }
 
-    /// `computer:THREAD`, `files:THREAD`, `folder:THREAD/PATH`, `file:THREAD/PATH`: a thread's computer's pages, each over the one it
+    /// `sandbox:THREAD`, `files:THREAD`, `folder:THREAD/PATH`, `file:THREAD/PATH`: a thread's sandbox's pages, each over the one it
     /// is opened from.
-    private static func computerPages(_ name: String) -> PhoneLaunch.Place? {
+    private static func sandboxPages(_ name: String) -> PhoneLaunch.Place? {
         let parts = name.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         let place = parts[1].split(separator: "/", maxSplits: 1).map(String.init)
         guard let thread = place.first else { return nil }
         let root = "/home/dev/workspace"
         let under = place.count > 1 ? root + "/" + place[1] : root
-        let pages: [PhoneDestination] = [.computer(thread: thread), .threadFiles(thread: thread, folder: nil)]
+        let pages: [PhoneDestination] = [.sandbox(thread: thread), .threadFiles(thread: thread, folder: nil)]
         switch parts[0] {
-        case "computer": return .over(.thread(thread), .computer(thread: thread))
+        case "sandbox": return .over(.thread(thread), .sandbox(thread: thread))
         case "files": return .pages(.thread(thread), pages)
         case "folder": return .pages(.thread(thread), pages + [.threadFiles(thread: thread, folder: under)])
         case "file": return .pages(.thread(thread), pages + [.threadFile(thread: thread, path: under)])
-        case "kept": return .pages(.thread(thread), [.computer(thread: thread), .kept(thread: thread)])
+        case "kept": return .pages(.thread(thread), [.sandbox(thread: thread), .kept(thread: thread)])
         case "kept-changes":
             let point = place.count > 1 ? place[1] : ""
-            return .pages(.thread(thread), [.computer(thread: thread), .kept(thread: thread), .keptChanges(thread: thread, checkpoint: point)])
+            return .pages(.thread(thread), [.sandbox(thread: thread), .kept(thread: thread), .keptChanges(thread: thread, checkpoint: point)])
         case "diff": return .pages(.thread(thread), pages + [.threadDiff(thread: thread, path: place.count > 1 ? place[1] : "", base: nil)])
         default: return nil
         }
@@ -604,7 +604,7 @@ public struct DemoLaunch: Equatable, Sendable {
     private static func configure(_ page: String) -> PhoneLaunch.Place? {
         let skill = ":skill:"
         if page.hasPrefix(skill) { return .over(.configure(.skills), .configure(.skill(String(page.dropFirst(skill.count))))) }
-        let pages: [String: ConfigurePlace] = ["": .home, ":computers": .computers, ":skills": .skills, ":integrations": .integrations]
+        let pages: [String: ConfigurePlace] = ["": .home, ":compute": .compute, ":skills": .skills, ":connectors": .connectors]
         guard let place = pages[page] else { return nil }
         return place == .home ? .destination(.configure(.home)) : .over(.configure(.home), .configure(place))
     }
@@ -639,7 +639,7 @@ public struct DemoLaunch: Equatable, Sendable {
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
-        scripts.append(DemoComputer(mode: computer, kept: kept, restore: restore, changes: changes))
+        scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }

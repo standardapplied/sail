@@ -110,7 +110,7 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
     public let harness: String
     /// What the app calls the harness: "Claude Code".
     public let named: String
-    /// The thread whose computer it runs in, where the place that asked names one.
+    /// The thread whose sandbox it runs in, where the place that asked names one.
     public let thread: String?
     public internal(set) var stage: Stage = .starting
     /// What the person typed or pasted into the code's field.

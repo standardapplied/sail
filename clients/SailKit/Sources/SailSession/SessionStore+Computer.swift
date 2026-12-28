@@ -2,11 +2,11 @@ import Foundation
 import SailAPI
 import SailChat
 
-/// A start of a thread's computer its owner asked for (Start Computer, and Try Again after a failure), kept until the server answers
+/// A start of a thread's sandbox its owner asked for (Start Sandbox, and Try Again after a failure), kept until the server answers
 /// it, or, failed, until the person asks it again. One that failed in words made nothing (``SailError/tookNothing``); any other failure
-/// may follow a start the server began (`mayBeTaken`), and what the computer now is reaches the app as any change does. The start names
+/// may follow a start the server began (`mayBeTaken`), and what the sandbox now is reaches the app as any change does. The start names
 /// nothing and the thread names what it makes, so asked again it makes nothing twice: the store never sends one again by itself, and
-/// the person's next press is a start of its own. Its failure is said only while the thread's computer is as it was when it was sent
+/// the person's next press is a start of its own. Its failure is said only while the thread's sandbox is as it was when it was sent
 /// (`on`): one that moved since says more than the failure did.
 public struct ComputerStart: Equatable, Sendable {
     public let thread: String
@@ -15,17 +15,17 @@ public struct ComputerStart: Equatable, Sendable {
     public internal(set) var mayBeTaken = false
 }
 
-/// A stop or a delete of a thread's computer its owner asked for (V8 rule 16), kept until the server answers it and then until the
-/// thread is told its computer after that answer (`computer.changed`, which the server sends once the stop or delete is done, or
-/// with the computer as it was when it could not be), or, failed, until the person asks it again or lets it go. A stop answered with
-/// the computer stopped already was nothing to do. A failure in words did nothing (``SailError/tookNothing``); any other may follow
-/// one the server began (`mayBeTaken`). Neither names anything a retry would make twice: a stop of a stopped computer stops nothing,
-/// and a delete sends the word of the look its owner confirmed, which a computer started since, or holding something else since,
+/// A stop or a delete of a thread's sandbox its owner asked for (V8 rule 16), kept until the server answers it and then until the
+/// thread is told its sandbox after that answer (`computer.changed`, which the server sends once the stop or delete is done, or
+/// with the sandbox as it was when it could not be), or, failed, until the person asks it again or lets it go. A stop answered with
+/// the sandbox stopped already was nothing to do. A failure in words did nothing (``SailError/tookNothing``); any other may follow
+/// one the server began (`mayBeTaken`). Neither names anything a retry would make twice: a stop of a stopped sandbox stops nothing,
+/// and a delete sends the word of the look its owner confirmed, which a sandbox started since, or holding something else since,
 /// refuses.
 public struct ComputerEnd: Equatable, Sendable {
     public enum Verb: Equatable, Sendable {
         case stop
-        /// A delete, with the word of the look at what the computer holds its owner confirmed losing.
+        /// A delete, with the word of the look at what the sandbox holds its owner confirmed losing.
         case delete(confirm: String)
     }
 
@@ -33,13 +33,13 @@ public struct ComputerEnd: Equatable, Sendable {
     public let verb: Verb
     public internal(set) var failed: SailError?
     public internal(set) var mayBeTaken = false
-    /// The cursor its answer was true at, once answered: the thread's computer told above it ends it.
+    /// The cursor its answer was true at, once answered: the thread's sandbox told above it ends it.
     var answeredAt: Cursor?
-    /// The newest cursor the thread's computer was told at before its answer came, which may already be what it waits for.
+    /// The newest cursor the thread's sandbox was told at before its answer came, which may already be what it waits for.
     var heard: Cursor?
 
     /// This stop or delete once everything was read again at `cursor`: done when it was answered below it, the reads saying the
-    /// computer as it is; else kept, one not answered yet as told at that read, so its answer ends it should it come from below it.
+    /// sandbox as it is; else kept, one not answered yet as told at that read, so its answer ends it should it come from below it.
     func readAgain(at cursor: Cursor) -> ComputerEnd? {
         guard let answeredAt else {
             var told = self
@@ -50,7 +50,7 @@ public struct ComputerEnd: Equatable, Sendable {
     }
 }
 
-/// A look at what deleting a thread's stopped computer would lose, its owner's, asked when they choose Delete Computer and shown
+/// A look at what deleting a thread's stopped sandbox would lose, its owner's, asked when they choose Delete Sandbox and shown
 /// until they confirm or cancel: under way, what it found, or why it failed. One asked again answers for itself alone.
 public struct ComputerLook: Equatable, Sendable {
     public let thread: String
@@ -59,24 +59,24 @@ public struct ComputerLook: Equatable, Sendable {
     public internal(set) var failed: SailError?
 }
 
-/// Why a stop or delete of a thread's computer its owner asked did nothing (WIRE.md 4m, B3: the owner's read of the computer says the
-/// last such end, `ended`, until the computer next moves): read once, as that end came back with the computer as it was, and said
-/// while the computer stands as it did then, its state entered at `since`. No reason while it is read, or where the read gave none.
+/// Why a stop or delete of a thread's sandbox its owner asked did nothing (WIRE.md 4m, B3: the owner's read of the sandbox says the
+/// last such end, `ended`, until the sandbox next moves): read once, as that end came back with the sandbox as it was, and said
+/// while the sandbox stands as it did then, its state entered at `since`. No reason while it is read, or where the read gave none.
 struct EndedWhy: Equatable, Sendable {
     let thread: String
     let state: Open<ChannelThread.Computer.State>
     let since: Date?
     var reason: String?
 
-    /// Whether it is said of thread `id`'s computer as it stands now: the same state, entered at the same moment.
+    /// Whether it is said of thread `id`'s sandbox as it stands now: the same state, entered at the same moment.
     func holds(for id: String, _ computer: ChannelThread.Computer) -> Bool {
         thread == id && state == computer.state && since == computer.since
     }
 }
 
 extension SessionStore {
-    /// Starts thread `id`'s computer: makes it from its channel's template, or starts it. Nothing is sent while a start of it is on its
-    /// way, or unless the store ``asks``. Its answer places the computer in the open thread, at the answer's `Seq`, as a command's answer
+    /// Starts thread `id`'s sandbox: makes it from its channel's template, or starts it. Nothing is sent while a start of it is on its
+    /// way, or unless the store ``asks``. Its answer places the sandbox in the open thread, at the answer's `Seq`, as a command's answer
     /// places what it carries (the class's rule).
     public func startComputer(thread id: String) {
         guard asks, computerStarts[id].map({ $0.failed != nil }) ?? true else { return }
@@ -98,32 +98,32 @@ extension SessionStore {
         }
     }
 
-    /// Stops thread `id`'s running computer, off the request: nothing is sent while a stop or delete of it is on its way, or unless
+    /// Stops thread `id`'s running sandbox, off the request: nothing is sent while a stop or delete of it is on its way, or unless
     /// the store ``asks``.
     public func stopComputer(thread id: String) {
         end(ComputerEnd(thread: id, verb: .stop))
     }
 
-    /// Deletes thread `id`'s stopped computer, off the request, its owner having confirmed losing what the look whose word is
-    /// `confirm` found; that thread's look is let go once it is sent, a look at another thread's computer kept.
+    /// Deletes thread `id`'s stopped sandbox, off the request, its owner having confirmed losing what the look whose word is
+    /// `confirm` found; that thread's look is let go once it is sent, a look at another thread's sandbox kept.
     public func deleteComputer(thread id: String, confirm: String) {
         end(ComputerEnd(thread: id, verb: .delete(confirm: confirm)))
     }
 
-    /// Sends again, as it was, the stop or delete of thread `id`'s computer that failed: a delete with the word its owner confirmed.
+    /// Sends again, as it was, the stop or delete of thread `id`'s sandbox that failed: a delete with the word its owner confirmed.
     public func retry(computerEnd id: String) {
         guard asks, let failed = computerEnds[id], failed.failed != nil else { return }
         end(ComputerEnd(thread: id, verb: failed.verb))
     }
 
-    /// Lets go of the stop or delete of thread `id`'s computer that failed: nothing more is sent for it.
+    /// Lets go of the stop or delete of thread `id`'s sandbox that failed: nothing more is sent for it.
     public func discard(computerEnd id: String) {
         guard computerEnds[id]?.failed != nil else { return }
         computerEnds[id] = nil
         onChange(.thread)
     }
 
-    /// Where the stop or delete of thread `id`'s computer stands: under way until the thread is told its computer after the answer;
+    /// Where the stop or delete of thread `id`'s sandbox stands: under way until the thread is told its sandbox after the answer;
     /// nil when none is asked or failed.
     public func outcome(ofComputerEnd id: String) -> CommandOutcome? {
         guard let end = computerEnds[id] else { return nil }
@@ -132,7 +132,7 @@ extension SessionStore {
         return end.mayBeTaken ? .unconfirmed(words) : .refused(words)
     }
 
-    /// Looks at what deleting thread `id`'s stopped computer would lose, for its owner to confirm: a look asked before is let go, and
+    /// Looks at what deleting thread `id`'s stopped sandbox would lose, for its owner to confirm: a look asked before is let go, and
     /// its answer, should it come, said nowhere.
     public func lookAtComputer(thread id: String) {
         guard asks else { return }
@@ -153,7 +153,7 @@ extension SessionStore {
         }
     }
 
-    /// The look at what a thread's computer holds let go: its owner cancelled, or confirmed.
+    /// The look at what a thread's sandbox holds let go: its owner cancelled, or confirmed.
     public func endLook() {
         guard computerLook != nil else { return }
         computerLook = nil
@@ -196,9 +196,9 @@ extension SessionStore {
         }
     }
 
-    /// A `computer.changed`, told alone (WIRE.md section 4i), always said as ``SessionStore/Changed/computers``: the computer of the
+    /// A `computer.changed`, told alone (WIRE.md section 4i), always said as ``SessionStore/Changed/computers``: the sandbox of the
     /// thread it names, in each piece that holds that thread (a list's row, the open thread, the board's card) and is not newer, the open thread's but where a start's answer above it placed
-    /// its computer. One of a thread held nowhere makes no row. It ends a stop or delete of that computer answered below it, and is
+    /// its sandbox. One of a thread held nowhere makes no row. It ends a stop or delete of that sandbox answered below it, and is
     /// kept, until that answer comes, for one not answered yet.
     func apply(computer change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelThread.Computer.self)
@@ -239,16 +239,16 @@ extension SessionStore {
         return changed
     }
 
-    /// `thread`, read or told at `cursor`, keeping the open thread's computer that a start's answer above that cursor placed, which it
+    /// `thread`, read or told at `cursor`, keeping the open thread's sandbox that a start's answer above that cursor placed, which it
     /// does not show yet.
     func keepingStart(_ thread: ChannelThread, below cursor: Cursor) -> ChannelThread {
         guard answered(.computer(thread.id), after: cursor), let held = self.thread, held.id == thread.id else { return thread }
         return thread.computed(held.computer)
     }
 
-    /// Why the open thread's computer failed, read once for that failure while its owner holds it failed (`GET …/computer`, which only
+    /// Why the open thread's sandbox failed, read once for that failure while its owner holds it failed (`GET …/computer`, which only
     /// its owner may read): a read that fails is unsaid and not asked again; a later failure, which enters `failed` anew, is read
-    /// again, as it is once the thread is opened again. Never polled, never for anyone else, and let go once the computer is no
+    /// again, as it is once the thread is opened again. Never polled, never for anyone else, and let go once the sandbox is no
     /// longer failed.
     func readWhy() {
         guard let thread, thread.id == openThread, threadAt != nil else { return }
@@ -267,9 +267,9 @@ extension SessionStore {
         }
     }
 
-    /// Why the owner's stop or delete (`verb`) of the open thread's computer did nothing, read once as that end is done with the
-    /// computer, as `computer` tells it, unmoved by it (still running after a stop, still there after a delete): the owner's read of
-    /// the computer (`GET …/computer`, its `ended`), which only they may make, said while it stands so. Never polled; quiet if the read
+    /// Why the owner's stop or delete (`verb`) of the open thread's sandbox did nothing, read once as that end is done with the
+    /// sandbox, as `computer` tells it, unmoved by it (still running after a stop, still there after a delete): the owner's read of
+    /// the sandbox (`GET …/computer`, its `ended`), which only they may make, said while it stands so. Never polled; quiet if the read
     /// fails; nothing is read for an end that did what it was asked.
     func readWhyEnded(_ verb: ComputerEnd.Verb, of computer: ChannelThread.Computer) {
         guard let thread, thread.id == openThread, thread.owner == me?.person.id else { return }
@@ -289,7 +289,7 @@ extension SessionStore {
         }
     }
 
-    /// The computer a start's answer at `cursor` tells, in thread `id` while it is open, as its object: but where a newer piece of it,
+    /// The sandbox a start's answer at `cursor` tells, in thread `id` while it is open, as its object: but where a newer piece of it,
     /// or the thread a newer answer placed, holds it.
     private func place(_ computer: ChannelThread.Computer, of id: String, at cursor: Cursor) {
         guard openThread == id, !answered(.thread(id), after: cursor), fresh(&threadAt, cursor, .computer(id), answer: true) else { return }

@@ -9,7 +9,7 @@ import SailTouchLook
 import SwiftUI
 
 /// A channel's Environment, pushed from its page (``EnvironmentPageModel``), read-only: where its template stands in one strong line
-/// on a well with the line under it; then its repositories, its computer's size and its template's version and note, each under its
+/// on a well with the line under it; then its repositories, its sandbox's size and its template's version and note, each under its
 /// head; at the foot, that it is changed on the Mac. The store holds it while the page shows (``SessionStore/open(environment:)``),
 /// kept true by `environment.changed`, so a build's steps move here as they run. Its first read draws the page's shape in skeleton; a
 /// failure the server's words with Try again; a channel with none says so in one line.

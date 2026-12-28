@@ -8,7 +8,7 @@ import Testing
 
 /// A thread's computer's page from the recorded wire (WIRE.md 4i, 4m): each state's words and acts, the owner's alone; busy in place
 /// while a start, stop or delete is on its way; the server's refusal in its words; and the delete's sheet from the recorded look.
-@Suite struct ComputerPageModelTests {
+@Suite struct SandboxPageModelTests {
     private static let me = "fde_me", ada = "fde_ada"
     private static let now = Date(timeIntervalSince1970: 1_795_770_000)
 
@@ -37,8 +37,8 @@ import Testing
     private func page(
         _ computer: ChannelThread.Computer, owner: String = me, facts: ThreadComputerFacts? = nil, ending: ComputerEnd.Verb? = nil, outcome: CommandOutcome? = nil,
         deleted: Bool = false, terminals: Int? = nil
-    ) -> ComputerPageModel {
-        ComputerPageModel(
+    ) -> SandboxPageModel {
+        SandboxPageModel(
             thread: thread(computer, owner: owner), me: Self.me, facts: facts, ending: ending, endOutcome: outcome, deleted: deleted, ownerName: "Ada Lovelace",
             terminals: terminals, now: Self.now
         )
@@ -48,7 +48,7 @@ import Testing
         let stop = try answer("thread-computer-stop", .stopComputer("t1"))
         #expect(stop.computer.state == .known(.running))
         let since = try #require(stop.computer.since)
-        let model = ComputerPageModel(
+        let model = SandboxPageModel(
             thread: thread(stop.computer), me: Self.me, facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: 2,
             now: since.addingTimeInterval(2 * 3600 + 14 * 60)
         )
@@ -65,7 +65,7 @@ import Testing
     @Test func aComputerOnARunnerOfItsOwnSaysWhereItRunsAndOneOnTheServerSaysNothing() throws {
         let remote = try told("stream-computer-changed-remote-runner")
         let since = try #require(remote.since)
-        let model = ComputerPageModel(
+        let model = SandboxPageModel(
             thread: thread(remote), me: Self.me, facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil,
             now: since.addingTimeInterval(2 * 3600 + 14 * 60)
         )
@@ -97,7 +97,7 @@ import Testing
         #expect(stopping.primary?.enabled == false, "no terminal opens into a computer stopping")
         let stopped = page(try told("stream-computer-changed-stopped"))
         #expect(stopped.stand == .stopped && stopped.primary?.act == .start && stopped.primary?.words == "Start" && stopped.secondary == nil)
-        #expect(stopped.foot?.press.enabled == true && stopped.foot?.note == ComputerPageWords.deleteNote)
+        #expect(stopped.foot?.press.enabled == true && stopped.foot?.note == SandboxPageWords.deleteNote)
         #expect(stopped.inIt.isEmpty, "Files is offered only while it runs")
     }
 
@@ -106,12 +106,12 @@ import Testing
         let refused = page(running, ending: .stop, outcome: .refused("An agent is working in this thread's computer: stop its turn first."))
         #expect(refused.stand == .running && refused.secondary?.busy == false)
         #expect(refused.refusal == "An agent is working in this thread's computer: stop its turn first.")
-        #expect(page(running, ending: .stop, outcome: .unconfirmed("lost")).refusal == ComputerWords.notKnownStopped)
+        #expect(page(running, ending: .stop, outcome: .unconfirmed("lost")).refusal == SandboxWords.notKnownStopped)
     }
 
     @Test func eachStateHasItsWordsAndItsOnePrimary() throws {
         let none = page(try told("stream-computer-changed-none"))
-        #expect(none.stand == .none && none.title == "No computer yet" && none.primary?.act == .start && none.foot == nil)
+        #expect(none.stand == .none && none.title == "No sandbox yet" && none.primary?.act == .start && none.foot == nil)
         let starting = page(try told("stream-computer-changed-starting"))
         #expect(starting.stand == .starting && starting.primary == nil, "its mark says it starts; no button stands idle beside it")
         let pressed = page(try told("stream-computer-changed-starting"), facts: ThreadComputerFacts(state: .starting, start: .underWay))
@@ -120,9 +120,9 @@ import Testing
         #expect(failed.stand == .failed && failed.title == "Couldn’t start" && failed.detail == "The storage pool is full.")
         #expect(failed.primary?.words == "Try again" && failed.foot == nil, "a failed computer is offered neither Stop nor Delete")
         let unread = page(try told("stream-computer-changed-failed"))
-        #expect(unread.detail == ComputerPageWords.failedBody, "the reason is its owner's read; until it comes, what Try again does")
+        #expect(unread.detail == SandboxPageWords.failedBody, "the reason is its owner's read; until it comes, what Try again does")
         let deleted = page(try told("stream-computer-changed-none"), deleted: true)
-        #expect(deleted.stand == .deleted && deleted.title == "Computer deleted" && deleted.primary?.act == .start)
+        #expect(deleted.stand == .deleted && deleted.title == "Sandbox deleted" && deleted.primary?.act == .start)
     }
 
     @Test func aStartOnItsWayIsBusyAndOneRefusedSaysTheServersWords() throws {
@@ -149,27 +149,27 @@ import Testing
     @Test func someoneNotItsOwnerReadsItsStateAndWhoseItIsAndIsOfferedNothing() throws {
         let model = page(try told("stream-computer-changed-running"), owner: Self.ada, terminals: 3)
         #expect(model.stand == .running && model.owner == false)
-        #expect(model.whose == "Ada Lovelace’s computer. Only they can start or open it.")
+        #expect(model.whose == "Ada Lovelace’s sandbox. Only they can start or open it.")
         #expect(model.primary == nil && model.secondary == nil && model.foot == nil && model.inIt.isEmpty && model.refusal == nil)
     }
 
     @Test func theDeleteSheetListsWhatTheRecordedLookFoundAndSendsItsWord() throws {
         let holdings = try answer("thread-computer-holdings", .computerHoldings("t1"))
-        let sheet = DeleteComputerModel(holdings: holdings, failed: nil, deleting: false)
+        let sheet = DeleteSandboxModel(holdings: holdings, failed: nil, deleting: false)
         guard case let .looked(lines) = sheet.stage else { Issue.record("not looked"); return }
         #expect(lines.map(\.said) == [
             "Deleting it loses this work:", "workspace/app", "2 uncommitted changes", "src/upload.ts", "src/upload.test.ts", "1 untracked file", "notes.md",
-            "1 unpushed commit", "4f2a9c1 Retry the upload on a 503", "workspace/docs is not in it.", ComputerWords.notSeen,
+            "1 unpushed commit", "4f2a9c1 Retry the upload on a 503", "workspace/docs is not in it.", SandboxWords.notSeen,
         ])
         #expect(sheet.confirm == holdings.confirm && sheet.deletes)
-        #expect(DeleteComputerModel(holdings: holdings, failed: nil, deleting: true).deletes == false)
-        let looking = DeleteComputerModel(holdings: nil, failed: nil, deleting: false)
+        #expect(DeleteSandboxModel(holdings: holdings, failed: nil, deleting: true).deletes == false)
+        let looking = DeleteSandboxModel(holdings: nil, failed: nil, deleting: false)
         #expect(looking.stage == .looking && looking.confirm == nil && !looking.deletes)
     }
 
     @Test func aLookTheServerRefusedSaysItsWordsAndDeletesNothing() throws {
         let refusal = Refusal(code: .known(.conflict), message: "This thread's computer is busy: look again in a moment.")
-        let sheet = DeleteComputerModel(holdings: nil, failed: .refused(refusal), deleting: false)
+        let sheet = DeleteSandboxModel(holdings: nil, failed: .refused(refusal), deleting: false)
         #expect(sheet.stage == .failed("Sail could not look at what it holds. This thread's computer is busy: look again in a moment."))
         #expect(!sheet.deletes)
     }

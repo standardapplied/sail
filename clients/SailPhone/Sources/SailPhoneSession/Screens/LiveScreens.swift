@@ -37,15 +37,15 @@ public struct LiveScreens: PhoneScreens {
         /// A thread's artifacts, by the thread's id, or with none every artifact the person may see; one artifact's preview, by its id.
         public var artifacts: @MainActor (String?, Context) -> AnyView = { Self.placeholder(.artifacts(thread: $0), $1) }
         public var artifact: @MainActor (String, Context) -> AnyView = { Self.placeholder(.artifact($0), $1) }
-        /// A thread's computer, by the thread's id; its files, a folder of them by its path's key (nil, its computer's folder); one file,
+        /// A thread's sandbox, by the thread's id; its files, a folder of them by its path's key (nil, its sandbox's folder); one file,
         /// by its path's key.
-        public var computer: @MainActor (String, Context) -> AnyView = { Self.placeholder(.computer(thread: $0), $1) }
+        public var sandbox: @MainActor (String, Context) -> AnyView = { Self.placeholder(.sandbox(thread: $0), $1) }
         public var threadFiles: @MainActor (String, String?, Context) -> AnyView = { Self.placeholder(.threadFiles(thread: $0, folder: $1), $2) }
         public var threadFile: @MainActor (String, String, Context) -> AnyView = { Self.placeholder(.threadFile(thread: $0, path: $1), $2) }
         /// A thread's kept points; what changed in one file against a base (nil, the last commit).
         public var kept: @MainActor (String, Context) -> AnyView = { Self.placeholder(.kept(thread: $0), $1) }
         public var threadDiff: @MainActor (String, String, String?, Context) -> AnyView = { Self.placeholder(.threadDiff(thread: $0, path: $1, base: $2), $3) }
-        /// The files of a thread's computer changed since one of its kept points, by the point's id.
+        /// The files of a thread's sandbox changed since one of its kept points, by the point's id.
         public var keptChanges: @MainActor (String, String, Context) -> AnyView = { Self.placeholder(.keptChanges(thread: $0, checkpoint: $1), $2) }
         /// Knowledge and the pages it opens.
         public var knowledge: @MainActor (KnowledgePlace, Context) -> AnyView = { Self.placeholder(.knowledge($0), $1) }
@@ -119,7 +119,7 @@ public struct LiveScreens: PhoneScreens {
         case .account:
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
-             .environment, .computer, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges,
+             .environment, .sandbox, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges,
              .knowledge:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
@@ -143,7 +143,7 @@ public struct LiveScreens: PhoneScreens {
                 case let .agent(id): destinations.agent(id, context)
                 case let .configure(place): destinations.configure(place, context)
                 case let .environment(channel): destinations.environment(channel, context)
-                case let .computer(thread): destinations.computer(thread, context)
+                case let .sandbox(thread): destinations.sandbox(thread, context)
                 case let .threadFiles(thread, folder): destinations.threadFiles(thread, folder, context)
                 case let .threadFile(thread, path): destinations.threadFile(thread, path, context)
                 case let .kept(thread): destinations.kept(thread, context)

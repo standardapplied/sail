@@ -6,7 +6,7 @@ import SailTouchLook
 import SailTouchTerminal
 import SwiftUI
 
-/// The Terminals destination: the person's Cloud terminals by the computer they run on. A row opens its terminal as a page of the
+/// The Terminals destination: the person's Cloud terminals by the sandbox they run on. A row opens its terminal as a page of the
 /// Terminals tab's path on the shell, which draws it beside the list where the page is wide and over it where it is narrow; the
 /// list says which row is open and chooses another.
 struct TerminalsScreen: View {
@@ -62,7 +62,7 @@ struct TerminalsScreen: View {
         .accessibilityIdentifier("terminals-new")
     }
 
-    /// A new session: in the one computer there is, else the one the person picks.
+    /// A new session: in the one sandbox there is, else the one the person picks.
     private func newTerminal() {
         let computers = hub.list.computers
         if computers.count == 1, let only = computers.first {
@@ -75,7 +75,7 @@ struct TerminalsScreen: View {
 
 /// What the one who composes the app asks the Terminals to open with. The app itself asks nothing.
 public struct TerminalsLaunch: Equatable, Sendable {
-    /// The picker for a new terminal is up once the computers are read.
+    /// The picker for a new terminal is up once the sandboxes are read.
     public var picker: Bool
     /// A terminal is opened once the list has it, by its row's id or its session's name.
     public var opened: String?
@@ -89,7 +89,7 @@ public struct TerminalsLaunch: Equatable, Sendable {
     }
 }
 
-/// The list: its states, the rows by computer, a row's swipe, menu and rename.
+/// The list: its states, the rows by sandbox, a row's swipe, menu and rename.
 struct TerminalList: View {
     let hub: TerminalsHub
     @Binding var picking: Bool
@@ -169,7 +169,7 @@ struct TerminalList: View {
                             }
                     }
                 } header: {
-                    ComputerHead(group: group)
+                    SandboxHead(group: group)
                 }
             }
         }
@@ -195,7 +195,7 @@ struct TerminalList: View {
     }
 }
 
-/// The computers a new terminal may be started on, one to choose.
+/// The sandboxes a new terminal may be started on, one to choose.
 struct NewSessionSheet: View {
     let computers: [CloudTerminalsModel.Group]
     let choose: (String) -> Void
@@ -217,7 +217,7 @@ struct NewSessionSheet: View {
                 }
                 .buttonStyle(.plain)
                 .pickRow(on: look.surfacePop)
-                .accessibilityIdentifier("terminals-computer-" + group.id)
+                .accessibilityIdentifier("terminals-sandbox-" + group.id)
             }
             .pickList(on: look.surfacePop)
             .barTitle("New terminal on")

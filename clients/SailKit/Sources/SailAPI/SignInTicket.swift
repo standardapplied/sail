@@ -41,7 +41,7 @@ public struct AgentSignInTicket: Codable, Equatable, Sendable {
     }
 }
 
-/// What a sign-in ticket names: the thread whose computer it signs in in, none for any computer of the caller's.
+/// What a sign-in ticket names: the thread whose sandbox it signs in in, none for any sandbox of the caller's.
 struct SignInAsked: Encodable {
     let threadID: String?
 
@@ -51,8 +51,8 @@ struct SignInAsked: Encodable {
 }
 
 extension Endpoint where Response == AgentSignInTicket {
-    /// A ticket to sign in to `harness` as the caller: in thread `thread`'s computer, which only its owner may ask (refused
-    /// `forbidden` otherwise, and in words where the thread runs on a Mac or a remote runner); with no thread, in a warm computer of
+    /// A ticket to sign in to `harness` as the caller: in thread `thread`'s sandbox, which only its owner may ask (refused
+    /// `forbidden` otherwise, and in words where the thread runs on a Mac or a remote runner); with no thread, in a warm sandbox of
     /// the caller's that offers the harness, else in one of their own the server makes for it. An unknown harness is refused
     /// `not_found`.
     public static func agentSignInTicket(_ harness: String, thread: String? = nil) throws(SailError) -> Self {

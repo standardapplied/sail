@@ -9,7 +9,7 @@ import SailTerminalWire
 import SailTouchLook
 import SwiftUI
 
-/// What changed in one file of a thread's computer (``DocumentDiffRead``), pushed from Files' Changed: the file's name over its folder
+/// What changed in one file of a thread's sandbox (``DocumentDiffRead``), pushed from Files' Changed: the file's name over its folder
 /// in the bar; how it changed and since when, the base chosen from a quiet menu (the last commit, or a kept point); then each hunk under
 /// the lines it spans, its lines in the code face with their numbers before and now: an added line on the quiet fill after a +, a
 /// removed one struck through in the secondary ink after a −, a kept one plain. No colour: ink and fills alone. A hunk's lines keep
@@ -102,7 +102,7 @@ struct DiffScreen: View {
         }
     }
 
-    /// `relative` under the computer's folder `root` (its files' visit's), as the reader names a file.
+    /// `relative` under the sandbox's folder `root` (its files' visit's), as the reader names a file.
     static func absolute(_ relative: String, under root: FileName) -> FileName {
         FileName(root.slashed + Array(relative.utf8))
     }

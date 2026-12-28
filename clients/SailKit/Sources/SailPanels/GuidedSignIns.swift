@@ -112,7 +112,7 @@ public final class GuidedSignIns {
 
     // MARK: Starting
 
-    /// Signs the person in to `harness` (called `named`), in thread `thread`'s computer where it names one, on a sheet over `host`:
+    /// Signs the person in to `harness` (called `named`), in thread `thread`'s sandbox where it names one, on a sheet over `host`:
     /// the one held shown again, else one started. Nothing while no one is signed in.
     public func start(_ harness: String, named: String, thread: String?, host: SignInHost) {
         if flows[harness] != nil {

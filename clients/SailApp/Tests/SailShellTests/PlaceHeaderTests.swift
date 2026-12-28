@@ -40,22 +40,22 @@ import Testing
     /// ⋯ is the task's offers in their groups, those taking it away in the danger's ink, then the owner's computer items apart; a
     /// choice is passed on by its row; off with why while a write is under way or it offers nothing; none for a thread not read.
     @Test func moreIsTheTasksOffersThenTheComputers() {
-        var tasks: [TaskOffer] = [], computers: [ComputerOffer] = []
+        var tasks: [TaskOffer] = [], computers: [SandboxOffer] = []
         let actions = Self.actions()
         actions.onTask = { tasks.append($0) }
         actions.onComputer = { computers.append($0) }
         actions.task = ThreadTask(said: "In progress · Grace", offers: [.moveToReview, .release, .drop])
-        actions.computer = [ComputerItem(.stop)]
+        actions.computer = [SandboxItem(.stop)]
         let rows = actions.menu.map { $0 == .separator ? "|" : $0.choice?.id ?? "" }
-        #expect(rows == [TaskOffer.moveToReview.id, "|", TaskOffer.release.id, "|", TaskOffer.drop.id, "|", ComputerItem(.stop).id] && actions.moreOff == nil)
+        #expect(rows == [TaskOffer.moveToReview.id, "|", TaskOffer.release.id, "|", TaskOffer.drop.id, "|", SandboxItem(.stop).id] && actions.moreOff == nil)
         #expect(actions.menu.compactMap(\.choice).filter(\.destructive).map(\.id) == [TaskOffer.drop.id])
         actions.choose(TaskOffer.release.id)
-        actions.choose(ComputerItem(.stop).id)
+        actions.choose(SandboxItem(.stop).id)
         actions.choose(TaskOffer.claim.id)
         #expect(tasks == [.release] && computers == [.stop], "a row it does not offer does nothing")
-        actions.computer = [ComputerItem(.delete, enabled: false)]
-        #expect(actions.menu.last?.choice?.offBecause == ComputerOffer.delete.busy)
-        actions.choose(ComputerItem(.delete).id)
+        actions.computer = [SandboxItem(.delete, enabled: false)]
+        #expect(actions.menu.last?.choice?.offBecause == SandboxOffer.delete.busy)
+        actions.choose(SandboxItem(.delete).id)
         #expect(computers == [.stop], "an item off passes nothing on")
         actions.task = ThreadTask(said: "Ready", offers: [.claim], busy: TaskOffer.claim.busy)
         #expect(actions.menu.isEmpty && actions.moreOff == TaskOffer.claim.busy)

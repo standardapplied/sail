@@ -3,15 +3,15 @@ import SailAPI
 import SailPhoneSessionDemo
 
 /// The Terminals' part of the demo server: `GET /v1/terminals` as the server recorded it with sessions that ask something (WIRE.md 4t,
-/// `wire-next/terminals-attention`), a second computer made from it, a ticket for each session and a rename answered, so the real
+/// `wire-next/terminals-attention`), a second sandbox made from it, a ticket for each session and a rename answered, so the real
 /// store and client list, rename and attach as they do against a server. What the launch asks:
 ///
-///     -terminals-empty    no computer runs a terminal (the recorded empty list)
+///     -terminals-empty    no sandbox runs a terminal (the recorded empty list)
 ///     -terminals-failed   the list is refused (the recorded refusal)
 ///     -terminals-loading  the list is never answered
-///     -terminals-one      one computer, the recorded one
+///     -terminals-one      one sandbox, the recorded one
 ///
-/// A second computer is the recorded one with its sessions renamed and what they ask changed, as a test alters a golden; nothing else
+/// A second sandbox is the recorded one with its sessions renamed and what they ask changed, as a test alters a golden; nothing else
 /// is typed here that the server did not send.
 public struct TerminalsScript: DemoScript {
     public enum Mode: Equatable, Sendable {
@@ -91,7 +91,7 @@ public struct TerminalsScript: DemoScript {
         return computer
     }
 
-    /// A second computer from the recorded one: its thread and title, its sessions named and asking differently.
+    /// A second sandbox from the recorded one: its thread and title, its sessions named and asking differently.
     private static func another(_ computer: [String: Any]) -> [String: Any] {
         var other = computer
         other["channel_id"] = Self.infra
@@ -112,7 +112,7 @@ public struct TerminalsScript: DemoScript {
         return other
     }
 
-    /// The demo company's channels the computers' threads belong to: the recorded one, "app", and the first added, "infra".
+    /// The demo company's channels the sandboxes' threads belong to: the recorded one, "app", and the first added, "infra".
     private static let app = "00000000-0000-7000-8000-000000000001", infra = "00000000-0000-7000-8000-000000000900"
 
     // MARK: A session's ticket and title

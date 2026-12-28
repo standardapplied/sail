@@ -110,7 +110,7 @@ extension SessionStore {
         readSpawned()
     }
 
-    /// A change of sub-thread `id` told alone, with no `thread.changed` (its task, its computer), made to its row among its
+    /// A change of sub-thread `id` told alone, with no `thread.changed` (its task, its sandbox), made to its row among its
     /// parent's where it is held and not newer; whether it was.
     func alter(child id: String, at cursor: Cursor, _ changed: (ChannelThread) -> ChannelThread) -> Bool {
         guard let parent = parents[id], let list = children[parent], list.contains(where: { $0.id == id }), fresh(&childrenAt[parent], cursor, .child(id)) else { return false }

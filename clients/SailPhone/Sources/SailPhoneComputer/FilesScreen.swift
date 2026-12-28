@@ -10,12 +10,12 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread's files, pushed from its computer's page (WIRE.md 4k): at the computer's folder, Find, which the server answers (4zr W5);
+/// A thread's files, pushed from its sandbox's page (WIRE.md 4k): at the sandbox's folder, Find, which the server answers (4zr W5);
 /// then Changed, what differs from `HEAD`, the first few with Show all, each opening what changed in it; then the folder's entries,
 /// folders first. A folder pushes a page of its own, one level at a time, and a file opens in the reader. Read-only. Every page of the thread's files shares one visit (``ThreadFilesHub``): opened as
 /// the first shows, closed as the last goes.
 ///
-/// Offered only while the computer runs: while it does not, the page says its state, with Start; nothing is asked of a computer that
+/// Offered only while the sandbox runs: while it does not, the page says its state, with Start; nothing is asked of a sandbox that
 /// does not run. Skeleton rows of the list's shape while it connects; one quiet line, with Try again, for a connection lost; a
 /// refusal in the host's or the server's words.
 struct FilesScreen: View {
@@ -25,7 +25,7 @@ struct FilesScreen: View {
 
     let session: PhoneSession
     let thread: String
-    /// The folder shown, nil for the computer's own.
+    /// The folder shown, nil for the sandbox's own.
     let folder: FileName?
     let hub: ThreadFilesHub
     @State private var visit: ThreadFilesVisit?
@@ -97,7 +97,7 @@ struct FilesScreen: View {
         folder.map { $0.leaf.shown } ?? FilesWords.title
     }
 
-    /// Under the title: the thread's title at the computer's folder, the folder's path under it on a folder's page.
+    /// Under the title: the thread's title at the sandbox's folder, the folder's path under it on a folder's page.
     private func subtitle(_ held: ChannelThread?) -> String? {
         guard let folder else { return held.map { ThreadWords.title($0.title) } }
         let root = FileName(FileTree.workspaceHome + "/workspace")
@@ -105,7 +105,7 @@ struct FilesScreen: View {
         return String(decoding: holder.bytes.dropFirst(root.slashed.count), as: UTF8.self)
     }
 
-    /// The thread's visit, taken as the page first shows while the computer runs, and its folder listed.
+    /// The thread's visit, taken as the page first shows while the sandbox runs, and its folder listed.
     private func take() {
         let taken = visit ?? hub.visit(thread)
         visit = taken
@@ -211,7 +211,7 @@ struct FilesScreen: View {
         }
     }
 
-    /// A changed file opens what changed in it, where it is under the computer's folder; one outside it, the reader.
+    /// A changed file opens what changed in it, where it is under the sandbox's folder; one outside it, the reader.
     private func openChanged(_ file: ChangedFile, under root: FileName) {
         if let relative = ChangedRow.relative(file, under: root) {
             shell?.push(.threadDiff(thread: thread, path: relative, base: nil))
@@ -247,7 +247,7 @@ enum Found: Equatable {
 }
 
 /// A changed file: its name over the folder holding it (cut from its head, so its nearest folder stays), and the mark of how it
-/// changed at its end in the mono face. It opens what changed in it; a deleted file outside the computer's folder opens nothing.
+/// changed at its end in the mono face. It opens what changed in it; a deleted file outside the sandbox's folder opens nothing.
 struct ChangedRow: View {
     let file: ChangedFile
     let opens: Bool
@@ -267,13 +267,13 @@ struct ChangedRow: View {
         .accessibilityIdentifier("files-changed-row")
     }
 
-    /// Its path under the computer's folder `root`, as a diff asks it; none for a file outside it.
+    /// Its path under the sandbox's folder `root`, as a diff asks it; none for a file outside it.
     static func relative(_ file: ChangedFile, under root: FileName) -> String? {
         guard file.path.isUnder(root) else { return nil }
         return String(validating: file.path.bytes.dropFirst(root.slashed.count), as: UTF8.self)
     }
 
-    /// Whether it opens anything: what changed in it, under the computer's folder; else the reader, while it is there to read.
+    /// Whether it opens anything: what changed in it, under the sandbox's folder; else the reader, while it is there to read.
     static func opens(_ file: ChangedFile, under root: FileName) -> Bool {
         relative(file, under: root) != nil || file.opens
     }
@@ -436,8 +436,8 @@ private struct FindField: View {
     }
 }
 
-/// A thread's Files while its computer does not run: its state in the words its Terminal and Files say it (``ThreadWords``), with
-/// Start, busy while the start is on its way; its failure's reason, with Try again. Nothing is asked of a computer that does not run.
+/// A thread's Files while its sandbox does not run: its state in the words its Terminal and Files say it (``ThreadWords``), with
+/// Start, busy while the start is on its way; its failure's reason, with Try again. Nothing is asked of a sandbox that does not run.
 struct NotRunning: View {
     let session: PhoneSession
     let thread: String
@@ -473,20 +473,20 @@ struct NotRunning: View {
 
     private static func words(_ state: Open<ChannelThread.Computer.State>, facts: ThreadComputerFacts?) -> (title: String, body: String, verb: String) {
         switch state {
-        case .known(.starting): return (ThreadWords.startingComputer, ThreadWords.startingComputerBody, ThreadWords.startComputer)
-        case .known(.stopped): return (ThreadWords.computerStopped, ThreadWords.computerStoppedBody, ThreadWords.startComputer)
+        case .known(.starting): return (ThreadWords.startingSandbox, ThreadWords.startingSandboxBody, ThreadWords.startSandbox)
+        case .known(.stopped): return (ThreadWords.sandboxStopped, ThreadWords.sandboxStoppedBody, ThreadWords.startSandbox)
         case .known(.failed):
-            var reason = ComputerPageWords.failedBody
+            var reason = SandboxPageWords.failedBody
             if case let .failed(said?)? = facts?.state { reason = said }
             return (ThreadWords.couldNotStart, reason, Said.tryAgain)
-        default: return (ThreadWords.noComputer, ThreadWords.noComputerBody, ThreadWords.startComputer)
+        default: return (ThreadWords.noSandbox, ThreadWords.noSandboxBody, ThreadWords.startSandbox)
         }
     }
 
     private static func refused(_ start: CommandOutcome?) -> String? {
         switch start {
         case let .refused(words)?: words
-        case .unconfirmed?: ThreadWords.notKnownStartedComputer
+        case .unconfirmed?: ThreadWords.notKnownStartedSandbox
         default: nil
         }
     }
@@ -496,8 +496,8 @@ struct NotRunning: View {
 enum FilesWords {
     static let title = "Files", changed = "Changed", all = "All files", found = "Found"
     static let find = "Find a file", clear = "Clear", nothingFound = "No file of that name found."
-    static let reading = "Reading this thread’s files", waitingOn = "Waiting for this thread’s computer"
-    static let reconnecting = "Reconnecting to this thread’s computer"
+    static let reading = "Reading this thread’s files", waitingOn = "Waiting for this thread’s sandbox"
+    static let reconnecting = "Reconnecting to this thread’s sandbox"
     static let empty = "This folder is empty."
     static let changedCut = "More changed than Sail lists."
     static let foundMore = "More may match than Sail lists: type more to narrow it."

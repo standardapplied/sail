@@ -45,7 +45,7 @@ extension SessionStore {
                 let (answer, at) = try await answered(try .renameThread(id, to: rename.title, clientID: ClientID()))
                 threadRenames[id] = nil
                 place(answer, at: at, answer: true)
-                // The terminals' lists name a computer by its thread's title: a computer's thread renamed tells them.
+                // The terminals' lists name a sandbox by its thread's title: a sandbox's thread renamed tells them.
                 onChange(answer.computer.kind == .known(.none) ? [.threads, .thread, .children] : [.threads, .thread, .children, .computers])
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = threadRenames[id] else { return }
@@ -62,10 +62,10 @@ extension SessionStore {
         return true
     }
 
-    /// Whether `thread`, as the stream tells it, gives its computer another title than the one last known: the store's row of it,
-    /// else the title it was last told by. The terminals' lists, which name each computer by its thread's title and read nothing from
-    /// a thread's change, are then told as a computer's change tells them; a thread with no computer, or told with the title it had,
-    /// tells them nothing. A computer's thread first told while the store holds no row of it tells them once, its title not known.
+    /// Whether `thread`, as the stream tells it, gives its sandbox another title than the one last known: the store's row of it,
+    /// else the title it was last told by. The terminals' lists, which name each sandbox by its thread's title and read nothing from
+    /// a thread's change, are then told as a sandbox's change tells them; a thread with no sandbox, or told with the title it had,
+    /// tells them nothing. A sandbox's thread first told while the store holds no row of it tells them once, its title not known.
     func retitles(computerOf thread: ChannelThread) -> Bool {
         guard thread.computer.kind != .known(.none) else {
             computerTitles[thread.id] = nil

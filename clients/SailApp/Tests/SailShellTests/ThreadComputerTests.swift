@@ -191,7 +191,7 @@ import Testing
         try Self.press(bench, .terminal)
         let asked = try await Self.opening(bench)
         let terminal = try #require(bench.view.pane.computer?.terminal)
-        #expect(terminal.saidTitle == "Connecting to this thread’s computer on the runner" && terminal.pane == nil)
+        #expect(terminal.saidTitle == "Connecting to this thread’s sandbox on the runner" && terminal.pane == nil)
         #expect(String(decoding: asked.request.body ?? Data(), as: UTF8.self) == "{}")
         Self.answer(asked, at: door)
         #expect(await Support.until { door.sessions.count == 1 && terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
@@ -245,11 +245,11 @@ import Testing
         #expect(actions.off == nil && actions.controls.map { "\($0.part.said) \($0.why ?? "")" } == ["Files ", "Terminal "])
         #expect(pane.offers(.terminal) == (true, false, nil) && pane.offers(.files) == (true, false, nil))
         try Self.press(bench, .terminal)
-        #expect(try pane.front == .terminal && Self.stated(bench) == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        #expect(try pane.front == .terminal && Self.stated(bench) == ThreadWords.noSandbox && Self.offered(bench).title == ThreadWords.startSandbox)
         try Self.tab(bench, .files)
-        #expect(try pane.front == .files && Self.stated(bench) == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        #expect(try pane.front == .files && Self.stated(bench) == ThreadWords.noSandbox && Self.offered(bench).title == ThreadWords.startSandbox)
         #expect(pane.drawers == [.terminal, .files] && !pane.shows(.terminal), "narrow, Terminal is set aside")
-        #expect(pane.toggle(.files) && pane.front == .terminal && Self.stated(bench) == ThreadWords.noComputer)
+        #expect(pane.toggle(.files) && pane.front == .terminal && Self.stated(bench) == ThreadWords.noSandbox)
         #expect(pane.toggle(.terminal) && pane.front == nil && Self.side(bench) == nil && Self.stated(bench) == nil)
         #expect(pane.toggle(.terminal) && pane.front == .terminal && pane.offers(.terminal) == (true, true, nil))
         #expect(pane.computer?.terminal == nil && Self.requests(bench).count == before)
@@ -263,15 +263,15 @@ import Testing
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         let before = Self.requests(bench).count
         try Self.press(bench, .files)
-        #expect(try Self.stated(bench) == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
+        #expect(try Self.stated(bench) == ThreadWords.noSandbox && Self.offered(bench).title == ThreadWords.startSandbox)
         try Self.tab(bench, .terminal)
-        #expect(Self.stated(bench) == ThreadWords.noComputer && bench.view.pane.computer == nil && Self.requests(bench).count == before)
+        #expect(Self.stated(bench) == ThreadWords.noSandbox && bench.view.pane.computer == nil && Self.requests(bench).count == before)
         try #require(bench.window.makeFirstResponder(bench.elsewhere))
         try Self.offered(bench).press()
         let asked = try await bench.asked(Self.start)
         #expect(try Self.offered(bench).busy == ThreadWords.startingWord)
         asked.answer(try Wire.answer("thread-computer-start", seq: 24))
-        await bench.until { Self.stated(bench) == ThreadWords.startingComputer }
+        await bench.until { Self.stated(bench) == ThreadWords.startingSandbox }
         #expect(try bench.view.pane.computer?.terminal == nil && Self.offered(bench).busy == ThreadWords.startingWord)
         stream.write(try Self.changed("running", id: 25))
         Self.answer(try await Self.opening(bench, of: ThreadPaneTests.turn), at: door)
@@ -303,7 +303,7 @@ import Testing
         let (bench, door, stream) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
         try Self.press(bench, .files)
-        #expect(try Self.stated(bench) == ThreadWords.computerStopped && Self.offered(bench).title == ThreadWords.startComputer)
+        #expect(try Self.stated(bench) == ThreadWords.sandboxStopped && Self.offered(bench).title == ThreadWords.startSandbox)
         try Self.tab(bench, .terminal)
         Self.answer(try await bench.asked(Self.turnTicket), at: door)
         let terminal = try #require(bench.view.pane.computer?.terminal)
@@ -311,7 +311,7 @@ import Testing
         await bench.until { bench.store.thread?.computer.state == .known(.starting) }
         #expect(bench.view.pane.computer?.terminal === terminal && Self.stated(bench) == nil && !terminal.isHidden)
         try Self.tab(bench, .files)
-        #expect(Self.stated(bench) == ThreadWords.startingComputer && terminal.isHidden)
+        #expect(Self.stated(bench) == ThreadWords.startingSandbox && terminal.isHidden)
     }
 
     /// Someone who does not own the thread gets no Terminal or Files, though the thread names its computer, and asks nothing for it.
@@ -348,10 +348,10 @@ import Testing
         let (bench, _, stream) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "template_version": "v4", "template_current": "v5"])
         try Self.press(bench, .files)
-        let before = Self.requests(bench).count, behind = "v4 · v5 is current / This thread’s computer was made from v4. New threads start from v5."
+        let before = Self.requests(bench).count, behind = "v4 · v5 is current / This thread’s sandbox was made from v4. New threads start from v5."
         #expect(bench.view.pane.standing == .behind(own: "v4", current: "v5") && Self.standing(bench) == behind)
         let told: [(own: String?, current: String?, said: String?)] = [
-            ("v4", "v4", nil), ("v4", "v6", "v4 · v6 is current / This thread’s computer was made from v4. New threads start from v6."),
+            ("v4", "v4", nil), ("v4", "v6", "v4 · v6 is current / This thread’s sandbox was made from v4. New threads start from v6."),
             ("v4", nil, nil), ("v4", "v5", behind), (nil, "v5", nil),
         ]
         for (index, (own, current, said)) in told.enumerated() {
@@ -859,8 +859,8 @@ import Testing
         let (bench, door, stream) = try await Self.opened()
         let terminal = try await Self.cut(told: "stopped", bench, door, stream)
         let before = Self.requests(bench)
-        #expect(Self.stated(bench) == ThreadWords.computerStopped && terminal.isHidden)
-        #expect(try Self.offered(bench).title == ThreadWords.startComputer && Self.said(bench)?.body == ThreadWords.computerStoppedTerminalBody)
+        #expect(Self.stated(bench) == ThreadWords.sandboxStopped && terminal.isHidden)
+        #expect(try Self.offered(bench).title == ThreadWords.startSandbox && Self.said(bench)?.body == ThreadWords.sandboxStoppedTerminalBody)
         bench.view.pane.reached()
         #expect(await Support.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
         #expect(Self.requests(bench) == before)
@@ -930,8 +930,8 @@ import Testing
             frame["object"] = ["kind": "workspace", "state": "stopped", "since": "2026-11-27T11:00:00.000Z"]
         })
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
-        #expect(Self.stated(bench) == ThreadWords.computerStopped && bench.view.pane.computer?.terminal == nil)
-        #expect(try Self.offered(bench).title == ThreadWords.startComputer && !Self.requests(bench).contains(Self.turnTicket))
+        #expect(Self.stated(bench) == ThreadWords.sandboxStopped && bench.view.pane.computer?.terminal == nil)
+        #expect(try Self.offered(bench).title == ThreadWords.startSandbox && !Self.requests(bench).contains(Self.turnTicket))
     }
 
     /// A terminal the pane makes because the computer was told running, Terminal chosen before it had one, takes no keys from
@@ -940,7 +940,7 @@ import Testing
         let (bench, door, stream) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         try Self.press(bench, .terminal)
-        #expect(Self.stated(bench) == ThreadWords.noComputer)
+        #expect(Self.stated(bench) == ThreadWords.noSandbox)
         let list = bench.elsewhere
         try #require(bench.window.makeFirstResponder(list))
         stream.write(try Self.changed("starting", id: 24))
@@ -1013,7 +1013,7 @@ import Testing
         let (bench, _, _) = try await Self.opened(width: Self.wide)
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         try Self.press(bench, .terminal)
-        try #require(Self.stated(bench) == ThreadWords.noComputer && !Self.inPlace(bench))
+        try #require(Self.stated(bench) == ThreadWords.noSandbox && !Self.inPlace(bench))
         try Self.offered(bench).press()
         #expect(!(bench.window.firstResponder is NSView), "Start Computer left the keys with \(String(describing: bench.window.firstResponder))")
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
@@ -1028,7 +1028,7 @@ import Testing
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "starting", "since": "2026-11-27T09:00:00.000Z"])
         try #require(bench.window.makeFirstResponder(bench.elsewhere))
         try Self.press(bench, .terminal)
-        try #require(Self.stated(bench) == ThreadWords.startingComputer && !Self.inPlace(bench))
+        try #require(Self.stated(bench) == ThreadWords.startingSandbox && !Self.inPlace(bench))
         #expect(!(bench.window.firstResponder is NSView), "Terminal left the keys with \(String(describing: bench.window.firstResponder))")
         stream.write(try Self.changed("failed", id: 24))
         await bench.until { Self.stated(bench) == ThreadWords.couldNotStart }
@@ -1100,7 +1100,7 @@ import Testing
         let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
         try await bench.asked(start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
         await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
-        #expect(Self.stated(bench) == ThreadWords.computerStopped && terminal.isHidden)
+        #expect(Self.stated(bench) == ThreadWords.sandboxStopped && terminal.isHidden)
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
 
@@ -1128,7 +1128,7 @@ import Testing
         await terminal.asking?.value
         try #require(terminal.said?.action?.title == Said.tryAgain)
         stream.write(try Self.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
-        await bench.until { Self.stated(bench) == ThreadWords.computerStopped }
+        await bench.until { Self.stated(bench) == ThreadWords.sandboxStopped }
         try Self.close(bench)
         let before = Self.requests(bench)
         try Self.press(bench, .terminal)
@@ -1137,7 +1137,7 @@ import Testing
             body["thread_id"] = ThreadPaneTests.asking
             body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T12:00:00.000Z"]
         })
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil)
+        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil)
         stream.write(try Self.told("running", since: "2026-11-27T12:01:00.000Z", id: 26))
         Self.answer(try await Self.opening(bench), at: door)
         #expect(await Support.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
@@ -1156,7 +1156,7 @@ import Testing
         await bench.until { bench.store.thread?.computer.state == .known(.starting) }
         let before = Self.requests(bench)
         try #require(terminal.said?.action).press()
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil && Self.requests(bench) == before)
+        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil && Self.requests(bench) == before)
         stream.write(try Self.told("running", since: "2026-11-27T11:01:00.000Z", id: 25))
         Self.answer(try await Self.opening(bench), at: door)
         #expect(await Support.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
@@ -1273,32 +1273,32 @@ import Testing
     }
 
     /// V8 rule 16: its owner stops the running computer from the band's ⋯, sent at once with no question; the item says it is
-    /// stopping, off, until the thread is told it stopped after the stop's answer, and then Delete computer is offered.
+    /// stopping, off, until the thread is told it stopped after the stop's answer, and then Delete sandbox is offered.
     @Test func theOwnerStopsTheComputerFromMoreAndItIsOffUntilItIsToldStopped() async throws {
         let (bench, _, stream) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running", "since": "2026-11-27T09:00:00.000Z", "template_version": "v4"])
-        #expect(Self.items(bench) == ["Stop computer on"])
-        try Self.choose(bench, "Stop computer")
+        #expect(Self.items(bench) == ["Stop sandbox on"])
+        try Self.choose(bench, "Stop sandbox")
         let stop = try await bench.asked(Self.stop)
         #expect(stop.request.body == nil && bench.window.attachedSheet == nil, "a stop loses nothing, so nothing is asked")
-        await bench.until { Self.items(bench) == ["Stopping computer off"] }
+        await bench.until { Self.items(bench) == ["Stopping sandbox off"] }
         stop.answer(try Wire.answer("thread-computer-stop", seq: 30))
         stream.write(try Self.changed("stopped", id: 31))
-        await bench.until { Self.items(bench) == ["Delete computer on"] }
-        #expect(bench.view.pane.actions.offered.last == "Delete computer")
+        await bench.until { Self.items(bench) == ["Delete sandbox on"] }
+        #expect(bench.view.pane.actions.offered.last == "Delete sandbox")
     }
 
-    /// Delete computer asks first in a sheet over the look at what the stopped computer holds: Delete computer is off until it
+    /// Delete sandbox asks first in a sheet over the look at what the stopped computer holds: Delete sandbox is off until it
     /// answered, and Cancel, the default, deletes nothing and lets the look go. Confirmed, the delete sends the look's word, the item
     /// says it is deleting until the thread is told it has none, and the computer offers nothing more.
     @Test func deleteAsksFirstOverWhatTheComputerHoldsAndCancelDeletesNothing() async throws {
         let (bench, _, stream) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z", "template_version": "v4"])
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         let look = try await bench.asked(Self.holdings)
         let sheet = try #require(bench.window.attachedSheet, "Delete was not asked")
-        let confirm = try #require(ThreadFilesTests.button("Delete computer", in: sheet.contentView))
-        #expect(!confirm.isEnabled && ThreadFilesTests.says("Delete this thread’s computer?", in: sheet.contentView) && bench.view.pane.deleting?.asked.list.words.stringValue == "Looking at what it holds")
+        let confirm = try #require(ThreadFilesTests.button("Delete sandbox", in: sheet.contentView))
+        #expect(!confirm.isEnabled && ThreadFilesTests.says("Delete this thread’s sandbox?", in: sheet.contentView) && bench.view.pane.deleting?.asked.list.words.stringValue == "Looking at what it holds")
         look.answer(try Wire.answer("thread-computer-holdings", seq: 30))
         await bench.until { confirm.isEnabled }
         let listed = try #require(bench.view.pane.deleting?.asked.list.words.stringValue)
@@ -1307,16 +1307,16 @@ import Testing
         #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.store.computerLook == nil && bench.view.pane.deleting == nil && !Self.requests(bench).contains(Self.delete), "Cancel deleted nothing")
 
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         try await bench.asked(Self.holdings).answer(try Wire.answer("thread-computer-holdings", seq: 30))
         let again = try #require(bench.window.attachedSheet)
-        let deleting = try #require(ThreadFilesTests.button("Delete computer", in: again.contentView))
+        let deleting = try #require(ThreadFilesTests.button("Delete sandbox", in: again.contentView))
         await bench.until { deleting.isEnabled }
         deleting.performClick(nil)
         let delete = try await bench.asked(Self.delete)
         let body = try JSONSerialization.jsonObject(with: delete.request.body ?? Data()) as? [String: String]
         #expect(body == ["confirm": "3e4322307d4994c99db1a4a2b26c2767536778519f14f30d96c7431fc269b9c5"] && bench.store.computerLook == nil)
-        await bench.until { Self.items(bench) == ["Deleting computer off"] }
+        await bench.until { Self.items(bench) == ["Deleting sandbox off"] }
         delete.answer(try Wire.answer("thread-computer-delete", seq: 31))
         stream.write(try Self.changed("none", id: 32))
         await bench.until { Self.items(bench).isEmpty }
@@ -1329,7 +1329,7 @@ import Testing
     @Test func aRefusedLookIsSaidWithLookAgainAndLeavingTheThreadLetsItGo() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"])
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         try await bench.asked(Self.holdings).answer(try Wire.answer("refusal-thread-computer-not-owner", seq: 0))
         let asked = try #require(bench.view.pane.deleting?.asked)
         await bench.until { !asked.list.again.isHidden }
@@ -1346,24 +1346,24 @@ import Testing
     }
 
     /// A look whose failure ends the store (the sign-in ended) does not leave the sheet looking: it says the connection's word in the
-    /// look's place, Delete computer off.
+    /// look's place, Delete sandbox off.
     @Test func aLookThatEndsTheStoreSaysTheConnectionsWord() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"])
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         let asked = try #require(bench.view.pane.deleting?.asked)
         try await bench.asked(Self.holdings).answer(try Wire.answer("refusal-invalid-bearer-token", in: "http", seq: 0))
         await bench.until { bench.store.connection == .signedOut }
-        #expect(asked.list.words.stringValue == ComputerWords.lookFailed("Signed out.") && !asked.sheet.confirm.isEnabled)
+        #expect(asked.list.words.stringValue == SandboxWords.lookFailed("Signed out.") && !asked.sheet.confirm.isEnabled)
     }
 
-    /// Delete computer confirmed over a look while the store no longer asks the server, which sends nothing: the look is let go and
+    /// Delete sandbox confirmed over a look while the store no longer asks the server, which sends nothing: the look is let go and
     /// the connection's word is said under the header line, until Discard. Discard is sent its action rather than pressed: here,
     /// `performClick` of a button whose action takes its own banner away ends the test process's main run loop.
     @Test func aDeleteConfirmedOnceSailNoLongerAsksSaysTheConnectionsWord() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"])
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         try await bench.asked(Self.holdings).answer(try Wire.answer("thread-computer-holdings", seq: 30))
         let asked = try #require(bench.view.pane.deleting?.asked)
         await bench.until { asked.sheet.confirm.isEnabled }
@@ -1372,9 +1372,9 @@ import Testing
         bench.store.stop()
         bench.store.onChange = drawn
         asked.sheet.confirm.performClick(nil)
-        #expect(await Support.until { bench.window.attachedSheet == nil }, "Delete computer, pressed as the store stopped before that was drawn, did not end the sheet")
+        #expect(await Support.until { bench.window.attachedSheet == nil }, "Delete sandbox, pressed as the store stopped before that was drawn, did not end the sheet")
         let note = try #require(bench.view.pane.taskNote)
-        #expect(note.accessibilityLabel() == "The computer was not deleted: signed out" && note.action?.title == ThreadWords.discard)
+        #expect(note.accessibilityLabel() == "The sandbox was not deleted: signed out" && note.action?.title == ThreadWords.discard)
         #expect(bench.store.computerLook == nil && bench.store.computerEnds.isEmpty && !Self.requests(bench).contains(Self.delete))
         let discard = try #require(note.action)
         #expect(discard.sendAction(discard.action, to: discard.target))
@@ -1385,14 +1385,14 @@ import Testing
     @Test func aRefusedStopIsSaidUnderTheHeaderUntilDiscarded() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running", "since": "2026-11-27T09:00:00.000Z"])
-        try Self.choose(bench, "Stop computer")
+        try Self.choose(bench, "Stop sandbox")
         try await bench.asked(Self.stop).answer(try Wire.answer("refusal-computer-stop-not-owner", seq: 0))
         await bench.until { bench.view.pane.taskNote != nil }
         let note = try #require(bench.view.pane.taskNote)
         #expect(note.tone == .error && note.accessibilityLabel() == "Only this thread's owner stops its computer." && note.action?.title == ThreadWords.discard)
         note.action?.performClick(nil)
         await bench.until { bench.view.pane.taskNote == nil }
-        #expect(Self.items(bench) == ["Stop computer on"] && bench.store.computerEnds.isEmpty)
+        #expect(Self.items(bench) == ["Stop sandbox on"] && bench.store.computerEnds.isEmpty)
     }
 
     /// A delete refused because what the computer holds changed since its owner looked is said in the server's words with Look
@@ -1400,9 +1400,9 @@ import Testing
     @Test func aDeleteRefusedBecauseWhatItHoldsChangedLooksAgain() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"])
-        try Self.choose(bench, "Delete computer")
+        try Self.choose(bench, "Delete sandbox")
         try await bench.asked(Self.holdings).answer(try Wire.answer("thread-computer-holdings", seq: 30))
-        let sheet = try #require(bench.window.attachedSheet), confirm = try #require(ThreadFilesTests.button("Delete computer", in: sheet.contentView))
+        let sheet = try #require(bench.window.attachedSheet), confirm = try #require(ThreadFilesTests.button("Delete sandbox", in: sheet.contentView))
         await bench.until { confirm.isEnabled }
         confirm.performClick(nil)
         try await bench.asked(Self.delete).answer(try Wire.answer("refusal-computer-delete-holds-work", seq: 0))

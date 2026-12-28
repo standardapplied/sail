@@ -5,7 +5,7 @@ import SailLook
 /// The quiet header row of one of a thread's drawers, as tall as the thread's header line so their hairlines meet: the drawer's
 /// name (Files, Terminal); on Terminal after it, while it shows one, the session it shows as a quiet menu button (``session``), cut at
 /// its end to the room there, its name said on hover, read by VoiceOver as a terminal session button, whose press passes on (``onSessions``); after those, in
-/// quiet words, the template version its thread's computer was made from while a newer one is
+/// quiet words, the template version its thread's sandbox was made from while a newer one is
 /// current (``standing``), what that means said on hover, giving way whole where it does not fit; at its end quiet small icon buttons,
 /// on Terminal Expand (Collapse while it fills the canvas, ``expanded``), and Close. Where the drawer stands in the conversation's
 /// place (``inPlace``) Back to the conversation leads before the name in Close's stead, its chevron pointing against the line. Close
@@ -41,7 +41,7 @@ public final class DrawerHeader: NSView {
         }
     }
 
-    /// Where the thread's computer stands beside its channel's template (rule 16): said only while it was made from an older
+    /// Where the thread's sandbox stands beside its channel's template (rule 16): said only while it was made from an older
     /// version than new threads start from; nil, or on that version, nothing.
     public var standing: TemplateStanding? {
         didSet { if standing != oldValue { showStanding() } }
@@ -226,10 +226,10 @@ public final class DrawerHeader: NSView {
 }
 
 extension TemplateStanding {
-    /// What a drawer of a thread's says of its computer made from an older version of its channel's template (rule 16), "v4 · v5 is
+    /// What a drawer of a thread's says of its sandbox made from an older version of its channel's template (rule 16), "v4 · v5 is
     /// current", and what that means, said on hover; nil on the version new threads start from.
     package var said: (words: String, meant: String)? {
         guard case let .behind(own, current) = self else { return nil }
-        return ("\(own) · \(current) is current", "This thread’s computer was made from \(own). " + EnvironmentWords.newThreadsStart(current))
+        return ("\(own) · \(current) is current", "This thread’s sandbox was made from \(own). " + EnvironmentWords.newThreadsStart(current))
     }
 }

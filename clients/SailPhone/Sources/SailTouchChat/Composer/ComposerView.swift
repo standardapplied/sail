@@ -49,7 +49,7 @@ public struct ComposerView<Accessory: View>: View {
             if let listed {
                 AtList(
                     people: listed.people, things: listed.things, row: row, pickMember: { controller.insertMention(id: $0.id, name: $0.name) },
-                    pickThing: { controller.insertReference(ComposerReference($0)) }, startComputer: references.startComputer
+                    pickThing: { controller.insertReference(ComposerReference($0)) }, startSandbox: references.startSandbox
                 )
                 .padding(.bottom, Look.Space.xs)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

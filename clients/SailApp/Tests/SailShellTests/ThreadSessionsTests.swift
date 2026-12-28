@@ -93,7 +93,7 @@ import Testing
         #expect(Computer.requests(bench).count == before && terminal.pane === first)
         terminal.chose(1)
         let asked = try await bench.asked(Computer.ticket)
-        #expect(Self.body(asked) == #"{"session":"app-shell"}"# && terminal.pane == nil && terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer"))
+        #expect(Self.body(asked) == #"{"session":"app-shell"}"# && terminal.pane == nil && terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox"))
         #expect(first.isHidden && terminal.panes["app-90ee3572"] === first && door.left("app-90ee3572") == 0, "the one shown was not kept attached")
         Computer.answer(asked, at: door, attach: "app-shell")
         #expect(await Support.until { terminal.pane?.name == "app-shell" && terminal.pane?.attachedOnce == true })
@@ -310,7 +310,7 @@ import Testing
         stream.write(try Computer.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         try #require(terminal.said?.action).press()
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil)
+        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil)
         terminal.chose(0)
         let new = try await bench.asked(Computer.ticket)
         #expect(Self.body(new) == #"{"open":true}"#)

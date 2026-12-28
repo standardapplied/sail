@@ -63,6 +63,10 @@ struct DemoLaunchTests {
     @Test func theLaunchNamesConfigureItsPagesAndAnEnvironment() {
         #expect(DemoLaunch(arguments: ["-place", "configure"]).app.phone.place == .destination(.configure(.home)))
         #expect(DemoLaunch(arguments: ["-place", "configure:skills"]).app.phone.place == .over(.configure(.home), .configure(.skills)))
+        #expect(DemoLaunch(arguments: ["-place", "configure:compute"]).app.phone.place == .over(.configure(.home), .configure(.compute)))
+        #expect(DemoLaunch(arguments: ["-place", "configure:connectors"]).app.phone.place == .over(.configure(.home), .configure(.connectors)))
+        #expect(DemoLaunch(arguments: ["-place", "configure:integrations"]).app.phone.place == nil)
+        #expect(DemoLaunch(arguments: ["-place", "sandbox:t1"]).app.phone.place == .over(.thread("t1"), .sandbox(thread: "t1")))
         #expect(DemoLaunch(arguments: ["-place", "configure:skill:s1"]).app.phone.place == .over(.configure(.skills), .configure(.skill("s1"))))
         #expect(DemoLaunch(arguments: ["-place", "configure:nowhere"]).app.phone.place == nil)
         #expect(DemoLaunch(arguments: ["-place", "environment"]).app.phone.place == .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel)))
@@ -137,7 +141,7 @@ struct DemoLaunchTests {
     @Test func theLaunchNamesWhatChangedSinceAPointAndItsPage() {
         let launch = DemoLaunch(arguments: ["-fake", "-kept", "live", "-kept-changes", "truncated", "-place", "kept-changes:t1/cp_demo_1"])
         #expect(launch.kept == .live && launch.changes == .truncated)
-        let pages: [PhoneDestination] = [.computer(thread: "t1"), .kept(thread: "t1"), .keptChanges(thread: "t1", checkpoint: "cp_demo_1")]
+        let pages: [PhoneDestination] = [.sandbox(thread: "t1"), .kept(thread: "t1"), .keptChanges(thread: "t1", checkpoint: "cp_demo_1")]
         #expect(launch.app.phone.place == .pages(.thread("t1"), pages))
         #expect(DemoLaunch(arguments: ["-fake"]).changes == .few && DemoLaunch(arguments: ["-kept-changes", "nonsense"]).changes == .few)
     }
@@ -178,10 +182,13 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-fake", "-members-large"]).app.channels == ChannelsLaunch(members: true, membersLarge: true))
     }
 
-    /// The `@` list's files are the demo computer's, found through the files the app reaches: a launch names its computer's state.
-    @Test func theAtListsFilesAreTheDemoComputersAsALaunchNamesIt() {
-        let named = ["found", "stopped", "starting", "none"].map { DemoLaunch(arguments: ["-fake", "-refs-files", $0]).computer }
+    /// The `@` list's files are the demo sandbox's, found through the files the app reaches: a launch names its sandbox's state.
+    @Test func theAtListsFilesAreTheDemoSandboxesAsALaunchNamesIt() {
+        let named = ["found", "stopped", "starting", "none"].map { DemoLaunch(arguments: ["-fake", "-refs-files", $0]).sandbox }
         #expect(named == [.running, .stopped, .starting, .other])
+        #expect(DemoLaunch(arguments: ["-fake", "-sandbox", "stopped"]).sandbox == .stopped)
+        let delete = DemoLaunch(arguments: ["-fake", "-sandbox-delete", "-sandbox-stop"]).app.sandbox
+        #expect(delete.deleting && delete.stops)
     }
 
     @Test func theSearchTabOpensFocusedOnlyWhenAsked() {

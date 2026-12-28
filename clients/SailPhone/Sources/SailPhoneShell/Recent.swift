@@ -12,7 +12,7 @@ public struct Recent: Codable, Hashable, Identifiable, Sendable {
     public let kind: Kind
     public let place: String
     public let title: String
-    /// The line under the title: the thread's channel, or the terminal's computer.
+    /// The line under the title: the thread's channel, or the terminal's sandbox.
     public let subtitle: String
 
     public init(kind: Kind, place: String, title: String, subtitle: String) {

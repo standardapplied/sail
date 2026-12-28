@@ -12,7 +12,7 @@ import Testing
     @Test(arguments: [(1, 0), (4, 0), (5, 1), (9, 1), (10, 2), (11, 3), (12, 3), (13, 4), (14, 4), (15, 5), (16, 5), (17, 6), (18, 6), (19, 7)])
     func theServersGroupsAreMarkedByTheStepTheBuildIsOn(_ step: Int, _ running: Int) {
         let groups = TemplateBuild.marks(groups: Self.told, of: 18, at: step, failed: false)
-        let names = ["Container created", "Tools installed", "Runtimes installed", "Repositories cloned", "Services set up", "Agents installed", "Ready for workspaces"]
+        let names = ["Container created", "Tools installed", "Runtimes installed", "Repositories cloned", "Services set up", "Agents installed", "Ready for sandboxes"]
         #expect(groups.map(\.name) == names)
         #expect(groups.map(\.mark) == (0 ..< 7).map { $0 < running ? .done : $0 == running ? .running : .coming }, "step \(step)")
         let stopped = TemplateBuild.marks(groups: Self.told, of: 18, at: step, failed: true)
