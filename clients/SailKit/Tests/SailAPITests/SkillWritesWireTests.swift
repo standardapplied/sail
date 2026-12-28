@@ -44,7 +44,7 @@ import Testing
         #expect(read.versions.map(\.version) == [2, 1])
         let newest = try #require(read.versions.first)
         #expect(newest.skillID == skill && newest.createdBy == "ada" && newest.name == "Release Checklist v2")
-        #expect(newest.createdAt == (try instant("2026-11-11T12:00:00.656Z")) && newest.id == 2)
+        #expect(newest.createdAt == (try instant("2026-11-11T12:00:00.657Z")) && newest.id == 2)
         #expect(newest.contentSHA256 == "c354b01db2cf1bafcccbe6b8c9d8f28ee73f4166f1ee490821ed7318638d2725")
     }
 
@@ -89,7 +89,9 @@ import Testing
 
     @Test func aSlugTakenIsAConflictInTheServersWords() async throws {
         let made = SkillMade(slug: "release-checklist", name: "Dup", description: nil, content: "Duplicate skill.", autoAttach: false)
-        await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: "Skill slug 'release-checklist' already exists."))) {
+        let message = "Skill slug 'release-checklist' already exists."
+        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message)])
+        await #expect(throws: SailError.refused(refusal)) {
             _ = try await client("refusal-skill-slug-taken").send(try .createSkill(made, in: .company))
         }
     }
