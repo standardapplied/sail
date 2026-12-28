@@ -61,16 +61,22 @@ import Testing
         #expect(ConfigurePanelModel.Page.compute.foundations == [.runners] && ConfigurePanelModel.Page.compute.changed == .runners)
         #expect(ConfigurePanelModel.Page.allCases.map(\.title) == ["Compute", "Skills", "Connectors"])
         #expect(ConfigurePanelModel.Page.allCases.map(\.listed) == ["machines", "skills", "connectors"], "what a page's loader and failure name")
-        #expect(ConfigurePanelModel.Page.allCases.map(\.symbol) == [.computer, .skill, .integration])
+        #expect(ConfigurePanelModel.Page.allCases.map(\.symbol) == [.computer, .skill, .connector])
+        #expect(ConfigurePanelModel.Page.allCases.map(\.emptySaid) == [FoundationWords.noComputeSaid, FoundationWords.noSkillsSaid, FoundationWords.noConnectorsSaid])
     }
 
     @Test func theDaysSpendIsSaidAgainstItsCapWithTheShareSpent() throws {
-        let capped = ConfigurePanelModel(try facts()).spend
+        let capped = try #require(ConfigurePanelModel(try facts()).spend)
         #expect(capped.said == "$3.42 of $100.00")
         #expect(capped.share == 0.0342)
-        let open = ConfigurePanelModel(try facts(budget: nil)).spend
+        let open = try #require(ConfigurePanelModel(try facts(budget: nil)).spend)
         #expect(open.said == "$3.42" && open.share == nil, "no cap set reads as the amount alone, and draws no line")
-        #expect(ConfigurePanelModel(try facts(budget: 100)).spend.share == 1, "a share past the cap is drawn full")
+        #expect(ConfigurePanelModel(try facts(budget: 100)).spend?.share == 1, "a share past the cap is drawn full")
+        var unsaid = try facts(budget: nil)
+        unsaid.me = unsaid.me.map { Me(person: $0.person, server: Me.Server(id: $0.server.id), channels: $0.channels, inboxOpen: 0) }
+        #expect(ConfigurePanelModel(unsaid).spend == nil, "neither a spend nor a budget: no row, never a default $0.00")
+        unsaid.me = nil
+        #expect(ConfigurePanelModel(unsaid).spend == nil && ConfigurePanelModel(unsaid).running == nil, "the person not read: nothing said")
     }
 
     @Test func whetherTheAgentsRunSaysHowManyWorkAndOffersAnAdminTheHold() throws {
@@ -80,33 +86,33 @@ import Testing
             if !agents.isEmpty { agents[0]["status"] = "working" }
             body["company_agents"] = agents
         })
-        let running = ConfigurePanelModel(facts).running
+        let running = try #require(ConfigurePanelModel(facts).running)
         #expect(running.title == "Agents are running" && running.detail == "3 agents · 1 working now" && running.glyph == .working)
         #expect(running.hold == CompanyHoldOffer(held: false, hold: nil, offers: true))
         #expect(running.hold.act == .pauseAll && !running.hold.busy && running.hold.refusal == nil)
         facts.admin = false
-        #expect(ConfigurePanelModel(facts).running.hold.act == nil, "one who is no admin is offered nothing")
+        #expect(ConfigurePanelModel(facts).running?.hold.act == nil, "one who is no admin is offered nothing")
         facts.admin = true
         facts.standingUnread = "Sail can’t check what you may change."
-        #expect(ConfigurePanelModel(facts).running.hold.act == nil && ConfigurePanelModel(facts).standingUnread != nil)
+        #expect(ConfigurePanelModel(facts).running?.hold.act == nil && ConfigurePanelModel(facts).standingUnread != nil)
         facts.agents = nil
         facts.standingUnread = nil
-        #expect(ConfigurePanelModel(facts).running.detail == nil, "how many is said only once the agents are read")
+        #expect(ConfigurePanelModel(facts).running == nil, "nothing is said of the agents until they are read")
     }
 
     @Test func everyAgentHeldSaysSoAndOffersResumeAllBusyAndRefused() throws {
         var facts = try facts(held: true)
         facts.agents = .read(try Self.read(.companyAgents, "company-agents-harness-auth"))
-        var running = ConfigurePanelModel(facts).running
+        var running = try #require(ConfigurePanelModel(facts).running)
         #expect(running.title == "All agents are paused" && running.glyph == .paused && running.detail == "3 agents")
         #expect(running.hold.act == .resumeAll && !running.hold.busy)
         facts.companyHold = CompanyHold(paused: false)
-        running = ConfigurePanelModel(facts).running
+        running = try #require(ConfigurePanelModel(facts).running)
         #expect(running.hold.busy && running.hold.refusal == nil, "Resume all on its way")
         facts.companyHold = CompanyHold(paused: false, failed: .unreachable("down"))
-        running = ConfigurePanelModel(facts).running
+        running = try #require(ConfigurePanelModel(facts).running)
         #expect(!running.hold.busy && running.hold.refusal == SailError.unreachable("down").description)
         facts.companyHold = CompanyHold(paused: true)
-        #expect(!ConfigurePanelModel(facts).running.hold.busy, "a hold already made is not under way")
+        #expect(ConfigurePanelModel(facts).running?.hold.busy == false, "a hold already made is not under way")
     }
 }

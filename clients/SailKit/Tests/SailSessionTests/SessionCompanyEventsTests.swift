@@ -41,7 +41,7 @@ import Testing
         let stream = try await bench.launch()
         let told: [(kind: String?, frame: String, said: SessionStore.Changed)] = [
             (nil, "terminal-sessions-changed", .terminals), (nil, "foundations-changed", .skills), ("routine", "foundations-changed", .routines),
-            ("integration", "foundations-changed", .integrations), ("agent", "foundations-changed", .agents), (nil, "runner-changed", .runners),
+            ("integration", "foundations-changed", []), ("agent", "foundations-changed", .agents), (nil, "runner-changed", .runners),
             (nil, "person-changed", .people),
         ]
         for (index, told) in told.enumerated() {

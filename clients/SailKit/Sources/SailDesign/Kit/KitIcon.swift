@@ -57,7 +57,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     /// A skill: what an agent has learned to do, a cap (owner, 27 Dec: never a book beside Knowledge's; SF Symbols draws its sparkle
     /// only filled).
     case skill = "graduationcap"
-    case integration = "puzzlepiece.extension"
+    /// A connector: what reaches another tool for the company's agents.
+    case connector = "puzzlepiece.extension"
     case environment = "shippingbox"
     /// A machine or a sandbox: a screen on a stand, its face cleared where it is drawn (``shadesItsFace``).
     case computer = "display"
@@ -84,6 +85,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case done = "checkmark.circle"
     /// A sandbox stopped, offered on its page.
     case stop
+    /// A paused agent resumed, its row's hover action.
+    case resume = "play"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

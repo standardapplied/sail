@@ -16,7 +16,7 @@ package enum Destination: String, CaseIterable, Sendable {
         case .inbox: InboxWords.inbox
         case .tasks: BoardWords.tasks
         case .terminals: TerminalsWords.terminals
-        case .configure: ConfigureWords.configure
+        case .configure: FoundationWords.configure
         }
     }
 

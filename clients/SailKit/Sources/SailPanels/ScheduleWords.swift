@@ -109,6 +109,8 @@ public enum ScheduleWords {
     }
 
     public static let webhook = "When its webhook is called", byHand = "When run by hand"
+    /// After a cron whose rule is turned off.
+    public static let off = "· off"
 
     private static func line(of trigger: RoutineTrigger, channels: [String: String], calendar: Calendar) -> Line? {
         let off = !trigger.enabled

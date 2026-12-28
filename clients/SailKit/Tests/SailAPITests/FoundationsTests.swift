@@ -21,8 +21,8 @@ private func served(_ name: String, first list: String, _ change: (inout [String
 /// of it, an empty list too, and a word a newer server may send kept as it came.
 @Suite struct FoundationsTests {
     @Test func eachIsAPlainGet() {
-        let requests = [Endpoint.routines.request, Endpoint.skills.request, Endpoint.integrations.request, Endpoint.runners.request]
-        #expect(requests.map(\.route) == ["GET /v1/routines", "GET /v1/skills", "GET /v1/integrations", "GET /v1/runners"] && requests.allSatisfy { $0.body == nil })
+        let requests = [Endpoint.routines.request, Endpoint.skills.request, Endpoint.connectors.request, Endpoint.runners.request]
+        #expect(requests.map(\.route) == ["GET /v1/routines", "GET /v1/skills", "GET /v1/connectors", "GET /v1/runners"] && requests.allSatisfy { $0.body == nil })
     }
 
     /// The company's people, in the order of their names, each with their handle, their role and their passkeys; a role a newer
@@ -74,14 +74,6 @@ private func served(_ name: String, first list: String, _ change: (inout [String
             updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z")
         )])
         #expect(try await served("skills-empty").send(.skills).skills.isEmpty)
-    }
-
-    @Test func integrationsSayHowTheyAreReachedAndNoSecret() async throws {
-        let body = try await served("integrations").send(.integrations)
-        #expect(body.integrations == [Integration(id: "00000000-0000-7000-8000-000000000058", slug: "github", name: "GitHub MCP", kind: .known(.mcpStdio), enabled: true)])
-        #expect(try await served("integrations-empty").send(.integrations).integrations.isEmpty)
-        let grpc = try await served("integrations", first: "integrations") { $0["kind"] = "mcp_grpc" }.send(.integrations)
-        #expect(grpc.integrations.first?.kind == .unknown("mcp_grpc"))
     }
 
     @Test func runnersSayWhereAndHowFull() async throws {

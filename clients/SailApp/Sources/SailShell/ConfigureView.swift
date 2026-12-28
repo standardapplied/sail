@@ -1,5 +1,6 @@
 import SailAPI
 import SailControls
+import SailDesign
 import SailLook
 import SailPanels
 import SwiftUI
@@ -13,7 +14,7 @@ struct ConfigurePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Kit.PanelTitleRow(ConfigureWords.configure)
+            Kit.PanelTitleRow(FoundationWords.configure)
             Scrolls {
                 VStack(spacing: 0) {
                     ForEach(panel.pages, id: \.self) { page in
@@ -33,8 +34,8 @@ struct ConfigurePanel: View {
     }
 }
 
-/// Configure's main surface: the page chosen, each its own view over its own model, in the look the window is drawn in. What
-/// ``ChannelsView`` hosts.
+/// Configure's main surface: the page chosen, or the row of it opened over its list, each its own view over its own model, in the
+/// look the window is drawn in. What ``ChannelsView`` hosts.
 struct ConfigureSurface: View {
     let shell: ShellModel
     let configure: ConfigureModel
@@ -42,7 +43,7 @@ struct ConfigureSurface: View {
     let mono: MonoFaces
 
     var body: some View {
-        ConfigurePageView(page: configure.chosen, shell: shell, pages: pages)
+        ConfigurePageView(configure: configure, shell: shell, pages: pages)
             .environment(\.look, shell.look)
             .environment(\.mono, mono)
             .accessibilityElement(children: .contain)
@@ -50,234 +51,275 @@ struct ConfigureSurface: View {
     }
 }
 
-/// Page `page` of Configure.
+/// The page of Configure chosen, or the agent's or skill's page opened over its list.
 package struct ConfigurePageView: View {
-    let page: ConfigurePage
+    let configure: ConfigureModel
     let shell: ShellModel
     let pages: ConfigurePages
 
-    package init(page: ConfigurePage, shell: ShellModel, pages: ConfigurePages) {
-        self.page = page
+    package init(configure: ConfigureModel, shell: ShellModel, pages: ConfigurePages) {
+        self.configure = configure
         self.shell = shell
         self.pages = pages
     }
 
     package var body: some View {
+        let page = configure.chosen
         switch page {
         case .company:
             CompanyPageView(shell: shell, model: pages.company, people: pages.people)
         case .agents:
-            ReadPage(page: page, read: pages.agents, empty: ConfigureWords.noAgents) { ConfigureRows.agents($0, channel: pages.channelName) }
-        case .routines:
-            ReadPage(page: page, read: pages.routines, empty: ConfigureWords.noRoutines) { ConfigureRows.routines($0, channel: pages.channelName) }
-        case .skills:
-            ReadPage(page: page, read: pages.skills, empty: ConfigureWords.noSkills, rows: ConfigureRows.skills)
-        case .integrations:
-            ReadPage(page: page, read: pages.integrations, empty: ConfigureWords.noIntegrations, rows: ConfigureRows.integrations)
-        case .computers:
-            ReadPage(page: page, read: pages.computers, empty: ConfigureWords.noComputers, rows: ConfigureRows.computers)
+            if configure.opened != nil {
+                AgentPageView(agents: pages.agents, configure: configure)
+            } else {
+                AgentsPageView(agents: pages.agents, configure: configure)
+            }
+        case .skills, .connectors, .compute:
+            if page == .skills, configure.opened != nil {
+                SkillPageView(pages: pages, configure: configure)
+            } else {
+                FoundationPageView(page: page, pages: pages, configure: configure)
+            }
         case .environments:
             EnvironmentsPage(pages: pages)
         }
     }
 }
 
-/// A page that lists what the server reads for it: its one section, ``ReadSection``.
-private struct ReadPage<Body: Decodable & Equatable & Sendable>: View {
-    let page: ConfigurePage
-    let read: ConfigureRead<Body>
-    let empty: (title: String, words: String)
-    let rows: (Body) -> [PageRowFacts]
+/// A page's rows walked by the keys in the main surface (DESIGN-SYSTEM.md section 6a, principle 3): ↑ and ↓ move the row the keys
+/// stand on, which is drawn chosen, Return opens it, Escape gives the keys back to the side panel's list. Each new ask gives the list
+/// the keys.
+struct PageKeys: ViewModifier {
+    let ids: [String]
+    let asked: Int
+    let open: @MainActor (String) -> Void
+    let leave: @MainActor () -> Void
+    @Binding var keyed: String?
 
-    var body: some View {
-        PageFrame(page.title) {
-            ReadSection(page: page, title: page.title, read: read, empty: empty, rows: rows)
-        }
+    func body(content: Content) -> some View {
+        content
+            .listKeys(ids, chosen: keyed, asked: asked, leave: leave) { keyed = $0 }
+            .onKeyPress(.return) {
+                guard let keyed, ids.contains(keyed) else { return .ignored }
+                open(keyed)
+                return .handled
+            }
     }
 }
 
-/// A section of page `page` that lists what the server reads for it: its rows under `title`, a skeleton of them while they are read, or
-/// the page's notice that there are none or why they could not be read, with Try again where asking again may mend it; a later
-/// read's failure said over the rows.
-struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
+/// A page of the company's foundations (``FoundationPage``): Compute, Cloud then Your Macs, each machine with how many of its
+/// sandboxes run and its status in words; Skills, the person's own under Yours then the company's, each opening its page; Connectors,
+/// the company's then its channels', one whose sign-in lapsed saying it needs the person. Its first read draws skeleton rows of its
+/// shape under its title, a failure the server's words with Try again, none at all one notice; one of its two lists unread a quiet
+/// line under the other's rows.
+private struct FoundationPageView: View {
     let page: ConfigurePage
-    let title: String
-    let read: ConfigureRead<Body>
-    let empty: (title: String, words: String)
-    let rows: (Body) -> [PageRowFacts]
+    let pages: ConfigurePages
+    let configure: ConfigureModel
     /// The skeleton of this read showed, so what takes its place fades in.
     @State private var arrived = false
+    @State private var keyed: String?
     @Environment(\.look) private var look
 
     var body: some View {
-        switch read.shows {
-        case .reading:
-            PageSection(title) {
-                Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, identifier: ShellIDs.configureLoader(page)) { arrived = true }
-                    .onDisappear { DispatchQueue.main.async { arrived = false } }
-            }
-        case let .failed(error):
-            PageNotice(title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
-                .transition(Kit.arrival(arrived))
-        case let .read(body, failed):
-            if let failed {
-                Kit.Banner(.error, title: ConfigureWords.cannotRead(title), sentence: failed.description) {
-                    if let again = Self.again(failed) { Kit.Button(again, size: .small, action: read.read) }
+        let drawn = pages.foundation
+        PageFrame(page.title) {
+            switch drawn?.state {
+            case .reading?, nil:
+                PageSection(page.title) {
+                    Kit.Loader(Self.reading, waitsOn: FoundationWords.waitingOn, said: Self.readingSaid(page), identifier: ShellIDs.configureLoader(page)) { arrived = true }
+                        .onDisappear { DispatchQueue.main.async { arrived = false } }
                 }
-                .accessibilityIdentifier(ShellIDs.configureNote(page))
-            }
-            let listed = rows(body)
-            if listed.isEmpty {
-                PageNotice(title: empty.title, words: empty.words).transition(Kit.arrival(arrived))
-            } else {
-                PageSection(title) {
-                    PageList(listed) { ShellIDs.configureRow(page, $0) }.transition(Kit.arrival(arrived))
-                }
+            case let .failed(words, again)?:
+                PageNotice(title: FoundationWords.unread(page.foundation?.listed ?? page.title), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
+                    .transition(Kit.arrival(arrived))
+            case let .empty(words)?:
+                PageNotice(title: words, words: page.foundation?.emptySaid).transition(Kit.arrival(arrived))
+            case .listed?:
+                if let drawn { listed(drawn).transition(Kit.arrival(arrived)) }
             }
         }
+    }
+
+    @ViewBuilder private func listed(_ drawn: FoundationPage) -> some View {
+        let opens = drawn.sections.flatMap(\.rows).filter(\.opens).map(\.id)
+        VStack(alignment: .leading, spacing: Look.Space.xxl) {
+            ForEach(drawn.sections) { section in
+                PageSection(section.title, count: section.count) {
+                    ForEach(section.rows) { row in
+                        FoundationRowView(row: row, page: page, keyed: keyed == row.id) { configure.open(row.id) }
+                    }
+                }
+            }
+            if let none = drawn.noMatch { Text(none).font(.interface(.body)).foregroundStyle(Color(look.textTertiary)) }
+            if let unread = drawn.unread {
+                Text(unread)
+                    .font(.interface(.small))
+                    .foregroundStyle(Color(look.textTertiary))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(ShellIDs.configureNote(page))
+            }
+        }
+        .modifier(PageKeys(ids: opens, asked: configure.pageKeysAsked, open: { configure.open($0) }, leave: configure.giveListKeys, keyed: $keyed))
     }
 
     /// A page's list being read: three of its rows under its title.
     static var reading: [SkeletonRow] {
-        Array(repeating: .page(glyph: false), count: 3)
+        Array(repeating: .page(glyph: true), count: 3)
     }
 
-    /// Try again, where asking again may mend what failed.
-    private static func again(_ error: SailError) -> String? {
-        error.mayTryAgain ? Said.tryAgain : nil
+    /// What VoiceOver hears while it is read: "Reading the machines".
+    static func readingSaid(_ page: ConfigurePage) -> String {
+        FoundationWords.reading(page.foundation?.listed ?? page.title)
+    }
+}
+
+/// A row of a page of the foundations: the page's icon (state is said in words, never a dot); what it names over its detail; at its
+/// end its state in words. A connector whose sign-in ended says Needs you in flare at its end, its title in the strong weight. A
+/// skill's row opens its page; any other row opens nothing, and takes no hover and no press.
+struct FoundationRowView: View {
+    let row: FoundationPage.Row
+    let page: ConfigurePage
+    let keyed: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Kit.ListRow(
+            row.title, detail: row.detail, glyph: .icon(page.icon), accessory: Self.accessory(row), selected: keyed, emphasised: row.needsYou,
+            main: true, press: row.opens ? open : nil
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.said)
+        .accessibilityAddTraits(row.opens ? .isButton : [])
+        .accessibilityIdentifier(ShellIDs.configureRow(page, row.id))
+    }
+
+    static func accessory(_ row: FoundationPage.Row) -> Kit.RowAccessory {
+        guard let note = row.note else { return .none }
+        return row.needsYou ? .needsYou(note) : .word(note)
+    }
+}
+
+/// One skill's page over Skills (``SkillPageModel``), read-only: Skills › its name in the header, what it is for, Every channel takes it
+/// where it attaches by itself, what it says to an agent drawn as the conversation draws Markdown, and its version, when it last
+/// changed and who changed it. One deleted says so. Escape, or its crumb, goes back to Skills.
+private struct SkillPageView: View {
+    let pages: ConfigurePages
+    let configure: ConfigureModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let skill = pages.skill
+        PageFrame(skill?.name.isEmpty == false ? skill?.name ?? "" : FoundationWords.skills, crumb: Self.crumb(configure)) {
+            switch skill?.state {
+            case .reading?, nil:
+                Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(FoundationWords.skills), identifier: ShellIDs.configureLoader(.skills))
+            case let .failed(words, again)?:
+                PageNotice(title: FoundationWords.unread(FoundationWords.skills), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
+            case .gone?:
+                PageNotice(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
+            case .shown?:
+                if let skill { shown(skill) }
+            }
+        }
+        .openedPageKeys(configure)
+        .accessibilityIdentifier(ShellIDs.configureOpened(.skills))
+    }
+
+    @ViewBuilder private func shown(_ skill: SkillPageModel) -> some View {
+        VStack(alignment: .leading, spacing: Look.Space.s) {
+            if let description = skill.description {
+                Text(description).font(.interface(.body)).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            }
+            if skill.auto {
+                Text(FoundationWords.everyChannel).font(.interface(.small)).foregroundStyle(Color(look.textTertiary))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        if let content = skill.content {
+            MarkdownBlocks(markdown: content, look: look, labels: pages.labels)
+                .accessibilityIdentifier(ShellIDs.configureSkillContent)
+        }
+        if let version = skill.version {
+            Text(version)
+                .font(.interface(.small))
+                .foregroundStyle(Color(look.textTertiary))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(ShellIDs.configureSkillVersion)
+        }
+    }
+
+    static func crumb(_ configure: ConfigureModel) -> Kit.PlaceLine.Crumb {
+        Kit.PlaceLine.Crumb(FoundationWords.skills, identifier: ShellIDs.configureCrumb) { configure.backToList() }
+    }
+}
+
+extension View {
+    /// A page opened over a list holds the keys as it opens and each time it is given them: ↑ and ↓ move the row the keys stand on among
+    /// `ids` (drawn chosen through `keyed`), Return does what that row does, Escape goes back to the list.
+    func openedPageKeys(_ configure: ConfigureModel, ids: [String] = [], keyed: Binding<String?> = .constant(nil), open: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
+        modifier(OpenedPageKeys(configure: configure, ids: ids, keyed: keyed, open: open))
+    }
+}
+
+/// What ``View/openedPageKeys(_:ids:keyed:open:)`` does.
+private struct OpenedPageKeys: ViewModifier {
+    let configure: ConfigureModel
+    let ids: [String]
+    @Binding var keyed: String?
+    let open: @MainActor (String) -> Void
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onAppear { focused = true }
+            .onChange(of: configure.pageKeysAsked) { focused = true }
+            .onKeyPress(.upArrow) { step(-1) }
+            .onKeyPress(.downArrow) { step(1) }
+            .onKeyPress(.return) {
+                guard let keyed, ids.contains(keyed) else { return .ignored }
+                open(keyed)
+                return .handled
+            }
+            .onKeyPress(.escape) { configure.backToList() ? .handled : .ignored }
+    }
+
+    private func step(_ by: Int) -> KeyPress.Result {
+        guard let next = ListKeys.next(after: keyed, by: by, in: ids) else { return .ignored }
+        keyed = next
+        return .handled
     }
 }
 
 /// Environments: the person's channels, each opening its own Environment in its channel, where it is set up and edited.
-private struct EnvironmentsPage: View {
+struct EnvironmentsPage: View {
     let pages: ConfigurePages
 
     var body: some View {
-        PageFrame(ConfigureWords.environments) {
-            let rows = ConfigureRows.environments(pages.channels)
+        PageFrame(FoundationWords.environments) {
+            let rows = Self.rows(pages.channels)
             if rows.isEmpty {
                 PageNotice(title: ConfigureWords.noEnvironments.title, words: ConfigureWords.noEnvironments.words)
             } else {
-                PageSection(ConfigureWords.environments, note: ConfigureWords.environmentsNote) {
+                PageSection(FoundationWords.environments, note: ConfigureWords.environmentsNote) {
                     PageList(rows, id: { ShellIDs.configureRow(.environments, $0) }, press: { pages.onEnvironment($0) })
                 }
             }
         }
     }
-}
-
-/// The rows each list of Configure draws, from what the server answered: what each is, what it does and whether it is on.
-package enum ConfigureRows {
-    /// A routine: its name, its channel and what wakes it, Off where it is not on.
-    package static func routines(_ body: Routines, channel: (String) -> String?) -> [PageRowFacts] {
-        body.routines.map { routine in
-            let wakes = switch routine.trigger {
-            case .known(.schedule): ConfigureWords.onASchedule(routine.schedule, zone: routine.timezone)
-            case .known(.webhook): ConfigureWords.byItsWebhook
-            case .known(.manual): ConfigureWords.byHand
-            case let .unknown(word): word
-            }
-            let detail = [channel(routine.channelID).map { "# \($0)" }, wakes].compactMap(\.self).joined(separator: ConfigureWords.between)
-            return PageRowFacts(id: routine.id, title: routine.name, detail: detail, note: routine.enabled ? nil : ConfigureWords.off)
-        }
-    }
-
-    /// A skill: its name, what it is for, and Every channel where each takes it.
-    package static func skills(_ body: Skills) -> [PageRowFacts] {
-        body.skills.map { skill in
-            PageRowFacts(id: skill.id, title: skill.name, detail: skill.description, note: skill.autoAttach ? ConfigureWords.everyChannel : nil)
-        }
-    }
-
-    /// An integration: its name, how an agent reaches it, Off where it is not on.
-    package static func integrations(_ body: Integrations) -> [PageRowFacts] {
-        body.integrations.map { integration in
-            let reached = switch integration.kind {
-            case .known(.mcpStdio): ConfigureWords.byACommand
-            case .known(.mcpHTTP): ConfigureWords.overHTTP
-            case let .unknown(word): word
-            }
-            return PageRowFacts(id: integration.id, title: integration.name, detail: reached, note: integration.enabled ? nil : ConfigureWords.off)
-        }
-    }
-
-    /// A computer the work runs on: its name, Cloud or a person's Mac and how many of its computers run, Online or Offline.
-    package static func computers(_ body: Runners) -> [PageRowFacts] {
-        body.runners.map { runner in
-            let kind = switch runner.kind {
-            case .known(.cloud): ConfigureWords.cloud
-            case .known(.mac): ConfigureWords.yourMac
-            case let .unknown(word): word
-            }
-            let status = switch runner.status {
-            case .known(.online): ConfigureWords.online
-            case .known(.offline): ConfigureWords.offline
-            // Draining (W3) is said as the server's word, as the Mac said it while the kit did not know it.
-            case .known(.draining): CompanyRunner.Status.draining.rawValue
-            case let .unknown(word): word
-            }
-            let detail = kind + ConfigureWords.between + ConfigureWords.running(runner.activeComputers, of: runner.maxComputers)
-            return PageRowFacts(id: runner.id, title: runner.name, detail: detail, note: status)
-        }
-    }
-
-    /// An agent the company offers: its name, its harness and the channels that offer it by name, Asks first where it asks before it
-    /// acts.
-    package static func agents(_ body: CompanyAgents, channel: (String) -> String?) -> [PageRowFacts] {
-        body.agents.map { agent in
-            let channels = agent.channels.compactMap(channel).map { "# \($0)" }.joined(separator: ", ")
-            let detail = ([agent.harness] + (channels.isEmpty ? [] : [channels])).joined(separator: ConfigureWords.between)
-            return PageRowFacts(id: agent.id, title: agent.name, detail: detail, note: agent.asksFirst ? ConfigureWords.asksFirst : nil)
-        }
-    }
-
-    /// A person of the company: their name, their handle, and their role as one capitalised word (``ConfigureWords/role(_:)``),
-    /// one the app does not know of too.
-    package static func people(_ body: People) -> [PageRowFacts] {
-        body.people.map { person in
-            let role = switch person.role {
-            case let .known(role): role.rawValue
-            case let .unknown(word): word
-            }
-            return PageRowFacts(id: person.id, title: person.name, detail: person.handle, note: ConfigureWords.role(role))
-        }
-    }
 
     /// A channel's Environment, by its channel.
-    package static func environments(_ channels: [Channel]) -> [PageRowFacts] {
+    static func rows(_ channels: [Channel]) -> [PageRowFacts] {
         channels.map { PageRowFacts(id: $0.id, title: "# \($0.name)", detail: ChannelPart.environment.said) }
     }
 }
 
-extension ConfigureWords {
-    static let off = "Off", everyChannel = "Every channel", byItsWebhook = "When its webhook is called", byHand = "When run by hand"
-    static let byACommand = "MCP, a command its computer runs", overHTTP = "MCP, over HTTP", cloud = "Cloud", yourMac = "Your Mac"
-    static let online = "Online", offline = "Offline", between = " · "
-    static let environmentsNote = "Each channel's computer is set up in its Environment."
-    static let noRoutines = (title: "No routines yet", words: "Routines wake on a schedule, a webhook or by hand, and start threads in their channel.")
-    static let noSkills = (title: "No skills yet", words: "Skills an admin adds are offered to the company's agents.")
-    static let noIntegrations = (title: "No integrations yet", words: "Integrations an admin adds connect the company's agents to other tools.")
-    static let noComputers = (title: "No computers yet", words: "Cloud computers and your Macs that run the work show here.")
-    static let noEnvironments = (title: "No channels yet", words: "Each channel has its own Environment. Create a channel in Home first.")
-
-    static func onASchedule(_ schedule: String?, zone: String?) -> String {
-        ["On a schedule", schedule, zone].compactMap(\.self).joined(separator: ", ")
-    }
-
-    static func running(_ active: Int, of most: Int) -> String {
-        "\(active) of \(most) computers running"
-    }
-
-    static let people = "People", asksFirst = "Asks first"
-
-    /// A role as a person's row says it, whatever the server calls it: one word, capitalised ("admin", "VIEWER": Admin, Viewer).
-    static func role(_ word: String) -> String {
-        word.prefix(1).uppercased() + word.dropFirst().lowercased()
-    }
-    static let noAgents = (title: "No agents yet", words: "The agents a channel's Environment offers show here, with the channels that offer them.")
-    static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
-
-    static func cannotRead(_ what: String) -> String {
-        "\(what) could not be read"
+extension ConfigureModel {
+    /// Escape in a page's list: the keys back to the side panel's list.
+    func giveListKeys() {
+        takeKeys()
     }
 }

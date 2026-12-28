@@ -9,22 +9,24 @@ public enum PageMeasure {
     public static let widest = 720.0
 }
 
-/// A main surface's head, the kit's header row (``Kit/HeaderBar``): its title, a quiet line after it where it has one, and its
-/// controls at its end.
+/// A main surface's head, the kit's header row (``Kit/HeaderBar``): the page it stands in as a quiet button before it where it has
+/// one (`crumb`, a page opened over a list), its title, a quiet line after it where it has one, and its controls at its end.
 public struct PageHead<Trail: View>: View {
     let title: String
     let detail: String
+    let crumb: Kit.PlaceLine.Crumb?
     let trail: Trail
 
-    public init(_ title: String, detail: String = "", @ViewBuilder trail: () -> Trail) {
+    public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail) {
         self.title = title
         self.detail = detail
+        self.crumb = crumb
         self.trail = trail()
     }
 
     public var body: some View {
         Kit.HeaderBar {
-            Kit.PlaceLine(title: title, detail: detail)
+            Kit.PlaceLine(crumb: crumb, title: title, detail: detail)
         } trail: {
             trail
         }
@@ -32,8 +34,8 @@ public struct PageHead<Trail: View>: View {
 }
 
 public extension PageHead where Trail == EmptyView {
-    init(_ title: String, detail: String = "") {
-        self.init(title, detail: detail) { EmptyView() }
+    init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil) {
+        self.init(title, detail: detail, crumb: crumb) { EmptyView() }
     }
 }
 
@@ -41,19 +43,21 @@ public extension PageHead where Trail == EmptyView {
 /// scrolling where they are taller than the room, on the main surface's ground; the head's controls at its end where it has them.
 public struct PageFrame<Trail: View, Content: View>: View {
     let title: String
+    let crumb: Kit.PlaceLine.Crumb?
     let trail: Trail
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.crumb = crumb
         self.trail = trail()
         self.content = content()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(title) { trail }
+            PageHead(title, crumb: crumb) { trail }
             Scrolls {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
@@ -67,8 +71,8 @@ public struct PageFrame<Trail: View, Content: View>: View {
 }
 
 public extension PageFrame where Trail == EmptyView {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.init(title, trail: { EmptyView() }, content: content)
+    init(_ title: String, crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, crumb: crumb, trail: { EmptyView() }, content: content)
     }
 }
 
@@ -280,7 +284,7 @@ public struct PageRowFacts: Equatable, Identifiable, Sendable {
     }
 }
 
-/// A section's rows, a hairline between each two, each named to the drive by `id`; pressed, each goes where `press` takes it.
+/// A section's rows, 0 apart with no line between them (DESIGN-SYSTEM.md section 6, ListRow), each named to the drive by `id`; pressed, each goes where `press` takes it.
 public struct PageList: View {
     let rows: [PageRowFacts]
     let id: (String) -> String
@@ -294,9 +298,8 @@ public struct PageList: View {
     }
 
     public var body: some View {
-        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            if index > 0 { Hairline(.across) }
-            Kit.ListRow(row.title, detail: row.detail, accessory: row.note.map(Kit.RowAccessory.word) ?? .none, main: true, press: { press?(row.id) })
+        ForEach(rows) { row in
+            Kit.ListRow(row.title, detail: row.detail, accessory: row.note.map(Kit.RowAccessory.word) ?? .none, main: true, press: press.map { press in { press(row.id) } })
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.said)
                 .accessibilityAddTraits(press == nil ? [] : .isButton)

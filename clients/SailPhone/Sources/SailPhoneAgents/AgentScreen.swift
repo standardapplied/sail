@@ -9,7 +9,7 @@ import SwiftUI
 
 /// One company agent's page (``AgentPageModel``), pushed from its row, from People and agents, or wherever an agent is named: its tile,
 /// name, kind and where it stands; Resume as the one primary while it is paused, else Run now (asked first, on a short sheet: it may
-/// cost and it writes), Pause and Open desk thread, quiet, each only where the person may; then Now, Schedule, Spend today and Recent
+/// cost and it writes), Pause and Open desk thread, quiet, each only where the person may; then Now, Triggers, Spend today and Recent
 /// runs, each a section of its own under its head. A run's row opens the thread it ran in. Its first read draws skeleton rows; an
 /// agent no longer among the person's says so.
 struct AgentScreen: View {
@@ -115,7 +115,7 @@ struct AgentScreen: View {
             }
         }
         if !page.schedule.isEmpty || page.nextRun != nil {
-            AgentsHead(title: AgentWords.schedule, count: nil)
+            AgentsHead(title: AgentWords.triggers, count: nil)
             ScheduleLines(lines: page.schedule, next: page.nextRun)
         }
         if let spend = page.spend {
@@ -138,7 +138,7 @@ struct AgentScreen: View {
     @ViewBuilder private func runs(_ runs: AgentPageModel.Runs) -> some View {
         switch runs {
         case .reading:
-            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: "Reading its runs") { runsArrived = true }
+            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: AgentWords.readingRuns) { runsArrived = true }
                 .padding(.horizontal, Look.Space.xl)
         case let .failed(words, again):
             VStack(alignment: .leading, spacing: Look.Space.xs) {
@@ -171,8 +171,8 @@ struct AgentScreen: View {
 
     private var gone: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
-            Text("This agent is gone").sailText(.label).foregroundStyle(Color(look.text))
-            Text("It was deleted, or it lives in a channel you left.").sailText(.small).foregroundStyle(Color(look.textSecondary))
+            Text(AgentWords.gone).sailText(.label).foregroundStyle(Color(look.text))
+            Text(AgentWords.goneSaid).sailText(.small).foregroundStyle(Color(look.textSecondary))
         }
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xxl)
@@ -374,7 +374,7 @@ private struct ScheduleLines: View {
                     HStack(spacing: Look.Space.s) {
                         Text(cron).sailMono(.code).foregroundStyle(Color(look.text))
                         if let zone { Text(zone).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
-                        if off { Text("· off").sailText(.small).foregroundStyle(Color(look.textSecondary)) }
+                        if off { Text(ScheduleWords.off).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
                     }
                 }
             }

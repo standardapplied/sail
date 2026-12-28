@@ -41,7 +41,7 @@ struct SkillScreen: View {
                 case .reading: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.skills))
                 case let .failed(words, again):
                     ConfigureLack(title: FoundationWords.unread(FoundationWords.skills), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
-                case .gone: ConfigureLack(title: SkillWords.gone, words: SkillWords.goneSaid)
+                case .gone: ConfigureLack(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
                 case .shown: shown(page)
                 }
             }
@@ -86,10 +86,4 @@ struct SkillScreen: View {
                 .accessibilityIdentifier("configure-skill-version")
         }
     }
-}
-
-/// What a skill's page says where the skill is gone.
-enum SkillWords {
-    static let gone = "This skill is gone"
-    static let goneSaid = "It was deleted on the server."
 }

@@ -87,7 +87,7 @@ struct FoundationScreen: View {
         ForEach(drawn.sections) { section in
             AgentsHead(title: section.title, count: section.count)
             ForEach(section.rows) { row in
-                ConfigureRow(title: row.title, detail: row.detail, note: row.note, opens: row.opens, open: { shell?.push(.configure(.skill(row.id))) }) {
+                ConfigureRow(title: row.title, detail: row.detail, note: row.note, needsYou: row.needsYou, opens: row.opens, open: { shell?.push(.configure(.skill(row.id))) }) {
                     if let glyph = row.glyph { StatusGlyphView(glyph: glyph) } else { ConfigureSymbol(symbol: page.symbol) }
                 }
                 .accessibilityIdentifier("configure-row-" + row.id)
@@ -113,11 +113,7 @@ struct FoundationScreen: View {
     }
 
     static func emptySaid(_ page: ConfigurePanelModel.Page) -> String {
-        switch page {
-        case .compute: FoundationWords.noComputeSaid
-        case .skills: FoundationWords.noSkillsSaid
-        case .connectors: FoundationWords.noConnectorsSaid
-        }
+        page.emptySaid
     }
 }
 

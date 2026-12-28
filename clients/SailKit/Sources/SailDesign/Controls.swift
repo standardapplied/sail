@@ -438,3 +438,8 @@ public enum UserMenuHead {
 public enum NewSessionMeasure {
     public static let part = 10.0, settingsFoot = 14.0, quietTop = 7.0, footUnder = 6.0
 }
+
+/// A share drawn as a line (the day's spend against its cap): its thickness, the design's hairline doubled twice, on both apps.
+public enum MeterMeasure {
+    public static let height = 4.0
+}

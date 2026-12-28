@@ -37,9 +37,3 @@ public enum AgentsPhone {
         }
     }
 }
-
-extension AgentWords {
-    /// What an act's button says while the person's write is on its way.
-    public static let resuming = "Resuming", pausing = "Pausing", starting = "Starting"
-    public static let pausingAll = "Pausing all agents", resumingAll = "Resuming all"
-}

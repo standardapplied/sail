@@ -4,6 +4,7 @@ import SailAPI
 import SailControls
 import SailFiles
 import SailLook
+import SailPanels
 import SailRenderer
 import SailSession
 import SailTerminal
@@ -32,6 +33,17 @@ extension ShellApp {
         model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
         showTheBadge(model.signedIn ? channels.store?.appBadge ?? 0 : 0)
         channels.channelsPanel.admin = model.admin
+        if channels.configurePages.agents.shows { channels.configurePages.agents.redraw() }
+    }
+
+    /// What the person may do on Configure ▸ Agents, as their sign-in's `whoami` says it, read each time the pages draw; where it
+    /// could not be read, nothing is offered and the refusal's words say why. As the phone reads it.
+    func agentsStanding() -> AgentsStanding {
+        guard let standing = flow.standing else { return AgentsStanding(nil) }
+        switch standing.whoami {
+        case let .success(whoami): return AgentsStanding(whoami)
+        case let .failure(refusal): return .unread(refusal.lines(on: .mac).joined(separator: " "))
+        }
     }
 
     /// The Dock tile says how many things need the person, the server's count, and nothing while it is none or no one is signed in.

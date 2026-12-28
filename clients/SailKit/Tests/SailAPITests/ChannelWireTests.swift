@@ -204,8 +204,6 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me-skills": { try wrote(try await $0.send(.personalSkills)) },
     "me-skills-empty": { try wrote(try await $0.send(.personalSkills)) },
     "connectors-list": { try wrote(try await $0.send(.connectors)) },
-    "integrations": { try wrote(try await $0.send(.integrations)) },
-    "integrations-empty": { try wrote(try await $0.send(.integrations)) },
     "runners": { try wrote(try await $0.send(.runners)) },
     "runners-empty": { try wrote(try await $0.send(.runners)) },
     "runners-draining": { try wrote(try await $0.send(.runners)) },
@@ -277,12 +275,11 @@ private let unkept: [String: [String]] = [
 ]
 
 /// The keys of each object of a list an answer holds that this client does not keep, by the golden's name: what Configure does not
-/// say of a routine, a skill, an integration, a connector or a runner (WIRE.md 4o, 4p, 4x, 4y).
+/// say of a routine, a skill, a connector or a runner (WIRE.md 4o, 4p, 4x, 4y).
 private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
     "skills": ("skills", ["content_sha256", "created_by", "created_at"]),
-    "integrations": ("integrations", ["transport", "secret_keys", "tool_policies", "auto_attach", "created_by", "created_at", "updated_by", "updated_at"]),
     "runners": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
     "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
@@ -294,6 +291,10 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
 private let unkeptOfARoutine = [
     "slug", "prompt", "agent", "approval_policy", "budget_cents", "has_webhook_secret", "last_run_at", "created_by", "created_at", "updated_at",
 ]
+
+/// What the server still records of a route this client no longer makes: the legacy `GET /v1/integrations`, which Connectors
+/// replaced in both apps (GREENFIELD-UNIFICATION, Wave 1) and which the server deletes in its Slice C, these goldens with it.
+private let retired: Set<String> = ["integrations", "integrations-empty"]
 
 /// Every recorded answer carries a `Seq` header (S4 cleared `routine-runs-quiet`).
 private let unsequenced: Set<String> = []
@@ -399,7 +400,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
 @Suite struct ChannelWireTests {
     @Test func everyRecordedExampleOfTheWireIsOneThisClientMakes() throws {
         let exchanges = try Goldens.names(in: "wire").filter { !$0.hasPrefix(Goldens.streamFramePrefix) }
-        #expect(Set(wireCalls.keys).union(refusals.keys) == Set(exchanges))
+        #expect(Set(wireCalls.keys).union(refusals.keys) == Set(exchanges).subtracting(retired))
+        #expect(retired.isSubset(of: Set(exchanges)), "a retired golden the server no longer records leaves this list")
     }
 
     /// Draft 11: every answer carries `Seq`, a command's too. The examples are recorded before the server sends it on

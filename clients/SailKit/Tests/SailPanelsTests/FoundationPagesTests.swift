@@ -139,8 +139,10 @@ import Testing
         let named = Connector(id: "c7", slug: "g", name: "Google workspace", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.connected))
         let rows = FoundationPage.connectors(.read([lapsed, odd, named])).sections.flatMap(\.rows)
         #expect(rows.map(\.title) == ["Google workspace", "Mail", "Xylo"])
-        #expect(rows.map(\.detail) == [nil, "Google Workspace", "Zapier hook"], "a name that says what it reaches is not said twice; a channel not known is not said")
-        #expect(rows.map(\.note) == [nil, "Sign in again", "Disabled"])
+        #expect(rows.map(\.detail) == [nil, "Google Workspace · Its sign-in ended", "Zapier hook"], "a name that says what it reaches is not said twice; a channel not known is not said; a lapsed grant says its sign-in ended")
+        #expect(rows.map(\.note) == [nil, "Needs you", "Disabled"])
+        #expect(rows.map(\.needsYou) == [false, true, false], "a lapsed sign-in needs the person; a state the app does not know does not")
+        #expect(page.sections.flatMap(\.rows).allSatisfy { !$0.needsYou } && FoundationWords.needsYou == "Needs you")
         #expect(FoundationWords.provider(.known(.microsoft365)) == "Microsoft 365" && FoundationWords.provider(.known(.customMCP)) == "MCP, over HTTP")
     }
 

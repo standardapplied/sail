@@ -232,7 +232,7 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .home: .configure
         case .compute: .computer
         case .skills, .skill: .skill
-        case .connectors: .integration
+        case .connectors: .connector
         }
     }
 }

@@ -144,8 +144,8 @@ import Testing
         bench.store.hideFoundations(token)
     }
 
-    /// An integration's `foundations.changed` reads nothing: no page of the phone's Configure lists integrations, so every kind shown
-    /// stays as it was read.
+    /// A legacy integration's `foundations.changed` reads nothing: it is a kind neither app knows (Connectors replaced it), so every
+    /// kind shown stays as it was read.
     @Test func anIntegrationChangedReadsNothing() async throws {
         let (bench, stream, token) = try await shown()
         stream.write(try Wire.frame("foundations-changed-connector", id: 50) { (data: inout [String: Any]) in data["object"] = ["id": "00000000-0000-7000-8000-000000000163", "kind": "integration"] })
@@ -155,7 +155,7 @@ import Testing
         bench.clock.advance(by: SessionStore.agentsFloor)
         try await bench.asked(connectorsLine).answer(try Wire.answer("connectors-list", seq: 52))
         await bench.until { bench.store.running == 1 }
-        #expect(bench.desk.requests.withLock { $0.filter { $0.hasSuffix("integrations") } }.isEmpty, "the phone never reads /v1/integrations")
+        #expect(bench.desk.requests.withLock { $0.filter { $0.hasSuffix("integrations") } }.isEmpty, "no app reads /v1/integrations")
         #expect(count(bench, connectorsLine) == 2 && count(bench, skillsLine) == 1 && count(bench, runnersLine) == 1 && count(bench, mineLine) == 1)
         bench.store.hideFoundations(token)
     }

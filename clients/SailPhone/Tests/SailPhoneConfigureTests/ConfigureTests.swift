@@ -34,8 +34,8 @@ import Testing
         let panel = ConfigurePanelModel(ConfigureScreen.facts(session.store, standing: AgentsStanding(admin: true, writes: true)))
         #expect(panel.rows.map(\.count) == ["2 online", "7", "4"], "the company's skills and the person's; the connectors")
         #expect(panel.rows.map(\.page.place) == [.compute, .skills, .connectors])
-        #expect(panel.spend.said == AgentWords.spend(4180, of: 12000) && panel.spend.share == 4180.0 / 12000.0)
-        #expect(panel.running.hold.act == .pauseAll)
+        #expect(panel.spend?.said == AgentWords.spend(4180, of: 12000) && panel.spend?.share == 4180.0 / 12000.0)
+        #expect(panel.running?.hold.act == .pauseAll)
         holds.disappear()
         holds.disappear()
         #expect(session.store.companyAgents == nil, "gone, it gives back its hold of the agents once")
@@ -45,7 +45,7 @@ import Testing
     @Test func aViewerIsOfferedNoHold() async {
         let session = await started()
         let panel = ConfigurePanelModel(ConfigureScreen.facts(session.store, standing: AgentsStanding(admin: false, writes: false)))
-        #expect(panel.running.hold.act == nil)
+        #expect(panel.running?.hold.act == nil)
         let unread = ConfigurePanelModel(ConfigureScreen.facts(session.store, standing: .unread("The server did not answer.")))
         #expect(unread.standingUnread == AgentWords.standingUnread + " The server did not answer.")
     }
@@ -88,8 +88,8 @@ import Testing
         #expect(page.sections.map(\.title) == [FoundationWords.company, FoundationWords.channels])
         let channels = page.sections.last?.rows ?? []
         #expect(channels.map(\.title) == ["Ops SharePoint", "Pricing API"])
-        #expect(channels.map(\.detail) == ["Microsoft 365 · # infra", "An API, over HTTP · # app"])
-        #expect(channels.map(\.note) == ["Sign in again", nil])
+        #expect(channels.map(\.detail) == ["Microsoft 365 · # infra · Its sign-in ended", "An API, over HTTP · # app"])
+        #expect(channels.map(\.note) == ["Needs you", nil])
         #expect(page.sections.first?.rows.map(\.title) == ["Google Workspace", "Stripe"], "the company's connectors, no integration among them")
         #expect(FoundationScreen.watched(.connectors) == [.connectors, .me] && FoundationScreen.watched(.compute) == .runners)
         let machines = FoundationScreen.drawn(.compute, session.store.foundations, finding: "").sections.flatMap(\.rows)

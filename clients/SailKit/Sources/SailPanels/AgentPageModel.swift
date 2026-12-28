@@ -4,7 +4,7 @@ import SailDesign
 import SailSession
 
 /// One company agent's page (`AgentsFacts` and its runs drawn), its detail behind one tap: a head (its tile, its name, what runs it,
-/// where it stands); **Now**, the thread it works in; **Schedule**, every rule that wakes it in plain words and when it runs next;
+/// where it stands); **Now**, the thread it works in; **Triggers**, every rule that wakes it in plain words and when it runs next;
 /// **Recent runs**, newest first, each with its result, when, how long, and its cost where an API key paid; **Spend today**, with its
 /// cap; and the acts the person may take, absent (not dimmed) where they may not: Resume while it is paused, else Run now and Pause. Only what the wire says is said.
 public struct AgentPageModel: Equatable, Sendable {

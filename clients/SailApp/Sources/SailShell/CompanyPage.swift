@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SailAPI
 import SailControls
+import SailDesign
 import SailLook
 import SailPanels
 import SwiftUI
@@ -143,16 +144,76 @@ struct CompanyPageView: View {
     let people: ConfigureRead<People>
 
     var body: some View {
-        PageFrame(ConfigureWords.company) {
+        PageFrame(FoundationWords.company) {
             PageSection(CompanyWords.name, note: shell.admin ? nil : CompanyWords.adminsChange) {
                 CompanyNameRow(shell: shell, model: model)
             }
             PageSection(CompanyWords.logo, note: shell.admin ? CompanyWords.logoNote : nil) {
                 CompanyLogoRow(shell: shell, model: model)
             }
-            ReadSection(page: .company, title: ConfigureWords.people, read: people, empty: ConfigureWords.noPeople, rows: ConfigureRows.people)
+            PeopleSection(read: people)
         }
         .fileImporter(isPresented: $model.choosingFile, allowedContentTypes: [.image]) { model.chose($0) }
+    }
+}
+
+/// The company's people under People, each by name with their handle and role; a skeleton of them while they are read, the notice
+/// that there are none or why they could not be read, with Try again where asking again may mend it; a later read's failure said
+/// over the rows.
+struct PeopleSection: View {
+    let read: ConfigureRead<People>
+    /// The skeleton of this read showed, so what takes its place fades in.
+    @State private var arrived = false
+
+    var body: some View {
+        let title = ConfigureWords.people
+        switch read.shows {
+        case .reading:
+            PageSection(title) {
+                Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, identifier: ShellIDs.configureLoader(.company)) { arrived = true }
+                    .onDisappear { DispatchQueue.main.async { arrived = false } }
+            }
+        case let .failed(error):
+            PageNotice(title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
+                .transition(Kit.arrival(arrived))
+        case let .read(body, failed):
+            if let failed {
+                Kit.Banner(.error, title: ConfigureWords.cannotRead(title), sentence: failed.description) {
+                    if let again = Self.again(failed) { Kit.Button(again, size: .small, action: read.read) }
+                }
+                .accessibilityIdentifier(ShellIDs.configureNote(.company))
+            }
+            let listed = Self.rows(body)
+            if listed.isEmpty {
+                PageNotice(title: ConfigureWords.noPeople.title, words: ConfigureWords.noPeople.words).transition(Kit.arrival(arrived))
+            } else {
+                PageSection(title) {
+                    PageList(listed) { ShellIDs.configureRow(.company, $0) }.transition(Kit.arrival(arrived))
+                }
+            }
+        }
+    }
+
+    /// The people being read: three of their rows under People.
+    static var reading: [SkeletonRow] {
+        Array(repeating: .page(glyph: false), count: 3)
+    }
+
+    /// Try again, where asking again may mend what failed.
+    private static func again(_ error: SailError) -> String? {
+        error.mayTryAgain ? Said.tryAgain : nil
+    }
+
+    /// A person of the company: their name, their handle, and their role as one capitalised word (``ConfigureWords/role(_:)``), one
+    /// the app does not know of too.
+    static func rows(_ body: People) -> [PageRowFacts] {
+        body.people.map { person in
+            let role = switch person.role {
+            case let .known(role): role.rawValue
+            case let .unknown(word): word
+            }
+            return PageRowFacts(id: person.id, title: person.name, detail: person.handle, note: ConfigureWords.role(role))
+        }
     }
 }
 

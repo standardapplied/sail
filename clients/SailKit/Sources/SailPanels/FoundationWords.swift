@@ -5,7 +5,7 @@ import SailAPI
 /// there, each once; what the Mac's Configure says, said alike.
 public enum FoundationWords {
     public static let configure = "Configure", company = "Company", agents = "Agents"
-    public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment"
+    public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment", environments = "Environments"
     public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
     public static let yours = "Yours", channels = "Channels"
     /// What a page lists, as its loader and its failure name them: "Reading the machines", "Sail can’t read the connectors."
@@ -15,12 +15,15 @@ public enum FoundationWords {
     public static let auto = "Auto", everyChannel = "Every channel takes it"
     public static let overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
-    public static let signInAgain = "Sign in again"
+    /// A connector whose grant lapsed: it needs the person, and why, as a state (its Sign in again comes with its own slice).
+    public static let needsYou = "Needs you", signInEnded = "Its sign-in ended"
     public static let running = "Agents are running", findSkill = "Find a skill"
     public static let noCompute = "No machines yet", noSkills = "No skills yet", noConnectors = "No connectors yet"
     public static let noComputeSaid = "Cloud servers and your Macs that run the work show here."
     public static let noSkillsSaid = "Skills an admin adds are offered to the company’s agents."
     public static let noConnectorsSaid = "Connectors an admin adds connect the company’s agents to other tools."
+    /// What a skill's page says where the skill is gone.
+    public static let skillGone = "This skill is gone", skillGoneSaid = "It was deleted on the server."
     public static let waitingOn = "Waiting for the server", tryAgain = "Try again"
     public static let between = " · "
     /// A channel's Environment, read on the phone and changed on the Mac.
@@ -70,12 +73,12 @@ public enum FoundationWords {
         }
     }
 
-    /// A connector's state, at its row's end: nothing while it is connected, Sign in again once its grant lapsed, one the app does not
+    /// A connector's state, at its row's end: nothing while it is connected, Needs you once its grant lapsed, one the app does not
     /// know of capitalised ("Disabled").
     public static func status(_ status: Open<Connector.Status>) -> String? {
         switch status {
         case .known(.connected): nil
-        case .known(.needsReauth): signInAgain
+        case .known(.needsReauth): needsYou
         case let .unknown(word): told(word)
         }
     }

@@ -5,33 +5,6 @@ import SailPanels
 import SailPhoneSession
 import SailSession
 
-/// What the person may do, as the server says it of their sign-in (`whoami.capabilities`): change the company (an admin), and write at
-/// all (a viewer may not). A client gates what it offers on these, never on a role it maps to powers itself.
-public struct AgentsStanding: Equatable, Sendable {
-    public var admin: Bool
-    public var writes: Bool
-    /// Why the sign-in's capabilities could not be read: nothing is offered, and the page says why.
-    public var unread: String?
-
-    public init(admin: Bool, writes: Bool, unread: String? = nil) {
-        self.admin = admin
-        self.writes = writes
-        self.unread = unread
-    }
-
-    /// Of `whoami`: nothing it does not name; a person not read yet may do nothing.
-    public init(_ whoami: Whoami?) {
-        let capabilities = whoami?.capabilities ?? []
-        admin = capabilities.contains(.known(.admin))
-        writes = capabilities.contains(.known(.write))
-    }
-
-    /// Of a sign-in whose capabilities could not be read, saying why in `words`.
-    public static func unread(_ words: String) -> Self {
-        Self(admin: false, writes: false, unread: words)
-    }
-}
-
 /// The Agents page's and an agent's page's model: the shared ``AgentsPanelModel`` and ``AgentPageModel`` drawn from the phone's
 /// session. It listens to the kinds of change they are drawn from (`agents`, `me`, `connection`, `people` for the person's standing,
 /// and `threads` for what a working agent's desk is doing) and no other, so an agent's words arriving draw nothing here; a change of
@@ -59,7 +32,7 @@ final class AgentsFeed {
     /// Reads the person's sign-in again (their role may have changed), then draws again.
     @ObservationIgnored private let refreshStanding: @MainActor () async -> Void
     @ObservationIgnored private var subscription: Subscription?
-    @ObservationIgnored private var wasLive = true
+    @ObservationIgnored private var rereads = AgentsRereads()
     /// The tokens of the holds this page took, which it alone gives back.
     @ObservationIgnored private var holds: (agents: Int?, runs: Int?) = (nil, nil)
     /// How many times the model was drawn again from the store, which a test reads.
@@ -105,15 +78,9 @@ final class AgentsFeed {
     }
 
     private func heard(_ changed: SessionStore.Changed) {
-        if changed.contains(.connection) {
-            let live = store.connection == .live
-            if live, !wasLive {
-                store.readAgentsAgain()
-                rereadStanding()
-            }
-            wasLive = live
-        }
-        if changed.contains(.people) { rereadStanding() }
+        let asked = rereads.heard(changed, live: store.connection == .live)
+        if asked.everything { store.readAgentsAgain() }
+        if asked.standing { rereadStanding() }
         if changed == .threads, desks() == drawnDesks { return }
         redraw()
     }
@@ -142,39 +109,17 @@ final class AgentsFeed {
         }
     }
 
-    /// What the models are drawn from, as the store holds it: the desks looked up only for the agents that keep one and work (or whose
-    /// page this is), in their own channel's threads; the names only of the people an agent waits on, from its channel's members held.
+    /// What the models are drawn from, as the store holds it: the kit's one reading, the desks looked up only for the agents that keep
+    /// one and work (or whose page this is), the names only of the people an agent waits on.
     func facts() -> AgentsFacts {
-        var facts = AgentsFacts()
-        let list = store.companyAgents?.list
-        facts.agents = list
-        facts.agentsFailed = store.companyAgents.flatMap { if case let .failed(error) = $0 { error } else { nil } }
-        facts.routines = store.routines?.value
-        facts.routinesFailed = store.routines?.failure
-        facts.me = store.me
-        let standing = standing()
-        (facts.admin, facts.writes, facts.standingUnread) = (standing.admin, standing.writes, standing.unread.map { AgentWords.standingUnread + " " + $0 })
-        facts.now = now()
-        facts.desks = desks()
-        for agent in list?.companyAgents ?? [] {
-            guard let owner = agent.needsSignInBy, owner != store.me?.person.id else { continue }
-            if let name = store.members[agent.channelID]?.first(where: { $0.id == owner })?.name { facts.names[owner] = name }
-        }
-        facts.schedules = schedules.words(for: facts.routines, calendar: facts.calendar)
-        for routine in store.agentWrites.keys {
-            if let outcome = store.outcome(ofAgent: routine) { facts.outcomes[routine] = outcome }
-        }
-        facts.companyHold = store.companyHold
-        return facts
+        let one: String? = if case let .one(id) = page { id } else { nil }
+        return AgentsFacts(store: store, standing: standing(), page: one, schedules: &schedules, now: now())
     }
 
     /// The desks the page draws: of the agents that work, or of the agent whose page this is.
     private func desks() -> [String: ChannelThread] {
-        var desks: [String: ChannelThread] = [:]
-        for agent in store.companyAgents?.list?.companyAgents ?? [] where agent.threadID != nil && (page == .one(agent.id) || agent.status == .known(.working)) {
-            if let desk = store.threads[agent.channelID]?.first(where: { $0.id == agent.threadID }) { desks[desk.id] = desk }
-        }
-        return desks
+        let one: String? = if case let .one(id) = page { id } else { nil }
+        return AgentsFacts.desks(of: store.companyAgents?.list?.companyAgents ?? [], in: store.threads, page: one)
     }
 
     // MARK: Acts
