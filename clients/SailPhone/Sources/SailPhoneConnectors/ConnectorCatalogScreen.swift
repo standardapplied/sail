@@ -116,8 +116,7 @@ struct ConnectorAddScreen: View {
                 .task { await read() }
             }
         }
-        .onOpenURL { url in Task { await signIn.open(url) } }
-        .onDisappear { signIn.cancel() }
+        .onDisappear { signIn.pageWentAway() }
     }
 
     private func read() async {
@@ -180,19 +179,9 @@ struct ConnectorAddScreen: View {
             .onPage(top: Look.Space.xl)
         }
         if let notSetUp = setup.notSetUpSaid {
-            VStack(alignment: .leading, spacing: Look.Space.m) {
-                Text(notSetUp).sailText(.body).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
-                if setup.setsUp, case let .known(provider) = setup.plugin.provider {
-                    RowButton(ConnectorWords.setUp) { shell?.push(.configure(.oauthApp(provider.rawValue))) }
-                        .accessibilityIdentifier("connector-add-set-up")
-                }
-            }
-            .padding(TouchCard.lead)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(look.surface), in: TouchCard.shape)
-            .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-            .onPage(top: Look.Space.xl)
-            .accessibilityIdentifier("connector-add-not-set-up")
+            TouchCardGroup(ruleInset: TouchCard.lead) { notSetUpContent(notSetUp, setup: setup) }
+                .onPage(top: Look.Space.xl)
+                .accessibilityIdentifier("connector-add-not-set-up")
         } else {
             PagePrimary(
                 words: ConnectorWords.signIn(to: setup.plugin.name), busy: signIn.stage.busy, busyWords: ConnectorWords.signingIn, enabled: setup.starts, id: "connector-add-sign-in",
@@ -202,6 +191,19 @@ struct ConnectorAddScreen: View {
             if case let .refused(words) = signIn.stage { PageNote(words: words, error: true).accessibilityIdentifier("connector-add-refused") }
             PageNote(words: ConnectorWords.keptOnServerSignIn)
         }
+    }
+
+    /// That the provider's OAuth app is not set up, and for an admin its page.
+    private func notSetUpContent(_ notSetUp: String, setup: ConnectorSignInSetup) -> some View {
+        VStack(alignment: .leading, spacing: Look.Space.m) {
+            Text(notSetUp).sailText(.body).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
+            if setup.setsUp, case let .known(provider) = setup.plugin.provider {
+                RowButton(ConnectorWords.setUp) { shell?.push(.configure(.oauthApp(provider.rawValue))) }
+                    .accessibilityIdentifier("connector-add-set-up")
+            }
+        }
+        .padding(TouchCard.lead)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func begin() {

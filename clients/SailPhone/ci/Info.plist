@@ -37,17 +37,6 @@
 	<array>
 		<string>arm64</string>
 	</array>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>@IDENTIFIER@.oauth</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>sail</string>
-			</array>
-		</dict>
-	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sail connects to your server on your private network.</string>
 	<key>NSAppTransportSecurity</key>

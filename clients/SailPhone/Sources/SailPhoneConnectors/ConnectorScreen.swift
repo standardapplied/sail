@@ -25,6 +25,10 @@ struct ConnectorScreen: View {
     @State private var policyWrite: ToolPolicyWrite?
     @State private var test = ConnectorTestState.idle
     @State private var picking: ConnectorPageModel.ToolRow?
+    /// The page as it was drawn when a tool's pick opened: what someone else changed since is judged against it.
+    @State private var pickedFrom: ConnectorPageModel?
+    /// A pick of a tool someone else changed since the page was drawn, waiting on the person's word to replace theirs.
+    @State private var replacing: Replacing?
     @State private var asksDelete = false
     @State private var deleteRefusal: String?
     @State private var launched = false
@@ -53,9 +57,8 @@ struct ConnectorScreen: View {
         .onAppear { holds.appear() }
         .onDisappear {
             holds.disappear()
-            signIn.cancel()
+            signIn.pageWentAway()
         }
-        .onOpenURL { url in Task { await signIn.open(url) } }
         .accessibilityIdentifier("connector-page")
     }
 
@@ -91,7 +94,13 @@ struct ConnectorScreen: View {
         .sheet(item: $picking) { row in
             ChoiceSheet(
                 title: row.title, options: row.picks.map { .init(choice: $0, title: ConnectorWords.said($0)) }, chosen: row.policy, id: "connector-pick"
-            ) { policy in pick(row.id, policy, page: page) }
+            ) { policy in pick(row.id, policy, page: pickedFrom ?? page) }
+        }
+        .confirmationDialog(replacing?.who ?? "", isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), titleVisibility: .visible) {
+            Button(ConnectorWords.replace, role: .destructive) { if let replacing { send(replacing.tool, replacing.policy, replacing.change) } }
+            Button("Cancel", role: .cancel) { replacing = nil }
+        } message: {
+            Text(ConnectorWords.replaceAsk + " " + ConnectorWords.replaceSaid)
         }
         .confirmationDialog(ConnectorWords.deleteAsk, isPresented: $asksDelete, titleVisibility: .visible) {
             Button(ConnectorWords.delete, role: .destructive) { delete(page) }
@@ -116,8 +125,15 @@ struct ConnectorScreen: View {
         if let foot = page.foot { PageNote(words: foot).padding(.top, Look.Space.xs) }
     }
 
-    /// Needs you, in flare, with why; Sign in again for one who manages it, busy in place, what was said of it under it.
+    /// Needs you, in flare, with why; Sign in again for one who manages it, busy in place, what was said of it under it. The shared
+    /// card holds it.
     private func needsYou(_ page: ConnectorPageModel, writing: Bool) -> some View {
+        TouchCardGroup(ruleInset: TouchCard.lead) { needsYouContent(page, writing: writing) }
+            .onPage()
+            .accessibilityIdentifier("connector-needs-you")
+    }
+
+    private func needsYouContent(_ page: ConnectorPageModel, writing: Bool) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                 NeedsYouWords().sailText(.label.weighted(.semibold))
@@ -136,10 +152,6 @@ struct ConnectorScreen: View {
         }
         .padding(TouchCard.lead)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(look.surface), in: TouchCard.shape)
-        .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-        .onPage()
-        .accessibilityIdentifier("connector-needs-you")
     }
 
     @ViewBuilder private func toolRow(_ row: ConnectorPageModel.ToolRow, manages: Bool, writing: Bool) -> some View {
@@ -147,7 +159,10 @@ struct ConnectorScreen: View {
             EmptyView()
         }
         if manages {
-            Button { picking = row } label: {
+            Button {
+                pickedFrom = model(session.store)
+                picking = row
+            } label: {
                 label.overlay(alignment: .trailing) {
                     if row.busy { ProgressView().controlSize(.small).padding(.trailing, TouchCard.trail + Look.Space.l) }
                 }
@@ -170,7 +185,7 @@ struct ConnectorScreen: View {
                 }
                 if page.manages {
                     Button { runTest() } label: {
-                        TouchCardRow(ConnectorWords.test, value: page.test == .testing ? ConnectorWords.testing : nil, opens: page.test != .testing)
+                        TouchCardRow(ConnectorWords.test, value: page.test == .testing ? ConnectorWords.testing : nil)
                     }
                     .buttonStyle(TouchCardPress())
                     .disabled(page.test == .testing || writing)
@@ -201,8 +216,25 @@ struct ConnectorScreen: View {
         .accessibilityIdentifier("connector-more")
     }
 
+    /// A pick, judged against the page as it was drawn when the pick opened and the connector as the store holds it now.
     private func pick(_ tool: String, _ policy: ToolPolicy, page: ConnectorPageModel) {
-        guard let change = page.change(tool, to: policy, writing: session.store.writing(connector: id)), let connector = page.connector else { return }
+        pickedFrom = nil
+        switch page.pick(tool, to: policy, writing: session.store.writing(connector: id), fresh: held()) {
+        case let .send(change)?: send(tool, policy, change)
+        case let .asks(who, change)?: replacing = Replacing(who: who, tool: tool, policy: policy, change: change)
+        case nil: break
+        }
+    }
+
+    /// The connector as the store holds it now.
+    private func held() -> Connector? {
+        let foundations = session.store.foundations
+        return foundations.connectors?.value?.first { $0.id == id } ?? foundations.personalConnectors?.value?.first { $0.id == id }
+    }
+
+    private func send(_ tool: String, _ policy: ToolPolicy, _ change: ConnectorChange) {
+        replacing = nil
+        guard let connector = held() else { return }
         policyWrite = ToolPolicyWrite(tool: tool, policy: policy)
         Task {
             let answer = await session.store.changeConnector(id, change, personal: connector.personal)
@@ -215,8 +247,7 @@ struct ConnectorScreen: View {
     }
 
     private func runTest() {
-        guard let connector = session.store.foundations.connectors?.value?.first(where: { $0.id == id }) ?? session.store.foundations.personalConnectors?.value?.first(where: { $0.id == id })
-        else { return }
+        guard let connector = held() else { return }
         test = .testing
         Task {
             let answer = await session.store.testConnector(id, personal: connector.personal)
@@ -252,4 +283,12 @@ struct ConnectorScreen: View {
         if launch.asksDelete { asksDelete = true }
         if launch.signsIn, page.signsInAgain { signInAgain(page) }
     }
+}
+
+/// A pick of a tool someone else changed since the page was drawn: who changed it, and what is sent once the person says replace.
+private struct Replacing: Equatable {
+    let who: String
+    let tool: String
+    let policy: ToolPolicy
+    let change: ConnectorChange
 }
