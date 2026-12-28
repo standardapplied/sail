@@ -5,6 +5,7 @@ import SailPanels
 import SailPhoneComputer
 import SailPhoneSession
 import SailPhoneShell
+import SailTouchEditor
 import SailTouchLook
 import SwiftUI
 
@@ -255,7 +256,7 @@ struct KnowledgeEditScreen: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), action: save)
+                SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && MarkdownEditing.sends(editing), identifier: "knowledge-save", action: save)
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -335,7 +336,7 @@ struct KnowledgeEditScreen: View {
             draft.wrappedValue?.touch()
         }
         made.saves = { [draft = $draft, editing = made] in
-            guard draft.wrappedValue?.saves == true, Self.sends(editing) else { return }
+            guard draft.wrappedValue?.saves == true, MarkdownEditing.sends(editing) else { return }
             save()
         }
         made.returned = { [draft = $draft] words in draft.wrappedValue?.returned(to: words) }
@@ -343,7 +344,7 @@ struct KnowledgeEditScreen: View {
         let dress = MarkdownDress(look: look, traits: UITraitCollection.current)
         Task {
             await made.open(words, dress: dress)
-            if launch.typed == nil || launch.select != nil { made.view.becomeFirstResponder() }
+            if launch.typed == nil || launch.select != nil { made.focus() }
             if let select = launch.select { made.select(select) }
             if launch.styles { made.stylesShown = true }
             if launch.linking { made.perform(.link) }
@@ -389,13 +390,8 @@ struct KnowledgeEditScreen: View {
         if draft?.notice != nil { asksReplace = true } else { send() }
     }
 
-    /// Whether a save may read the words: never from a Markdown editor still opening, whose text view holds nothing yet.
-    static func sends(_ editing: MarkdownEditing?) -> Bool {
-        editing?.opened ?? true
-    }
-
     private func send() {
-        guard var held = draft, Self.sends(editing), let client = hub.reach() else { return }
+        guard var held = draft, MarkdownEditing.sends(editing), let client = hub.reach() else { return }
         if held.changed, let words = editing?.text ?? plain?.text { held.text = words }
         let write = held.save()
         draft = held
@@ -453,67 +449,5 @@ struct KnowledgeEditScreen: View {
     /// The read an editor opens: the file exactly as stored, so a save of it changes nothing the person did not touch.
     static func reading(_ file: String) -> Endpoint<KnowledgeRead> {
         .exactKnowledgeFile(file)
-    }
-}
-
-/// What the shell asks of the editor (``UnsavedWork``): its page, whether it holds words not saved, and the ask, with the leave the
-/// person's Discard goes on with.
-@MainActor
-final class EditWatcher: UnsavedWork {
-    var page = PhoneDestination.home
-    var holds: @MainActor () -> Bool = { false }
-    var ask: @MainActor (_ leave: @escaping @MainActor () -> Void) -> Void = { _ in }
-    var leave: (@MainActor () -> Void)?
-
-    var holdsUnsaved: Bool {
-        holds()
-    }
-
-    func askToLeave(_ leave: @escaping @MainActor () -> Void) {
-        ask(leave)
-    }
-}
-
-/// Undo or Redo in the bar, at a bar glyph's size.
-private struct EditGlyph: View {
-    let symbol: Symbol
-
-    var body: some View {
-        Image(systemName: symbol.rawValue)
-            .font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium))
-            .imageScale(.large)
-    }
-}
-
-/// The editor's save: a filled ink circle with a check, a finger's size; busy, the spinner in place of the check; quiet (dimmed, and
-/// not pressable) until there is something to save.
-private struct SaveDisc: View {
-    let busy: Bool
-    let ready: Bool
-    let action: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color(look.inverse))
-                if busy {
-                    ProgressView().controlSize(.small).tint(Color(look.onInverse))
-                } else {
-                    Image(systemName: Symbol.check.rawValue)
-                        .sailSymbol(.l, weight: .semibold)
-                        .foregroundStyle(Color(look.onInverse))
-                }
-            }
-            .frame(width: Look.Size.bar, height: Look.Size.bar)
-            .opacity(ready || busy ? 1 : Look.dim)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(ready && !busy)
-        .tip(KnowledgeWords.save)
-        .accessibilityAddTraits(ready && !busy ? [] : .isStaticText)
-        .accessibilityLabel(busy ? KnowledgeWords.saving : KnowledgeWords.save)
-        .accessibilityIdentifier("knowledge-save")
     }
 }

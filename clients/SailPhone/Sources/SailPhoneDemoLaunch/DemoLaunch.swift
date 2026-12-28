@@ -9,6 +9,7 @@ import SailPhoneComputer
 import SailPhoneComputerDemo
 import SailPhoneInbox
 import SailPhoneKnowledge
+import SailTouchEditor
 import SailPhoneSession
 import SailPhoneSessionDemo
 import SailPhoneShell

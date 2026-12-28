@@ -25,6 +25,7 @@ let package = Package(
         .library(name: "SailPhoneComposition", targets: ["SailPhoneComposition"]),
         .library(name: "SailPhoneComputer", targets: ["SailPhoneComputer"]),
         .library(name: "SailPhoneKnowledge", targets: ["SailPhoneKnowledge"]),
+        .library(name: "SailTouchEditor", targets: ["SailTouchEditor"]),
         .executable(name: "SailPhone", targets: ["SailPhone"]),
         // The demo: the same app on the server's recorded wire, for the simulator's frames. A target named "…Demo…" is the
         // demo's, and ci/demo-free holds the SailPhone product apart from every one of them.
@@ -125,7 +126,13 @@ let package = Package(
                 "SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailPhoneComputer", "SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"),
                 kit("SailDesign"), kit("SailPanels"), kit("SailSession"),
                 kit("SailVT"),
+                "SailTouchEditor",
             ],
+            swiftSettings: strict
+        ),
+        .target(
+            name: "SailTouchEditor",
+            dependencies: ["SailPhoneShell", "SailTouchChat", "SailTouchLook", kit("SailDesign"), kit("SailPanels"), kit("SailVT")],
             swiftSettings: strict
         ),
         .target(
@@ -153,6 +160,7 @@ let package = Package(
                 "SailPhoneConfigure",
                 "SailPhoneComputer", "SailPhoneComputerDemo",
                 "SailPhoneKnowledge",
+                "SailTouchEditor",
             ],
             swiftSettings: strict
         ),
@@ -240,6 +248,11 @@ let package = Package(
                 kit("SailDesign"),
                 "SailPhoneShellDemo",
             ],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "SailTouchEditorTests",
+            dependencies: ["SailTouchEditor", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailPanels")],
             swiftSettings: strict
         ),
         .testTarget(

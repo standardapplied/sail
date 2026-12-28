@@ -2,6 +2,7 @@ import SailAPI
 import SailPanels
 import SailPhoneSession
 import SailPhoneShell
+import SailTouchEditor
 import SwiftUI
 
 /// What the one who composes the app asks Knowledge's pages to open with, for the demo's frames. The app itself asks nothing.

@@ -6,25 +6,43 @@ import UIKit
 
 /// One row of an editor's small menu: its glyph (none for a text style's row), its words, ticked where it is the one in force, and in
 /// the danger ink where it destroys.
-struct EditorMenuRow: Identifiable, Equatable {
-    let id: String
-    let symbol: Symbol?
-    let title: String
+public struct EditorMenuRow: Identifiable, Equatable {
+    public let id: String
+    public let symbol: Symbol?
+    public let title: String
     var ticked = false
     var destroys = false
     /// A text style's row, its words drawn in that style.
     var style: MarkdownStyle?
+
+    public init(id: String, symbol: Symbol?, title: String, ticked: Bool = false, destroys: Bool = false) {
+        self.id = id
+        self.symbol = symbol
+        self.title = title
+        self.ticked = ticked
+        self.destroys = destroys
+    }
+
+    init(id: String, symbol: Symbol?, title: String, ticked: Bool = false, style: MarkdownStyle?) {
+        self.init(id: id, symbol: symbol, title: title, ticked: ticked)
+        self.style = style
+    }
 }
 
 /// An editor's small menu, as drawn: a raised glass card of rows a finger tall, groups apart by space alone, the row in force ticked.
 /// The editor's More menu (under the bar's More) and its text styles (over the formatting bar's Aa).
-struct EditorMenu: View {
+public struct EditorMenu: View {
     let groups: [[EditorMenuRow]]
     let pick: (String) -> Void
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var rowHeight = EditorMenuMeasure.row
 
-    var body: some View {
+    public init(groups: [[EditorMenuRow]], pick: @escaping (String) -> Void) {
+        self.groups = groups
+        self.pick = pick
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: EditorMenuMeasure.apart) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in
                 VStack(alignment: .leading, spacing: 0) {

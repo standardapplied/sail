@@ -5,6 +5,7 @@ import SailPhoneComputer
 import SailPhoneSession
 import SailPhoneShell
 import SailTouchChat
+import SailTouchEditor
 import SailTouchLook
 import SwiftUI
 
@@ -228,7 +229,7 @@ struct KnowledgeFileScreen: View {
         switch read?.shown {
         case let .markdown(blocks)?:
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: KnowledgeGap.block) {
+                LazyVStack(alignment: .leading, spacing: MarkdownGap.block) {
                     ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in DocumentBlockView(block, first: index == 0).equatable() }
                     foot(inset: 0)
                 }
@@ -325,7 +326,3 @@ enum KnowledgeToastWords {
     }
 }
 
-/// The room between a document's blocks, as a message's.
-enum KnowledgeGap {
-    static let block = Look.Space.m
-}

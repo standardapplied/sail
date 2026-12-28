@@ -5,7 +5,7 @@ import SwiftUI
 /// The link sheet, fitted to what it asks: the address, focused, the words it links under it, and the primary (Add link, or Save
 /// link for one already there), disabled until an address is typed; for a link already there, Remove link under it, quiet. A
 /// reference link's address (its definition's) is shown, selectable, with a line saying where it is changed, and Done.
-struct MarkdownLinkSheet: View {
+public struct MarkdownLinkSheet: View {
     let ask: MarkdownLinkAsk
     /// The address answered (empty takes the link away), or nil where nothing is to change.
     let answer: (String?) -> Void
@@ -13,7 +13,7 @@ struct MarkdownLinkSheet: View {
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
 
-    init(ask: MarkdownLinkAsk, answer: @escaping (String?) -> Void) {
+    public init(ask: MarkdownLinkAsk, answer: @escaping (String?) -> Void) {
         self.ask = ask
         self.answer = answer
         _typed = State(initialValue: ask.address)
@@ -23,7 +23,7 @@ struct MarkdownLinkSheet: View {
         typed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
             Text(MarkdownWords.linkTitle).sailTitle(.heading).foregroundStyle(Color(look.text)).accessibilityAddTraits(.isHeader)
             if ask.editable { editable } else { reference }

@@ -9,12 +9,12 @@ import UIKit
 /// insert-delete, autocorrection, spell check and capitals all off. It keeps the words as given, a CRLF or a final line break included;
 /// a change is told (`touched`), never compared, and the words are read at a save.
 @MainActor
-final class PlainTextEditing: NSObject, UITextViewDelegate {
-    let view = UITextView()
+public final class PlainTextEditing: NSObject, UITextViewDelegate {
+    public let view = UITextView()
     /// The person typed something.
-    var touched: () -> Void = {}
+    public var touched: () -> Void = {}
 
-    override init() {
+    override public init() {
         super.init()
         view.delegate = self
         view.smartQuotesType = .no
@@ -31,12 +31,12 @@ final class PlainTextEditing: NSObject, UITextViewDelegate {
     }
 
     /// The words as they stand.
-    var text: String {
+    public var text: String {
         view.text ?? ""
     }
 
     /// Opens `words` in the code face at the person's type size and the look's ink, at their top.
-    func open(_ words: String, look: Look, traits: UITraitCollection) {
+    public func open(_ words: String, look: Look, traits: UITraitCollection) {
         dress(look: look, traits: traits)
         view.text = words
         view.selectedRange = NSRange(location: 0, length: 0)
@@ -44,25 +44,29 @@ final class PlainTextEditing: NSObject, UITextViewDelegate {
     }
 
     /// The code face at the person's type size and the look's ink, the words untouched.
-    func dress(look: Look, traits: UITraitCollection) {
+    public func dress(look: Look, traits: UITraitCollection) {
         view.font = TouchFont.ui(TouchFont.mono(.code, size: TouchScale.scaled(TextStyle<TextFace.Mono>.code.size, traits: traits)))
         view.textColor = UIColor(look.text)
         view.tintColor = UIColor(look.text)
     }
 
-    func textViewDidChange(_: UITextView) {
+    public func textViewDidChange(_: UITextView) {
         touched()
     }
 }
 
 /// The plain editor's text view in a SwiftUI page, inset as the page's words are.
-struct PlainEditorView: UIViewRepresentable {
+public struct PlainEditorView: UIViewRepresentable {
     let editing: PlainTextEditing
 
-    func makeUIView(context _: Context) -> UITextView {
+    public init(editing: PlainTextEditing) {
+        self.editing = editing
+    }
+
+    public func makeUIView(context _: Context) -> UITextView {
         editing.view.textContainerInset = UIEdgeInsets(top: Look.Space.s, left: Look.Space.l, bottom: Look.Space.xxl, right: Look.Space.l)
         return editing.view
     }
 
-    func updateUIView(_: UITextView, context _: Context) {}
+    public func updateUIView(_: UITextView, context _: Context) {}
 }

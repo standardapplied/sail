@@ -8,25 +8,29 @@ import UIKit
 /// at the screen's foot over a hardware keyboard, whenever the text view has the keys. The text keeps room under its last line for
 /// the keyboard and the bar at every type size. (The page's own keyboard layout guide stood 62 pt under the keyboard's top in a page
 /// SwiftUI hosts under its bar, and the window's did not follow the keyboard there: the accessory is the system's own way.)
-struct MarkdownEditorView: UIViewRepresentable {
+public struct MarkdownEditorView: UIViewRepresentable {
     let editing: MarkdownEditing
+
+    public init(editing: MarkdownEditing) {
+        self.editing = editing
+    }
     @Environment(\.look) private var look
 
-    func makeUIView(context _: Context) -> MarkdownEditorHost {
+    public func makeUIView(context _: Context) -> MarkdownEditorHost {
         MarkdownEditorHost(editing: editing, bar: UIHostingController(rootView: AnyView(bar)))
     }
 
     /// The page's whole room, whatever the text and the bar would ask.
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView _: MarkdownEditorHost, context _: Context) -> CGSize? {
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView _: MarkdownEditorHost, context _: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
     }
 
     /// The page went: the bar let go of the editor and the text view of the bar, so nothing holds the editor round in a ring.
-    static func dismantleUIView(_ host: MarkdownEditorHost, coordinator _: ()) {
+    public static func dismantleUIView(_ host: MarkdownEditorHost, coordinator _: ()) {
         host.teardown()
     }
 
-    func updateUIView(_ host: MarkdownEditorHost, context _: Context) {
+    public func updateUIView(_ host: MarkdownEditorHost, context _: Context) {
         host.bar.rootView = AnyView(bar)
         host.tint(look)
         host.stack(height: MarkdownBarStack.height(editing, traits: host.traitCollection))
@@ -39,7 +43,7 @@ struct MarkdownEditorView: UIViewRepresentable {
 
 /// The UIKit side of ``MarkdownEditorView``.
 @MainActor
-final class MarkdownEditorHost: UIView {
+public final class MarkdownEditorHost: UIView {
     let editing: MarkdownEditing
     let bar: UIHostingController<AnyView>
     private let accessory: MarkdownBarAccessory
