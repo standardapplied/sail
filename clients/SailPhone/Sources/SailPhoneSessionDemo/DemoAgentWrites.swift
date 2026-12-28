@@ -43,9 +43,11 @@ public struct DemoAgentWrites: DemoScript {
     static let instant = Date(timeIntervalSince1970: 1_798_000_000)
 
     public func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
-        let parts = (request.path.split(separator: "?").first.map(String.init) ?? request.path).split(separator: "/").map(String.init)
+        let path: Substring = request.path.split(separator: "?").first ?? Substring(request.path)
+        let parts: [String] = path.split(separator: "/").map { (part: Substring) -> String in String(part) }
         guard parts.count >= 2, parts[1] == "routines" else { return nil }
-        let body = (request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        var body: [String: Any] = [:]
+        if let data = request.body, let read = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { body = read }
         switch (request.method, parts.count) {
         case (.get, 3) where parts[2] == Self.deal: return Self.json(settings())
         case (.get, 4) where parts[2] == Self.deal && parts[3] == "triggers": return Self.json(RoutineTriggers(triggers: Self.triggers))
