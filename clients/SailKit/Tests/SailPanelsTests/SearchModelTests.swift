@@ -452,6 +452,15 @@ import Testing
         #expect(shown.count(.all) == shown.threads.count + shown.messages.count + shown.people.count + 1)
     }
 
+    /// All's knowledge is whole as the server's `more.knowledge` says, where it says it, not from how many came.
+    @Test func allsKnowledgeIsWholeAsTheServersMoreSays() {
+        let key = SearchModel.Key(query: "globex", scope: .all, channel: nil)
+        let hit = SearchKnowledge(id: "knw_1", scope: .known(.company), path: "a.md", sizeBytes: 1, lineCount: 1, revision: 1, updatedBy: "fde_1", updatedAt: Date(timeIntervalSince1970: 0), snippet: "Globex")
+        #expect(SearchModel.Results(key: key, knowledge: [hit], more: SearchResults.More(knowledge: true)).whole(.knowledge) == false)
+        #expect(SearchModel.Results(key: key, knowledge: [hit, hit, hit, hit], more: SearchResults.More(knowledge: false)).whole(.knowledge) == true)
+        #expect(SearchModel.Results(key: key, knowledge: [hit]).whole(.knowledge) == true)
+    }
+
     @Test func resultsOfKnowledgeAloneAreNotEmpty() throws {
         let key = SearchModel.Key(query: "globex", scope: .knowledge, channel: nil)
         let hit = SearchKnowledge(

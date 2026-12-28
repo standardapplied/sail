@@ -65,11 +65,13 @@ public final class SearchModel {
         /// search page asks the Artifacts scope for its own, so none of its counts or sections read these.
         public internal(set) var artifactHits: [SearchArtifact]
         public internal(set) var knowledge: [SearchKnowledge]
+        /// Whether the server said more of each kind are left past what it gave, where it said (`more`, WIRE.md 4zp T3, 4zx).
+        public internal(set) var more: SearchResults.More?
         public internal(set) var next: String?
 
         public init(
             key: Key, threads: [SearchThread] = [], messages: [SearchMessage] = [], people: [SearchPerson] = [], artifacts: [Artifact] = [],
-            artifactHits: [SearchArtifact] = [], knowledge: [SearchKnowledge] = [], next: String? = nil
+            artifactHits: [SearchArtifact] = [], knowledge: [SearchKnowledge] = [], more: SearchResults.More? = nil, next: String? = nil
         ) {
             self.key = key
             self.threads = threads
@@ -78,6 +80,7 @@ public final class SearchModel {
             self.artifacts = artifacts
             self.artifactHits = artifactHits
             self.knowledge = knowledge
+            self.more = more
             self.next = next
         }
 
@@ -85,9 +88,10 @@ public final class SearchModel {
             threads.isEmpty && messages.isEmpty && people.isEmpty && artifacts.isEmpty && knowledge.isEmpty
         }
 
-        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked; People, fewer
-        /// than the most the server gives, as it does not page them.
+        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked, or for knowledge
+        /// what the server's `more` says where it says it; People, fewer than the most the server gives, as it does not page them.
         public func whole(_ kind: Scope) -> Bool {
+            if key.scope == .all, kind == .knowledge, let more = more?.knowledge { return !more }
             if key.scope == .all { return count(kind) < SearchModel.allLimit }
             if kind == .people { return key.scope == kind && count(kind) < SearchModel.peopleLimit }
             return key.scope == kind && next == nil
@@ -398,7 +402,7 @@ public final class SearchModel {
         let found = try await client.send(.search(key.query, scope: scope, channel: key.channel, limit: limit, before: cursor))
         return Results(
             key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], artifactHits: found.artifacts, knowledge: found.knowledge,
-            next: scope.pages ? found.next : nil
+            more: found.more, next: scope.pages ? found.next : nil
         )
     }
 }
