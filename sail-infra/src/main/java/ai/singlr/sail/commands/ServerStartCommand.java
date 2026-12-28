@@ -16,7 +16,6 @@ import ai.singlr.sail.api.RoutineScheduler;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.SailOperations;
 import ai.singlr.sail.api.SessionAwareAuth;
-import ai.singlr.sail.api.SwitchPass;
 import ai.singlr.sail.api.TerminalTickets;
 import ai.singlr.sail.api.ThreadTurnsOnTheBox;
 import ai.singlr.sail.api.TokenAuth;
@@ -422,7 +421,6 @@ public final class ServerStartCommand implements Runnable {
                 "  @|green ✓|@ Refreshed sail helpers in " + refreshed + " running container(s)"));
       }
       shutdown.register(operations.cleanCutTemplateBuilds());
-      shutdown.register(SwitchPass.onTheBox(db, messaging, machines.people()).start());
       shutdown.register(environments.start());
       shutdown.register(defaultWarmer);
       defaultWarmer.start();

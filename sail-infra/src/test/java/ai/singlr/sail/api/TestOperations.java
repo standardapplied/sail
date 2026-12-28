@@ -33,11 +33,6 @@ class TestOperations implements Operations {
   }
 
   @Override
-  public SkillOperations skills() {
-    throw new UnsupportedOperationException();
-  }
-
-  @Override
   public LoginOperations logins() {
     throw new UnsupportedOperationException();
   }

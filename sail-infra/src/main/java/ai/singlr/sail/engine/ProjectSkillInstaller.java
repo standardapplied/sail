@@ -5,14 +5,12 @@
 
 package ai.singlr.sail.engine;
 
-import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -95,53 +93,8 @@ public final class ProjectSkillInstaller {
       """;
   private static final String STAMPED =
       "for d in \"$1\"/*/; do [ -f \"$d$2\" ] && basename \"$d\"; done; :";
-  private static final String UNSTAMPED =
-      "for d in \"$1\"/*/; do [ -f \"${d}"
-          + StageSkill.MANIFEST
-          + "\" ] && [ ! -f \"${d}"
-          + StageSkill.STAMP
-          + "\" ] && [ ! -f \"${d}"
-          + COMPANY_STAMP
-          + "\" ] && basename \"$d\"; done; :";
 
   private ProjectSkillInstaller() {}
-
-  /**
-   * What one install of a project's skills did: the names it installed (the project's valid folders
-   * and {@code spec-board}), for each folder skipped one sentence naming it and why, and for each
-   * installed skill the standard advises against, one sentence saying what it advises.
-   */
-  public record Report(List<String> installed, List<String> skipped, List<String> advised) {}
-
-  /**
-   * Installs {@code project}'s skills, as {@code skills} reads them now, and {@code spec-board} for
-   * {@code harness} into {@code container}, the project's own or its template: every valid folder
-   * whole and stamped, every stamped folder the project no longer holds removed, and every folder
-   * that is no skill skipped and reported.
-   */
-  public static Report installProject(
-      ShellExec shell, String project, String container, Harness harness, ProjectSkills skills)
-      throws IOException, InterruptedException, TimeoutException {
-    var held = new ArrayList<StageSkill>();
-    var skipped = new ArrayList<String>();
-    for (var folder : skills.all(project)) {
-      switch (folder) {
-        case ProjectSkills.Folder.Held found -> held.add(found.skill());
-        case ProjectSkills.Folder.Invalid invalid ->
-            skipped.add("skill folder '" + invalid.name() + "' skipped: " + invalid.why());
-      }
-    }
-    installAll(
-        shell,
-        container,
-        skillsDirOf(harness),
-        held,
-        (skill, file) -> skills.open(project, skill, file));
-    return new Report(
-        held.stream().map(StageSkill::name).toList(),
-        List.copyOf(skipped),
-        held.stream().flatMap(skill -> skill.advice().stream()).toList());
-  }
 
   /** The absolute skills directory of {@code harness} in a container, without a trailing slash. */
   public static String skillsDirOf(Harness harness) {
@@ -206,19 +159,6 @@ public final class ProjectSkillInstaller {
     }
   }
 
-  /**
-   * The skills someone made by hand in a harness's {@code skillsDir} ({@link #skillsDirOf}): each
-   * folder directly under it, not hidden, holding a {@code SKILL.md} and no stamp, under a name a
-   * skill can take, in name order. None when the folder does not exist.
-   */
-  public static List<String> local(ShellExec shell, String project, String skillsDir)
-      throws IOException, InterruptedException, TimeoutException {
-    return folders(shell, project, skillsDir, UNSTAMPED, "skills made by hand").stream()
-        .filter(StageSkill::isName)
-        .sorted()
-        .toList();
-  }
-
   /** The names of the folders stamped with {@code stampFile} under {@code skillsDir}. */
   private static List<String> stamped(
       ShellExec shell, String project, String skillsDir, String stampFile)
@@ -230,18 +170,6 @@ public final class ProjectSkillInstaller {
     if (!listed.ok()) {
       throw new IOException(
           "Failed to list the installed skills in " + project + ": " + listed.stderr());
-    }
-    return listed.stdout().lines().map(String::strip).filter(name -> !name.isEmpty()).toList();
-  }
-
-  private static List<String> folders(
-      ShellExec shell, String project, String skillsDir, String script, String what)
-      throws IOException, InterruptedException, TimeoutException {
-    var listed =
-        shell.exec(ContainerExec.asDevUser(project, List.of("sh", "-c", script, "sh", skillsDir)));
-    if (!listed.ok()) {
-      throw new IOException(
-          "Failed to list the " + what + " in " + project + ": " + listed.stderr());
     }
     return listed.stdout().lines().map(String::strip).filter(name -> !name.isEmpty()).toList();
   }

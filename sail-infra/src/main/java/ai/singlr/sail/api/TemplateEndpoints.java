@@ -51,17 +51,32 @@ final class TemplateEndpoints {
 
   ApiResponse save(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
+    var note = parseSaveNote(exchange);
+    return asked(personId, params, new TemplateEdits.Ask.Save(note));
+  }
+
+  static String parseSaveNote(HttpExchange exchange) throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var body = JsonBody.readMap(exchange);
     MessagingRequest.rejectUnknown(body, SAVE_FIELDS);
-    String note;
     try {
-      note = TemplateEdit.validateNote(MessagingRequest.optionalString(body, "note"));
+      return TemplateEdit.validateNote(MessagingRequest.optionalString(body, "note"));
     } catch (IllegalArgumentException refused) {
       throw ApiException.field(
           ErrorCode.INVALID_REQUEST, refused.getMessage(), "note", refused.getMessage(), refused);
     }
-    return asked(personId, params, new TemplateEdits.Ask.Save(note));
+  }
+
+  static String parseTakeOverFrom(HttpExchange exchange) throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var body = JsonBody.readMap(exchange);
+    MessagingRequest.rejectUnknown(body, TAKE_OVER_FIELDS);
+    return MessagingRequest.requireString(body, "from");
+  }
+
+  static void bare(HttpExchange exchange) throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
   }
 
   ApiResponse discard(String personId, HttpExchange exchange, Map<String, String> params)
@@ -72,13 +87,7 @@ final class TemplateEndpoints {
 
   ApiResponse takeOver(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var body = JsonBody.readMap(exchange);
-    MessagingRequest.rejectUnknown(body, TAKE_OVER_FIELDS);
-    return asked(
-        personId,
-        params,
-        new TemplateEdits.Ask.TakeOver(MessagingRequest.requireString(body, "from")));
+    return asked(personId, params, new TemplateEdits.Ask.TakeOver(parseTakeOverFrom(exchange)));
   }
 
   /**
@@ -92,7 +101,7 @@ final class TemplateEndpoints {
     var asked = MessagingRequest.terminalTicket(JsonBody.readMap(exchange));
     var typed = environments.typed(personId, params.get("channel"));
     var door = terminal.orElseThrow(TerminalTickets::notOffered);
-    environments.resumed(personId, params.get("channel"), typed.value());
+    environments.resumed(personId, typed.value());
     return MessagingViews.ticket(
         ThreadComputers.seated(
             door,
@@ -122,10 +131,5 @@ final class TemplateEndpoints {
     } catch (EnvironmentStore.NoEngine none) {
       throw new ApiException(ErrorCode.CONTAINER_ERROR, none.getMessage());
     }
-  }
-
-  private static void bare(HttpExchange exchange) throws IOException {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
   }
 }

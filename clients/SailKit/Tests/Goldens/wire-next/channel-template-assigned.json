@@ -1,0 +1,54 @@
+{
+  "request": {
+    "body": {
+      "template": "backend"
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000196/template"
+  },
+  "response": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000196",
+      "environment": {
+        "agents_found": [
+          "claude-code",
+          "codex",
+          "antigravity"
+        ],
+        "changed": {
+          "at": "2026-11-11T09:00:00.656Z",
+          "by": "fde_00000000000000000000000000000001"
+        },
+        "channel_id": "00000000-0000-7000-8000-000000000196",
+        "computer": {
+          "cpu": 4,
+          "disk": "50GB",
+          "memory": "8GB"
+        },
+        "may": {
+          "change": true,
+          "set_up": false,
+          "template": true
+        },
+        "repositories": [
+          {
+            "path": "backend",
+            "url": "https://github.com/acme/backend.git"
+          }
+        ],
+        "set_up": true,
+        "tag": "6514c668f00d",
+        "template": {
+          "stale": false,
+          "state": "unavailable"
+        }
+      },
+      "schema_version": 1,
+      "template": "backend"
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 200
+  }
+}

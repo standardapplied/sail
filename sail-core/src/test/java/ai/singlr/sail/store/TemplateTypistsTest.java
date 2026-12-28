@@ -63,11 +63,11 @@ class TemplateTypistsTest extends EnvironmentWorld {
   void nobodyTypesWhileTheBoxRunsAVerbOnTheEdit() {
     open();
     for (var phase : List.of(Phase.OPENING, Phase.SAVING, Phase.DISCARDING, Phase.TAKING_OVER)) {
-      db.execute("UPDATE template_edits SET phase = ?2 WHERE channel_id = ?1", app, phase.wire());
+      db.execute("UPDATE template_edits SET phase = ?2 WHERE project = ?1", "app", phase.wire());
 
       assertEquals(Optional.empty(), typists.typing(admin("erin"), "app"), phase.wire());
     }
-    db.execute("UPDATE template_edits SET phase = 'open' WHERE channel_id = ?1", app);
+    db.execute("UPDATE template_edits SET phase = 'open' WHERE project = ?1", "app");
     assertEquals(Optional.of(ERINS), typists.typing(admin("erin"), "app"));
   }
 
@@ -81,19 +81,19 @@ class TemplateTypistsTest extends EnvironmentWorld {
     assertFalse(typists.stillTyping(admin("erin"), "app"), "no edit is open");
     open();
     for (var phase : List.of(Phase.OPEN, Phase.SAVING, Phase.DISCARDING)) {
-      db.execute("UPDATE template_edits SET phase = ?2 WHERE channel_id = ?1", app, phase.wire());
+      db.execute("UPDATE template_edits SET phase = ?2 WHERE project = ?1", "app", phase.wire());
 
       assertTrue(typists.stillTyping(admin("erin"), "app"), phase.wire());
       assertFalse(typists.stillTyping(admin("ada"), "app"), "not another admin's: " + phase.wire());
     }
-    db.execute("UPDATE template_edits SET phase = 'taking_over' WHERE channel_id = ?1", app);
+    db.execute("UPDATE template_edits SET phase = 'taking_over' WHERE project = ?1", "app");
     assertFalse(typists.stillTyping(admin("erin"), "app"), "being taken over");
-    db.execute("UPDATE template_edits SET phase = 'open' WHERE channel_id = ?1", app);
+    db.execute("UPDATE template_edits SET phase = 'open' WHERE project = ?1", "app");
     assertFalse(typists.stillTyping(member("erin"), "app"), "no longer an admin");
     channels.removeMember(ada, app, erin);
     assertFalse(typists.stillTyping(admin("erin"), "app"), "removed from the channel");
     channels.addMember(ada, app, erin);
-    assertTrue(edits.closed(app, Phase.OPEN));
+    assertTrue(edits.closed("app", Phase.OPEN));
     assertFalse(typists.stillTyping(admin("erin"), "app"), "the edit closed");
   }
 
@@ -139,16 +139,19 @@ class TemplateTypistsTest extends EnvironmentWorld {
   void anEditorWhoNeverWasAMemberOfTheChannelIsNotUnseatedForNotBeingOne() {
     var finn = fdes.add("finn", "Finn", "finn@example.com", "admin").id();
     assertFalse(typists.unseated("app", acting), "no edit, nobody to unseat");
-    edits.reconcile(app, Seen.marked("finn", AT, true, true));
-    assertEquals(finn, edits.find(app).orElseThrow().editor());
+    edits.reconcile("app", Seen.marked("finn", AT, true, true));
+    assertEquals(finn, edits.find("app").orElseThrow().editor());
 
     assertFalse(typists.unseated("app", acting));
-    assertEquals(Optional.empty(), typists.typing(admin("finn"), "app"), "no member, no terminal");
+    assertEquals(
+        Optional.of(new Mark("finn", AT)),
+        typists.typing(admin("finn"), "app"),
+        "direct template edit is open to its admin editor without channel membership");
     acting = handle -> Optional.of(member(handle));
     assertTrue(typists.unseated("app", acting), "but one who is no admin any more is");
 
-    assertTrue(edits.closed(app, Phase.OPEN));
-    edits.reconcile(app, Seen.marked("ghost", AT, true, true));
+    assertTrue(edits.closed("app", Phase.OPEN));
+    edits.reconcile("app", Seen.marked("ghost", AT, true, true));
     assertFalse(typists.unseated("app", acting), "nobody the roster holds edits it");
   }
 
@@ -157,7 +160,7 @@ class TemplateTypistsTest extends EnvironmentWorld {
   }
 
   private void open() {
-    db.transaction(() -> edits.ask(app, erin, new Ask.Open(), AT));
-    edits.opened(app, ERINS);
+    db.transaction(() -> edits.ask("app", app, erin, new Ask.Open(), AT));
+    edits.opened("app", ERINS);
   }
 }

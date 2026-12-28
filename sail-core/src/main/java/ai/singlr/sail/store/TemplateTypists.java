@@ -52,15 +52,16 @@ public final class TemplateTypists {
   private static final String SEAT_SQL =
       """
       SELECT f.handle, COALESCE(f.status = 'active', 0),
-             CASE WHEN m.member_id IS NULL THEN 'NEVER' WHEN m.left_at IS NULL THEN 'MEMBER'
+             CASE WHEN e.channel_id IS NULL THEN 'MEMBER'
+                  WHEN m.member_id IS NULL THEN 'NEVER'
+                  WHEN m.left_at IS NULL THEN 'MEMBER'
                   ELSE 'LEFT' END,
              p.created_by, e.phase, e.mark_by, e.mark_since
       FROM template_edits e
-      JOIN channel_environments c ON c.channel_id = e.channel_id
-      JOIN projects p ON p.name = c.project
+      JOIN projects p ON p.name = e.project
       LEFT JOIN fdes f ON f.id = e.editor
       LEFT JOIN channel_members m ON m.channel_id = e.channel_id AND m.member_id = e.editor
-      WHERE c.project = ?1 AND e.editor IS NOT NULL""";
+      WHERE e.project = ?1 AND e.editor IS NOT NULL""";
 
   /** The phases of an edit its editor's running session stays in: its own verbs under way. */
   private static final Set<TemplateEdits.Phase> KEEPS_TYPING =

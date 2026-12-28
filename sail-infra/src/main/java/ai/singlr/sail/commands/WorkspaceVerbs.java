@@ -6,7 +6,6 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.api.OperationsFactory;
-import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.api.SessionYield;
 import ai.singlr.sail.api.WorkspaceDoors;
 import ai.singlr.sail.common.DateTimeUtils;
@@ -229,18 +228,9 @@ final class WorkspaceVerbs {
         name -> catalog.read(name).isPresent(),
         by,
         json ? ProvisionListener.NOOP : ConsoleProvisionListener.INSTANCE,
-        (into, tracker, listener) -> {
-          try (var operations = OperationsFactory.open()) {
-            TemplateBuild.provision(
-                    new ShellExecutor(dryRun),
-                    host,
-                    config,
-                    tokens,
-                    new ProjectSkills(operations::projectFiles),
-                    operator)
-                .into(into, tracker, listener);
-          }
-        },
+        (into, tracker, listener) ->
+            TemplateBuild.provision(new ShellExecutor(dryRun), host, config, tokens, operator)
+                .into(into, tracker, listener),
         dryRun);
   }
 

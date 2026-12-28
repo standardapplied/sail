@@ -207,6 +207,36 @@ class MigrateCommandTest {
     var path = Files.createDirectories(tempDir.resolve("before")).resolve("sail.db");
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
+      before.execute("DROP INDEX idx_threads_template");
+      before.execute("ALTER TABLE threads DROP COLUMN template");
+      before.execute("DROP TABLE template_edits");
+      before.execute(
+          """
+          CREATE TABLE template_edits (
+              channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+              editor TEXT,
+              since INTEGER NOT NULL,
+              phase TEXT NOT NULL
+                  CHECK (phase IN ('opening', 'open', 'saving', 'discarding', 'taking_over')),
+              note TEXT,
+              from_editor TEXT,
+              from_since INTEGER,
+              rested_at INTEGER,
+              mark_by TEXT,
+              mark_since INTEGER
+          ) WITHOUT ROWID""");
+      before.execute("DROP INDEX idx_channel_environments_project");
+      before.execute("DROP TABLE channel_environments");
+      before.execute(
+          """
+          CREATE TABLE channel_environments (
+              channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+              project TEXT NOT NULL UNIQUE,
+              shown TEXT,
+              shown_seq INTEGER NOT NULL DEFAULT 0,
+              template_current TEXT
+          ) WITHOUT ROWID""");
+      before.execute("DROP TABLE templates");
       before.execute("DROP INDEX idx_thread_computers_present");
       before.execute("ALTER TABLE thread_computers DROP COLUMN pin_local");
       before.execute("ALTER TABLE thread_computers DROP COLUMN keep_alive");

@@ -36,6 +36,8 @@ class ProjectLoaderTest {
 
     assertSame(ACME, loaded.config());
     assertEquals(ContainerState.Running.class, loaded.state().getClass());
+    assertSame(ACME, loader.loadRunning("acme").config());
+    assertSame(ACME, loader.loadCreated("acme").config());
   }
 
   @Test

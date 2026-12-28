@@ -786,40 +786,6 @@ class ProjectSkillInstallerTest {
   }
 
   @Test
-  void theSkillsMadeByHandAreTheVisibleUnstampedFoldersHoldingAManifestUnderASkillsName()
-      throws Exception {
-    installE2e();
-    for (var made : List.of("java", "zeta", ".hidden", "Not A Name", "no-manifest", "synced")) {
-      Files.createDirectories(skillsDir.resolve(made));
-    }
-    for (var made : List.of("java", "zeta", ".hidden", "Not A Name")) {
-      Files.writeString(skillsDir.resolve(made + "/SKILL.md"), "---\n");
-    }
-    Files.createDirectories(skillsDir.resolve("synced/inner"));
-    Files.writeString(skillsDir.resolve("synced/inner/SKILL.md"), "---\n");
-    Files.writeString(skillsDir.resolve("loose.md"), "not a folder\n");
-
-    assertEquals(
-        List.of("java", "zeta"),
-        ProjectSkillInstaller.local(container, PROJECT, skillsDir.toString()));
-    assertEquals(
-        List.of(),
-        ProjectSkillInstaller.local(container, PROJECT, home.resolve("none").toString()));
-  }
-
-  @Test
-  void aSkillsFolderThatCannotBeListedFailsSayingWhatWasBeingListed() {
-    var refusing = new ScriptedShellExecutor(new ShellExec.Result(1, "", "refused"));
-
-    var failed =
-        assertThrows(
-            IOException.class,
-            () -> ProjectSkillInstaller.local(refusing, PROJECT, skillsDir.toString()));
-
-    assertEquals("Failed to list the skills made by hand in acme: refused", failed.getMessage());
-  }
-
-  @Test
   void installAllOfNothingRemovesEveryStampedFolderAndNeedsNoSkillsDirectory() throws Exception {
     var e2e = named("e2e", Map.of("SKILL.md", "Run it.\n"));
     ProjectSkillInstaller.installAll(
