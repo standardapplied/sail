@@ -1,1 +1,0 @@
-- **The Mac app needs macOS 26.** The app and its kit are built for macOS 26 and later, and are built and tested with Xcode 27.3.

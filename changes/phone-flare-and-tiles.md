@@ -1,1 +1,0 @@
-- **iPhone mark flare and Home tile sizing.** On the iPhone, the short line of Sail's mark is the full-strength flare of the website on any ground, still and while it draws itself; Home's tiles set their names and hints a step smaller.
