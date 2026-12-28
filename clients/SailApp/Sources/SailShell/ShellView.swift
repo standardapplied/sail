@@ -145,6 +145,7 @@ package enum ShellIDs {
     /// Agents: the company's line, Pause all agents and Resume all, the day's spend, and a capped group's Show all.
     package static let configureRunning = "configure.agents.running", configureSpend = "configure.agents.spend"
     package static let configurePauseAll = "configure.agents.pauseAll", configureResumeAll = "configure.agents.resumeAll"
+    package static let configureHoldRefusal = "configure.agents.holdRefusal"
 
     package static func configureShowAll(_ group: String) -> String {
         "configure.agents.showAll.\(group)"

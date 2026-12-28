@@ -336,6 +336,8 @@ import Testing
         try await bench.answer("PATCH /v1/server", "server-paused-and-spend")
         agents.holdAll(false)
         #expect(bench.asked.count == 3, "Resume all is not asked")
+        agents.letGoHold()
+        #expect(bench.store.companyHold?.failed == nil)
         var opened: [String] = []
         agents.onThread = { channel, thread in opened.append(channel + "/" + thread) }
         agents.open(thread: "t1")

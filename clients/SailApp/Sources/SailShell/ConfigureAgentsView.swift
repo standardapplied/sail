@@ -65,7 +65,8 @@ struct AgentsPageView: View {
     }
 }
 
-/// The company line of Agents: whether its agents run, with the hold an admin may ask, and the day's spend against its cap.
+/// The company line of Agents: whether its agents run, with the hold an admin may ask and, where it did not take, the server's words
+/// under it with Dismiss; and the day's spend against its cap.
 struct CompanyAgentsSection: View {
     let company: ConfigurePanelModel
     let agents: ConfigureAgents
@@ -74,7 +75,7 @@ struct CompanyAgentsSection: View {
     var body: some View {
         let running = company.running
         PageSection(FoundationWords.company) {
-            PageRowFrame(failed: Self.refusal(running.hold)) {
+            PageRowFrame {
                 Text(running.title).font(.interface(.label)).foregroundStyle(Color(look.text))
                 if let detail = running.detail { Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)) }
             } trailing: {
@@ -85,6 +86,15 @@ struct CompanyAgentsSection: View {
                 }
             }
             .accessibilityIdentifier(ShellIDs.configureRunning)
+            if let refusal = Self.refusal(running.hold) {
+                HStack(spacing: Look.Space.s) {
+                    Kit.InlineError(refusal)
+                    Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small, action: agents.letGoHold)
+                }
+                .padding(.leading, RowStyle.list.leading)
+                .padding(.bottom, Look.Space.m)
+                .accessibilityIdentifier(ShellIDs.configureHoldRefusal)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 PageRow(AgentWords.spend, detail: company.spend.said)
                 if let share = company.spend.share {
