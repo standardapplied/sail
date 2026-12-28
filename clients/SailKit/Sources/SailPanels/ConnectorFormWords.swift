@@ -43,8 +43,8 @@ public enum ConnectorWords {
     public static let revokeSaid = "Sandboxes running on it are cut off at once, and its token stops working."
     public static let machineGone = "This machine is gone", machineGoneSaid = "It was revoked on the server."
     public static let enroll = "Enroll", enrolling = "Enrolling", enrollMachine = "Enroll a machine"
-    public static let enrollCloudSaid = "A server of the company's that runs sandboxes for everyone."
-    public static let enrollMacSaid = "Your Mac, running your own sandboxes. Only you can use it."
+    public static let enrollCloudSaid = "Runs sandboxes for everyone."
+    public static let enrollMacSaid = "Runs your own sandboxes, for you alone."
     public static let tokenShownOnce = "Copy the token now. Sail shows it once."
     public static let tokenIsCredential = "It is a credential: whoever holds it can run sandboxes as this machine until you revoke it."
     /// What the person does with the token, in WIRE.md 4o's own words (`sail runner connect --url <wss> --token <tok>`).

@@ -25,6 +25,7 @@ struct ConnectorEditScreen: View {
     let launch: ConnectorsLaunch
     /// The preset a new connector starts from, where the catalog gave one.
     var preset: Plugin?
+    @State private var holds: ConfigureHolds?
     @State private var draft: ConnectorDraft?
     @State private var choosing: Choosing?
     @State private var asksLeave = false
@@ -63,8 +64,15 @@ struct ConnectorEditScreen: View {
             Text(ConnectorWords.leaveSaid)
         }
         .sheet(item: $choosing) { choosing in sheet(choosing) }
-        .onAppear(perform: guardTyped)
-        .onDisappear { shell?.releaseUnsaved(watcher) }
+        .onAppear {
+            guardTyped()
+            if case .edit = mode, holds == nil { holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.connectors.foundations) }
+            holds?.appear()
+        }
+        .onDisappear {
+            holds?.disappear()
+            shell?.releaseUnsaved(watcher)
+        }
         .accessibilityIdentifier("connector-form")
     }
 

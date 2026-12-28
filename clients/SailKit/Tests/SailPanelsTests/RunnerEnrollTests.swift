@@ -74,7 +74,7 @@ private let bob = "fde_00000000000000000000000000000002"
         let list = try runners()
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let local = RunnerPageModel("local", read: .read(list), standing: admin, me: bob, now: now)
-        #expect(local.state == .shown && local.kind == "This server" && !local.revocable)
+        #expect(local.state == .shown && local.title == "This server" && local.kind.isEmpty && !local.revocable, "its name says what it is")
         #expect(local.facts.map(\.title) == ["Status", "Sandboxes", "System"] && local.facts.map(\.value) == ["Online", "0 of 16 sandboxes running", "linux amd64"])
         let cloud = RunnerPageModel("run_00000000000070008000000000000001", read: .read(list), standing: admin, me: bob, revoking: true, now: now)
         #expect(cloud.kind == "Cloud server" && cloud.revocable && cloud.revoking && cloud.revokeAsk == "Revoke cloud-eu-1?")

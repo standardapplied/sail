@@ -25,6 +25,7 @@ public struct RunnerPageModel: Equatable, Sendable {
 
     public let state: State
     public let title: String
+    /// What it is, under its name; nothing where its name says it (This server).
     public let kind: String
     public let facts: [Fact]
     public let revocable: Bool
@@ -41,7 +42,8 @@ public struct RunnerPageModel: Equatable, Sendable {
             if case let .failed(words, again) = unlisted { .failed(words, mayTryAgain: again) } else { .reading }
         } ?? .gone
         title = runner?.name ?? ""
-        kind = runner.map(Self.kind) ?? ""
+        let kind = runner.map(Self.kind) ?? ""
+        self.kind = kind == title ? "" : kind
         facts = runner.map { Self.facts($0, now: now, timeZone: timeZone) } ?? []
         revocable = runner.map { Self.revocable($0, standing: standing, me: me) } ?? false
         self.revoking = revocable && revoking
