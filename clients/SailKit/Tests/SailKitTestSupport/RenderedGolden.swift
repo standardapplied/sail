@@ -13,8 +13,9 @@ import SailVT
 /// out of place changes far more than 0.1% of these small grids. An emoji's own pixels change with
 /// the system's emoji font, so its cells are left out of that comparison and must instead hold
 /// colour: a missing emoji fails, a redrawn one does not. Another system than the one that drew the
-/// goldens draws the wide characters JetBrains Mono lacks from its own fallback fonts (another system
-/// may pick another form of 漢 than macOS): such a fixture is held, as whole, to a golden that system drew.
+/// goldens draws the wide characters JetBrains Mono lacks from its own fallback fonts (macOS and iOS
+/// 26 pick another form of 漢 than 27 does): such a fixture is held, as whole, to a golden that system
+/// drew, kept beside the others under the system's major version (``goldens(of:beside:)``).
 public struct RenderedGolden: Sendable {
     public typealias Area = (x: Range<Int>, y: Range<Int>)
 
@@ -33,6 +34,14 @@ public struct RenderedGolden: Sendable {
 
     public var allowed: Double {
         Double(difference?.of ?? 0) * Self.allowedShare
+    }
+
+    /// Where the golden of `name` is: the folder beside `frames` named for this system's major
+    /// version (`os-26` on macOS and iOS 26) when it holds one, for a fixture that system draws its
+    /// own way, else `frames`.
+    public static func goldens(of name: String, beside frames: URL) -> URL {
+        let own = frames.deletingLastPathComponent().appending(path: "os-\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)")
+        return FileManager.default.fileExists(atPath: own.appending(path: name + ".png").path) ? own : frames
     }
 
     /// Draws `fixture` in the theme at `theme` with `renderer` and compares it with the golden of

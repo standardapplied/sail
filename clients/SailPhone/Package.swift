@@ -253,7 +253,6 @@ let package = Package(
                 "SailTouchTerminal", "SailTouchTerminalDemo", "SailTouchLook", kit("SailKitTestSupport"), kit("SailDesign"), kit("SailRenderer"), kit("SailSurface"),
                 kit("SailTerminal"), kit("SailVT"),
             ],
-            exclude: ["Goldens"],
             swiftSettings: strict
         ),
         .testTarget(

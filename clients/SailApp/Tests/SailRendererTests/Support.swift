@@ -11,14 +11,6 @@ enum Paths {
     static let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let fonts = package.appending(path: "Fonts")
     static let goldens = package.appending(path: "Tests/Goldens/frames")
-    /// The goldens an older macOS than the one that drew ``goldens`` drew itself, for the fixtures it
-    /// draws its own way: `Tests/Goldens/macos-26` on macOS 26.
-    static let own = package.appending(path: "Tests/Goldens/macos-\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)")
-
-    /// Where the golden of `name` is: this macOS's own when it holds one, else the shared ones.
-    static func goldens(of name: String) -> URL {
-        FileManager.default.fileExists(atPath: own.appending(path: name + ".png").path) ? own : goldens
-    }
 
     static var out: URL {
         let directory = ProcessInfo.processInfo.environment["SAIL_FRAMES_OUT"].map { URL(filePath: $0) }

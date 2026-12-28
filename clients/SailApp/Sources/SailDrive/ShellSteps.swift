@@ -35,7 +35,8 @@ extension Driver {
         }
         if let id = step.axClick {
             guard let (content, point) = await middle(of: id, within: step.seconds ?? 5, across: step.across ?? 0.5) else { return (false, "no control \(id) is shown") }
-            return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
+            let at = "\(Int(point.x)), \(Int(point.y)) of \(Int(content.bounds.width)) by \(Int(content.bounds.height))"
+            return (await click(content, at: point), "clicked \(id) at \(at); the window shows \(placeSaid)")
         }
         if let id = step.axDoubleClick {
             guard let (content, point) = await middle(of: id, within: step.seconds ?? 5) else { return (false, "no control \(id) is shown") }

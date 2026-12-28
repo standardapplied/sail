@@ -6,10 +6,9 @@ import Testing
 
 /// The Mac's goldens, on the simulator: every SailKit fixture's bytes drawn offscreen by the
 /// shared renderer through the simulator's Metal and iOS's Core Text, in dark and light, match
-/// the PNG the Mac's renderer tests hold, as ``RenderedGolden`` compares them. A fixture whose
-/// glyphs iOS draws from other fallback fonts than macOS (a Han character in the form iOS picks)
-/// is held the same way to the PNG of its name under `Goldens` here, which the
-/// simulator drew: the cells stand where the Mac's do, the glyph is iOS's. A run leaves each
+/// the PNG the Mac's renderer tests hold, as ``RenderedGolden`` compares them: iOS draws each
+/// fixture as the macOS of its year does, a Han character in the form iOS 26 picks held to the
+/// PNG macOS 26 drew (``RenderedGolden/goldens(of:beside:)``). A run leaves each
 /// picture in `SAIL_FRAMES_OUT`, and a difference image beside a failing one. The iOS 26.3.1
 /// simulator runtime ships Apple Color Emoji as a seven-glyph stub in `Fonts/Core` (the full font
 /// is a separate file it never maps to the name), so it draws every emoji as one small box: there
@@ -18,7 +17,6 @@ import Testing
 @MainActor
 @Suite struct TerminalGoldenTests {
     static let macs = Fixtures.fonts.deletingLastPathComponent().appending(path: "Tests/Goldens/frames")
-    static let own = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Goldens")
     /// One renderer draws every fixture: its shaders are compiled once.
     static let renderer: Result<TerminalRenderer, any Error> = Result { try TerminalRenderer(fonts: TerminalFonts(directory: Fixtures.fonts), points: RenderedGolden.points, scale: RenderedGolden.scale) }
 
@@ -30,14 +28,10 @@ import Testing
         return CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) && glyphs[0] != glyphs[2]
     }()
 
-    static func goldens(of name: String) -> URL {
-        FileManager.default.fileExists(atPath: own.appending(path: name + ".png").path) ? own : macs
-    }
-
     @Test(arguments: try VTFixtures.all(), [0, 1])
     func aFixtureIsDrawnAsTheMacDrewIt(fixture: VTFixtures.Fixture, theme: Int) throws {
         let name = "\(fixture.name)-\(RenderedGolden.themes[theme].name)"
-        let drawn = try RenderedGolden(fixture, theme: theme, renderer: try Self.renderer.get(), goldens: Self.goldens(of: name))
+        let drawn = try RenderedGolden(fixture, theme: theme, renderer: try Self.renderer.get(), goldens: RenderedGolden.goldens(of: name, beside: Self.macs))
         Self.leave(drawn.actual, drawn.name)
         withKnownIssue("this runtime's emoji font is a stub", isIntermittent: true) {
             #expect(drawn.missing.isEmpty, "\(drawn.name): nothing is drawn at \(drawn.missing)")
@@ -49,11 +43,6 @@ import Testing
         #expect(
             Double(difference.pixels) <= drawn.allowed, "\(drawn.name): \(difference.pixels) of \(difference.of) pixels differ (\(Int(drawn.allowed)) allowed)"
         )
-    }
-
-    @Test func onlyTheFixturesIOSDrawsItsOwnWayHaveAGoldenOfItsOwn() throws {
-        let held = try FileManager.default.contentsOfDirectory(atPath: Self.own.path).sorted()
-        #expect(held == ["wide-cjk-dark.png", "wide-cjk-light.png"])
     }
 
     private static func leave(_ image: RenderedImage, _ name: String) {
