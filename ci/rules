@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.."
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
 readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts"
-readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
+readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines touch"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
 
@@ -223,9 +223,15 @@ BEGIN {
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
   SAY["file-lines"] = "A file is at most 800 code lines (lines that are not blank and not only a comment): split it."
+  TOUCH_LOOK = "clients/SailPhone/Sources/SailTouchLook/"
+  SAY["touch"] = "On the phone a row's or a tile's press and every shadow are SailTouchLook's (" TOUCH_LOOK "): a view outside it declares no ButtonStyle and calls no .shadow(."
   if (sentence != "") { print SAY[sentence]; exit }
   split("func var let case init deinit subscript class struct enum protocol extension actor typealias associatedtype import static public private internal fileprivate open override mutating nonmutating final convenience required lazy weak unowned package", words, " ")
   for (k in words) ENDS_SIGNATURE[words[k]] = 1
+  split("struct class enum actor protocol extension", tdecl, " ")
+  for (k in tdecl) TOUCH_DECL[tdecl[k]] = 1
+  split("func var let case init deinit subscript typealias associatedtype where import", tnoname, " ")
+  for (k in tnoname) TOUCH_NONAME[tnoname[k]] = 1
 }
 
 function finding(rule, line, found) {
@@ -263,10 +269,11 @@ function start(path) {
   scope_heights = on["sizes"] && swift && path ~ SCREENS
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts
+  scope_touch = on["touch"] && swift && path ~ /^clients\/SailPhone\/Sources\// && index(path, TOUCH_LOOK) != 1
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
-  tipping = 0; swiftui = 0
+  tipping = 0; swiftui = 0; tstate = 0; tnamed = 0; tangle = 0; tstack_sp = 0; tprev = ""
 }
 
 function finish() {
@@ -795,6 +802,81 @@ function lists(code, inherits) {
   subclasses(inherits, LISTS, "lists")
 }
 
+function touch_pop_brace() {
+  while (tstack_sp > 0 && tstack[tstack_sp] != "{") tstack_sp--
+  if (tstack_sp > 0) tstack_sp--
+}
+
+# On the phone outside SailTouchLook: no type or extension conforming to ButtonStyle or
+# PrimitiveButtonStyle, and no SwiftUI .shadow( modifier.
+function touch(code,    j, L, c, k, w) {
+  if (tstate != 0 || code ~ /[(){}]|[.][ \t]*$|(^|[^A-Za-z0-9_.`])(struct|class|enum|actor|protocol|extension)([^A-Za-z0-9_]|$)/) {
+    L = length(code); j = 1
+    while (j <= L) {
+      c = substr(code, j, 1)
+      if (c == " " || c == "\t") { j++; continue }
+      if (c == "`") {
+        k = j + 1
+        while (k <= L && substr(code, k, 1) != "`") k++
+        if (tstate == 1) {
+          if (tnamed && tprev != ".") tstate = 0
+          else tnamed = 1
+        }
+        tprev = "a"; j = k <= L ? k + 1 : L + 1; continue
+      }
+      if (c ~ /[A-Za-z_]/) {
+        k = j
+        while (k <= L && substr(code, k, 1) ~ /[A-Za-z0-9_]/) k++
+        w = substr(code, j, k - j)
+        if (tstate == 0) {
+          if (tprev != "." && (tstack_sp == 0 || tstack[tstack_sp] == "{") && (w in TOUCH_DECL)) {
+            tstate = 1; tnamed = 0
+          }
+        } else if (tstate == 1) {
+          if ((w in TOUCH_NONAME) || (tnamed && tprev != ".")) tstate = 0
+          else tnamed = 1
+        } else if (tstate == 3 && tangle == 0) {
+          if (w == "where") tstate = 0
+          else if (w == "ButtonStyle" || w == "PrimitiveButtonStyle") finding("touch", FNR, w)
+        }
+        tprev = "a"; j = k; continue
+      }
+      if (c == "(") {
+        tstack[++tstack_sp] = "("
+        if (tstate == 1) tstate = 0
+      } else if (c == ")") {
+        if (tstack_sp > 0 && tstack[tstack_sp] == "(") tstack_sp--
+        if (tstate == 1) tstate = 0
+      } else if (c == "{") {
+        tstack[++tstack_sp] = "{"
+        tstate = 0; tangle = 0
+      } else if (c == "}") {
+        touch_pop_brace()
+        tstate = 0; tangle = 0
+      } else if (c == "<") {
+        if (tstate == 1 && tnamed) { tstate = 2; tangle = 1 }
+        else if (tstate == 2 || tstate == 3) tangle++
+      } else if (c == ">") {
+        if (tprev != "-") {
+          if (tstate == 2 && --tangle == 0) tstate = 1
+          else if (tstate == 3 && tangle > 0) tangle--
+        }
+      } else if (c == ":") {
+        if (tstate == 1 && tnamed) { tstate = 3; tangle = 0 }
+        else if (tstate == 1) tstate = 0
+      } else if (c == ";") {
+        tstate = 0; tangle = 0
+      } else if (tstate == 1 && c != ".") {
+        tstate = 0
+      }
+      tprev = c; j++
+    }
+  } else {
+    tprev = ""
+  }
+  each(code, "[.]shadow[ \t]*[(]", "touch")
+}
+
 function declared(word) {
   if (prev == ".") return 0
   if (word == "func" || word == "subscript" || word == "init") {
@@ -902,6 +984,7 @@ FNR == 1 {
   if (scope_shortcuts) shortcuts(code, $0)
   if (scope_kit && code ~ /(^|[ \t])import[ \t]+SwiftUI([ \t;]|$)/) swiftui = 1
   if (scope_kit && swiftui) kit(code)
+  if (scope_touch) touch(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }
 

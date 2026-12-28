@@ -39,6 +39,7 @@ class CiRulesTest {
   private static final String PANE = "clients/SailApp/Sources/SailShell/Pane.swift";
   private static final String KIT = "clients/SailKit/Sources/SailAPI/Kit.swift";
   private static final String SCREEN = "clients/SailApp/Sources/SailShell/Board.swift";
+  private static final String PHONE = "clients/SailPhone/Sources/SailPhoneX/Pane.swift";
   private static final String ALLOWLIST = "ci/kit-allowlist";
   private static final String TEST = "clients/SailKit/Tests/SailAPITests/KitTests.swift";
   private static final String JAVA = "sail-core/src/main/java/ai/singlr/sail/A.java";
@@ -220,7 +221,12 @@ class CiRulesTest {
           Map.entry(
               "file-lines",
               "A file is at most 800 code lines (lines that are not blank and not only a comment):"
-                  + " split it."));
+                  + " split it."),
+          Map.entry(
+              "touch",
+              "On the phone a row's or a tile's press and every shadow are SailTouchLook's"
+                  + " (clients/SailPhone/Sources/SailTouchLook/): a view outside it declares no"
+                  + " ButtonStyle and calls no .shadow(."));
 
   @TempDir Path repo;
 
@@ -1027,7 +1033,91 @@ class CiRulesTest {
             KIT,
             lets(801, ""),
             List.of("1: the file is 801 code lines, over the cap of 800"),
-            lets(800, "\n/// a why\n")));
+            lets(800, "\n/// a why\n")),
+        Arguments.of(
+            "touch",
+            PHONE,
+            """
+            private struct P: ButtonStyle {
+                func makeBody(configuration: Configuration) -> some View { configuration.label }
+            }
+            struct Q: Sendable, PrimitiveButtonStyle {}
+            extension R: ButtonStyle {}
+            extension Outer.Inner: SwiftUI.PrimitiveButtonStyle {}
+            struct Multi:
+                Sendable,
+                ButtonStyle
+            {}
+            struct Gen<
+                T: View
+            >
+            : ButtonStyle where T: Sendable {}
+            struct Generic<T: Equatable>: ButtonStyle {}
+            @available(iOS 17, *) final class C: ButtonStyle {}
+            let view = Text(name).shadow(color: c, radius: 2)
+            extension Box { struct Nested: ButtonStyle {} }
+            enum E: @retroactive ButtonStyle {}
+            actor A: ButtonStyle {}
+            protocol MyPress: ButtonStyle {}
+            class WithArrow: Base<() -> Void>, ButtonStyle {}
+            struct WithTuple: Proto<(
+                Int,
+                String
+            )>, ButtonStyle,PrimitiveButtonStyle {}
+            struct `default`: ButtonStyle {}
+            let sheet = sheet(content: {
+                struct LocalPress: ButtonStyle {}
+                return LocalPress()
+            })
+            func regexGuard() -> Any {
+                return /a(b/
+            }
+            struct AfterRegex: ButtonStyle {}
+            """,
+            List.of(
+                "1: ButtonStyle",
+                "4: PrimitiveButtonStyle",
+                "5: ButtonStyle",
+                "6: PrimitiveButtonStyle",
+                "9: ButtonStyle",
+                "14: ButtonStyle",
+                "15: ButtonStyle",
+                "16: ButtonStyle",
+                "17: shadow(",
+                "18: ButtonStyle",
+                "19: ButtonStyle",
+                "20: ButtonStyle",
+                "21: ButtonStyle",
+                "22: ButtonStyle",
+                "26: ButtonStyle",
+                "26: PrimitiveButtonStyle",
+                "27: ButtonStyle",
+                "29: ButtonStyle",
+                "35: ButtonStyle"),
+            """
+            let tile = Button(action: open) { Text(name) }.buttonStyle(TouchTilePress())
+            let card = Button(action: open) { Text(name) }.buttonStyle(CardButtonStyle(kind: .primary, look: look))
+            struct Wrapper<S: ButtonStyle>: View {}
+            struct Holder<S>: View where S: ButtonStyle {}
+            struct GenericArg: MyProto<any ButtonStyle> {}
+            protocol GenericProto: Collection<ButtonStyle> {}
+            struct MultiArg:
+                MyProto<
+                    ButtonStyle
+                > {}
+            let style: any ButtonStyle = TouchTilePress()
+            var `struct`: ButtonStyle = TouchTilePress()
+            func makeBody(configuration: ButtonStyleConfiguration) -> some View { configuration.label }
+            func apply(class style: ButtonStyle, extension ext: PrimitiveButtonStyle) {}
+            func multi(
+                class style: ButtonStyle
+            ) {}
+            extension CardButtonStyle: Sendable {}
+            extension ButtonStyle where Self == CardButtonStyle {}
+            let shadow = NSMutableString(); shadow.append("x")
+            let said = "struct X: ButtonStyle {} .shadow(radius: 2)"
+            /// A press style (ButtonStyle) and .shadow(radius: 2).
+            """));
   }
 
   @ParameterizedTest(name = "{0} in {1}")
@@ -1237,6 +1327,48 @@ class CiRulesTest {
     write(KIT, "func pause() async throws { try await Task.sleep(for: .seconds(1)) }\n");
 
     assertEquals(0, sh("ci/rules", "run", "sleeps").exit());
+  }
+
+  @Test
+  void sailTouchLookMayDeclareButtonStylesAndShadowsOnThePhone() throws Exception {
+    write(
+        "clients/SailPhone/Sources/SailTouchLook/CardButtonStyle.swift",
+        "public struct CardButtonStyle: ButtonStyle {}\n");
+    write(
+        "clients/SailPhone/Sources/SailTouchLook/Depth.swift",
+        "let shaded = view.shadow(color: c, radius: 2)\n");
+    write(
+        "clients/SailPhone/Sources/SailTouchLook/Sub/Nested.swift",
+        "struct NestedPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+    write(
+        "clients/SailPhone/Tests/SailPhoneTests/PressTests.swift",
+        "struct TestPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+    write(PANE, "struct MacPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+
+    assertEquals(new Ran(0, "", "ci/rules: held: touch.\n"), sh("ci/rules", "run", "touch"));
+
+    write(
+        "clients/SailPhone/Sources/SailPhoneDemo/Demo.swift",
+        "private struct DemoPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+    write(
+        "clients/SailPhone/Sources/SailTouchLookExtra/Extra.swift",
+        "struct Extra: ButtonStyle {}\n");
+    write(
+        "clients/SailPhone/Sources/SailPhoneX/SailTouchLook/Impostor.swift",
+        "struct Impostor: ButtonStyle {}\n");
+
+    var refused = sh("ci/rules", "run", "touch");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of(
+                "SailPhoneDemo/Demo.swift:1: touch: ButtonStyle",
+                "SailPhoneDemo/Demo.swift:2: touch: shadow(",
+                "SailPhoneX/SailTouchLook/Impostor.swift:1: touch: ButtonStyle",
+                "SailTouchLookExtra/Extra.swift:1: touch: ButtonStyle")
+            .map(line -> "clients/SailPhone/Sources/" + line + ": " + SAY.get("touch") + "\n")
+            .collect(Collectors.joining()),
+        refused.out());
   }
 
   @Test
@@ -1530,7 +1662,8 @@ class CiRulesTest {
                     "function-lines (not yet on)",
                     "parameters (not yet on)",
                     "nesting (not yet on)",
-                    "file-lines (not yet on)")
+                    "file-lines (not yet on)",
+                    "touch (not yet on)")
                 .map(
                     rule ->
                         rule
@@ -1566,6 +1699,7 @@ class CiRulesTest {
 
   private void notYetRulesFindOneEach() throws IOException {
     write(TEST, "@Test func waits() async throws { try await Task.sleep(for: .seconds(1)) }\n");
+    write(PHONE, "private struct P: ButtonStyle {}\n");
     write(
         KIT,
         "// a note\nstack.spacing = 6\nlet alert = NSAlert()\n"
