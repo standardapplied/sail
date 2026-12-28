@@ -10,7 +10,7 @@ func kit(_ name: String) -> Target.Dependency {
 
 let package = Package(
     name: "SailApp",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "SailTerminalView", targets: ["SailTerminalView"]),
         .executable(name: "Sail", targets: ["Sail"]),
