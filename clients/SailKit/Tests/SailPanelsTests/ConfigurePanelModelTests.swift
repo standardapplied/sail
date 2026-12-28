@@ -33,17 +33,14 @@ import Testing
     @Test func eachRowSaysHowManyOnceItsListIsRead() throws {
         var facts = try facts()
         #expect(ConfigurePanelModel(facts).rows.map(\.count) == [nil, nil, nil], "nothing is said until a list is read")
-        facts.foundations = Foundations(
-            runners: .read(try Self.read(.runners, "runners").runners), skills: .read(try Self.read(.skills, "skills").skills),
-            integrations: .read(try Self.read(.integrations, "integrations-empty").integrations)
-        )
-        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["Offline", nil, nil], "Skills and Integrations count two lists each, once both are read")
+        facts.foundations = Foundations(runners: .read(try Self.read(.runners, "runners").runners), skills: .read(try Self.read(.skills, "skills").skills))
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["Offline", nil, nil], "Skills counts two lists, once both are read")
         facts.foundations.personalSkills = .read(try Self.read(.personalSkills, "me-skills").skills)
         facts.foundations.connectors = .read(try Self.read(.connectors, "connectors-list").connectors)
         let panel = ConfigurePanelModel(facts)
-        #expect(panel.rows.map(\.page) == [.computers, .skills, .integrations])
-        #expect(panel.rows.map(\.count) == ["Offline", "2", "2"], "both recorded computers are offline; a skill of each, two connectors")
-        #expect(panel.rows.map(\.said) == ["Computers, Offline", "Skills, 2", "Integrations, 2"])
+        #expect(panel.rows.map(\.page) == [.compute, .skills, .connectors])
+        #expect(panel.rows.map(\.count) == ["Offline", "2", "2"], "both recorded machines are offline; a skill of each, two connectors")
+        #expect(panel.rows.map(\.said) == ["Compute, Offline", "Skills, 2", "Connectors, 2"])
         facts.foundations.runners = .read(try Self.read(.runners, "runners") { body in
             body["runners"] = (body["runners"] as? [[String: Any]] ?? []).map { runner in
                 var runner = runner
@@ -56,9 +53,15 @@ import Testing
         #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", "1", "2"], "one of two lists unread, the other's count is said")
         facts.foundations.personalSkills = .failed(.unreachable("down"))
         facts.foundations.connectors = .reading
-        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, nil], "both unread, or one still read, no count")
+        #expect(ConfigurePanelModel(facts).rows.map(\.count) == ["2 online", nil, nil], "both unread, or the one list still read, no count")
+        facts.foundations.connectors = .failed(.unreachable("down"))
+        #expect(ConfigurePanelModel(facts).rows.last?.count == nil, "connectors unread: no count")
         #expect(ConfigurePanelModel.Page.skills.foundations == [.skills, .personalSkills] && ConfigurePanelModel.Page.skills.changed == .skills)
-        #expect(ConfigurePanelModel.Page.integrations.changed == [.integrations, .connectors])
+        #expect(ConfigurePanelModel.Page.connectors.foundations == [.connectors] && ConfigurePanelModel.Page.connectors.changed == .connectors)
+        #expect(ConfigurePanelModel.Page.compute.foundations == [.runners] && ConfigurePanelModel.Page.compute.changed == .runners)
+        #expect(ConfigurePanelModel.Page.allCases.map(\.title) == ["Compute", "Skills", "Connectors"])
+        #expect(ConfigurePanelModel.Page.allCases.map(\.listed) == ["machines", "skills", "connectors"], "what a page's loader and failure name")
+        #expect(ConfigurePanelModel.Page.allCases.map(\.symbol) == [.computer, .skill, .integration])
     }
 
     @Test func theDaysSpendIsSaidAgainstItsCapWithTheShareSpent() throws {

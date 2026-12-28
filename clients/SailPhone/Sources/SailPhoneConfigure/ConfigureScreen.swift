@@ -9,7 +9,7 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Configure, pushed from the drawer (``ConfigurePanelModel``): **Company**, Computers, Skills and Integrations, each with how many at
+/// Configure, pushed from the drawer (``ConfigurePanelModel``): **Company**, Compute, Skills and Connectors, each with how many at
 /// its end once read and a chevron to its page; **Agents**, the day's spend against its cap over a thin line of how much of it, and
 /// whether the company's agents run, how many and how many work now, with Pause all agents (asked first) or Resume all for an admin,
 /// busy in place while it is on its way and, where it did not take, the server's words under it until let go. It holds the lists it
@@ -25,7 +25,7 @@ struct ConfigureScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    static let kinds: SessionStore.Changed = [.runners, .skills, .integrations, .me, .agents, .people]
+    static let kinds: SessionStore.Changed = [.runners, .skills, .connectors, .me, .agents, .people]
 
     init(session: PhoneSession, standing: @escaping @MainActor () -> AgentsStanding, pausesAll: Bool = false) {
         self.session = session

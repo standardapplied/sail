@@ -5,9 +5,10 @@ import SailPanels
 import SailSession
 import Testing
 
-/// The pages of Configure drawn from the recorded wire: the computers, Cloud then the person's Macs, with how full and whether
-/// reached (or draining); the skills, the person's own under Yours above the company's, by name with Auto where every channel takes
-/// them, narrowed by what is typed; the integrations and connectors with what each reaches and its state; one skill's page and who
+/// The pages of Configure drawn from the recorded wire: Compute, Cloud then the person's Macs, each by its name with how many of its
+/// sandboxes run and whether reached (or draining); the skills, the person's own under Yours above the company's, by name with Auto
+/// where every channel takes them, narrowed by what is typed; the connectors, the company's then its channels', with what each reaches
+/// and its state; one skill's page and who
 /// changed it; and each page's reading, failed and empty states.
 @Suite struct FoundationPagesTests {
     private static let instant = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
@@ -17,14 +18,14 @@ import Testing
         try ConfigurePanelModelTests.read(.runners, "runners", change).runners
     }
 
-    @Test func computersAreTheCloudsThenYourMacsEachWithHowFullAndWhetherReached() throws {
-        let page = FoundationPage.computers(.read(try runners()))
+    @Test func computeIsTheCloudsThenYourMacsEachWithItsSandboxesAndWhetherReached() throws {
+        let page = FoundationPage.compute(.read(try runners()))
         #expect(page.state == .listed)
         #expect(page.sections.map(\.title) == ["Cloud", "Your Macs"])
         #expect(page.sections.map(\.count) == [1, 1])
         let rows = page.sections.flatMap(\.rows)
         #expect(rows.map(\.title) == ["cloud-eu-1", "ada-macbook"])
-        #expect(rows.map(\.detail) == ["0 of 16 running", "0 of 2 running"], "a system not reported yet is not said")
+        #expect(rows.map(\.detail) == ["0 of 16 sandboxes running", "0 of 2 sandboxes running"], "a system not reported yet is not said")
         #expect(rows.map(\.note) == ["Offline", "Offline"])
         #expect(rows.map(\.glyph) == [.ready, .ready])
         let told = try runners { body in
@@ -33,35 +34,35 @@ import Testing
             runners[1]["status"] = "rebooting_now"
             body["runners"] = runners
         }
-        let live = FoundationPage.computers(.read(told)).sections.flatMap(\.rows)
-        #expect(live.map(\.detail) == ["3 of 16 running · linux amd64", "0 of 2 running"])
+        let live = FoundationPage.compute(.read(told)).sections.flatMap(\.rows)
+        #expect(live.map(\.detail) == ["3 of 16 sandboxes running · linux amd64", "0 of 2 sandboxes running"])
         #expect(live.map(\.note) == ["Online", "Rebooting now"], "a status this app does not know is said as the server says it")
         #expect(live.map(\.glyph) == [.running, .stopped])
     }
 
-    /// W3: a runner finishing its computers and taking no new one says Draining, held.
-    @Test func aDrainingComputerSaysSo() throws {
+    /// W3: a machine finishing its sandboxes and taking no new one says Draining, held.
+    @Test func aDrainingMachineSaysSo() throws {
         let draining = try ConfigurePanelModelTests.read(.runners, "runners-draining").runners
-        let rows = FoundationPage.computers(.read(draining)).sections.flatMap(\.rows)
+        let rows = FoundationPage.compute(.read(draining)).sections.flatMap(\.rows)
         #expect(rows.map(\.title) == ["cloud-eu-2"])
         #expect(rows.map(\.note) == ["Draining"] && rows.map(\.glyph) == [.paused])
-        #expect(rows.map(\.detail) == ["2 of 8 running · linux x86_64"])
+        #expect(rows.map(\.detail) == ["2 of 8 sandboxes running · linux x86_64"])
     }
 
     @Test func eachPageSaysItIsReadCouldNotBeOrHoldsNone() throws {
-        #expect(FoundationPage.computers(nil).state == .reading)
+        #expect(FoundationPage.compute(nil).state == .reading)
+        #expect(FoundationPage.connectors(nil).state == .reading && FoundationPage.connectors(.reading).state == .reading)
         let noSkills = try ConfigurePanelModelTests.read(.skills, "skills-empty").skills
         let noneOfMine = try ConfigurePanelModelTests.read(.personalSkills, "me-skills-empty").skills
         #expect(FoundationPage.skills(.reading, personal: .read(noneOfMine)).state == .reading)
         #expect(FoundationPage.skills(.read(noSkills), personal: .reading).state == .reading, "read until both lists are, so it draws whole")
         let failed = SailError.unreachable("down")
-        let noIntegrations = try ConfigurePanelModelTests.read(.integrations, "integrations-empty").integrations
-        #expect(FoundationPage.integrations(.failed(failed), connectors: .read([])).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
-        #expect(FoundationPage.integrations(.read(noIntegrations), connectors: .failed(failed)).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
-        #expect(FoundationPage.integrations(.read(noIntegrations), connectors: nil).state == .reading)
-        #expect(FoundationPage.computers(.read(try ConfigurePanelModelTests.read(.runners, "runners-empty").runners)).state == .empty("No computers yet"))
+        #expect(FoundationPage.connectors(.failed(failed)).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
+        #expect(FoundationPage.compute(.read(try ConfigurePanelModelTests.read(.runners, "runners-empty").runners)).state == .empty("No machines yet"))
         #expect(FoundationPage.skills(.read(noSkills), personal: .read(noneOfMine)).state == .empty("No skills yet"))
-        #expect(FoundationPage.integrations(.read(noIntegrations), connectors: .read([])).state == .empty("No integrations yet"))
+        #expect(FoundationPage.connectors(.read([])).state == .empty("No connectors yet"))
+        #expect(FoundationWords.noComputeSaid == "Cloud servers and your Macs that run the work show here.")
+        #expect(FoundationWords.unread(FoundationWords.machines) == "Sail can’t read the machines." && FoundationWords.reading("Connectors") == "Reading the connectors")
     }
 
     /// One of a page's two lists unread does not hide the other: what was read is listed, the other's failure said quietly under it.
@@ -77,10 +78,6 @@ import Testing
         #expect(companyUnread.unread == "Sail can’t read the company’s skills. " + failed.description)
         #expect(FoundationPage.skills(.failed(failed), personal: .failed(failed)).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
         #expect(FoundationPage.skills(.read(company), personal: .read(mine)).unread == nil)
-        let connectors = try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors
-        let integrationsUnread = FoundationPage.integrations(.failed(failed), connectors: .read(connectors))
-        #expect(integrationsUnread.state == .listed && !integrationsUnread.sections.isEmpty)
-        #expect(integrationsUnread.unread == "Sail can’t read the integrations. " + failed.description)
     }
 
     @Test func skillsAreByNameWithAutoAndNarrowedByWhatIsTyped() throws {
@@ -122,35 +119,25 @@ import Testing
         #expect(none.sections.isEmpty && none.noMatch == "No skills match “zebra”.")
     }
 
-    @Test func integrationsSayHowAnAgentReachesThemAndOffWhereNotOn() throws {
-        let recorded = try ConfigurePanelModelTests.read(.integrations, "integrations").integrations
-        let off = Integration(id: "i2", slug: "docs", name: "Docs search", kind: .known(.mcpHTTP), enabled: false)
-        let rows = FoundationPage.integrations(.read(recorded + [off]), connectors: .read([])).sections.flatMap(\.rows)
-        #expect(rows.map(\.title) == ["Docs search", "GitHub MCP"])
-        #expect(rows.map(\.detail) == ["MCP, over HTTP", "MCP, a command its computer runs"])
-        #expect(rows.map(\.note) == ["Off", nil])
-        #expect(rows.map(\.opens) == [false, false])
-    }
-
-    /// W1: the company's connectors stand with its integrations under Company, by name; a channel's under Channels with its name;
-    /// each says what it reaches, and its state only where it is not connected.
-    @Test func connectorsStandWithTheIntegrationsAndTheirChannelsApart() throws {
-        let integrations = try ConfigurePanelModelTests.read(.integrations, "integrations").integrations
+    /// W1: the company's connectors stand under Company, by name; a channel's under Channels with its name; each says what it
+    /// reaches, and its state only where it is not connected.
+    @Test func connectorsAreTheCompanysThenTheirChannelsApart() throws {
         let connectors = try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors
         let names = ["00000000-0000-7000-8000-000000000094": "ops"]
-        let page = FoundationPage.integrations(.read(integrations), connectors: .read(connectors), channelNames: names)
-        #expect(page.state == .listed)
+        let page = FoundationPage.connectors(.read(connectors), channelNames: names)
+        #expect(page.state == .listed && page.unread == nil)
         #expect(page.sections.map(\.title) == ["Company", "Channels"])
-        #expect(page.sections.map(\.count) == [2, 1])
-        #expect(page.sections.map { $0.rows.map(\.title) } == [["Company Stripe", "GitHub MCP"], ["Ops Linear"]])
-        #expect(page.sections.flatMap(\.rows).map(\.detail) == ["An API, over HTTP", "MCP, a command its computer runs", "An API, over HTTP · # ops"])
-        #expect(page.sections.flatMap(\.rows).map(\.note) == [nil, nil, nil], "connected says nothing")
+        #expect(page.sections.map(\.count) == [1, 1])
+        #expect(page.sections.map { $0.rows.map(\.title) } == [["Company Stripe"], ["Ops Linear"]])
+        #expect(page.sections.flatMap(\.rows).map(\.detail) == ["An API, over HTTP", "An API, over HTTP · # ops"])
+        #expect(page.sections.flatMap(\.rows).map(\.note) == [nil, nil], "connected says nothing")
+        #expect(page.sections.flatMap(\.rows).map(\.opens) == [false, false])
         let lapsed = Connector(id: "c9", slug: "mail", name: "Mail", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.needsReauth))
         let odd = Connector(
             id: "c8", slug: "x", name: "Xylo", provider: .unknown("zapier_hook"), scope: .known(.channel), channelID: "gone", status: .unknown("disabled")
         )
         let named = Connector(id: "c7", slug: "g", name: "Google workspace", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.connected))
-        let rows = FoundationPage.integrations(.read([]), connectors: .read([lapsed, odd, named])).sections.flatMap(\.rows)
+        let rows = FoundationPage.connectors(.read([lapsed, odd, named])).sections.flatMap(\.rows)
         #expect(rows.map(\.title) == ["Google workspace", "Mail", "Xylo"])
         #expect(rows.map(\.detail) == [nil, "Google Workspace", "Zapier hook"], "a name that says what it reaches is not said twice; a channel not known is not said")
         #expect(rows.map(\.note) == [nil, "Sign in again", "Disabled"])

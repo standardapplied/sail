@@ -27,9 +27,9 @@ public enum ConfigurePhone {
         destinations.configure = { place, context in
             switch place {
             case .home: AnyView(ConfigureScreen(session: context.session, standing: standing, pausesAll: launch.pausesAll))
-            case .computers: AnyView(FoundationScreen(session: context.session, page: .computers))
+            case .compute: AnyView(FoundationScreen(session: context.session, page: .compute))
             case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? ""))
-            case .integrations: AnyView(FoundationScreen(session: context.session, page: .integrations))
+            case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors))
             case let .skill(id): AnyView(SkillScreen(session: context.session, skill: id))
             }
         }
@@ -43,9 +43,9 @@ extension ConfigurePanelModel.Page {
     /// Where its row goes.
     var place: ConfigurePlace {
         switch self {
-        case .computers: .computers
+        case .compute: .compute
         case .skills: .skills
-        case .integrations: .integrations
+        case .connectors: .connectors
         }
     }
 }

@@ -106,11 +106,11 @@ public final class SessionStore {
     /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
     /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms; `inbox` is the open inbox, the writes of its
     /// items and the person's count of open items (`me.inboxOpen`), which a read of the person may change too; `environment` is the
-    /// open Environment and the person's change of one; `computers` is any thread computer's `computer.changed`, held here or not,
-    /// which a list of the person's running computers reads again. The rest are lists the store does not hold, each told changed by
-    /// its event so a screen that lists it reads it again: `terminals` a running computer's terminal sessions
+    /// open Environment and the person's change of one; `computers` is any thread sandbox's `computer.changed`, held here or not,
+    /// which a list of the person's running sandboxes reads again. The rest are lists the store does not hold, each told changed by
+    /// its event so a screen that lists it reads it again: `terminals` a running sandbox's terminal sessions
     /// (`terminal.sessions.changed`, WIRE.md 4n), `routines`, `skills` and `integrations` the company's foundations of that kind
-    /// (`foundations.changed`, 4p), `agents` the agents the person's channels offer (`foundations.changed` of kind `agent`, and a
+    /// (`foundations.changed`, 4p; `integrations` only the Mac's Configure reads, until it lists connectors alone), `agents` the agents the person's channels offer (`foundations.changed` of kind `agent`, and a
     /// channel joined or left, 4n),
     /// `runners` a runner (`runner.changed`, 4o), and `people` the company's people, one who joined, left or changed role
     /// (`person.changed`, 4n). `children` is the sub-threads held of a thread (``children``), which its row in the side panel and
@@ -139,7 +139,7 @@ public final class SessionStore {
         public static let downloads = Self(rawValue: 2_097_152)
         /// The company's and the person's channels' connectors (`foundations.changed` of kind `connector`, WIRE.md 4zr W1).
         public static let connectors = Self(rawValue: 4_194_304)
-        /// A thread computer's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt): apart, so an open Kept page re-reads once.
+        /// A thread sandbox's checkpoints changed (`checkpoints.changed`, WIRE.md 4zt): apart, so an open Kept page re-reads once.
         public static let checkpoints = Self(rawValue: 8_388_608)
         /// A knowledge file written, moved or put in the trash (`knowledge.changed`, WIRE.md 4zu): apart, so the knowledge pages that show
         /// it read again and nothing else redraws.
@@ -148,7 +148,7 @@ public final class SessionStore {
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
-    /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
+    /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's sandbox
     /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`),
     /// each of the list it reads, and the threads at work across channels (`running` and `runningPage`). A thread's sub-threads are
@@ -204,7 +204,7 @@ public final class SessionStore {
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
     /// row, a member of a channel's list, the open thread, a card of the open board, an item of the open inbox, the open
-    /// thread's computer, or the open Environment, by its channel; or a sub-thread among its parent's.
+    /// thread's sandbox, or the open Environment, by its channel; or a sub-thread among its parent's.
     enum Placed: Hashable {
         case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String), environment(String)
         case child(String)
@@ -265,13 +265,13 @@ public final class SessionStore {
     public internal(set) var board: Board?
     /// The person's writes to tasks not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var taskWrites: [String: TaskWrite] = [:]
-    /// The person's starts of threads' computers not answered yet, or not taken, by thread: one a thread at a time.
+    /// The person's starts of threads' sandboxes not answered yet, or not taken, by thread: one a thread at a time.
     public internal(set) var computerStarts: [String: ComputerStart] = [:]
-    /// The person's stops and deletes of threads' computers not done yet, or not taken, by thread: one a thread at a time.
+    /// The person's stops and deletes of threads' sandboxes not done yet, or not taken, by thread: one a thread at a time.
     public internal(set) var computerEnds: [String: ComputerEnd] = [:]
-    /// The look at what a thread's stopped computer holds its owner asked before they delete it, until they confirm or cancel.
+    /// The look at what a thread's stopped sandbox holds its owner asked before they delete it, until they confirm or cancel.
     public internal(set) var computerLook: ComputerLook?
-    /// The threads whose computer's checkpoints the stream told changed (`checkpoints.changed`, WIRE.md 4zt Y2) since they were last
+    /// The threads whose sandbox's checkpoints the stream told changed (`checkpoints.changed`, WIRE.md 4zt Y2) since they were last
     /// taken (``takeCheckpointsTold()``), and whether the stream came back after a break, in which such a change may have gone untold.
     /// Told the owner alone; nothing else is held of them, and a thread removed leaves the set.
     public internal(set) var checkpointsTold = CheckpointsTold()
@@ -294,11 +294,11 @@ public final class SessionStore {
     }
     /// How many looks were asked: the newest answers for itself alone.
     var lookAsked = 0
-    /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
+    /// Why the open thread's sandbox failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
     /// reason while it is read, or when its read failed.
     var whyFailed: (thread: String, since: Date?, reason: String?)?
-    /// Why the owner's last stop or delete of the open thread's computer did nothing, as their read of it said once that end came back
-    /// with the computer unmoved (``readWhyEnded(_:of:)``); kept for the computer as it stood then.
+    /// Why the owner's last stop or delete of the open thread's sandbox did nothing, as their read of it said once that end came back
+    /// with the sandbox unmoved (``readWhyEnded(_:of:)``); kept for the sandbox as it stood then.
     var whyEnded: EndedWhy?
     /// The person's inbox a screen shows, one of its lists (``openInbox(_:)``).
     public internal(set) var inbox: Inbox? {
@@ -341,8 +341,8 @@ public final class SessionStore {
     public internal(set) var threadRenames: [String: ThreadRename] = [:]
     /// The thread whose rename shows: a failure of a rename of another thread is let go as it lands.
     var threadRenameShown: String?
-    /// The title each thread with a computer was last told by, where the store holds no row of it: the terminals' lists name a
-    /// computer by its thread's title and are told when it changes (``retitles(computerOf:)``). One a computer, so few.
+    /// The title each thread with a sandbox was last told by, where the store holds no row of it: the terminals' lists name a
+    /// sandbox by its thread's title and are told when it changes (``retitles(computerOf:)``). One a sandbox, so few.
     var computerTitles: [String: String] = [:]
     /// What the person asked of agents that wait behind a thread's open turn, not answered yet, or not taken: one an agent of a
     /// thread at a time.
@@ -401,8 +401,8 @@ public final class SessionStore {
     public internal(set) var companyHold: CompanyHold?
     /// The Agents page's hold of the agents' list and its reads in flight.
     var agentsPage = AgentsPageHold()
-    /// The company's computers, skills (and the person's own), integrations and connectors, each read as a page of Configure first shows
-    /// it (``showFoundations(_:)``).
+    /// The company's machines, skills (and the person's own) and connectors, each read as a page of Configure first shows it
+    /// (``showFoundations(_:)``).
     public internal(set) var foundations = Foundations()
     /// The pages that show them, and each kind's reads in flight.
     var foundationsHold = FoundationsHold()
@@ -565,7 +565,7 @@ public final class SessionStore {
     }
 
     /// Ends every task of the store's, for good; an answer that comes after is not used. What is held stays, but the board, the inbox,
-    /// the Environment and the writes of tasks, items, computers, Environments and templates, which nothing would answer or keep true
+    /// the Environment and the writes of tasks, items, sandboxes, Environments and templates, which nothing would answer or keep true
     /// any more.
     public func stop() {
         moveOn()
@@ -793,7 +793,7 @@ public final class SessionStore {
 
     /// Everything asked before is let go: its answers, the events kept for them, their failures, and what the server refused; and the
     /// cursor the count of open items was told at, so the next read of the person is held whatever cursor it is at (a server put in
-    /// place of another starts its cursors again lower); and why the open thread's computer failed, unless that was read.
+    /// place of another starts its cursors again lower); and why the open thread's sandbox failed, unless that was read.
     func moveOn() {
         generation += 1
         inboxOpenAt = nil
@@ -836,7 +836,7 @@ public final class SessionStore {
         return [.known(.notFound), .known(.forbidden)].contains(refusal.code)
     }
 
-    /// The thread `id` is the open one, and nothing of another is held: a look at another thread's computer is let go with it, and
+    /// The thread `id` is the open one, and nothing of another is held: a look at another thread's sandbox is let go with it, and
     /// what failed of another's queue, which no screen says.
     func show(thread id: String?) {
         if computerLook?.thread != id { computerLook = nil }
@@ -1011,7 +1011,7 @@ public struct KnowledgeTold: Equatable, Sendable {
     }
 }
 
-/// What the stream told of a thread computer's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).
+/// What the stream told of a thread sandbox's checkpoints between two asks (``SessionStore/takeCheckpointsTold()``).
 public struct CheckpointsTold: Equatable, Sendable {
     /// The threads whose checkpoints changed.
     public var threads: Set<String> = []

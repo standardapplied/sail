@@ -19,9 +19,9 @@ public struct FoundationPage: Equatable, Sendable {
         public let id: String
         public let title: String
         public let detail: String?
-        /// The quiet word at its end: a computer's status, a skill's Auto, an integration's Off.
+        /// The quiet word at its end: a machine's status, a skill's Auto, a connector's state.
         public let note: String?
-        /// The glyph before it, where its state is drawn (a computer's).
+        /// The glyph before it, where its state is drawn (a machine's).
         public let glyph: StatusGlyph?
         /// It opens a page of its own.
         public let opens: Bool
@@ -96,19 +96,19 @@ public struct FoundationPage: Equatable, Sendable {
         }
     }
 
-    /// Computers: the company's Cloud computers, then the person's own Macs, each by name, with how many of its computers run, its
+    /// Compute: the company's Cloud machines, then the person's own Macs, each by its name, with how many of its sandboxes run, its
     /// system where it reported one, and whether it is reached.
-    public static func computers(_ read: PageRead<[CompanyRunner]>?) -> Self {
+    public static func compute(_ read: PageRead<[CompanyRunner]>?) -> Self {
         if let state = unlisted(read) { return Self(state: state) }
         let runners = (read?.value ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard !runners.isEmpty else { return Self(state: .empty(FoundationWords.noComputers)) }
-        let cloud = runners.filter { $0.kind != .known(.mac) }.map(computer)
-        let macs = runners.filter { $0.kind == .known(.mac) }.map(computer)
+        guard !runners.isEmpty else { return Self(state: .empty(FoundationWords.noCompute)) }
+        let cloud = runners.filter { $0.kind != .known(.mac) }.map(machine)
+        let macs = runners.filter { $0.kind == .known(.mac) }.map(machine)
         let sections = [Section(title: FoundationWords.cloud, rows: cloud, count: cloud.count), Section(title: FoundationWords.yourMacs, rows: macs, count: macs.count)]
         return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
     }
 
-    static func computer(_ runner: CompanyRunner) -> Row {
+    static func machine(_ runner: CompanyRunner) -> Row {
         let system = [runner.os, runner.arch].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
         let running = FoundationWords.running(runner.activeComputers, of: runner.maxComputers)
         let detail = system.isEmpty ? running : running + FoundationWords.between + system
@@ -156,40 +156,23 @@ public struct FoundationPage: Equatable, Sendable {
         skill.name.localizedStandardContains(typed) || skill.description?.localizedStandardContains(typed) == true || skill.slug.localizedStandardContains(typed)
     }
 
-    /// Integrations: the company's MCP integrations and connectors under Company, then the connectors of the person's channels under
-    /// Channels, each by name with what it reaches (and a channel's connector its channel, by `channelNames`), Off where an integration
-    /// is not on, and a connector's state where it is not connected. It is read until both lists are; one that could not be read is
-    /// said quietly under the other.
-    public static func integrations(
-        _ read: PageRead<[Integration]>?, connectors: PageRead<[Connector]>?, channelNames: [String: String] = [:]
-    ) -> Self {
-        let partly = partly(read, connectors, parts: (FoundationWords.integrations, FoundationWords.connectors))
-        if let state = partly.state { return Self(state: state) }
-        let integrations = read?.value ?? []
-        let connected = connectors?.value ?? []
-        guard !integrations.isEmpty || !connected.isEmpty else { return Self(state: .empty(FoundationWords.noIntegrations)) }
-        let ofChannels = connected.filter { $0.scope == .known(.channel) }
-        let ofCompany = connected.filter { $0.scope != .known(.channel) }
-        let company = integrations.map(integration) + ofCompany.map { connector($0, channel: nil) }
-        let channels = ofChannels.map { connector($0, channel: $0.channelID.flatMap { channelNames[$0] }) }
+    /// Connectors: the company's under Company, then those of the person's channels under Channels, each by name with what it reaches
+    /// (and a channel's connector its channel, by `channelNames`), and its state where it is not connected.
+    public static func connectors(_ read: PageRead<[Connector]>?, channelNames: [String: String] = [:]) -> Self {
+        if let state = unlisted(read) { return Self(state: state) }
+        let connected = read?.value ?? []
+        guard !connected.isEmpty else { return Self(state: .empty(FoundationWords.noConnectors)) }
+        let company = connected.filter { $0.scope != .known(.channel) }.map { connector($0, channel: nil) }
+        let channels = connected.filter { $0.scope == .known(.channel) }.map { connector($0, channel: $0.channelID.flatMap { channelNames[$0] }) }
         let sections = [
             Section(title: FoundationWords.company, rows: rowsByName(company), count: company.count),
             Section(title: FoundationWords.channels, rows: rowsByName(channels), count: channels.count),
         ]
-        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty }, unread: partly.unread)
+        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
     }
 
     private static func rowsByName(_ rows: [Row]) -> [Row] {
         rows.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-
-    static func integration(_ integration: Integration) -> Row {
-        let reached = switch integration.kind {
-        case .known(.mcpStdio): FoundationWords.byACommand
-        case .known(.mcpHTTP): FoundationWords.overHTTP
-        case let .unknown(word): word
-        }
-        return Row(id: integration.id, title: integration.name, detail: reached, note: integration.enabled ? nil : FoundationWords.off)
     }
 
     /// A connector's row: what it reaches, unless its name says just that ("Google Workspace"), then its channel's name where it is
