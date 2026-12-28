@@ -95,7 +95,7 @@ private struct SearchTile: View {
         }
         .buttonStyle(SearchTilePress())
         .accessibilityLabel(SearchWords.name(kind))
-        .accessibilityHint(SearchWords.narrows)
+        .accessibilityHint(SearchWords.narrows(kind))
         .accessibilityIdentifier("search-tile-" + kind.rawValue)
     }
 }

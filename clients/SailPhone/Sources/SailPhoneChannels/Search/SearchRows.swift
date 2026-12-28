@@ -19,7 +19,10 @@ struct SearchThreadRow: View, Equatable {
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
             HStack(alignment: .center, spacing: Look.Space.m) {
-                ThreadMarkView(mark: line.mark).frame(width: slot, height: slot)
+                Group {
+                    if let mark = line.mark { ThreadMarkView(mark: mark) } else { Color.clear }
+                }
+                .frame(width: slot, height: slot)
                 SearchMarkedText(line.title, style: .body, ink: look.text, marking: look.text)
                     .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)

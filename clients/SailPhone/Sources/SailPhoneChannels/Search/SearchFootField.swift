@@ -8,14 +8,14 @@ import SwiftUI
 /// (the kind's name and a cross that lets it go), the words, and while there are any the clear button. Its placeholder names the
 /// kind it is narrowed to. At rest, with no filter, its placeholder stands centred (a space as wide as the lens balances it at the
 /// end); focused or filtered, the words start at the lens or the chip. It is not focused when the tab opens: a tap focuses it and the
-/// keyboard rises with the field riding on it. A backspace with no words left lets the chip go too (``SearchChipText``). While it
+/// keyboard rises with the field riding on it. A fresh backspace on the empty field lets the chip go too (``SearchWordsField``). While it
 /// is focused the round glass cross beside it puts the keyboard away and empties it, filter and all, as the system's own search does.
 struct SearchFootField: View {
     @Binding var text: String
     /// The kind the search is narrowed to; ``SearchModel/Scope/all`` for none.
     let filter: SearchModel.Scope
     let reading: Bool
-    let focused: FocusState<Bool>.Binding
+    @Binding var focused: Bool
     let submit: () -> Void
     /// Lets the filter go, the keyboard kept up.
     let unfilter: () -> Void
@@ -27,7 +27,7 @@ struct SearchFootField: View {
     var body: some View {
         HStack(spacing: Look.Space.s) {
             field
-            if focused.wrappedValue { closeButton }
+            if focused { closeButton }
         }
         .padding(.horizontal, Look.Space.l)
         .padding(.vertical, Look.Space.s)
@@ -38,20 +38,7 @@ struct SearchFootField: View {
     }
 
     private var resting: Bool {
-        text.isEmpty && !focused.wrappedValue && !chip
-    }
-
-    /// The words as the field holds them, behind the chip's unseen mark while there is a chip.
-    private var words: Binding<String> {
-        let chip = chip
-        return Binding(
-            get: { SearchChipText.shown(text, chip: chip) },
-            set: { shown in
-                let read = SearchChipText.read(shown, chip: chip)
-                if read.text != text { text = read.text }
-                if read.letsGo { unfilter() }
-            }
-        )
+        text.isEmpty && !focused && !chip
     }
 
     private var field: some View {
@@ -66,28 +53,15 @@ struct SearchFootField: View {
             .frame(width: lens, height: lens)
             .accessibilityHidden(true)
             if chip {
-                SearchChip(words: SearchWords.name(filter), said: SearchWords.removeFilter(filter), id: "search-filter") {
-                    unfilter()
-                    focused.wrappedValue = true
-                }
-                .dynamicTypeSize(...SearchFootMeasure.chipType)
+                SearchChip(words: SearchWords.name(filter), said: SearchWords.removeFilter(filter), id: "search-filter", action: unfilter)
+                    .dynamicTypeSize(...SearchFootMeasure.chipType)
             }
-            TextField(text: words, prompt: prompt) { Text(SearchWords.prompt(filter)) }
-                .sailText(.body)
-                .foregroundStyle(Color(look.text))
-                .multilineTextAlignment(resting ? .center : .leading)
-                .overlay(alignment: .leading) {
-                    if chip, text.isEmpty { prompt.sailText(.body).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
-                }
-                .focused(focused)
-                .submitLabel(.search)
-                .onSubmit(submit)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .accessibilityIdentifier("search-field")
-                .accessibilityValue(reading ? SearchWords.searching : "")
+            SearchWordsField(
+                text: $text, focused: $focused, placeholder: SearchWords.prompt(filter), centred: resting, reading: reading, look: look, submit: submit,
+                emptyBackspace: chip ? unfilter : nil
+            )
             if !text.isEmpty {
-                SearchClear(text: $text, focused: focused)
+                SearchClear(text: $text) { focused = true }
             } else if !chip {
                 Color.clear.frame(width: lens, height: lens).accessibilityHidden(true)
             }
@@ -96,14 +70,8 @@ struct SearchFootField: View {
         .padding(.trailing, text.isEmpty ? Look.Space.l : Look.Space.xs)
         .frame(minHeight: height)
         .contentShape(Capsule())
-        .onTapGesture { focused.wrappedValue = true }
+        .onTapGesture { focused = true }
         .glassEffect(.regular.interactive(), in: .capsule)
-    }
-
-    /// The placeholder, in the quiet ink; drawn over the field while a chip's unseen mark stands in it, where the field's own would not
-    /// show.
-    private var prompt: Text {
-        Text(SearchWords.prompt(filter)).foregroundStyle(Color(look.textTertiary))
     }
 
     private var glass: some View {

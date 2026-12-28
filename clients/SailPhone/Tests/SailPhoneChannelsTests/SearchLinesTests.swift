@@ -78,7 +78,7 @@ import Testing
         let thread = SearchThread(id: "t", channelID: "c", channelName: "app", title: "Ship", snippet: "Ship")
         let read = lines(SearchResults(query: "ship", messages: [said], threads: [thread]), query: "ship")
         #expect(read.messages.first?.face == .person("Uday"))
-        #expect(read.threads.first?.mark == .idle && read.threads.first?.state == "")
+        #expect(read.threads.first?.mark == nil && read.threads.first?.state == "", "a thread not held draws no mark, nothing dot-like")
     }
 
     /// A knowledge file found (WIRE.md 4zx) reads as its name with the query marked, whose it is and its folder beside it, and the

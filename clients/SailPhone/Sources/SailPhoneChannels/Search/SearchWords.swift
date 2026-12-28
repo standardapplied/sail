@@ -24,7 +24,12 @@ enum SearchWords {
     static let searchAgain = "Searches for it again"
     static let scopes = "Search in"
     static let filters = "Search for"
-    static let narrows = "Searches only these"
+    static let filterRemoved = "Filter removed"
+
+    /// A tile's hint to VoiceOver: what choosing it does.
+    static func narrows(_ scope: SearchModel.Scope) -> String {
+        "Narrows the search to " + name(scope).lowercased()
+    }
 
     static let loadingArtifacts = "Loading artifacts"
 

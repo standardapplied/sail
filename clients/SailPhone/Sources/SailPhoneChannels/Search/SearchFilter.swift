@@ -5,31 +5,6 @@ import SailPanels
 import SailPhoneShell
 import SailSession
 
-/// The words of a field that carries a filter's chip (``SearchFootField``), apart from how it draws. The software keyboard tells a
-/// field nothing of a backspace with no words left, so while a chip stands the field holds one unseen mark (a zero-width space)
-/// before the words: that backspace takes the mark, and the mark's going lets the chip go. The mark is never part of the words
-/// asked, kept or shown elsewhere.
-enum SearchChipText {
-    static let mark = "\u{200B}"
-
-    /// What the field reads back: the words, and whether the chip is to go (it stood and its mark is gone).
-    struct Read: Equatable {
-        let text: String
-        let letsGo: Bool
-    }
-
-    /// What the field holds for `text`, with or without a `chip`.
-    static func shown(_ text: String, chip: Bool) -> String {
-        chip ? mark + text : text
-    }
-
-    /// The field's words `shown` read back, with or without a `chip` standing.
-    static func read(_ shown: String, chip: Bool) -> Read {
-        let text = shown.replacingOccurrences(of: mark, with: "")
-        return Read(text: text, letsGo: chip && !shown.contains(mark))
-    }
-}
-
 /// What a filter shows before words are typed, so a tile is of use at once: only what the app already holds or reads cheaply, once,
 /// as the filter is chosen. Threads are the person's recent threads (the drawer's Recents, kept on the device); People, the
 /// company's people as the store holds them (the members of the channels it has listed); Artifacts, the company's list's first page,
@@ -37,15 +12,16 @@ enum SearchChipText {
 /// by path, never by when a file changed (WIRE.md 4zu, 4zw), so it cannot say which are newest. A kind with none shows nothing.
 @MainActor
 enum SearchLatest {
-    /// The person's recent threads, newest first as the device keeps them, each as a thread a search found reads, its state's mark
-    /// where the store holds the thread (`facts`).
-    static func threads(_ recents: [Recent], facts: (_ thread: String) -> ThreadRowFacts?) -> [SearchLines.Thread] {
+    /// The person's recent threads, newest first as the device keeps them, each as a thread a search found reads: where the store
+    /// holds the thread (`held`), its state's mark and whether it is restricted, as a found thread's row says them; where it does not,
+    /// no mark at all.
+    static func threads(_ recents: [Recent], held: (_ thread: String) -> SearchLines.Held?) -> [SearchLines.Thread] {
         recents.filter { $0.kind == .thread }.map { recent in
-            let held = facts(recent.place)
+            let known = held(recent.place)
             return SearchLines.Thread(
-                id: recent.place, mark: held.map(ThreadMark.init) ?? .idle, state: held.map(ThreadMark.said) ?? "",
+                id: recent.place, mark: known.flatMap { SearchLines.mark($0.facts) }, state: known.map { ThreadMark.said($0.facts) } ?? "",
                 title: SearchLines.Marked(recent.title, query: "", otherwise: ArtifactWords.untitled), snippet: nil,
-                channel: Shown(channel(of: recent), otherwise: "channel"), restricted: false, age: ""
+                channel: Shown(channel(of: recent), otherwise: "channel"), restricted: known?.restricted ?? false, age: ""
             )
         }
     }

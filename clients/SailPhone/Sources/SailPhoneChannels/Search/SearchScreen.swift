@@ -27,7 +27,40 @@ import SwiftUI
 /// A thread or a message opens its thread, pushed; an artifact its preview. A person has nothing to open on the phone yet: their row
 /// offers Copy handle. What it found is a snapshot: a row does not follow its thread; the thread opened is read fresh, and says so
 /// where it is no longer the person's to see.
+///
+/// Its state (the search, its words, its filter and the list it holds) belongs to the session it was made from: a sign-out or another
+/// company is another session, and the page is made anew for it (``identity(of:)``), never reaching the store of the one before.
 public struct SearchScreen: View {
+    let session: PhoneSession
+    let channel: String?
+    let launch: ChannelsLaunch
+
+    init(session: PhoneSession, channel: String?, launch: ChannelsLaunch) {
+        self.session = session
+        self.channel = channel
+        self.launch = launch
+    }
+
+    public var body: some View {
+        SearchPage(session: session, channel: channel, launch: launch)
+            .id(Self.identity(of: session))
+    }
+
+    /// What the page's state is kept for: the session itself, so another session makes another page.
+    static func identity(of session: PhoneSession) -> ObjectIdentifier {
+        ObjectIdentifier(session)
+    }
+
+    /// Whether `text` is asked of the server: two characters and more once trimmed, as ``SearchModel`` asks; past its most, only
+    /// while what the last words found is `shown` (it stays, under the line that says the words are too long).
+    static func asks(_ text: String, shown: Bool) -> Bool {
+        let length = SearchModel.query(text).unicodeScalars.count
+        return length >= SearchModel.least && (length <= SearchModel.most || shown)
+    }
+}
+
+/// The page ``SearchScreen`` draws for one session.
+private struct SearchPage: View {
     let session: PhoneSession
     let channel: String?
     let launch: ChannelsLaunch
@@ -37,7 +70,11 @@ public struct SearchScreen: View {
     @State private var linesCache = SearchLinesCache()
     /// The store's list a filter holds while it shows (``SearchLatest/list(_:)``), taken as it is chosen and given back as it goes.
     @State private var latestHold: PairedHold<String>?
+    /// The company's people a People filter shows before words, made as it is chosen and again only as the members it reads change.
+    @State private var people: [SearchLines.Person] = []
+    /// A channel's field's focus (SwiftUI's own field), and the Search tab's (its UIKit field's, ``SearchWordsField``).
     @FocusState private var focused: Bool
+    @State private var typing = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -52,7 +89,7 @@ public struct SearchScreen: View {
         _model = State(initialValue: SearchModel(channel: channel, reach: { [weak store] in store?.searcher }))
     }
 
-    public var body: some View {
+    var body: some View {
         page
             .onChange(of: text) { _, typed in model.type(typed) }
             .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
@@ -76,7 +113,7 @@ public struct SearchScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 SearchFootField(
-                    text: $text, filter: model.scope, reading: model.reading, focused: $focused, submit: submit, unfilter: unfilter, close: close
+                    text: $text, filter: model.scope, reading: model.reading, focused: $typing, submit: submit, unfilter: unfilter, close: close
                 )
                 .toastFloor()
             }
@@ -105,16 +142,18 @@ public struct SearchScreen: View {
     private var shows: SearchShows {
         let tiles = channel == nil
         return SearchShows(
-            focused: focused, searches: !(shell?.searches ?? []).isEmpty, asks: Self.asks(text, shown: model.shown != nil), tiles: tiles,
+            focused: isFocused, searches: !(shell?.searches ?? []).isEmpty, asks: SearchScreen.asks(text, shown: model.shown != nil), tiles: tiles,
             filtered: tiles && model.scope != .all
         )
     }
 
-    /// Whether `text` is asked of the server: two characters and more once trimmed, as ``SearchModel`` asks; past its most, only
-    /// while what the last words found is `shown` (it stays, under the line that says the words are too long).
-    static func asks(_ text: String, shown: Bool) -> Bool {
-        let length = SearchModel.query(text).unicodeScalars.count
-        return length >= SearchModel.least && (length <= SearchModel.most || shown)
+    /// Whether the field is focused: the channel's, or the tab's.
+    private var isFocused: Bool {
+        channel == nil ? typing : focused
+    }
+
+    private func focus(_ on: Bool) {
+        if channel == nil { typing = on } else { focused = on }
     }
 
     /// The words' length said where it is too long, and the scopes.
@@ -146,7 +185,7 @@ public struct SearchScreen: View {
     /// tapped. Coming Back from what a result opened leaves the keyboard down and the list where it was, its words still there.
     private func arrive() {
         let filtered = channel == nil && launch.searchScope != nil
-        if text.isEmpty, channel != nil || (!launched && (launch.searchFocused || filtered)) { focused = true }
+        if text.isEmpty, channel != nil || (!launched && (launch.searchFocused || filtered)) { focus(true) }
         hold(for: model.scope)
         latestHold?.appear()
         guard !launched else { return }
@@ -169,23 +208,24 @@ public struct SearchScreen: View {
     /// The cross: a channel's search goes back to its channel; the Search tab's is emptied, its filter let go and its keyboard put
     /// away, its tiles back.
     private func close() {
-        focused = false
+        focus(false)
         guard channel == nil else { return dismiss() }
         text = ""
         model.choose(.all)
     }
 
-    /// A tile: the search narrowed to its kind, the field focused with the keyboard up.
+    /// A tile: the search narrowed to its kind, the field focused with the keyboard up. Artifacts' list that failed is asked again.
     private func filter(_ kind: SearchModel.Scope) {
         model.choose(kind)
-        focused = true
+        focus(true)
+        if let list = SearchLatest.list(kind), session.store.failed[.artifacts(list)] != nil { session.store.retry(.artifacts(list)) }
     }
 
     /// The chip let go (its cross, or a backspace with no words): the search is of everything again, the keyboard kept up; with no
     /// words the tiles come back.
     private func unfilter() {
         model.choose(.all)
-        focused = true
+        focus(true)
     }
 
     /// The store's list the Search tab's filter `scope` holds while it shows: taken as it is chosen, given back as it goes.
@@ -266,25 +306,31 @@ public struct SearchScreen: View {
         case .threads:
             Watching(session, [.threads, .thread, .running]) { store in
                 let now = Date()
-                let lines = SearchLatest.threads(shell?.recents ?? []) { id in store.held(thread: id).map { store.row(of: $0, now: now) } }
+                let lines = SearchLatest.threads(shell?.recents ?? []) { id in
+                    store.held(thread: id).map { held in SearchLines.Held(facts: store.row(of: held, now: now), restricted: held.visibility == .known(.restricted)) }
+                }
                 latestList(.threads, shown: !lines.isEmpty) { ForEach(lines) { thread($0) } }
             }
         case .people:
             Watching(session, [.threads, .me]) { store in
-                let lines = SearchLatest.people(store.members, me: store.me?.person.id)
-                latestList(.people, shown: !lines.isEmpty) { ForEach(lines) { person($0) } }
+                latestList(.people, shown: !people.isEmpty) { ForEach(people) { person($0) } }
+                    .onChange(of: SearchPeopleKey(members: store.members, me: store.me?.person.id), initial: true) { _, key in
+                        people = SearchLatest.people(key.members, me: key.me)
+                    }
             }
         case .artifacts:
             Watching(session, [.artifacts]) { store in
                 let screen = store.artifactsScreen(thread: SessionStore.everyArtifact)
                 if let rows = screen.rows {
                     latestList(.artifacts, shown: !rows.isEmpty) { ForEach(rows) { artifact($0) } }
-                } else if screen.failed == nil {
+                } else if let error = screen.failed {
+                    let list = SessionStore.everyArtifact
+                    ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { store.retry(.artifacts(list)) } : nil)
+                        .accessibilityIdentifier("search-artifacts-failed")
+                } else {
                     TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.loadingArtifacts)
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.s)
-                } else {
-                    Color.clear
                 }
             }
         case .all, .messages, .knowledge:
@@ -456,6 +502,13 @@ public struct SearchScreen: View {
     private func member(_ id: String, _ channel: String) -> Member? {
         session.store.members[channel]?.first { $0.id == id }
     }
+}
+
+/// What a People filter's list is made from: the members the store holds and who the person is. The list is made again only when
+/// this changes, never on another redraw.
+struct SearchPeopleKey: Equatable {
+    let members: [String: [Member]]
+    let me: String?
 }
 
 extension SailError {

@@ -10,9 +10,17 @@ import SailSession
 /// where the store holds no members of its channel the row names no one rather than ask (the server's hit carries no name). A thread
 /// the store holds leads with its state's mark as Home's rows do, as it stood when found; one it does not, with the quiet ring.
 struct SearchLines: Equatable {
+    /// What the store holds of a thread a row names: its row's facts, and whether it is restricted.
+    struct Held {
+        let facts: ThreadRowFacts
+        let restricted: Bool
+    }
+
     struct Thread: Equatable, Identifiable {
         let id: String
-        let mark: ThreadMark
+        /// Its state's mark; nil, none drawn, for a thread the store does not hold or one in no state (nothing dot-like stands for
+        /// "nothing to say").
+        let mark: ThreadMark?
         /// Its state's word, as VoiceOver says it before the title; empty for the ring.
         let state: String
         let title: Marked
@@ -98,7 +106,7 @@ struct SearchLines: Equatable {
             let snippet = Marked(found.snippet, query: query)
             let held = facts(found.id)
             return Thread(
-                id: found.id, mark: held.map(ThreadMark.init) ?? .idle, state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
+                id: found.id, mark: held.flatMap(Self.mark), state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
                 restricted: found.visibility == .known(.restricted), age: age(found.lastAt)
             )
         }
@@ -140,6 +148,12 @@ struct SearchLines: Equatable {
             id: found.id, scope: scope, symbol: KnowledgeKind.symbol(found.path), name: Marked(named.name, query: query, otherwise: found.path), place: folder.isEmpty ? whose : whose + " · " + folder,
             snippet: snippet.text.isEmpty ? nil : snippet, age: age
         )
+    }
+
+    /// The mark a thread's row draws from its facts: its state's, none where it is in no state.
+    static func mark(_ facts: ThreadRowFacts) -> ThreadMark? {
+        let mark = ThreadMark(facts)
+        return mark == .idle ? nil : mark
     }
 
     /// A member's face as People and agents draws it.

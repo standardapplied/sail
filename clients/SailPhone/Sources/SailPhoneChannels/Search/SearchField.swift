@@ -81,7 +81,7 @@ public struct SearchField: View {
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("search-field")
                 .accessibilityValue(reading ? SearchWords.searching : "")
-            if !text.isEmpty { SearchClear(text: $text, focused: focused) }
+            if !text.isEmpty { SearchClear(text: $text) { focused.wrappedValue = true } }
         }
         .padding(.leading, Look.Space.m)
         .padding(.trailing, text.isEmpty ? Look.Space.m : 0)
@@ -130,13 +130,14 @@ struct SearchChip: View {
 /// the finger.
 struct SearchClear: View {
     @Binding var text: String
-    let focused: FocusState<Bool>.Binding
+    /// Keeps the keyboard up.
+    let refocus: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
         Button {
             text = ""
-            focused.wrappedValue = true
+            refocus()
         } label: {
             Image(systemName: Symbol.close.rawValue)
                 .font(TouchFont.symbol(points: SearchFieldMeasure.cross, weight: .semibold))

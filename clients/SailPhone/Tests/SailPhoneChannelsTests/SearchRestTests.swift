@@ -4,6 +4,8 @@ import SailDesign
 import SailPanels
 import SailPhoneShell
 import SailSession
+import SailPhoneSession
+import SailPhoneSessionDemo
 import Testing
 @testable import SailPhoneChannels
 
@@ -75,26 +77,66 @@ struct SearchRestTests {
 
     // MARK: The chip
 
-    /// While a chip stands in the field, the field holds an unseen mark before the words, so a backspace with no words left takes the
-    /// mark and so the chip; the words are read without it.
-    @Test func aChipsFieldHoldsTheWordsBehindAnUnseenMark() {
-        #expect(SearchChipText.shown("", chip: true) == "\u{200B}")
-        #expect(SearchChipText.shown("glo", chip: true) == "\u{200B}glo")
-        #expect(SearchChipText.shown("glo", chip: false) == "glo")
-        #expect(SearchChipText.read("\u{200B}glob", chip: true) == SearchChipText.Read(text: "glob", letsGo: false))
-        #expect(SearchChipText.read("glob", chip: false) == SearchChipText.Read(text: "glob", letsGo: false))
+    private static let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A fresh backspace on an empty field lets the chip go; with words in the field it never does.
+    @Test func aFreshBackspaceOnAnEmptyFieldLetsTheChipGoAndWordsKeepIt() {
+        var backspace = SearchBackspace()
+        let withWords = backspace.press(words: "glo", now: Self.start)
+        #expect(!withWords)
+        var fresh = SearchBackspace()
+        let empty = fresh.press(words: "", now: Self.start)
+        #expect(empty)
     }
 
-    @Test func aBackspaceOnAnEmptyFieldLetsTheChipGo() {
-        #expect(SearchChipText.read("", chip: true) == SearchChipText.Read(text: "", letsGo: true))
-        #expect(SearchChipText.read("", chip: false) == SearchChipText.Read(text: "", letsGo: false))
+    /// A held backspace that has just emptied the words keeps the chip, however long it is held; a press after letting go takes it.
+    @Test func aHeldBackspaceThatEmptiedTheWordsKeepsTheChip() {
+        var backspace = SearchBackspace()
+        let emptying = backspace.press(words: "g", now: Self.start)
+        #expect(!emptying)
+        backspace.deleted(leaving: "", now: Self.start)
+        var at = Self.start
+        var repeats: [Bool] = []
+        for _ in 0 ..< 30 {
+            at = at.addingTimeInterval(0.1)
+            repeats.append(backspace.press(words: "", now: at))
+            backspace.deleted(leaving: "", now: at)
+        }
+        #expect(repeats == Array(repeating: false, count: 30), "a key's repeats")
+        let again = backspace.press(words: "", now: at.addingTimeInterval(SearchBackspace.repeatWindow))
+        #expect(again)
     }
 
-    /// The mark moved or typed around keeps the chip (only its going lets the chip go), and never reaches the words asked.
-    @Test func theMarkNeverReachesTheWordsAndOnlyItsGoingLetsTheChipGo() {
-        #expect(SearchChipText.read("g\u{200B}lo", chip: true) == SearchChipText.Read(text: "glo", letsGo: false))
-        #expect(SearchChipText.read("glo", chip: true) == SearchChipText.Read(text: "glo", letsGo: true))
-        #expect(SearchChipText.read("\u{200B}\u{200B}a", chip: true) == SearchChipText.Read(text: "a", letsGo: false))
+    /// The field itself: a backspace on it empty lets the chip go once; typing over all its words (select all, then a key) and
+    /// deleting words that leave some never do.
+    @Test func theFieldLetsTheChipGoOnlyOnAFreshBackspaceWhenEmpty() throws {
+        let field = SearchTextField()
+        var clock = Self.start
+        field.now = { clock }
+        var letGo = 0
+        field.onEmptyBackspace = { letGo += 1 }
+        field.text = "glob"
+        let all = try #require(field.textRange(from: field.beginningOfDocument, to: field.endOfDocument))
+        field.replace(all, withText: "x")
+        #expect(field.text == "x" && letGo == 0, "typing over every word keeps the chip")
+        field.text = ""
+        clock = clock.addingTimeInterval(1)
+        field.deleteBackward()
+        #expect(letGo == 1)
+        field.onEmptyBackspace = nil
+        clock = clock.addingTimeInterval(1)
+        field.deleteBackward()
+        #expect(letGo == 1, "with no chip there is nothing to let go")
+    }
+
+    // MARK: The session
+
+    /// The page is kept for the session it was made from: another session (a sign-out, another company) makes it anew.
+    @Test func thePageIsMadeAnewForAnotherSession() {
+        let one = PhoneSession(store: SessionStore(client: SailClient(transport: DemoServer(goldens: Support.goldens), token: "one")))
+        let other = PhoneSession(store: SessionStore(client: SailClient(transport: DemoServer(goldens: Support.goldens), token: "other")))
+        #expect(SearchScreen.identity(of: one) == SearchScreen.identity(of: one))
+        #expect(SearchScreen.identity(of: one) != SearchScreen.identity(of: other))
     }
 
     // MARK: The newest of a kind, before words
@@ -109,7 +151,24 @@ struct SearchRestTests {
         #expect(read.map(\.id) == ["t2", "t1"])
         #expect(read.map(\.title.text) == ["Ship the header", ArtifactWords.untitled])
         #expect(read.map(\.channel.text) == ["app", "deals"])
-        #expect(read.allSatisfy { $0.title.marks.isEmpty && $0.snippet == nil && $0.age.isEmpty && $0.mark == .idle })
+        #expect(read.allSatisfy { $0.title.marks.isEmpty && $0.snippet == nil && $0.age.isEmpty && $0.mark == nil && !$0.restricted })
+    }
+
+    /// A recent thread the store holds reads as a found one does: its state's mark, and its lock where it is restricted; one in no
+    /// state draws no mark.
+    @Test func aRecentThreadTheStoreHoldsShowsItsStateAndItsLock() {
+        func facts(_ id: String, _ status: Status?) -> ThreadRowFacts {
+            ThreadRowFacts(key: .thread(id), row: TwoLineRow(title: id, time: "", detail: "", status: status, keepsGlyphSlot: true))
+        }
+        let recents = [Recent(kind: .thread, place: "t1", title: "Locked", subtitle: "# app"), Recent(kind: .thread, place: "t2", title: "Quiet", subtitle: "# app")]
+        let held: [String: SearchLines.Held] = [
+            "t1": SearchLines.Held(facts: facts("t1", Status(.working, said: "Working")), restricted: true),
+            "t2": SearchLines.Held(facts: facts("t2", nil), restricted: false),
+        ]
+        let read = SearchLatest.threads(recents) { held[$0] }
+        #expect(read.map(\.restricted) == [true, false])
+        #expect(read.map(\.mark) == [.glyph(.working), nil])
+        #expect(read.map(\.state) == ["Working", ""])
     }
 
     @Test func peopleBeforeWordsAreTheCompanysPeopleTheStoreHoldsOnceEachByName() {
