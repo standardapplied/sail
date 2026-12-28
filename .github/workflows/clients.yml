@@ -590,7 +590,7 @@ jobs:
         run: |
           echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
           xcodebuild -version
-          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17' 'iPad mini (A17 Pro)')" >> "$GITHUB_ENV"
+          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17' 'iPad mini (A20 Pro)')" >> "$GITHUB_ENV"
 
       - name: Keep SwiftPM's downloads
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -630,7 +630,7 @@ jobs:
             SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-inbox.png" -fake -place inbox
             SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-terminals.png" -fake -place terminals
             SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-thread.png" -fake -place "$thread"
-            SIM_DEVICE='iPad mini (A17 Pro)' ci/sim "$app" "$frames/ipad-mini-$look-inbox.png" -fake -place inbox -inbox-open
+            SIM_DEVICE='iPad mini (A20 Pro)' ci/sim "$app" "$frames/ipad-mini-$look-inbox.png" -fake -place inbox -inbox-open
           done
           for frame in "$frames"/*.png; do
             [[ -s $frame ]] || { echo "::error::$frame is empty"; exit 1; }

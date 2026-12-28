@@ -4,7 +4,7 @@
 #
 #   ci/sim APP SCREENSHOT [LAUNCH ARGUMENTS...]
 #
-#   SIM_DEVICE=NAME        the simulator: "iPhone 17" (default) or "iPad mini (A17 Pro)" (a regular width; stands in for the
+#   SIM_DEVICE=NAME        the simulator: "iPhone 17" (default) or "iPad mini (A20 Pro)" (a regular width; stands in for the
 #                          iPhone Duo opened out, whose simulator is not always installed)
 #   SIM_APPEARANCE=MODE    dark or light (default: the simulator's own)
 #   SIM_WAIT=SECONDS       how long the app is left to draw before the shot (default 3)
@@ -23,8 +23,8 @@ readonly app=$1 shot=$2
 shift 2
 readonly device=${SIM_DEVICE:-iPhone 17}
 case $device in
-  "iPhone 17" | "iPhone 17 Pro" | "iPhone Air" | "iPad mini (A17 Pro)" | "iPad Pro 11-inch (M5)") ;;
-  *) echo "ci/sim: SIM_DEVICE '$device' is not one this script knows (iPhone 17, iPhone 17 Pro, iPhone Air, iPad mini (A17 Pro), iPad Pro 11-inch (M5))" >&2; exit 2 ;;
+  "iPhone 17" | "iPhone 17 Pro" | "iPhone Air" | "iPad mini (A20 Pro)" | "iPad Pro 11-inch (M5)") ;;
+  *) echo "ci/sim: SIM_DEVICE '$device' is not one this script knows (iPhone 17, iPhone 17 Pro, iPhone Air, iPad mini (A20 Pro), iPad Pro 11-inch (M5))" >&2; exit 2 ;;
 esac
 [[ -d $app && -f $app/Info.plist ]] || { echo "ci/sim: $app is no app bundle: run ci/bundle first" >&2; exit 1; }
 
