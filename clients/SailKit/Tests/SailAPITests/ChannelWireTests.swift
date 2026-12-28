@@ -394,9 +394,16 @@ private let unkept: [String: [String]] = [
     "me-skill-created": unkeptOfASkill + ["scope", "person_id"],
     "me-skill-updated": unkeptOfASkill + ["scope", "person_id"],
     "me-skill-rolled-back": unkeptOfASkill + ["scope", "person_id"],
-    "channel-skill-attached": unkeptOfASkill + ["attached_at", "attached_by"],
-    "routine-get": ["last_run", "daily_spent_cents"],
+    "channel-skill-attached": unkeptOfASkill + ["attached_at", "attached_by", "created"],
+    "connector-oauth-start-native": ["expires_in"],
+    "connector-oauth-reauth-start-native": ["expires_in"],
+    "me-connector-oauth-start-native": ["expires_in"],
+    "routine-created": ["channel_name", "updated_by", "updated_by_name"],
+    "routine-get": ["last_run", "daily_spent_cents", "channel_name", "updated_by", "updated_by_name"],
+    "routine-updated": ["channel_name", "updated_by", "updated_by_name"],
     "routine-trigger-manual-created": ["prompt_override"],
+    "runner-enrolled-cloud": ["connect_command"],
+    "runner-enrolled-mac": ["connect_command"],
 ]
 
 /// What a skill's page and form do not say of a skill a write answers: its Markdown's hash, who made it and when, and, attached, who
@@ -408,7 +415,11 @@ private let unkeptOfASkill = ["content_sha256", "created_by", "created_at"]
 private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
-    "skills": ("skills", ["content_sha256", "created_by", "created_at"]),
+    "skills": ("skills", ["content_sha256", "created_by", "created_at", "channels"]),
+    "skill-versions": ("versions", ["created_by_name"]),
+    "me-skill-versions": ("versions", ["created_by_name"]),
+    "company-agents": ("company_agents", ["channel_name"]),
+    "company-agents-harness-auth": ("company_agents", ["channel_name"]),
     "runners": ("runners", ["capabilities_json", "created_by", "created_at"]),
     "runners-draining": ("runners", ["capabilities_json", "created_by", "created_at"]),
     "runners-with-local": ("runners", ["capabilities_json"]),
@@ -429,6 +440,7 @@ private let unkeptAt: [String: [[String]]] = [
 /// What neither Configure nor the Agents page says of a routine.
 private let unkeptOfARoutine = [
     "slug", "prompt", "agent", "approval_policy", "budget_cents", "has_webhook_secret", "last_run_at", "created_by", "created_at", "updated_at",
+    "channel_name", "updated_by", "updated_by_name",
 ]
 
 /// What the server still records of a route this client no longer makes: the legacy `GET /v1/integrations`, which Connectors

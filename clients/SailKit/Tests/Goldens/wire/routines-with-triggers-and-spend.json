@@ -11,6 +11,7 @@
           "approval_policy": "ask_outbound",
           "budget_cents": 500,
           "channel_id": "00000000-0000-7000-8000-000000000085",
+          "channel_name": "acme",
           "created_at": "2026-11-27T09:00:00.000Z",
           "created_by": "fde_00000000000000000000000000000001",
           "daily_budget_cents": 2000,
@@ -56,7 +57,9 @@
               "updated_at": "2026-11-27T09:00:00.000Z"
             }
           ],
-          "updated_at": "2026-11-27T09:00:00.000Z"
+          "updated_at": "2026-11-27T09:00:00.000Z",
+          "updated_by": "fde_00000000000000000000000000000001",
+          "updated_by_name": "Sam"
         }
       ],
       "schema_version": 1

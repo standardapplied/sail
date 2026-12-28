@@ -10,6 +10,7 @@
   },
   "response": {
     "body": {
+      "connect_command": "SAIL_RUNNER_TOKEN='sail_run_00000000000000000000000000000001' sail runner connect --url 'wss://sail.example.com/v1/runner/connect' --kind cloud_incus",
       "connect_url": "wss://sail.example.com/v1/runner/connect",
       "runner": {
         "active_computers": 0,

@@ -34,6 +34,7 @@
         {
           "auth_source": "api_key",
           "channel_id": "00000000-0000-7000-8000-000000000129",
+          "channel_name": "p4-ops",
           "description": "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
           "enabled": true,
           "harness": "claude-code",
@@ -49,6 +50,7 @@
         {
           "auth_source": "api_key",
           "channel_id": "00000000-0000-7000-8000-000000000126",
+          "channel_name": "acme",
           "enabled": true,
           "harness": "claude-code",
           "id": "00000000-0000-7000-8000-000000000130",
@@ -64,6 +66,7 @@
         },
         {
           "channel_id": "00000000-0000-7000-8000-000000000126",
+          "channel_name": "acme",
           "enabled": true,
           "id": "00000000-0000-7000-8000-000000000132",
           "name": "Helios Scout",

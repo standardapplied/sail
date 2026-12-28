@@ -12,7 +12,12 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "content_md",
+            "message": "content_md exceeds maximum length of 32000 code points."
+          }
+        ],
         "message": "content_md exceeds maximum length of 32000 code points."
       },
       "schema_version": 1

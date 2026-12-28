@@ -33,6 +33,7 @@
       "company_agents": [
         {
           "channel_id": "00000000-0000-7000-8000-000000000053",
+          "channel_name": "app",
           "description": "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
           "enabled": true,
           "harness": "claude-code",
