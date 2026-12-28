@@ -87,6 +87,13 @@ public enum Symbol: String, CaseIterable, Sendable {
     case stop
     /// A paused agent resumed, its row's hover action.
     case resume = "play"
+    /// A company agent's triggers, each led by its kind: a schedule, an event, a webhook, a run by hand.
+    case calendar
+    case bolt
+    case webhook = "point.3.connected.trianglepath.dotted"
+    case byHand = "hand.tap"
+    /// Copies words: a webhook's address and its secret.
+    case copy = "doc.on.doc"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

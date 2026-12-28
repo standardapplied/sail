@@ -220,6 +220,23 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "routines-empty": { try wrote(try await $0.send(.routines)) },
     "routines-with-triggers-and-spend": { try wrote(try await $0.send(.routines)) },
     "routine-runs-quiet": { try wrote(try await $0.send(.runs(ofRoutine: quietRoutine, limit: 5))) },
+    "routine-get": { try wrote(try await $0.send(.routine(RoutineGoldens.read))) },
+    "routine-created": { try wrote(try await $0.send(try .createRoutine(RoutineGoldens.created))) },
+    "routine-updated": { try wrote(try await $0.send(try .changeRoutine(RoutineGoldens.routine, RoutineGoldens.updated))) },
+    "routine-deleted": { _ = try await $0.send(.deleteRoutine(RoutineGoldens.routine)); return Data() },
+    "routine-triggers": { try wrote(try await $0.send(.triggers(ofRoutine: RoutineGoldens.routine))) },
+    "routine-trigger-schedule-created": { try wrote(try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.scheduled))) },
+    "routine-trigger-event-created": { try wrote(try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.evented))) },
+    "routine-trigger-webhook-created": { try wrote(try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.webhooked))) },
+    "routine-trigger-manual-created": { try wrote(try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.byHand))) },
+    "routine-trigger-updated": { try wrote(try await $0.send(try .changeTrigger(RoutineGoldens.schedule, ofRoutine: RoutineGoldens.routine, RoutineGoldens.retimed))) },
+    "routine-trigger-deleted": { _ = try await $0.send(.deleteTrigger(RoutineGoldens.manual, ofRoutine: RoutineGoldens.routine)); return Data() },
+    "routine-grants": { try wrote(try await $0.send(.grants(ofRoutine: RoutineGoldens.granted))) },
+    "routine-grant-knowledge-read": {
+        try wrote(try await $0.send(try .grant(.knowledgeRead, in: "00000000-0000-7000-8000-000000000182", toRoutine: RoutineGoldens.knowing)))
+    },
+    "routine-grant-post-message": { try wrote(try await $0.send(try .grant(.postMessage, in: "00000000-0000-7000-8000-000000000198", toRoutine: RoutineGoldens.routine))) },
+    "routine-grant-deleted": { _ = try await $0.send(.revokeGrant("00000000-0000-7000-8000-000000000079", ofRoutine: RoutineGoldens.granted)); return Data() },
     "me-server-paused-and-spend": { try wrote(try await $0.send(.me)) },
     "server-paused-and-spend": { try wrote(try await $0.send(try .changeServer(agentsPaused: true, dailyBudgetCents: 10000))) },
     "skills": { try wrote(try await $0.send(.skills)) },
@@ -378,6 +395,8 @@ private let unkept: [String: [String]] = [
     "me-skill-updated": unkeptOfASkill + ["scope", "person_id"],
     "me-skill-rolled-back": unkeptOfASkill + ["scope", "person_id"],
     "channel-skill-attached": unkeptOfASkill + ["attached_at", "attached_by"],
+    "routine-get": ["last_run", "daily_spent_cents"],
+    "routine-trigger-manual-created": ["prompt_override"],
 ]
 
 /// What a skill's page and form do not say of a skill a write answers: its Markdown's hash, who made it and when, and, attached, who
@@ -397,6 +416,7 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
     "channel-skills": ("skills", ["content_sha256", "created_by", "created_at", "attached_at", "attached_by"]),
+    "routine-triggers": ("triggers", ["prompt_override"]),
 ]
 
 /// The keys of an object inside an answer this client does not keep, by the golden's name and their paths: what Configure does not say
@@ -477,6 +497,20 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
         _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "guides/renamed.md", expectedRevision: 99))
     }),
     "refusal-knowledge-rename-conflict": (.conflict, { _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "handbook.md", expectedRevision: 1)) }),
+    "refusal-routine-slug-taken": (.conflict, { _ = try await $0.send(try .createRoutine(RoutineGoldens.refused("morning-triage", name: "Duplicate", prompt: "Duplicate slug check."))) }),
+    "refusal-routine-bad-cron": (.invalidRequest, {
+        _ = try await $0.send(try .createRoutine(RoutineGoldens.refused("bad-cron", name: "Bad Cron", prompt: "Check.", trigger: .schedule, cron: "not-a-cron")))
+    }),
+    "refusal-routine-bad-budget": (.invalidRequest, { _ = try await $0.send(try .createRoutine(RoutineGoldens.refused("bad-budget", name: "Bad Budget", prompt: "Check.", budget: -50))) }),
+    "refusal-routine-channel-not-member": (.notFound, {
+        _ = try await $0.send(try .createRoutine(RoutineGoldens.refused("bob-sneak", name: "Bob Sneak", prompt: "Should be refused.", channel: "00000000-0000-7000-8000-000000000199")))
+    }),
+    "refusal-routine-not-owner": (.forbidden, { _ = try await $0.send(try .changeRoutine(RoutineGoldens.routine, RoutineGoldens.named("Bob Attempt"))) }),
+    "refusal-routine-trigger-bad-cron": (.invalidRequest, { _ = try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.badCron)) }),
+    "refusal-routine-trigger-unknown-event": (.invalidRequest, { _ = try await $0.send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.unknownEvent)) }),
+    "refusal-routine-grant-not-member": (.forbidden, {
+        _ = try await $0.send(try .grant(.postMessage, in: "00000000-0000-7000-8000-000000000199", toRoutine: RoutineGoldens.refusedGrant))
+    }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
     "refusal-agent-sign-in-code-malformed": (.invalidRequest, {

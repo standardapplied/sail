@@ -84,6 +84,8 @@ public struct AgentPageModel: Equatable, Sendable {
     public let routinesUnread: String?
     /// Why what the person may change could not be read, where no act is offered for that.
     public let standingUnread: String?
+    /// The person may edit it (Edit in its page's bar): its owner or an admin who writes.
+    public let mayEdit: Bool
 
     /// The page of company agent `id`, from `facts` and its `runs` as held (`nil` until asked).
     public init(_ id: String, facts: AgentsFacts, runs held: RunsShown?) {
@@ -97,6 +99,7 @@ public struct AgentPageModel: Equatable, Sendable {
             (kind, standing, description, signIn, now, schedule, nextRun, spend, working) = ("", "", nil, nil, [], [], nil, nil, false)
             (runs, primary, acts, busy, refusal, runNowSaid) = (.reading, nil, [], nil, nil, "")
             (runNowBlocked, waitsOn, signInToUse, spendNote, routinesUnread, standingUnread) = (nil, nil, nil, nil, nil, nil)
+            mayEdit = false
             return
         }
         state = .shown
@@ -136,6 +139,7 @@ public struct AgentPageModel: Equatable, Sendable {
         routinesUnread = facts.routinesFailed == nil ? nil : AgentWords.routineUnread
         standingUnread = facts.standingUnread
         let may = facts.mayChange(agent)
+        mayEdit = may
         let blocked = may && !paused ? facts.runNowBlocked(agent) : nil
         runNowBlocked = blocked
         primary = may && paused ? .resume : nil

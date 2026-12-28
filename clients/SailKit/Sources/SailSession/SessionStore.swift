@@ -401,6 +401,8 @@ public final class SessionStore {
     public internal(set) var companyHold: CompanyHold?
     /// The Agents page's hold of the agents' list and its reads in flight.
     var agentsPage = AgentsPageHold()
+    /// The company agents whose edit page shows, their reads, and the writes of them on their way.
+    var agentEdits = AgentEdits()
     /// The company's machines, skills (and the person's own) and connectors, each read as a page of Configure first shows it
     /// (``showFoundations(_:)``).
     public internal(set) var foundations = Foundations()
@@ -587,6 +589,7 @@ public final class SessionStore {
         queueWrites = [:]
         (routineResumes, agentAdds) = ([:], [:])
         (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, [:], [:], nil, AgentsPageHold())
+        agentEdits = AgentEdits()
         (foundations, foundationsHold) = (Foundations(), FoundationsHold())
         (skillWrites, skillVersions) = ([:], [:])
         refreshed(sent: .max)

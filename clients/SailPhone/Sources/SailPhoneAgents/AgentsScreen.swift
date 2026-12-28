@@ -57,6 +57,7 @@ struct AgentsScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(AgentWords.title)
+        .toolbar { newAgent(panel) }
         .refreshable { await feed.refresh() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
@@ -121,6 +122,18 @@ struct AgentsScreen: View {
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.xl)
             .id(Self.pauseAllAnchor)
+        }
+    }
+
+    /// "+" in the bar: a new agent's page, for anyone who writes in a channel of theirs.
+    @ToolbarContentBuilder private func newAgent(_ panel: AgentsPanelModel) -> some ToolbarContent {
+        if panel.adds {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { shell?.push(.agentEdit(nil)) } label: { LineIconView(icon: .plus, size: TouchIcon.barLine) }
+                    .tip(AgentFormWords.newAgent)
+                    .accessibilityLabel(AgentFormWords.newAgent)
+                    .accessibilityIdentifier("agents-new")
+            }
         }
     }
 

@@ -38,6 +38,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case agents
     /// One company agent's page, by its routine's id, over the Agents page or a thread.
     case agent(String)
+    /// A company agent's edit page, by its routine's id, over its page; a new agent's (nil), over the Agents page.
+    case agentEdit(String?)
     /// Configure, from the drawer, and the pages it opens: the company's compute, skills and connectors.
     case configure(ConfigurePlace)
     /// A channel's Environment, read-only, by the channel's id: pushed over its page.
@@ -99,6 +101,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .artifact: "Artifact"
         case .agents: "Agents"
         case .agent: "Agent"
+        case .agentEdit: "Edit agent"
         case let .configure(place): place.title
         case .environment: "Environment"
         case .sandbox: "Sandbox"
@@ -126,6 +129,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .recent: .clock
         case .artifacts, .artifact: .document
         case .agents, .agent: .agent
+        case .agentEdit: .agent
         case let .configure(place): place.symbol
         case .environment: .environment
         case .sandbox: .computer

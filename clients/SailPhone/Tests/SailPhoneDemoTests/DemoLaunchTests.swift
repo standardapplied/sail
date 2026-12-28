@@ -1,5 +1,6 @@
 import SailAPI
 import SailPanels
+import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneComposition
 import SailPhoneConfigure
@@ -153,6 +154,32 @@ struct DemoLaunchTests {
     }
 
     /// Knowledge's pages, each over the one it opens from, and the states a launch asks of them.
+    @Test func theLaunchNamesAnAgentsEditPageAndItsStates() {
+        #expect(DemoLaunch(arguments: ["-place", "agent-edit:new"]).app.phone.place == .over(.agents, .agentEdit(nil)))
+        let deal = DemoAgents.Known.deal
+        #expect(DemoLaunch(arguments: ["-place", "agent-edit:deal"]).app.phone.place == .pages(.agents, [.agent(deal), .agentEdit(deal)]))
+        let launch = DemoLaunch(arguments: [
+            "-fake-agent-writes", "bad-cron", "-agent-form-fill", "-agent-form-save", "-agent-form-trigger", "cron", "-agent-form-cron", "99 99 * * *",
+            "-agent-form-pick", "asks", "-agent-form-advanced", "-agent-form-delete", "-agent-form-conflict",
+        ])
+        var form = AgentFormLaunch()
+        form.fills = true
+        form.saves = true
+        form.trigger = "cron"
+        form.cron = "99 99 * * *"
+        form.pick = "asks"
+        form.advanced = true
+        form.asksDelete = true
+        form.conflicts = true
+        #expect(launch.agentWrites == .badCron && launch.app.agents.form == form)
+        let more = DemoLaunch(arguments: [
+            "-agent-form-open-trigger", "trg_demo_schedule", "-agent-form-add-trigger", "-agent-form-no-address", "-agent-form-field", "dailyBudget",
+            "-agent-form-typed", "0",
+        ]).app.agents.form
+        #expect(more.opensTrigger == "trg_demo_schedule" && more.addsTrigger && more.hidesAddress && more.field == "dailyBudget" && more.typed == "0")
+        #expect(DemoLaunch(arguments: []).agentWrites == .ok && DemoLaunch(arguments: []).app.agents.form == AgentFormLaunch())
+    }
+
     @Test func theLaunchNamesKnowledgesPagesAndTheirStates() {
         let top = PhoneDestination.knowledge(.top(.company))
         let file = PhoneDestination.knowledge(.file(.company, id: DemoKnowledge.Known.pricing))

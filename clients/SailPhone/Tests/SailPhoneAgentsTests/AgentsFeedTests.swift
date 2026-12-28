@@ -35,7 +35,9 @@ import Testing
         let session = await started()
         let feed = AgentsFeed(session: session, page: .one(DemoAgents.Known.chief)) { AgentsStanding(admin: false, writes: false) }
         feed.start()
-        await Self.until(session) { session.store.routineRuns[DemoAgents.Known.chief]?.read.value != nil && session.store.routines?.value != nil }
+        await Self.until(session) {
+            session.store.routineRuns[DemoAgents.Known.chief]?.read.value != nil && session.store.routines?.value != nil && session.store.companyAgents?.list != nil
+        }
         feed.redraw()
         guard case let .listed(rows, more)? = feed.agent?.runs else { Issue.record("no runs"); return }
         #expect(rows.count == AgentsFeed.firstRuns && more)

@@ -232,6 +232,7 @@ public final class PhoneShellModel {
         case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure, .environment: show(.home, over: [destination])
         case .sandbox, .threadFiles, .threadFile: show(.home, over: [destination])
         case .kept, .threadDiff, .keptChanges: show(.home, over: [destination])
+        case .agentEdit: show(.home, over: [destination])
         case .knowledge: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
