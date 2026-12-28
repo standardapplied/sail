@@ -5,8 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ContainerSailBinary;
@@ -36,9 +34,9 @@ import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Wires fail-closed MCP tool policies ({@link IntegrationStore#evaluateToolPolicy}), container
- * capability materialization ({@link CapabilityMaterializer}), channel pause enforcement, and
- * routine approval policies and budget caps ({@link RoutineStore}) into thread turns.
+ * Wires fail-closed MCP tool permission defaults, container skill materialization ({@link
+ * CapabilityMaterializer}), channel pause enforcement, and routine approval policies and budget
+ * caps ({@link RoutineStore}) into thread turns.
  */
 final class ChannelTurnPolicy implements TurnPolicy {
 
@@ -47,7 +45,6 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   private final Sqlite db;
   private final RoutineStore routines;
-  private final IntegrationStore integrations;
   private final ThreadMessages messages;
   private final InstantSource clock;
   private final CapabilityMaterializer materializer;
@@ -57,54 +54,36 @@ final class ChannelTurnPolicy implements TurnPolicy {
   private final RunnerRegistry registry;
   private final PersonAuthStore personAuth;
   private final Map<String, String> remoteFingerprints = CapabilityMaterializer.boundedLru();
-  private final Map<String, String> remoteMcpFingerprints = CapabilityMaterializer.boundedLru();
 
   ChannelTurnPolicy(
-      Sqlite db,
-      RoutineStore routines,
-      IntegrationStore integrations,
-      ThreadMessages messages,
-      InstantSource clock) {
-    this(db, routines, integrations, messages, clock, null, null, TurnLifecycle.NOOP, null, null);
+      Sqlite db, RoutineStore routines, ThreadMessages messages, InstantSource clock) {
+    this(db, routines, messages, clock, null, null, TurnLifecycle.NOOP, null, null);
   }
 
   ChannelTurnPolicy(
       Sqlite db,
       RoutineStore routines,
-      IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock,
       CapabilityMaterializer materializer,
       ShellExec shell) {
-    this(
-        db,
-        routines,
-        integrations,
-        messages,
-        clock,
-        materializer,
-        shell,
-        TurnLifecycle.NOOP,
-        null,
-        null);
+    this(db, routines, messages, clock, materializer, shell, TurnLifecycle.NOOP, null, null);
   }
 
   ChannelTurnPolicy(
       Sqlite db,
       RoutineStore routines,
-      IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock,
       CapabilityMaterializer materializer,
       ShellExec shell,
       TurnLifecycle lifecycle) {
-    this(db, routines, integrations, messages, clock, materializer, shell, lifecycle, null, null);
+    this(db, routines, messages, clock, materializer, shell, lifecycle, null, null);
   }
 
   ChannelTurnPolicy(
       Sqlite db,
       RoutineStore routines,
-      IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock,
       CapabilityMaterializer materializer,
@@ -112,24 +91,12 @@ final class ChannelTurnPolicy implements TurnPolicy {
       TurnLifecycle lifecycle,
       RunnerStore runners,
       RunnerRegistry registry) {
-    this(
-        db,
-        routines,
-        integrations,
-        messages,
-        clock,
-        materializer,
-        shell,
-        lifecycle,
-        runners,
-        registry,
-        null);
+    this(db, routines, messages, clock, materializer, shell, lifecycle, runners, registry, null);
   }
 
   ChannelTurnPolicy(
       Sqlite db,
       RoutineStore routines,
-      IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock,
       CapabilityMaterializer materializer,
@@ -140,7 +107,6 @@ final class ChannelTurnPolicy implements TurnPolicy {
       PersonAuthStore personAuth) {
     this.db = Objects.requireNonNull(db, "db");
     this.routines = Objects.requireNonNull(routines, "routines");
-    this.integrations = Objects.requireNonNull(integrations, "integrations");
     this.messages = Objects.requireNonNull(messages, "messages");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.materializer = materializer;
@@ -227,14 +193,13 @@ final class ChannelTurnPolicy implements TurnPolicy {
       }
     }
     var container = project + "-" + workspace;
-    var mcpChanged =
-        prepareLocalTurn(channelId, skillOwnerId, container, harness, force, sharedComputer);
+    prepareLocalTurn(channelId, skillOwnerId, container, harness, force, sharedComputer);
     TurnPersonAuth.seedLocal(
         shell,
         TurnPersonAuth.resolveStore(db, personAuth),
         container,
         TurnPersonAuth.threadOwner(db, threadId));
-    return mcpChanged;
+    return false;
   }
 
   private boolean prepareRemoteTurn(
@@ -247,13 +212,11 @@ final class ChannelTurnPolicy implements TurnPolicy {
       String harness,
       boolean force,
       boolean sharedComputer) {
-    var mcpChanged = false;
     if (materializer != null) {
       var excluded = sharedComputer ? COMPANY_CLI_SKILLS : java.util.Set.<String>of();
       var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null, excluded);
       var key = runner.id() + ":" + project + "/" + workspace + ":" + harness;
       var prevFp = remoteFingerprints.get(key);
-      var prevMcp = remoteMcpFingerprints.get(key);
       if (force || !bundle.fingerprint().equals(prevFp)) {
         var params = new LinkedHashMap<String, Object>();
         params.put("project", project);
@@ -261,9 +224,6 @@ final class ChannelTurnPolicy implements TurnPolicy {
         params.put("thread_id", threadId);
         params.put("harness", harness);
         params.put("skills", bundle.skillsMd());
-        if (bundle.mcpJson() != null) {
-          params.put("mcp_json", bundle.mcpJson());
-        }
         try {
           RunnerRpc.invoke(registry, runner.id(), "turn.prepare", params, Duration.ofSeconds(30));
         } catch (InterruptedException e) {
@@ -279,14 +239,12 @@ final class ChannelTurnPolicy implements TurnPolicy {
                   + e.getMessage());
         }
         remoteFingerprints.put(key, bundle.fingerprint());
-        remoteMcpFingerprints.put(key, bundle.mcpFingerprint());
-        mcpChanged = prevMcp != null && !bundle.mcpFingerprint().equals(prevMcp);
       }
     }
     if (runner.kind() == RunnerStore.Kind.CLOUD_INCUS) {
       seedRemotePersonAuth(runner, threadId, project, workspace);
     }
-    return mcpChanged;
+    return false;
   }
 
   void seedRemotePersonAuth(
@@ -327,10 +285,11 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   @Override
   public boolean prepareTurn(String channelId, String container, String harness, boolean force) {
-    return prepareLocalTurn(channelId, null, container, harness, force, false);
+    prepareLocalTurn(channelId, null, container, harness, force, false);
+    return false;
   }
 
-  private boolean prepareLocalTurn(
+  private void prepareLocalTurn(
       String channelId,
       String ownerId,
       String container,
@@ -338,7 +297,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
       boolean force,
       boolean sharedComputer) {
     if (materializer == null || shell == null) {
-      return false;
+      return;
     }
     try {
       var excludedBuiltIns = java.util.Set.<String>of();
@@ -353,21 +312,18 @@ final class ChannelTurnPolicy implements TurnPolicy {
                   + "; withholding sail-company and sail-office skills.");
         }
       }
-      return materializer
-          .materializeContainer(
-              shell,
-              container,
-              Harnesses.of(harness),
-              channelId,
-              ownerId,
-              ownerId != null,
-              force,
-              excludedBuiltIns)
-          .mcpChanged();
+      materializer.materializeContainer(
+          shell,
+          container,
+          Harnesses.of(harness),
+          channelId,
+          ownerId,
+          ownerId != null,
+          force,
+          excludedBuiltIns);
     } catch (IOException | TimeoutException e) {
       throw new ApiException(
-          ErrorCode.CONTAINER_ERROR,
-          "Failed to materialize channel skills or MCP configuration: " + e.getMessage());
+          ErrorCode.CONTAINER_ERROR, "Failed to materialize channel skills: " + e.getMessage());
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ApiException(
@@ -511,35 +467,10 @@ final class ChannelTurnPolicy implements TurnPolicy {
     if (HarnessChat.isDisallowedPersonalConnector(permission)) {
       return Decision.DENY;
     }
-    var approvalPolicy = RoutineSummaries.approvalPolicyForThread(db, threadId);
     if (permission.kind() == ChatItem.ToolKind.MCP) {
-      var channelId =
-          db.read(
-                  () ->
-                      db.queryOne(
-                          "SELECT channel_id FROM threads WHERE id = ?1",
-                          row -> row.text(0),
-                          threadId))
-              .orElse("");
-      var toolName =
-          permission.detail() instanceof ChatItem.Detail.Other other
-              ? other.name()
-              : permission.words();
-      var policy = integrations.evaluateToolPolicy(channelId, toolName);
-      if (policy == ToolPolicy.DENY) {
-        return Decision.DENY;
-      }
-      if (policy == ToolPolicy.ASK_INBOX) {
-        return Decision.ASK_INBOX;
-      }
-      if (approvalPolicy.isPresent()) {
-        var approval = approvalPolicy.get();
-        if (approval == ApprovalPolicy.ASK_ALL || approval == ApprovalPolicy.ASK_OUTBOUND) {
-          return Decision.ASK_INBOX;
-        }
-      }
-      return Decision.ALLOW;
+      return Decision.ASK_INBOX;
     }
+    var approvalPolicy = RoutineSummaries.approvalPolicyForThread(db, threadId);
     if (approvalPolicy.isEmpty()) {
       return Decision.ASK_INBOX;
     }

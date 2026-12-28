@@ -454,7 +454,7 @@ final class CompanyKnowledgeActions {
     return scope.routineId() != null || !scope.personalConnectorsAllowed();
   }
 
-  private static boolean isActingAdmin(CompanyStores stores, CompanyActionScope scope) {
+  static boolean isActingAdmin(CompanyStores stores, CompanyActionScope scope) {
     if (stores.fdes() == null) {
       return false;
     }

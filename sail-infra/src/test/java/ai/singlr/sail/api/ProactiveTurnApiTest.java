@@ -11,9 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ChatItem;
@@ -112,15 +109,9 @@ final class ProactiveTurnApiTest {
       var db = bench.chat.db;
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
-      var integrations =
-          new IntegrationStore(
-              db,
-              IntegrationSecrets.at(tempDir.resolve("s.key")),
-              TransportValidator.strict(),
-              clock);
       var policy =
           new ChannelTurnPolicy(
-              db, routines, integrations, bench.stores.messages(), clock, null, null, lifecycle);
+              db, routines, bench.stores.messages(), clock, null, null, lifecycle);
       bench.turns.asks().usePolicy(policy);
       bench
           .chat
@@ -361,16 +352,10 @@ final class ProactiveTurnApiTest {
       var clock = bench.chat.clock;
       var routines = new RoutineStore(db, clock);
       var wakes = new WakeStore(db, clock);
-      var integrations =
-          new IntegrationStore(
-              db,
-              IntegrationSecrets.at(tempDir.resolve("e2e.key")),
-              TransportValidator.strict(),
-              clock);
       var lifecycle = new MainLoopLifecycle(bench.stores.threads(), wakes, null, clock);
       var policy =
           new ChannelTurnPolicy(
-              db, routines, integrations, bench.stores.messages(), clock, null, null, lifecycle);
+              db, routines, bench.stores.messages(), clock, null, null, lifecycle);
       bench.turns.asks().usePolicy(policy);
 
       var routine =

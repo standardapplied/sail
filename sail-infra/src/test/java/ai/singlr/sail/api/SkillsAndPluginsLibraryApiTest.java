@@ -10,9 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.connector.ConnectorHealthChecker;
 import ai.singlr.sail.connector.ConnectorStore;
@@ -82,7 +80,6 @@ class SkillsAndPluginsLibraryApiTest {
 
     var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     var skills = new SkillRegistryStore(db, clock);
-    var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), clock);
     oauthApps = new OAuthAppStore(db, secrets, clock);
     connectors = new ConnectorStore(db, secrets, clock);
     var oauthClient = new OAuthTokenClient(clock);
@@ -90,7 +87,7 @@ class SkillsAndPluginsLibraryApiTest {
     var auth = new SessionAwareAuth(new AuthSessionStore(db), roles, new TokenAuth(tokens, roles));
     var limits = new RateLimitGate();
 
-    var capabilities = new CapabilitiesRouter(fdes, skills, integrations, auth, limits);
+    var capabilities = new CapabilitiesRouter(fdes, skills, db, auth, limits);
     var healthChecker =
         new ConnectorHealthChecker(
             connectors, oauthApps, oauthClient, new CustomMcpConnectorProvider(), clock);

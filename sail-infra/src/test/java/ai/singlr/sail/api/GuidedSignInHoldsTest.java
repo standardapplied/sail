@@ -10,9 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
@@ -142,17 +139,10 @@ class GuidedSignInHoldsTest {
       authStoreRef.set(authStore);
 
       var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
-      var integrations =
-          new IntegrationStore(
-              bench.stores.db(),
-              IntegrationSecrets.at(dir.resolve("s.key")),
-              TransportValidator.strict(),
-              bench.stores.clock());
       var policy =
           new ChannelTurnPolicy(
               bench.stores.db(),
               new RoutineStore(bench.stores.db(), bench.stores.clock()),
-              integrations,
               bench.stores.messages(),
               bench.stores.clock(),
               null,
@@ -472,17 +462,10 @@ class GuidedSignInHoldsTest {
             }
           };
 
-      var integrations =
-          new IntegrationStore(
-              bench.stores.db(),
-              IntegrationSecrets.at(dir.resolve("s.key")),
-              TransportValidator.strict(),
-              bench.stores.clock());
       var policy =
           new ChannelTurnPolicy(
               bench.stores.db(),
               new RoutineStore(bench.stores.db(), bench.stores.clock()),
-              integrations,
               bench.stores.messages(),
               bench.stores.clock(),
               null,
@@ -514,7 +497,6 @@ class GuidedSignInHoldsTest {
           new ChannelTurnPolicy(
               bench.stores.db(),
               new RoutineStore(bench.stores.db(), bench.stores.clock()),
-              integrations,
               bench.stores.messages(),
               bench.stores.clock(),
               null,

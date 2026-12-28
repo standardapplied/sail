@@ -9,12 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.capability.CapabilityTypes.CreateSkill;
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.engine.CapabilityMaterializer;
-import java.net.InetAddress;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -46,15 +42,9 @@ class OfficeSkillTest {
       throws Exception {
     try (var world = new CompanyTestWorld(tempDir)) {
       var skills = new SkillRegistryStore(world.db, world.clock);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
-      var validator =
-          TransportValidator.strict(
-              host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")});
-      var integrations = new IntegrationStore(world.db, secrets, validator, world.clock);
       var materializer =
           new CapabilityMaterializer(
               skills,
-              integrations,
               Map.of("sail-company", CompanySkill.SKILL_MD, "sail-office", OfficeSkill.SKILL_MD));
 
       var bundle = materializer.renderBundle(world.opsChannelId);

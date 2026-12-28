@@ -14,6 +14,8 @@ import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.IncusDocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineGrantStore;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.ArtifactStore;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.BlobStore;
@@ -45,7 +47,9 @@ public record CompanyStores(
     ArtifactStore artifacts,
     DocumentBackend documents,
     KnowledgeStore knowledge,
-    FdeStore fdes) {
+    FdeStore fdes,
+    RoutineStore routines,
+    RoutineTriggerStore triggers) {
 
   public CompanyStores(
       ChannelStore channels,
@@ -58,7 +62,7 @@ public record CompanyStores(
       InstantSource clock) {
     this(
         channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null, null, null,
-        null, null);
+        null, null, null, null);
   }
 
   public CompanyStores(
@@ -73,7 +77,7 @@ public record CompanyStores(
       RoutineGrantStore grants) {
     this(
         channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null, null, null,
-        null, null);
+        null, null, null, null);
   }
 
   public CompanyStores(
@@ -98,6 +102,8 @@ public record CompanyStores(
         clock,
         grants,
         connectors,
+        null,
+        null,
         null,
         null,
         null,
@@ -131,6 +137,42 @@ public record CompanyStores(
         artifacts,
         documents,
         null,
+        null,
+        null,
+        null);
+  }
+
+  public CompanyStores(
+      ChannelStore channels,
+      ThreadStore threads,
+      ThreadMessages messages,
+      TaskStore tasks,
+      TaskBoard taskBoard,
+      InboxStore inbox,
+      AskStore asks,
+      InstantSource clock,
+      RoutineGrantStore grants,
+      ConnectorRouter connectors,
+      ArtifactStore artifacts,
+      DocumentBackend documents,
+      KnowledgeStore knowledge,
+      FdeStore fdes) {
+    this(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        artifacts,
+        documents,
+        knowledge,
+        fdes,
+        null,
         null);
   }
 
@@ -149,7 +191,7 @@ public record CompanyStores(
   public CompanyStores withConnectors(ConnectorRouter router) {
     return new CompanyStores(
         channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, router,
-        artifacts, documents, knowledge, fdes);
+        artifacts, documents, knowledge, fdes, routines, triggers);
   }
 
   /** Returns a copy of this bundle wired with {@code store} for artifact publishing/uploads. */
@@ -168,7 +210,9 @@ public record CompanyStores(
         store,
         documents,
         knowledge,
-        fdes);
+        fdes,
+        routines,
+        triggers);
   }
 
   /** Returns a copy of this bundle wired with {@code backend} for workspace file streaming. */
@@ -187,7 +231,9 @@ public record CompanyStores(
         artifacts,
         backend,
         knowledge,
-        fdes);
+        fdes,
+        routines,
+        triggers);
   }
 
   /** Returns a copy of this bundle wired with {@code store} for shared knowledge access. */
@@ -206,7 +252,30 @@ public record CompanyStores(
         artifacts,
         documents,
         store,
-        fdeStore);
+        fdeStore,
+        routines,
+        triggers);
+  }
+
+  /** Returns a copy of this bundle wired with routine and trigger stores for agent creation. */
+  public CompanyStores withRoutines(RoutineStore routineStore, RoutineTriggerStore triggerStore) {
+    return new CompanyStores(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        artifacts,
+        documents,
+        knowledge,
+        fdes,
+        routineStore,
+        triggerStore);
   }
 
   /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
@@ -253,6 +322,8 @@ public record CompanyStores(
         new ArtifactStore(db, blobs, streamLog, clock),
         null,
         new KnowledgeStore(db, blobs, streamLog, clock),
-        new FdeStore(db));
+        new FdeStore(db),
+        new RoutineStore(db, clock),
+        new RoutineTriggerStore(db, clock));
   }
 }

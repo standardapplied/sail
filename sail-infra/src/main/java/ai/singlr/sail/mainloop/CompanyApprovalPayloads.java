@@ -225,7 +225,7 @@ final class CompanyApprovalPayloads {
     }
   }
 
-  private static LinkedHashMap<String, Object> base(String action, CompanyActionScope scope) {
+  static LinkedHashMap<String, Object> base(String action, CompanyActionScope scope) {
     var approval = new LinkedHashMap<String, Object>();
     approval.put("action", action);
     if (!Strings.isBlank(scope.agent())) {

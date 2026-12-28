@@ -9,10 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineRunner;
@@ -59,13 +56,10 @@ final class CompanyAgentsAndTriggersApiTest {
       var routines = new RoutineStore(db, now::get);
       var triggers = new RoutineTriggerStore(db, now::get);
       var wakes = new WakeStore(db, now::get);
-      var secrets = IntegrationSecrets.at(tempDir.resolve("s.key"));
       var skills = new SkillRegistryStore(db, now::get);
-      var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), now::get);
       var webhookLimiter = new RateLimiter(3, 0.0, () -> 0L);
       var automation =
-          new SailApiServer.Automation(
-              routines, triggers, skills, integrations, webhookLimiter, wakes, null);
+          new SailApiServer.Automation(routines, triggers, skills, webhookLimiter, wakes, null);
       try (var server = startServer(db, stores, automation);
           var client = HttpClient.newHttpClient()) {
         var ids = seedPeopleAndChannel(db, stores);

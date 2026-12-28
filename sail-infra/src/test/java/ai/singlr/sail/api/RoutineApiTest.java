@@ -11,10 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Actor;
@@ -78,16 +75,13 @@ class RoutineApiTest {
     var hub = new StreamHub(StreamHub.Limits.DEFAULT);
     stores = MessagingRouter.Stores.open(db, hub, now::get);
     routineStore = new RoutineStore(db, now::get);
-    var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     var skills = new SkillRegistryStore(db, now::get);
-    var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), now::get);
     var webhookLimiter = new RateLimiter(2, 0.0, () -> 0L);
     var automation =
         new SailApiServer.Automation(
             routineStore,
             new RoutineTriggerStore(db, now::get),
             skills,
-            integrations,
             webhookLimiter,
             null,
             null);

@@ -12,10 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.capability.CapabilityTypes;
-import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
-import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.mainloop.TurnLifecycle;
@@ -657,12 +654,6 @@ class R2StructuredMentionsTest {
       // 4. Company Agent dispatch via ChannelTurnPolicy expands refs AND passes prompt to
       // TurnLifecycle!
       var routineStore = new RoutineStore(fixture.db(), () -> NOW);
-      var integrationStore =
-          new IntegrationStore(
-              fixture.db(),
-              IntegrationSecrets.defaultKey(),
-              TransportValidator.strict(),
-              () -> NOW);
       var createdRoutine =
           YamlUtil.parseMap(
               fixture
@@ -701,7 +692,6 @@ class R2StructuredMentionsTest {
           new ChannelTurnPolicy(
               fixture.db(),
               routineStore,
-              integrationStore,
               messages,
               () -> NOW,
               null,

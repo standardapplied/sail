@@ -167,6 +167,7 @@ public final class SailCompanyActions {
         case "knowledge_edit" ->
             CompanyKnowledgeActions.writeOrEdit(stores, scope, this, "knowledge_edit", safeArgs);
         case "knowledge_append" -> CompanyKnowledgeActions.append(stores, scope, this, safeArgs);
+        case "agent_create" -> CompanyAgentActions.create(stores, scope, this, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
         case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);

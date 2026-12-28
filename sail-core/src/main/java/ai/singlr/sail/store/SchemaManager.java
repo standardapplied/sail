@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1056;
+  public static final int CURRENT_VERSION = 1057;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2340,7 +2340,13 @@ public final class SchemaManager {
                   "ALTER TABLE template_edits_v1056 RENAME TO template_edits",
                   "ALTER TABLE threads ADD COLUMN template TEXT",
                   "CREATE INDEX idx_threads_template ON threads(template)"
-                      + " WHERE template IS NOT NULL")));
+                      + " WHERE template IS NOT NULL")),
+          // Slice C: drop legacy v1026 integrations tables (superseded by host-side Connectors).
+          new Migration(
+              1057,
+              List.of(
+                  "DROP TABLE IF EXISTS channel_integrations",
+                  "DROP TABLE IF EXISTS integrations")));
 
   private final Sqlite db;
 
