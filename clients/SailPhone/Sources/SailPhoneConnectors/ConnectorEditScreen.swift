@@ -217,7 +217,7 @@ struct ConnectorEditScreen: View {
         BarTitleItem(draft?.editing == nil ? (preset?.name ?? ConnectorWords.newConnector) : ConnectorWords.edit, detail: draft?.editing?.name)
         if draft?.allowed == true {
             ToolbarItem(placement: .topBarTrailing) {
-                SaveCheck(busy: draft?.step == .saving, ready: draft?.saves == true, id: "connector-form-save", action: save)
+                SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true, identifier: "connector-form-save", action: save)
             }
             .sharedBackgroundVisibility(.hidden)
         }

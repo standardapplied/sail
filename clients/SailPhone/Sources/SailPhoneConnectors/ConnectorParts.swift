@@ -5,40 +5,6 @@ import SailTouchLook
 import SwiftUI
 import UIKit
 
-/// A form page's save, at the bar's end, as the Knowledge editor's: a filled ink circle with a check, a finger's size; busy, the
-/// spinner in place of the check; quiet (dimmed, and not pressable) until there is something to save.
-struct SaveCheck: View {
-    let busy: Bool
-    let ready: Bool
-    let id: String
-    let action: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color(look.inverse))
-                if busy {
-                    ProgressView().controlSize(.small).tint(Color(look.onInverse))
-                } else {
-                    Image(systemName: Symbol.check.rawValue)
-                        .sailSymbol(.l, weight: .semibold)
-                        .foregroundStyle(Color(look.onInverse))
-                }
-            }
-            .frame(width: Look.Size.bar, height: Look.Size.bar)
-            .opacity(ready || busy ? 1 : Look.dim)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(ready && !busy)
-        .tip(ConnectorWords.save)
-        .accessibilityAddTraits(ready && !busy ? [] : .isStaticText)
-        .accessibilityLabel(busy ? ConnectorWords.saving : ConnectorWords.save)
-        .accessibilityIdentifier(id)
-    }
-}
-
 /// A field of a card: its label over what is typed, a secret one's typing hidden (a key, a client secret: write-only, so one already
 /// set shows only that it is, as its prompt), and the server's refusal of it under it in the error ink.
 struct FormField: View {

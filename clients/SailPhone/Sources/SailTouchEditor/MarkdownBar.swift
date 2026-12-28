@@ -181,7 +181,6 @@ public enum MarkdownWords {
     public static let saveLink = "Save link"
     public static let removeLink = "Remove link"
     public static let done = "Done"
-    public static let save = "Save"
     public static let saving = "Saving"
     public static let referenceNote = "Edit as Markdown to change"
     public static let tick = "Tick"

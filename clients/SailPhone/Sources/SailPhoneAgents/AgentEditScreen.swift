@@ -158,10 +158,7 @@ struct AgentEditScreen: View {
         }
         if editor.form?.mayEdit == true {
             ToolbarItem(placement: .topBarTrailing) {
-                BarSaveDisc(
-                    busy: editor.form?.saving == true, ready: editor.form?.saves == true, words: AgentFormWords.save, busyWords: AgentFormWords.saving
-                ) { Task { await editor.save() } }
-                .accessibilityIdentifier("agent-save")
+                SaveDisc(busy: editor.form?.saving == true, ready: editor.form?.saves == true, identifier: "agent-save") { Task { await editor.save() } }
             }
             .sharedBackgroundVisibility(.hidden)
         }

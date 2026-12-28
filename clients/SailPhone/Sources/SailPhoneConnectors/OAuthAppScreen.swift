@@ -109,7 +109,7 @@ struct OAuthAppScreen: View {
         if draft.allowed {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                SaveCheck(busy: draft.step == .saving, ready: draft.saves, id: "oauth-app-save", action: save)
+                SaveDisc(busy: draft.step == .saving, ready: draft.saves, identifier: "oauth-app-save", action: save)
             }
             .sharedBackgroundVisibility(.hidden)
         }
