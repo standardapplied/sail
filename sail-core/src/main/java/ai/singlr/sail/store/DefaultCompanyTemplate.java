@@ -52,6 +52,10 @@ public final class DefaultCompanyTemplate {
       "UPDATE default_template SET template_current = ?1"
           + " WHERE id = 1 AND template_current IS NOT ?1";
 
+  private static final String UPDATE_CURRENT_FOR_PROJECT_SQL =
+      "UPDATE default_template SET template_current = ?1"
+          + " WHERE id = 1 AND project = ?2 AND template_current IS NOT ?1";
+
   private static final String DEFAULT_COMPUTERS_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
@@ -171,17 +175,38 @@ public final class DefaultCompanyTemplate {
     db.transaction(
         () -> {
           var previousProject = findInScope(db).map(State::project).orElse(null);
-          var beforeAgents =
-              previousProject == null
-                  ? List.<String>of()
-                  : ChannelAgents.offeredForProject(db, previousProject);
-          db.execute(REGISTER_SQL, project, templateCurrent);
-          var afterAgents = ChannelAgents.offeredForProject(db, project);
-          if (hasUnlinkedChannel(db)) {
-            ChannelAgents.announceOfferChanged(
-                db, StreamLog.Audience.company(), beforeAgents, afterAgents, DateTimeUtils.now());
-          }
+          registerInTx(db, previousProject, project, templateCurrent);
         });
+  }
+
+  /**
+   * Registers or updates {@code default_template} for {@code project} only when no other custom
+   * default template is already configured.
+   */
+  public static boolean registerIfProject(Sqlite db, String project, String templateCurrent) {
+    return db.transaction(
+        () -> {
+          var previousProject = findInScope(db).map(State::project).orElse(null);
+          if (previousProject != null && !previousProject.equals(project)) {
+            return false;
+          }
+          registerInTx(db, previousProject, project, templateCurrent);
+          return true;
+        });
+  }
+
+  private static void registerInTx(
+      Sqlite db, String previousProject, String project, String templateCurrent) {
+    var beforeAgents =
+        previousProject == null
+            ? List.<String>of()
+            : ChannelAgents.offeredForProject(db, previousProject);
+    db.execute(REGISTER_SQL, project, templateCurrent);
+    var afterAgents = ChannelAgents.offeredForProject(db, project);
+    if (hasUnlinkedChannel(db)) {
+      ChannelAgents.announceOfferChanged(
+          db, StreamLog.Audience.company(), beforeAgents, afterAgents, DateTimeUtils.now());
+    }
   }
 
   /** Whether at least one channel currently falls back to the default company template. */
@@ -200,9 +225,28 @@ public final class DefaultCompanyTemplate {
    */
   public static boolean updateCurrent(
       Sqlite db, StreamLog streamLog, String templateCurrent, Instant at) {
+    return updateCurrent(db, streamLog, null, templateCurrent, at);
+  }
+
+  /**
+   * Updates {@code default_template.template_current} only when {@code project} is still the
+   * configured default and the version moved, emitting {@code computer.changed} for default-backed
+   * thread computers.
+   */
+  public static boolean updateCurrentForProject(
+      Sqlite db, StreamLog streamLog, String project, String templateCurrent, Instant at) {
+    return updateCurrent(db, streamLog, project, templateCurrent, at);
+  }
+
+  private static boolean updateCurrent(
+      Sqlite db, StreamLog streamLog, String requiredProject, String templateCurrent, Instant at) {
     return db.transaction(
         () -> {
-          db.execute(UPDATE_CURRENT_SQL, templateCurrent);
+          if (requiredProject == null) {
+            db.execute(UPDATE_CURRENT_SQL, templateCurrent);
+          } else {
+            db.execute(UPDATE_CURRENT_FOR_PROJECT_SQL, templateCurrent, requiredProject);
+          }
           if (db.changes() == 0) {
             return false;
           }
@@ -250,11 +294,20 @@ public final class DefaultCompanyTemplate {
     return waitingThreads(store.db);
   }
 
+  /** Returns the currently configured company default template slug, if any. */
+  public static Optional<String> currentProject(EnvironmentStore store) {
+    return find(store.db).map(State::project);
+  }
+
   /**
    * Threads in channels without their own Environment that have a participating agent, no open
    * turn, and at least one unhandled human text message, to wake once the default template is
    * ready.
    */
+  public static List<String> waitingThreads(EnvironmentStore store) {
+    return waitingThreads(store.db);
+  }
+
   public static List<String> waitingThreads(Sqlite db) {
     return db.read(() -> db.query(WAITING_THREADS_SQL, row -> row.text(0)));
   }

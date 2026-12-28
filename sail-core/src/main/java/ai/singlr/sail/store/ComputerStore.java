@@ -189,14 +189,16 @@ public final class ComputerStore {
 
   private static final String FOUND_SQL =
       """
-      SELECT COALESCE(e.project, dt.project),
+      SELECT COALESCE(t.template, e.project, dt.project),
              COALESCE(
-                 e.template_current,
-                 CASE WHEN e.channel_id IS NULL THEN dt.template_current END),
+                 tp.template_current,
+                 CASE WHEN t.template IS NULL THEN e.template_current END,
+                 CASE WHEN t.template IS NULL AND e.channel_id IS NULL THEN dt.template_current END),
              h.reason, h.ended_verb, h.ended_reason, h.runner_id
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
+      LEFT JOIN templates tp ON tp.slug = COALESCE(t.template, e.project, dt.project)
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       WHERE t.id = ?1""";
 
@@ -334,20 +336,14 @@ public final class ComputerStore {
               TemplateCurrent.RUNNER_REF_SQL,
               TemplateCurrent.OF_A_COMPUTER);
 
-  /**
-   * Every computer of its own a thread of channel {@code ?1} has, but one gone: the columns {@link
-   * ThreadStore.Computer#map} reads from 1, the template's current version among them, after its
-   * thread's id, then who reads the thread (its channel, visibility and a restricted one's
-   * participants), as {@link #tell} reads them.
-   */
-  private static final String OF_A_CHANNEL_SQL =
+  private static final String OF_A_PROJECT_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
              %s, t.channel_id, t.visibility, %s, %s, h.changed_files, h.keep_alive
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
-      WHERE t.channel_id = ?1 AND e.project = h.project AND h.shared = 0 AND h.state <> 'gone'
+      WHERE h.project = ?1 AND h.shared = 0 AND h.state <> 'gone'
       ORDER BY h.thread_id"""
           .formatted(
               TemplateCurrent.COLUMN,
@@ -829,14 +825,13 @@ public final class ComputerStore {
   }
 
   /**
-   * Channel {@code channelId}'s template has another current version (V5 rule 16), in the caller's
-   * transaction: each computer of its own a thread of the channel has says it, so each is told
-   * again at {@code at} ({@code computer.changed}), in one read of them all.
+   * Template {@code project}'s current version moved: tells every non-gone computer cloned from it
+   * across all channels in one query.
    */
-  static void templateMoved(Sqlite db, StreamLog streamLog, String channelId, Instant at) {
+  static void templateMovedForProject(Sqlite db, StreamLog streamLog, String project, Instant at) {
     record Moved(StreamLog.Audience audience, ThreadStore.Computer computer) {}
     db.query(
-            OF_A_CHANNEL_SQL,
+            OF_A_PROJECT_SQL,
             row ->
                 new Moved(
                     audience(row, 8, row.text(0)),
@@ -846,7 +841,7 @@ public final class ComputerStore {
                             row,
                             12)
                         .withKeepAlive(row.integer(13) != 0)),
-            channelId)
+            project)
         .forEach(
             moved ->
                 streamLog.append(

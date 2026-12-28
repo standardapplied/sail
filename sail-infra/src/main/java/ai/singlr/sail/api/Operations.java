@@ -24,8 +24,6 @@ public interface Operations {
 
   ProjectFiles projectFiles(String project);
 
-  SkillOperations skills();
-
   Result<HealthResponse> health();
 
   /** Lists every project on this node with its container status. */

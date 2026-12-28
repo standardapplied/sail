@@ -120,7 +120,7 @@ class TemplateJobsTest {
 
     run("ada");
 
-    assertEquals(Optional.of(edit(bench.erin, AT.minusSeconds(5), Phase.OPEN)), bench.held());
+    assertEquals(Optional.of(adopted(bench.erin, AT.minusSeconds(5), Phase.OPEN)), bench.held());
     assertEquals(
         Optional.of(
             new EnvironmentStore.Failure(
@@ -261,7 +261,7 @@ class TemplateJobsTest {
     var before = calls();
 
     run("ada");
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.run("no-such-channel", "app"));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.run("no-such-project"));
     bench.executor.quiesce();
 
     assertEquals(before, calls());
@@ -282,7 +282,7 @@ class TemplateJobsTest {
     cut("ada", new Ask.Open());
     bench.box.failure = new InterruptedException();
 
-    Actor.run(TemplateBench.admin("ada"), () -> inline.run(bench.channel, "app"));
+    Actor.run(TemplateBench.admin("ada"), () -> inline.run("app"));
 
     assertTrue(Thread.interrupted(), "the interrupt is kept for the caller");
     assertEquals(Optional.of(edit(bench.ada, AT, Phase.OPENING, null)), bench.held());
@@ -291,9 +291,9 @@ class TemplateJobsTest {
     Actor.run(TemplateBench.admin("ada"), () -> inline.build("app", "ada", AT));
     assertTrue(Thread.interrupted());
     bench.box.failure = null;
-    Actor.run(TemplateBench.admin("ada"), () -> inline.run(bench.channel, "app"));
+    Actor.run(TemplateBench.admin("ada"), () -> inline.run("app"));
     bench.box.failure = new InterruptedException();
-    Actor.run(TemplateBench.admin("ada"), () -> inline.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> inline.resume("app", bench.ada));
     assertTrue(Thread.interrupted());
     assertEquals(
         List.of("open", "build", "open", "resume"), bench.box.verbs(), "and nothing is recorded");
@@ -325,7 +325,7 @@ class TemplateJobsTest {
                     + " was saved or discarded.",
                 null)),
         notes.failure("app"));
-    assertEquals(Optional.of(edit(bench.erin, erins.since(), Phase.OPEN)), bench.held());
+    assertEquals(Optional.of(adopted(bench.erin, erins.since(), Phase.OPEN)), bench.held());
     assertEquals("v1", bench.told().getLast().get("version"), "nothing was saved");
   }
 
@@ -344,7 +344,7 @@ class TemplateJobsTest {
             new EnvironmentStore.Failure(
                 "discard", bench.ada, AT, TemplateJobs.CLOSED_ON_THE_BOX, null)),
         notes.failure("app"));
-    assertEquals(Optional.of(edit(bench.erin, erins.since(), Phase.OPEN)), bench.held());
+    assertEquals(Optional.of(adopted(bench.erin, erins.since(), Phase.OPEN)), bench.held());
   }
 
   @Test
@@ -363,7 +363,7 @@ class TemplateJobsTest {
                 "take_over", bench.erin, AT, TemplateJobs.CLOSED_ON_THE_BOX, null)),
         notes.failure("app"));
     assertEquals(
-        Optional.of(edit(null, ghosts.since(), Phase.OPEN, new Mark("ghost", ghosts.since()))),
+        Optional.of(adopted(null, ghosts.since(), Phase.OPEN, new Mark("ghost", ghosts.since()))),
         bench.held(),
         "what is open on the box is adopted as it says, here nobody's the roster holds");
   }
@@ -424,12 +424,11 @@ class TemplateJobsTest {
             tending(),
             queued::add,
             bench.clock);
-    var linked = List.of(new EnvironmentStore.Linked(bench.channel, "app"));
     bench.opened("ada");
     cut("ada", new Ask.Save("Added jq."));
 
-    Actor.run(TemplateBench.admin("ada"), () -> held.run(bench.channel, "app"));
-    held.recover(linked);
+    Actor.run(TemplateBench.admin("ada"), () -> held.run("app"));
+    held.recover();
 
     assertEquals(1, queued.size(), "its job waits: the pass queues no other");
     queued.removeFirst().run();
@@ -437,7 +436,7 @@ class TemplateJobsTest {
 
     bench.opened("ada");
     cut("ada", new Ask.Discard());
-    held.recover(linked);
+    held.recover();
     assertEquals(1, queued.size(), "no job runs this one, so it is run again");
     queued.removeFirst().run();
     assertEquals(Optional.empty(), bench.held());
@@ -507,7 +506,6 @@ class TemplateJobsTest {
             tending(),
             queued::add,
             bench.clock);
-    var linked = List.of(new EnvironmentStore.Linked(bench.channel, "app"));
     bench.opened("ada");
 
     var asked =
@@ -515,11 +513,11 @@ class TemplateJobsTest {
             TemplateBench.admin("ada"),
             () ->
                 held.asking(
-                    bench.channel,
+                    "app",
                     () -> {
                       var written = new AtomicReference<EnvironmentStore.Asked>();
                       bench.cut(() -> written.set(bench.edit("ada", new Ask.Save("Added jq."))));
-                      held.recover(linked);
+                      held.recover();
                       return written.get();
                     }));
 
@@ -527,10 +525,10 @@ class TemplateJobsTest {
     assertEquals(1, queued.size(), "the verb's own job alone");
     queued.removeFirst().run();
     assertEquals(Optional.empty(), bench.held());
-    held.recover(linked);
+    held.recover();
     assertEquals(List.of(), queued, "nothing is held once the job ended, and nothing waits");
     cut("ada", new Ask.Open());
-    held.recover(linked);
+    held.recover();
     assertEquals(1, queued.size(), "a verb no job holds is run again");
   }
 
@@ -553,13 +551,13 @@ class TemplateJobsTest {
             bench.clock);
     bench.opened("ada");
     cut("ada", new Ask.Save("Added jq."));
-    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
-    new TemplateEdits(bench.db).reopened(bench.channel, Phase.SAVING);
+    held.recover();
+    new TemplateEdits(bench.db).reopened("app", Phase.SAVING);
     Actor.call(
         TemplateBench.admin("ada"),
         () ->
             held.asking(
-                bench.channel,
+                "app",
                 () -> {
                   var written = new AtomicReference<EnvironmentStore.Asked>();
                   bench.cut(() -> written.set(bench.edit("ada", new Ask.Save("Added jq again."))));
@@ -602,8 +600,8 @@ class TemplateJobsTest {
 
     assertThrows(
         RejectedExecutionException.class,
-        () -> Actor.run(TemplateBench.admin("ada"), () -> held.run(bench.channel, "app")));
-    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+        () -> Actor.run(TemplateBench.admin("ada"), () -> held.run("app")));
+    held.recover();
 
     assertEquals(1, queued.size());
   }
@@ -626,10 +624,10 @@ class TemplateJobsTest {
             bench.clock);
     bench.opened("ada");
     cut("ada", new Ask.Save("Added jq."));
-    held.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    held.recover();
     var failure =
         new EnvironmentStore.Failure("save", bench.ada, AT, "A token is in /root/.netrc.", null);
-    new TemplateEdits(bench.db).reopened(bench.channel, Phase.SAVING);
+    new TemplateEdits(bench.db).reopened("app", Phase.SAVING);
     notes.failed("app", failure);
     var asked = calls().size();
 
@@ -651,13 +649,13 @@ class TemplateJobsTest {
     bench.executor.hold();
 
     for (var asked = 0; asked < 3; asked++) {
-      Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+      Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     }
     bench.executor.release();
 
     assertEquals(List.of("open", "resume"), bench.box.verbs());
     bench.box.runs("app", false);
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     bench.executor.quiesce();
     assertEquals(List.of("open", "resume", "resume"), bench.box.verbs());
   }
@@ -672,17 +670,17 @@ class TemplateJobsTest {
     bench.opened("ada");
     bench.box.runs("app", false);
     bench.executor.hold();
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     cut("erin", new Ask.TakeOver(bench.ada));
     bench.executor.release();
     assertEquals(List.of("open"), bench.box.verbs(), "a take-over is under way");
 
     run("erin");
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     bench.executor.quiesce();
     assertEquals(List.of("open", "takeOver"), bench.box.verbs(), "the edit is erin's now");
 
-    Actor.run(TemplateBench.admin("erin"), () -> jobs.resume(bench.channel, "app", bench.erin));
+    Actor.run(TemplateBench.admin("erin"), () -> jobs.resume("app", bench.erin));
     bench.executor.quiesce();
     assertEquals(List.of("open", "takeOver", "resume"), bench.box.verbs());
     assertEquals(new TemplateEdit.Editing("erin", AT), bench.box.marks.getLast());
@@ -719,28 +717,25 @@ class TemplateJobsTest {
   @Test
   void aRestartRunsAgainEachVerbItCutAsTheBoxAndNoOther() {
     cut("ada", new Ask.Open());
-    jobs().recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    jobs().recover();
     bench.executor.quiesce();
     assertEquals(new FakeTemplates.Call("open", "app", "sail", List.of("ada")), calls().getLast());
     assertEquals(Optional.of(edit(bench.ada, AT, Phase.OPEN)), bench.held());
 
     var asked = calls();
-    jobs().recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    jobs().recover();
     bench.executor.quiesce();
     assertEquals(asked, calls(), "an edit that is open waits on nothing");
 
     cut("erin", new Ask.TakeOver(bench.ada));
-    jobs().recover(List.of());
-    bench.executor.quiesce();
-    assertEquals(asked, calls(), "an edit of a channel with no Environment now is left");
-    jobs().recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    jobs().recover();
     bench.executor.quiesce();
     assertEquals(
         new FakeTemplates.Call("takeOver", "app", "sail", List.of("erin", AT)), calls().getLast());
     assertEquals(Optional.of(edit(bench.erin, AT, Phase.OPEN)), bench.held());
 
     cut("erin", new Ask.Save("Added jq."));
-    jobs().recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    jobs().recover();
     bench.executor.quiesce();
     assertEquals(
         new FakeTemplates.Call("save", "app", "sail", List.of("erin", "Added jq.")),
@@ -749,7 +744,7 @@ class TemplateJobsTest {
 
     bench.opened("ada");
     cut("ada", new Ask.Discard());
-    jobs().recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    jobs().recover();
     bench.executor.quiesce();
     assertEquals(new FakeTemplates.Call("discard", "app", "sail", List.of()), calls().getLast());
     assertEquals(Optional.empty(), bench.held());
@@ -760,7 +755,7 @@ class TemplateJobsTest {
     bench.opened("ada");
     bench.box.runs("app", false);
 
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     bench.executor.quiesce();
 
     assertEquals(new FakeTemplates.Call("resume", "app", "ada", List.of()), calls().getLast());
@@ -768,7 +763,7 @@ class TemplateJobsTest {
 
     bench.box.runs("app", false);
     bench.box.failure = new IOException("incus: start failed");
-    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume(bench.channel, "app", bench.ada));
+    Actor.run(TemplateBench.admin("ada"), () -> jobs.resume("app", bench.ada));
     bench.executor.quiesce();
 
     assertEquals(Optional.empty(), notes.failure("app"), "a resume is no verb of the wire");
@@ -813,7 +808,7 @@ class TemplateJobsTest {
 
   /** Runs the verb the edit waits on, carried as {@code handle}. */
   private void run(String handle) {
-    Actor.run(TemplateBench.admin(handle), () -> jobs.run(bench.channel, "app"));
+    Actor.run(TemplateBench.admin(handle), () -> jobs.run("app"));
     bench.executor.quiesce();
   }
 
@@ -827,7 +822,15 @@ class TemplateJobsTest {
   }
 
   private Edit edit(String editor, Instant since, Phase phase, Mark mark) {
-    return new Edit(bench.channel, editor, since, phase, null, null, null, null, mark);
+    return new Edit("app", bench.channel, editor, since, phase, null, null, null, null, mark);
+  }
+
+  private Edit adopted(String editor, Instant since, Phase phase) {
+    return adopted(editor, since, phase, new Mark(handleOf(editor), since));
+  }
+
+  private Edit adopted(String editor, Instant since, Phase phase, Mark mark) {
+    return new Edit("app", null, editor, since, phase, null, null, null, null, mark);
   }
 
   private String handleOf(String editor) {

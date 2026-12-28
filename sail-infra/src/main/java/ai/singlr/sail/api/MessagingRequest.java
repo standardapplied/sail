@@ -42,7 +42,8 @@ final class MessagingRequest {
           "agent",
           "runner_id",
           "cross_channel_scope",
-          "keep_alive");
+          "keep_alive",
+          "template");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
@@ -84,7 +85,8 @@ final class MessagingRequest {
       String agent,
       String runnerId,
       boolean crossChannelScope,
-      boolean keepAlive) {}
+      boolean keepAlive,
+      String template) {}
 
   record ReadChannel(Long upTo) {}
 
@@ -214,7 +216,8 @@ final class MessagingRequest {
         optionalString(body, "agent"),
         optionalString(body, "runner_id"),
         Boolean.TRUE.equals(crossChannel),
-        Boolean.TRUE.equals(keepAlive));
+        Boolean.TRUE.equals(keepAlive),
+        optionalString(body, "template"));
   }
 
   /**

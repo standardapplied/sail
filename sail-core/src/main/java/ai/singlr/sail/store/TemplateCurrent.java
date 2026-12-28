@@ -38,15 +38,19 @@ final class TemplateCurrent {
       LEFT JOIN channel_environments e
         ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt
-        ON dt.id = 1 AND e.channel_id IS NULL AND dt.project = h.project AND h.shared = 0""";
+        ON dt.id = 1 AND e.channel_id IS NULL AND dt.project = h.project AND h.shared = 0
+      LEFT JOIN templates tp
+        ON tp.slug = h.project AND h.shared = 0""";
 
   /**
    * The SQL expression selecting the computer's current template version across {@link
    * #OF_A_COMPUTER}.
    */
   static final String COLUMN =
-      "CASE WHEN h.shared = 0 AND e.project = h.project THEN e.template_current"
-          + " WHEN h.shared = 0 AND e.channel_id IS NULL THEN dt.template_current END";
+      "CASE WHEN h.shared = 0 THEN COALESCE("
+          + "tp.template_current, "
+          + "CASE WHEN e.project = h.project THEN e.template_current END, "
+          + "CASE WHEN e.channel_id IS NULL THEN dt.template_current END) END";
 
   /**
    * Compact JSON summary of the runner assigned to {@code h.runner_id}, or {@code NULL} for a local
@@ -58,10 +62,20 @@ final class TemplateCurrent {
           + " FROM runners rn WHERE rn.id = h.runner_id),"
           + " json_object('id', h.runner_id)) END";
 
-  private static final String MOVED_SQL =
+  private static final String MOVED_TEMPLATE_SQL =
+      """
+      UPDATE templates SET template_current = ?2
+      WHERE slug = ?1 AND template_current IS NOT ?2""";
+
+  private static final String MOVED_PROJECT_CHANNELS_SQL =
       """
       UPDATE channel_environments SET template_current = ?2
-      WHERE channel_id = ?1 AND template_current IS NOT ?2""";
+      WHERE project = ?1 AND template_current IS NOT ?2""";
+
+  private static final String MOVED_DEFAULT_SQL =
+      """
+      UPDATE default_template SET template_current = ?2
+      WHERE id = 1 AND project = ?1 AND template_current IS NOT ?2""";
 
   private TemplateCurrent() {}
 
@@ -120,17 +134,29 @@ final class TemplateCurrent {
    * {@code at} when that moved it: a version no longer the one stored, or none where one was.
    */
   static void store(
-      Sqlite db,
-      StreamLog streamLog,
-      String channelId,
-      Map<String, Object> environment,
-      Instant at) {
-    if (!known(environment)) {
+      Sqlite db, StreamLog streamLog, String project, Map<String, Object> environment, Instant at) {
+    if (!known(environment) || project == null) {
       return;
     }
-    db.execute(MOVED_SQL, channelId, of(environment));
-    if (db.changes() > 0) {
-      ComputerStore.templateMoved(db, streamLog, channelId, at);
+    storeForProject(db, streamLog, project, of(environment), at);
+  }
+
+  /**
+   * Stores current version {@code version} for named template {@code project} across {@code
+   * templates}, bound {@code channel_environments}, and {@code default_template} (if default),
+   * emitting {@code computer.changed} once for all non-gone sandboxes of {@code project}.
+   */
+  static boolean storeForProject(
+      Sqlite db, StreamLog streamLog, String project, String version, Instant at) {
+    db.execute(MOVED_TEMPLATE_SQL, project, version);
+    var moved = db.changes() > 0;
+    db.execute(MOVED_PROJECT_CHANNELS_SQL, project, version);
+    moved = moved || db.changes() > 0;
+    db.execute(MOVED_DEFAULT_SQL, project, version);
+    moved = moved || db.changes() > 0;
+    if (moved) {
+      ComputerStore.templateMovedForProject(db, streamLog, project, at);
     }
+    return moved;
   }
 }

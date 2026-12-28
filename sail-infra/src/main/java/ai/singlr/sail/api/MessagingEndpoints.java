@@ -215,7 +215,8 @@ final class MessagingEndpoints {
                     body.mentions(),
                     body.agent(),
                     body.crossChannelScope(),
-                    body.refs()),
+                    body.refs(),
+                    body.template()),
             made -> made.value().id());
     var result = started.answer();
     turns

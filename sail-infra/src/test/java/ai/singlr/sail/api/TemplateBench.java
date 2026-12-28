@@ -147,14 +147,14 @@ final class TemplateBench implements AutoCloseable {
         admin(handle),
         () -> {
           var typed = environments.typed(id, channel);
-          environments.resumed(id, channel, typed.value());
+          environments.resumed(id, typed.value());
           return typed;
         });
   }
 
   /** The edit of {@code app}'s template as stored. */
   Optional<TemplateEdits.Edit> held() {
-    return new TemplateEdits(db).find(channel);
+    return new TemplateEdits(db).find("app");
   }
 
   /** The template of each {@code environment.changed} told to {@code app}'s channel, in order. */

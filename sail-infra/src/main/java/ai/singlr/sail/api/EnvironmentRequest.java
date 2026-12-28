@@ -45,6 +45,13 @@ final class EnvironmentRequest {
       throw new IllegalArgumentException(
           "If-Match is required: the tag of the Environment as you read it.");
     }
+    return parseDefinitionFields(body, tag);
+  }
+
+  /**
+   * Parses optional {@code repositories} and {@code computer} fields with validated project rules.
+   */
+  static EnvironmentStore.Change parseDefinitionFields(Map<String, Object> body, String tag) {
     var refused = new LinkedHashMap<String, String>();
     var repositories =
         body.containsKey("repositories") ? repositories(body.get("repositories"), refused) : null;

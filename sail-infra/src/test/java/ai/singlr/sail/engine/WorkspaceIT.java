@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.commands.ProjectDestroyCommand;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.HostYaml;
@@ -900,8 +899,7 @@ class WorkspaceIT extends AbstractIncusIT {
                         config,
                         none.values(),
                         started,
-                        TemplateBuild.provision(
-                            shell, hostYaml, config, none, ProjectSkills.none()))));
+                        TemplateBuild.provision(shell, hostYaml, config, none))));
     awaitTheBuild();
     var refused = builds.status(config).build().orElseThrow();
 
@@ -918,8 +916,7 @@ class WorkspaceIT extends AbstractIncusIT {
                         config,
                         stored.values(),
                         started,
-                        TemplateBuild.provision(
-                            shell, hostYaml, config, stored, ProjectSkills.none()))));
+                        TemplateBuild.provision(shell, hostYaml, config, stored))));
     awaitTheBuild();
     var built = builds.status(config);
 
@@ -1809,8 +1806,7 @@ class WorkspaceIT extends AbstractIncusIT {
                         firstConfig,
                         none.values(),
                         started,
-                        TemplateBuild.provision(
-                            shell, hostYaml, firstConfig, none, ProjectSkills.none()))));
+                        TemplateBuild.provision(shell, hostYaml, firstConfig, none))));
     awaitTheBuild();
 
     var firstBuild = builds.status(firstConfig);
@@ -1861,8 +1857,7 @@ class WorkspaceIT extends AbstractIncusIT {
                         secondConfig,
                         none.values(),
                         started,
-                        TemplateBuild.provision(
-                            shell, hostYaml, secondConfig, none, ProjectSkills.none()))));
+                        TemplateBuild.provision(shell, hostYaml, secondConfig, none))));
     awaitTheBuild();
 
     var secondBuild = builds.status(secondConfig);

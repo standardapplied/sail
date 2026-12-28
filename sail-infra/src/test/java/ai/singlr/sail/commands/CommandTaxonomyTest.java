@@ -76,7 +76,6 @@ class CommandTaxonomyTest {
                     "rename",
                     "destroy",
                     "files",
-                    "skills",
                     "template",
                     "workspace")));
   }

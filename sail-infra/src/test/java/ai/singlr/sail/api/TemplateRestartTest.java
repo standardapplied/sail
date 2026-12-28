@@ -15,7 +15,6 @@ import ai.singlr.sail.engine.TemplateBuild;
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.TemplateEdits;
 import ai.singlr.sail.store.TemplateEdits.Ask;
 import ai.singlr.sail.store.TemplateEdits.Phase;
@@ -62,6 +61,7 @@ class TemplateRestartTest {
     assertEquals(
         Optional.of(
             new TemplateEdits.Edit(
+                "app",
                 bench.channel,
                 bench.erin,
                 TemplateBench.AT,
@@ -248,7 +248,7 @@ class TemplateRestartTest {
             Runnable::run,
             bench.clock);
 
-    inline.recover(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
+    inline.recover();
 
     assertTrue(Thread.interrupted(), "the interrupt is kept for the caller");
     assertEquals(asked, bench.box.calls);

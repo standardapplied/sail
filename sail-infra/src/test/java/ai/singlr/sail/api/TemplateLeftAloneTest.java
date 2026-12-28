@@ -10,14 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.TemplateEdit;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.TemplateEdits;
 import ai.singlr.sail.store.TemplateEdits.Ask;
 import ai.singlr.sail.store.TemplateTypists;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -38,14 +36,12 @@ class TemplateLeftAloneTest {
 
   private TemplateBench bench;
   private TemplateTending tending;
-  private List<EnvironmentStore.Linked> projects;
 
   @BeforeEach
   void setUp() {
     bench = new TemplateBench("v1");
     bench.environments.pass();
     tending = tending();
-    projects = new ArrayList<>(List.of(new EnvironmentStore.Linked(bench.channel, "app")));
     bench.opened("ada");
   }
 
@@ -62,17 +58,18 @@ class TemplateLeftAloneTest {
   @Test
   void aTemplateNothingRanInForExactlyTheTimeIsStoppedItsEditLeftOpenAndSaidLeft() {
     bench.clock.advance(ALMOST);
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open"), bench.box.verbs(), "a second short of it, it is left running");
 
     bench.clock.advance(Duration.ofSeconds(1));
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(
         new FakeTemplates.Call("rest", "app", "sail", List.of()), bench.box.calls.getLast());
     var left = AT.plus(TemplateTending.LEFT_ALONE);
     assertEquals(
         new TemplateEdits.Edit(
+            "app",
             bench.channel,
             bench.ada,
             AT,
@@ -95,7 +92,7 @@ class TemplateLeftAloneTest {
             "2026-12-12T12:00:00.000Z"),
         bench.told().getLast().get("editing"));
 
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs(), "one not running is left as it is");
     assertEquals(
         List.of("app", "app", "app"),
@@ -111,16 +108,16 @@ class TemplateLeftAloneTest {
   void aTemplateSomethingRunsInIsNotStoppedAndItsTimeCountsFromWhenItWasLastSeenInUse() {
     bench.box.attended.add("app");
     bench.clock.advance(Duration.ofHours(3));
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open"), bench.box.verbs(), "a terminal session runs in it");
 
     bench.box.attended.clear();
     bench.clock.advance(ALMOST);
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open"), bench.box.verbs());
 
     bench.clock.advance(Duration.ofSeconds(1));
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs());
     assertEquals(
         AT.plus(Duration.ofHours(5)), bench.held().orElseThrow().restedAt(), "two hours after");
@@ -135,7 +132,7 @@ class TemplateLeftAloneTest {
     bench.clock.advance(TemplateTending.LEFT_ALONE);
     bench.box.onLook = () -> bench.box.attended.add("app");
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(
         List.of("open", "rest"), bench.box.verbs(), "the stop's own look found them there");
@@ -164,12 +161,12 @@ class TemplateLeftAloneTest {
                         }));
     assertTrue(holding.await(10, TimeUnit.SECONDS));
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(List.of("open"), bench.box.verbs(), "the pass came back, and stopped nothing");
     release.countDown();
     verb.join();
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs());
   }
 
@@ -178,11 +175,11 @@ class TemplateLeftAloneTest {
     bench.clock.advance(TemplateTending.LEFT_ALONE);
     bench.box.unseen = new IOException("incus: timed out");
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(List.of("open"), bench.box.verbs());
     bench.box.unseen = null;
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs());
   }
 
@@ -195,12 +192,11 @@ class TemplateLeftAloneTest {
         TemplateBench.admin("erin"),
         () -> bench.environments.edit(bench.erin, web, new Ask.Open()));
     bench.executor.quiesce();
-    projects.add(new EnvironmentStore.Linked(web, "web"));
     bench.clock.advance(TemplateTending.LEFT_ALONE);
     bench.box.looked.clear();
     bench.box.unseen = new InterruptedException();
 
-    tending.tend(projects);
+    tending.tend();
 
     assertTrue(Thread.interrupted(), "the interrupt is kept for the pass's thread");
     assertEquals(1, bench.box.looked.size(), "the other template is not asked");
@@ -212,7 +208,7 @@ class TemplateLeftAloneTest {
     bench.box.runs("app", false);
     bench.clock.advance(TemplateTending.LEFT_ALONE);
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(List.of("open", "rest"), bench.box.verbs(), "the last read said it ran");
     assertEquals(null, bench.held().orElseThrow().restedAt());
@@ -227,27 +223,23 @@ class TemplateLeftAloneTest {
     bench.clock.advance(TemplateTending.LEFT_ALONE);
     bench.box.failure = new IOException("incus: stop failed");
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(null, bench.held().orElseThrow().restedAt());
     bench.box.failure = new InterruptedException();
-    tending.tend(projects);
+    tending.tend();
     assertTrue(Thread.interrupted());
     assertEquals(null, bench.held().orElseThrow().restedAt());
     assertEquals(List.of("open", "rest", "rest"), bench.box.verbs());
   }
 
   @Test
-  void anEditAVerbRunsOnAndOneOfAChannelNotLinkedAreNotTended() {
+  void anEditAVerbRunsOnIsNotTended() {
     bench.cut(() -> bench.edit("ada", new Ask.Discard()));
     bench.clock.advance(TemplateTending.LEFT_ALONE);
 
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of(), bench.box.looked, "the box is discarding it");
-
-    assertTrue(new TemplateEdits(bench.db).reopened(bench.channel, TemplateEdits.Phase.DISCARDING));
-    tending.tend(List.of());
-    assertEquals(List.of(), bench.box.looked, "its channel has no Environment now");
     assertEquals(List.of("open"), bench.box.verbs());
   }
 
@@ -260,19 +252,19 @@ class TemplateLeftAloneTest {
     bench.clock.advance(Duration.ofHours(5));
     var restarted = tending();
 
-    restarted.tend(projects);
+    restarted.tend();
     bench.clock.advance(ALMOST);
-    restarted.tend(projects);
+    restarted.tend();
     assertEquals(List.of("open"), bench.box.verbs());
 
     bench.clock.advance(Duration.ofSeconds(1));
-    restarted.tend(projects);
+    restarted.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs());
   }
 
   @Test
   void anEditTakenUpAfterTheServerStartedCountsFromWhenItWas() {
-    new TemplateEdits(bench.db).closed(bench.channel, TemplateEdits.Phase.OPEN);
+    new TemplateEdits(bench.db).closed("app", TemplateEdits.Phase.OPEN);
     bench.box.discardedOnTheBox("app");
     var since = AT.plus(Duration.ofHours(1));
     bench.box.editedOnTheBox("app", "erin", since);
@@ -281,10 +273,10 @@ class TemplateLeftAloneTest {
     assertEquals(since, bench.held().orElseThrow().since(), "adopted as the box says it");
 
     bench.clock.advance(Duration.ofHours(1).plus(ALMOST));
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open"), bench.box.verbs());
     bench.clock.advance(Duration.ofSeconds(1));
-    tending.tend(projects);
+    tending.tend();
     assertEquals(List.of("open", "rest"), bench.box.verbs());
   }
 
@@ -296,16 +288,16 @@ class TemplateLeftAloneTest {
   void whenATemplateWasLastInUseIsForgottenWithItsEdit() {
     bench.box.attended.add("app");
     bench.clock.advance(Duration.ofHours(3));
-    tending.tend(projects);
+    tending.tend();
     bench.box.attended.clear();
-    new TemplateEdits(bench.db).closed(bench.channel, TemplateEdits.Phase.OPEN);
+    new TemplateEdits(bench.db).closed("app", TemplateEdits.Phase.OPEN);
     bench.box.discardedOnTheBox("app");
-    tending.tend(projects);
+    tending.tend();
     bench.box.editedOnTheBox("app", "erin", AT.plus(Duration.ofHours(1)));
     bench.environments.moved("app");
     bench.executor.quiesce();
 
-    tending.tend(projects);
+    tending.tend();
 
     assertEquals(
         List.of("open", "rest"),

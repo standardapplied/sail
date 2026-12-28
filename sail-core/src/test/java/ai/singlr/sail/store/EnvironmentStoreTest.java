@@ -52,21 +52,21 @@ class EnvironmentStoreTest extends EnvironmentWorld {
    * again under the write lock, appends the event, records its fingerprint and stores its
    * template's current version where it moved.
    */
-  static final int RETELL_MOVED_STATEMENTS = 15;
+  static final int RETELL_MOVED_STATEMENTS = 17;
 
   /**
    * What a template's current version that moved adds: the one read of the computers of the
-   * channel's threads that are told it.
+   * template's threads that are told it.
    */
   static final int VERSION_MOVED_STATEMENTS = 1;
 
   /**
    * Storing a template's current version for a channel told its Environment already: the
    * transaction that renders it again under the write lock (its begin and end, the link, the
-   * project, its template's edit, the people it names), the one write and the read of the computers
-   * told it.
+   * project, its template's edit, the people it names), the template + channel + default version
+   * writes and the read of the computers told it.
    */
-  static final int STORE_CURRENT_STATEMENTS = 8;
+  static final int STORE_CURRENT_STATEMENTS = 10;
 
   /**
    * Links channel {@code channelId}'s Environment to project {@code project}, as the migration
@@ -368,14 +368,15 @@ class EnvironmentStoreTest extends EnvironmentWorld {
         List.of("claude-code", "codex", "antigravity"), made.definition().agent().installs());
     assertEquals(true, setUp.environment().get("set_up"));
     var added = eventsSince(events);
-    assertEquals(4, added.size());
+    assertEquals(5, added.size());
     assertEquals("environment.changed", added.getFirst().get("type"));
     assertEquals(
         List.of(
             Map.of("kind", "agent", "id", "antigravity"),
             Map.of("kind", "agent", "id", "claude-code"),
-            Map.of("kind", "agent", "id", "codex")),
-        added.subList(1, 4).stream()
+            Map.of("kind", "agent", "id", "codex"),
+            Map.of("kind", "template", "id", "bare")),
+        added.subList(1, 5).stream()
             .map(row -> YamlUtil.parseMap((String) row.get("payload")).get("object"))
             .toList());
     assertEquals(List.of(), facts.resized, "a channel set up resizes nothing");
@@ -673,12 +674,12 @@ class EnvironmentStoreTest extends EnvironmentWorld {
   }
 
   /**
-   * A project is one channel's Environment: a channel named like a project another channel's
-   * Environment is already (that project renamed to its name) is not offered Set Up, and one that
-   * asks is refused in words, nothing linked or changed.
+   * Multiple channels may share one named template (N:1): setting up a channel named like an
+   * existing template links it cleanly, and subsequent edits fan out {@code environment.changed} to
+   * every bound channel.
    */
   @Test
-  void settingUpOverAProjectAnotherChannelHoldsIsRefusedInWordsAndNotOffered() {
+  void settingUpOverAProjectAnotherChannelHoldsSharesItAndFansOutChanges() {
     Acting.as(
         "ada",
         () ->
@@ -687,21 +688,26 @@ class EnvironmentStoreTest extends EnvironmentWorld {
                 "bare",
                 projects.findByName("app").orElseThrow().definition().withName("bare")));
     var unset = new EnvironmentStore.Change(null, null, EnvironmentObjects.tagOf(null));
-    var events = ChannelStoreTest.eventCount(db);
 
     var offered = Acting.by(member("ada"), () -> environments.read(ada, bare, facts)).value();
-    var refused =
-        assertThrows(
-            MessagingConflictException.class,
-            () -> Acting.by(member("ada"), () -> environments.change(ada, bare, unset, facts)));
+    assertEquals(Map.of("change", false, "set_up", true, "template", false), offered.get("may"));
 
-    assertEquals(Map.of("change", false, "set_up", false, "template", false), offered.get("may"));
+    var linked = Acting.by(member("ada"), () -> environments.change(ada, bare, unset, facts));
+    assertTrue(linked.setUp());
+    assertEquals("bare", linked.project());
+    assertEquals(List.of(app, bare), environments.channelsOf("bare"));
+
+    var beforeChange = ChannelStoreTest.eventCount(db);
+    var repoChange =
+        new EnvironmentStore.Change(
+            List.of(new Repo("https://github.com/acme/shared.git", "shared", null)),
+            null,
+            tagOf(bare));
+    Acting.by(member("ada"), () -> environments.change(ada, bare, repoChange, facts));
     assertEquals(
-        "A project named bare already exists and is another channel's Environment, so this"
-            + " channel cannot be set up with it.",
-        refused.getMessage());
-    assertEquals(Optional.of(app), environments.channelOf("bare"));
-    assertEquals(events, ChannelStoreTest.eventCount(db));
+        beforeChange + 2,
+        ChannelStoreTest.eventCount(db),
+        "both channels sharing template 'bare' receive environment.changed");
   }
 
   @Test
