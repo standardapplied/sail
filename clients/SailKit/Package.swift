@@ -13,7 +13,7 @@ let apple: [Platform] = [.macOS, .iOS]
 
 let package = Package(
     name: "SailKit",
-    platforms: [.macOS(.v26), .iOS(.v26)],
+    platforms: [.macOS(.v15), .iOS(.v26)],
     products: [
         .library(name: "SailAPI", targets: ["SailAPI"]),
         .library(name: "SailEvents", targets: ["SailEvents"]),
