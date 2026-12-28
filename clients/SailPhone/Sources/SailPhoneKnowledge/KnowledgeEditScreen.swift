@@ -106,7 +106,7 @@ struct KnowledgeEditScreen: View {
             Button(MarkdownWords.discard, role: .destructive) { discardChanges() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(MarkdownWords.discardNote)
+            Text(KnowledgeEditWords.discardNote)
         }
         .sheet(item: Binding(get: { editing?.linkAsk }, set: { editing?.linkAsk = $0 })) { ask in
             MarkdownLinkSheet(ask: ask) { address in editing?.link(address, for: ask) }
@@ -450,4 +450,9 @@ struct KnowledgeEditScreen: View {
     static func reading(_ file: String) -> Endpoint<KnowledgeRead> {
         .exactKnowledgeFile(file)
     }
+}
+
+/// The knowledge editor's own words beside the shared editor's.
+enum KnowledgeEditWords {
+    static let discardNote = "The file stays as it was saved."
 }

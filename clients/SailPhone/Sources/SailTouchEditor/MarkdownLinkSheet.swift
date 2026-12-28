@@ -41,11 +41,11 @@ public struct MarkdownLinkSheet: View {
             .sailText(.body)
             .foregroundStyle(Color(look.text))
             .textSelection(.enabled)
-            .accessibilityIdentifier("knowledge-link-reference")
+            .accessibilityIdentifier("markdown-link-reference")
         Text(MarkdownWords.referenceNote).sailText(.small).foregroundStyle(Color(look.textSecondary))
         Button { answer(nil) } label: { Text(MarkdownWords.done).frame(maxWidth: .infinity) }
             .buttonStyle(CardButtonStyle(kind: .primary, look: look))
-            .accessibilityIdentifier("knowledge-link-done")
+            .accessibilityIdentifier("markdown-link-done")
     }
 
     @ViewBuilder private var editable: some View {
@@ -62,20 +62,20 @@ public struct MarkdownLinkSheet: View {
             .frame(minHeight: Look.Size.bar)
             .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
             .accessibilityLabel(MarkdownWords.linkPrompt)
-            .accessibilityIdentifier("knowledge-link-address")
+            .accessibilityIdentifier("markdown-link-address")
         if !ask.words.isEmpty {
             Text(ask.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(2)
         }
         Button(action: add) { Text(ask.address.isEmpty ? MarkdownWords.addLink : MarkdownWords.saveLink).frame(maxWidth: .infinity) }
             .buttonStyle(CardButtonStyle(kind: .primary, look: look))
             .disabled(trimmed.isEmpty)
-            .accessibilityIdentifier("knowledge-link-add")
+            .accessibilityIdentifier("markdown-link-add")
         if !ask.address.isEmpty {
             Button { answer("") } label: { Text(MarkdownWords.removeLink).frame(maxWidth: .infinity, minHeight: Look.Size.bar) }
                 .buttonStyle(.plain)
                 .sailText(.label)
                 .foregroundStyle(Color(look.textSecondary))
-                .accessibilityIdentifier("knowledge-link-remove")
+                .accessibilityIdentifier("markdown-link-remove")
         }
     }
 

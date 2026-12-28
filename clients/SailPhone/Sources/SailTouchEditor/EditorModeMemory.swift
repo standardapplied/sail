@@ -4,7 +4,7 @@ import Foundation
 /// signed in here keeps their own; rich text until a choice is made.
 public enum EditorModeMemory {
     static func key(_ person: String) -> String {
-        "knowledge.editor.mode." + person
+        "editor.mode." + person
     }
 
     public static func mode(for person: String, in defaults: UserDefaults = .standard) -> MarkdownMode {

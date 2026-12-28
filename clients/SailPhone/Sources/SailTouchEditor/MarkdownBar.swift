@@ -27,7 +27,7 @@ struct MarkdownBar: View {
         .sailDepth(.raised)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Formatting")
-        .accessibilityIdentifier("knowledge-format-bar")
+        .accessibilityIdentifier("markdown-format-bar")
     }
 
     @ViewBuilder private var rich: some View {
@@ -39,7 +39,7 @@ struct MarkdownBar: View {
         .tip(MarkdownWords.textStyle)
         .accessibilityLabel(MarkdownWords.textStyle)
         .accessibilityValue(state.style.map(MarkdownWords.style) ?? "")
-        .accessibilityIdentifier("knowledge-bar-style")
+        .accessibilityIdentifier("markdown-bar-style")
         Spacer(minLength: 0)
         button(.bold, symbol: .bold, name: MarkdownWords.bold, on: state.bold, id: "bold")
         Spacer(minLength: 0)
@@ -76,7 +76,7 @@ struct MarkdownBar: View {
             .tip(name)
             .accessibilityLabel(name)
             .accessibilityAddTraits(on ? .isSelected : [])
-            .accessibilityIdentifier("knowledge-bar-" + id)
+            .accessibilityIdentifier("markdown-bar-" + id)
     }
 
     private func mark(_ act: MarkdownBarAct, _ glyph: String, name: String, id: String) -> some View {
@@ -84,7 +84,7 @@ struct MarkdownBar: View {
             .buttonStyle(.plain)
             .tip(name)
             .accessibilityLabel(name)
-            .accessibilityIdentifier("knowledge-bar-" + id)
+            .accessibilityIdentifier("markdown-bar-" + id)
     }
 }
 
@@ -102,7 +102,7 @@ struct MarkdownBarStack: View {
                 }
                 .transition(.opacity)
                 .accessibilityAction(.escape) { editing.stylesShown = false }
-                .accessibilityIdentifier("knowledge-style-menu")
+                .accessibilityIdentifier("markdown-style-menu")
             }
             MarkdownBar(editing: editing)
                 .dynamicTypeSize(...MarkdownBarMeasure.largest)
@@ -175,7 +175,6 @@ public enum MarkdownWords {
     public static let editAsRich = "Edit as rich text"
     public static let discard = "Discard changes"
     public static let discardAsk = "Discard your changes?"
-    public static let discardNote = "The file stays as it was saved."
     public static let linkTitle = "Link"
     public static let linkPrompt = "Address"
     public static let addLink = "Add link"

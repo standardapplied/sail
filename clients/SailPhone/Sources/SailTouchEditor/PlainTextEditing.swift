@@ -27,7 +27,7 @@ public final class PlainTextEditing: NSObject, UITextViewDelegate {
         view.backgroundColor = .clear
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
-        view.accessibilityIdentifier = "knowledge-editor"
+        view.accessibilityIdentifier = "markdown-editor"
     }
 
     /// The words as they stand.

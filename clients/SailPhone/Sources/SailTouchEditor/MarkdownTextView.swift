@@ -188,7 +188,7 @@ final class MarkdownTextView: UITextView {
         keyboardDismissMode = .interactive
         writingToolsBehavior = .none
         textDropDelegate = MarkdownTextView.drops
-        accessibilityIdentifier = "knowledge-editor"
+        accessibilityIdentifier = "markdown-editor"
     }
 
     @available(*, unavailable)

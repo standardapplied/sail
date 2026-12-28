@@ -278,5 +278,5 @@ import UIKit
         draft.touch()
         draft.text = words
         return draft.save()?.content
-    }}
-
+    }
+}

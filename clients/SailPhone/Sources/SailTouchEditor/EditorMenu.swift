@@ -88,7 +88,7 @@ public struct EditorMenu: View {
         .buttonStyle(.plain)
         .tip(row.title)
         .accessibilityAddTraits(row.ticked ? .isSelected : [])
-        .accessibilityIdentifier("knowledge-menu-" + row.id)
+        .accessibilityIdentifier("editor-menu-" + row.id)
     }
 }
 
