@@ -107,11 +107,6 @@ public final class SailApiServer implements AutoCloseable {
       return new Connectors(oauthApps, store, oauthClient, pendingOAuth, origin, healthChecker);
     }
 
-    public Connectors withHealthChecker(ConnectorHealthChecker customHealthChecker) {
-      return new Connectors(
-          oauthApps, store, oauthClient, pendingOAuth, defaultOrigin, customHealthChecker);
-    }
-
     public static Connectors open(MessagingRouter.Stores stores) {
       var secrets = IntegrationSecrets.defaultKey();
       return new Connectors(

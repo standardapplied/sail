@@ -10,7 +10,6 @@ import ai.singlr.sail.connector.ConnectorHealthChecker;
 import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorRecord;
 import ai.singlr.sail.connector.ConnectorValidator;
-import ai.singlr.sail.connector.CustomMcpConnectorProvider;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.identity.Actor;
@@ -20,7 +19,6 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
-import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,32 +46,6 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<Endpoint>> routes;
-
-  public ConnectorsRouter(
-      FdeStore fdes,
-      OAuthAppStore oauthApps,
-      ConnectorStore connectors,
-      OAuthTokenClient oauthClient,
-      PendingOAuthStore pendingAuths,
-      String defaultOrigin,
-      ApiAuth auth,
-      RateLimitGate rateLimits) {
-    this(
-        fdes,
-        oauthApps,
-        connectors,
-        oauthClient,
-        pendingAuths,
-        defaultOrigin,
-        new ConnectorHealthChecker(
-            connectors,
-            oauthApps,
-            oauthClient,
-            new CustomMcpConnectorProvider(),
-            InstantSource.system()),
-        auth,
-        rateLimits);
-  }
 
   public ConnectorsRouter(
       FdeStore fdes,
