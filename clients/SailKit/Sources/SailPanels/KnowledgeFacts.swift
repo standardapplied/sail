@@ -15,8 +15,7 @@ public enum KnowledgeWords {
     public static let seeTheirChange = "See their change", theirChange = "Their change"
     public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
     public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
-    public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
-    public static let restoreNoteCapped = "It becomes the newest version. The server keeps \(KnowledgeRevisions.kept), so the oldest kept version goes."
+    public static let restoreButton = "Restore"
     public static let tooLargeToEdit = "This file is too large to edit on a phone."
     public static let notExact = "The server did not send this file exactly, so it is not opened to edit."
     public static let addRow = "Add row", add = "Add", adding = "Adding"
@@ -90,8 +89,60 @@ public enum KnowledgeWords {
 
     /// Someone else's write between the person's read and their save: "Bob changed this while you were editing."
     public static func changedWhileEditing(_ name: String?) -> String {
-        guard let who = name, !who.isEmpty else { return "Someone changed this while you were editing." }
-        return who + " changed this while you were editing."
+        changed(by: name, while: "editing")
+    }
+
+    /// Someone else's write between what the person was shown and their restore or rename: "Bob changed this while you were looking."
+    public static func changedWhileLooking(_ name: String?) -> String {
+        changed(by: name, while: "looking")
+    }
+
+    /// Someone else's move of a file between what the person was shown at `path` and the file read again at `now`: "Ada renamed this to
+    /// plan-v2.md." in the same folder; "Ada moved this to archive/." keeping its name; "Ada moved this to archive/plan-v2.md." else;
+    /// "the top" for the scope's top.
+    public static func moved(by name: String?, from path: String, to now: String) -> String {
+        let (was, at) = (DiffFacts.split(path), DiffFacts.split(now))
+        let who = someone(name)
+        if was.folder == at.folder { return "\(who) renamed this to \(at.name)." }
+        let folder = at.folder.isEmpty ? "the top" : at.folder + "/"
+        return was.name == at.name ? "\(who) moved this to \(folder)." : "\(who) moved this to \(now)."
+    }
+
+    /// Where a file is now, under a rename's notice: "It is now archive/plan.md."
+    public static func now(_ path: String) -> String {
+        "It is now \(path)."
+    }
+
+    /// Who changed a file, said after the person's own act could not take: "Ada changed it."
+    public static func changedIt(_ name: String?) -> String {
+        "\(someone(name)) changed it."
+    }
+
+    private static func someone(_ name: String?) -> String {
+        let named = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return named.isEmpty ? "Someone" : named
+    }
+
+    private static func changed(by name: String?, while doing: String) -> String {
+        "\(someone(name)) changed this while you were \(doing)."
+    }
+
+    /// A version's change, under its page's bar: the lines added and removed it holds ("1 added · 2 removed"), and for the file's first
+    /// version (revision 1 diffed against nothing, WIRE.md 4zy AC3) led by "Added" as an added file is; the oldest version kept past the
+    /// server's cap, also diffed against nothing, was no new file and says its lines alone. Nil where nothing is said.
+    public static func change(_ facts: DiffFacts, from: Int, to: Int) -> String? {
+        guard from == 0, to == 1 else { return facts.summary }
+        let added = CheckpointWords.status(.known(.added))
+        return facts.summary.map { (lines: String) -> String in added + " · " + lines } ?? added
+    }
+
+    /// What a restore asked says it does: below the server's cap nothing goes; at it, the oldest kept version goes, and where that is the
+    /// version restored, its words live on as the newest.
+    public static func restoreNote(capped: Bool, oldest: Bool) -> String {
+        guard capped else { return "It becomes the newest version. Nothing is lost." }
+        let kept = "The server keeps \(KnowledgeRevisions.kept)"
+        guard oldest else { return "It becomes the newest version. \(kept), so the oldest kept version goes." }
+        return "Its words become the newest version. \(kept), so this oldest version then leaves the history."
     }
 
     /// A delete asked: "Delete pricing.md?"

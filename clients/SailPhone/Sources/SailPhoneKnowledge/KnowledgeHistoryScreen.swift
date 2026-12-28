@@ -2,21 +2,18 @@ import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneComputer
-import SailPhoneSession
 import SailPhoneShell
-import SailSession
 import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
 /// A knowledge file's history (WIRE.md 4zw, AA1): "History" over the file's name in the bar, then its versions newest first, no rules
-/// between them, each its author's mark (an agent's square where the channels held name the author an agent, else a person's disc),
-/// its summary only where one was given, and who wrote it and when. A version opens what it changed against the one before (the
-/// phone's diff page), where it can be restored unless it is the newest or the person may not write the file; the oldest kept has
-/// none before it and opens nothing. Where the list is the most the
-/// server keeps, one quiet line says so at its foot. Read once as it shows, the page's shape standing while it is read.
+/// between them, each its author's mark (an agent's square or a person's disc, as the server says the author is), its summary only
+/// where one was given, and who wrote it and when. A version opens what it changed against the one before (the phone's diff page), the
+/// oldest kept against nothing (an added file), where it can be restored unless it is the newest or the person may not write the file.
+/// Where the list is the most the server keeps, one quiet line says so at its foot. Read once as it shows, the page's shape standing
+/// while it is read.
 struct KnowledgeHistoryScreen: View {
-    let session: PhoneSession
     let hub: KnowledgeHub
     let file: KnowledgeFileName
     let reach: KnowledgeReach
@@ -28,7 +25,7 @@ struct KnowledgeHistoryScreen: View {
     var body: some View {
         let name = DiffFacts.split(hub.seen.path(file.id) ?? file.path).name
         let history = read?.versions.map { (versions: KnowledgeRevisions) -> KnowledgeHistory in
-            KnowledgeHistory(versions, agents: Self.agents(session.store.members), now: Date())
+            KnowledgeHistory(versions, now: Date())
         }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -63,22 +60,16 @@ struct KnowledgeHistoryScreen: View {
         .accessibilityIdentifier("knowledge-history-page")
     }
 
-    @ViewBuilder private func versionRow(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory) -> some View {
-        if let before = row.before {
-            let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
-            let shown = KnowledgeVersion(from: before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
-            Button { shell?.push(.knowledge(.version(file, shown))) } label: {
-                KnowledgeVersionRow(row: row) { Chevron() }
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("knowledge-version-\(row.id)")
-        } else {
-            KnowledgeVersionRow(row: row) { EmptyView() }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("knowledge-version-\(row.id)")
+    private func versionRow(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory) -> some View {
+        let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
+        let shown = KnowledgeVersion(from: row.before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
+        return Button { shell?.push(.knowledge(.version(file, shown))) } label: {
+            KnowledgeVersionRow(row: row)
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("knowledge-version-\(row.id)")
     }
 
     /// Whether `row` may be restored: not the newest, by a person who may write the file, and only while no newer revision than the list
@@ -86,22 +77,12 @@ struct KnowledgeHistoryScreen: View {
     static func restores(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory, writes: Bool, seen: Int?) -> Bool {
         !row.newest && writes && !history.stale(at: seen)
     }
-
-    /// The ids the channels held name agents: the person's own and the company's.
-    static func agents(_ members: [String: [Member]]) -> Set<String> {
-        var found: Set<String> = []
-        for listed in members.values {
-            for member in listed where member.kind == .known(.agent) || member.kind == .known(.companyAgent) { found.insert(member.id) }
-        }
-        return found
-    }
 }
 
 /// One version in a file's history: its author's mark, its summary over who wrote it and when (one line where it has no summary), and
-/// what stands at its end.
-struct KnowledgeVersionRow<Trail: View>: View {
+/// the chevron of the change it opens.
+struct KnowledgeVersionRow: View {
     let row: KnowledgeHistory.Row
-    @ViewBuilder let trail: () -> Trail
     @Environment(\.look) private var look
 
     var body: some View {
@@ -120,7 +101,7 @@ struct KnowledgeVersionRow<Trail: View>: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trail()
+            Chevron()
         }
         .padding(.horizontal, Look.Space.xl)
         .padding(.vertical, Look.Space.xs)

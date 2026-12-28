@@ -169,10 +169,12 @@ import SailTouchChat
 ///                                 a change of it over the editor, knowledge-new:PATH a new file's editor, knowledge-history:ID its
 ///                                 history over the file, knowledge-version:ID its third version against its second over the history
 ///                                 (knowledge-version-capped:ID as though the history were at the server's 50)
+///                                 knowledge-version-first:ID its first version, against nothing, over the history
 ///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
-///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
+///     -knowledge-save ok|hangs|conflict|refused|moved   how a save (and a restore, a rename) answers
 ///     -knowledge-history many|one|loading|failed   how a file's history answers
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
+///     -knowledge-sees-change      a version's notice of someone else's change opens See their change as it shows
 ///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
 ///                                 fields; -knowledge-row-adds presses Add
 ///     -knowledge-read exact|windowed|large   how an exact read answers: as recorded, without raw, or every file past the editing ceiling
@@ -407,6 +409,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-history": knowledgeHistory = arguments.next().flatMap(DemoKnowledge.History.init(rawValue:)) ?? .many
             case "-knowledge-restore": app.knowledge.restoreAsked = true
             case "-knowledge-restores": app.knowledge.restores = true
+            case "-knowledge-sees-change": app.knowledge.seesChange = true
             case "-knowledge-add-row": app.knowledge.addsRow = true
             case "-knowledge-row": app.knowledge.rowTyped = arguments.next().map { $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init) } ?? []
             case "-knowledge-row-adds": app.knowledge.rowAdds = true
@@ -572,6 +575,10 @@ public struct DemoLaunch: Equatable, Sendable {
             return .pages(top, [file, .knowledge(.edit(.company, file: arg, path: path)), .knowledge(.diff(file: arg, path: path, from: 4, to: 5))])
         case "knowledge-new": return .over(top, .knowledge(.edit(.company, file: nil, path: arg)))
         case "knowledge-history": return .pages(top, [file, .knowledge(.history(Self.knowledgeNamed(arg)))])
+        case "knowledge-version-first":
+            let named = Self.knowledgeNamed(arg)
+            let shown = KnowledgeVersion(from: 0, to: 1, detail: "Ada Lovelace · 2 Dec", newest: 4, capped: false, restores: true)
+            return .pages(top, [file, .knowledge(.history(named)), .knowledge(.version(named, shown))])
         case "knowledge-version", "knowledge-version-capped":
             let named = Self.knowledgeNamed(arg)
             let capped = parts[0] == "knowledge-version-capped"

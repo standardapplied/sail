@@ -34,6 +34,9 @@ struct KnowledgeFileScreen: View {
     @State private var rowAsked = false
     @State private var renaming = false
     @State private var renameAsked = false
+    /// Someone else's change a rename was told of, opened once its sheet has gone, and the name typed then, for the sheet asked again.
+    @State private var theirChange: KnowledgeNotice?
+    @State private var keptName: String?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -59,9 +62,16 @@ struct KnowledgeFileScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
             .background(Color(look.surface).ignoresSafeArea())
-            .sheet(isPresented: $renaming) {
+            .sheet(isPresented: $renaming, onDismiss: seeTheirChange) {
                 if let file {
-                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { renaming = false }
+                    let typed = keptName ?? launch.renameTyped
+                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: typed, renames: launch.renames && keptName == nil) { (notice: KnowledgeNotice, name: String) in
+                        theirChange = notice
+                        keptName = name
+                        renaming = false
+                    } done: {
+                        renaming = false
+                    }
                 }
             }
             .sheet(isPresented: $addingRow) {
@@ -127,6 +137,17 @@ struct KnowledgeFileScreen: View {
         }
     }
 
+    /// The sheet went: the change a rename was told of opens (what the file became from the revision the person saw), the name typed
+    /// kept for Rename asked again; gone any other way, nothing is kept.
+    private func seeTheirChange() {
+        guard let notice = theirChange, let file = read?.file else {
+            keptName = nil
+            return
+        }
+        theirChange = nil
+        shell?.push(.knowledge(.diff(file: file.id, path: notice.now ?? file.path, from: notice.from, to: notice.to)))
+    }
+
     /// A table's header, once its first window is parsed: the columns a row added holds.
     private var header: [String]? {
         Self.header(read?.shown)
@@ -139,7 +160,7 @@ struct KnowledgeFileScreen: View {
         return first
     }
 
-    /// Add row, the page's primary at its foot, on a table the person may write.
+    /// Add row, the page's primary at its foot, on a table the person may write: a toast stands above it.
     @ViewBuilder private func addRow(_ file: KnowledgeFile?) -> some View {
         if let file, read?.state == .read, header != nil, reach.writes(protected: file.protected) {
             Button { addingRow = true } label: { Text(KnowledgeWords.addRow).frame(maxWidth: .infinity) }
@@ -149,6 +170,7 @@ struct KnowledgeFileScreen: View {
                 .padding(.top, Look.Space.s)
                 .padding(.bottom, Look.Space.s)
                 .background(Color(look.surface).ignoresSafeArea())
+                .toastFloor()
                 .accessibilityIdentifier("knowledge-add-row")
         }
     }

@@ -148,31 +148,51 @@ import Testing
         await #expect(throws: SailError.self) { _ = try await refusing.writeKnowledge(endpoint) }
     }
 
+    /// The first version over the demo (WIRE.md 4zy, AC3), in the recorded shape: diffed against nothing, every line added.
+    @Test func theDemosFirstVersionIsEveryLineAdded() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let diff = try await client.send(.knowledgeDiff(DemoKnowledge.Known.pricing, from: 0, to: 1))
+        let lines = try #require(diff.hunks.first).lines
+        #expect(diff.from == 0 && diff.deletions == 0 && diff.additions == lines.count && lines.allSatisfy { $0.op == .known(.add) })
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: diff), from: diff.from, to: diff.to) == "Added · \(lines.count) added")
+    }
+
     /// A file's history over the demo, in the recorded shape: newest first, each against the one before, and one written back as the
     /// file's newest revision.
     @Test func theDemosHistoryReadsNewestFirstAndARestoreIsTheNewestRevision() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let versions = try await client.send(.knowledgeRevisions(DemoKnowledge.Known.pricing))
-        let history = KnowledgeHistory(versions, agents: KnowledgeHistoryScreen.agents([:]), now: Date())
-        #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, nil])
+        let history = KnowledgeHistory(versions, now: Date())
+        #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, 0])
+        #expect(history.rows.map(\.mark) == [.agent("Chief of Staff"), .person("Ada Lovelace"), .agent("Codex"), .person("Mira Kim")], "marks as the server says")
         #expect(history.rows.map(\.summary).last == "Created")
-        let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2))
+        let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4))
         #expect(restored.file.revision == 5)
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
-        await #expect(throws: SailError.self) { _ = try await refusing.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2)) }
+        await #expect(throws: SailError.self) { _ = try await refusing.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)) }
     }
 
-    /// The authors drawn as agents are those the channels held name agents, the person's own and the company's, and no one else.
-    @Test func theAgentsAreThoseTheHeldChannelsName() {
-        let at = Date(timeIntervalSince1970: 0)
-        let members = [
-            "c1": [
-                Member(channelID: "c1", kind: .known(.person), id: "fde_ada", name: "Ada", handle: "ada", left: false, lastActiveAt: at),
-                Member(channelID: "c1", kind: .known(.agent), id: "codex", name: "Codex", handle: "codex", left: false),
-            ],
-            "c2": [Member(channelID: "c2", kind: .known(.companyAgent), id: "chief", name: "Chief of Staff", handle: "chief-of-staff", left: false)],
-        ]
-        #expect(KnowledgeHistoryScreen.agents(members) == ["codex", "chief"])
+    /// A restore over a file someone else changed (WIRE.md 4zy, AC1), over the demo in the recorded shape: a conflict naming who and the
+    /// revision it is at, never a restore; told it, the hub notes that revision and reads the file's page and history again.
+    @Test func aRestoreRefusedForItsRevisionIsTheConflictAndTheFileIsReadAgain() async throws {
+        let server = DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .conflict)])
+        let client = SailClient(transport: server, token: "demo")
+        let endpoint: Endpoint<KnowledgeSaved> = try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)
+        guard case let .conflict(conflict) = try await client.writeKnowledge(endpoint) else {
+            Issue.record("the demo's stale restore is a conflict")
+            return
+        }
+        #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
+        let hub = KnowledgeHub(reach: { client })
+        let page = hub.file(DemoKnowledge.Known.pricing)
+        let history = hub.history(DemoKnowledge.Known.pricing)
+        #expect(await eventually { page.state == .read && history.versions != nil })
+        hub.outdated(DemoKnowledge.Known.pricing, at: conflict.currentRevision)
+        #expect(hub.seen.revision(DemoKnowledge.Known.pricing) == 5 && hub.seen.path(DemoKnowledge.Known.pricing) == nil, "a refusal names no path")
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)") == 2 }, "its page reads it again")
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 }, "and its history")
+        hub.outdated(DemoKnowledge.Known.pricing, at: 3)
+        #expect(hub.seen.revision(DemoKnowledge.Known.pricing) == 5, "an older revision never takes a newer one's place")
     }
 
     /// The counts are read when the card comes up, again on a change while it is up, and never while it is down.
@@ -191,28 +211,30 @@ import Testing
         #expect(hub.counts.counts == nil && hub.counts.isReading, "the card comes up saying no counts until they are read again")
     }
 
-    /// A row added to the demo's table answers in the recorded shape, the file a line longer; refused as the recorded wrong width is.
+    /// A row added to the demo's table by its id answers in the recorded shape, the file a line longer; refused as the recorded wrong
+    /// width is.
     @Test func aRowAddedToTheDemosTableAnswersTheFileALineLonger() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
-        let endpoint: Endpoint<KnowledgeAppended> = try .appendKnowledgeRows(.company, path: "accounts.csv", rows: [["Initech", "Ada", "12", "Team", "2027-01-15"]])
+        let endpoint: Endpoint<KnowledgeAppended> = try .appendKnowledgeRows(DemoKnowledge.Known.accounts, rows: [["Initech", "Ada", "12", "Team", "2027-01-15"]])
         let added = try await client.send(endpoint)
         #expect(added.appendedLines == 1 && added.file.revision == 13 && added.file.lineCount == 414)
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
         await #expect(throws: SailError.self) { _ = try await refusing.send(endpoint) }
     }
 
-    /// A rename over the demo answers the file at its new path and next revision; refused, in the server's words.
+    /// A rename over the demo answers the file at its new path and next revision; refused as changed since (WIRE.md 4zy, AC6), the
+    /// conflict naming who.
     @Test func aRenameAnswersTheNewPathAndARefusalTheServersWords() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let renamed = try await client.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "archive/pricing.md", expectedRevision: 4))
         #expect(renamed.file.path == "archive/pricing.md" && renamed.file.revision == 5)
-        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
-        do {
-            _ = try await refusing.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "glossary.md", expectedRevision: 4))
-            Issue.record("a path taken is refused")
-        } catch {
-            #expect(KnowledgeSaid.words(error) == "Knowledge path 'glossary.md' is already in use.")
+        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.pricing, to: "glossary.md", expectedRevision: 4)
+        let stale = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .conflict)]), token: "demo")
+        guard case let .conflict(conflict) = try await stale.writeKnowledge(endpoint) else {
+            Issue.record("the demo's stale rename is a conflict")
+            return
         }
+        #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
     }
 
     /// The editor opens only an exact, whole read of a file within the ceiling: a read without `raw`, a truncated one and a file past the
@@ -262,8 +284,9 @@ import Testing
         #expect(top.files.map(\.id) == ["knw_a", "knw_b"])
     }
 
-    /// The last file held taken out while pages are left reads the first page again: the cursor names a file that is gone.
-    @Test func theLastFileGoneWhilePagesAreLeftReadsTheFirstPageAgain() async {
+    /// The last file held taken out while pages are left keeps the cursor (WIRE.md 4zy, AC5: it resumes from its path even once its
+    /// file is gone): nothing is read again, and the next page goes on from it.
+    @Test func theLastFileGoneWhilePagesAreLeftKeepsTheCursor() async {
         let gate = PageGate()
         let server = DemoServer(goldens: Self.goldens, scripts: [Paged(gate: gate)])
         let client = SailClient(transport: server, token: "demo")
@@ -271,8 +294,50 @@ import Testing
         let top = hub.folder(.company, prefix: "")
         #expect(await eventually { top.state == .read && top.next == "c2" })
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
-        #expect(await eventually { await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 2 })
-        #expect(await eventually { top.holds("knw_a") }, "read again, the first page holds what the server has")
+        #expect(top.files.isEmpty && top.next == "c2", "taken out in place, the cursor kept")
+        await gate.release()
+        top.more()
+        #expect(await eventually { top.next == nil && !top.reachingMore })
+        #expect(top.files.map(\.id) == ["knw_b"] && top.state == .read)
+        let paths = await server.asked.map(\.path).filter { $0.hasPrefix("/v1/knowledge?") }
+        #expect(paths.filter { !$0.contains("cursor") }.count == 1 && paths.filter { $0.contains("cursor=c2") }.count == 1, "the first page never read again")
+    }
+
+    /// A file told made while pages are left goes in where its path sorts at or before the edge the server listed to (the cursor's file,
+    /// which a delete never moves), even once every file held up to it is gone; one past the edge waits for the page that holds it.
+    @Test func aFileMadeBeforeTheListedEdgeIsShownWhateverWentFromWhatIsHeld() async {
+        let server = DemoServer(goldens: Self.goldens, scripts: [Edged()])
+        let client = SailClient(transport: server, token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let top = hub.folder(.company, prefix: "")
+        #expect(await eventually { top.state == .read && top.next == "c2" })
+        #expect(top.files.map(\.path) == ["a.md", "c.md"])
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_c", scope: .known(.company), path: "c.md", revision: 2, deleted: true)]))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_bb", scope: .known(.company), path: "b.md", revision: 1)]))
+        #expect(await eventually { top.holds("knw_bb") }, "b.md sorts before c.md, where the next page resumes")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_zz", scope: .known(.company), path: "z.md", revision: 1)]))
+        #expect(await eventually { await server.asked.contains { $0.path.hasPrefix("/v1/knowledge/knw_zz") } })
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(!top.holds("knw_zz"), "past the edge, the next page holds it")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_bb", scope: .known(.company), path: "b.md", revision: 2, deleted: true)]))
+        #expect(top.files.isEmpty && top.next == "c2")
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_00", scope: .known(.company), path: "0.md", revision: 1)]))
+        #expect(await eventually { top.holds("knw_00") }, "with nothing held, the edge still decides")
+        top.more()
+        #expect(await eventually { top.next == nil && !top.reachingMore })
+        #expect(top.files.map(\.path) == ["0.md", "d.md"])
+        hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_zz", scope: .known(.company), path: "z.md", revision: 2)]))
+        #expect(await eventually { top.holds("knw_zz") }, "every page read, a file goes in wherever it sorts")
+    }
+
+    /// The server's order, paths by their code points then ids, not a person's alphabet: "B.md" sorts before "a.md", and two files at
+    /// one path (never, but ordered all the same) by id.
+    @Test func theEdgeIsTheServersOrder() {
+        #expect(KnowledgeFolderRead.precedes(("B.md", "knw_2"), ("a.md", "knw_1")))
+        #expect(!KnowledgeFolderRead.precedes(("a.md", "knw_1"), ("B.md", "knw_2")))
+        #expect(KnowledgeFolderRead.precedes(("a.md", "knw_1"), ("a.md", "knw_2")) && !KnowledgeFolderRead.precedes(("a.md", "knw_2"), ("a.md", "knw_2")))
+        #expect(KnowledgeFolderRead.precedes(("e\u{301}.md", "knw_1"), ("\u{e9}.md", "knw_1")), "by code points, never folded")
     }
 
     /// A file's history is read again when the stream says the file changed, and a version is not offered for restore while the file is
@@ -282,8 +347,9 @@ import Testing
         let read = hub.history(DemoKnowledge.Known.pricing)
         #expect(await eventually { read.versions != nil })
         let versions = try #require(read.versions)
-        let history = KnowledgeHistory(versions, agents: [], now: Date())
-        let older = try #require(history.rows.last { $0.before != nil })
+        let history = KnowledgeHistory(versions, now: Date())
+        let older = try #require(history.rows.last)
+        #expect(older.before == 0, "the oldest kept is diffed against nothing and offered for restore under the same rules")
         #expect(KnowledgeHistoryScreen.restores(older, of: history, writes: true, seen: hub.seen.revision(DemoKnowledge.Known.pricing)))
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
         #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 })
@@ -307,6 +373,22 @@ import Testing
         #expect(!KnowledgeDiffScreen.backToFile(other, in: shell) && !shell.holds(.knowledge(.file(.company, id: "knw_other"))), "never a new page")
     }
 
+    /// A restore answered once the person has left its version page moves nothing: the page is no longer on top, so its answer is said
+    /// by a toast and the path stays where they went.
+    @Test func aRestoreAnsweredAfterThePersonLeftMovesNothing() {
+        let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let named = KnowledgeFileName(scope: .company, id: DemoKnowledge.Known.pricing, path: "pricing.md", protected: false)
+        let version = PhoneDestination.knowledge(.version(named, KnowledgeVersion(from: 2, to: 3, detail: "Ada", newest: 4, capped: false, restores: true)))
+        shell.select(.knowledge(.top(.company)))
+        for page in [PhoneDestination.knowledge(.file(.company, id: named.id)), .knowledge(.history(named)), version] { shell.push(page) }
+        #expect(KnowledgeDiffScreen.onTop(version, in: shell) && KnowledgeDiffScreen.onTop(version, in: nil))
+        let elsewhere = PhoneDestination.knowledge(.diff(file: named.id, path: "pricing.md", from: 3, to: 4))
+        shell.push(elsewhere)
+        #expect(!KnowledgeDiffScreen.onTop(version, in: shell))
+        shell.selectTab(.inbox)
+        #expect(!KnowledgeDiffScreen.onTop(version, in: shell), "another tab shown is somewhere else too")
+    }
+
     /// A file moved out of a folder leaves it, and the folder it now sits deeper under reads its level again for its counts.
     @Test func aFileMovedLeavesTheFolderThatHeldItAndTheFolderAboveReadsAgain() async throws {
         let server = DemoServer(goldens: Self.goldens, scripts: [Moving()])
@@ -326,13 +408,43 @@ import Testing
         #expect(hub.seen.path("knw_b") == "other/b.md" && hub.seen.revision("knw_b") == 2, "titles follow the move")
     }
 
+    /// A refused write is told by the file read again and whether its words changed between the two revisions, each read once; neither
+    /// is guessed where it cannot be read.
+    @Test func aRefusedWriteIsToldByTheFileReadAgainAndItsDiff() async {
+        let (hub, server) = served()
+        let now = await hub.reread(DemoKnowledge.Known.pricing, from: 4, to: 5)
+        #expect(now.file?.path == "pricing.md" && now.file?.id == DemoKnowledge.Known.pricing && now.changed == true)
+        let (reads, diffs) = (await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)"), await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/diff"))
+        #expect(reads == 1 && diffs == 1)
+        let gone = await hub.reread("knw_gone", from: 1, to: 2)
+        #expect(gone.file == nil && gone.changed == nil)
+    }
+
+    /// Someone else's move over the demo (`moved`): the restore refused as the recorded conflict, then the file read again in
+    /// `archive/` a revision on, its words unchanged; the notice says the move in words and offers no change to see.
+    @Test func aRestoreRefusedForAMoveIsToldAsTheMove() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .moved)]), token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let endpoint: Endpoint<KnowledgeSaved> = try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)
+        guard case let .conflict(conflict) = try await client.writeKnowledge(endpoint) else {
+            Issue.record("the demo's move is a conflict")
+            return
+        }
+        let now = await hub.reread(DemoKnowledge.Known.pricing, from: 4, to: conflict.currentRevision)
+        #expect(now.file?.path == "archive/pricing.md" && now.file?.revision == 5 && now.changed == false)
+        var restore = KnowledgeRestore(revision: 2, newest: 4)
+        _ = restore.send(seen: nil)
+        restore.conflicted(conflict, path: "pricing.md", now: now.file, changed: now.changed)
+        #expect(restore.notice?.words == "Chief of Staff moved this to archive/." && restore.notice?.changesWords == false)
+    }
+
     /// A rename typed with no kind keeps the file's own, is sent over the revision read, and answers the file at its new path.
     @Test func aRenameIsSentAsANewPathOverTheRevisionRead() async throws {
-        var draft = KnowledgeRenameDraft(path: "accounts.csv", admin: false)
+        var draft = KnowledgeRenameDraft(path: "accounts.csv", revision: 12, admin: false)
         draft.typed = "accounts-2025"
         let sent = draft.send()
-        let path = try #require(sent)
-        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.accounts, to: path, expectedRevision: 12)
+        let ask = try #require(sent)
+        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.accounts, to: ask.path, expectedRevision: ask.over)
         let body = try #require(try JSONSerialization.jsonObject(with: endpoint.request.body ?? Data()) as? [String: Any])
         #expect(body["path"] as? String == "accounts-2025.csv" && body["expected_revision"] as? Int == 12 && draft.step == .saving)
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
@@ -384,6 +496,26 @@ private struct Paged: DemoScript {
         if let next { body["next_cursor"] = next }
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
+    }
+}
+
+/// A company's top in two pages: `a.md` and `c.md` with a cursor, then `d.md`; a file read by its id is the file at the path its id
+/// names after `knw_`, doubled letters a single one (`knw_bb` is `b.md`).
+private struct Edged: DemoScript {
+    func answer(_ request: HTTPRequest, goldens _: DemoGoldens) async -> HTTPResponse? {
+        if request.path.hasPrefix("/v1/knowledge/knw_") {
+            let id = String(request.path.dropFirst("/v1/knowledge/".count).prefix { $0 != "?" })
+            let path = String(id.dropFirst("knw_".count).prefix(1)) + ".md"
+            let file = Moving.file(path, revision: 1).merging(["id": id]) { (_: Any, named: Any) -> Any in named }
+            return Moving.json(["file": file, "content": "x", "start_line": 1, "end_line": 1, "total_lines": 1, "truncated": false])
+        }
+        guard request.path.hasPrefix("/v1/knowledge?") else { return nil }
+        if request.path.contains("cursor=c2") { return Moving.json(["folders": [], "files": [Self.file("d.md")]]) }
+        return Moving.json(["folders": [], "files": [Self.file("a.md"), Self.file("c.md")], "next_cursor": "c2"])
+    }
+
+    static func file(_ path: String) -> [String: Any] {
+        Moving.file(path, revision: 1).merging(["id": "knw_" + path.prefix(1)]) { (_: Any, named: Any) -> Any in named }
     }
 }
 

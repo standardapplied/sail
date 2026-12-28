@@ -4,7 +4,7 @@ import SailPanels
 import SailTouchLook
 import SwiftUI
 
-/// A row to add to the end of a table (WIRE.md 4zw, AA8), asked on a fitted sheet: "Add row", then one field a column of the table's
+/// A row to add to the end of a table (WIRE.md 4zw AA8, by its id as 4zy AC7 adds), asked on a fitted sheet: "Add row", then one field a column of the table's
 /// header in its order, each under its column's name, the keyboard going field to field and adding from the last; the server's words
 /// under the fields where it refused, on a line held from the first frame so the sheet keeps its height; Add, the primary, busy in place while the row goes and quiet until something is typed. Added, the
 /// sheet goes and the table reads itself again.
@@ -84,10 +84,10 @@ struct KnowledgeRowSheet: View {
 
     /// Adds the row; once the server took it the sheet goes and a toast says so.
     private func add() {
-        guard let scope = KnowledgeScope(of: file), let client = hub.reach(), let rows = draft.send() else { return }
+        guard let client = hub.reach(), let rows = draft.send() else { return }
         let endpoint: Endpoint<KnowledgeAppended>
         do throws(SailError) {
-            endpoint = try .appendKnowledgeRows(scope, path: file.path, rows: rows)
+            endpoint = try .appendKnowledgeRows(file.id, rows: rows)
         } catch {
             draft.refused(KnowledgeSaid.words(error))
             return

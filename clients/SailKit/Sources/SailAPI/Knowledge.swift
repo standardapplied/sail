@@ -285,8 +285,8 @@ public struct KnowledgeSaved: Codable, Equatable, Sendable {
     }
 }
 
-/// Rows added to a table (WIRE.md 4zw, AA8): the file as it is now, how many lines were added, and how many rows were skipped as
-/// duplicates where any were.
+/// Rows added to a table (WIRE.md 4zw AA8, 4zy AC7): the file as it is now, how many lines were added, and how many rows were skipped
+/// as duplicates where any were.
 public struct KnowledgeAppended: Codable, Equatable, Sendable {
     public let file: KnowledgeFile
     public let appendedLines: Int
@@ -431,23 +431,33 @@ public struct KnowledgeDiff: Codable, Equatable, Sendable {
 }
 
 /// The versions a knowledge file keeps (WIRE.md 4zw, AA1), newest first, unpaged: up to the ``kept`` the server holds. Each says its
-/// revision, its size and lines, who wrote it (by their id, and their name where the server gives one), the summary they gave (`""` for
-/// none) and when.
+/// revision, its size and lines, who wrote it (by their id, whether a person or an agent (4zy, AC2), and their name where the server
+/// gives one), the summary they gave (`""` for none) and when.
 public struct KnowledgeRevisions: Codable, Equatable, Sendable {
     public struct Revision: Codable, Equatable, Sendable {
+        /// Who wrote a version: a person (a deleted one too), or an agent (a company agent's routine or a harness).
+        public enum AuthorKind: String, CaseIterable, Sendable {
+            case person, agent
+        }
+
         public let revision: Int
         public let sizeBytes: Int
         public let lineCount: Int
         public let authorID: String
+        public let authorKind: Open<AuthorKind>
         public let authorName: String?
         public let summary: String
         public let createdAt: Date
 
-        public init(revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorName: String? = nil, summary: String = "", createdAt: Date) {
+        public init(
+            revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorKind: Open<AuthorKind>, authorName: String? = nil, summary: String = "",
+            createdAt: Date
+        ) {
             self.revision = revision
             self.sizeBytes = sizeBytes
             self.lineCount = lineCount
             self.authorID = authorID
+            self.authorKind = authorKind
             self.authorName = authorName
             self.summary = summary
             self.createdAt = createdAt
@@ -458,6 +468,7 @@ public struct KnowledgeRevisions: Codable, Equatable, Sendable {
             case sizeBytes = "size_bytes"
             case lineCount = "line_count"
             case authorID = "author_id"
+            case authorKind = "author_kind"
             case authorName = "author_name"
             case createdAt = "created_at"
         }
@@ -628,35 +639,18 @@ extension Endpoint where Response == KnowledgeSaved {
 
 }
 
-/// The body of rows added to a table: whose, where, the rows, and a summary where one is said.
+/// The body of rows added to a table: the rows, and a summary where one is said.
 private struct KnowledgeRowsAdded: Encodable {
-    let scope: KnowledgeScope
-    let path: String
     let rows: [[String]]
     let summary: String?
-
-    func encode(to encoder: any Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        let named = scope.query
-        try fields.encode(named[0].1, forKey: .scope)
-        try fields.encodeIfPresent(named[1].1, forKey: .channelID)
-        try fields.encode(path, forKey: .path)
-        try fields.encode(rows, forKey: .rows)
-        try fields.encodeIfPresent(summary, forKey: .summary)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case scope, path, rows, summary
-        case channelID = "channel_id"
-    }
 }
 
 extension Endpoint where Response == KnowledgeAppended {
-    /// Adds `rows` to the end of the table at `path` of `scope` (WIRE.md 4zw, AA8), each a value a column in the header's order, with
-    /// `summary` where one is said. Refused `422` where a row is not the header's width.
-    public static func appendKnowledgeRows(_ scope: KnowledgeScope, path: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
-        let body = KnowledgeRowsAdded(scope: scope, path: path, rows: rows, summary: summary)
-        return Self(.post, Route.knowledge + ["file"], action: "append", body: try SailJSON.encode(body))
+    /// Adds `rows` to the end of table `id` (WIRE.md 4zy, AC7), each a value a column in the header's order (4zw, AA8), with `summary`
+    /// where one is said: the server finds the file by its id as it writes, so a rename between never sends the rows elsewhere.
+    /// Refused `422` where a row is not the header's width.
+    public static func appendKnowledgeRows(_ id: String, rows: [[String]], summary: String? = nil) throws(SailError) -> Self {
+        Self(.post, Route.knowledge(id), action: "append", body: try SailJSON.encode(KnowledgeRowsAdded(rows: rows, summary: summary)))
     }
 }
 
@@ -674,9 +668,15 @@ private struct KnowledgeRenamed: Encodable {
 /// The body of a restore from the trash: nothing, which the server reads as "out of the trash".
 private struct KnowledgeUntrashed: Encodable {}
 
-/// The body of a restore of a version: the revision written back.
+/// The body of a restore of a version: the revision written back, over the revision the person was shown as newest.
 private struct KnowledgeRestored: Encodable {
     let revision: Int
+    let expectedRevision: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case revision
+        case expectedRevision = "expected_revision"
+    }
 }
 
 extension Endpoint where Response == KnowledgeRevisions {
@@ -687,10 +687,13 @@ extension Endpoint where Response == KnowledgeRevisions {
 }
 
 extension Endpoint where Response == KnowledgeSaved {
-    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2): nothing is lost, the version
-    /// it replaces stays in its history. Answers the file at its new revision.
-    public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
-        Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2) over revision
+    /// `expectedRevision`, the newest the person was shown (4zy, AC1), so a write between is never written over unseen: nothing is
+    /// lost, the version it replaces stays in its history. Answers the file at its new revision; refused `409` where the file is at
+    /// another revision, which ``SailClient/writeKnowledge(_:)`` reads.
+    public static func restoreKnowledge(_ id: String, revision: Int, expectedRevision: Int) throws(SailError) -> Self {
+        let body = KnowledgeRestored(revision: revision, expectedRevision: expectedRevision)
+        return Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(body))
     }
 
     /// Takes knowledge file `id` back out of the server's trash, where a delete put it for 30 days (WIRE.md 4zw, AA2): `{}`, which
@@ -700,7 +703,8 @@ extension Endpoint where Response == KnowledgeSaved {
     }
 
     /// Moves knowledge file `id` to `path` (WIRE.md 4zw, AA2) over revision `expectedRevision`, so a write between is never moved
-    /// unseen. Answers the file at its new path and revision; refused in the server's words where the path is taken or not one it takes.
+    /// unseen. Answers the file at its new path and revision; refused `409` where the file is at another revision (4zy, AC6), which
+    /// ``SailClient/writeKnowledge(_:)`` reads, and in the server's words where the path is taken or not one it takes.
     public static func renameKnowledge(_ id: String, to path: String, expectedRevision: Int) throws(SailError) -> Self {
         Self(.patch, Route.knowledge(id), body: try SailJSON.encode(KnowledgeRenamed(path: path, expectedRevision: expectedRevision)))
     }
@@ -721,8 +725,11 @@ extension Endpoint where Response == KnowledgeDeleted {
 }
 
 extension SailClient {
-    /// Writes a knowledge file by `endpoint` (``Endpoint/writeKnowledge(_:path:content:expectedRevision:summary:)``): the file saved, or
-    /// what the server's `409` says of the file now; any other refusal is thrown in the server's words.
+    /// Writes a knowledge file by `endpoint`, each sent over the revision the person read (a write,
+    /// ``Endpoint/writeKnowledge(_:path:content:expectedRevision:summary:)``; a version restored,
+    /// ``Endpoint/restoreKnowledge(_:revision:expectedRevision:)``; a rename, ``Endpoint/renameKnowledge(_:to:expectedRevision:)``):
+    /// the file saved, or what the server's `409` says of the file now; any other refusal, a `409` that names no revision among them
+    /// (a path taken), is thrown in the server's words.
     public func writeKnowledge(_ endpoint: Endpoint<KnowledgeSaved>) async throws(SailError) -> KnowledgeWrite {
         let answer = try await transport.send(authorized(endpoint.request))
         if answer.status == 409, let conflict = try? SailJSON.decode(KnowledgeConflict.self, from: answer.body, route: endpoint.request.route) {
