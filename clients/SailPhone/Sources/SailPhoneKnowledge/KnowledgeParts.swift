@@ -16,7 +16,7 @@ struct KnowledgeHead: ToolbarContent {
         ToolbarItem(placement: .principal) {
             if let menu {
                 Button(action: menu) { KnowledgeHeadWords(title: title, detail: detail, opens: true) }
-                    .buttonStyle(KnowledgeHeadPress())
+                    .buttonStyle(DimPress())
                     .accessibilityLabel(title)
                     .accessibilityValue(detail ?? "")
                     .accessibilityHint("Shows whose knowledge to show")
@@ -55,13 +55,6 @@ private struct KnowledgeHeadWords: View {
         }
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// The head pressed: dimmed while held, as the bar's items are.
-private struct KnowledgeHeadPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }
 

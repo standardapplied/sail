@@ -163,7 +163,7 @@ struct AgentScreen: View {
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
                 .accessibilityIdentifier("agent-more-runs")
             }
         }
@@ -350,6 +350,7 @@ private struct NowRow: View {
         .padding(.vertical, AgentRowMeasure.padding)
         .frame(minHeight: AgentRowMeasure.height)
         .contentShape(Rectangle())
+        .rowPress(opens: line.thread != nil)
         .onTapGesture(perform: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([line.title, line.detail].compactMap(\.self).joined(separator: ", "))
@@ -409,6 +410,7 @@ private struct RunRowView: View {
         .padding(.vertical, Look.Space.s)
         .frame(minHeight: AgentRowMeasure.height)
         .contentShape(Rectangle())
+        .rowPress(opens: row.thread != nil)
         .onTapGesture(perform: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.said)

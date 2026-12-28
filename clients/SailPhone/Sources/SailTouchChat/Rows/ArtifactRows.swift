@@ -131,7 +131,7 @@ struct ArtifactCard: View {
                 .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
                 .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
         }
-        .buttonStyle(PressDims())
+        .buttonStyle(DimPress())
         .accessibilityHint("Opens the artifact")
         .accessibilityIdentifier("artifact-card")
     }
@@ -165,18 +165,11 @@ private struct RefChip: View {
         .contentShape(Rectangle())
         if opens {
             Button(action: open) { chip }
-                .buttonStyle(PressDims())
+                .buttonStyle(DimPress())
                 .accessibilityHint("Opens the thread")
         } else {
             chip.accessibilityElement(children: .combine)
         }
-    }
-}
-
-/// A press that dims what it presses, as the system's own plain buttons do.
-struct PressDims: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }
 

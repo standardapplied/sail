@@ -158,7 +158,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "SailPhoneDemo",
-            dependencies: ["SailPhoneComposition", "SailPhoneDemoLaunch", "SailPhoneShell", "SailTouchTerminalDemo"],
+            dependencies: ["SailPhoneComposition", "SailPhoneDemoLaunch", "SailPhoneShell", "SailTouchLook", "SailTouchTerminalDemo"],
             swiftSettings: strict
         ),
         .testTarget(name: "SailPhoneTests", dependencies: ["SailPhoneShell", "SailPhoneShellDemo", "SailTouchLook", kit("SailAPI"), kit("SailDesign")], swiftSettings: strict),

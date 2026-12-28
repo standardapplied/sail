@@ -10,6 +10,8 @@ public enum ThreadRowMeasure {
     public static let markSlot = StatusGlyph.side + Look.Space.xs, markGap = Look.Space.m, between = 2.0
     public static let title = TextStyle<TextFace.Sans>.body, detail = TextStyle<TextFace.Sans>.small, time = TextStyle<TextFace.Sans>.micro
     public static let headStyle = TextStyle<TextFace.Sans>.small.weighted(.semibold), headTop = Look.Space.l, headBottom = Look.Space.xs
+    /// A list's section head that opens or folds what it heads (Home's, Terminals' sandboxes): a bar and a step tall at the least.
+    public static let sectionHead = 52.0
 
     /// Where a row's title and line start, its mark's slot `slot` wide (as Dynamic Type has grown it).
     public static func words(slot: Double) -> Double {

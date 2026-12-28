@@ -64,6 +64,7 @@ struct ConfigureRow<Lead: View>: View {
         .padding(.vertical, Look.Space.xs)
         .frame(minHeight: ConfigureMeasure.height)
         .contentShape(Rectangle())
+        .rowPress(opens: opens)
         .onTapGesture { if opens { open() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, detail, note].compactMap(\.self).joined(separator: ", "))

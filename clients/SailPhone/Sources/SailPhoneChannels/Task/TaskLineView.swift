@@ -47,7 +47,7 @@ struct TaskLineView: View {
             switch slot {
             case let .line(line):
                 Button(action: open) { lineBody(line) }
-                    .buttonStyle(TaskLinePress())
+                    .buttonStyle(.row(.inPlace, filled: true))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(line.spoken)
                     .accessibilityHint("Shows the task")
@@ -98,16 +98,6 @@ struct TaskLineView: View {
         .padding(.horizontal, Look.Space.m)
         .frame(minHeight: TaskLineMeasure.height)
         .contentShape(Rectangle().inset(by: -TaskLineMeasure.reach))
-    }
-}
-
-/// The line on its well, darker while a finger is down.
-private struct TaskLinePress: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color(configuration.isPressed ? look.fillPressed : look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
     }
 }
 

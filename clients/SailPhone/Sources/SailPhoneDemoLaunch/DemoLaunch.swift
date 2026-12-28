@@ -47,6 +47,8 @@ import SailTouchChat
 ///     -home busy|quiet|loading|failed|long   Home's reads across channels as ``HomeScript`` plays them: the demo's own, nothing
 ///                                 needing the person or at work, never answered, refused by the server, or 120 at work with long titles
 ///     -drawer                     opens with the drawer out (a compact width)
+///     -press ID                   the row whose press is named ID (`home-channel-NAME`, others as their press names them) is
+///                                 drawn held down, for a frame of a pressed row
 ///     -inbox-tab open|snoozed|done   the Inbox's list chosen
 ///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
 ///     -inbox-press                the Inbox's first row that settles what it asks has its primary pressed, once the rows arrive
@@ -276,6 +278,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var knowledgeMoreFails = false
     /// What the app is asked to open with.
     public var app = AppLaunch()
+    /// `-press ID`: the row whose press is named `ID` is drawn held down, for a frame of a pressed row.
+    public var pressHeld: String?
 
     public init(arguments: [String] = CommandLine.arguments) {
         terminals = TerminalsScript(arguments: arguments).mode
@@ -384,6 +388,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-thread-menu": app.channels.threadMenu = true
             case "-thread-done": app.channels.marksDone = true
             case "-steps-open": app.channels.stepsOpen = true
+            case "-press": pressHeld = arguments.next()
             case "-toast": app.phone.toast = arguments.next()
             case "-toast-action": app.phone.toastAction = arguments.next()
             case "-task-sheet": app.channels.taskSheet = true

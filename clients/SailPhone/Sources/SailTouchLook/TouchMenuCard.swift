@@ -190,7 +190,7 @@ public struct TouchMenuCard: View {
         Button { pick(item.id) } label: {
             TouchMenuRow(item: item)
         }
-        .buttonStyle(TouchMenuPress(current: item.isCurrent))
+        .buttonStyle(.row(.inPlace, filled: item.isCurrent, id: "menu-card-row-" + item.id))
         .padding(.horizontal, TouchMenu.rowInset)
         .accessibilityLabel(item.title)
         .accessibilityValue(item.value ?? "")
@@ -232,18 +232,6 @@ private struct TouchMenuRow: View {
         .padding(.horizontal, TouchMenu.rowLead)
         .frame(minHeight: TouchMenu.row)
         .contentShape(RoundedRectangle(cornerRadius: TouchMenu.rowCorner, style: .continuous))
-    }
-}
-
-/// A menu card's row under a finger, or the view shown now: filled with its own corner inside the card. Never a tint.
-private struct TouchMenuPress: ButtonStyle {
-    let current: Bool
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        let fill: Tint? = configuration.isPressed ? look.fillPressed : current ? look.fillWell : nil
-        configuration.label
-            .background(fill.map { Color($0) } ?? .clear, in: RoundedRectangle(cornerRadius: TouchMenu.rowCorner, style: .continuous))
     }
 }
 

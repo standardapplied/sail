@@ -50,6 +50,12 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-session", "ending"]).sessionLasts < 3 * 86_400 && DemoLaunch(arguments: []).sessionLasts == 30 * 86_400)
     }
 
+    /// A row held down for a frame of its press, by the name its press was given; none held without the flag.
+    @Test func theLaunchHoldsTheRowItNamesPressed() {
+        #expect(DemoLaunch(arguments: ["-press", "home-channel-app"]).pressHeld == "home-channel-app")
+        #expect(DemoLaunch(arguments: []).pressHeld == nil)
+    }
+
     @Test func noArgumentsAskNothingOfTheApp() {
         #expect(DemoLaunch(arguments: ["SailPhoneDemo"]).app == AppLaunch())
     }

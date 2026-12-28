@@ -210,7 +210,7 @@ struct SearchRecentRow: View {
             }
             .searchRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityLabel(Shown(query).text)
         .accessibilityHint(SearchWords.searchAgain)
         .accessibilityIdentifier("search-recent")

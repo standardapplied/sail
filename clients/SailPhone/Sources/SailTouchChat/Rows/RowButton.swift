@@ -47,6 +47,7 @@ public struct RowButton: View {
 }
 
 /// How a ``RowButton`` is drawn; a row that needs its own label (a spinner of its own, words that change) takes the style alone.
+/// Inside a pressable row it answers its own touch and the row shows no press.
 public struct RowButtonStyle: ButtonStyle {
     let look: Look
     @Environment(\.isEnabled) private var isEnabled
@@ -72,5 +73,6 @@ public struct RowButtonStyle: ButtonStyle {
             .padding(.vertical, RowButtonMeasure.inset)
             .frame(minWidth: RowButtonMeasure.touch)
             .contentShape(Rectangle())
+            .claimsTouch()
     }
 }

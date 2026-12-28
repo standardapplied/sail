@@ -57,7 +57,7 @@ struct AgentRowView: View {
                         .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
-                if let refusal = row.refusal { RefusalLine(words: refusal, dismiss: dismiss) }
+                if let refusal = row.refusal { RefusalLine(words: refusal, dismiss: dismiss).claimsTouch() }
                 if case let .signIn(harness, _)? = row.offer { SignInLine(harness: harness) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,6 +73,7 @@ struct AgentRowView: View {
         .padding(.vertical, AgentRowMeasure.padding)
         .frame(minHeight: AgentRowMeasure.height)
         .contentShape(Rectangle())
+        .rowPress(id: "agent-row-\(row.id)", opens: row.opens)
         .onTapGesture { open() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.said)

@@ -177,7 +177,7 @@ struct KnowledgeFolderScreen: View {
             Button { shell?.push(.knowledge(.folder(scope, prefix: folder.id))) } label: {
                 PageRow(symbol: .folder, title: folder.name, detail: folder.detail) { trail(locked: folder.locked) }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "knowledge-folder-" + folder.name))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("knowledge-folder-" + folder.name)
@@ -185,7 +185,7 @@ struct KnowledgeFolderScreen: View {
             Button { shell?.push(.knowledge(.file(scope, id: row.id))) } label: {
                 PageRow(symbol: row.symbol, title: row.name, detail: row.detail) { trail(locked: row.locked) }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "knowledge-file-" + row.name))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("knowledge-file-" + row.name)
@@ -283,7 +283,7 @@ struct KnowledgeSearchView: View {
         return Button { open(file.id, scope: KnowledgeScope(of: file)) } label: {
             PageRow(symbol: KnowledgeKind.symbol(file.path), title: named.name, detail: named.folder.isEmpty ? nil : named.folder) { Chevron() }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("knowledge-found-" + file.path)
@@ -315,7 +315,7 @@ struct KnowledgeSearchView: View {
             .frame(minHeight: Look.Size.rowTwoLine)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }

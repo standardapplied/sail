@@ -205,7 +205,7 @@ private struct ShowAllRow: View {
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .accessibilityLabel("\(AgentWords.showAll), \(AgentWords.agents(count))")
         .accessibilityIdentifier("agents-show-all")
     }

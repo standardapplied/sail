@@ -151,7 +151,7 @@ struct HomeScreen: View {
             let shown = facts.shownChannels(every: feed?.everyChannel == true)
             ForEach(shown.lines) { channel in
                 Button { shell.push(.channel(channel.id)) } label: { HomeChannelRow(line: channel).equatable() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row(id: "home-channel-" + channel.name))
                     .accessibilityIdentifier("home-channel-" + channel.name)
             }
             if shown.more { HomeShowAllRow(words: HomeWords.showAll(facts.channels.count)) { feed?.showEveryChannel() } }
@@ -164,7 +164,7 @@ struct HomeScreen: View {
         if !folded {
             section(listing, empty: HomeWords.noAgents, retry: { feed?.retryAgents() }) { line in
                 Button { shell.push(.agent(line.id)) } label: { HomeAgentRow(line: line).equatable() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
             }
         }
     }
@@ -175,7 +175,7 @@ struct HomeScreen: View {
         if !folded {
             section(listing, empty: HomeWords.noArtifacts, retry: { feed?.retry(.artifacts(SessionStore.everyArtifact)) }) { line in
                 Button { shell.push(.artifact(line.id)) } label: { HomeArtifactRow(line: line).equatable() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
             }
         }
     }

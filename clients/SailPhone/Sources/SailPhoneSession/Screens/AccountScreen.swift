@@ -191,7 +191,7 @@ struct AccountScreen: View {
             }
             .animation(.linear(duration: Look.Timing.fade), value: busy)
         }
-        .buttonStyle(TouchCardPress())
+        .buttonStyle(.row(.card))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(busy ? AccountWords.signingIn : AccountWords.signInAgain)
         .accessibilityAddTraits(.isButton)

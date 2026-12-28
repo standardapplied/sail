@@ -448,14 +448,14 @@ private struct SearchPage: View {
 
     private func thread(_ line: SearchLines.Thread) -> some View {
         Button { open(.thread(line.id)) } label: { SearchThreadRow(line: line).equatable() }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "search-thread-" + line.id))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("search-thread-" + line.id)
     }
 
     private func message(_ line: SearchLines.Message) -> some View {
         Button { open(.thread(line.thread)) } label: { SearchMessageRow(line: line).equatable() }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "search-message-" + line.id))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("search-message-" + line.id)
     }
@@ -470,13 +470,13 @@ private struct SearchPage: View {
 
     private func artifact(_ row: ArtifactRow) -> some View {
         Button { open(.artifact(row.id)) } label: { ArtifactListRow(row: row).equatable() }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "search-artifact-" + row.id))
             .accessibilityIdentifier("search-artifact-" + row.id)
     }
 
     private func knowledge(_ line: SearchLines.Knowledge) -> some View {
         Button { open(.knowledge(.file(line.scope, id: line.id))) } label: { SearchKnowledgeRow(line: line).equatable() }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(id: "search-knowledge-" + line.id))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("search-knowledge-" + line.id)
     }

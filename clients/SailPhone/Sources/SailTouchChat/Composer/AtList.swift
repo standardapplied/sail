@@ -90,7 +90,7 @@ struct AtList: View {
             .frame(minHeight: row)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressDims())
+        .buttonStyle(.row(.reaching))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(member.agent ? member.name + ", " + Self.agent : member.name)
         .accessibilityAddTraits(.isButton)
@@ -148,7 +148,7 @@ struct AtList: View {
             .frame(minHeight: oneLine ? row : row + Look.Space.xs)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressDims())
+        .buttonStyle(.row(.reaching))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(said(option))
         .accessibilityAddTraits(.isButton)

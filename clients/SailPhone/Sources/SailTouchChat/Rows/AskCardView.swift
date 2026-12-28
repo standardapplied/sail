@@ -355,7 +355,7 @@ private struct QuestionView: View {
             .frame(minHeight: Look.Size.bar, alignment: .center)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row(.reaching))
         .disabled(!enabled)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }

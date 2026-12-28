@@ -1,0 +1,2 @@
+- **iPhone rows answer the finger.** Every list row that opens something shows the pressed fill the moment a finger lands on it, even when the touch turns into a scroll, from one shared press; a button inside a row presses alone.
+- **No rules between list rows on the iPhone.** Terminals reads as Home does, and the Inbox, a thread's sub-threads and the activity sheet set their items apart by space.

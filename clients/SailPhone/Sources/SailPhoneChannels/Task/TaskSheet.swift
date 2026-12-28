@@ -185,7 +185,7 @@ private struct TaskFieldRow: View {
     var body: some View {
         if row.editable {
             Button(action: edit) { content }
-                .buttonStyle(.plain)
+                .buttonStyle(.row(.reaching))
                 .accessibilityHint("Changes it")
                 .accessibilityIdentifier("task-row-" + row.label)
         } else {

@@ -22,7 +22,7 @@ struct RecentScreen: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { line in
                         Button { shell.push(.thread(line.id)) } label: { ThreadListRow(line: line).equatable() }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                     }
                     if rows.isEmpty { HomeQuietLine(words: RecentFacts.none) }
                 }

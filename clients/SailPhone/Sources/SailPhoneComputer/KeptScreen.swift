@@ -135,7 +135,7 @@ struct KeptScreen: View {
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
                 .accessibilityIdentifier("kept-show-more")
             }
         }
@@ -147,7 +147,7 @@ struct KeptScreen: View {
         } label: {
             PageRow(symbol: .clock, title: row.title, detail: row.when) { Chevron() }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .transition(TouchLoader.arrival(arrived))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -521,7 +521,7 @@ private struct SeeChangesRow: View {
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row(.reaching))
         .accessibilityIdentifier("point-see-changes")
     }
 }

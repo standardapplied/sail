@@ -67,7 +67,7 @@ struct EditorMenu: View {
             .frame(height: tall)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .tip(row.title)
         .accessibilityAddTraits(row.ticked ? .isSelected : [])
         .accessibilityIdentifier("knowledge-menu-" + row.id)

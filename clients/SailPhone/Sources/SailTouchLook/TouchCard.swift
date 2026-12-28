@@ -96,7 +96,8 @@ public struct TouchCardRule: View {
 /// What a card's row says. A title in the body's ink (the error ink for a row that destroys); under it, where there is one, a quiet
 /// line; at its end, where there is one, a value in the secondary ink, which gives way (cut where `cut` says: at its end, or in its
 /// middle for an address whose both ends say whose it is) before the title ever does;
-/// and a chevron where the row opens a page. At the accessibility type sizes the value goes under the title, wrapped, never cut.
+/// and a chevron where the row opens a page. At the accessibility type sizes the value goes under the title, wrapped, never cut. In a
+/// button that cannot be pressed it is dimmed.
 public struct TouchCardRow<Leading: View>: View {
     public enum Tone: Sendable {
         case plain, destructive, quiet
@@ -113,6 +114,7 @@ public struct TouchCardRow<Leading: View>: View {
     let height: Double
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isEnabled) private var isEnabled
 
     /// A row: `leading` stands in the glyph's box (``TouchCard/glyphBox``).
     public init(
@@ -160,6 +162,7 @@ public struct TouchCardRow<Leading: View>: View {
         .padding(.trailing, TouchCard.trail)
         .padding(.vertical, Look.Space.s)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .opacity(isEnabled ? 1 : Look.dim)
         .contentShape(Rectangle())
     }
 
@@ -216,20 +219,6 @@ public struct TouchCardGlyph: View {
     public var body: some View {
         Image(systemName: symbol.rawValue)
             .sailSymbol(TouchCard.glyph(symbol))
-    }
-}
-
-/// A card's row that is pressed: the pressed fill under the whole row while a finger is down, clipped by its card. Never a tint.
-public struct TouchCardPress: ButtonStyle {
-    @Environment(\.look) private var look
-    @Environment(\.isEnabled) private var isEnabled
-
-    public init() {}
-
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color(look.fillPressed) : .clear)
-            .opacity(isEnabled ? 1 : Look.dim)
     }
 }
 

@@ -232,8 +232,7 @@ public struct ActivitySheetView: View {
     @ViewBuilder
     private var children: some View {
         SheetSectionHead(ActivitySheetWords.children)
-        ForEach(Array(facts.children.enumerated()), id: \.element.id) { index, child in
-            if index > 0 { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) }
+        ForEach(facts.children, id: \.id) { child in
             ChildRow(child: child) { actions.open(child.id) }
         }
         if facts.moreChildren, facts.childrenFailed == nil {
@@ -469,7 +468,7 @@ private struct ChildRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row(.reaching))
         .accessibilityElement(children: .combine)
         .tip([child.title, child.detail(now: .now)].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityHint("Opens the sub-thread")
@@ -498,7 +497,7 @@ private struct SandboxRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row(.reaching))
         .accessibilityElement(children: .combine)
         .tip([sandbox.title, sandbox.detail].joined(separator: ", "))
         .accessibilityHint("Opens the thread’s sandbox")

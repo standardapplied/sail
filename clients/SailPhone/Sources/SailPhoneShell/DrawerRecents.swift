@@ -47,7 +47,7 @@ public struct DrawerRecents: View {
                 .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(DrawerPress())
+        .buttonStyle(.row)
         .accessibilityIdentifier("drawer-recents-more")
     }
 
@@ -97,7 +97,7 @@ struct DrawerRecentRow: View {
             .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(DrawerPress())
+        .buttonStyle(.row(id: identifier))
         .accessibilityLabel(line.said)
         .accessibilityIdentifier(identifier)
     }
@@ -175,16 +175,6 @@ struct DrawerHeading: View {
             .padding(.bottom, Look.Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A plain row of the drawer pressed: the pressed fill under it while a finger is down, edge to edge. Never a tint.
-struct DrawerPress: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color(look.fillPressed) : .clear)
     }
 }
 

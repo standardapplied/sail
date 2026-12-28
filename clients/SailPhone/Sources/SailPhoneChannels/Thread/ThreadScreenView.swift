@@ -293,7 +293,7 @@ public struct ThreadScreenView: View {
             let head = ThreadHead(title: screen?.head?.title, subtitle: model.headSubtitle)
             if model.renames {
                 Button { renaming = true } label: { head }
-                    .buttonStyle(HeadPressStyle())
+                    .buttonStyle(DimPress())
                     .accessibilityLabel(RenameWords.label(screen?.head?.title ?? ""))
                     .accessibilityValue(model.headSubtitle ?? "")
                     .accessibilityHint(RenameWords.hint)
@@ -412,13 +412,6 @@ private struct ThreadHead: View {
         }
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// The head pressed: dimmed while held, as the system's bar items are, and drawn as it is at rest otherwise.
-private struct HeadPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }
 

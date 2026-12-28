@@ -94,6 +94,7 @@ private struct ChannelLine: View {
         }
         .padding(.leading, Look.Space.xs)
         .background(selected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .rowPress(.inPlace, id: "side-channel-" + name)
         .contextMenu {
             Button("New thread", systemImage: "square.and.pencil") { panel.act(.newThread, on: id) }
             Button(open ? PanelWords.hideThreads : PanelWords.showThreads, systemImage: open ? "chevron.up" : "chevron.down") { panel.setOpen(id, !open) }
@@ -143,6 +144,7 @@ private struct ThreadLine: View {
             if facts.children > 0, level < ChannelsPanelModel.deepest { fold }
         }
         .background(selected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .rowPress(.inPlace)
         .contextMenu {
             if facts.offer == nil {
                 let item: ChannelsPanelModel.ThreadItem = facts.done ? .reopen : .markDone
@@ -197,7 +199,7 @@ private struct NoteLine: View {
                 Skeleton().accessibilityLabel(note.words)
             } else if note.press != nil {
                 Button { panel.press(note) } label: { words }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row(.inPlace))
             } else {
                 words
             }

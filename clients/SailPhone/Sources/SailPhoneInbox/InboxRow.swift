@@ -48,13 +48,16 @@ struct InboxRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
                     AskActs(ask: ask, settle: settle)
+                        .claimsTouch()
                         .padding(.top, Look.Space.s)
                 } else if row.holdsButtons {
                     InlineActs(row: row, act: act, answer: answer)
+                        .claimsTouch()
                         .padding(.top, Look.Space.s)
                 }
                 if let note = row.note {
                     Note(note: note, id: row.id) { resolve(note) }
+                        .claimsTouch()
                 }
             }
         }
