@@ -347,11 +347,11 @@ private struct SkillAsks: ViewModifier {
             } message: {
                 Text(SkillFormWords.deleteNote(form?.scope ?? .company, everyChannel: form?.base.autoAttach == true))
             }
-            .alert(SkillFormWords.leave, isPresented: shown(.leave)) {
-                Button(SkillFormWords.discard, role: .destructive) { act(.leave) }
-                Button(SkillFormWords.keepEditing, role: .cancel) {}
+            .alert(FormWords.leave, isPresented: shown(.leave)) {
+                Button(FormWords.discard, role: .destructive) { act(.leave) }
+                Button(FormWords.keepEditing, role: .cancel) {}
             } message: {
-                Text(SkillFormWords.leaveNote)
+                Text(FormWords.leaveSaid)
             }
     }
 }

@@ -23,7 +23,7 @@ public enum AgentWords {
     public static let heldWithCompany = "Paused with the company", due = "Due now"
     public static let finishing = "Its run is finishing"
     public static let spendDay = "Since 00:00 UTC"
-    public static let routinesUnread = "Sail can’t read who owns them or what wakes them."
+    public static let routinesUnread = "Sail can’t read who owns them or their triggers."
     public static let routineUnread = "Sail can’t read its owner, schedule or spend."
     public static let standingUnread = "Sail can’t check what you may change."
     public static let viewAgent = "View agent", pauseAllFailed = "Pause all agents did not take."

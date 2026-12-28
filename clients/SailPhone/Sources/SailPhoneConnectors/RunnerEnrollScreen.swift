@@ -57,11 +57,11 @@ struct RunnerEnrollScreen: View {
                 dismiss()
             }
         }
-        .alert(ConnectorWords.leave, isPresented: $asksLeave) {
-            Button(ConnectorWords.discard, role: .destructive) { discard() }
-            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.stay() }
+        .alert(FormWords.leave, isPresented: $asksLeave) {
+            Button(FormWords.discard, role: .destructive) { discard() }
+            Button(FormWords.keepEditing, role: .cancel) { watcher.stay() }
         } message: {
-            Text(ConnectorWords.leaveSaid)
+            Text(FormWords.leaveSaid)
         }
         .onAppear {
             guardTyped()

@@ -15,7 +15,6 @@ public enum SkillFormWords {
     public static let replace = "Replace", replaceNote = "Your changes are saved over theirs.", useTheirs = "Use theirs"
     public static let useTheirsNote = "Your changes to this skill go."
     public static let seeTheirs = "See theirs", theirVersion = "Their version"
-    public static let leave = "Leave without saving?", leaveNote = "Your changes to this skill go.", discard = "Discard", keepEditing = "Keep editing"
     public static let rollBack = "Roll back to this version", rollingBack = "Rolling back", rolledBack = "Rolled back"
     public static let attaching = "Attaching", deleting = "Deleting"
     public static let chooseChannel = "Attach to a channel", noChannels = "You are in no channel yet."

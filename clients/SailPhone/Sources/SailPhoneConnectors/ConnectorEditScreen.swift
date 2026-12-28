@@ -59,11 +59,11 @@ struct ConnectorEditScreen: View {
         .background(Color(look.ground).ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
-        .alert(ConnectorWords.leave, isPresented: $asksLeave) {
-            Button(ConnectorWords.discard, role: .destructive) { discard() }
-            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.stay() }
+        .alert(FormWords.leave, isPresented: $asksLeave) {
+            Button(FormWords.discard, role: .destructive) { discard() }
+            Button(FormWords.keepEditing, role: .cancel) { watcher.stay() }
         } message: {
-            Text(ConnectorWords.leaveSaid)
+            Text(FormWords.leaveSaid)
         }
         .sheet(item: $choosing) { choosing in sheet(choosing) }
         .confirmationDialog(draft?.notice ?? "", isPresented: $asksReplace, titleVisibility: .visible) {

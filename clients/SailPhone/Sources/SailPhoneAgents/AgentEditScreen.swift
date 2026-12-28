@@ -97,11 +97,11 @@ struct AgentEditScreen: View {
             .sheet(item: Binding(get: { editor.webhooks.first }, set: { _ in })) { made in
                 AgentWebhookSheet(made: made) { editor.closeWebhook(made.id) }
             }
-            .alert(AgentFormWords.leave, isPresented: $asksLeave) {
-                Button(AgentFormWords.discard, role: .destructive) { discard() }
-                Button(AgentFormWords.keepEditing, role: .cancel) { watcher.stay() }
+            .alert(FormWords.leave, isPresented: $asksLeave) {
+                Button(FormWords.discard, role: .destructive) { discard() }
+                Button(FormWords.keepEditing, role: .cancel) { watcher.stay() }
             } message: {
-                Text(AgentFormWords.leaveSaid)
+                Text(FormWords.leaveSaid)
             }
             .confirmationDialog(AgentFormWords.deleteAsk(editor.form?.base.name ?? ""), isPresented: $asksDelete, titleVisibility: .visible) {
                 Button(AgentFormWords.deleteAgent, role: .destructive) { Task { await editor.delete() } }

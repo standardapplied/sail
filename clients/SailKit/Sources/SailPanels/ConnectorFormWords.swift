@@ -25,7 +25,6 @@ public enum ConnectorWords {
     public static let key = "Key", keySet = "Set", keyNew = "Type a new key to replace it", keyPrompt = "Paste the key"
     public static let whose = "Whose", company = "Company", aChannel = "A channel", yours = "Yours", channel = "Channel", pickChannel = "Choose a channel"
     public static let hostsPrompt = "api.example.com", addressPrompt = "https://mcp.example.com"
-    public static let leave = "Leave without saving?", leaveSaid = "What you typed here is lost.", discard = "Discard", keepEditing = "Keep editing"
     public static let newConnector = "New connector", addConnector = "Add a connector"
     /// The catalog.
     public static let signsIn = "Sign in", withKey = "With a key", yourOwn = "Your own"
@@ -53,11 +52,10 @@ public enum ConnectorWords {
     public static let token = "Token", connectAddress = "Address", done = "Done"
     public static let enrolled = "Machine enrolled"
 
-    /// Someone else changed what the person changed too: "ada changed this."; "Someone else changed this." where the server names
-    /// nobody.
+    /// Someone else changed what the person changed too, as a skill's and an agent's say it: "ada changed this connector."; "Someone
+    /// changed this connector." where the server names nobody.
     public static func changedBy(_ who: String?) -> String {
-        guard let who, !who.isEmpty else { return "Someone else changed this." }
-        return "\(who) changed this."
+        (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this connector."
     }
 
     public static let replaceAsk = "Replace their change?", replace = "Replace"

@@ -24,7 +24,7 @@ public enum AgentFormWords {
     public static let webhookMade = "Sail makes its address and secret when you save."
     public static let byHandSaid = "It runs when someone presses Run now on its page."
     public static let deleteTriggerAsk = "Delete this trigger?"
-    public static let deleteTriggerSaid = "It stops waking the agent once you save."
+    public static let deleteTriggerSaid = "The agent no longer runs on it once you save."
     public static let deleteAgent = "Delete agent", deleting = "Deleting"
     public static let more = "More", done = "Done", add = "Add", adding = "Adding"
     public static let removeTrigger = "Delete trigger"
@@ -169,9 +169,6 @@ public enum AgentFormWords {
         let listed = fields.count == 1 ? last : fields.dropLast().joined(separator: ", ") + " and " + last
         return named + ": " + listed + "."
     }
-
-    public static let discard = "Discard changes", keepEditing = "Keep editing", leave = "Discard changes?"
-    public static let leaveSaid = "What you changed here is not saved."
 }
 
 extension AgentFormWords {

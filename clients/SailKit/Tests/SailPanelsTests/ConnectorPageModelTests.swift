@@ -104,8 +104,8 @@ private let member = AgentsStanding(admin: false, writes: true)
         let other = page.pick("gmail.draft", to: .deny, writing: false, fresh: fresh)
         #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])), "their tightening is kept")
         let same = page.pick("gmail.read", to: .askInbox, writing: false, fresh: fresh)
-        #expect(same == .asks("bob changed this.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)])))
-        #expect(ConnectorWords.changedBy(nil) == "Someone else changed this.")
+        #expect(same == .asks("bob changed this connector.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)])))
+        #expect(ConnectorWords.changedBy(nil) == "Someone changed this connector.")
     }
 
     /// A word a newer server sent is said as it came, and the person may still choose the default explicitly.

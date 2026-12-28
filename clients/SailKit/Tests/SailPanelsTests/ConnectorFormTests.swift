@@ -159,7 +159,7 @@ private func mcpConnector() throws -> Connector {
         var clash = ConnectorDraft(editing: held, standing: admin)
         clash.address = "https://mine.example/sse"
         clash.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
-        #expect(clash.notice == "bob changed this." && clash.address == "https://mine.example/sse")
+        #expect(clash.notice == "bob changed this connector." && clash.address == "https://mine.example/sse")
         let held0 = clash.save()
         #expect(held0 == nil, "not without the person's word")
         let replaced = clash.save(replacing: true)
