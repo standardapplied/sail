@@ -162,6 +162,15 @@ import Testing
         #expect(deeper == "/v1/knowledge?scope=channel&channel_id=c1&prefix=docs/&depth=1&limit=200&cursor=c2")
     }
 
+    /// A level under a folder (WIRE.md 4zy, AC4): asked by the folder's path with its slash, each folder's path whole from the scope's
+    /// top, never from the folder asked.
+    @Test func aNestedLevelNamesItsFoldersFromTheScopesTop() async throws {
+        let level = try await client("knowledge-list-depth1-prefix").send(.knowledgeLevel(.company, prefix: "guides/"))
+        #expect(level.folders.map(\.path) == ["guides/getting-started"] && level.folders.map(\.fileCount) == [1] && level.folders.map(\.protected) == [false])
+        #expect(level.files.map(\.path) == ["guides/overview.md"] && !level.foldersTruncated && level.nextCursor == nil)
+        #expect(Endpoint<KnowledgeLevel>.knowledgeLevel(.company, prefix: "guides/").request.path == "/v1/knowledge?scope=company&prefix=guides/&depth=1")
+    }
+
     /// How many files each scope holds (WIRE.md 4zw, AA5): the company's and the caller's own, and each channel holding any.
     @Test func theCountsSayEachScopesFiles() async throws {
         let counts = try await client("knowledge-counts").send(.knowledgeCounts)

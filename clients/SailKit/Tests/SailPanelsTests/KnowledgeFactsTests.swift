@@ -62,6 +62,19 @@ import Testing
         #expect(details == ["12 files", nil, "Codex · Yesterday", "Bob · 2 h ago", "Bob · 2 h ago"], "a folder holding nothing says nothing")
     }
 
+    /// A nested level (WIRE.md 4zy, AC4), as recorded: a folder is named by its last part and opens the prefix of its whole path from the
+    /// scope's top, its slash added; a file by its name.
+    @Test func aNestedLevelsFolderOpensItsWholePath() throws {
+        let level = try recorded("knowledge-list-depth1-prefix", .knowledgeLevel(.company, prefix: "guides/"))
+        let listing = KnowledgeListing(folders: level.folders, files: level.files, now: Self.now, timeZone: Self.utc)
+        #expect(listing.entries.map(\.id) == ["folder:guides/getting-started/", "file:knw_00000000-0000-7000-8000-000000000193"])
+        guard case let .folder(folder)? = listing.entries.first, case let .file(row)? = listing.entries.last else {
+            Issue.record("the recorded level holds a folder, then a file")
+            return
+        }
+        #expect(folder.name == "getting-started" && folder.detail == "1 file" && row.name == "overview.md")
+    }
+
     @Test func aRowSaysOnlyThePartsThereAre() {
         #expect(KnowledgeWords.line(file("notes.md", by: nil), now: Self.now, timeZone: Self.utc) == "2 h ago")
         #expect(KnowledgeWords.line(file("leads.csv", lines: 1, by: "  "), now: Self.now, timeZone: Self.utc) == "2 h ago")
