@@ -137,9 +137,7 @@ struct RunnerEnrollScreen: View {
 struct RunnerTokenSheet: View {
     let token: RunnerTokenShown
     let done: () -> Void
-    @State private var copied: String?
     @Environment(\.look) private var look
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -173,31 +171,7 @@ struct RunnerTokenSheet: View {
         .accessibilityIdentifier("enroll-token-sheet")
     }
 
-    /// What a well shows: a secret covered while Sail is not in front.
-    static func shown(_ value: String, secret: Bool, phase: ScenePhase) -> String {
-        guard secret, phase != .active else { return value }
-        return String(repeating: "•", count: min(value.count, 24))
-    }
-
     private func well(_ label: String, _ value: String, secret: Bool, id: String) -> some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(label).sailText(.small).foregroundStyle(Color(look.textSecondary))
-            HStack(alignment: .center, spacing: Look.Space.s) {
-                Text(Self.shown(value, secret: secret, phase: scenePhase))
-                    .sailMono(.code)
-                    .foregroundStyle(Color(look.text))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier(id)
-                RowButton(copied == id ? ConnectorWords.copied : ConnectorWords.copy) {
-                    CredentialCopy.copy(value)
-                    copied = id
-                }
-                .accessibilityIdentifier(id + "-copy")
-            }
-            .padding(Look.Space.m)
-            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
-        }
-        .padding(.top, Look.Space.l)
+        CopyWell(label: label, shown: value, value: value, secret: secret, id: id).padding(.top, Look.Space.l)
     }
 }

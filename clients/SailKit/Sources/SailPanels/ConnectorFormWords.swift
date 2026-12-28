@@ -50,7 +50,7 @@ public enum ConnectorWords {
     /// What the person does with the token, in WIRE.md 4o's own words (`sail runner connect --url <wss> --token <tok>`).
     public static let tokenUse = "On that machine, connect it with sail runner connect, giving it this address and this token."
     public static let tokenUseNoAddress = "On that machine, connect it with sail runner connect, giving it this token."
-    public static let token = "Token", connectAddress = "Address", copy = "Copy", copied = "Copied", done = "Done"
+    public static let token = "Token", connectAddress = "Address", done = "Done"
     public static let enrolled = "Machine enrolled"
 
     /// Someone else changed what the person changed too: "ada changed this."; "Someone else changed this." where the server names

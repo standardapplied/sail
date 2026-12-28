@@ -19,7 +19,6 @@ struct AgentTriggerSheet: View {
     @State private var asksDelete = false
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.toasts) private var toasts
 
     /// What the sheet opens over itself: the zone, the channel, the stage.
     enum Nested: String, Identifiable {
@@ -228,7 +227,7 @@ struct AgentTriggerSheet: View {
         if let shown, shown.saved != nil {
             let own = shown.origin == .own
             if let address = editor.address(of: shown.id, own: own) {
-                AgentCopyBox(label: AgentFormWords.url, shown: address, copied: address, words: AgentFormWords.copyURL) { toasts?.show(AgentFormWords.copied) }
+                CopyWell(label: AgentFormWords.url, shown: address, value: address, secret: false, id: "agent-trigger-url")
             }
             quiet(own ? AgentFormWords.ownWebhook : AgentFormWords.rotate)
         } else {
@@ -327,60 +326,4 @@ struct AgentValueRow<Value: View>: View {
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
         .contentShape(Rectangle())
     }
-}
-
-/// Words to copy in a well, the code face, cut in the middle, and a copy button beside them; its label over it.
-struct AgentCopyBox: View {
-    let label: String
-    let shown: String
-    let copied: String
-    let words: String
-    var secret = false
-    let told: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(label).sailText(.small).foregroundStyle(Color(look.textSecondary))
-            HStack(spacing: Look.Space.s) {
-                Text(shown)
-                    .sailMono(.code)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(secret)
-                Button(action: copy) {
-                    Image(systemName: Symbol.copy.rawValue)
-                        .sailSymbol(.m)
-                        .foregroundStyle(Color(look.textSecondary))
-                        .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .tip(words)
-                .accessibilityLabel(words)
-            }
-            .padding(.leading, Look.Space.m)
-            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
-        }
-    }
-
-    /// Copied to this device's pasteboard alone; a secret leaves it again after a while.
-    private func copy() {
-        var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
-        var item: [String: Any] = [UIPasteboard.typeAutomatic: copied]
-        if secret {
-            options[.expirationDate] = Date().addingTimeInterval(AgentCopyBox.secretLasts)
-            for marker in AgentCopyBox.secretMarkers { item[marker] = Data() }
-        }
-        UIPasteboard.general.setItems([item], options: options)
-        told()
-    }
-
-    /// The markers that tell clipboard managers and the system a copy is a secret, to be kept out of their histories.
-    static let secretMarkers = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]
-
-    /// How long a copied secret stays on the pasteboard.
-    static let secretLasts: TimeInterval = 300
 }

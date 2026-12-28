@@ -3,7 +3,6 @@ import SailPanels
 import SailPhoneShell
 import SailTouchLook
 import SwiftUI
-import UIKit
 
 /// A field of a card: its label over what is typed, a secret one's typing hidden (a key, a client secret: write-only, so one already
 /// set shows only that it is, as its prompt), and the server's refusal of it under it in the error ink.
@@ -153,25 +152,5 @@ struct ChoiceSheet<Choice: Hashable>: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier(id)
-    }
-}
-
-/// A credential copied for the person to paste: on this phone alone (never Universal Clipboard, as the guided sign-in copies its code),
-/// gone from the pasteboard after ten minutes, and marked concealed and transient (the nspasteboard.org types) so clipboard managers
-/// neither show nor keep it.
-enum CredentialCopy {
-    static let lasts: TimeInterval = 600
-
-    @MainActor
-    static func copy(_ words: String, now: Date = Date()) {
-        UIPasteboard.general.setItems([item(words)], options: options(now: now))
-    }
-
-    static func item(_ words: String) -> [String: Any] {
-        [UIPasteboard.typeAutomatic: words, "org.nspasteboard.ConcealedType": Data(), "org.nspasteboard.TransientType": Data()]
-    }
-
-    static func options(now: Date) -> [UIPasteboard.OptionsKey: Any] {
-        [.localOnly: true, .expirationDate: now.addingTimeInterval(lasts)]
     }
 }

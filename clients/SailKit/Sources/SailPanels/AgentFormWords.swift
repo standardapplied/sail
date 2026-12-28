@@ -97,7 +97,7 @@ public enum AgentFormWords {
     }
 
     public static let webhookAdded = "Webhook added", shownOnce = "Copy the secret now. Sail shows it once."
-    public static let url = "URL", copyURL = "Copy URL", copySecret = "Copy secret", copied = "Copied"
+    public static let url = "URL"
     public static func secretHeader(_ header: String) -> String {
         "Secret, sent as " + header
     }

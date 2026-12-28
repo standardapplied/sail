@@ -7,7 +7,6 @@ import SailPanels
 @testable import SailPhoneSessionDemo
 import SailSession
 import Testing
-import UIKit
 
 /// A presenter that ends its page with the callback the demo's provider would send: a code for the state the page names.
 @MainActor
@@ -46,17 +45,6 @@ private final class Provider: WebSignInPresenter {
         #expect(FoundationScreen.addSaid(.compute) == ConnectorWords.enrollMachine && FoundationScreen.addSaid(.connectors) == ConnectorWords.addConnector)
     }
 
-    /// A credential copied stays on this phone, leaves the pasteboard after ten minutes, and is marked concealed and transient, so
-    /// clipboard managers neither show nor keep it.
-    @Test func aCredentialCopiedStaysOnThePhoneHiddenAndEnds() throws {
-        let now = Date(timeIntervalSince1970: 1_000)
-        let options = CredentialCopy.options(now: now)
-        #expect(options[.localOnly] as? Bool == true)
-        #expect(options[.expirationDate] as? Date == now.addingTimeInterval(600))
-        let item = CredentialCopy.item("secret-value")
-        #expect(Set(item.keys) == [UIPasteboard.typeAutomatic, "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
-    }
-
     @Test func aKeySetSaysSoAndNeverItsValue() throws {
         let stripe = try #require(DemoConnectors.connectors.first { $0.slug == "stripe" })
         let edit = ConnectorDraft(editing: stripe, standing: AgentsStanding(admin: true, writes: true))
@@ -86,14 +74,6 @@ private final class Provider: WebSignInPresenter {
         let signIn = ConnectorSignIn(door: .store(session.store), presenter: Provider())
         await signIn.begin(.new(.googleWorkspace, slug: "google-workspace", name: "Google Workspace"), personal: true)
         #expect(signIn.stage == .refused("OAuth token exchange failed for google_workspace (HTTP 400, invalid_grant)."))
-    }
-
-    /// While Sail is not in front the token is covered (the app switcher's snapshot); its address is not a secret.
-    @Test func theTokenIsCoveredWhileSailIsNotInFront() {
-        let token = "sail_run_00000000000000000000000000000001"
-        let covered = RunnerTokenSheet.shown(token, secret: true, phase: .inactive) != token && RunnerTokenSheet.shown(token, secret: true, phase: .background) != token
-        #expect(covered)
-        #expect(RunnerTokenSheet.shown(token, secret: true, phase: .active) == token && RunnerTokenSheet.shown("wss://a", secret: false, phase: .background) == "wss://a")
     }
 
     /// The token is handed to its sheet alone: the form and the store hold none, and no second showing can come from them.
