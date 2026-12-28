@@ -199,7 +199,7 @@ public struct ActivitySheetView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 SheetTitle(ActivitySheetWords.title)
                 if facts.sections.isEmpty {
                     Text(ActivitySheetWords.quiet)
