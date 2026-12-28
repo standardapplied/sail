@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.RunnerStore;
@@ -160,9 +161,11 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
   }
 
   private static String connectCommand(String url, String token, RunnerStore.Kind kind) {
-    var base =
-        "SAIL_RUNNER_TOKEN=" + shellQuote(token) + " sail runner connect --url " + shellQuote(url);
-    return kind == RunnerStore.Kind.CLOUD_INCUS ? base + " --kind cloud_incus" : base;
+    var command =
+        kind == RunnerStore.Kind.CLOUD_INCUS
+            ? Remedy.client("runner connect", "--url", shellQuote(url), "--kind", "cloud_incus")
+            : Remedy.client("runner connect", "--url", shellQuote(url));
+    return Remedy.of("SAIL_RUNNER_TOKEN=", shellQuote(token), " ", command).plain();
   }
 
   private static String shellQuote(String value) {
