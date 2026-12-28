@@ -31,6 +31,11 @@ public enum KnowledgeScope: Hashable, Sendable {
         self.init(match.scope, channel: match.channelID)
     }
 
+    /// The scope of a file a search found, as ``init(of:)`` reads a file's.
+    public init?(of hit: SearchKnowledge) {
+        self.init(hit.scope, channel: hit.channelID)
+    }
+
     init?(_ kind: Open<KnowledgeFile.Kind>, channel: String?) {
         switch kind {
         case .known(.company): self = .company

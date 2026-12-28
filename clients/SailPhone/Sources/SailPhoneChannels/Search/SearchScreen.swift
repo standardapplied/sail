@@ -8,13 +8,16 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Search, a tab of its own, or pushed over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za). On the tab, before
-/// anything is typed, the company's places as tiles (``SearchTileGrid``) on the grouped ground with the field at the foot over the tab
-/// bar, not focused (owner, 27 Dec); tapped, the keyboard rises with the field on it, the searches the person made before (kept on the
-/// device, ``PhoneShellModel/searches``) show in the tiles' place where there are some, and once two characters are typed the scopes
-/// and what the server found take the page, as they type; emptied, the tiles come back. A channel's search keeps the field as the
-/// page's head, with the cross that closes the search at its end and no bar over it, focused as it comes. All shows
-/// a few of each kind and Show all for more, which chooses that kind's scope, a page at a time.
+/// Search, a tab of its own, or pushed over a channel's page from its bar narrowed to that channel (WIRE.md 4x, 4za, 4zx). On the tab,
+/// before anything is typed, the kinds a search narrows to as tiles (``SearchTileGrid``) on the grouped ground with the field at the
+/// foot over the tab bar, not focused (owner, 27 Dec); tapped, the keyboard rises with the field on it, the searches the person made
+/// before (kept on the device, ``PhoneShellModel/searches``) show in the tiles' place where there are some, and once two characters
+/// are typed what the server found takes the page, as they type; emptied, the tiles come back. A tile never leaves Search: it narrows
+/// the search to its kind (owner: "like that's a filter"), the field focused and carrying the kind as a chip, and until words are
+/// typed the kind's newest as the app holds them stand in the tiles' place (``SearchLatest``); the chip let go, the tiles come back.
+/// A channel's search keeps the field as the page's head, with the cross that closes the search at its end and no bar over it,
+/// focused as it comes, and the scopes under it, as it has no tiles. All shows a few of each kind and Show all for more, which
+/// narrows the search to that kind, a page at a time.
 ///
 /// What it holds and asks is its ``SearchModel``'s, which asks with care (one read at a time, after a pause in typing, never twice
 /// for the same query). While a new query is read, what the last one found stays and the field's lens turns to the busy ring, so the
@@ -24,7 +27,40 @@ import SwiftUI
 /// A thread or a message opens its thread, pushed; an artifact its preview. A person has nothing to open on the phone yet: their row
 /// offers Copy handle. What it found is a snapshot: a row does not follow its thread; the thread opened is read fresh, and says so
 /// where it is no longer the person's to see.
+///
+/// Its state (the search, its words, its filter and the list it holds) belongs to the session it was made from: a sign-out or another
+/// company is another session, and the page is made anew for it (``identity(of:)``), never reaching the store of the one before.
 public struct SearchScreen: View {
+    let session: PhoneSession
+    let channel: String?
+    let launch: ChannelsLaunch
+
+    init(session: PhoneSession, channel: String?, launch: ChannelsLaunch) {
+        self.session = session
+        self.channel = channel
+        self.launch = launch
+    }
+
+    public var body: some View {
+        SearchPage(session: session, channel: channel, launch: launch)
+            .id(Self.identity(of: session))
+    }
+
+    /// What the page's state is kept for: the session itself, so another session makes another page.
+    static func identity(of session: PhoneSession) -> ObjectIdentifier {
+        ObjectIdentifier(session)
+    }
+
+    /// Whether `text` is asked of the server: two characters and more once trimmed, as ``SearchModel`` asks; past its most, only
+    /// while what the last words found is `shown` (it stays, under the line that says the words are too long).
+    static func asks(_ text: String, shown: Bool) -> Bool {
+        let length = SearchModel.query(text).unicodeScalars.count
+        return length >= SearchModel.least && (length <= SearchModel.most || shown)
+    }
+}
+
+/// The page ``SearchScreen`` draws for one session.
+private struct SearchPage: View {
     let session: PhoneSession
     let channel: String?
     let launch: ChannelsLaunch
@@ -32,7 +68,13 @@ public struct SearchScreen: View {
     @State private var text = ""
     @State private var launched = false
     @State private var linesCache = SearchLinesCache()
+    /// The store's list a filter holds while it shows (``SearchLatest/list(_:)``), taken as it is chosen and given back as it goes.
+    @State private var latestHold: PairedHold<String>?
+    /// The company's people a People filter shows before words, made as it is chosen and again only as the members it reads change.
+    @State private var people: [SearchLines.Person] = []
+    /// A channel's field's focus (SwiftUI's own field), and the Search tab's (its UIKit field's, ``SearchWordsField``).
     @FocusState private var focused: Bool
+    @State private var typing = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -47,15 +89,17 @@ public struct SearchScreen: View {
         _model = State(initialValue: SearchModel(channel: channel, reach: { [weak store] in store?.searcher }))
     }
 
-    public var body: some View {
+    var body: some View {
         page
             .onChange(of: text) { _, typed in model.type(typed) }
             .onChange(of: model.shown?.key) { _, key in typeNext(after: key) }
+            .onChange(of: model.scope) { _, scope in hold(for: scope) }
             .onAppear(perform: arrive)
+            .onDisappear { latestHold?.disappear() }
             .accessibilityIdentifier("search-screen")
     }
 
-    /// The Search tab: the tiles or what was found, the scopes over it once there are words, and the field at the foot, over the tab
+    /// The Search tab: the tiles, a filter's newest or what was found, and the field at the foot carrying the filter, over the tab
     /// bar and riding on the keyboard; the menu's bar over it as on every tab's root, and no bar where the root has no menu (a
     /// regular width's side column standing beside it), so no empty band stands over the tiles. A channel's search: the field as the page's
     /// head with the cross that goes back, the scopes, then what was found, with no bar.
@@ -63,13 +107,15 @@ public struct SearchScreen: View {
         if channel == nil {
             let shows = shows
             VStack(spacing: 0) {
-                if Self.showsScopes(shows, text: text) { scopes }
+                tooLong
                 content(shows)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                SearchFootField(text: $text, reading: model.reading, focused: $focused, submit: submit, close: close)
-                    .toastFloor()
+                SearchFootField(
+                    text: $text, filter: model.scope, reading: model.reading, focused: $typing, submit: submit, unfilter: unfilter, close: close
+                )
+                .toastFloor()
             }
             .background(Color(shows == .tiles ? look.panel : look.surface).ignoresSafeArea())
             .easesSteps(on: shows)
@@ -94,24 +140,31 @@ public struct SearchScreen: View {
     /// What the page shows now (``SearchShows``), from the field's own words, so emptying them brings the tiles back in the same
     /// frame, never a frame of what the last words found.
     private var shows: SearchShows {
-        SearchShows(focused: focused, searches: !(shell?.searches ?? []).isEmpty, asks: Self.asks(text, shown: model.shown != nil), tiles: channel == nil)
+        let tiles = channel == nil
+        return SearchShows(
+            focused: isFocused, searches: !(shell?.searches ?? []).isEmpty, asks: SearchScreen.asks(text, shown: model.shown != nil), tiles: tiles,
+            filtered: tiles && model.scope != .all
+        )
     }
 
-    /// Whether `text` is asked of the server: two characters and more once trimmed, as ``SearchModel`` asks; past its most, only
-    /// while what the last words found is `shown` (it stays, under the line that says the words are too long).
-    static func asks(_ text: String, shown: Bool) -> Bool {
-        let length = SearchModel.query(text).unicodeScalars.count
-        return length >= SearchModel.least && (length <= SearchModel.most || shown)
+    /// Whether the field is focused: the channel's, or the tab's.
+    private var isFocused: Bool {
+        channel == nil ? typing : focused
     }
 
-    /// Whether the Search tab draws its scopes (and the too-long line): over what was found, or where the words are too long; never
-    /// over the tiles or the searches made before.
-    static func showsScopes(_ shows: SearchShows, text: String) -> Bool {
-        shows == .asked || SearchModel.query(text).unicodeScalars.count > SearchModel.most
+    private func focus(_ on: Bool) {
+        if channel == nil { typing = on } else { focused = on }
     }
 
     /// The words' length said where it is too long, and the scopes.
     @ViewBuilder private var scopes: some View {
+        tooLong
+        SearchScopes(chosen: model.scope) { model.choose($0) }
+            .padding(.vertical, Look.Space.xs)
+    }
+
+    /// The words' length, said where it is too long.
+    @ViewBuilder private var tooLong: some View {
         if model.tooLong {
             Text(SearchWords.tooLong)
                 .sailText(.small)
@@ -121,8 +174,6 @@ public struct SearchScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("search-too-long")
         }
-        SearchScopes(chosen: model.scope) { model.choose($0) }
-            .padding(.vertical, Look.Space.xs)
     }
 
     /// The channel the search is narrowed to, by name, while it is.
@@ -133,7 +184,10 @@ public struct SearchScreen: View {
     /// A channel's search comes with its keyboard up as it is pushed; the Search tab's does not: its tiles show until its field is
     /// tapped. Coming Back from what a result opened leaves the keyboard down and the list where it was, its words still there.
     private func arrive() {
-        if text.isEmpty, channel != nil || (!launched && launch.searchFocused) { focused = true }
+        let filtered = channel == nil && launch.searchScope != nil
+        if text.isEmpty, channel != nil || (!launched && (launch.searchFocused || filtered)) { focus(true) }
+        hold(for: model.scope)
+        latestHold?.appear()
         guard !launched else { return }
         launched = true
         for query in launch.searchRecents.reversed() { shell?.remember(search: query) }
@@ -151,11 +205,36 @@ public struct SearchScreen: View {
         text = next
     }
 
-    /// The cross: a channel's search goes back to its channel; the Search tab's is emptied and its keyboard put away, its tiles back.
+    /// The cross: a channel's search goes back to its channel; the Search tab's is emptied, its filter let go and its keyboard put
+    /// away, its tiles back.
     private func close() {
-        focused = false
+        focus(false)
         guard channel == nil else { return dismiss() }
         text = ""
+        model.choose(.all)
+    }
+
+    /// A tile: the search narrowed to its kind, the field focused with the keyboard up. Artifacts' list that failed is asked again.
+    private func filter(_ kind: SearchModel.Scope) {
+        model.choose(kind)
+        focus(true)
+        if let list = SearchLatest.list(kind), session.store.failed[.artifacts(list)] != nil { session.store.retry(.artifacts(list)) }
+    }
+
+    /// The chip let go (its cross, or a backspace with no words): the search is of everything again, the keyboard kept up; with no
+    /// words the tiles come back.
+    private func unfilter() {
+        model.choose(.all)
+        focus(true)
+    }
+
+    /// The store's list the Search tab's filter `scope` holds while it shows: taken as it is chosen, given back as it goes.
+    private func hold(for scope: SearchModel.Scope) {
+        guard channel == nil else { return }
+        let store = session.store
+        let made = latestHold ?? PairedHold<String>(take: { store.list(artifactsOf: $0) }, give: { store.unlist(artifactsOf: $0) })
+        latestHold = made
+        made.want(SearchLatest.list(scope))
     }
 
     private func submit() {
@@ -174,16 +253,15 @@ public struct SearchScreen: View {
     private func content(_ shows: SearchShows) -> some View {
         if shows == .tiles {
             ScrollView {
-                SearchTileGrid { place in
-                    focused = false
-                    shell?.push(place)
-                }
+                SearchTileGrid(choose: filter)
                     .padding(.bottom, Look.Space.l)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.immediately)
         } else if shows == .before {
             before
+        } else if shows == .latest {
+            latest
         } else if let failure = model.failure {
             failed(failure)
         } else if let shown = model.shown {
@@ -217,6 +295,63 @@ public struct SearchScreen: View {
                 .padding(.bottom, Look.Space.xxl)
             }
             .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    /// A filter's newest before words, as the app holds them (``SearchLatest``), in the rows its results draw; nothing where it holds
+    /// none, or for a kind it cannot say the newest of. The company's artifacts draw skeleton rows while their first page is read.
+    @ViewBuilder
+    private var latest: some View {
+        switch model.scope {
+        case .threads:
+            Watching(session, [.threads, .thread, .running]) { store in
+                let now = Date()
+                let lines = SearchLatest.threads(shell?.recents ?? []) { id in
+                    store.held(thread: id).map { held in SearchLines.Held(facts: store.row(of: held, now: now), restricted: held.visibility == .known(.restricted)) }
+                }
+                latestList(.threads, shown: !lines.isEmpty) { ForEach(lines) { thread($0) } }
+            }
+        case .people:
+            Watching(session, [.threads, .me]) { store in
+                latestList(.people, shown: !people.isEmpty) { ForEach(people) { person($0) } }
+                    .onChange(of: SearchPeopleKey(members: store.members, me: store.me?.person.id), initial: true) { _, key in
+                        people = SearchLatest.people(key.members, me: key.me)
+                    }
+            }
+        case .artifacts:
+            Watching(session, [.artifacts]) { store in
+                let screen = store.artifactsScreen(thread: SessionStore.everyArtifact)
+                if let rows = screen.rows {
+                    latestList(.artifacts, shown: !rows.isEmpty) { ForEach(rows) { artifact($0) } }
+                } else if let error = screen.failed {
+                    let list = SessionStore.everyArtifact
+                    ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { store.retry(.artifacts(list)) } : nil)
+                        .accessibilityIdentifier("search-artifacts-failed")
+                } else {
+                    TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.loadingArtifacts)
+                        .padding(.horizontal, Look.Space.xl)
+                        .padding(.top, Look.Space.s)
+                }
+            }
+        case .all, .messages, .knowledge:
+            Color.clear
+        }
+    }
+
+    /// A filter's newest under their head, where there are any.
+    @ViewBuilder
+    private func latestList(_ kind: SearchModel.Scope, shown: Bool, @ViewBuilder rows: () -> some View) -> some View {
+        if shown {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ChannelGroupHead(title: SearchWords.latest(kind), count: nil).equatable()
+                    rows()
+                }
+                .padding(.bottom, Look.Space.xxl)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        } else {
+            Color.clear
         }
     }
 
@@ -267,6 +402,7 @@ public struct SearchScreen: View {
         section(.threads, shown) { ForEach(lines.threads.prefix(Self.few)) { thread($0) } }
         section(.messages, shown) { ForEach(lines.messages.prefix(Self.few)) { message($0) } }
         section(.people, shown) { ForEach(lines.people.prefix(Self.few)) { person($0) } }
+        section(.knowledge, shown) { ForEach(lines.knowledge.prefix(Self.few)) { knowledge($0) } }
     }
 
     /// How many rows of each kind All shows.
@@ -296,6 +432,7 @@ public struct SearchScreen: View {
         case .messages: ForEach(lines.messages) { message($0) }
         case .people: ForEach(lines.people) { person($0) }
         case .artifacts: ForEach(lines.artifacts) { artifact($0) }
+        case .knowledge: ForEach(lines.knowledge) { knowledge($0) }
         case .all: EmptyView()
         }
         if case .failed = model.paging {
@@ -337,6 +474,13 @@ public struct SearchScreen: View {
             .accessibilityIdentifier("search-artifact-" + row.id)
     }
 
+    private func knowledge(_ line: SearchLines.Knowledge) -> some View {
+        Button { open(.knowledge(.file(line.scope, id: line.id))) } label: { SearchKnowledgeRow(line: line).equatable() }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("search-knowledge-" + line.id)
+    }
+
     private func open(_ destination: PhoneDestination) {
         remember()
         shell?.push(destination)
@@ -358,6 +502,13 @@ public struct SearchScreen: View {
     private func member(_ id: String, _ channel: String) -> Member? {
         session.store.members[channel]?.first { $0.id == id }
     }
+}
+
+/// What a People filter's list is made from: the members the store holds and who the person is. The list is made again only when
+/// this changes, never on another redraw.
+struct SearchPeopleKey: Equatable {
+    let members: [String: [Member]]
+    let me: String?
 }
 
 extension SailError {

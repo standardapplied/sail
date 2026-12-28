@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SailAPI
 
-/// A search page's state, apart from how it draws (WIRE.md 4x `GET /v1/search`, 4za `GET /v1/artifacts?q=`): what the person typed,
+/// A search page's state, apart from how it draws (WIRE.md 4x `GET /v1/search`, 4za `GET /v1/artifacts?q=`, 4zx knowledge): what the person typed,
 /// the scope chosen, the channel it is narrowed to, and what the server found, held as a snapshot for the page's life. Nothing here
 /// follows the stream: a row found is the thread or message as it was when found, and a tap reads it fresh.
 ///
@@ -20,13 +20,13 @@ import SailAPI
 @MainActor @Observable
 public final class SearchModel {
     /// What a search looks through: everything, or one kind. Artifacts are asked of their own route, so they are a scope of their
-    /// own and not part of All, which is one request.
+    /// own and not part of All, which is one request; knowledge is part of All where the server found some (WIRE.md 4zx).
     public enum Scope: String, CaseIterable, Sendable {
-        case all, threads, messages, people, artifacts
+        case all, threads, messages, people, artifacts, knowledge
 
         /// Whether its results come a page at a time.
         public var pages: Bool {
-            self == .threads || self == .messages || self == .artifacts
+            self == .threads || self == .messages || self == .artifacts || self == .knowledge
         }
 
         var wire: SearchScope? {
@@ -36,6 +36,7 @@ public final class SearchModel {
             case .messages: .messages
             case .people: .people
             case .artifacts: nil
+            case .knowledge: .knowledge
             }
         }
     }
@@ -63,11 +64,14 @@ public final class SearchModel {
         /// The artifacts `GET /v1/search` found beside the rest (WIRE.md 4zp, T2), a first few, which a composer's `@` list offers; the
         /// search page asks the Artifacts scope for its own, so none of its counts or sections read these.
         public internal(set) var artifactHits: [SearchArtifact]
+        public internal(set) var knowledge: [SearchKnowledge]
+        /// Whether the server said more of each kind are left past what it gave, where it said (`more`, WIRE.md 4zp T3, 4zx).
+        public internal(set) var more: SearchResults.More?
         public internal(set) var next: String?
 
         public init(
             key: Key, threads: [SearchThread] = [], messages: [SearchMessage] = [], people: [SearchPerson] = [], artifacts: [Artifact] = [],
-            artifactHits: [SearchArtifact] = [], next: String? = nil
+            artifactHits: [SearchArtifact] = [], knowledge: [SearchKnowledge] = [], more: SearchResults.More? = nil, next: String? = nil
         ) {
             self.key = key
             self.threads = threads
@@ -75,16 +79,19 @@ public final class SearchModel {
             self.people = people
             self.artifacts = artifacts
             self.artifactHits = artifactHits
+            self.knowledge = knowledge
+            self.more = more
             self.next = next
         }
 
         public var isEmpty: Bool {
-            threads.isEmpty && messages.isEmpty && people.isEmpty && artifacts.isEmpty
+            threads.isEmpty && messages.isEmpty && people.isEmpty && artifacts.isEmpty && knowledge.isEmpty
         }
 
-        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked; People, fewer
-        /// than the most the server gives, as it does not page them.
+        /// Whether all of `scope`'s kind is read: a page that pages has no next; All's first few, fewer than it asked, or for knowledge
+        /// what the server's `more` says where it says it; People, fewer than the most the server gives, as it does not page them.
         public func whole(_ kind: Scope) -> Bool {
+            if key.scope == .all, kind == .knowledge, let more = more?.knowledge { return !more }
             if key.scope == .all { return count(kind) < SearchModel.allLimit }
             if kind == .people { return key.scope == kind && count(kind) < SearchModel.peopleLimit }
             return key.scope == kind && next == nil
@@ -104,7 +111,8 @@ public final class SearchModel {
             case .messages: messages.count
             case .people: people.count
             case .artifacts: artifacts.count
-            case .all: threads.count + messages.count + people.count + artifacts.count
+            case .knowledge: knowledge.count
+            case .all: threads.count + messages.count + people.count + artifacts.count + knowledge.count
             }
         }
     }
@@ -366,6 +374,7 @@ public final class SearchModel {
             held.threads += page.threads.filter { found in !held.threads.contains { $0.id == found.id } }
             held.messages += page.messages.filter { found in !held.messages.contains { $0.id == found.id } }
             held.artifacts += page.artifacts.filter { found in !held.artifacts.contains { $0.id == found.id } }
+            held.knowledge += page.knowledge.filter { found in !held.knowledge.contains { $0.id == found.id } }
             held.next = page.next
             keep(held)
             shown = held
@@ -392,7 +401,8 @@ public final class SearchModel {
         let limit = scope == .all ? allLimit : scope == .people ? peopleLimit : pageLimit
         let found = try await client.send(.search(key.query, scope: scope, channel: key.channel, limit: limit, before: cursor))
         return Results(
-            key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], artifactHits: found.artifacts, next: scope.pages ? found.next : nil
+            key: key, threads: found.threads, messages: found.messages, people: found.people, artifacts: [], artifactHits: found.artifacts, knowledge: found.knowledge,
+            more: found.more, next: scope.pages ? found.next : nil
         )
     }
 }

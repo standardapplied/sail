@@ -98,7 +98,7 @@ import SailTouchChat
 ///     -agents-pause-all           the Agents page holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -search TEXT                Search opens with TEXT typed and asked (with -place search, or -search-open)
 ///     -search-next TEXT           ... then, once TEXT is found, these words typed: a frame of a search read over what the last found
-///     -search-scope SCOPE         Search opens on threads, messages, people or artifacts
+///     -search-scope SCOPE         Search opens on threads, messages, people, artifacts or knowledge (on the tab, that tile chosen)
 ///     -search-recents             Search lists searches the person made before
 ///     -search-open                a channel's page (-place channel:NAME) opens its search, narrowed to it
 ///     -search-focus               the Search tab opens with its field focused and the keyboard up

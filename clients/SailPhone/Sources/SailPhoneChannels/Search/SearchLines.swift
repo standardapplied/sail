@@ -10,9 +10,17 @@ import SailSession
 /// where the store holds no members of its channel the row names no one rather than ask (the server's hit carries no name). A thread
 /// the store holds leads with its state's mark as Home's rows do, as it stood when found; one it does not, with the quiet ring.
 struct SearchLines: Equatable {
+    /// What the store holds of a thread a row names: its row's facts, and whether it is restricted.
+    struct Held {
+        let facts: ThreadRowFacts
+        let restricted: Bool
+    }
+
     struct Thread: Equatable, Identifiable {
         let id: String
-        let mark: ThreadMark
+        /// Its state's mark; nil, none drawn, for a thread the store does not hold or one in no state (nothing dot-like stands for
+        /// "nothing to say").
+        let mark: ThreadMark?
         /// Its state's word, as VoiceOver says it before the title; empty for the ring.
         let state: String
         let title: Marked
@@ -45,8 +53,26 @@ struct SearchLines: Equatable {
     struct Person: Equatable, Identifiable {
         let id: String
         let name: Marked
+        /// Their handle with its `@`; empty where none is known.
         let handle: Shown
         let you: Bool
+    }
+
+    /// A knowledge file found (WIRE.md 4zx): its kind's glyph, its name with the query marked, whose it is and its folder, the
+    /// server's snippet of its words on one line with the query marked, and when it last changed; whose it is opens its page.
+    struct Knowledge: Equatable, Identifiable {
+        let id: String
+        let scope: KnowledgeScope
+        let symbol: Symbol
+        let name: Marked
+        /// Whose it is ("Company", "Mine", "# sales"), then its folder where it is in one.
+        let place: String
+        let snippet: Marked?
+        let age: String
+
+        var said: String {
+            [name.text, place, snippet?.text, age].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+        }
     }
 
     /// Cleaned words and the ranges of them a row marks.
@@ -66,6 +92,7 @@ struct SearchLines: Equatable {
     let messages: [Message]
     let people: [Person]
     let artifacts: [ArtifactRow]
+    let knowledge: [Knowledge]
 
     @MainActor
     init(
@@ -79,7 +106,7 @@ struct SearchLines: Equatable {
             let snippet = Marked(found.snippet, query: query)
             let held = facts(found.id)
             return Thread(
-                id: found.id, mark: held.map(ThreadMark.init) ?? .idle, state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
+                id: found.id, mark: held.flatMap(Self.mark), state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
                 restricted: found.visibility == .known(.restricted), age: age(found.lastAt)
             )
         }
@@ -102,6 +129,31 @@ struct SearchLines: Equatable {
             )
         }
         artifacts = results.artifacts.map(artifact)
+        knowledge = results.knowledge.compactMap { found in Self.knowledge(found, query: query, age: age(found.updatedAt)) }
+    }
+
+    /// A knowledge file found as its row reads it; nil for one of a scope this app does not know, which opens nowhere.
+    static func knowledge(_ found: SearchKnowledge, query: String, age: String) -> Knowledge? {
+        guard let scope = KnowledgeScope(of: found) else { return nil }
+        let named = DiffFacts.split(found.path)
+        let whose: String
+        switch scope {
+        case .company: whose = KnowledgeWords.company
+        case .mine: whose = KnowledgeWords.mine
+        case .channel: whose = "# " + Shown(found.channelName ?? "", otherwise: "channel").text
+        }
+        let folder = Shown(named.folder, otherwise: "").text
+        let snippet = Marked(found.snippet, query: query)
+        return Knowledge(
+            id: found.id, scope: scope, symbol: KnowledgeKind.symbol(found.path), name: Marked(named.name, query: query, otherwise: found.path), place: folder.isEmpty ? whose : whose + " · " + folder,
+            snippet: snippet.text.isEmpty ? nil : snippet, age: age
+        )
+    }
+
+    /// The mark a thread's row draws from its facts: its state's, none where it is in no state.
+    static func mark(_ facts: ThreadRowFacts) -> ThreadMark? {
+        let mark = ThreadMark(facts)
+        return mark == .idle ? nil : mark
     }
 
     /// A member's face as People and agents draws it.

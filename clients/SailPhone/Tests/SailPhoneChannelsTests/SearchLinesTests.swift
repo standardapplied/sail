@@ -78,7 +78,35 @@ import Testing
         let thread = SearchThread(id: "t", channelID: "c", channelName: "app", title: "Ship", snippet: "Ship")
         let read = lines(SearchResults(query: "ship", messages: [said], threads: [thread]), query: "ship")
         #expect(read.messages.first?.face == .person("Uday"))
-        #expect(read.threads.first?.mark == .idle && read.threads.first?.state == "")
+        #expect(read.threads.first?.mark == nil && read.threads.first?.state == "", "a thread not held draws no mark, nothing dot-like")
+    }
+
+    /// A knowledge file found (WIRE.md 4zx) reads as its name with the query marked, whose it is and its folder beside it, and the
+    /// server's snippet on one line with the query marked; a file of a scope this app does not know is left out, as it opens nowhere.
+    @Test func aKnowledgeFileFoundReadsAsItsNameWhoseItIsAndItsSnippet() throws {
+        let recorded = try Endpoint<SearchResults>.search("Globex", scope: .knowledge).decode(try Support.goldens.exchange("search-knowledge", in: "wire").response)
+        let at = Self.now.addingTimeInterval(-3600)
+        let company = SearchKnowledge(
+            id: "knw_c", scope: .known(.company), path: "customers/globex.md", sizeBytes: 9, lineCount: 1, revision: 1, updatedBy: "fde_1", updatedAt: at,
+            snippet: "# Globex\n\n12 seats."
+        )
+        let mine = SearchKnowledge(id: "knw_m", scope: .known(.person), path: "notes.md", sizeBytes: 9, lineCount: 1, revision: 1, updatedBy: Self.me, updatedAt: at, snippet: "Globex")
+        let strange = SearchKnowledge(id: "knw_x", scope: .unknown("team"), path: "x.md", sizeBytes: 1, lineCount: 1, revision: 1, updatedBy: "fde_1", updatedAt: at, snippet: "Globex")
+        let found = SearchModel.Results(key: SearchModel.Key(query: "globex", scope: .knowledge, channel: nil), knowledge: recorded.knowledge + [company, mine, strange])
+        let read = SearchLines(
+            found, now: Self.now, me: (Self.me, "Uday"), member: { _, _ in nil }, facts: { _ in nil },
+            artifact: { _ in ArtifactRow(id: "", kind: .file, title: Shown(""), detail: "") }
+        )
+        #expect(read.knowledge.map(\.id) == ["knw_00000000-0000-7000-8000-000000000186", "knw_c", "knw_m"])
+        #expect(read.knowledge.map(\.name.text) == ["leads.csv", "globex.md", "notes.md"])
+        #expect(read.knowledge.map(\.place) == ["# sales", "Company · customers", "Mine"])
+        #expect(read.knowledge.map(\.scope) == [.channel("00000000-0000-7000-8000-000000000182"), .company, .mine])
+        #expect(read.knowledge.map(\.symbol) == [.sheet, KnowledgeKind.symbol("globex.md"), KnowledgeKind.symbol("notes.md")])
+        let leads = try #require(read.knowledge.first)
+        #expect(leads.snippet?.text == "id,name 1,Acme 2,Globex 3,Initech")
+        #expect(leads.snippet.map(marked) == ["Globex"])
+        #expect(marked(read.knowledge[1].name) == ["globex"])
+        #expect(read.knowledge[1].age == "1 h")
     }
 
     @Test func linesAreMadeOncePerSetOfResultsNotOnEveryKeystrokeOrRead() {
