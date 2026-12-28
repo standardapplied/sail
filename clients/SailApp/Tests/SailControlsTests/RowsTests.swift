@@ -625,19 +625,19 @@ import Testing
         }
     }
 
-    /// Every kind of row a list holds, by what its item carries.
-    static func kinds(_ style: RowStyle) -> [(String, SailList.Entry)] {
+    /// Every kind of row a list holds, by what its item carries, each made under the id it is given.
+    static func kinds(_ style: RowStyle) -> [(String, @MainActor (String) -> SailList.Entry)] {
         let accessory = { NSView(frame: NSRect(x: 0, y: 0, width: 12, height: 12)) }
         let actions = [SailList.Action("Open") {}, SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) {}]
         return [
-            ("plain", .item(SailList.Item(id: "k", name: "plain", voice: "plain", content: NSTextField(labelWithString: "plain")))),
-            ("actions, note, accessory", .item(SailList.Item(id: "k", name: "full", voice: "full, running", content: NSTextField(labelWithString: "full"), actions: actions, note: "about 3 s", accessory: accessory()))),
-            ("refused", .item(SailList.Item(id: "k", name: "refused", voice: "refused", content: NSTextField(labelWithString: "refused"), actions: actions, note: "The workspace's user may not open it.", paint: .still))),
-            ("creating", .item(SailList.Item(id: "k", name: "creating", voice: "creating", content: NSTextField(labelWithString: "creating"), note: "about 3 s", paint: .creating, accessory: accessory()))),
-            ("create row", .item(SailList.Item(id: "k", name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .still, full: true))),
-            ("tree", .item(SailList.Item(id: "k", name: "src", voice: "src, folder, expanded", content: NSTextField(labelWithString: "src"), outline: SailList.Outline(level: 2, expanded: true)))),
-            ("inert", .item(SailList.Item(id: "k", name: "note", voice: "note", content: NSTextField(labelWithString: "note"), inert: true))),
-            ("head", .head("Yours", count: style == .sidebar ? nil : 3)),
+            ("plain", { id in .item(SailList.Item(id: id, name: "plain", voice: "plain", content: NSTextField(labelWithString: "plain"))) }),
+            ("actions, note, accessory", { id in .item(SailList.Item(id: id, name: "full", voice: "full, running", content: NSTextField(labelWithString: "full"), actions: actions, note: "about 3 s", accessory: accessory())) }),
+            ("refused", { id in .item(SailList.Item(id: id, name: "refused", voice: "refused", content: NSTextField(labelWithString: "refused"), actions: actions, note: "The workspace's user may not open it.", paint: .still)) }),
+            ("creating", { id in .item(SailList.Item(id: id, name: "creating", voice: "creating", content: NSTextField(labelWithString: "creating"), note: "about 3 s", paint: .creating, accessory: accessory())) }),
+            ("create row", { id in .item(SailList.Item(id: id, name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .still, full: true)) }),
+            ("tree", { id in .item(SailList.Item(id: id, name: "src", voice: "src, folder, expanded", content: NSTextField(labelWithString: "src"), outline: SailList.Outline(level: 2, expanded: true))) }),
+            ("inert", { id in .item(SailList.Item(id: id, name: "note", voice: "note", content: NSTextField(labelWithString: "note"), inert: true)) }),
+            ("head", { _ in .head("Yours", count: style == .sidebar ? nil : 3) }),
         ]
     }
 
@@ -669,7 +669,11 @@ import Testing
     /// A row of every kind made over for every other kind is, field by field and word for word,
     /// the row made fresh for it, in every list style, both looks and both directions, the earlier
     /// row chosen and hovered: a stored property `configure` forgets to renew fails here without
-    /// being named.
+    /// being named. The table makes a row over for a row scrolled in, not for rows filled afresh, and
+    /// hands back its spare rows in no set order, so the list is a slit one row high: the earlier row
+    /// scrolled out leaves its row view and cell the only spares, which the row of the new kind
+    /// scrolled in takes, and that row is the row at its place in the same list shown there from the
+    /// start.
     @Test(arguments: [RowStyle.list, .sidebar, .tree])
     func aRowOfEveryKindMadeOverForAnotherIsAFreshOne(_ style: RowStyle) throws {
         for look in [Look.light, .dark] {
@@ -681,39 +685,50 @@ import Testing
 
     private func madeOverAsFresh(_ style: RowStyle, _ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
         let mono = try ControlsTests.mono(), kinds = Self.kinds(style), said = "\(style == .list ? "list" : style == .sidebar ? "sidebar" : "tree"), \(look == .dark ? "dark" : "light"), \(direction == .rightToLeft ? "right to left" : "left to right")"
-        func shown(_ entry: SailList.Entry) -> (SailList, TestWindow) {
+        func shown(_ earlier: SailList.Entry, then make: @MainActor (String) -> SailList.Entry, at origin: NSPoint) -> (SailList, TestWindow) {
             let list = SailList(rowStyle: style, look: look, mono: mono)
             list.userInterfaceLayoutDirection = direction
             list.pointer = { NSPoint(x: -1000, y: -1000) }
-            list.entries = [entry]
-            list.frame = NSRect(x: 0, y: 0, width: 440, height: 200)
-            let (window, _) = Self.shown(list)
-            list.layoutSubtreeIfNeeded()
-            list.choose("k")
+            list.entries = [earlier, make("k1"), make("k2")]
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 440, height: 8))
+            scroll.documentView = list
+            list.frame = NSRect(x: 0, y: 0, width: 440, height: Double(list.rect(ofRow: 2).maxY))
+            list.scroll(origin)
+            let (window, _) = ControlsTests.window(holding: scroll, on: NSColor(Tint(look.canvas)))
             list.layoutSubtreeIfNeeded()
             return (list, window)
         }
         func row(_ list: SailList) throws -> [String] {
-            let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
-            let cell = list.view(atColumn: 0, row: 0, makeIfNecessary: true)
+            let view = try #require(list.rowView(atRow: 1, makeIfNecessary: false))
+            let cell = list.view(atColumn: 0, row: 1, makeIfNecessary: false)
             view.layoutSubtreeIfNeeded()
             cell?.layoutSubtreeIfNeeded()
             return Self.fields(view, cell)
         }
-        for (name, entry) in kinds {
-            let (fresh, freshWindow) = shown(entry)
-            defer { freshWindow.orderOut(nil) }
-            let want = try row(fresh)
+        for (name, make) in kinds {
             for (before, earlier) in kinds where before != name {
-                let (list, window) = shown(earlier)
+                let (list, window) = shown(earlier("k0"), then: make, at: .zero)
                 defer { window.orderOut(nil) }
-                (list.rowView(atRow: 0, makeIfNecessary: true) as? SailRowView)?.hovered = true
-                let reused = list.rowsReused
-                list.entries = [entry]
-                list.choose("k")
+                list.choose("k0")
+                let hovered = try #require(list.rowView(atRow: 0, makeIfNecessary: false) as? SailRowView)
+                hovered.hovered = true
+                let cell = try #require(list.view(atColumn: 0, row: 0, makeIfNecessary: false))
+                try #require(list.rows(in: list.visibleRect) == NSRange(location: 0, length: 1), "\(said): \(before) to \(name): the slit shows more than the earlier row")
+                list.scroll(NSPoint(x: 0, y: list.rect(ofRow: 1).minY + 1))
                 list.layoutSubtreeIfNeeded()
-                let got = try row(list)
-                if case .item = entry, case .item = earlier { #expect(list.rowsReused > reused, "\(said): \(before) to \(name): the cell was not reused") }
+                try #require(list.rowView(atRow: 0, makeIfNecessary: false) == nil && list.rows(in: list.visibleRect) == NSRange(location: 1, length: 1), "\(said): \(before) to \(name): the earlier row was not scrolled out for the next")
+                try #require(list.rowView(atRow: 1, makeIfNecessary: false) === hovered, "\(said): \(before) to \(name): the earlier row's row view was not made over")
+                if case .item = make("k"), case .item = earlier("k") {
+                    try #require(list.view(atColumn: 0, row: 1, makeIfNecessary: false) === cell, "\(said): \(before) to \(name): the earlier row's cell was not made over")
+                }
+                list.choose("k1")
+                list.layoutSubtreeIfNeeded()
+                let (fresh, freshWindow) = shown(earlier("k0"), then: make, at: list.visibleRect.origin)
+                defer { freshWindow.orderOut(nil) }
+                fresh.choose("k1")
+                fresh.layoutSubtreeIfNeeded()
+                try #require(fresh.rowView(atRow: 0, makeIfNecessary: false) == nil && fresh.rows(in: fresh.visibleRect) == NSRange(location: 1, length: 1) && fresh.rowsReused == 0, "\(said): \(name): the fresh list does not show its second row alone, made fresh")
+                let want = try row(fresh), got = try row(list)
                 for (wanted, made) in zip(want, got) where wanted != made {
                     Issue.record("\(said): \(before), chosen and hovered, made over as \(name) differs from a fresh \(name):\n  fresh:  \(wanted)\n  reused: \(made)")
                 }
