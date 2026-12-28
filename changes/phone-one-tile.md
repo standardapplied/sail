@@ -1,1 +1,1 @@
-- iPhone: Search's tiles are drawn as Home's are: the same corner and hairline, with no shadow.
+- **iPhone tiles are one tile.** Search's tiles are drawn as Home's are: the same corner and hairline, with no shadow.
