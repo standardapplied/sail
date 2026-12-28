@@ -84,7 +84,7 @@ import Testing
         let (singleAgent, _) = try await SailClient(transport: RecordedServer([try Exchange("company-agent-get", in: "wire-next")]), token: "tok").read(.companyAgent(rid))
         #expect(singleAgent == ops)
 
-        let (singleRoutine, _) = try await SailClient(transport: RecordedServer([try Exchange("routine-get", in: "wire-next")]), token: "tok").read(.routine(rid))
+        let (singleRoutine, _) = try await SailClient(transport: RecordedServer([try Exchange("routine-get", in: "wire")]), token: "tok").read(.routine(rid))
         #expect(singleRoutine.id == rid && singleRoutine.name == "Ops Brief" && singleRoutine.enabled)
 
         let page1Ex = try Exchange("routine-runs-first-page", in: "wire-next")
