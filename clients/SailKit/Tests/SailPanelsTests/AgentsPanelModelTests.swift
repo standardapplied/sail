@@ -226,4 +226,32 @@ import Testing
         #expect(AgentWords.money(342, locale: Locale(identifier: "en_US")) == "$3.42")
         #expect(AgentWords.money(123_456, locale: Locale(identifier: "de_DE")).contains("1.234,56"))
     }
+
+    /// The one reading both apps draw from: a page's desks are of the agents that keep one and work, or of the agent whose page shows,
+    /// from their own channel's threads; the people waited on are named from that channel's members, never the person themself.
+    @Test func theFactsBothAppsReadLookUpOnlyTheDesksAndNamesAPageDraws() throws {
+        let company = try #require(try facts(me: sam).agents?.companyAgents)
+        let deal = "00000000-0000-7000-8000-000000000130", desk = "00000000-0000-7000-8000-000000000131", channel = "00000000-0000-7000-8000-000000000126"
+        let at = Date(timeIntervalSince1970: 0)
+        let thread = ChannelThread(
+            id: desk, channelID: channel, title: "Deal desk", visibility: .known(.channel), owner: sam, participants: [sam],
+            last: .init(seq: 1, author: sam, text: "Hi", at: at), lastReadSeq: 1, computer: ChannelThread.Computer(kind: .known(.none), state: .known(.none)), createdAt: at
+        )
+        let threads = [channel: [thread]]
+        #expect(AgentsFacts.desks(of: company, in: threads, page: nil).isEmpty, "an idle agent's desk is not looked up for the list")
+        #expect(AgentsFacts.desks(of: company, in: threads, page: deal) == [desk: thread], "its own page looks it up")
+        #expect(AgentsFacts.desks(of: company, in: [:], page: deal).isEmpty, "a desk not held is not guessed")
+        let tom = Member(channelID: channel, kind: .known(.person), id: ada, name: "Tom", left: false)
+        #expect(AgentsFacts.waitedOn(company, me: sam, members: [channel: [tom]]) == [ada: "Tom"])
+        #expect(AgentsFacts.waitedOn(company, me: ada, members: [channel: [tom]]).isEmpty, "the person's own wait is theirs to answer")
+        #expect(AgentsFacts.waitedOn(company, me: sam, members: [:]).isEmpty)
+    }
+
+    /// The person's standing as their sign-in says it, and why it could not be read in the page's words.
+    @Test func standingIsTheSignInsCapabilitiesAndItsUnreadWords() {
+        let admin = Whoami(role: .known(.admin), capabilities: [.known(.read), .known(.write), .known(.admin)])
+        #expect(AgentsStanding(admin) == AgentsStanding(admin: true, writes: true) && AgentsStanding(admin).unreadSaid == nil)
+        #expect(AgentsStanding(Whoami(role: .known(.viewer), capabilities: [.known(.read)])) == AgentsStanding(admin: false, writes: false))
+        #expect(AgentsStanding.unread("Not reachable.").unreadSaid == "Sail can’t check what you may change. Not reachable.")
+    }
 }

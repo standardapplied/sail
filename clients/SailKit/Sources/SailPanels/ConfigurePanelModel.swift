@@ -41,6 +41,18 @@ public struct ConfigureFacts: Equatable, Sendable {
     public var locale = Locale.current
 
     public init() {}
+
+    /// What `store` holds now, for the person standing as `standing`: the Mac and the phone draw Configure from this one reading.
+    @MainActor
+    public init(store: SessionStore, standing: AgentsStanding) {
+        foundations = store.foundations
+        me = store.me
+        agents = store.companyAgents
+        admin = standing.admin
+        writes = standing.writes
+        standingUnread = standing.unreadSaid
+        companyHold = store.companyHold
+    }
 }
 
 /// Configure's first page, reached from the drawer: **Company**, a row each for Compute, Skills (the company's and the person's own)
@@ -71,7 +83,7 @@ public struct ConfigurePanelModel: Equatable, Sendable {
             switch self {
             case .compute: .computer
             case .skills: .skill
-            case .connectors: .integration
+            case .connectors: .connector
             }
         }
 

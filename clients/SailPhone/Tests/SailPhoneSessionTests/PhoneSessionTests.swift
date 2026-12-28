@@ -19,7 +19,7 @@ struct PhoneSessionTests {
     @Test func everyNamedKindHasARevisionOfItsOwn() {
         let each: [SessionStore.Changed] = [
             .me, .threads, .thread, .messages, .spoken, .connection, .board, .inbox, .environment, .computers, .terminals, .routines, .skills,
-            .integrations, .runners, .people, .agents, .children, .running, .counts, .artifacts, .downloads,
+            .runners, .people, .agents, .children, .running, .counts, .artifacts, .downloads,
         ]
         let named = each.reduce(into: SessionStore.Changed()) { $0.formUnion($1) }
         let kinds = SessionStore.Changed.kinds.reduce(into: SessionStore.Changed()) { $0.formUnion($1) }

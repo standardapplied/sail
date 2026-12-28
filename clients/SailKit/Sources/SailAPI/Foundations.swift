@@ -6,7 +6,6 @@ extension Route {
     package static let routines = ["v1", "routines"]
     package static let skills = ["v1", "skills"]
     package static let personalSkills = ["v1", "me", "skills"]
-    package static let integrations = ["v1", "integrations"]
     package static let connectors = ["v1", "connectors"]
     package static let runners = ["v1", "runners"]
 }
@@ -479,38 +478,6 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The company's MCP connectors (`GET /v1/integrations`, WIRE.md 4p): their secrets' values are never sent.
-public struct Integrations: Codable, Equatable, Sendable {
-    public let integrations: [Integration]
-
-    public init(integrations: [Integration]) {
-        self.integrations = integrations
-    }
-}
-
-/// An integration as Configure lists it: its name, how an agent reaches it, and whether it is on.
-public struct Integration: Codable, Equatable, Sendable, Identifiable {
-    /// How an agent reaches it: a command its sandbox runs, or an address over HTTP.
-    public enum Kind: String, Sendable {
-        case mcpStdio = "mcp_stdio"
-        case mcpHTTP = "mcp_http"
-    }
-
-    public let id: String
-    public let slug: String
-    public let name: String
-    public let kind: Open<Kind>
-    public let enabled: Bool
-
-    public init(id: String, slug: String, name: String, kind: Open<Kind>, enabled: Bool) {
-        self.id = id
-        self.slug = slug
-        self.name = name
-        self.kind = kind
-        self.enabled = enabled
-    }
-}
-
 /// The company's connectors and those of the channels the caller belongs to (`GET /v1/connectors`, WIRE.md 4y): never a person's own,
 /// and never a credential.
 public struct Connectors: Codable, Equatable, Sendable {
@@ -521,7 +488,7 @@ public struct Connectors: Codable, Equatable, Sendable {
     }
 }
 
-/// A connector (WIRE.md 4y, 4x) as Integrations lists it: its name, what it reaches (its provider), whose it is (the company's or a
+/// A connector (WIRE.md 4y, 4x) as Connectors lists it: its name, what it reaches (its provider), whose it is (the company's or a
 /// channel's, and which channel), where it stands, and why its last check failed, where one did.
 public struct Connector: Codable, Equatable, Sendable, Identifiable {
     /// What it reaches: an HTTP API through the host, Google Workspace or Microsoft 365 by OAuth, or an MCP server over HTTP.
@@ -630,11 +597,12 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// What a `foundations.changed` tells (WIRE.md 4p, 4zr): that a routine, a skill, an integration, an agent's offer or a connector was
-/// made, changed or deleted, and which one, so a list of that kind is read again.
+/// What a `foundations.changed` tells (WIRE.md 4p, 4zr): that a routine, a skill, an agent's offer or a connector was made, changed or
+/// deleted, and which one, so a list of that kind is read again. Any other kind (a legacy integration's among them) is unknown, and
+/// reads nothing.
 public struct FoundationChange: Codable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case routine, skill, integration, agent, connector
+        case routine, skill, agent, connector
     }
 
     public let kind: Open<Kind>
@@ -716,12 +684,6 @@ extension Endpoint where Response == Skills {
     /// The caller's own personal skills (`GET /v1/me/skills`, WIRE.md 4x, W2).
     public static var personalSkills: Self {
         Self(.get, Route.personalSkills)
-    }
-}
-
-extension Endpoint where Response == Integrations {
-    public static var integrations: Self {
-        Self(.get, Route.integrations)
     }
 }
 

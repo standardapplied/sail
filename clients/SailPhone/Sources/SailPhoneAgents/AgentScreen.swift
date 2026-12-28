@@ -138,7 +138,7 @@ struct AgentScreen: View {
     @ViewBuilder private func runs(_ runs: AgentPageModel.Runs) -> some View {
         switch runs {
         case .reading:
-            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: "Reading its runs") { runsArrived = true }
+            TouchLoader(Array(repeating: .page(glyph: true), count: 3), waitsOn: AgentWords.waitingOn, said: AgentWords.readingRuns) { runsArrived = true }
                 .padding(.horizontal, Look.Space.xl)
         case let .failed(words, again):
             VStack(alignment: .leading, spacing: Look.Space.xs) {
@@ -171,8 +171,8 @@ struct AgentScreen: View {
 
     private var gone: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
-            Text("This agent is gone").sailText(.label).foregroundStyle(Color(look.text))
-            Text("It was deleted, or it lives in a channel you left.").sailText(.small).foregroundStyle(Color(look.textSecondary))
+            Text(AgentWords.gone).sailText(.label).foregroundStyle(Color(look.text))
+            Text(AgentWords.goneSaid).sailText(.small).foregroundStyle(Color(look.textSecondary))
         }
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xxl)

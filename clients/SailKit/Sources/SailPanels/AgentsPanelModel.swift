@@ -114,6 +114,86 @@ public struct AgentsFacts: Equatable, Sendable {
     }
 }
 
+/// What the person may do, as the server says it of their sign-in (`whoami.capabilities`): change the company (an admin), and write at
+/// all (a viewer may not). A client gates what it offers on these, never on a role it maps to powers itself. The Mac and the phone read
+/// it alike.
+public struct AgentsStanding: Equatable, Sendable {
+    public var admin: Bool
+    public var writes: Bool
+    /// Why the sign-in's capabilities could not be read: nothing is offered, and the page says why.
+    public var unread: String?
+
+    public init(admin: Bool, writes: Bool, unread: String? = nil) {
+        self.admin = admin
+        self.writes = writes
+        self.unread = unread
+    }
+
+    /// Of `whoami`: nothing it does not name; a person not read yet may do nothing.
+    public init(_ whoami: Whoami?) {
+        let capabilities = whoami?.capabilities ?? []
+        admin = capabilities.contains(.known(.admin))
+        writes = capabilities.contains(.known(.write))
+    }
+
+    /// Of a sign-in whose capabilities could not be read, saying why in `words`.
+    public static func unread(_ words: String) -> Self {
+        Self(admin: false, writes: false, unread: words)
+    }
+
+    /// Why the person's standing could not be read, as a page says it: "Sail can’t check what you may change. Not reachable."
+    public var unreadSaid: String? {
+        unread.map { AgentWords.standingUnread + " " + $0 }
+    }
+}
+
+extension AgentsFacts {
+    /// What the agents' pages are drawn from, as `store` holds it now, for the person standing as `standing`, as of `now`: the page of
+    /// agent `page` where one shows (whose desk is looked up whether it works or not), else the Agents page; each routine's first
+    /// schedule from `schedules`, which keeps them until the routines change. The Mac and the phone draw from this one reading.
+    @MainActor
+    public init(store: SessionStore, standing: AgentsStanding, page: String?, schedules: inout ScheduleBook, now: Date) {
+        self.init()
+        let list = store.companyAgents?.list
+        agents = list
+        agentsFailed = store.companyAgents.flatMap { if case let .failed(error) = $0 { error } else { nil } }
+        routines = store.routines?.value
+        routinesFailed = store.routines?.failure
+        me = store.me
+        (admin, writes, standingUnread) = (standing.admin, standing.writes, standing.unreadSaid)
+        self.now = now
+        let company = list?.companyAgents ?? []
+        desks = Self.desks(of: company, in: store.threads, page: page)
+        names = Self.waitedOn(company, me: store.me?.person.id, members: store.members)
+        self.schedules = schedules.words(for: routines, calendar: calendar)
+        for routine in store.agentWrites.keys {
+            if let outcome = store.outcome(ofAgent: routine) { outcomes[routine] = outcome }
+        }
+        companyHold = store.companyHold
+    }
+
+    /// The desks a page draws, by thread: of the agents that keep one and work, or of agent `page` whose page shows, from their own
+    /// channel's threads as held.
+    public static func desks(of agents: [CompanyRoutineAgent], in threads: [String: [ChannelThread]], page: String?) -> [String: ChannelThread] {
+        var desks: [String: ChannelThread] = [:]
+        for agent in agents where agent.threadID != nil && (page == agent.id || agent.status == .known(.working)) {
+            if let desk = threads[agent.channelID]?.first(where: { $0.id == agent.threadID }) { desks[desk.id] = desk }
+        }
+        return desks
+    }
+
+    /// The names of the people another person's agent waits on to sign in, by id, from its channel's members as held; never the
+    /// person's own (`me`), whose wait is theirs to answer.
+    public static func waitedOn(_ agents: [CompanyRoutineAgent], me: String?, members: [String: [Member]]) -> [String: String] {
+        var names: [String: String] = [:]
+        for agent in agents {
+            guard let owner = agent.needsSignInBy, owner != me else { continue }
+            if let name = members[agent.channelID]?.first(where: { $0.id == owner })?.name { names[owner] = name }
+        }
+        return names
+    }
+}
+
 /// How an agent's tile is drawn: a company agent's letters, or a coding agent's program mark.
 public enum AgentFace: Equatable, Sendable {
     case company(String)

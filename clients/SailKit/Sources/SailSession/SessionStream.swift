@@ -363,7 +363,6 @@ extension SessionStore {
             return switch try change.object(FoundationChange.self).kind {
             case .known(.routine): .routines
             case .known(.skill): .skills
-            case .known(.integration): .integrations
             case .known(.agent): .agents
             case .known(.connector): .connectors
             case .unknown: []

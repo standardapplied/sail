@@ -25,14 +25,17 @@ public struct FoundationPage: Equatable, Sendable {
         public let glyph: StatusGlyph?
         /// It opens a page of its own.
         public let opens: Bool
+        /// It waits on the person (a connector whose sign-in lapsed): its note is what they must do, and the Mac says Needs you.
+        public let needsYou: Bool
 
-        public init(id: String, title: String, detail: String?, note: String?, glyph: StatusGlyph? = nil, opens: Bool = false) {
+        public init(id: String, title: String, detail: String?, note: String?, glyph: StatusGlyph? = nil, opens: Bool = false, needsYou: Bool = false) {
             self.id = id
             self.title = title
             self.detail = detail
             self.note = note
             self.glyph = glyph
             self.opens = opens
+            self.needsYou = needsYou
         }
 
         /// What VoiceOver says of it.
@@ -182,7 +185,8 @@ public struct FoundationPage: Equatable, Sendable {
         let reached = provider.caseInsensitiveCompare(connector.name) == .orderedSame ? nil : provider
         let parts = [reached, channel.map { "# " + $0 }].compactMap(\.self)
         let detail = parts.isEmpty ? nil : parts.joined(separator: FoundationWords.between)
-        return Row(id: connector.id, title: connector.name, detail: detail, note: FoundationWords.status(connector.status))
+        let note = FoundationWords.status(connector.status)
+        return Row(id: connector.id, title: connector.name, detail: detail, note: note, needsYou: connector.status == .known(.needsReauth))
     }
 
     /// A text's first line, or nil where it says nothing.

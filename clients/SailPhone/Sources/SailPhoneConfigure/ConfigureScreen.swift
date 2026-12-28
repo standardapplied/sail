@@ -60,15 +60,7 @@ struct ConfigureScreen: View {
 
     /// What the page is drawn from, as the store holds it now.
     static func facts(_ store: SessionStore, standing: AgentsStanding) -> ConfigureFacts {
-        var facts = ConfigureFacts()
-        facts.foundations = store.foundations
-        facts.me = store.me
-        facts.agents = store.companyAgents
-        facts.admin = standing.admin
-        facts.writes = standing.writes
-        facts.standingUnread = standing.unread.map { AgentWords.standingUnread + " " + $0 }
-        facts.companyHold = store.companyHold
-        return facts
+        ConfigureFacts(store: store, standing: standing)
     }
 
     private func content(_ panel: ConfigurePanelModel) -> some View {

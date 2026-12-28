@@ -27,6 +27,11 @@ public enum AgentWords {
     public static let routineUnread = "Sail can’t read its owner, schedule or spend."
     public static let standingUnread = "Sail can’t check what you may change."
     public static let viewAgent = "View agent", pauseAllFailed = "Pause all agents did not take."
+    /// What an act's button says while the person's write is on its way.
+    public static let resuming = "Resuming", pausing = "Pausing", starting = "Starting"
+    public static let pausingAll = "Pausing all agents", resumingAll = "Resuming all"
+    /// This agent is no longer among the person's: what its page says in its place.
+    public static let gone = "This agent is gone", goneSaid = "It was deleted, or it lives in a channel you left."
 
     /// Why Run now is not offered while a channel's agents are paused: "Agents in # app are paused".
     public static func channelHeld(_ channel: String?) -> String {
@@ -45,7 +50,7 @@ public enum AgentWords {
         "Sign in to \(harness) to use it in your threads"
     }
     public static let waitingOn = "Waiting for the server"
-    public static let reading = "Reading the agents"
+    public static let reading = "Reading the agents", readingRuns = "Reading its runs"
 
     /// What runs a company agent, as its page names its kind: "Company agent · Claude Code", "Company agent · Sail".
     public static func kind(runtime: String, harness named: String?) -> String {

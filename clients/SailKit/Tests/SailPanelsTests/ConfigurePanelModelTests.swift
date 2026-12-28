@@ -61,7 +61,7 @@ import Testing
         #expect(ConfigurePanelModel.Page.compute.foundations == [.runners] && ConfigurePanelModel.Page.compute.changed == .runners)
         #expect(ConfigurePanelModel.Page.allCases.map(\.title) == ["Compute", "Skills", "Connectors"])
         #expect(ConfigurePanelModel.Page.allCases.map(\.listed) == ["machines", "skills", "connectors"], "what a page's loader and failure name")
-        #expect(ConfigurePanelModel.Page.allCases.map(\.symbol) == [.computer, .skill, .integration])
+        #expect(ConfigurePanelModel.Page.allCases.map(\.symbol) == [.computer, .skill, .connector])
     }
 
     @Test func theDaysSpendIsSaidAgainstItsCapWithTheShareSpent() throws {
