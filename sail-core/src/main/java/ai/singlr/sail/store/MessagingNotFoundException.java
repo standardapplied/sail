@@ -114,4 +114,8 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException knowledgeRevision() {
     return new MessagingNotFoundException("Knowledge revision not found.");
   }
+
+  public static MessagingNotFoundException template(String slug) {
+    return new MessagingNotFoundException("Template '" + slug + "' was not found.");
+  }
 }

@@ -90,6 +90,11 @@ final class IncusComputers implements ComputerMaker {
   }
 
   @Override
+  public boolean localAvailable() {
+    return LocalComputeHost.isLocalIncusReady(shell);
+  }
+
+  @Override
   public boolean hasProject(String project) {
     return catalog.findByName(project).isPresent();
   }

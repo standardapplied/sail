@@ -96,20 +96,38 @@ final class TurnComputers implements ComputerDoors {
 
   @Override
   public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
-    return computers.start(personId, threadId, null);
+    return computers.start(personId, threadId, null, null);
   }
 
   @Override
   public void requireUsableRunner(String personId, String runnerId) {
-    if (runnerId != null) {
-      stores.runners().requireUsableBy(personId, runnerId);
+    if (runnerId == null) {
+      return;
     }
+    if (RunnerStore.LOCAL_RUNNER_ID.equals(runnerId)) {
+      if (!maker.localAvailable()) {
+        throw new MessagingConflictException("Local Incus is not available on this server.");
+      }
+      return;
+    }
+    stores.runners().requireUsableBy(personId, runnerId);
   }
 
   @Override
-  public Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
+  public Positioned<ComputerStore.Begun> start(
+      String personId, String threadId, String runnerId, Boolean keepAlive) {
     requireUsableRunner(personId, runnerId);
-    return computers.start(personId, threadId, runnerId);
+    return computers.start(personId, threadId, runnerId, keepAlive);
+  }
+
+  @Override
+  public Positioned<Map<String, Object>> setKeepAlive(
+      String personId, String threadId, boolean keepAlive) {
+    var updated = stores.computers().setKeepAlive(personId, threadId, keepAlive);
+    return new Positioned<>(
+        ai.singlr.sail.store.MessagingObjects.ownComputerObject(
+            updated.value().computer(), updated.value().reason(), updated.value().ended()),
+        updated.seq());
   }
 
   @Override

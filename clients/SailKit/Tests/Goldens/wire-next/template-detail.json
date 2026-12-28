@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/templates/backend"
+  },
+  "response": {
+    "body": {
+      "agents_found": [
+        "claude-code",
+        "codex",
+        "antigravity"
+      ],
+      "changed": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "by": "fde_00000000000000000000000000000001"
+      },
+      "channels": [],
+      "computer": {
+        "cpu": 4,
+        "disk": "50GB",
+        "memory": "8GB"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "description": "Shared Java + Postgres engineering environment.",
+      "is_default": false,
+      "may": {
+        "change": true,
+        "template": true
+      },
+      "name": "Backend Services",
+      "repositories": [
+        {
+          "path": "backend",
+          "url": "https://github.com/acme/backend.git"
+        }
+      ],
+      "schema_version": 1,
+      "slug": "backend",
+      "tag": "6514c668f00d",
+      "template": {
+        "stale": false,
+        "state": "unavailable"
+      },
+      "updated_at": "2026-11-11T09:00:00.656Z"
+    },
+    "headers": {
+      "seq": "2"
+    },
+    "status": 200
+  }
+}

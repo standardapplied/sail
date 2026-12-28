@@ -24,6 +24,54 @@ public final class ActiveChannelThreads {
 
   private static final int HYDRATE_BATCH_SIZE = 200;
 
+  /**
+   * Caller's own threads with a present (starting, running, or stopped) sandbox, paired with each
+   * channel's {@code agents_paused} flag in column 50. Drives from {@code
+   * idx_thread_computers_present}.
+   */
+  static final String TERMINAL_THREADS_SQL =
+      MessagingAccess.threadsQuery(
+          """
+          FROM (SELECT h0.thread_id
+                FROM thread_computers h0
+                CROSS JOIN threads t0 ON t0.id = h0.thread_id
+                WHERE h0.state IN ('starting', 'running', 'stopped') AND t0.owner_id = ?2) owned
+          CROSS JOIN threads t ON t.id = owned.thread_id
+          JOIN channels c
+            ON c.id = t.channel_id AND c.archived_at IS NULL
+          JOIN channel_members m
+            ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
+          LEFT JOIN thread_turns u
+            ON u.thread_id = t.id AND u.ended_at IS NULL
+          LEFT JOIN thread_tasks k
+            ON k.thread_id = t.id
+          LEFT JOIN thread_computers h
+            ON h.thread_id = t.id
+          LEFT JOIN thread_reads r
+            ON r.thread_id = t.id AND r.person_id = ?2
+          """
+              + TemplateCurrent.OF_A_COMPUTER,
+          ", s.agents_paused",
+          ", (c.agents_paused != 0 OR (SELECT agents_paused FROM catalog) != 0) AS agents_paused",
+          "1 = 1",
+          "");
+
+  /**
+   * Caller's own threads across active channels holding a present sandbox ({@code starting}, {@code
+   * running}, or {@code stopped}), paired with each thread's channel {@code agents_paused} flag.
+   */
+  public static Positioned<List<ThreadStore.ActiveThread>> terminalThreads(
+      ThreadStore threads, String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return threads.db.read(
+        () -> {
+          var position = threads.streamLog.position();
+          var rows =
+              threads.db.query(TERMINAL_THREADS_SQL, ThreadStore::mapActiveThread, null, personId);
+          return new Positioned<>(List.copyOf(rows), position);
+        });
+  }
+
   /** Cap on server-computed cross-channel {@code unread_threads} counts (X1). */
   static final int UNREAD_THREADS_COUNT_CAP = 1_000;
 

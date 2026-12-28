@@ -305,10 +305,14 @@ public final class RoutineDeskThread {
   static ThreadStore.Thread mapThread(Sqlite.Row row) {
     var baseComputer =
         TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 21), row.text(43));
-    var computer =
+    var withFiles =
         baseComputer == null || row.isNull(48)
             ? baseComputer
             : baseComputer.withChangedFiles((int) row.integer(48));
+    var computer =
+        withFiles == null || row.isNull(49)
+            ? withFiles
+            : withFiles.withKeepAlive(row.integer(49) != 0);
     return new ThreadStore.Thread(
         row.text(0),
         row.text(1),

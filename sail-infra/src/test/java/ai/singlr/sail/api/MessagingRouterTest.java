@@ -838,6 +838,7 @@ class MessagingRouterTest {
           "POST /v1/agents/{harness}/sign-in/{id}/code",
           "DELETE /v1/agents/{harness}/sign-in/{id}",
           "GET /v1/threads/{thread}/computer",
+          "PATCH /v1/threads/{thread}/computer",
           "POST /v1/threads/{thread}/computer:start",
           "POST /v1/threads/{thread}/computer:stop",
           "GET /v1/threads/{thread}/computer/holdings",
@@ -1007,6 +1008,14 @@ class MessagingRouterTest {
     positioned(asked, "POST", inThread + ":reopen", thread + ":reopen", ada, null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
     positioned(asked, "PATCH", inChannel, channel, ada, Map.of("default_agent", "claude-code"));
+    fixture.addProject("app2", List.of("claude-code", "codex"));
+    positioned(
+        asked,
+        "PUT",
+        inChannel + "/template",
+        channel + "/template",
+        ada,
+        Map.of("template", "app2"));
     positioned(
         asked,
         "PUT",

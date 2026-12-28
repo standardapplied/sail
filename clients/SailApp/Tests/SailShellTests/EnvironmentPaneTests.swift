@@ -62,7 +62,7 @@ import Testing
         #expect(facts.template == .init(rows: [.init("Version", "v3"), .init("Saved by", "Ada Lovelace"), .init("Saved", "Today at 08:30"), .init("Note", "Added the toolchain.")]))
         #expect(facts.agents == ["Claude Code", "Codex"] && facts.changes)
         let heads = try #require(bench.view.environment.page.column).blocks.compactMap { $0.view as? SectionHead }
-        #expect(heads.map(\.name.stringValue) == ["REPOSITORIES", "SANDBOX", "TEMPLATE", "AGENTS"] && heads.map { $0.actions.map(\.title) } == [["Change"], ["Change"], [], []])
+        #expect(heads.map(\.name.stringValue) == ["REPOSITORIES", "SIZE", "TEMPLATE", "AGENTS"] && heads.map { $0.actions.map(\.title) } == [["Change"], ["Change"], [], []])
         #expect(bench.view.pick(.threads) && bench.store.environment == nil && bench.view.environment.isHidden)
     }
 

@@ -215,12 +215,14 @@ final class MessagingEndpoints {
                     body.mentions(),
                     body.agent(),
                     body.crossChannelScope(),
-                    body.refs()),
+                    body.refs(),
+                    body.template()),
             made -> made.value().id());
     var result = started.answer();
     turns
         .computers()
-        .startRequestedIfCreated(personId, result.value().id(), body.runnerId(), result.created());
+        .startRequestedIfCreated(
+            personId, result.value().id(), body.runnerId(), body.keepAlive(), result.created());
     if (!result.value().agents().isEmpty()) {
       turns.posted(result.value().id(), personId, false);
     }

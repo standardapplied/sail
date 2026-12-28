@@ -82,7 +82,12 @@ public final class ComputerStore {
    * title} the thread's, which names a computer it makes in its owner's Workspaces list.
    */
   public record Job(
-      String threadId, String ownerId, String title, ThreadStore.Computer computer, long attempt) {}
+      String threadId,
+      String ownerId,
+      String title,
+      ThreadStore.Computer computer,
+      long attempt,
+      boolean pinLocal) {}
 
   /**
    * A running or stopped computer as the lifecycle decides it: whether its thread's agent has a
@@ -184,14 +189,16 @@ public final class ComputerStore {
 
   private static final String FOUND_SQL =
       """
-      SELECT COALESCE(e.project, dt.project),
+      SELECT COALESCE(t.template, e.project, dt.project),
              COALESCE(
-                 e.template_current,
-                 CASE WHEN e.channel_id IS NULL THEN dt.template_current END),
+                 tp.template_current,
+                 CASE WHEN t.template IS NULL THEN e.template_current END,
+                 CASE WHEN t.template IS NULL AND e.channel_id IS NULL THEN dt.template_current END),
              h.reason, h.ended_verb, h.ended_reason, h.runner_id
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
+      LEFT JOIN templates tp ON tp.slug = COALESCE(t.template, e.project, dt.project)
       LEFT JOIN thread_computers h ON h.thread_id = t.id
       WHERE t.id = ?1""";
 
@@ -232,26 +239,34 @@ public final class ComputerStore {
       """
       INSERT INTO thread_computers
           (thread_id, project, workspace, state, template_version, reason, shared, since, attempt,
-           runner_id)
-      VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1, ?7)
+           runner_id, keep_alive, pin_local)
+      VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1, ?7, COALESCE(?8, 0), ?9)
       ON CONFLICT (thread_id) DO UPDATE SET
           project = excluded.project, workspace = excluded.workspace, state = 'starting',
           template_version = excluded.template_version, reason = NULL,
           ended_verb = NULL, ended_reason = NULL, shared = excluded.shared,
           since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL,
-          runner_id = excluded.runner_id, changed_files = NULL
+          runner_id = excluded.runner_id, changed_files = NULL,
+          keep_alive = CASE WHEN ?8 IS NOT NULL THEN ?8
+                            WHEN thread_computers.state = 'gone' THEN 0
+                            ELSE thread_computers.keep_alive END,
+          pin_local = CASE WHEN ?9 = 1 THEN 1
+                           WHEN thread_computers.state = 'gone' THEN 0
+                           WHEN excluded.runner_id IS NOT NULL THEN 0
+                           ELSE thread_computers.pin_local END
       RETURNING attempt,
                 CASE WHEN runner_id IS NULL THEN NULL
                      ELSE COALESCE(
                          (SELECT json_object('id', rn.id, 'name', rn.name, 'kind', rn.kind)
                           FROM runners rn WHERE rn.id = runner_id),
                          json_object('id', runner_id))
-                END""";
+                END,
+                keep_alive""";
 
   private static final String ROW_SQL =
       """
       SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.owner_id, h.attempt, t.title, %s, h.changed_files
+             %s, t.owner_id, h.attempt, t.title, %s, h.changed_files, h.keep_alive, h.pin_local
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
@@ -268,7 +283,11 @@ public final class ComputerStore {
           template_version = COALESCE(?6, template_version),
           kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END,
           runner_id = CASE WHEN ?3 = 'gone' THEN NULL ELSE runner_id END,
-          changed_files = CASE WHEN ?3 = 'gone' THEN NULL ELSE changed_files END
+          changed_files = CASE WHEN ?3 = 'gone' THEN NULL ELSE changed_files END,
+          keep_alive = CASE WHEN ?3 = 'gone' THEN 0 ELSE keep_alive END,
+          pin_local = CASE WHEN ?3 = 'gone' THEN 0
+                           WHEN ?3 = 'running' AND runner_id IS NULL THEN 1
+                           ELSE pin_local END
       WHERE thread_id = ?1 AND state = ?2 AND (?7 IS NULL OR attempt = ?7)""";
 
   private static final String RECORD_ENDED_SQL =
@@ -303,7 +322,8 @@ public final class ComputerStore {
              (SELECT MAX(u.ended_at) FROM thread_turns u WHERE u.thread_id = h.thread_id),
              k.stage, k.stage_at,
              %s,
-             %s
+             %s,
+             h.keep_alive
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
@@ -316,20 +336,14 @@ public final class ComputerStore {
               TemplateCurrent.RUNNER_REF_SQL,
               TemplateCurrent.OF_A_COMPUTER);
 
-  /**
-   * Every computer of its own a thread of channel {@code ?1} has, but one gone: the columns {@link
-   * ThreadStore.Computer#map} reads from 1, the template's current version among them, after its
-   * thread's id, then who reads the thread (its channel, visibility and a restricted one's
-   * participants), as {@link #tell} reads them.
-   */
-  private static final String OF_A_CHANNEL_SQL =
+  private static final String OF_A_PROJECT_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.channel_id, t.visibility, %s, %s, h.changed_files
+             %s, t.channel_id, t.visibility, %s, %s, h.changed_files, h.keep_alive
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
-      WHERE t.channel_id = ?1 AND e.project = h.project AND h.shared = 0 AND h.state <> 'gone'
+      WHERE h.project = ?1 AND h.shared = 0 AND h.state <> 'gone'
       ORDER BY h.thread_id"""
           .formatted(
               TemplateCurrent.COLUMN,
@@ -389,20 +403,49 @@ public final class ComputerStore {
       int cap,
       boolean mayMake,
       String requestedRunnerId) {
+    return begin(personId, threadId, names, cap, mayMake, requestedRunnerId, null);
+  }
+
+  /**
+   * Begins making or starting thread {@code threadId}'s computer for its owner {@code personId},
+   * optionally pinning to {@code requestedRunnerId} ({@code "local"} targets local Incus with
+   * {@code runner_id = NULL}) and optionally setting {@code keepAlive}.
+   */
+  public Positioned<Begun> begin(
+      String personId,
+      String threadId,
+      List<String> names,
+      int cap,
+      boolean mayMake,
+      String requestedRunnerId,
+      Boolean keepAlive) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     if (names.isEmpty()) {
       throw new IllegalArgumentException("A computer needs a name.");
     }
+    var storedRunnerId = "local".equals(requestedRunnerId) ? null : requestedRunnerId;
+    var keepAliveParam = keepAlive == null ? null : (keepAlive ? 1 : 0);
     return db.transaction(
         () -> {
           var owned =
               owned(personId, threadId, "Only this thread's owner starts its computer.", false);
           var held = owned.computer();
           if (held != null && held.state().up()) {
-            if (requestedRunnerId != null && !requestedRunnerId.equals(owned.runnerId())) {
+            if (requestedRunnerId != null && !Objects.equals(storedRunnerId, owned.runnerId())) {
               throw new MessagingConflictException(
                   "This thread's computer is already assigned to another runner.");
+            }
+            if (keepAlive != null && held.keepAlive() != keepAlive) {
+              db.execute(
+                  "UPDATE thread_computers SET keep_alive = ?2"
+                      + " WHERE thread_id = ?1 AND state <> 'gone'",
+                  threadId,
+                  keepAliveParam);
+              var updated =
+                  db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId).orElseThrow();
+              tell(threadId, updated, clock.instant());
+              return new Positioned<>(new Begun(updated, false, 0L), position());
             }
             return new Positioned<>(new Begun(held, false, 0L), position());
           }
@@ -410,7 +453,9 @@ public final class ComputerStore {
           if (!again && !mayMake) {
             throw new Changed();
           }
-          if (again && requestedRunnerId != null && !requestedRunnerId.equals(owned.runnerId())) {
+          if (again
+              && requestedRunnerId != null
+              && !Objects.equals(storedRunnerId, owned.runnerId())) {
             throw new MessagingConflictException(
                 "This thread's computer already lives on another runner; delete it first to move"
                     + " it.");
@@ -427,19 +472,23 @@ public final class ComputerStore {
           var now = clock.instant();
           var version = again ? held.templateVersion() : null;
           var current = again ? held.templateCurrent() : owned.templateCurrent();
-          var runnerId = again ? owned.runnerId() : requestedRunnerId;
-          record BegunRow(long attempt, String runnerJson) {}
+          var runnerId = again ? owned.runnerId() : storedRunnerId;
+          var pinLocal =
+              "local".equals(requestedRunnerId) || (again && owned.runnerId() == null) ? 1 : 0;
+          record BegunRow(long attempt, String runnerJson, boolean keepAlive) {}
           var begunRow =
               db.queryOne(
                       BEGIN_SQL,
-                      row -> new BegunRow(row.integer(0), row.text(1)),
+                      row -> new BegunRow(row.integer(0), row.text(1), row.integer(2) != 0),
                       threadId,
                       project,
                       name,
                       version,
                       shared ? 1 : 0,
                       now,
-                      runnerId)
+                      runnerId,
+                      keepAliveParam,
+                      pinLocal)
                   .orElseThrow();
           var computer =
               TemplateCurrent.withRunnerJson(
@@ -454,11 +503,53 @@ public final class ComputerStore {
                       null,
                       null,
                       null,
-                      0),
+                      0,
+                      begunRow.keepAlive()),
                   begunRow.runnerJson());
           tell(threadId, computer, now);
           CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
           return new Positioned<>(new Begun(computer, true, begunRow.attempt()), position());
+        });
+  }
+
+  /**
+   * Toggles {@code keep_alive} on {@code threadId}'s present sandbox for its owner {@code
+   * personId}, emitting {@code computer.changed} only when the value actually changes.
+   */
+  public Positioned<Owned> setKeepAlive(String personId, String threadId, boolean keepAlive) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.transaction(
+        () -> {
+          var owned =
+              owned(personId, threadId, "Only this thread's owner changes its computer.", true);
+          var held = owned.computer();
+          if (held == null || !held.present()) {
+            throw new MessagingConflictException(
+                "This thread has no computer yet: Start computer creates one.");
+          }
+          var flag = keepAlive ? 1 : 0;
+          db.execute(
+              "UPDATE thread_computers SET keep_alive = ?2"
+                  + " WHERE thread_id = ?1 AND state <> 'gone' AND keep_alive <> ?2",
+              threadId,
+              flag);
+          var updated = held;
+          if (db.changes() > 0) {
+            updated = db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId).orElseThrow();
+            tell(threadId, updated, clock.instant());
+          }
+          return new Positioned<>(
+              new Owned(
+                  owned.threadId(),
+                  owned.project(),
+                  owned.templateCurrent(),
+                  owned.ownerId(),
+                  updated,
+                  owned.reason(),
+                  owned.ended(),
+                  owned.runnerId()),
+              position());
         });
   }
 
@@ -484,7 +575,8 @@ public final class ComputerStore {
                             row.text(7),
                             row.text(9),
                             mapRowComputer(row),
-                            row.integer(8)),
+                            row.integer(8),
+                            row.integer(13) != 0),
                     threadId)
                 .filter(job -> job.computer().state() == State.STARTING));
   }
@@ -733,23 +825,23 @@ public final class ComputerStore {
   }
 
   /**
-   * Channel {@code channelId}'s template has another current version (V5 rule 16), in the caller's
-   * transaction: each computer of its own a thread of the channel has says it, so each is told
-   * again at {@code at} ({@code computer.changed}), in one read of them all.
+   * Template {@code project}'s current version moved: tells every non-gone computer cloned from it
+   * across all channels in one query.
    */
-  static void templateMoved(Sqlite db, StreamLog streamLog, String channelId, Instant at) {
+  static void templateMovedForProject(Sqlite db, StreamLog streamLog, String project, Instant at) {
     record Moved(StreamLog.Audience audience, ThreadStore.Computer computer) {}
     db.query(
-            OF_A_CHANNEL_SQL,
+            OF_A_PROJECT_SQL,
             row ->
                 new Moved(
                     audience(row, 8, row.text(0)),
                     withChangedFiles(
-                        TemplateCurrent.withRunnerJson(
-                            ThreadStore.Computer.map(row, 1), row.text(11)),
-                        row,
-                        12)),
-            channelId)
+                            TemplateCurrent.withRunnerJson(
+                                ThreadStore.Computer.map(row, 1), row.text(11)),
+                            row,
+                            12)
+                        .withKeepAlive(row.integer(13) != 0)),
+            project)
         .forEach(
             moved ->
                 streamLog.append(
@@ -777,8 +869,12 @@ public final class ComputerStore {
   }
 
   private static ThreadStore.Computer mapRowComputer(Sqlite.Row row) {
-    return withChangedFiles(
-        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 0), row.text(10)), row, 11);
+    var base =
+        withChangedFiles(
+            TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 0), row.text(10)),
+            row,
+            11);
+    return base == null ? null : base.withKeepAlive(row.integer(12) != 0);
   }
 
   private static ThreadStore.Computer withChangedFiles(
@@ -787,10 +883,11 @@ public final class ComputerStore {
   }
 
   private static Tended mapTended(Sqlite.Row row) {
+    var computer = TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 2), row.text(14));
     return new Tended(
         row.text(0),
         row.text(1),
-        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 2), row.text(14)),
+        computer == null ? null : computer.withKeepAlive(row.integer(15) != 0),
         row.integer(9) != 0,
         row.isNull(10) ? null : row.instant(10),
         row.isNull(11) ? null : Task.Stage.of(row.text(11)).orElseThrow(),

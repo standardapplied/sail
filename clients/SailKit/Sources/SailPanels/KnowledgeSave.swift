@@ -1,22 +1,44 @@
 import Foundation
 import SailAPI
 
+/// Someone else's write the person was told of, where a write of theirs was refused for its revision: what is said, who wrote (by name
+/// where the server gives one), the revisions their change spans, from the one the person was shown to the one the file is at, whether
+/// it changed the file's words (See their change is offered only then), and where the file is now, where it was read again.
+public struct KnowledgeNotice: Equatable, Sendable {
+    public let words: String
+    public let who: String?
+    public let from: Int
+    public let to: Int
+    public let changesWords: Bool
+    public let now: String?
+
+    init(words: String, who: String?, from: Int, to: Int, changesWords: Bool = true, now: String? = nil) {
+        self.words = words
+        self.who = who
+        self.from = from
+        self.to = to
+        self.changesWords = changesWords
+        self.now = now
+    }
+
+    /// Someone else's write between the revision the person was shown (`shown`, the file then at `path`) and their restore or rename
+    /// (WIRE.md 4zy, AC1, AC6), said from the file read again since (`now`): moved or renamed where its path is another, else changed;
+    /// its words changed where the diff between says so (`changed`; where that could not be read, See their change is offered and the
+    /// diff says what it can). Nothing is guessed where the file was not read again.
+    static func looking(_ conflict: KnowledgeConflict, shown: Int, path: String, now: KnowledgeFile?, changed: Bool?) -> KnowledgeNotice {
+        let who = conflict.updatedByName
+        let moved = now.map(\.path).flatMap { (at: String) -> String? in at.utf8.elementsEqual(path.utf8) ? nil : at }
+        let words = moved.map { (at: String) -> String in KnowledgeWords.moved(by: who, from: path, to: at) } ?? KnowledgeWords.changedWhileLooking(who)
+        return KnowledgeNotice(words: words, who: who, from: shown, to: conflict.currentRevision, changesWords: changed ?? true, now: now?.path)
+    }
+}
+
 /// The editor of one knowledge file (WIRE.md 4zu): the words it was read as, exactly as stored (``Endpoint/exactKnowledgeFile(_:)``,
 /// WIRE.md 4zw AA6), at which revision (0 for a file not there yet); what the person typed (whether they typed is a flag, never a
 /// compare of the whole text); and where a save stands. A save sends the words whole, so every byte the person did not touch goes back
 /// as it was read, and the revision they were read at, so someone else's write between is never written over unseen: the server refuses
 /// it (`409`), the person's words stay, and the notice says who changed it, with their change to see.
 public struct KnowledgeDraft: Equatable, Sendable {
-    /// Someone else's write the person was told of.
-    public struct Notice: Equatable, Sendable {
-        public let words: String
-        /// Who wrote, by name where the server gives one.
-        public let who: String?
-        /// The revisions their change spans: from the one the person read to the one the file is at.
-        public let from: Int
-        public let to: Int
-    }
-
     public enum Step: Equatable, Sendable {
         case editing
         case saving
@@ -60,7 +82,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
     /// The person typed since the last read or save.
     public private(set) var edited = false
     public private(set) var step = Step.editing
-    public private(set) var notice: Notice?
+    public private(set) var notice: KnowledgeNotice?
     /// The server's words, or the editor's, for a save that did not take otherwise.
     public private(set) var refusal: String?
 
@@ -130,7 +152,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
             return
         }
         let who = conflict.updatedByName
-        notice = Notice(words: KnowledgeWords.changedWhileEditing(who), who: who, from: revision, to: conflict.currentRevision)
+        notice = KnowledgeNotice(words: KnowledgeWords.changedWhileEditing(who), who: who, from: revision, to: conflict.currentRevision)
     }
 
     /// The save was refused otherwise, in `words`.
@@ -205,26 +227,45 @@ public struct KnowledgeRowDraft: Equatable, Sendable {
 }
 
 /// A knowledge file's rename, asked by its name in its folder (WIRE.md 4zw, AA2): the name typed, the path it makes there (``KnowledgeName``
-/// rules, the file's own kind kept where it names none), sent only where that is a new path the server would take; busy while it goes; the
-/// server's words kept where it is refused, and let go once typed again.
+/// rules, the file's own kind kept where it names none), sent only where that is a new path the server would take, over the revision the
+/// person was shown; busy while it goes; the server's words kept where it is refused, and let go once typed again. Refused for its
+/// revision (4zy, AC6), the notice says who changed the file while the person was looking and where it is now, until the next rename is
+/// sent; the draft takes the file as read again (``reread(_:)``), its path and revision, the name typed kept, in the folder it is in now
+/// (which the notice says); until it has, no rename is sent.
 public struct KnowledgeRenameDraft: Equatable, Sendable {
     public enum Step: Equatable, Sendable {
         case editing
         case saving
     }
 
-    public let path: String
+    /// What a rename sends: the new path, over the revision the person was shown.
+    public struct Ask: Equatable, Sendable {
+        public let path: String
+        public let over: Int
+    }
+
+    /// The file's path and revision as the person was last shown them.
+    public private(set) var path: String
+    public private(set) var revision: Int
     public let admin: Bool
     public var typed: String {
         didSet { if typed != oldValue { refusal = nil } }
     }
     public private(set) var step = Step.editing
+    public private(set) var notice: KnowledgeNotice?
+    /// Refused for its revision, the file is not read again yet: nothing is sent until it is.
+    public private(set) var awaitsReread = false
     private var refusal: String?
 
-    public init(path: String, admin: Bool) {
+    public init(path: String, revision: Int, admin: Bool) {
         self.path = path
+        self.revision = revision
         self.admin = admin
-        typed = path.split(separator: "/").last.map(String.init) ?? path
+        typed = Self.leaf(path)
+    }
+
+    private static func leaf(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? path
     }
 
     /// The folder it stays in, its slash included; "" at the top.
@@ -240,9 +281,9 @@ public struct KnowledgeRenameDraft: Equatable, Sendable {
         return KnowledgeName.check(typed, under: folder, admin: admin, adding: own.isEmpty ? nil : own, keepsDotfiles: true)
     }
 
-    /// The new path the name makes, where it is one the server would take.
+    /// The new path the name makes, where it is one the server would take and the file is read as it is.
     public var target: String? {
-        guard case let .path(made) = checked, made != path else { return nil }
+        guard !awaitsReread, case let .path(made) = checked, made != path else { return nil }
         return made
     }
 
@@ -253,16 +294,34 @@ public struct KnowledgeRenameDraft: Equatable, Sendable {
         return nil
     }
 
-    /// The path a rename sends, the draft then busy; nil where none may be sent.
-    public mutating func send() -> String? {
+    /// What a rename sends, the draft then busy; nil where none may be sent.
+    public mutating func send() -> Ask? {
         guard step == .editing, let made = target else { return nil }
         step = .saving
         refusal = nil
-        return made
+        notice = nil
+        return Ask(path: made, over: revision)
     }
 
     public mutating func refused(_ words: String) {
         step = .editing
         refusal = words
+    }
+
+    /// Refused for its revision: who changed it said, from the file read again (`now`, nil where it could not be read) and whether its
+    /// words changed between (`changed`); the name typed kept, and the file taken as read again, or awaited.
+    public mutating func conflicted(_ conflict: KnowledgeConflict, now: KnowledgeFile?, changed: Bool?) {
+        step = .editing
+        notice = KnowledgeNotice.looking(conflict, shown: revision, path: path, now: now, changed: changed)
+        if let now { reread(now) } else { awaitsReread = true }
+    }
+
+    /// The file read again: its path and revision are what a rename goes from now; the name typed stays, in the folder it is in now; a
+    /// name not typed follows the file's own.
+    public mutating func reread(_ file: KnowledgeFile) {
+        if typed == Self.leaf(path) { typed = Self.leaf(file.path) }
+        path = file.path
+        revision = file.revision
+        awaitsReread = false
     }
 }

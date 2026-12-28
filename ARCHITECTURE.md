@@ -1593,7 +1593,6 @@ own, about three (2.9 to 4.3 s over 32 creates, median 3.2 s).
   | `project apply --all` | plain only |
   | `GET /v1/projects` | plain only |
   | `project list` | templates, for their current version, and workspaces, counted by project and whether each runs |
-  | the server's switch to channels (`SwitchPass`) | whole workspaces labelled for an active person by id, each read again under its lock before it becomes its owner's thread; an instance listed with none of its keys is waited for, never acted on |
   | `agent status` | plain only |
   | `snaps prune` (all projects) | plain only |
   | the boot sweep | plain containers of held projects, and whole workspaces of them |

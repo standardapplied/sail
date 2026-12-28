@@ -6,7 +6,6 @@
 package ai.singlr.sail.access;
 
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.engine.StageSkill;
 import ai.singlr.sail.identity.Actor;
 import java.util.List;
 import java.util.function.Function;
@@ -117,12 +116,8 @@ final class Wording {
    * the reader is in the container, and the command runs on the host.
    */
   private static Remedy fromOutside(Action action, Resource.Kind kind, Resource resource) {
-    var id = resource == null ? "<id>" : resource.id();
     var commands =
         switch (action) {
-          case SHARE ->
-              List.of(
-                  StageSkill.shareFromContainer("<folder>", id), StageSkill.unshare("<skill>", id));
           case KEEP_LOGINS ->
               List.of(Remedy.sail("agent login", "<harness>"), Remedy.sail("git login", "<host>"));
           default -> List.<Remedy.Command>of();

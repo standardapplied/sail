@@ -116,13 +116,9 @@ class SchemaManagerTest {
             "skills",
             "sqlite_sequence",
             "stream_events",
-            "switch_crossing",
-            "switch_projects",
-            "switch_settled",
-            "switched_projects",
-            "switched_workspaces",
             "task_waits",
             "template_edits",
+            "templates",
             "terminal_session_titles",
             "thread_agents",
             "thread_checkpoints",
@@ -286,24 +282,19 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L, 1054L),
+            1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L, 1054L, 1055L,
+            1056L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
-        db.query("SELECT project FROM switch_projects", row -> row.text(0)),
-        "the switch converts what the database held as it crossed");
-    assertEquals(
-        1L,
-        db.queryOne("SELECT COUNT(*) FROM switch_crossing", row -> row.integer(0)).orElseThrow());
-    for (var table : List.of("switched_projects", "switched_workspaces", "switch_settled")) {
-      assertEquals(
-          0L,
-          db.queryOne("SELECT COUNT(*) FROM " + table, row -> row.integer(0)).orElseThrow(),
-          table);
-    }
-    assertEquals(
-        List.of("project", "workspace", "owner_id", "thread_id", "at"),
-        columns(db, "switched_workspaces"));
+        db.query("SELECT slug FROM templates", row -> row.text(0)),
+        "existing projects are backfilled into templates");
+    assertTrue(
+        db.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'switch%'",
+                row -> row.text(0))
+            .isEmpty(),
+        "obsolete switch_* tables are dropped in v1056");
     assertTrue(copy.isPresent());
     assertEquals(tempDir, copy.get().getParent());
     assertTrue(
@@ -446,7 +437,9 @@ class SchemaManagerTest {
             Map.entry(1051, "40e4dcb27aa2eb5227f4f2e9c7948e736968f60d42b5ecaadd6df8d022af9e0a"),
             Map.entry(1052, "3468683ac37976598cff397223259d4aef549f5b643567046e2be796b1e7b4aa"),
             Map.entry(1053, "56156e9a7d00c59be4146c1bb7abafc52f262e5da981b9d527b28ce2fd191396"),
-            Map.entry(1054, "a9ee538fe7235b33d426fbdea33dabcf702b930021daf37ddd7edc25a8400885")),
+            Map.entry(1054, "a9ee538fe7235b33d426fbdea33dabcf702b930021daf37ddd7edc25a8400885"),
+            Map.entry(1055, "fdde9b6c286627c27a3ad06e9cf2a7a11b0926243ef014b7bf702ea8a24b2fb4"),
+            Map.entry(1056, "e0eb407246a0f6b733ca62f8b9dc6d973527824caf7b88c2e6d34914f5f71340")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -2039,6 +2032,100 @@ class SchemaManagerTest {
         0L,
         db.queryOne("SELECT auto_title FROM threads WHERE id = 'th_old'", row -> row.integer(0))
             .orElseThrow());
+  }
+
+  @Test
+  void migration1055AddsKeepAliveAndPresentIndexForTerminalsAndLocalCount() {
+    stageReleaseThrough(1054);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 'admin', 'active', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'stead', 'c-1', 'fde_ada', 1)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, last_seq,"
+            + " last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('th_1', 'ch_1', 'dev', 'channel', 'fde_ada', 0, 'fde_ada', '', 1, 1, 1)");
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, since)"
+            + " VALUES ('th_1', 'acme', 't-1', 'stopped', 1)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        0L,
+        db.queryOne(
+                "SELECT keep_alive FROM thread_computers WHERE thread_id = 'th_1'",
+                row -> row.integer(0))
+            .orElseThrow());
+    var terminalsPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ActiveChannelThreads.TERMINAL_THREADS_SQL,
+            row -> row.text(3),
+            null,
+            "fde_ada");
+    assertTrue(
+        terminalsPlan.stream().anyMatch(step -> step.contains("idx_thread_computers_present")),
+        "GET /v1/terminals must drive from idx_thread_computers_present: " + terminalsPlan);
+    var localCountPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM thread_computers"
+                + " WHERE state IN ('starting', 'running') AND runner_id IS NULL",
+            row -> row.text(3));
+    assertTrue(
+        localCountPlan.stream().anyMatch(step -> step.contains("idx_thread_computers_up")),
+        "countActiveLocalComputers must drive from idx_thread_computers_up: " + localCountPlan);
+  }
+
+  @Test
+  void aV1055DatabaseWalksTo1056WithNamedTemplatesAndSharedChannels() {
+    stageReleaseThrough(1055);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 'admin', 'active', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'eng', 'c-1', 'fde_ada', 1), ('ch_2', 'ops', 'c-2', 'fde_ada', 1)");
+    db.execute(
+        "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
+            + " VALUES ('app', '{\"name\":\"app\"}', 'ada', 10, 'ada', 20)");
+    db.execute(
+        "INSERT INTO channel_environments (channel_id, project, template_current)"
+            + " VALUES ('ch_1', 'app', 'v3')");
+    db.execute(
+        "INSERT INTO template_edits (channel_id, editor, since, phase)"
+            + " VALUES ('ch_1', 'fde_ada', 30, 'open')");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(),
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'switch%'",
+            row -> row.text(0)));
+    assertEquals(
+        List.of("app|app|0|v3"),
+        db.query(
+            "SELECT slug, name, is_default, template_current FROM templates",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.integer(2) + "|" + row.text(3)));
+    assertEquals(
+        List.of("app|ch_1|fde_ada|open"),
+        db.query(
+            "SELECT project, channel_id, editor, phase FROM template_edits",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.text(2) + "|" + row.text(3)));
+    // N:1 sharing: a second channel can now bind to the same template slug.
+    db.execute("INSERT INTO channel_environments (channel_id, project) VALUES ('ch_2', 'app')");
+    assertEquals(
+        2L,
+        db.queryOne(
+                "SELECT COUNT(*) FROM channel_environments WHERE project = 'app'",
+                row -> row.integer(0))
+            .orElseThrow());
+    assertTrue(columns(db, "threads").contains("template"));
+    assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

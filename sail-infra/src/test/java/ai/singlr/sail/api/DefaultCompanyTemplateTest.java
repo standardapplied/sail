@@ -29,7 +29,6 @@ import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
-import ai.singlr.sail.store.SwitchStore;
 import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
 import java.time.Clock;
@@ -52,10 +51,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Verifies the pre-warmed default company template ({@value DefaultCompanyTemplate#PROJECT}):
- * definition, reserved name enforcement, {@link SwitchChannels} exclusion, {@link
- * DefaultTemplateWarmer} bounded retry and shutdown lifecycle, {@link Environments} default
- * template sync, fallback SQL across agents/environments/computers/ownership, and {@link
- * ComputerRefusal.DefaultTemplateWarming}.
+ * definition, reserved name enforcement, {@link DefaultTemplateWarmer} bounded retry and shutdown
+ * lifecycle, {@link Environments} default template sync, fallback SQL across
+ * agents/environments/computers/ownership, and {@link ComputerRefusal.DefaultTemplateWarming}.
  */
 class DefaultCompanyTemplateTest {
 
@@ -91,7 +89,7 @@ class DefaultCompanyTemplateTest {
   }
 
   @Test
-  void definitionIsReservedSkippedBySwitchAndRefusedForNewUserProjects() {
+  void definitionIsReservedAndRefusedForNewUserProjects() {
     var def = DefaultCompanyTemplate.definition();
     assertEquals("sail-default", def.name());
     assertEquals(List.of(), def.repos());
@@ -108,15 +106,7 @@ class DefaultCompanyTemplateTest {
         IllegalArgumentException.class, () -> Acting.as("ada", () -> projects.create(def)));
 
     Actor.run(Actor.system(), () -> projects.upsert(def));
-    var switchStore = new SwitchStore(db, stores.streamLog(), InstantSource.fixed(AT));
-    var switchChannels =
-        new SwitchChannels(
-            switchStore,
-            id -> Optional.of(new Actor("ada", Role.ADMIN, Actor.Lane.API)),
-            line -> {});
-    var pass = switchChannels.pass(projects.list(), Map.of(), fdes.list());
-    assertFalse(pass.standings().containsKey("sail-default"));
-    assertFalse(pass.wrote());
+    assertTrue(projects.findByName("sail-default").isPresent());
   }
 
   @Test
@@ -674,6 +664,82 @@ class DefaultCompanyTemplateTest {
         false,
         false,
         false);
+  }
+
+  @Test
+  void warmerSkipsWhenCustomDefaultIsConfiguredOnRestartAndDuringBuild() {
+    var def = DefaultCompanyTemplate.definition();
+    var inputs = ProjectProvisioner.inputs(def, Optional.empty());
+    var builds = new AtomicInteger();
+    var woken = new ArrayList<String>();
+
+    // 1. Custom default already configured before restart: warmer must not build or overwrite it.
+    Actor.run(Actor.system(), () -> projects.upsert(def.withName("custom-def")));
+    DefaultCompanyTemplate.register(db, "custom-def", "v-custom");
+    assertFalse(
+        DefaultCompanyTemplate.registerIfProject(db, DefaultCompanyTemplate.PROJECT, "v-sys"));
+
+    var boxRestart =
+        new FakeTemplateBox() {
+          @Override
+          public void build(String project) {
+            builds.incrementAndGet();
+          }
+        };
+    try (var warmer =
+        new DefaultTemplateWarmer(
+            db,
+            stores.streamLog(),
+            projects,
+            defs -> Map.of(DefaultCompanyTemplate.PROJECT, missingStatus()),
+            boxRestart,
+            Runnable::run,
+            (task, delay) -> {},
+            () -> {},
+            woken::add,
+            InstantSource.fixed(AT),
+            Duration.ofMillis(10))) {
+      warmer.start();
+      assertFalse(warmer.isWarming());
+    }
+    assertEquals(0, builds.get());
+    assertEquals(
+        Optional.of(new DefaultCompanyTemplate.State("custom-def", "v-custom")),
+        DefaultCompanyTemplate.find(db));
+
+    // 2. Concurrent promotion during box.build: warmer must not overwrite custom default on finish.
+    db.transaction(() -> db.execute("DELETE FROM default_template"));
+    var status = new AtomicReference<>(missingStatus());
+    var boxConcurrent =
+        new FakeTemplateBox() {
+          @Override
+          public void build(String project) {
+            builds.incrementAndGet();
+            status.set(readyStatus("v-sys-2", inputs));
+            DefaultCompanyTemplate.register(db, "custom-def", "v-custom-2");
+          }
+        };
+    try (var warmer =
+        new DefaultTemplateWarmer(
+            db,
+            stores.streamLog(),
+            projects,
+            defs -> Map.of(DefaultCompanyTemplate.PROJECT, status.get()),
+            boxConcurrent,
+            Runnable::run,
+            (task, delay) -> {},
+            () -> {},
+            woken::add,
+            InstantSource.fixed(AT),
+            Duration.ofMillis(10))) {
+      warmer.start();
+      assertFalse(warmer.isWarming());
+    }
+    assertEquals(1, builds.get());
+    assertEquals(
+        Optional.of(new DefaultCompanyTemplate.State("custom-def", "v-custom-2")),
+        DefaultCompanyTemplate.find(db));
+    assertTrue(woken.isEmpty());
   }
 
   private static TemplateBuildService.Status readyStatus(String version, String inputs) {

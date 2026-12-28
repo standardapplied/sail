@@ -74,7 +74,7 @@ public final class EnvironmentTemplate {
           if (template.state() == EnvironmentStore.State.BUILDING) {
             return asked(seen, personId, facts, false);
           }
-          if (edits.find(channelId).isPresent()) {
+          if (edits.find(seen.project()).isPresent()) {
             throw new MessagingConflictException(EDITED);
           }
           if (seen.definition().resources() == null) {
@@ -85,6 +85,29 @@ public final class EnvironmentTemplate {
           }
           facts.asks(seen.project(), Actor.current().handle(), clock.instant());
           return asked(seen, personId, facts, true);
+        });
+  }
+
+  /** Direct named-template build ({@code POST /v1/templates/{slug}:build}) for an admin. */
+  public EnvironmentStore.Asked buildProject(String slug, EnvironmentStore.Facts facts) {
+    return db.transaction(
+        () -> {
+          var seen = projectBuilder(slug);
+          var template = known(seen, facts);
+          if (template.state() == EnvironmentStore.State.BUILDING) {
+            return askedProject(seen, facts, false);
+          }
+          if (edits.find(seen.project()).isPresent()) {
+            throw new MessagingConflictException(EDITED);
+          }
+          if (seen.definition().resources() == null) {
+            throw new MessagingConflictException(NO_SIZE);
+          }
+          if (template.state() == EnvironmentStore.State.READY && !template.stale()) {
+            throw new MessagingConflictException(NOTHING_TO_BUILD);
+          }
+          facts.asks(seen.project(), Actor.current().handle(), clock.instant());
+          return askedProject(seen, facts, true);
         });
   }
 
@@ -99,7 +122,7 @@ public final class EnvironmentTemplate {
         () -> {
           var seen = builder(personId, channelId);
           var template = known(seen, facts);
-          if (ask instanceof TemplateEdits.Ask.Open && edits.find(channelId).isEmpty()) {
+          if (ask instanceof TemplateEdits.Ask.Open && edits.find(seen.project()).isEmpty()) {
             if (template.state() == EnvironmentStore.State.BUILDING) {
               throw new MessagingConflictException(BEING_BUILT);
             }
@@ -107,11 +130,37 @@ public final class EnvironmentTemplate {
               throw new MessagingConflictException(NO_VERSION);
             }
           }
-          var began = edits.ask(channelId, personId, ask, clock.instant());
+          var began = edits.ask(seen.project(), channelId, personId, ask, clock.instant());
           if (began) {
             facts.asks(seen.project(), null, clock.instant());
           }
           return asked(seen, personId, facts, began);
+        });
+  }
+
+  /**
+   * Direct named-template edit verb ({@code POST
+   * /v1/templates/{slug}:edit|save|discard|take-over}).
+   */
+  public EnvironmentStore.Asked editProject(
+      String personId, String slug, TemplateEdits.Ask ask, EnvironmentStore.Facts facts) {
+    return db.transaction(
+        () -> {
+          var seen = projectBuilder(slug);
+          var template = known(seen, facts);
+          if (ask instanceof TemplateEdits.Ask.Open && edits.find(seen.project()).isEmpty()) {
+            if (template.state() == EnvironmentStore.State.BUILDING) {
+              throw new MessagingConflictException(BEING_BUILT);
+            }
+            if (template.version() == null) {
+              throw new MessagingConflictException(NO_VERSION);
+            }
+          }
+          var began = edits.ask(seen.project(), null, personId, ask, clock.instant());
+          if (began) {
+            facts.asks(seen.project(), null, clock.instant());
+          }
+          return askedProject(seen, facts, began);
         });
   }
 
@@ -124,7 +173,20 @@ public final class EnvironmentTemplate {
     return db.read(
         () -> {
           var seen = builder(personId, channelId);
-          edits.typedBy(channelId, personId);
+          edits.typedBy(seen.project(), personId);
+          return new Positioned<>(seen.project(), environments.streamLog.position());
+        });
+  }
+
+  /**
+   * Direct named-template terminal ticket check ({@code POST
+   * /v1/templates/{slug}/terminal:ticket}).
+   */
+  public Positioned<String> typedProject(String personId, String slug) {
+    return db.read(
+        () -> {
+          var seen = projectBuilder(slug);
+          edits.typedBy(seen.project(), personId);
           return new Positioned<>(seen.project(), environments.streamLog.position());
         });
   }
@@ -136,9 +198,32 @@ public final class EnvironmentTemplate {
   private EnvironmentStore.Asked asked(
       EnvironmentStore.Seen seen, String personId, EnvironmentStore.Facts facts, boolean began) {
     var environment = environments.render(seen, facts);
-    var seq = began ? environments.tell(seen, environment) : environments.streamLog.position();
+    var seq =
+        began
+            ? environments.tellAllInTx(seen, environment, facts)
+            : environments.streamLog.position();
     return new EnvironmentStore.Asked(
         environments.personal(seen, personId, environment, facts), began, seq, seen.project());
+  }
+
+  private EnvironmentStore.Asked askedProject(
+      EnvironmentStore.Seen seen, EnvironmentStore.Facts facts, boolean began) {
+    var env = environments.render(seen, facts);
+    var seq =
+        began ? environments.tellAllInTx(seen, env, facts) : environments.streamLog.position();
+    return new EnvironmentStore.Asked(env, began, seq, seen.project());
+  }
+
+  private EnvironmentStore.Seen projectBuilder(String slug) {
+    var row =
+        new ProjectStore(db)
+            .findByName(slug)
+            .orElseThrow(() -> MessagingNotFoundException.template(slug));
+    var seen = new EnvironmentStore.Seen(null, slug, slug, row);
+    if (!builds(seen)) {
+      throw new MessagingRefusedException(NOT_AN_ADMINS);
+    }
+    return seen;
   }
 
   /**

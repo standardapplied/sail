@@ -26,9 +26,10 @@ struct SearchThreadRow: View, Equatable {
                 SearchMarkedText(line.title, style: .body, ink: look.text, marking: look.text)
                     .lineLimit(stacked ? 3 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if line.mark == .needsYou { NeedsYouWords() }
+                if line.needsYou, !stacked { NeedsYouWords() }
                 if !stacked { SearchAge(age: line.age) }
             }
+            if line.needsYou, stacked { NeedsYouWords().padding(.leading, slot + Look.Space.m) }
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                 if let snippet = line.snippet {
                     SearchMarkedText(snippet, style: .small, ink: look.textSecondary, marking: look.text)

@@ -127,8 +127,8 @@ enum ThreadActivity {
     static func sandbox(of computer: ChannelThread.Computer) -> ActivitySheetFacts.Sandbox? {
         let title: String
         switch computer.kind {
-        case .known(.workspace): title = "Cloud sandbox"
-        case .known(.mac): title = "Personal Mac"
+        case .known(.workspace): title = "In the cloud"
+        case .known(.mac): title = "On your Mac"
         case .known(.none), .unknown: return nil
         }
         let state = switch computer.state {

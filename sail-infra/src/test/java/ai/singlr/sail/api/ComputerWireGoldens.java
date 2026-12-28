@@ -256,6 +256,7 @@ final class ComputerWireGoldens {
       recorder.pinId(bench.tomId, otherPin);
       bench.computers.readiness = new ComputerMaker.Ready("v4");
       var sam = http.tokenFor("sam");
+      var tom = http.tokenFor("tom");
       var serviceToken = new TokenStore(bench.chat.db).create("tok-service", "admin").token();
 
       var thread = thread(bench, "th-terminals", "Fix the flaky upload test");
@@ -404,7 +405,8 @@ final class ComputerWireGoldens {
           "/v1/threads/" + thread + "/terminal/sessions",
           sam,
           null);
-      recorder.record(http::send, "terminals-empty", "GET", "/v1/terminals", sam, null);
+      recorder.record(http::send, "terminals-empty", "GET", "/v1/terminals", tom, null);
+      recorder.record(http::send, "terminals-stopped", "GET", "/v1/terminals", sam, null);
       recorder.record(
           http::send, "refusal-terminals-forbidden", "GET", "/v1/terminals", serviceToken, null);
 
@@ -422,6 +424,24 @@ final class ComputerWireGoldens {
           "/v1/threads/" + thread + "/terminal:ticket",
           sam,
           Map.of("open", true));
+      recorder.record(
+          http::send,
+          "thread-computer-patched",
+          "PATCH",
+          "/v1/threads/" + thread + "/computer",
+          sam,
+          Map.of("keep_alive", true));
+      recorder.record(http::send, "terminals-keep-alive", "GET", "/v1/terminals", sam, null);
+    }
+
+    var localDir = dir.resolve("local-compute");
+    Files.createDirectories(localDir);
+    try (var localBench = new ThreadBench(localDir);
+        var localHttp =
+            new ThreadHttp(localBench, null, LocalComputeHost.fixed(true, 16, "linux", "amd64"))) {
+      recorder.pinId(localBench.samId, ownerPin);
+      var sam = localHttp.tokenFor("sam");
+      recorder.record(localHttp::send, "runners-with-local", "GET", "/v1/runners", sam, null);
     }
   }
 

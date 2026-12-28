@@ -46,18 +46,34 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
     }
   }
 
+  /** Control-plane local compute host surfaced in {@code GET /v1/runners} when available. */
+  public interface LocalHost {
+    Optional<Map<String, Object>> describe(int activeComputers);
+
+    static LocalHost none() {
+      return ignored -> Optional.empty();
+    }
+  }
+
   private final RunnerStore runners;
   private final FdeStore fdes;
   private final Tunnel tunnel;
+  private final LocalHost localHost;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public RunnerRouter(
-      RunnerStore runners, FdeStore fdes, Tunnel tunnel, ApiAuth auth, RateLimitGate rateLimits) {
+      RunnerStore runners,
+      FdeStore fdes,
+      Tunnel tunnel,
+      LocalHost localHost,
+      ApiAuth auth,
+      RateLimitGate rateLimits) {
     this.runners = Objects.requireNonNull(runners, "runners");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.tunnel = Objects.requireNonNull(tunnel, "tunnel");
+    this.localHost = Objects.requireNonNull(localHost, "localHost");
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes =
@@ -101,8 +117,10 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
   private ApiResponse list(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var visible = runners.listVisible(personId);
-    var items = visible.value().stream().map(RunnerStore.Runner::toObject).toList();
-    return MessagingViews.positioned(Map.of("runners", items), visible.seq());
+    var items = new java.util.ArrayList<Map<String, Object>>();
+    localHost.describe(runners.countActiveLocalComputers()).ifPresent(items::add);
+    visible.value().stream().map(RunnerStore.Runner::toObject).forEach(items::add);
+    return MessagingViews.positioned(Map.of("runners", List.copyOf(items)), visible.seq());
   }
 
   private ApiResponse enroll(String personId, HttpExchange exchange, Map<String, String> params)

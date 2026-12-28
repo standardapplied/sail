@@ -265,9 +265,7 @@ class AccessTest {
               "share files and skills in projects",
               List.of(READ_ONLY, ALLOWED, ALLOWED, LANE, READ_ONLY, READ_ONLY, LANE, LANE),
               null,
-              null,
-              "Do it from outside the container: 'sail project skills add --container <folder> -p"
-                  + " acme' or 'sail project skills rm <skill> -p acme' on the host, or Mast."),
+              null),
           new Expected(
               Action.SERVE,
               PROJECT_ADA,

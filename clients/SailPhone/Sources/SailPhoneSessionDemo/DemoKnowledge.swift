@@ -1,12 +1,14 @@
 import Foundation
 import SailAPI
+import Synchronization
 
 /// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
-/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions`, a write's `knowledge-file-created`, its
-/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision`, rows added as
-/// `knowledge-file-appended-rows-plain` or refused as `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a
-/// delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
+/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff` (`knowledge-diff-first`), `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
+/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
+/// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-by-id` or refused as
+/// `refusal-knowledge-append-bad-columns` (recorded by path, its words the same), a rename's `knowledge-file-renamed`, `refusal-knowledge-rename-stale-revision` or
+/// `refusal-knowledge-rename-conflict`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
 /// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
 /// how an exact read does (`-knowledge-read`) are the launch's.
 public struct DemoKnowledge: DemoScript {
@@ -15,9 +17,10 @@ public struct DemoKnowledge: DemoScript {
         case full, empty, loading, failed
     }
 
-    /// A save, and a restore of a version: taken; never answered; refused for someone else's write between; refused as protected.
+    /// A save, a restore of a version and a rename: taken; never answered; refused for someone else's write between; refused as
+    /// protected; refused for someone else's move between, the file then read at `archive/` with its words unchanged.
     public enum Save: String, Sendable {
-        case ok, hangs, conflict, refused
+        case ok, hangs, conflict, refused, moved
     }
 
     /// An exact read: as the server sends it; without `raw` (an older server's windowed answer); of files past the phone's editing
@@ -53,6 +56,8 @@ public struct DemoKnowledge: DemoScript {
     private let reading: Reading
     /// Every window of a file past its first is refused, for a frame of a next window that failed.
     private let moreFails: Bool
+    /// The files someone else moved to `archive/` once a write over them was refused (`moved`).
+    private let moves = Moves()
     private let now: @Sendable () -> Date
 
     public init(
@@ -77,18 +82,21 @@ public struct DemoKnowledge: DemoScript {
         case (.get, "/v1/knowledge/grep"): return grep(query)
         case (.get, "/v1/knowledge/counts"): return counts()
         case (.put, "/v1/knowledge/file"): return await write(request, goldens)
-        case (.post, "/v1/knowledge/file:append"): return await append(request, goldens)
         default: break
         }
         let rest = path.dropFirst("/v1/knowledge/".count).split(separator: "/").map(String.init)
         guard let id = rest.first else { return nil }
         if request.method == .post, rest.count == 1, id.hasSuffix(":restore") { return await restore(String(id.dropLast(":restore".count)), goldens) }
+        if request.method == .post, rest.count == 1, id.hasSuffix(":append") { return await append(String(id.dropLast(":append".count)), request, goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
+        case (.get, 2) where rest[1] == "diff" && !Self.files.contains { $0.id == id }: return missing()
+        case (.get, 2) where rest[1] == "diff" && moves.holds(id) && query["from"] != "0": return object(unchanged(id))
+        case (.get, 2) where rest[1] == "diff" && query["from"] == "0": return try? goldens.exchange("knowledge-diff-first").with(body: first(id)).response
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
         case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
-        case (.patch, 1): return await rename(id, request)
+        case (.patch, 1): return await rename(id, request, goldens)
         default: return nil
         }
     }
@@ -161,9 +169,8 @@ public struct DemoKnowledge: DemoScript {
     }
 
     private func read(_ id: String, _ query: [String: String]) -> HTTPResponse? {
-        guard let file = Self.files.first(where: { $0.id == id }) else {
-            return object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
-        }
+        guard let held = Self.files.first(where: { $0.id == id }) else { return missing() }
+        let file = moves.holds(id) ? Self.archived(held) : held
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
         if query["raw"] == "true" {
             var exact: [String: Any] = [
@@ -182,6 +189,22 @@ public struct DemoKnowledge: DemoScript {
         return object([
             "file": row(file), "content": content, "start_line": start, "end_line": end, "total_lines": lines.count, "truncated": end < lines.count,
         ])
+    }
+
+    private func missing() -> HTTPResponse {
+        object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
+    }
+
+    /// `file` as someone else's move left it: in `archive/`, a revision on, its words the same.
+    private static func archived(_ file: File) -> File {
+        let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+        return File(id: file.id, scope: file.scope, path: "archive/" + name, by: "Chief of Staff", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+    }
+
+    /// A move's diff: no line of the words changed.
+    private func unchanged(_ id: String) -> [String: Any] {
+        let path = Self.files.first { $0.id == id }.map { (file: File) -> String in Self.archived(file).path } ?? ""
+        return ["file_id": id, "path": path, "from": 4, "to": 5, "changed": false, "additions": 0, "deletions": 0, "hunks": [Any](), "unified": ""]
     }
 
     private func diff(_ id: String) -> [String: Any] {
@@ -204,10 +227,24 @@ public struct DemoKnowledge: DemoScript {
         ]
     }
 
-    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no summary.
-    private static let authors: [(id: String, name: String, summary: String)] = [
-        (DemoThreads.chief, "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "Ada Lovelace", "Raised Team to $20"),
-        (DemoThreads.codex, "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "Mira Kim", "Discount rule"), (DemoThreads.bob, "Ada Lovelace", ""),
+    /// The first version of file `id` against nothing (WIRE.md 4zy, AC3): every line of its words added.
+    private func first(_ id: String) -> [String: Any] {
+        let file = Self.files.first { $0.id == id }
+        let words = (file?.text ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = words.enumerated().map { (at: Int, text: Substring) -> [String: Any] in ["op": "add", "new_line": at + 1, "text": String(text)] }
+        let hunk: [String: Any] = ["old_start": 0, "old_count": 0, "new_start": 1, "new_count": lines.count, "lines": lines]
+        return [
+            "file_id": id, "path": file?.path ?? "pricing.md", "from": 0, "to": 1, "changed": true, "additions": lines.count, "deletions": 0, "hunks": [hunk],
+            "unified": "", "schema_version": 1,
+        ]
+    }
+
+    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no
+    /// summary; each a person or an agent, as the server says.
+    private static let authors: [(id: String, kind: String, name: String, summary: String)] = [
+        (DemoThreads.chief, "agent", "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "person", "Ada Lovelace", "Raised Team to $20"),
+        (DemoThreads.codex, "agent", "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "person", "Mira Kim", "Discount rule"),
+        (DemoThreads.bob, "person", "Ada Lovelace", ""),
     ]
 
     private func revisions(_ id: String) async -> HTTPResponse? {
@@ -224,7 +261,7 @@ public struct DemoKnowledge: DemoScript {
                 let author = Self.authors[(file.revision - number) % Self.authors.count]
                 let at = now().addingTimeInterval(-(file.hours + Double(file.revision - number) * 30) * 3600)
                 return [
-                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_name": author.name,
+                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_kind": author.kind, "author_name": author.name,
                     "summary": number == 1 ? "Created" : author.summary, "created_at": stamp(at),
                 ]
             }
@@ -232,16 +269,17 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    /// Rows added to a table (WIRE.md 4zw, AA8): the file a line longer at its next revision; refused as the recorded wrong width is.
-    private func append(_ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
+    /// Rows added to table `id` (WIRE.md 4zw AA8, 4zy AC7): the file a line longer at its next revision; refused as the recorded wrong
+    /// width is.
+    private func append(_ id: String, _ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
         let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
-        guard let file = Self.files.first(where: { $0.path == sent["path"] as? String }) else { return nil }
+        guard let file = Self.files.first(where: { $0.id == id }) else { return nil }
         switch save {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
-            return try? goldens.exchange("refusal-knowledge-append-bad-columns").response
+        case .conflict, .refused, .moved:
+            return try? goldens.exchange("refusal-knowledge-append-bad-columns", in: "wire-next").response
         case .ok:
             let rows = sent["rows"] as? [[String]] ?? []
             let lines = rows.map { $0.joined(separator: ",") }
@@ -253,17 +291,21 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused where the path is taken.
-    private func rename(_ id: String, _ request: HTTPRequest) async -> HTTPResponse? {
+    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused as changed since (4zy, AC6), or where
+    /// the path is taken, in the recorded shapes.
+    private func rename(_ id: String, _ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
         let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
         guard let file = Self.files.first(where: { $0.id == id }), let path = sent["path"] as? String else { return nil }
         switch save {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
-            let words = "Knowledge path '\(path)' is already in use."
-            return object(["error": ["code": "conflict", "message": words, "field_errors": []]], status: 409)
+        case .conflict, .moved:
+            if save == .moved { moves.add(id) }
+            return try? goldens.exchange("refusal-knowledge-rename-stale-revision").with(body: conflict(file)).response
+        case .refused:
+            let taken: [String: Any] = ["error": ["code": "conflict", "message": "A knowledge file already exists at '\(path)'.", "field_errors": []], "schema_version": 1]
+            return try? goldens.exchange("refusal-knowledge-rename-conflict").with(body: taken).response
         case .ok:
             let made = File(id: id, scope: file.scope, path: path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
             return object(["file": row(made)])
@@ -276,7 +318,10 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
+        case .conflict, .moved:
+            if save == .moved { moves.add(id) }
+            return try? goldens.exchange("refusal-knowledge-restore-conflict").with(body: conflict(file)).response
+        case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
         case .ok:
             let made = File(id: id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
@@ -289,8 +334,11 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict:
-            return try? goldens.exchange("knowledge-file-conflict").with(body: conflict()).response
+        case .conflict, .moved:
+            let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+            let held = Self.files.first { $0.path == sent["path"] as? String } ?? Self.pricing
+            if save == .moved { moves.add(held.id) }
+            return try? goldens.exchange("knowledge-file-conflict").with(body: conflict(held)).response
         case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
         case .ok:
@@ -307,10 +355,13 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    private func conflict() -> [String: Any] {
-        [
-            "current_revision": 5, "error": ["code": "conflict", "field_errors": [], "message": "Knowledge file 'pricing.md' is at revision 5 (expected 4)."],
-            "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": "agt_demo_chief", "updated_by_name": "Chief of Staff",
+    /// Someone else's write between, as the server refuses a write, a restore or a rename over it: `file` one revision on, by the company's Chief
+    /// of Staff a minute ago.
+    private func conflict(_ file: File) -> [String: Any] {
+        let current = file.revision + 1
+        return [
+            "current_revision": current, "error": ["code": "conflict", "field_errors": [], "message": "Knowledge file '\(file.path)' is at revision \(current)."],
+            "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": DemoThreads.chief, "updated_by_name": "Chief of Staff",
         ]
     }
 
@@ -355,6 +406,9 @@ public struct DemoKnowledge: DemoScript {
     static let channel = DemoCompany.recordedChannel
 
     static let files: [File] = company + channelFiles + mine
+
+    /// The file a save the demo cannot place is refused as written over.
+    private static let pricing = company[1]
 
     private static let company: [File] = [
         File(id: Known.agents, scope: "company", path: "AGENTS.md", by: "Ada Lovelace", hours: 74, protected: true, text: agentsText, revision: 6),
@@ -449,4 +503,17 @@ public struct DemoKnowledge: DemoScript {
         }
         return lines.joined(separator: "\n")
     }()
+}
+
+/// The demo files someone else moved since the person read them, by id.
+private final class Moves: Sendable {
+    private let held = Mutex<Set<String>>([])
+
+    func add(_ id: String) {
+        held.withLock { (ids: inout Set<String>) -> Void in _ = ids.insert(id) }
+    }
+
+    func holds(_ id: String) -> Bool {
+        held.withLock { (ids: inout Set<String>) -> Bool in ids.contains(id) }
+    }
 }

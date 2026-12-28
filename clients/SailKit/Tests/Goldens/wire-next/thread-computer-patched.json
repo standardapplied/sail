@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "keep_alive": true
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000046/computer"
+  },
+  "response": {
+    "body": {
+      "keep_alive": true,
+      "kind": "workspace",
+      "project": "acme",
+      "schema_version": 1,
+      "since": "2026-11-27T09:00:00.000Z",
+      "state": "running",
+      "template_version": "v4",
+      "workspace": "t-00000046"
+    },
+    "headers": {
+      "seq": "20"
+    },
+    "status": 200
+  }
+}

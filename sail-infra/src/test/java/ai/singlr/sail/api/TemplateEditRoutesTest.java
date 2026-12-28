@@ -270,7 +270,7 @@ class TemplateEditRoutesTest {
       var channel = stores.channels().createChannel(udayId, "c-acme", "acme").value().id();
       stores.environments().link(channel, "acme");
       var edits = new TemplateEdits(db);
-      edits.adopted(channel, udayId, new TemplateEdits.Mark("uday", AT));
+      edits.adopted("acme", udayId, new TemplateEdits.Mark("uday", AT));
       var incus = editingIncus();
       var server = serve(db, incus, "ada");
       try {
@@ -305,15 +305,15 @@ class TemplateEditRoutesTest {
             List.of(own.status(), own.body().get("already_open")),
             "its editor enters it");
 
-        assertTrue(edits.closed(channel, TemplateEdits.Phase.OPEN));
-        edits.adopted(channel, null, new TemplateEdits.Mark("ghost", AT));
+        assertTrue(edits.closed("acme", TemplateEdits.Phase.OPEN));
+        edits.adopted("acme", null, new TemplateEdits.Mark("ghost", AT));
         var nobodys = ask(server, ada, "/v1/projects/acme/template:discard", "");
         assertEquals(
             List.of(409, TemplateEditDoor.SOMEONE_ELSE),
             List.of(nobodys.status(), nobodys.message()),
             "an edit the server holds of someone the roster does not hold is no admin's here");
 
-        assertTrue(edits.closed(channel, TemplateEdits.Phase.OPEN));
+        assertTrue(edits.closed("acme", TemplateEdits.Phase.OPEN));
         var free = ask(server, ada, "/v1/projects/acme/template:discard", "");
         assertEquals(200, free.status(), "with no edit held here, the route does what it did");
         assertTrue(incus.invocations().contains("incus snapshot restore acme--tmpl v1"));

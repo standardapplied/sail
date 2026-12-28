@@ -53,6 +53,11 @@ public final class CompositeComputerMaker implements ComputerMaker {
   }
 
   @Override
+  public boolean localAvailable() {
+    return local.localAvailable();
+  }
+
+  @Override
   public boolean hasProject(String project) {
     return local.hasProject(project);
   }
@@ -65,6 +70,9 @@ public final class CompositeComputerMaker implements ComputerMaker {
   @Override
   public Readiness readiness(String project, String runnerId) {
     if (runnerId != null) {
+      if (RunnerStore.LOCAL_RUNNER_ID.equals(runnerId)) {
+        return local.readiness(project);
+      }
       var target = runners.findById(runnerId);
       if (target.isEmpty()) {
         return new Unavailable("Assigned runner has been revoked.");
@@ -87,7 +95,15 @@ public final class CompositeComputerMaker implements ComputerMaker {
   @Override
   public String bringUp(Place place, String threadId, String title, boolean shared)
       throws Exception {
-    if (threadId != null && threadId.startsWith(ChannelComputers.SIGN_IN_TAG_PREFIX)) {
+    return bringUp(place, threadId, title, shared, false);
+  }
+
+  @Override
+  public String bringUp(
+      Place place, String threadId, String title, boolean shared, boolean pinLocal)
+      throws Exception {
+    if (pinLocal
+        || (threadId != null && threadId.startsWith(ChannelComputers.SIGN_IN_TAG_PREFIX))) {
       return local.bringUp(place, threadId, title, shared);
     }
     var existing = RunnerRpc.assignedRunner(runners, threadId);

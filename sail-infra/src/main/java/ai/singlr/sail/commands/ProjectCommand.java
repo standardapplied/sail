@@ -23,7 +23,6 @@ import picocli.CommandLine.Command;
       ProjectResourcesCommand.class,
       ProjectDestroyCommand.class,
       ProjectFilesCommand.class,
-      ProjectSkillsCommand.class,
       ProjectTemplateCommand.class,
       ProjectWorkspaceCommand.class,
     })

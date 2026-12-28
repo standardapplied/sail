@@ -49,22 +49,41 @@ struct TerminalRow: View {
     }
 
     private var label: String {
-        [row.title, row.program.said, row.detail, row.wants?.said].compactMap(\.self).joined(separator: ", ")
+        [row.title, row.program.said, row.detail, row.wants.map(AttentionLine.said)].compactMap(\.self).joined(separator: ", ")
     }
 }
 
-/// What a terminal asks of the person, in a line.
+/// What a terminal asks of the person, in a line: where it needs them, "Needs you" in flare (``NeedsYouWords``) and what the program
+/// says after it in the secondary ink, cut at its end; else its glyph and its words.
 struct AttentionLine: View {
     let wants: CloudTerminalsModel.Wants
     @Environment(\.look) private var look
 
     var body: some View {
-        HStack(spacing: Look.Space.xs + 2) {
-            mark
-            Text(wants.said)
-                .sailText(.small.weighted(wants.mark == .needsYou ? .medium : .regular))
-                .foregroundStyle(ink)
+        if wants.mark == .needsYou {
+            Group {
+                if let more = Self.after(wants) { NeedsYouWords.leading(look, then: more) } else { NeedsYouWords.text(look) }
+            }
+            .sailText(.small)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        } else {
+            HStack(spacing: Look.Space.xs + 2) {
+                mark
+                Text(wants.said).sailText(.small).foregroundStyle(ink)
+            }
         }
+    }
+
+    /// What follows "Needs you" for what needs the person: the program's own words, nil where they say just that.
+    static func after(_ wants: CloudTerminalsModel.Wants) -> String? {
+        wants.said == NeedsYouWords.said ? nil : wants.said
+    }
+
+    /// What VoiceOver says of it.
+    static func said(_ wants: CloudTerminalsModel.Wants) -> String {
+        guard wants.mark == .needsYou else { return wants.said }
+        return [NeedsYouWords.said, after(wants)].compactMap(\.self).joined(separator: ", ")
     }
 
     @ViewBuilder
@@ -83,7 +102,7 @@ struct AttentionLine: View {
 
     private var ink: Color {
         switch wants.mark {
-        case .needsYou: Color(look.accent)
+        case .needsYou: Color(look.text)
         case .failed: Color(look.error)
         case .done, .bell: Color(look.textSecondary)
         }

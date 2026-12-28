@@ -28,6 +28,9 @@ import java.util.Optional;
  */
 public final class RunnerStore {
 
+  public static final String LOCAL_RUNNER_ID = "local";
+  public static final String LOCAL_RUNNER_NAME = "This server";
+  public static final String LOCAL_RUNNER_KIND = "local_incus";
   public static final int DEFAULT_MAX_COMPUTERS = 16;
   public static final int MAX_PLATFORM_LENGTH = 64;
   public static final int MAX_CAPABILITIES_BYTES = 16 * 1024;
@@ -279,6 +282,18 @@ public final class RunnerStore {
         () ->
             new Positioned<>(
                 db.query(VISIBLE_SQL, RunnerStore::map, callerPersonId), streamLog.position()));
+  }
+
+  /** Counts active (starting or running) sandboxes hosted on the local control-plane box. */
+  public int countActiveLocalComputers() {
+    return db.read(
+            () ->
+                db.queryOne(
+                        "SELECT COUNT(*) FROM thread_computers"
+                            + " WHERE state IN ('starting', 'running') AND runner_id IS NULL",
+                        row -> row.integer(0))
+                    .orElse(0L))
+        .intValue();
   }
 
   public Optional<Runner> markOnline(

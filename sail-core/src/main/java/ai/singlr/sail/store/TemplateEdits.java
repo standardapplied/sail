@@ -107,6 +107,7 @@ public final class TemplateEdits {
    * while a take-over is under way.
    */
   public record Edit(
+      String project,
       String channelId,
       String editor,
       Instant since,
@@ -147,8 +148,8 @@ public final class TemplateEdits {
   }
 
   private static final String COLUMNS =
-      "channel_id, editor, since, phase, note, from_editor, from_since, rested_at, mark_by,"
-          + " mark_since";
+      "project, channel_id, editor, since, phase, note, from_editor, from_since, rested_at,"
+          + " mark_by, mark_since";
 
   private final Sqlite db;
 
@@ -156,42 +157,41 @@ public final class TemplateEdits {
     this.db = Objects.requireNonNull(db, "db");
   }
 
-  /** Channel {@code channelId}'s template's edit, when one is open. */
-  public Optional<Edit> find(String channelId) {
-    return find(db, channelId);
+  /** Template {@code project}'s edit, when one is open. */
+  public Optional<Edit> find(String project) {
+    return find(db, project);
   }
 
   /** As {@link #find(String)}, read through {@code db}. */
-  static Optional<Edit> find(Sqlite db, String channelId) {
+  public static Optional<Edit> find(Sqlite db, String project) {
     return db.queryOne(
-        "SELECT " + COLUMNS + " FROM template_edits WHERE channel_id = ?1",
+        "SELECT " + COLUMNS + " FROM template_edits WHERE project = ?1",
         TemplateEdits::edit,
-        channelId);
+        project);
   }
 
-  /** Every edit, by channel: what a restart resumes and the idle rule tends. */
+  /** Every edit, by template slug: what a restart resumes and the idle rule tends. */
   public List<Edit> all() {
     return db.read(
         () ->
             db.query(
-                "SELECT " + COLUMNS + " FROM template_edits ORDER BY channel_id",
+                "SELECT " + COLUMNS + " FROM template_edits ORDER BY project",
                 TemplateEdits::edit));
   }
 
   /**
-   * Person {@code personId}'s {@code ask} of channel {@code channelId}'s template's edit at {@code
-   * now}, inside the caller's transaction: refused in words when it is not theirs to ask or the
-   * edit is busy; written, and true, when it begins something; false when their own edit is open
-   * already and they asked to open it.
+   * Person {@code personId}'s {@code ask} of template {@code project}'s edit at {@code now}
+   * (optionally originated from {@code channelId}), inside the caller's transaction.
    */
-  boolean ask(String channelId, String personId, Ask ask, Instant now) {
-    var held = find(channelId);
+  boolean ask(String project, String channelId, String personId, Ask ask, Instant now) {
+    var held = find(project);
     return switch (ask) {
       case Ask.Open open -> {
         if (held.isEmpty()) {
           db.execute(
-              "INSERT INTO template_edits (channel_id, editor, since, phase) VALUES (?1, ?2, ?3,"
-                  + " 'opening')",
+              "INSERT INTO template_edits (project, channel_id, editor, since, phase)"
+                  + " VALUES (?1, ?2, ?3, ?4, 'opening')",
+              project,
               channelId,
               personId,
               now);
@@ -205,15 +205,14 @@ public final class TemplateEdits {
       case Ask.Save save -> {
         requireOpenBy(held, personId);
         db.execute(
-            "UPDATE template_edits SET phase = 'saving', note = ?2 WHERE channel_id = ?1",
-            channelId,
+            "UPDATE template_edits SET phase = 'saving', note = ?2 WHERE project = ?1",
+            project,
             save.note());
         yield true;
       }
       case Ask.Discard discard -> {
         requireOpenBy(held, personId);
-        db.execute(
-            "UPDATE template_edits SET phase = 'discarding' WHERE channel_id = ?1", channelId);
+        db.execute("UPDATE template_edits SET phase = 'discarding' WHERE project = ?1", project);
         yield true;
       }
       case Ask.TakeOver takeOver -> {
@@ -230,9 +229,10 @@ public final class TemplateEdits {
         db.execute(
             """
             UPDATE template_edits
-            SET editor = ?2, since = ?3, phase = 'taking_over', from_editor = editor,
-                from_since = since, rested_at = NULL
-            WHERE channel_id = ?1""",
+            SET channel_id = ?2, editor = ?3, since = ?4,
+                phase = 'taking_over', from_editor = editor, from_since = since, rested_at = NULL
+            WHERE project = ?1""",
+            project,
             channelId,
             personId,
             now);
@@ -242,11 +242,11 @@ public final class TemplateEdits {
   }
 
   /**
-   * The edit of channel {@code channelId}'s template whose terminal person {@code personId} opens:
-   * theirs, and idle. Refused in words otherwise, to another admin no differently.
+   * The edit of template {@code project} whose terminal person {@code personId} opens: theirs, and
+   * idle. Refused in words otherwise, to another admin no differently.
    */
-  public Edit typedBy(String channelId, String personId) {
-    var edit = find(channelId).orElseThrow(() -> new MessagingConflictException(NO_TERMINAL));
+  public Edit typedBy(String project, String personId) {
+    var edit = find(project).orElseThrow(() -> new MessagingConflictException(NO_TERMINAL));
     if (!edit.by(personId)) {
       throw new MessagingRefusedException(NOT_THE_TYPIST);
     }
@@ -255,35 +255,35 @@ public final class TemplateEdits {
   }
 
   /** An edit asked to open is open on the box under {@code mark}: whether it was opening. */
-  public boolean opened(String channelId, Mark mark) {
+  public boolean opened(String project, Mark mark) {
     return changed(
         """
         UPDATE template_edits SET phase = 'open', mark_by = ?2, mark_since = ?3
-        WHERE channel_id = ?1 AND phase = 'opening'""",
-        channelId,
+        WHERE project = ?1 AND phase = 'opening'""",
+        project,
         mark.by(),
         mark.since());
   }
 
   /** A save or a discard that failed leaves the edit open: whether it was in {@code from}. */
-  public boolean reopened(String channelId, Phase from) {
-    return moved(channelId, from, Phase.OPEN);
+  public boolean reopened(String project, Phase from) {
+    return moved(project, from, Phase.OPEN);
   }
 
   /** The edit in {@code from} is over (saved, discarded, never opened, or closed on the box). */
-  public boolean closed(String channelId, Phase from) {
+  public boolean closed(String project, Phase from) {
     return changed(
-        "DELETE FROM template_edits WHERE channel_id = ?1 AND phase = ?2", channelId, from.wire());
+        "DELETE FROM template_edits WHERE project = ?1 AND phase = ?2", project, from.wire());
   }
 
   /** A take-over under way is done: its new editor's, open, held by the box under {@code mark}. */
-  public boolean tookOver(String channelId, Mark mark) {
+  public boolean tookOver(String project, Mark mark) {
     return changed(
         """
         UPDATE template_edits
         SET phase = 'open', from_editor = NULL, from_since = NULL, mark_by = ?2, mark_since = ?3
-        WHERE channel_id = ?1 AND phase = 'taking_over'""",
-        channelId,
+        WHERE project = ?1 AND phase = 'taking_over'""",
+        project,
         mark.by(),
         mark.since());
   }
@@ -292,14 +292,14 @@ public final class TemplateEdits {
    * A take-over that failed gives the edit back to whom it was taken from, since when it was: the
    * mark it is held under is theirs still.
    */
-  public boolean handedBack(String channelId) {
+  public boolean handedBack(String project) {
     return changed(
         """
         UPDATE template_edits
         SET editor = from_editor, since = from_since, phase = 'open',
         from_editor = NULL, from_since = NULL
-        WHERE channel_id = ?1 AND phase = 'taking_over'""",
-        channelId);
+        WHERE project = ?1 AND phase = 'taking_over'""",
+        project);
   }
 
   /**
@@ -307,13 +307,13 @@ public final class TemplateEdits {
    * command line) is person {@code editor}'s (null when the roster holds no such person) since the
    * mark's time: whether it was adopted.
    */
-  public boolean adopted(String channelId, String editor, Mark mark) {
+  public boolean adopted(String project, String editor, Mark mark) {
     return changed(
         """
-        INSERT INTO template_edits (channel_id, editor, since, phase, mark_by, mark_since)
-        VALUES (?1, ?2, ?3, 'open', ?4, ?3)
-        ON CONFLICT (channel_id) DO NOTHING""",
-        channelId,
+        INSERT INTO template_edits (project, channel_id, editor, since, phase, mark_by, mark_since)
+        VALUES (?1, NULL, ?2, ?3, 'open', ?4, ?3)
+        ON CONFLICT (project) DO NOTHING""",
+        project,
         editor,
         mark.since(),
         mark.by());
@@ -365,52 +365,43 @@ public final class TemplateEdits {
    * one seen running again is no longer left alone. A save that was cut leaves its template there
    * with no version current and no mark: that edit stays, to be saved again or discarded.
    */
-  public Reconciled reconcile(String channelId, Seen seen) {
+  public Reconciled reconcile(String project, Seen seen) {
     return db.transaction(
         () -> {
-          var held = find(channelId);
+          var held = find(project);
           if (held.isEmpty()) {
             return Reconciled.of(
                 seen.mark().isPresent()
-                    && adopted(channelId, idOf(seen.mark().get().by()), seen.mark().get()));
+                    && adopted(project, idOf(seen.mark().get().by()), seen.mark().get()));
           }
           var idle = held.get().phase() == Phase.OPEN;
           if (idle && !seen.present()) {
-            return new Reconciled(closed(channelId, Phase.OPEN), held);
+            return new Reconciled(closed(project, Phase.OPEN), held);
           }
           if (idle && seen.mark().isEmpty() && seen.current()) {
-            return Reconciled.of(closed(channelId, Phase.OPEN));
+            return Reconciled.of(closed(project, Phase.OPEN));
           }
-          return Reconciled.of(seen.running() && rested(channelId, null));
+          return Reconciled.of(seen.running() && rested(project, null));
         });
   }
 
-  /**
-   * Channel {@code channelId}'s idle edit is not the one the box holds open, which carries {@code
-   * mark}: the box's edit was closed there and another opened (the command line), or a take-over
-   * the box did could not be written. The row stands for an edit that is no more, so it closes, and
-   * the box's edit is adopted as its opener's in the same transaction. Nothing changes while a verb
-   * runs on the row, or once it holds {@code mark} itself: whether it changed.
-   */
-  public boolean replaced(String channelId, Mark mark) {
+  public boolean replaced(String project, Mark mark) {
     return db.transaction(
         () -> {
-          var held = find(channelId);
+          var held = find(project);
           if (held.isEmpty()
               || held.get().phase() != Phase.OPEN
               || mark.equals(held.get().mark())) {
             return false;
           }
-          closed(channelId, Phase.OPEN);
-          return adopted(channelId, idOf(mark.by()), mark);
+          closed(project, Phase.OPEN);
+          return adopted(project, idOf(mark.by()), mark);
         });
   }
 
   /**
-   * Whether the server holds an edit of {@code project}'s template, in the channel whose
-   * Environment it is and in any phase, that is not person {@code handle}'s: another person's, or
-   * one whose editor the roster does not hold (opened on the box by someone it never held, or since
-   * removed from it).
+   * Whether the server holds an edit of {@code project}'s template, in any phase, that is not
+   * person {@code handle}'s.
    */
   public boolean heldFromAnother(String project, String handle) {
     return db.read(
@@ -419,9 +410,8 @@ public final class TemplateEdits {
                     """
                     SELECT COALESCE(f.handle = ?2, 0)
                     FROM template_edits e
-                    JOIN channel_environments c ON c.channel_id = e.channel_id
                     LEFT JOIN fdes f ON f.id = e.editor
-                    WHERE c.project = ?1""",
+                    WHERE e.project = ?1""",
                     row -> row.integer(0) == 0,
                     project,
                     handle)
@@ -442,20 +432,19 @@ public final class TemplateEdits {
    * The server stopped an open edit's template at {@code at} for being left alone (rule 18), or it
    * is seen running again ({@code at} null): whether the row changed.
    */
-  public boolean rested(String channelId, Instant at) {
+  public boolean rested(String project, Instant at) {
     return changed(
         """
         UPDATE template_edits SET rested_at = ?2
-        WHERE channel_id = ?1 AND phase = 'open' AND rested_at IS NOT ?2""",
-        channelId,
+        WHERE project = ?1 AND phase = 'open' AND rested_at IS NOT ?2""",
+        project,
         at);
   }
 
-  private boolean moved(String channelId, Phase from, Phase to) {
+  private boolean moved(String project, Phase from, Phase to) {
     return changed(
-        "UPDATE template_edits SET phase = ?3, note = NULL WHERE channel_id = ?1 AND"
-            + " phase = ?2",
-        channelId,
+        "UPDATE template_edits SET phase = ?3, note = NULL WHERE project = ?1 AND" + " phase = ?2",
+        project,
         from.wire(),
         to.wire());
   }
@@ -487,12 +476,13 @@ public final class TemplateEdits {
     return new Edit(
         row.text(0),
         row.text(1),
-        row.instant(2),
-        Phase.of(row.text(3)),
-        row.text(4),
+        row.text(2),
+        row.instant(3),
+        Phase.of(row.text(4)),
         row.text(5),
-        row.instant(6),
+        row.text(6),
         row.instant(7),
-        row.text(8) == null ? null : new Mark(row.text(8), row.instant(9)));
+        row.instant(8),
+        row.text(9) == null ? null : new Mark(row.text(9), row.instant(10)));
   }
 }

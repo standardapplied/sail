@@ -232,12 +232,13 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "environment-template-take-over": { try wrote(try await $0.send(try .template(.takeOver(from: try sent("environment-template-take-over", "from")), channel: environed))) },
     "knowledge-list": { try wrote(try await $0.send(.knowledge(.channel(knowing)))) },
     "knowledge-list-depth1": { try wrote(try await $0.send(.knowledgeLevel(.company))) },
+    "knowledge-list-depth1-prefix": { try wrote(try await $0.send(.knowledgeLevel(.company, prefix: "guides/"))) },
     "knowledge-counts": { try wrote(try await $0.send(.knowledgeCounts)) },
     "knowledge-file-renamed": { try wrote(try await $0.send(try .renameKnowledge(knownFile, to: "archive/decisions.md", expectedRevision: 3))) },
     "knowledge-file-deleted": { try wrote(try await $0.send(.deleteKnowledge(knownFile))) },
-    "knowledge-file-appended-rows-plain": {
-        let summary = try sent("knowledge-file-appended-rows-plain", "summary")
-        return try wrote(try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["3", "Initech"]], summary: summary)))
+    "knowledge-file-appended-by-id": {
+        let summary = try sent("knowledge-file-appended-by-id", "summary")
+        return try wrote(try await $0.send(try .appendKnowledgeRows("knw_00000000-0000-7000-8000-000000000195", rows: [["2026-12-27", "Added by file id"]], summary: summary)))
     },
     "knowledge-file-read": { try wrote(try await $0.send(.knowledgeFile(knownFile))) },
     "knowledge-file-read-raw": { try wrote(try await $0.send(.exactKnowledgeFile(knownFile))) },
@@ -247,9 +248,11 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     },
     "knowledge-grep": { try wrote(try await $0.send(.knowledgeLines(holding: "SSO", context: 1))) },
     "knowledge-diff": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 1, to: 2))) },
+    "knowledge-diff-first": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 0, to: 1))) },
     "knowledge-revisions": { try wrote(try await $0.send(.knowledgeRevisions(knownFile))) },
+    "knowledge-revisions-with-agent": { try wrote(try await $0.send(.knowledgeRevisions("knw_00000000-0000-7000-8000-000000000193"))) },
     "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
-    "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1))) },
+    "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 4))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
 ]
 
@@ -259,6 +262,10 @@ private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 /// The keys of a recorded request's body this client never sends, by the golden's name: a new thread's `agent`, as the agent a person
 /// asks for is sent as a mention, and No agent is offered only where the channel has no default to opt out of (WIRE.md 4n).
 private let unsent: [String: [String]] = ["message-refs-create-thread": ["agent"]]
+
+/// The keys of a request's body this client sends that its recording, made before WIRE asked for them, does not hold, by the golden's
+/// name: a restore's `expected_revision` (WIRE.md 4zy, AC1), recorded since on its refusal alone.
+private let unrecorded: [String: [String]] = ["knowledge-file-restored-revision": ["expected_revision"]]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
@@ -277,7 +284,7 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
-    "knowledge-revisions": ("revisions", ["author_kind"]),
+    "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.
@@ -345,9 +352,11 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
         let content = try sent("refusal-knowledge-protected", "content")
         _ = try await $0.send(try .writeKnowledge(.company, path: "policies/refunds.md", content: content, expectedRevision: 0))
     }),
-    "refusal-knowledge-append-bad-columns": (.invalidRequest, {
-        _ = try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
+    "refusal-knowledge-restore-conflict": (.conflict, { _ = try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 1)) }),
+    "refusal-knowledge-rename-stale-revision": (.conflict, {
+        _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "guides/renamed.md", expectedRevision: 99))
     }),
+    "refusal-knowledge-rename-conflict": (.conflict, { _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "handbook.md", expectedRevision: 1)) }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
     "refusal-agent-sign-in-code-malformed": (.invalidRequest, {
@@ -420,7 +429,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(request.path == exchange.path)
         #expect(request.headers["Authorization"] == "Bearer tok")
         let sentAsRecorded = without(unsent[name], in: try json(exchange.requestBody))
-        #expect(try instantsRead(json(request.body), at: instants[name]) == instantsRead(sentAsRecorded, at: instants[name]))
+        #expect(try instantsRead(without(unrecorded[name], in: json(request.body)), at: instants[name]) == instantsRead(sentAsRecorded, at: instants[name]))
         #expect((200 ..< 300).contains(exchange.status))
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))

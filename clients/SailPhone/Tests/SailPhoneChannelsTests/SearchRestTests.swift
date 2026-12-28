@@ -167,11 +167,14 @@ struct SearchRestTests {
         let held: [String: SearchLines.Held] = [
             "t1": SearchLines.Held(facts: facts("t1", Status(.working, said: "Working")), restricted: true),
             "t2": SearchLines.Held(facts: facts("t2", nil), restricted: false),
+            "t3": SearchLines.Held(facts: facts("t3", Status(.needsYou, said: "Needs you")), restricted: false),
         ]
-        let read = SearchLatest.threads(recents) { held[$0] }
-        #expect(read.map(\.restricted) == [true, false])
-        #expect(read.map(\.mark) == [.glyph(.working), nil])
-        #expect(read.map(\.state) == ["Working", ""])
+        let asked = recents + [Recent(kind: .thread, place: "t3", title: "Asks", subtitle: "# app")]
+        let read = SearchLatest.threads(asked) { held[$0] }
+        #expect(read.map(\.restricted) == [true, false, false])
+        #expect(read.map(\.mark) == [.glyph(.working), nil, nil], "a thread that needs the person draws no mark: its words say it")
+        #expect(read.map(\.needsYou) == [false, false, true])
+        #expect(read.map(\.state) == ["Working", "", "Needs you"])
     }
 
     @Test func peopleBeforeWordsAreTheCompanysPeopleTheStoreHoldsOnceEachByName() {

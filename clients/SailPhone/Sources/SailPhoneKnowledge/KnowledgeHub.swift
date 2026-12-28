@@ -84,6 +84,25 @@ public final class KnowledgeHub {
         }
     }
 
+    /// A write of the person's was refused because file `id` is at `revision` now: that revision is noted, so nothing is offered behind
+    /// it, and its pages and its history read it again, so what the person sees is the file as it is.
+    func outdated(_ id: String, at revision: Int) {
+        seen.note(id, revision: revision)
+        for file in files.compactMap(\.held) where file.id == id { file.refresh() }
+        for history in histories.compactMap(\.held) where history.id == id { history.refresh() }
+    }
+
+    /// What a refused write of file `id` is told by: the file as it is now, and whether its words changed from revision `from` (the one
+    /// the person was shown) to `to` (the one it is at); each nil where it could not be read.
+    func reread(_ id: String, from: Int, to: Int) async -> (file: KnowledgeFile?, changed: Bool?) {
+        guard let client = reach() else { return (nil, nil) }
+        let read: Endpoint<KnowledgeRead> = .knowledgeFile(id, from: 1, count: 1)
+        let diffed: Endpoint<KnowledgeDiff> = .knowledgeDiff(id, from: from, to: to)
+        async let file = try? client.send(read).file
+        async let changed = try? client.send(diffed).changed
+        return await (file, changed)
+    }
+
     /// File `file` was put in the trash by the person.
     func deleted(_ file: KnowledgeFile) {
         guard let scope = KnowledgeScope(of: file) else { return }
@@ -201,6 +220,12 @@ final class KnowledgeSeen {
         paths[id] = path
     }
 
+    /// A revision told with no path (a refusal names none): the path held stays.
+    func note(_ id: String, revision: Int) {
+        guard revision > revisions[id] ?? 0 else { return }
+        revisions[id] = revision
+    }
+
     func revision(_ id: String) -> Int? {
         revisions[id]
     }
@@ -277,7 +302,8 @@ enum KnowledgeSaid {
 
 /// One folder of one scope's knowledge as its page shows it, read a level at a time (WIRE.md 4zw, AA3): the folders right under it with
 /// the server's counts, and its own files, read a page at a time by the server's cursor when the person asks for more (never chained by
-/// itself); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
+/// itself), the cursor kept whatever goes from the files held (the server resumes from its path even once its file is gone, WIRE.md
+/// 4zy AC5); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
 /// file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the scroll kept; read again whole
 /// (after a break, or a change deeper under it), what it showed stands until the answer. Reads are one at a time: one asked while
 /// another is out is made once that one answers. A read that fails before anything is shown says so; a next page that fails says so
@@ -315,6 +341,8 @@ final class KnowledgeFolderRead {
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var owed = false
     @ObservationIgnored private var generation = 0
+    /// The last file the server listed, by path and id, while more pages follow: where its cursor resumes. A delete never moves it.
+    @ObservationIgnored private var edge: (path: String, id: String)?
 
     init(scope: KnowledgeScope, prefix: String, reach: @escaping @MainActor () -> SailClient?) {
         self.scope = scope
@@ -368,7 +396,6 @@ final class KnowledgeFolderRead {
         guard state == .read else { return refresh() }
         guard !change.deleted else {
             files.removeAll { $0.id == change.id }
-            readAgainWhereEmptied()
             return
         }
         guard let client = reach() else { return }
@@ -387,19 +414,29 @@ final class KnowledgeFolderRead {
         }
     }
 
+    /// Puts `file` in place, where it is right under this folder and is listed by what was read: every page read, or its path at or
+    /// before the edge the next page resumes from (past it, that page holds it). In the server's order.
     private func place(_ file: KnowledgeFile?, id: String) {
         var held = files.filter { $0.id != id }
-        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/") {
-            let at = held.firstIndex { $0.path > file.path } ?? held.endIndex
-            if at < held.endIndex || next == nil { held.insert(file, at: at) }
+        if let file, file.path.hasPrefix(prefix), !file.path.dropFirst(prefix.count).contains("/"), listed(file) {
+            let key = (path: file.path, id: file.id)
+            let at = held.firstIndex { (other: KnowledgeFile) -> Bool in Self.precedes(key, (path: other.path, id: other.id)) } ?? held.endIndex
+            held.insert(file, at: at)
         }
         files = held
-        readAgainWhereEmptied()
     }
 
-    /// The last file held went while pages are left: the cursor names a file that is gone, so the first page is read again.
-    private func readAgainWhereEmptied() {
-        if files.isEmpty, next != nil { refresh() }
+    /// Whether `file` falls among what the pages read cover: all of it once no page is left, else up to the edge.
+    private func listed(_ file: KnowledgeFile) -> Bool {
+        guard next != nil else { return true }
+        guard let edge else { return false }
+        return !Self.precedes(edge, (path: file.path, id: file.id))
+    }
+
+    /// The server's order (WIRE.md 4zw AA3, `path` then `id`): by the UTF-8 bytes, which order as the code points do, never folded.
+    static func precedes(_ one: (path: String, id: String), _ other: (path: String, id: String)) -> Bool {
+        if !one.path.utf8.elementsEqual(other.path.utf8) { return one.path.utf8.lexicographicallyPrecedes(other.path.utf8) }
+        return one.id.utf8.lexicographicallyPrecedes(other.id.utf8)
     }
 
     private func read(after cursor: String?, of asked: Int? = nil) async {
@@ -418,6 +455,8 @@ final class KnowledgeFolderRead {
             }
             files = cursor == nil ? level.files : files + level.files
             next = level.nextCursor
+            if cursor == nil || level.nextCursor == nil { edge = nil }
+            if level.nextCursor != nil, let last = level.files.last { edge = (path: last.path, id: last.id) }
             state = .read
         } catch {
             if let asked, asked != generation { return }

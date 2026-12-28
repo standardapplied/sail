@@ -54,17 +54,19 @@ class TemplateEditsTest extends EnvironmentWorld {
 
   @Test
   void anEditIsOpenedByOnePersonAndTheirOwnAskAgainBeginsNothingInAnyPhase() {
-    assertEquals(Optional.empty(), edits.find(app));
+    assertEquals(Optional.empty(), edits.find("app"));
 
     assertTrue(ask(ada, new Ask.Open(), AT));
 
     assertEquals(
-        Optional.of(new Edit(app, ada, AT, Phase.OPENING, null, null, null, null, null)), held());
+        Optional.of(new Edit("app", app, ada, AT, Phase.OPENING, null, null, null, null, null)),
+        held());
     assertFalse(ask(ada, new Ask.Open(), LATER), "their own edit is being opened already");
-    assertTrue(edits.opened(app, ADAS));
+    assertTrue(edits.opened("app", ADAS));
     assertFalse(ask(ada, new Ask.Open(), LATER), "their own edit is open already");
     assertEquals(
-        Optional.of(new Edit(app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)), held());
+        Optional.of(new Edit("app", app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)),
+        held());
     assertEquals(
         "Someone else is editing this channel's template: take it over to edit it.",
         conflict(erin, new Ask.Open()));
@@ -87,6 +89,7 @@ class TemplateEditsTest extends EnvironmentWorld {
       assertEquals(
           Optional.of(
               new Edit(
+                  "app",
                   app,
                   ada,
                   AT,
@@ -97,7 +100,7 @@ class TemplateEditsTest extends EnvironmentWorld {
                   null,
                   ADAS)),
           held());
-      assertTrue(edits.closed(app, saving ? Phase.SAVING : Phase.DISCARDING));
+      assertTrue(edits.closed("app", saving ? Phase.SAVING : Phase.DISCARDING));
     }
   }
 
@@ -105,18 +108,18 @@ class TemplateEditsTest extends EnvironmentWorld {
   void everyVerbOfAnEditTheBoxIsBusyWithIsRefusedInThatPhasesWords() {
     for (var phase : BUSY.keySet()) {
       open(ada);
-      db.execute("UPDATE template_edits SET phase = ?2 WHERE channel_id = ?1", app, phase.wire());
+      db.execute("UPDATE template_edits SET phase = ?2 WHERE project = ?1", "app", phase.wire());
 
       assertEquals(BUSY.get(phase), conflict(ada, new Ask.Save("A note.")), phase.wire());
       assertEquals(BUSY.get(phase), conflict(ada, new Ask.Discard()), phase.wire());
       assertEquals(BUSY.get(phase), conflict(erin, new Ask.TakeOver(ada)), phase.wire());
       assertEquals(
           BUSY.get(phase),
-          assertThrows(MessagingConflictException.class, () -> edits.typedBy(app, ada))
+          assertThrows(MessagingConflictException.class, () -> edits.typedBy("app", ada))
               .getMessage(),
           phase.wire());
       assertEquals(phase, held().orElseThrow().phase());
-      assertTrue(edits.closed(app, phase));
+      assertTrue(edits.closed("app", phase));
     }
   }
 
@@ -125,7 +128,7 @@ class TemplateEditsTest extends EnvironmentWorld {
     assertEquals(
         "This channel's template has no edit open.", conflict(erin, new Ask.TakeOver(ada)));
     open(ada);
-    assertTrue(edits.rested(app, AT));
+    assertTrue(edits.rested("app", AT));
     assertEquals("You hold this edit already.", conflict(ada, new Ask.TakeOver(ada)));
     assertEquals(
         "This edit changed hands since you read it: read the Environment again.",
@@ -134,7 +137,8 @@ class TemplateEditsTest extends EnvironmentWorld {
     assertTrue(ask(erin, new Ask.TakeOver(ada), LATER));
 
     assertEquals(
-        Optional.of(new Edit(app, erin, LATER, Phase.TAKING_OVER, null, ada, AT, null, ADAS)),
+        Optional.of(
+            new Edit("app", app, erin, LATER, Phase.TAKING_OVER, null, ada, AT, null, ADAS)),
         held());
   }
 
@@ -155,11 +159,20 @@ class TemplateEditsTest extends EnvironmentWorld {
         conflict(finn, new Ask.TakeOver(ada)));
     assertEquals("This edit is being taken over.", conflict(finn, new Ask.TakeOver(erin)));
     assertEquals(erin, held().orElseThrow().editor());
-    assertTrue(edits.tookOver(app, new Mark("erin", LATER)));
+    assertTrue(edits.tookOver("app", new Mark("erin", LATER)));
     assertEquals(
         Optional.of(
             new Edit(
-                app, erin, LATER, Phase.OPEN, null, null, null, null, new Mark("erin", LATER))),
+                "app",
+                app,
+                erin,
+                LATER,
+                Phase.OPEN,
+                null,
+                null,
+                null,
+                null,
+                new Mark("erin", LATER))),
         held(),
         "the box holds it under its new editor's mark from here");
   }
@@ -169,15 +182,16 @@ class TemplateEditsTest extends EnvironmentWorld {
     open(ada);
     ask(erin, new Ask.TakeOver(ada), LATER);
 
-    assertTrue(edits.handedBack(app));
+    assertTrue(edits.handedBack("app"));
 
     assertEquals(
-        Optional.of(new Edit(app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)), held());
+        Optional.of(new Edit("app", app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)),
+        held());
   }
 
   @Test
   void anEditOfSomeoneTheRosterLacksIsTakenOverFromSail() {
-    assertTrue(edits.reconcile(app, Seen.marked("ghost", AT, true, true)).changed());
+    assertTrue(edits.reconcile("app", Seen.marked("ghost", AT, true, true)).changed());
     assertEquals(
         "This edit changed hands since you read it: read the Environment again.",
         conflict(erin, new Ask.TakeOver(ada)));
@@ -187,7 +201,16 @@ class TemplateEditsTest extends EnvironmentWorld {
     assertEquals(
         Optional.of(
             new Edit(
-                app, erin, LATER, Phase.TAKING_OVER, null, null, AT, null, new Mark("ghost", AT))),
+                "app",
+                app,
+                erin,
+                LATER,
+                Phase.TAKING_OVER,
+                null,
+                null,
+                AT,
+                null,
+                new Mark("ghost", AT))),
         held());
   }
 
@@ -200,61 +223,73 @@ class TemplateEditsTest extends EnvironmentWorld {
     open(ada);
     var open = held();
 
-    assertFalse(edits.opened(app, ADAS));
-    assertFalse(edits.reopened(app, Phase.SAVING));
-    assertFalse(edits.reopened(app, Phase.DISCARDING));
-    assertFalse(edits.closed(app, Phase.SAVING));
-    assertFalse(edits.closed(app, Phase.OPENING));
-    assertFalse(edits.tookOver(app, ADAS));
-    assertFalse(edits.handedBack(app));
+    assertFalse(edits.opened("app", ADAS));
+    assertFalse(edits.reopened("app", Phase.SAVING));
+    assertFalse(edits.reopened("app", Phase.DISCARDING));
+    assertFalse(edits.closed("app", Phase.SAVING));
+    assertFalse(edits.closed("app", Phase.OPENING));
+    assertFalse(edits.tookOver("app", ADAS));
+    assertFalse(edits.handedBack("app"));
     assertFalse(
-        edits.adopted(app, erin, new Mark("erin", LATER)),
+        edits.adopted("app", erin, new Mark("erin", LATER)),
         "an edit the server holds is not adopted over");
     assertEquals(open, held());
 
     ask(ada, new Ask.Save("Added jq."), LATER);
-    assertFalse(edits.rested(app, LATER), "a template a verb runs on is not said left alone");
-    assertFalse(edits.closed(app, Phase.OPEN));
-    assertTrue(edits.reopened(app, Phase.SAVING));
+    assertFalse(edits.rested("app", LATER), "a template a verb runs on is not said left alone");
+    assertFalse(edits.closed("app", Phase.OPEN));
+    assertTrue(edits.reopened("app", Phase.SAVING));
     assertEquals(open, held(), "a save that failed leaves the edit open, its note forgotten");
-    assertFalse(edits.reopened(app, Phase.SAVING), "a verb that ended twice");
+    assertFalse(edits.reopened("app", Phase.SAVING), "a verb that ended twice");
   }
 
   @Test
   void theTerminalIsTheEditorsAloneOfAnOpenEdit() {
     assertEquals(
         "This channel's template has no edit open: Edit opens one.",
-        assertThrows(MessagingConflictException.class, () -> edits.typedBy(app, ada)).getMessage());
+        assertThrows(MessagingConflictException.class, () -> edits.typedBy("app", ada))
+            .getMessage());
     open(ada);
 
-    assertEquals(held().orElseThrow(), edits.typedBy(app, ada));
+    assertEquals(held().orElseThrow(), edits.typedBy("app", ada));
     assertEquals(
         "Only the person editing this template opens its terminal.",
-        assertThrows(MessagingRefusedException.class, () -> edits.typedBy(app, erin)).getMessage());
+        assertThrows(MessagingRefusedException.class, () -> edits.typedBy("app", erin))
+            .getMessage());
   }
 
   @Test
   void anEditOpenedOnTheBoxIsAdoptedAsItsOpenersOrAsNobodysTheRosterHolds() {
     assertFalse(
-        edits.reconcile(app, Seen.unmarked(true, false)).changed(), "no edit there, none here");
+        edits.reconcile("app", Seen.unmarked(true, false)).changed(), "no edit there, none here");
 
     assertEquals(
         new Reconciled(true, Optional.empty()),
-        edits.reconcile(app, Seen.marked("erin", AT, true, true)));
+        edits.reconcile("app", Seen.marked("erin", AT, true, true)));
 
     assertEquals(
         Optional.of(
-            new Edit(app, erin, AT, Phase.OPEN, null, null, null, null, new Mark("erin", AT))),
+            new Edit(
+                "app", null, erin, AT, Phase.OPEN, null, null, null, null, new Mark("erin", AT))),
         held(),
         "under the mark the box holds it by");
     assertFalse(
-        edits.reconcile(app, Seen.marked("erin", AT, true, true)).changed(), "held already");
-    assertTrue(edits.closed(app, Phase.OPEN));
-    assertTrue(edits.reconcile(app, Seen.marked("ghost", LATER, true, false)).changed());
+        edits.reconcile("app", Seen.marked("erin", AT, true, true)).changed(), "held already");
+    assertTrue(edits.closed("app", Phase.OPEN));
+    assertTrue(edits.reconcile("app", Seen.marked("ghost", LATER, true, false)).changed());
     assertEquals(
         Optional.of(
             new Edit(
-                app, null, LATER, Phase.OPEN, null, null, null, null, new Mark("ghost", LATER))),
+                "app",
+                null,
+                null,
+                LATER,
+                Phase.OPEN,
+                null,
+                null,
+                null,
+                null,
+                new Mark("ghost", LATER))),
         held());
     assertFalse(held().orElseThrow().by(ada), "nobody the roster holds is its editor");
   }
@@ -265,11 +300,11 @@ class TemplateEditsTest extends EnvironmentWorld {
 
     assertEquals(
         new Reconciled(false, Optional.empty()),
-        edits.reconcile(app, Seen.unmarked(false, false)),
+        edits.reconcile("app", Seen.unmarked(false, false)),
         "a template there with no version and no mark is a save that was cut: its edit stays");
     assertTrue(held().isPresent());
     assertEquals(
-        new Reconciled(true, Optional.empty()), edits.reconcile(app, Seen.unmarked(true, false)));
+        new Reconciled(true, Optional.empty()), edits.reconcile("app", Seen.unmarked(true, false)));
     assertEquals(Optional.empty(), held());
   }
 
@@ -281,12 +316,12 @@ class TemplateEditsTest extends EnvironmentWorld {
   void anIdleEditWhoseTemplateIsGoneFromTheBoxIsClosedAndAnswered() {
     assertEquals(
         new Reconciled(false, Optional.empty()),
-        edits.reconcile(app, Seen.gone()),
+        edits.reconcile("app", Seen.gone()),
         "no edit here, and no template there");
     open(ada);
     var open = held();
 
-    assertEquals(new Reconciled(true, open), edits.reconcile(app, Seen.gone()));
+    assertEquals(new Reconciled(true, open), edits.reconcile("app", Seen.gone()));
 
     assertEquals(Optional.empty(), held());
   }
@@ -295,15 +330,15 @@ class TemplateEditsTest extends EnvironmentWorld {
   void anEditAVerbRunsOnIsNotClosedForATemplateGoneFromTheBox() {
     for (var phase : BUSY.keySet()) {
       open(ada);
-      db.execute("UPDATE template_edits SET phase = ?2 WHERE channel_id = ?1", app, phase.wire());
+      db.execute("UPDATE template_edits SET phase = ?2 WHERE project = ?1", "app", phase.wire());
 
       assertEquals(
           new Reconciled(false, Optional.empty()),
-          edits.reconcile(app, Seen.gone()),
+          edits.reconcile("app", Seen.gone()),
           phase.wire() + ": its verb finds the template gone and settles it");
 
       assertEquals(phase, held().orElseThrow().phase());
-      assertTrue(edits.closed(app, phase));
+      assertTrue(edits.closed("app", phase));
     }
   }
 
@@ -315,8 +350,8 @@ class TemplateEditsTest extends EnvironmentWorld {
     assertFalse(edits.heldFromAnother("app", "erin"), "hers, while it is being opened too");
     assertTrue(edits.heldFromAnother("app", "ada"), "not ada's");
     assertFalse(edits.heldFromAnother("bare", "ada"), "another project's template");
-    assertTrue(edits.closed(app, Phase.OPENING));
-    assertTrue(edits.reconcile(app, Seen.marked("ghost", AT, true, true)).changed());
+    assertTrue(edits.closed("app", Phase.OPENING));
+    assertTrue(edits.reconcile("app", Seen.marked("ghost", AT, true, true)).changed());
     assertTrue(edits.heldFromAnother("app", "ada"), "nobody the roster holds edits it");
     assertTrue(edits.heldFromAnother("app", "ghost"), "not even one who calls themselves so");
   }
@@ -325,31 +360,33 @@ class TemplateEditsTest extends EnvironmentWorld {
   void anEditAVerbRunsOnIsNeverClosedByWhatTheBoxSays() {
     for (var phase : BUSY.keySet()) {
       open(ada);
-      db.execute("UPDATE template_edits SET phase = ?2 WHERE channel_id = ?1", app, phase.wire());
+      db.execute("UPDATE template_edits SET phase = ?2 WHERE project = ?1", "app", phase.wire());
 
-      assertFalse(edits.reconcile(app, Seen.unmarked(true, true)).changed(), phase.wire());
+      assertFalse(edits.reconcile("app", Seen.unmarked(true, true)).changed(), phase.wire());
 
       assertEquals(phase, held().orElseThrow().phase());
-      assertTrue(edits.closed(app, phase));
+      assertTrue(edits.closed("app", phase));
     }
   }
 
   @Test
   void anEditLeftAloneIsNoLongerSoOnceItsTemplateIsSeenRunning() {
     open(ada);
-    assertTrue(edits.rested(app, LATER));
-    assertFalse(edits.rested(app, LATER), "said already");
+    assertTrue(edits.rested("app", LATER));
+    assertFalse(edits.rested("app", LATER), "said already");
     assertEquals(LATER, held().orElseThrow().restedAt());
 
     assertFalse(
-        edits.reconcile(app, Seen.marked("ada", AT, true, false)).changed(), "it is stopped still");
+        edits.reconcile("app", Seen.marked("ada", AT, true, false)).changed(),
+        "it is stopped still");
     assertEquals(LATER, held().orElseThrow().restedAt());
-    assertTrue(edits.reconcile(app, Seen.marked("ada", AT, true, true)).changed());
+    assertTrue(edits.reconcile("app", Seen.marked("ada", AT, true, true)).changed());
 
     assertEquals(
-        Optional.of(new Edit(app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)), held());
+        Optional.of(new Edit("app", app, ada, AT, Phase.OPEN, null, null, null, null, ADAS)),
+        held());
     assertFalse(
-        edits.reconcile(app, Seen.marked("ada", AT, true, true)).changed(),
+        edits.reconcile("app", Seen.marked("ada", AT, true, true)).changed(),
         "nothing more to clear");
   }
 
@@ -366,22 +403,25 @@ class TemplateEditsTest extends EnvironmentWorld {
   }
 
   @Test
-  void aChannelDeletedTakesItsEditWithIt() {
+  void aChannelDeletedDetachesEditAndProjectDeletedTakesItsEditWithIt() {
     open(ada);
 
     db.execute("DELETE FROM channels WHERE id = ?1", app);
+    assertEquals(1, edits.all().size());
+    assertEquals(null, held().orElseThrow().channelId());
 
+    db.execute("DELETE FROM projects WHERE name = ?1", "app");
     assertEquals(List.of(), edits.all());
   }
 
   /** {@code personId} opens an edit, which the box opens under their mark at {@link #AT}. */
   private void open(String personId) {
     ask(personId, new Ask.Open(), AT);
-    edits.opened(app, new Mark(edits.handleOf(personId).orElseThrow(), AT));
+    edits.opened("app", new Mark(edits.handleOf(personId).orElseThrow(), AT));
   }
 
   private boolean ask(String personId, Ask ask, Instant now) {
-    return db.transaction(() -> edits.ask(app, personId, ask, now));
+    return db.transaction(() -> edits.ask("app", app, personId, ask, now));
   }
 
   private String conflict(String personId, Ask ask) {
@@ -390,6 +430,6 @@ class TemplateEditsTest extends EnvironmentWorld {
   }
 
   private Optional<Edit> held() {
-    return edits.find(app);
+    return edits.find("app");
   }
 }

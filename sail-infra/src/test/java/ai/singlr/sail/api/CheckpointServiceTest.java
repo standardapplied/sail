@@ -453,7 +453,8 @@ class CheckpointServiceTest {
             null,
             null,
             null,
-            0);
+            0,
+            false);
 
     for (var i = 1; i <= 22; i++) {
       bench.clock.advance(Duration.ofSeconds(1));

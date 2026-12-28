@@ -247,7 +247,7 @@ package final class EnvironmentView: NSView {
     /// Each section's head over skeleton rows.
     private func reading() -> [EnvironmentParts.Block] {
         let sections: [(String, [Double])] = [
-            (EnvironmentWords.repositories, [220, 260, 180]), (EnvironmentWords.computer, [120, 100, 110]), (EnvironmentWords.template, [90, 140, 160, 280]),
+            (EnvironmentWords.repositories, [220, 260, 180]), (EnvironmentWords.sizeHead, [120, 100, 110]), (EnvironmentWords.template, [90, 140, 160, 280]),
             (EnvironmentWords.agents, [110, 70]),
         ]
         return sections.enumerated().flatMap { at, section in
@@ -264,7 +264,7 @@ package final class EnvironmentView: NSView {
         blocks.append(facts.repositories.isEmpty
             ? EnvironmentParts.none(EnvironmentWords.noRepositories, look: look)
             : EnvironmentParts.rows(facts.repositories.map { ($0.label, $0.value) }, mono: mono, look: look))
-        blocks.append(head(EnvironmentWords.computer, actions: change()))
+        blocks.append(head(EnvironmentWords.sizeHead, actions: change()))
         blocks.append(facts.computer.isEmpty
             ? EnvironmentParts.none(EnvironmentWords.noSize, look: look)
             : EnvironmentParts.rows(facts.computer.map { ($0.label, $0.value) }, labels: labels, look: look))
@@ -392,7 +392,7 @@ package final class EnvironmentView: NSView {
             let notices = template.notices.map { ["\($0.tone)", $0.title, $0.line].compactMap(\.self).joined(separator: " · ") }
             var said: [String] = [head(EnvironmentWords.repositories, true)]
             said += facts.repositories.isEmpty ? [EnvironmentWords.noRepositories] : rows(facts.repositories)
-            said.append(head(EnvironmentWords.computer, true))
+            said.append(head(EnvironmentWords.sizeHead, true))
             said += (facts.computer.isEmpty ? [EnvironmentWords.noSize] : rows(facts.computer)) + facts.computerSaid
             said.append([EnvironmentWords.template, template.offer.map { $0.flying ? $0.action.flying ?? $0.action.title : $0.action.title }].compactMap(\.self).joined(separator: " · "))
             said += (template.reading ? ["reading"] : []) + (template.build?.lines ?? []) + notices + rows(template.rows)

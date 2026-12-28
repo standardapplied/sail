@@ -264,32 +264,16 @@ struct KnowledgeEditScreen: View {
     /// Someone else's write, or a refusal, under the bar; nothing while there is neither.
     @ViewBuilder private func notice(_ draft: KnowledgeDraft) -> some View {
         if let notice = draft.notice, let file = draft.file {
-            VStack(alignment: .leading, spacing: Look.Space.xs) {
-                Text(notice.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Look.Space.l) {
-                    Button(KnowledgeWords.seeTheirChange) {
-                        shell?.push(.knowledge(.diff(file: file, path: path, from: notice.from, to: notice.to)))
-                    }
-                    .sailText(.small.weighted(.semibold))
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityIdentifier("knowledge-see-their-change")
-                    Button(KnowledgeWords.useTheirs) { asksTheirs = true }
-                        .sailText(.small.weighted(.medium))
-                        .foregroundStyle(Color(look.textSecondary))
-                        .accessibilityIdentifier("knowledge-use-theirs")
-                }
-                .buttonStyle(.plain)
-                .frame(minHeight: Look.Size.controlRegular)
+            KnowledgeNoticeView(notice: notice) {
+                shell?.push(.knowledge(.diff(file: file, path: path, from: notice.from, to: notice.to)))
+            } beside: {
+                Button(KnowledgeWords.useTheirs) { asksTheirs = true }
+                    .sailText(.small.weighted(.medium))
+                    .foregroundStyle(Color(look.textSecondary))
+                    .accessibilityIdentifier("knowledge-use-theirs")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Look.Space.m)
-            .padding(.top, Look.Space.m)
-            .padding(.bottom, Look.Space.xs)
-            .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
             .padding(.horizontal, Look.Space.l)
             .padding(.top, Look.Space.xs)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("knowledge-conflict")
         } else if let refusal = draft.refusal {
             Text(refusal)
                 .sailText(.small)

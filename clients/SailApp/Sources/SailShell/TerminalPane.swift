@@ -194,6 +194,7 @@ public final class TerminalPane: NSView {
         self.start = start
         self.host = host
         self.person = person
+        keyboard = Keyboard(on: .mac, saysFree: pane.place.onRunner)
         if pane.place.onRunner {
             guard let runner else { throw .host("Sign in to open this terminal.") }
             door = .runner(runner)
@@ -603,7 +604,6 @@ public final class TerminalPane: NSView {
         keyboardWords.writerChanged(free: keyboard.free, yours: keyboard.yours)
         refusedSaid = false
         sayKeyboard()
-        if keyboard.needsOpener { keyboard.openerNotLearned() }
     }
 
     /// A keyboard awaited after the pane was shown again that the host never settles (a host that gives back only its owner's):

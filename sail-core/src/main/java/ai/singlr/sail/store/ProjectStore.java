@@ -227,12 +227,42 @@ public final class ProjectStore {
           }
           var beforeAgents = ChannelAgents.safeOffered(existing.get().document());
           var now = DateTimeUtils.now();
+          record Meta(
+              String name, String description, long isDefault, String current, Instant created) {}
+          var meta =
+              db.queryOne(
+                  "SELECT name, description, is_default, template_current, created_at"
+                      + " FROM templates WHERE slug = ?1",
+                  row ->
+                      new Meta(
+                          row.text(0), row.text(1), row.integer(2), row.text(3), row.instant(4)),
+                  old);
+          writeRow(renamed, canonical, author(), null, null, now);
           db.execute(
               "UPDATE channel_environments SET project = ?2 WHERE project = ?1", old, renamed);
+          db.execute(
+              "UPDATE default_template SET project = ?2 WHERE id = 1 AND project = ?1",
+              old,
+              renamed);
           db.execute("UPDATE thread_computers SET project = ?2 WHERE project = ?1", old, renamed);
+          db.execute("UPDATE template_edits SET project = ?2 WHERE project = ?1", old, renamed);
+          db.execute("UPDATE threads SET template = ?2 WHERE template = ?1", old, renamed);
+          meta.ifPresent(
+              m ->
+                  db.execute(
+                      """
+                      UPDATE templates
+                      SET name = ?2, description = ?3, is_default = ?4,
+                          template_current = ?5, created_at = ?6, updated_at = ?7
+                      WHERE slug = ?1""",
+                      renamed,
+                      m.name().equals(old) ? renamed : m.name(),
+                      m.description(),
+                      m.isDefault(),
+                      m.current(),
+                      m.created(),
+                      now));
           db.execute("DELETE FROM projects WHERE name = ?", old);
-          writeRow(renamed, canonical, author(), null, null, now);
-          SwitchStore.RENAMED.forEach(statement -> db.execute(statement, old, renamed));
           announceAgentOfferChanged(
               renamed, beforeAgents, EnvironmentObjects.offeredBy(validated), now);
         });
@@ -262,31 +292,29 @@ public final class ProjectStore {
   public void eraseRow(String id) {
     db.transaction(
         () -> {
-          var linkedChannel =
-              db.queryOne(
-                      "SELECT channel_id FROM channel_environments WHERE project = ?1",
-                      row -> row.text(0),
-                      id)
-                  .orElse(null);
+          var linkedChannels =
+              db.query(
+                  "SELECT channel_id FROM channel_environments WHERE project = ?1 ORDER BY channel_id",
+                  row -> row.text(0),
+                  id);
           var beforeAgents =
-              linkedChannel == null
+              linkedChannels.isEmpty()
                   ? List.<String>of()
                   : findByName(id)
                       .map(row -> ChannelAgents.safeOffered(row.document()))
                       .orElse(List.of());
           db.execute("DELETE FROM projects WHERE name = ?", id);
           db.execute("DELETE FROM channel_environments WHERE project = ?", id);
-          if (linkedChannel != null) {
+          if (!linkedChannels.isEmpty()) {
             var fallbackAgents =
                 DefaultCompanyTemplate.findInScope(db)
                     .map(state -> ChannelAgents.offeredForProject(db, state.project()))
                     .orElse(List.of());
-            ChannelAgents.announceOfferChanged(
-                db,
-                StreamLog.Audience.channel(linkedChannel),
-                beforeAgents,
-                fallbackAgents,
-                DateTimeUtils.now());
+            var now = DateTimeUtils.now();
+            for (var channelId : linkedChannels) {
+              ChannelAgents.announceOfferChanged(
+                  db, StreamLog.Audience.channel(channelId), beforeAgents, fallbackAgents, now);
+            }
           }
         });
   }
@@ -303,11 +331,11 @@ public final class ProjectStore {
       }
       return;
     }
-    db.queryOne(
-            "SELECT channel_id FROM channel_environments WHERE project = ?1",
+    db.query(
+            "SELECT channel_id FROM channel_environments WHERE project = ?1 ORDER BY channel_id",
             row -> row.text(0),
             name)
-        .ifPresent(
+        .forEach(
             channelId ->
                 ChannelAgents.announceOfferChanged(
                     db, StreamLog.Audience.channel(channelId), beforeAgents, afterAgents, at));
@@ -385,6 +413,7 @@ public final class ProjectStore {
         updatedAt,
         creator,
         createdAt);
+    TemplateStore.ensureMetadataInTx(db, name, createdAt != null ? createdAt : updatedAt);
   }
 
   private static final String SELECT =

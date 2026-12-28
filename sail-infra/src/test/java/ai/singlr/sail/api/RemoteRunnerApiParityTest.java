@@ -617,7 +617,21 @@ class RemoteRunnerApiParityTest {
       assertEquals(1, listed.size());
 
       var allTerminals = tc.terminals(ada, "cred", stores.threads().runningActive(ada)).value();
-      assertEquals(1, allTerminals.size());
+      assertEquals(2, allTerminals.size());
+      var pinnedEntry =
+          allTerminals.stream()
+              .filter(entry -> thread.id().equals(entry.get("thread_id")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(1, ((List<?>) pinnedEntry.get("sessions")).size());
+      assertEquals(cloud.runner().id(), pinnedEntry.get("runner_id"));
+      var localEntry =
+          allTerminals.stream()
+              .filter(entry -> localThread.id().equals(entry.get("thread_id")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(List.of(), localEntry.get("sessions"));
+      assertEquals("local", localEntry.get("runner_id"));
 
       var renamed = tc.renameTerminalSession(ada, "cred", thread.id(), "app-abc12345", "Build");
       assertEquals("Build", renamed.value().get("title"));

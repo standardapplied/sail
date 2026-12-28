@@ -1426,7 +1426,7 @@ import Testing
         })
         try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 23, ThreadPaneTests.turnOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.turn && bench.view.pane.header != nil }
-        #expect(Self.items(bench).isEmpty && !bench.view.pane.actions.offered.contains { $0.hasSuffix("computer") })
+        #expect(Self.items(bench).isEmpty && bench.view.pane.actions.offered.allSatisfy { ![SandboxWords.stop, SandboxWords.delete].contains($0) })
     }
 
     /// The header line says what the thread is doing: its agent's state and its agent, as the store holds them.

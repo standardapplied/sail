@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1054;
+  public static final int CURRENT_VERSION = 1056;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1038,7 +1038,45 @@ public final class SchemaManager {
                       + " WHERE computer_project IS NOT NULL AND computer_workspace IS NOT NULL")),
           new Migration(1019, EnvironmentStore.MIGRATION),
           new Migration(1020, TemplateEdits.MIGRATION),
-          new Migration(1021, SwitchStore.MIGRATION),
+          new Migration(
+              1021,
+              List.of(
+                  """
+          CREATE TABLE switch_crossing (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              at INTEGER NOT NULL
+          )""",
+                  """
+          CREATE TABLE switch_projects (
+              project TEXT PRIMARY KEY,
+              created_at INTEGER NOT NULL
+          ) WITHOUT ROWID""",
+                  """
+          CREATE TABLE switched_projects (
+              project TEXT PRIMARY KEY,
+              channel_id TEXT NOT NULL,
+              at INTEGER NOT NULL
+          ) WITHOUT ROWID""",
+                  """
+          CREATE TABLE switched_workspaces (
+              project TEXT NOT NULL,
+              workspace TEXT NOT NULL,
+              owner_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              at INTEGER NOT NULL,
+              PRIMARY KEY (project, workspace)
+          ) WITHOUT ROWID""",
+                  """
+          CREATE TABLE switch_settled (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              at INTEGER NOT NULL
+          )""",
+                  "INSERT INTO switch_crossing (id, at) VALUES (1, " + NOW + ")",
+                  "INSERT INTO switch_projects (project, created_at) SELECT name, created_at FROM"
+                      + " projects",
+                  "INSERT INTO switch_settled (id, at) SELECT 1, "
+                      + NOW
+                      + " WHERE NOT EXISTS (SELECT 1 FROM switch_projects)")),
           new Migration(
               1022,
               List.of(
@@ -2212,7 +2250,97 @@ public final class SchemaManager {
                       + " ON routine_channel_grants(routine_id, created_at DESC, id DESC)")),
           new Migration(
               1054,
-              List.of("ALTER TABLE threads ADD COLUMN auto_title INTEGER NOT NULL DEFAULT 0")));
+              List.of("ALTER TABLE threads ADD COLUMN auto_title INTEGER NOT NULL DEFAULT 0")),
+          new Migration(
+              1055,
+              List.of(
+                  "ALTER TABLE thread_computers ADD COLUMN keep_alive INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (keep_alive IN (0, 1))",
+                  "ALTER TABLE thread_computers ADD COLUMN pin_local INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (pin_local IN (0, 1))",
+                  "CREATE INDEX idx_thread_computers_present"
+                      + " ON thread_computers(state, thread_id)"
+                      + " WHERE state IN ('starting', 'running', 'stopped')")),
+          new Migration(
+              1056,
+              List.of(
+                  "DROP TABLE IF EXISTS switch_crossing",
+                  "DROP TABLE IF EXISTS switch_projects",
+                  "DROP TABLE IF EXISTS switched_projects",
+                  "DROP TABLE IF EXISTS switched_workspaces",
+                  "DROP TABLE IF EXISTS switch_settled",
+                  """
+                  CREATE TABLE templates (
+                      slug TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE ON UPDATE CASCADE,
+                      name TEXT NOT NULL,
+                      description TEXT NOT NULL DEFAULT '',
+                      is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+                      template_current TEXT,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  ) WITHOUT ROWID""",
+                  """
+                  INSERT OR IGNORE INTO templates
+                      (slug, name, description, is_default, template_current, created_at, updated_at)
+                  SELECT p.name,
+                         p.name,
+                         '',
+                         CASE WHEN EXISTS (
+                             SELECT 1 FROM default_template dt WHERE dt.id = 1 AND dt.project = p.name)
+                             THEN 1 ELSE 0 END,
+                         COALESCE(
+                             (SELECT dt.template_current FROM default_template dt
+                              WHERE dt.id = 1 AND dt.project = p.name),
+                             (SELECT ce.template_current FROM channel_environments ce
+                              WHERE ce.project = p.name LIMIT 1)),
+                         p.created_at,
+                         p.updated_at
+                  FROM projects p""",
+                  """
+                  CREATE TABLE channel_environments_v1056 (
+                      channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+                      project TEXT NOT NULL,
+                      shown TEXT,
+                      shown_seq INTEGER NOT NULL DEFAULT 0,
+                      template_current TEXT
+                  ) WITHOUT ROWID""",
+                  """
+                  INSERT INTO channel_environments_v1056
+                      (channel_id, project, shown, shown_seq, template_current)
+                  SELECT channel_id, project, shown, shown_seq, template_current
+                  FROM channel_environments""",
+                  "DROP TABLE channel_environments",
+                  "ALTER TABLE channel_environments_v1056 RENAME TO channel_environments",
+                  "CREATE INDEX idx_channel_environments_project ON channel_environments(project)",
+                  """
+                  CREATE TABLE template_edits_v1056 (
+                      project TEXT PRIMARY KEY REFERENCES projects(name) ON DELETE CASCADE ON UPDATE CASCADE,
+                      channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL,
+                      editor TEXT,
+                      since INTEGER NOT NULL,
+                      phase TEXT NOT NULL
+                          CHECK (phase IN ('opening', 'open', 'saving', 'discarding', 'taking_over')),
+                      note TEXT,
+                      from_editor TEXT,
+                      from_since INTEGER,
+                      rested_at INTEGER,
+                      mark_by TEXT,
+                      mark_since INTEGER
+                  ) WITHOUT ROWID""",
+                  """
+                  INSERT OR IGNORE INTO template_edits_v1056
+                      (project, channel_id, editor, since, phase, note, from_editor, from_since,
+                       rested_at, mark_by, mark_since)
+                  SELECT ce.project, te.channel_id, te.editor, te.since, te.phase, te.note,
+                         te.from_editor, te.from_since, te.rested_at, te.mark_by, te.mark_since
+                  FROM template_edits te
+                  JOIN channel_environments ce ON ce.channel_id = te.channel_id
+                  JOIN projects p ON p.name = ce.project""",
+                  "DROP TABLE template_edits",
+                  "ALTER TABLE template_edits_v1056 RENAME TO template_edits",
+                  "ALTER TABLE threads ADD COLUMN template TEXT",
+                  "CREATE INDEX idx_threads_template ON threads(template)"
+                      + " WHERE template IS NOT NULL")));
 
   private final Sqlite db;
 

@@ -99,7 +99,8 @@ public final class ThreadStore {
       String runnerId,
       String runnerName,
       String runnerKind,
-      int changedFiles) {
+      int changedFiles,
+      boolean keepAlive) {
 
     /** Whether the thread has this computer still: one gone is none. */
     public boolean present() {
@@ -119,7 +120,27 @@ public final class ThreadStore {
           runnerId,
           runnerName,
           runnerKind,
-          count < 0 ? 0 : count);
+          count < 0 ? 0 : count,
+          keepAlive);
+    }
+
+    /** Returns a copy carrying {@code keep} for long-lived workspace retention. */
+    public Computer withKeepAlive(boolean keep) {
+      return keep == keepAlive
+          ? this
+          : new Computer(
+              project,
+              workspace,
+              state,
+              templateVersion,
+              since,
+              shared,
+              templateCurrent,
+              runnerId,
+              runnerName,
+              runnerKind,
+              changedFiles,
+              keep);
     }
 
     /** The computer columns from {@code first} on, null for a thread that never had one. */
@@ -138,7 +159,8 @@ public final class ThreadStore {
           null,
           null,
           null,
-          0);
+          0,
+          false);
     }
   }
 
@@ -876,7 +898,7 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(49) != 0);
+    return new ActiveThread(mapThread(row), row.integer(50) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

@@ -825,8 +825,7 @@ class TemplateBuildServiceTest {
             progress(),
             "dana",
             ProvisionListener.NOOP,
-            TemplateBuild.provision(
-                shell, host, acme(), tokens, ai.singlr.sail.api.ProjectSkills.none()),
+            TemplateBuild.provision(shell, host, acme(), tokens),
             () -> {},
             false);
   }

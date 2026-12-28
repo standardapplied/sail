@@ -2,7 +2,7 @@ import Foundation
 
 /// The words of a channel's Environment, its page and its Change sheet, each once.
 public enum EnvironmentWords {
-    public static let repositories = "Repositories", computer = "Sandbox", template = "Template", agents = "Agents"
+    public static let repositories = "Repositories", sizeHead = "Size", template = "Template", agents = "Agents"
     public static let change = "Change", setUp = "Set up"
     /// The page's first read failed.
     public static let failed = "Sail can’t read the Environment"

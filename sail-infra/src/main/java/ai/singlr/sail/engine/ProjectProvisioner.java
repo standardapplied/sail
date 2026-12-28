@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.engine;
 
-import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
@@ -89,24 +88,12 @@ public final class ProjectProvisioner {
   private final ContainerConfig containerConfig;
   private final ProvisionTracker<ProjectPhase> tracker;
   private final ProvisionListener listener;
-  private final ProjectSkills skills;
   private final Optional<SshPublicKey> workstationKey;
   private final OperatorCommand operator;
 
   private ProjectPhase currentPhase;
 
-  public ProjectProvisioner(
-      ShellExec shell,
-      ProvisionTracker<ProjectPhase> tracker,
-      ProvisionListener listener,
-      Optional<SshPublicKey> workstationKey,
-      OperatorCommand operator) {
-    this(shell, tracker, listener, ProjectSkills.none(), workstationKey, operator);
-  }
-
   /**
-   * @param skills where the project's skills are read from, installed for every harness the project
-   *     installs; {@link ProjectSkills#none()} installs sail's own alone
    * @param workstationKey the box's registered workstation key, which every container trusts
    * @param operator how the person reading a warning's retry command types sail
    */
@@ -114,14 +101,12 @@ public final class ProjectProvisioner {
       ShellExec shell,
       ProvisionTracker<ProjectPhase> tracker,
       ProvisionListener listener,
-      ProjectSkills skills,
       Optional<SshPublicKey> workstationKey,
       OperatorCommand operator) {
     this.shell = shell;
     this.containerConfig = new ContainerConfig(shell, SailPaths.locksDir());
     this.tracker = tracker;
     this.listener = Objects.requireNonNullElse(listener, ProvisionListener.NOOP);
-    this.skills = Objects.requireNonNull(skills, "skills");
     this.workstationKey = Objects.requireNonNull(workstationKey, "workstationKey");
     this.operator = Objects.requireNonNull(operator, "operator");
   }
@@ -1092,19 +1077,8 @@ public final class ProjectProvisioner {
       stepSkipped("no agent configured");
       return;
     }
-    step("Installing skills...");
-    var detail = "";
-    for (var harness : harnesses) {
-      var report =
-          ProjectSkillInstaller.installProject(shell, config.name(), name, harness, skills);
-      detail =
-          "Skills installed ("
-              + String.join(", ", report.installed())
-              + ")"
-              + (report.skipped().isEmpty() ? "" : "; " + String.join("; ", report.skipped()));
-    }
     tracker.advance(currentPhase);
-    stepDone(detail);
+    stepDone("Skills ready");
   }
 
   /** The harnesses the project installs: {@code agent.install}, else {@code agent.type}. */

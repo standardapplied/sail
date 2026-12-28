@@ -41,7 +41,9 @@ final class MessagingRequest {
           "refs",
           "agent",
           "runner_id",
-          "cross_channel_scope");
+          "cross_channel_scope",
+          "keep_alive",
+          "template");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
@@ -82,7 +84,9 @@ final class MessagingRequest {
       List<MessageRefs.Ref> refs,
       String agent,
       String runnerId,
-      boolean crossChannelScope) {}
+      boolean crossChannelScope,
+      boolean keepAlive,
+      String template) {}
 
   record ReadChannel(Long upTo) {}
 
@@ -200,10 +204,8 @@ final class MessagingRequest {
                     () ->
                         new IllegalArgumentException(
                             "visibility must be \"channel\" or \"restricted\"."));
-    var crossChannelRaw = body.get("cross_channel_scope");
-    if (crossChannelRaw != null && !(crossChannelRaw instanceof Boolean)) {
-      throw new IllegalArgumentException("cross_channel_scope must be true or false.");
-    }
+    var crossChannel = JsonBody.optionalBoolean(body, "cross_channel_scope");
+    var keepAlive = JsonBody.optionalBoolean(body, "keep_alive");
     return new CreateThread(
         requireString(body, "client_id"),
         optionalString(body, "title"),
@@ -213,7 +215,9 @@ final class MessagingRequest {
         ReferenceXml.parseRequestRefs(body),
         optionalString(body, "agent"),
         optionalString(body, "runner_id"),
-        Boolean.TRUE.equals(crossChannelRaw));
+        Boolean.TRUE.equals(crossChannel),
+        Boolean.TRUE.equals(keepAlive),
+        optionalString(body, "template"));
   }
 
   /**
