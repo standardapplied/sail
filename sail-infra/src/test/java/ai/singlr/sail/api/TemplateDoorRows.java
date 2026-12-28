@@ -85,7 +85,7 @@ final class TemplateDoorRows {
   static void seatEditor(World world, String channel) {
     new TemplateEdits(world.db)
         .adopted(
-            channel,
+            "acme",
             new FdeStore(world.db).byHandle(Cast.OWNER).orElseThrow().id(),
             new TemplateEdits.Mark(Cast.OWNER, SINCE));
   }
@@ -139,11 +139,11 @@ final class TemplateDoorRows {
   private static Map<String, Supplier<String>> doors(
       World world, EnvironmentTemplate verbs, String channel, String asker, String other) {
     var edits = verbs.edits();
-    Runnable none = () -> edits.closed(channel, TemplateEdits.Phase.OPEN);
+    Runnable none = () -> edits.closed("acme", TemplateEdits.Phase.OPEN);
     Runnable own =
         () -> {
           none.run();
-          edits.adopted(channel, asker, MARK);
+          edits.adopted("acme", asker, MARK);
         };
     var doors = new LinkedHashMap<String, Supplier<String>>();
     doors.put(
@@ -187,7 +187,7 @@ final class TemplateDoorRows {
         "takes over the edit of the template",
         () -> {
           none.run();
-          edits.adopted(channel, other, MARK);
+          edits.adopted("acme", other, MARK);
           return began(edited(verbs, channel, asker, new TemplateEdits.Ask.TakeOver(other)));
         });
     doors.put(

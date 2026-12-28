@@ -1008,6 +1008,14 @@ class MessagingRouterTest {
     positioned(asked, "POST", inThread + ":reopen", thread + ":reopen", ada, null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
     positioned(asked, "PATCH", inChannel, channel, ada, Map.of("default_agent", "claude-code"));
+    fixture.addProject("app2", List.of("claude-code", "codex"));
+    positioned(
+        asked,
+        "PUT",
+        inChannel + "/template",
+        channel + "/template",
+        ada,
+        Map.of("template", "app2"));
     positioned(
         asked,
         "PUT",
