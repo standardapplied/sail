@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "code": "auth-code-expired",
+      "state": "expired-or-unknown-state"
+    },
+    "method": "POST",
+    "path": "/v1/connectors/oauth:complete"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "OAuth sign-in state is invalid, expired, or belongs to another session."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

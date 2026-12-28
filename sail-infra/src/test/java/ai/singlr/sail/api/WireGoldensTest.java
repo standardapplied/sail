@@ -268,6 +268,7 @@ class WireGoldensTest {
           turnDir.resolve("y-kept-points"), fixture, recorder, ada, ADA_ID);
       KnowledgeWireGoldens.record(recorder, ADA_ID, BOB_ID);
       NamedTemplatesWireGoldens.record(recorder, ADA_ID);
+      GreenfieldWave1WireGoldens.record(turnDir.resolve("greenfield-ae"), recorder, ADA_ID, BOB_ID);
 
       var wireHolds = GoldenFiles.read(WIRE);
       var folders = place(recorder.goldens, wireHolds, GoldenFiles.read(NEXT).keySet());
@@ -658,6 +659,19 @@ class WireGoldensTest {
 
     void pinId(String actual, String canonical) {
       pinned.put(actual, canonical);
+    }
+
+    /** Pins a newly generated secret/token both for future recordings and inside {@code name}. */
+    void pinInGolden(String name, String actual, String canonical) {
+      if (actual == null || actual.isEmpty()) {
+        return;
+      }
+      pinned.put(actual, canonical);
+      var key = name + ".json";
+      var existing = goldens.get(key);
+      if (existing != null) {
+        goldens.put(key, existing.replace(actual, canonical));
+      }
     }
 
     String canonicalId(String uuid) {

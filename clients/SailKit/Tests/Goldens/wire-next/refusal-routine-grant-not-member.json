@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "action": "post_message",
+      "channel_id": "00000000-0000-7000-8000-000000000199"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000207/grants"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "You must be an active member of the target channel to grant access."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

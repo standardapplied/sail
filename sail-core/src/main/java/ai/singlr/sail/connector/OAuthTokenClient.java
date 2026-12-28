@@ -69,6 +69,13 @@ public final class OAuthTokenClient {
     record Response(int status, String body) {}
   }
 
+  /** Thrown when an OAuth provider rejects a token exchange with a 4xx refusal. */
+  public static final class OAuthExchangeException extends RuntimeException {
+    public OAuthExchangeException(String message) {
+      super(message);
+    }
+  }
+
   /** Result of exchanging an authorization code or refreshing an OAuth token. */
   public record TokenResult(
       String accessToken, String refreshToken, Instant expiresAt, List<String> scopes) {}
@@ -328,7 +335,7 @@ public final class OAuthTokenClient {
                   "Accept", "application/json"),
               OAuthEndpoints.encodeForm(form));
       return OAuthTokenParser.parse(app, res, isRefresh, clock.instant());
-    } catch (ReauthRequiredException | IllegalStateException e) {
+    } catch (ReauthRequiredException | OAuthExchangeException | IllegalStateException e) {
       throw e;
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();

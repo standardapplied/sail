@@ -131,7 +131,7 @@ class WPhoneEngineeringApiTest {
       // Channel skill join preserves column alignment & updated_by_name.
       var ch = stores.channels().createChannel(ada.id(), "c-sk", "skills").value().id();
       skills.attachToChannel(ada.id(), ch, co.id());
-      var attached = skills.channelSkills(ada.id(), ch);
+      var attached = skills.channelSkillsPositioned(ada.id(), ch).value();
       assertEquals(1, attached.size());
       assertEquals("Ada Lovelace", attached.getFirst().skill().updatedByName());
       assertEquals(ada.id(), attached.getFirst().attachedBy());

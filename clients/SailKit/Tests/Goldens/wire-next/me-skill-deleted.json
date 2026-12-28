@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/me/skills/00000000-0000-7000-8000-000000000213"
+  },
+  "response": {
+    "headers": {
+      "seq": "11"
+    },
+    "status": 204
+  }
+}

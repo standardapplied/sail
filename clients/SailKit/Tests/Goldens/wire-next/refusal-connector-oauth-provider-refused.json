@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "code": "revoked-auth-code",
+      "state": "oauth_state_000000000000000000000004"
+    },
+    "method": "POST",
+    "path": "/v1/connectors/oauth:complete"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "OAuth token exchange failed for google_workspace (HTTP 400, invalid_grant)."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

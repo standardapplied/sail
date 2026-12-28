@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "agent": "claude-code",
+      "channel_id": "00000000-0000-7000-8000-000000000197",
+      "name": "Duplicate",
+      "prompt": "Duplicate slug check.",
+      "slug": "morning-triage",
+      "trigger_kind": "manual"
+    },
+    "method": "POST",
+    "path": "/v1/routines"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Routine slug 'morning-triage' already exists."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

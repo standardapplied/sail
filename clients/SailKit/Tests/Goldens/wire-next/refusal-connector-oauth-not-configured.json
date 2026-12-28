@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "native_callback": true,
+      "provider": "google_workspace"
+    },
+    "method": "POST",
+    "path": "/v1/connectors/oauth:start"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "OAuth app is not configured for this provider."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

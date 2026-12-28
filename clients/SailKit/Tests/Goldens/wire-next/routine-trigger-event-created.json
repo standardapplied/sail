@@ -1,0 +1,30 @@
+{
+  "request": {
+    "body": {
+      "event_channel_id": "00000000-0000-7000-8000-000000000197",
+      "event_stage": "in_review",
+      "event_type": "task.changed",
+      "kind": "event"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000200/triggers"
+  },
+  "response": {
+    "body": {
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "enabled": true,
+      "event_channel_id": "00000000-0000-7000-8000-000000000197",
+      "event_stage": "in_review",
+      "event_type": "task.changed",
+      "id": "00000000-0000-7000-8000-000000000203",
+      "kind": "event",
+      "routine_id": "00000000-0000-7000-8000-000000000200",
+      "schema_version": 1,
+      "updated_at": "2026-11-11T12:00:00.656Z"
+    },
+    "headers": {
+      "seq": "15"
+    },
+    "status": 201
+  }
+}

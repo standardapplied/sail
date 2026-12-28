@@ -373,28 +373,37 @@ public final class SkillRegistryStore {
         });
   }
 
-  /** Lists skills explicitly attached to {@code channelId}, visible to active channel members. */
-  public List<ChannelSkill> channelSkills(String personId, String channelId) {
+  /**
+   * Lists skills explicitly attached to {@code channelId} alongside the stream cursor of the same
+   * read snapshot, visible to active channel members.
+   */
+  public Positioned<List<ChannelSkill>> channelSkillsPositioned(String personId, String channelId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     return db.read(
         () -> {
           access.checkChannelMember(personId, channelId);
-          return db.query(
-              "SELECT "
-                  + SkillCodec.SKILL_COLS
-                  + ", cs.attached_by, cs.attached_at"
-                  + " FROM channel_skills cs"
-                  + " JOIN skills s ON s.id = cs.skill_id"
-                  + " WHERE cs.channel_id = ?1 AND s.scope = 'company'"
-                  + " ORDER BY s.slug ASC",
-              row -> new ChannelSkill(SkillCodec.mapSkill(row), row.text(15), row.instant(16)),
-              channelId);
+          var pos = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT "
+                      + SkillCodec.SKILL_COLS
+                      + ", cs.attached_by, cs.attached_at"
+                      + " FROM channel_skills cs"
+                      + " JOIN skills s ON s.id = cs.skill_id"
+                      + " WHERE cs.channel_id = ?1 AND s.scope = 'company'"
+                      + " ORDER BY s.slug ASC",
+                  row -> new ChannelSkill(SkillCodec.mapSkill(row), row.text(15), row.instant(16)),
+                  channelId);
+          return new Positioned<>(list, pos);
         });
   }
 
-  /** Attaches {@code skillIdOrSlug} to {@code channelId} (idempotent upsert). */
-  public ChannelSkill attachToChannel(String personId, String channelId, String skillIdOrSlug) {
+  /**
+   * Attaches {@code skillIdOrSlug} to {@code channelId} (idempotent upsert) with its {@code Seq}.
+   */
+  public Positioned<ChannelSkill> attachToChannel(
+      String personId, String channelId, String skillIdOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     Strings.requireNonBlank(skillIdOrSlug, "Skill id");
@@ -417,17 +426,17 @@ public final class SkillRegistryStore {
               now);
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(channelId), "skill", skill.id(), now);
-          return new ChannelSkill(skill, personId, now);
+          return new Positioned<>(new ChannelSkill(skill, personId, now), StreamLog.position(db));
         });
   }
 
-  /** Detaches {@code skillIdOrSlug} from {@code channelId}. */
-  public void detachFromChannel(String personId, String channelId, String skillIdOrSlug) {
+  /** Detaches {@code skillIdOrSlug} from {@code channelId} and returns the commit {@code Seq}. */
+  public long detachFromChannel(String personId, String channelId, String skillIdOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     Strings.requireNonBlank(skillIdOrSlug, "Skill id");
     var now = clock.instant();
-    db.transaction(
+    return db.transaction(
         () -> {
           access.checkChannelMember(personId, channelId);
           var skill =
@@ -439,6 +448,7 @@ public final class SkillRegistryStore {
               skill.id());
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(channelId), "skill", skill.id(), now);
+          return StreamLog.position(db);
         });
   }
 

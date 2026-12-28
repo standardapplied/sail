@@ -264,8 +264,8 @@ private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 private let unsent: [String: [String]] = ["message-refs-create-thread": ["agent"]]
 
 /// The keys of a request's body this client sends that its recording, made before WIRE asked for them, does not hold, by the golden's
-/// name: a restore's `expected_revision` (WIRE.md 4zy, AC1), recorded since on its refusal alone.
-private let unrecorded: [String: [String]] = ["knowledge-file-restored-revision": ["expected_revision"]]
+/// name (empty once all promoted recordings include their current request fields).
+private let unrecorded: [String: [String]] = [:]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.

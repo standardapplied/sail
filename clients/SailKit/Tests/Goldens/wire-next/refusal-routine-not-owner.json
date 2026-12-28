@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "name": "Bob Attempt"
+    },
+    "method": "PUT",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000200"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the routine owner or an admin may manage this routine."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

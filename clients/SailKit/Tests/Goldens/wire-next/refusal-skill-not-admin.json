@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "content_md": "Forbidden.",
+      "name": "Bob Company",
+      "slug": "bob-company"
+    },
+    "method": "POST",
+    "path": "/v1/skills"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Ask an admin to do it.",
+        "code": "forbidden_admin_only",
+        "field_errors": [],
+        "message": "Only an admin may manage people."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

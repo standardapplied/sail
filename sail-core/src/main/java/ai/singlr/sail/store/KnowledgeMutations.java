@@ -399,6 +399,10 @@ final class KnowledgeMutations {
     var cur = findById(id).orElseThrow(MessagingNotFoundException::knowledgeFile);
     KnowledgeSql.requireTxAccess(
         db, cur, actorId, mayModifyProtected, cur.effectiveProtected(), "restore");
+    if (targetRevision != null && cur.deletedAt() != null) {
+      throw new MessagingConflictException(
+          "Restore the deleted file from trash before reverting to an older revision.");
+    }
     if (expectedRevision != null && cur.revision() != expectedRevision) {
       throw conflict(
           "Knowledge file '" + cur.path() + "' is at revision " + cur.revision() + ".", cur);
@@ -420,10 +424,6 @@ final class KnowledgeMutations {
       syncFts(id, cur.path(), blobs.text(cur.contentHash()));
       var saved = loadById(id);
       return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, false, now));
-    }
-    if (cur.deletedAt() != null) {
-      throw new MessagingConflictException(
-          "Restore the deleted file from trash before reverting to an older revision.");
     }
     var rev =
         queries

@@ -1,0 +1,45 @@
+{
+  "request": {
+    "body": {
+      "name": "Linear Issues MCP",
+      "tool_policies": {
+        "delete_*": "deny",
+        "list_*": "auto"
+      }
+    },
+    "method": "PUT",
+    "path": "/v1/connectors/00000000-0000-7000-8000-000000000214"
+  },
+  "response": {
+    "body": {
+      "config": {
+        "auth_header": "Authorization",
+        "auth_scheme": "Bearer",
+        "url": "https://mcp.linear.app/sse"
+      },
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "ada",
+      "credential_keys": [
+        "token"
+      ],
+      "id": "00000000-0000-7000-8000-000000000214",
+      "name": "Linear Issues MCP",
+      "provider": "custom_mcp",
+      "schema_version": 1,
+      "scope": "company",
+      "scopes": [],
+      "slug": "linear-mcp",
+      "status": "connected",
+      "tool_policies": {
+        "delete_*": "deny",
+        "list_*": "auto"
+      },
+      "updated_at": "2026-11-11T12:00:00.656Z",
+      "updated_by": "ada"
+    },
+    "headers": {
+      "seq": "3"
+    },
+    "status": 200
+  }
+}

@@ -186,19 +186,20 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
 
   private ApiResponse channelSkills(HttpExchange exchange, Map<String, String> params) {
     var personId = MessagingEndpoints.personId(fdes);
-    return CapabilitiesViews.channelSkillsResponse(
-        skills.channelSkills(personId, params.get("channel")));
+    var listed = skills.channelSkillsPositioned(personId, params.get("channel"));
+    return MessagingViews.at(CapabilitiesViews.channelSkillsResponse(listed.value()), listed.seq());
   }
 
   private ApiResponse attachChannelSkill(HttpExchange exchange, Map<String, String> params) {
     var personId = MessagingEndpoints.personId(fdes);
-    return CapabilitiesViews.channelSkillResponse(
-        skills.attachToChannel(personId, params.get("channel"), params.get("skill")));
+    var attached = skills.attachToChannel(personId, params.get("channel"), params.get("skill"));
+    return MessagingViews.at(
+        CapabilitiesViews.channelSkillResponse(attached.value()), attached.seq());
   }
 
   private ApiResponse detachChannelSkill(HttpExchange exchange, Map<String, String> params) {
     var personId = MessagingEndpoints.personId(fdes);
-    skills.detachFromChannel(personId, params.get("channel"), params.get("skill"));
-    return ApiResponse.noContent();
+    var seq = skills.detachFromChannel(personId, params.get("channel"), params.get("skill"));
+    return MessagingViews.at(ApiResponse.noContent(), seq);
   }
 }

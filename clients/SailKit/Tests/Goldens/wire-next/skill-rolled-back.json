@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/skills/00000000-0000-7000-8000-000000000212/versions/1:rollback"
+  },
+  "response": {
+    "body": {
+      "auto_attach": false,
+      "content_md": "# Release Checklist\n\nVerify CI green before tagging.",
+      "content_sha256": "505655f73b930e2e0a1f8a0549d810cd37646701184c7d989fa2dfc860388799",
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "ada",
+      "description": "Pre-release verification steps.",
+      "id": "00000000-0000-7000-8000-000000000212",
+      "name": "Release Checklist",
+      "schema_version": 1,
+      "slug": "release-checklist",
+      "updated_at": "2026-11-11T12:00:00.656Z",
+      "updated_by": "ada",
+      "updated_by_name": "Ada Lovelace",
+      "version": 3
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

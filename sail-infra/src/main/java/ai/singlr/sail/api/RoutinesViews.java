@@ -175,7 +175,7 @@ final class RoutinesViews {
     return ApiResponse.ok(body);
   }
 
-  private static Map<String, Object> summaryMap(RoutineSummaries.Summary summary) {
+  static Map<String, Object> summaryMap(RoutineSummaries.Summary summary) {
     var map = routineMap(summary.routine(), summary.triggers(), summary.dailySpentCents());
     map.put(
         "next_run_at",
