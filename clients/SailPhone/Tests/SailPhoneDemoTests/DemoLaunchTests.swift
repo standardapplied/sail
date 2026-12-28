@@ -166,6 +166,11 @@ struct DemoLaunchTests {
         form.asksDelete = true
         form.conflicts = true
         #expect(launch.agentWrites == .badCron && launch.app.agents.form == form)
+        let more = DemoLaunch(arguments: [
+            "-agent-form-open-trigger", "trg_demo_schedule", "-agent-form-add-trigger", "-agent-form-no-address", "-agent-form-field", "dailyBudget",
+            "-agent-form-typed", "0",
+        ]).app.agents.form
+        #expect(more.opensTrigger == "trg_demo_schedule" && more.addsTrigger && more.hidesAddress && more.field == "dailyBudget" && more.typed == "0")
         #expect(DemoLaunch(arguments: []).agentWrites == .ok && DemoLaunch(arguments: []).app.agents.form == AgentFormLaunch())
     }
 

@@ -86,7 +86,7 @@ public struct DemoAgentWrites: DemoScript {
     private static var triggers: [RoutineTrigger] {
         [
             RoutineTrigger(
-                id: "trg_demo_schedule", routineID: deal, kind: .known(.schedule), scheduleCron: "0 9 * * 1-5", timezone: "America/Chicago",
+                id: "trg_demo_schedule", routineID: deal, kind: .known(.schedule), scheduleCron: "0 9 * * 1-5", timezone: "Europe/London",
                 nextRunAt: Date().addingTimeInterval(20 * 3600), createdAt: instant, updatedAt: instant
             ),
             RoutineTrigger(

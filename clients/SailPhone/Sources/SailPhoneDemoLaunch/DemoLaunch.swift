@@ -103,6 +103,9 @@ import SailTouchChat
 ///     -agent-form-cron TEXT       the custom cron typed on the sheet, or the filled page's schedule
 ///     -agent-form-pick NAME       a pick up: home, reads, posts, asks
 ///     -agent-form-advanced, -agent-form-delete, -agent-form-conflict   Advanced open; Delete agent asked; another person's change read
+///     -agent-form-open-trigger ID a trigger's sheet up on one that exists (Deal Desk's: trg_demo_schedule, trg_demo_event, trg_demo_webhook)
+///     -agent-form-add-trigger     a trigger added and not saved yet; -agent-form-no-address   the server's address not known
+///     -agent-form-field NAME      a field's sheet up (dailyBudget, budget, name, prompt, model, precheck); -agent-form-typed TEXT in it
 ///     -search TEXT                Search opens with TEXT typed and asked (with -place search, or -search-open)
 ///     -search-next TEXT           ... then, once TEXT is found, these words typed: a frame of a search read over what the last found
 ///     -search-scope SCOPE         Search opens on threads, messages, people, artifacts or knowledge (on the tab, that tile chosen)
@@ -366,6 +369,11 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-agent-form-advanced": app.agents.form.advanced = true
             case "-agent-form-delete": app.agents.form.asksDelete = true
             case "-agent-form-conflict": app.agents.form.conflicts = true
+            case "-agent-form-open-trigger": app.agents.form.opensTrigger = arguments.next()
+            case "-agent-form-add-trigger": app.agents.form.addsTrigger = true
+            case "-agent-form-no-address": app.agents.form.hidesAddress = true
+            case "-agent-form-field": app.agents.form.field = arguments.next()
+            case "-agent-form-typed": app.agents.form.typed = arguments.next()
             case "-search": app.channels.search = arguments.next()
             case "-refs-files": sandbox = Self.referenceFiles[arguments.next() ?? ""] ?? .running
             case "-search-next": app.channels.searchNext = arguments.next()
