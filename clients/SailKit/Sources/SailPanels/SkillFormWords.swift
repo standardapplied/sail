@@ -17,7 +17,7 @@ public enum SkillFormWords {
     public static let seeTheirs = "See theirs", theirVersion = "Their version"
     public static let leave = "Leave without saving?", leaveNote = "Your changes to this skill go.", discard = "Discard", keepEditing = "Keep editing"
     public static let rollBack = "Roll back to this version", rollingBack = "Rolling back", rolledBack = "Rolled back"
-    public static let saving = "Saving", attaching = "Attaching", deleting = "Deleting"
+    public static let attaching = "Attaching", deleting = "Deleting"
     public static let chooseChannel = "Attach to a channel", noChannels = "You are in no channel yet."
     public static let readingHistory = "Reading the history", historyUnread = "Sail can’t read this skill’s history."
     public static let you = "You"

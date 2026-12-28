@@ -1,6 +1,7 @@
 import SailAPI
 import SailDesign
 import SailPanels
+import SailPhoneSession
 import SailPhoneShell
 import SailTouchLook
 import SwiftUI
@@ -12,12 +13,11 @@ enum SkillAdds {
         [SkillScope.company, .personal].filter { SkillMay($0, standing: standing).writes }
     }
 
-    /// The page of `key`: someone else's version, or the skill's text in the editor over its page; nothing where no page holds it.
+    /// The page of `key`: someone else's version, or the skill's text in the editor over its page.
     @MainActor
-    static func text(_ key: String, drafts: SkillDrafts, person: String) -> AnyView {
+    static func text(_ key: String, drafts: SkillDrafts, context: LiveScreens.Destinations.Context, standing: @escaping @MainActor () -> AgentsStanding) -> AnyView {
         if let id = SkillTextKey.theirsOf(key) { return AnyView(SkillTheirsScreen(notice: drafts.kept(id)?.form.notice)) }
-        guard let draft = drafts.kept(key) else { return AnyView(EmptyView()) }
-        return AnyView(SkillTextScreen(draft: draft, person: person))
+        return AnyView(SkillTextPage(page: SkillPage(key: key), drafts: drafts, session: context.session, person: context.me.person.id, standing: standing))
     }
 }
 
@@ -44,6 +44,25 @@ struct SkillAddButton: View {
             .tip(SkillFormWords.newSkill)
             .accessibilityLabel(SkillFormWords.newSkill)
             .accessibilityIdentifier("skill-new")
+        }
+    }
+}
+
+/// A skill's text page with its draft: the one its page keeps, or, opened before its page made one, one made once the skill is held.
+struct SkillTextPage: View {
+    let page: SkillPage
+    let drafts: SkillDrafts
+    let session: PhoneSession
+    let person: String
+    let standing: @MainActor () -> AgentsStanding
+
+    var body: some View {
+        Watching(session, .skills) { _ in
+            if let draft = drafts.keptOrMade(page, session: session, standing: standing()) {
+                SkillTextScreen(draft: draft, person: person)
+            } else {
+                ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.skills))
+            }
         }
     }
 }

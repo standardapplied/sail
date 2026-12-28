@@ -147,9 +147,14 @@ final class SkillDrafts {
         return draft
     }
 
-    /// The draft kept for `key`, for the text page, which opens only over its page.
+    /// The draft kept for `key`.
     func kept(_ key: String) -> SkillDraft? {
         held[key]
+    }
+
+    /// The draft of `page` kept, or one made from the store where none is: for the text page, which may open before its page made one.
+    func keptOrMade(_ page: SkillPage, session: PhoneSession, standing: AgentsStanding) -> SkillDraft? {
+        held[page.key] ?? draft(page, session: session, standing: standing)
     }
 
     func release(_ page: SkillPage) {

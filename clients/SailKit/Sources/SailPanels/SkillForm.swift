@@ -67,12 +67,6 @@ public struct SkillValues: Equatable, Sendable {
         updatedByName = nil
     }
 
-    /// Whether `other` says the same of the skill: its words compared as their UTF-8, never as text that only reads the same.
-    func says(_ other: SkillValues) -> Bool {
-        name.utf8.elementsEqual(other.name.utf8) && description.utf8.elementsEqual(other.description.utf8)
-            && content.utf8.elementsEqual(other.content.utf8) && autoAttach == other.autoAttach
-    }
-
     /// Whether `other` was written after this: by its time where both carry one, else by its version.
     func older(than other: SkillValues) -> Bool {
         if let mine = updatedAt, let theirs = other.updatedAt { return theirs > mine }

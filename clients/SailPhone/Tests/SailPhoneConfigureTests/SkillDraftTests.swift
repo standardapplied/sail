@@ -48,8 +48,11 @@ import Testing
         #expect(unchanged !== draft, "a draft with nothing changed is made again from the store")
         unchanged?.form.name = "Changed"
         #expect(drafts.draft(.open("skill_demo_2"), session: session, standing: Self.admin) === unchanged && drafts.kept("skill_demo_2") === unchanged)
+        #expect(drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin) === unchanged)
         drafts.release(.open("skill_demo_2"))
         #expect(drafts.kept("skill_demo_2") == nil)
+        let made = drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin)
+        #expect(made != nil && drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin) === made)
     }
 
     @Test func aChangeSavedLandsOnTheFormWithItsNewVersion() async throws {

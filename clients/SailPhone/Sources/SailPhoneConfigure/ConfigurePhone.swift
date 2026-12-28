@@ -35,7 +35,7 @@ public enum ConfigurePhone {
             case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors))
             case let .skill(id): AnyView(SkillScreen(session: context.session, page: .open(id), standing: standing, drafts: drafts, launch: launch.skill))
             case let .newSkill(scope): AnyView(SkillScreen(session: context.session, page: .new(scope), standing: standing, drafts: drafts, launch: launch.skill))
-            case let .skillText(key): SkillAdds.text(key, drafts: drafts, person: context.me.person.id)
+            case let .skillText(key): SkillAdds.text(key, drafts: drafts, context: context, standing: standing)
             case let .skillHistory(id): AnyView(SkillHistoryScreen(session: context.session, skill: id))
             case let .skillVersion(id, version):
                 AnyView(SkillVersionScreen(session: context.session, skill: id, version: version, standing: standing, launch: launch.skill))
