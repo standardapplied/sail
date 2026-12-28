@@ -153,7 +153,9 @@ private struct AccountMenu: View {
 }
 
 /// The account menu's head: the avatar, the name and the role under it, then the theme as the kit's segmented control across the
-/// menu's width, which names itself to VoiceOver (no label beside it: its values say what it is).
+/// menu's width, which names itself to VoiceOver (no label beside it: its values say what it is). The control is found by the
+/// group that holds it, whose frame is the track's: the radio group VoiceOver reads it as has a frame of its own on macOS 27, a
+/// small box under the track, where a click finds no segment.
 private struct AccountHead: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -174,6 +176,7 @@ private struct AccountHead: View {
             Kit.Segmented(
                 RailWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { actions.theme($0) }), fills: true
             )
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ShellIDs.menuTheme)
         }
         .padding(.horizontal, MenuMeasure.edge)

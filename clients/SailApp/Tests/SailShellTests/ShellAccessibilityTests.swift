@@ -77,7 +77,9 @@ import Testing
         try #require(await Support.until { MenuPresenter.shown?.isShowing == true }, "the avatar opened no menu")
         let menu = try #require(MenuPresenter.shown), panel = try #require(shell.window.childWindows?.last)
         panel.displayIfNeeded()
-        try #require(ShellIDs.element(ShellIDs.menuTheme, in: panel) != nil, "the menu's head holds no Theme switch")
+        let theme = try #require(ShellIDs.element(ShellIDs.menuTheme, in: panel) as? any NSAccessibilityElementProtocol, "the menu's head holds no Theme switch")
+        let track = theme.accessibilityFrame(), room = try #require(panel.contentView).bounds
+        #expect(Double(track.width) > Double(room.width) / 2 && Double(track.height) < 40, "the Theme switch is found at \(track), not on its track across the menu, \(room.width) wide")
         for item in shell.model.account.items {
             let row = try #require(ShellIDs.element(item.rawValue, in: panel) as? any NSAccessibilityElementProtocol, "the menu has no \(item.rawValue)")
             let frame = row.accessibilityFrame()

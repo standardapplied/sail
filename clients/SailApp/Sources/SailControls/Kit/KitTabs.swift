@@ -201,14 +201,12 @@ extension Kit {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
 
-        /// What VoiceOver reads it as: a radio group named `name`, one radio a value, as large as the control so its frame is the
-        /// control's (macOS 27 gives the stand-in its own size, a small box under the track, where a click finds no segment).
+        /// What VoiceOver reads it as: a radio group named `name`, one radio a value.
         private var radios: some View {
             SwiftUI.Picker(name, selection: $chosen) {
                 ForEach(values, id: \.value) { value, title in Text(title).tag(value) }
             }
             .pickerStyle(.radioGroup)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
 
         /// ← and → step the choice (mirrored right to left), holding at either end.
