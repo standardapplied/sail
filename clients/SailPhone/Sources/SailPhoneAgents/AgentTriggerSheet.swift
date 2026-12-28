@@ -167,7 +167,7 @@ struct AgentTriggerSheet: View {
                     Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(.inPlace))
             .accessibilityIdentifier("agent-trigger-zone")
         }
     }
@@ -199,7 +199,7 @@ struct AgentTriggerSheet: View {
                     Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row(.inPlace))
             .padding(.top, Look.Space.s)
             .accessibilityIdentifier("agent-trigger-channel")
             if draft.event == .known(.taskChanged) {
@@ -209,7 +209,7 @@ struct AgentTriggerSheet: View {
                         Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row(.inPlace))
                 .accessibilityIdentifier("agent-trigger-stage")
             }
         }
@@ -281,8 +281,8 @@ struct AgentTriggerSheet: View {
     }
 }
 
-/// A choice of the sheet, its words and a check at its end where it is the one chosen (its place held where it is not): a filled row
-/// for the chosen, as the drawing has it.
+/// A choice of the sheet, its words and a check at its end where it is the one chosen (its place held where it is not): the chosen rests
+/// on the quiet well, as the drawing has it, and a finger on any takes the shared press.
 struct AgentCheckRow: View {
     let title: String
     let on: Bool
@@ -302,10 +302,9 @@ struct AgentCheckRow: View {
             }
             .padding(.horizontal, Look.Space.m)
             .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
-            .background(on ? Color(look.fillWell) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row(.inPlace, rest: on ? .well : .bare))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

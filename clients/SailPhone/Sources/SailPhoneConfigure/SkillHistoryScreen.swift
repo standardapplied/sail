@@ -64,7 +64,7 @@ struct SkillHistoryScreen: View {
                 case .listed:
                     ForEach(history.rows) { row in
                         Button { shell?.push(.configure(.skillVersion(skill, version: row.id))) } label: { SkillVersionRow(row: row) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row(id: "skill-version-\(row.id)"))
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(.isButton)
                             .accessibilityIdentifier("skill-version-\(row.id)")

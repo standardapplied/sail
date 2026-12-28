@@ -90,11 +90,11 @@ struct SkillAttachSheet: View {
                         Text(SkillFormWords.channel(channel.name))
                             .sailText(.body)
                             .foregroundStyle(Color(look.text))
+                            .padding(.horizontal, PickList.inset)
                             .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .pickRow(on: look.surface)
+                    .pickButton(on: look.surface, id: "skill-attach-" + channel.id)
                     .accessibilityIdentifier("skill-attach-" + channel.id)
                 }
             }
