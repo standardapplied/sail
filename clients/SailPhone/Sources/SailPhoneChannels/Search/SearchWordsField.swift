@@ -98,7 +98,7 @@ struct SearchWordsField: UIViewRepresentable {
         field.accessibilityLabel = placeholder
         field.accessibilityHint = reading ? SearchWords.searching : nil
         if focused, !field.isFirstResponder {
-            Task { @MainActor in field.becomeFirstResponder() }
+            Task { field.becomeFirstResponder() }
         } else if !focused, field.isFirstResponder {
             field.resignFirstResponder()
         }
