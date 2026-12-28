@@ -12,10 +12,11 @@ public enum WebSignInEnd: Equatable, Sendable {
 }
 
 /// What shows a provider's sign-in page and waits for the address it sends the person back to (the phone: a web authentication
-/// session; a test: a script). One page at a time; ``cancel()`` closes the one shown, which then ends as cancelled.
+/// session, which catches the callback's scheme itself; a test: a script). One page at a time; ``cancel()`` closes the one shown,
+/// which then ends as cancelled. `sharesBrowser` says whether the page may use the browser's sign-ins, or is a private one.
 @MainActor
 public protocol WebSignInPresenter: AnyObject {
-    func present(_ page: URL, callbackScheme: String) async -> WebSignInEnd
+    func present(_ page: URL, callbackScheme: String, sharesBrowser: Bool) async -> WebSignInEnd
     func cancel()
 }
 
@@ -75,7 +76,7 @@ public struct OAuthCallback: Equatable, Sendable, CustomStringConvertible {
 /// waits for `sail://oauth/callback`, then ended at the server with exactly the state and the code the callback carried.
 ///
 /// One runs at a time. The callback's state is checked against the one the server started: a callback for any other state is dropped
-/// (one that ends the page ends the sign-in, saying nothing). Past its `expires_at` the state is not sent; the person is told to start
+/// (it ends the page, and the sign-in, saying nothing). Within ``expiryMargin`` of its `expires_at` the state is not sent; the person is told to start
 /// again. A provider's refusal is said in words, the server's refusals in its own words, where the button is; the person putting the
 /// page away says nothing. The state, the code and the page's address are credentials: held only while the sign-in runs, never in
 /// what this describes, and let go as it ends.
@@ -104,6 +105,12 @@ public final class ConnectorSignIn {
     @ObservationIgnored private let presenter: any WebSignInPresenter
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var started: Started?
+    /// Counts the starts: an answer to one no longer the latest (put away, then started again) changes nothing.
+    @ObservationIgnored private var attempt = 0
+
+    /// How long before its `expires_at` a state is taken as ended: the device's clock and the server's are not the same, and an
+    /// ended state is never sent (WIRE.md AE5 gives no server time with the start: no `Seq`, and the client reads no `Date`).
+    public static let expiryMargin: TimeInterval = 30
 
     /// The one sign-in under way: its state and when it ends, whose it is, and the key its writes are held by. Never described.
     private struct Started {
@@ -119,37 +126,36 @@ public final class ConnectorSignIn {
         self.now = now
     }
 
+    /// Whether the provider's page shares the browser's sign-ins: only for the person's own connector. The company's and a channel's
+    /// sign in on a private page, so an admin binds them to the account they type, never to whoever the browser is signed in as.
+    public static func sharesBrowser(personal: Bool) -> Bool {
+        personal
+    }
+
     /// Starts `start` (the person's own where `personal`), unless one is under way; ends when its page and the server are done.
     public func begin(_ start: OAuthStart, personal: Bool) async {
         guard !stage.busy else { return }
+        attempt += 1
+        let mine = attempt
         stage = .starting
-        guard let answer = await door.start(start, personal) else {
-            stage = .idle
-            return
-        }
-        guard stage == .starting else { return }
+        let answer = await door.start(start, personal)
+        guard attempt == mine, stage == .starting else { return }
         switch answer {
-        case let .failure(error):
+        case nil:
+            stage = .idle
+        case let .failure(error)?:
             stage = .refused(ConnectorWords.refusal(error))
-        case let .success(begun):
+        case let .success(begun)?:
             guard let page = URL(string: begun.authorizeURL), page.scheme?.lowercased() == "https" else {
                 stage = .refused(ConnectorWords.signInPageUnusable)
                 return
             }
             started = Started(state: begun.state, expiresAt: begun.expiresAt, personal: personal, key: start.connectorID ?? ConnectorWrites.new)
             stage = .inBrowser
-            await ended(await presenter.present(page, callbackScheme: OAuthCallback.scheme))
+            let end = await presenter.present(page, callbackScheme: OAuthCallback.scheme, sharesBrowser: Self.sharesBrowser(personal: personal))
+            guard attempt == mine else { return }
+            await ended(end)
         }
-    }
-
-    /// An address the app was opened with while a page shows (the scheme is the app's): taken, and the page closed, where it is this
-    /// sign-in's callback; any other is dropped, and the page stays. Whether it was taken.
-    @discardableResult
-    public func open(_ url: URL) async -> Bool {
-        guard stage == .inBrowser, let started, let callback = OAuthCallback(url), callback.state == started.state else { return false }
-        presenter.cancel()
-        await finish(callback, started)
-        return true
     }
 
     /// The person put the sign-in away (its sheet, its page gone): its page closes and it is forgotten; a code already on its way to
@@ -158,6 +164,13 @@ public final class ConnectorSignIn {
         guard stage == .inBrowser || stage == .starting else { return }
         presenter.cancel()
         forget(.idle)
+    }
+
+    /// The page that holds the sign-in went from sight. The provider's page, shown over it by the system, takes it from sight too, so
+    /// a sign-in in the browser is never put away here (that page has its own Cancel); one still starting is.
+    public func pageWentAway() {
+        guard stage == .starting else { return }
+        cancel()
     }
 
     /// What was said of the last sign-in is let go.
@@ -178,7 +191,7 @@ public final class ConnectorSignIn {
     }
 
     private func finish(_ callback: OAuthCallback, _ started: Started) async {
-        guard now() < started.expiresAt else { return forget(.refused(ConnectorWords.signInExpired)) }
+        guard now() < started.expiresAt.addingTimeInterval(-Self.expiryMargin) else { return forget(.refused(ConnectorWords.signInExpired)) }
         if let refused = callback.error { return forget(.refused(ConnectorWords.providerRefused(refused))) }
         guard let code = callback.code else { return forget(.refused(ConnectorWords.signInNoCode)) }
         self.started = nil

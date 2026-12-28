@@ -10,12 +10,14 @@ import Testing
 private final class ScriptedPresenter: WebSignInPresenter {
     var pages: [URL] = []
     var schemes: [String] = []
+    var shared: [Bool] = []
     var cancels = 0
     private var waiting: CheckedContinuation<WebSignInEnd, Never>?
 
-    func present(_ page: URL, callbackScheme: String) async -> WebSignInEnd {
+    func present(_ page: URL, callbackScheme: String, sharesBrowser: Bool) async -> WebSignInEnd {
         pages.append(page)
         schemes.append(callbackScheme)
+        shared.append(sharesBrowser)
         return await withCheckedContinuation { waiting = $0 }
     }
 
@@ -57,6 +59,12 @@ private final class Door {
             }
         )
     }
+}
+
+/// How many starts were asked.
+@MainActor
+private final class Counted {
+    var calls = 0
 }
 
 private func callback(_ query: String) -> URL {
@@ -111,30 +119,92 @@ private func connector() throws -> Connector {
     @Test func aCallbackForAnotherStateIsDropped() async {
         let door = Door(), presenter = ScriptedPresenter()
         let (signIn, running) = await begun(door, presenter)
-        #expect(await signIn.open(callback("state=someone-else&code=x")) == false, "an address opened with another state is dropped")
-        #expect(await signIn.open(URL(string: "sail://other/path?state=st-1&code=x") ?? callback("")) == false)
-        #expect(signIn.stage == .inBrowser && presenter.cancels == 0, "and the page stays")
         presenter.end(.callback(callback("state=someone-else&code=x")))
         await running.value
         #expect(door.completions.isEmpty && signIn.stage == .idle)
     }
 
-    @Test func theAppOpenedWithItsCallbackClosesThePageAndEndsIt() async throws {
+    /// The provider's page covering the page that holds the sign-in takes it from sight: that never puts the sign-in away. Only one
+    /// still starting is put away as its page goes.
+    @Test func thePageGoingFromSightNeverClosesTheProvidersPage() async throws {
         let door = Door(), presenter = ScriptedPresenter()
         door.completeAnswer = .success(try connector())
         let (signIn, running) = await begun(door, presenter)
-        #expect(await signIn.open(callback("state=st-1&code=code-2")))
+        signIn.pageWentAway()
+        #expect(signIn.stage == .inBrowser && presenter.cancels == 0)
+        presenter.end(.callback(callback("state=st-1&code=code-2")))
         await running.value
-        let made = try connector()
-        #expect(presenter.cancels == 1 && door.completions.map(\.0.code) == ["code-2"] && signIn.stage == .done(made))
-        #expect(await signIn.open(callback("state=st-1&code=code-2")) == false, "its state is forgotten once used")
+        #expect(door.completions.map(\.0.code) == ["code-2"])
     }
 
+    @Test func aPageGoneWhileStartingPutsTheSignInAway() async {
+        let gate = AsyncStream<Void>.makeStream()
+        let slow = ConnectorSignInDoor(
+            start: { (_: OAuthStart, _: Bool) async -> Result<OAuthStarted, SailError>? in
+                for await _ in gate.stream { break }
+                return .success(OAuthStarted(authorizeURL: "https://a.example/x", state: "st-1", expiresAt: Door.later))
+            },
+            complete: Door().door.complete
+        )
+        let presenter = ScriptedPresenter()
+        let signIn = ConnectorSignIn(door: slow, presenter: presenter, now: { Door.now })
+        let running = Task { await signIn.begin(.new(.googleWorkspace), personal: false) }
+        while signIn.stage != .starting { await Task.yield() }
+        signIn.pageWentAway()
+        gate.continuation.yield()
+        await running.value
+        #expect(signIn.stage == .idle && presenter.pages.isEmpty)
+    }
+
+    /// The company's and a channel's sign in on a private page; the person's own may use the browser's sign-ins.
+    @Test func onlyThePersonsOwnSharesTheBrowser() async {
+        let door = Door(), presenter = ScriptedPresenter()
+        let signIn = ConnectorSignIn(door: door.door, presenter: presenter, now: { Door.now })
+        for personal in [false, true] {
+            let running = Task { await signIn.begin(.new(.googleWorkspace), personal: personal) }
+            while !presenter.showing { await Task.yield() }
+            presenter.end(.cancelled)
+            await running.value
+        }
+        #expect(presenter.shared == [false, true])
+        #expect(!ConnectorSignIn.sharesBrowser(personal: false) && ConnectorSignIn.sharesBrowser(personal: true))
+    }
+
+    /// A start put away and then started again: the first one's late answer changes nothing; the second's opens the page.
+    @Test func aLateAnswerToAStartPutAwayCannotWin() async {
+        let first = AsyncStream<Void>.makeStream()
+        let counted = Counted()
+        let door = ConnectorSignInDoor(
+            start: { (_: OAuthStart, _: Bool) async -> Result<OAuthStarted, SailError>? in
+                counted.calls += 1
+                if counted.calls == 1 {
+                    for await _ in first.stream { break }
+                    return .failure(.refused(Refusal(code: .known(.notFound), message: "Late.")))
+                }
+                return .success(OAuthStarted(authorizeURL: "https://a.example/x?state=st-2", state: "st-2", expiresAt: Door.later))
+            },
+            complete: Door().door.complete
+        )
+        let presenter = ScriptedPresenter()
+        let signIn = ConnectorSignIn(door: door, presenter: presenter, now: { Door.now })
+        let stale = Task { await signIn.begin(.new(.googleWorkspace), personal: false) }
+        while signIn.stage != .starting { await Task.yield() }
+        signIn.cancel()
+        let fresh = Task { await signIn.begin(.new(.googleWorkspace), personal: false) }
+        while !presenter.showing { await Task.yield() }
+        first.continuation.yield()
+        await stale.value
+        #expect(signIn.stage == .inBrowser, "the late refusal of the start put away says nothing")
+        presenter.end(.cancelled)
+        await fresh.value
+    }
+
+    /// Within the margin of its end the state is not sent: the server's clock may be ahead of the device's.
     @Test func pastItsEndTheStateIsNotSent() async {
         let door = Door(), presenter = ScriptedPresenter()
         var clock = Door.now
         let (signIn, running) = await begun(door, presenter) { clock }
-        clock = Door.later
+        clock = Door.later.addingTimeInterval(-ConnectorSignIn.expiryMargin)
         presenter.end(.callback(callback("state=st-1&code=late")))
         await running.value
         #expect(door.completions.isEmpty && signIn.stage == .refused(ConnectorWords.signInExpired))
