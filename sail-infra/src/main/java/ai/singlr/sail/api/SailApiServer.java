@@ -204,25 +204,6 @@ public final class SailApiServer implements AutoCloseable {
           RunnerRouter.LocalHost.none());
     }
 
-    public Messaging(
-        MessagingRouter.Stores stores,
-        MessagingRouter.Turns turns,
-        Environments environments,
-        RunnerRouter.Tunnel tunnel,
-        Automation automation,
-        PortalsAndDocs portalsAndDocs,
-        String apnsTopic) {
-      this(
-          stores,
-          turns,
-          environments,
-          tunnel,
-          automation,
-          portalsAndDocs,
-          apnsTopic,
-          RunnerRouter.LocalHost.none());
-    }
-
     public Messaging {
       Objects.requireNonNull(stores, "stores");
       Objects.requireNonNull(turns, "turns");
