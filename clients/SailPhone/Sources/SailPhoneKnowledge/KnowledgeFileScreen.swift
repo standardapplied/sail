@@ -34,8 +34,9 @@ struct KnowledgeFileScreen: View {
     @State private var rowAsked = false
     @State private var renaming = false
     @State private var renameAsked = false
-    /// Someone else's change a rename was told of, opened once its sheet has gone.
+    /// Someone else's change a rename was told of, opened once its sheet has gone, and the name typed then, for the sheet asked again.
     @State private var theirChange: KnowledgeNotice?
+    @State private var keptName: String?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -63,10 +64,13 @@ struct KnowledgeFileScreen: View {
             .background(Color(look.surface).ignoresSafeArea())
             .sheet(isPresented: $renaming, onDismiss: seeTheirChange) {
                 if let file {
-                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { (notice: KnowledgeNotice) in
+                    let typed = keptName ?? launch.renameTyped
+                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: typed, renames: launch.renames && keptName == nil) { (notice: KnowledgeNotice, name: String) in
                         theirChange = notice
+                        keptName = name
                         renaming = false
                     } done: {
+                        keptName = nil
                         renaming = false
                     }
                 }

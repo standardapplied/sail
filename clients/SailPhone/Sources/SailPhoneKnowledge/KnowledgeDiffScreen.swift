@@ -17,7 +17,7 @@ import SwiftUI
 /// newest over the newest the history showed (WIRE.md 4zw AA2, 4zy AC1), busy in place, and on success the page goes back to the file's
 /// page already under it, at its new revision. Where the file moved on since, nothing is restored: the notice under the bar says who
 /// changed it while the person was looking, with See their change, the file's pages and history read it again, and Restore is not
-/// offered again here. Any other refusal is said under the bar in the server's words. The oldest kept version, diffed against nothing,
+/// offered again here. Any other refusal is said under the bar in the server's words. The file's first version, diffed against nothing,
 /// is said as an added file. Its name follows a rename the hub was told of.
 struct KnowledgeDiffScreen: View {
     let hub: KnowledgeHub
@@ -59,7 +59,7 @@ struct KnowledgeDiffScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let facts {
-                    if let summary = KnowledgeWords.change(facts, from: from) {
+                    if let summary = KnowledgeWords.change(facts, from: from, to: to) {
                         Text(summary)
                             .sailText(.small)
                             .foregroundStyle(Color(look.textSecondary))
@@ -115,10 +115,10 @@ struct KnowledgeDiffScreen: View {
     @ViewBuilder private var told: some View {
         if let notice = restore?.notice {
             KnowledgeNoticeView(notice: notice) { see(notice) }
-            .padding(.horizontal, Look.Space.l)
-            .padding(.top, Look.Space.xs)
-            .padding(.bottom, Look.Space.s)
-            .background(Color(look.surface))
+                .padding(.horizontal, Look.Space.l)
+                .padding(.top, Look.Space.xs)
+                .padding(.bottom, Look.Space.s)
+                .background(Color(look.surface))
         } else if let refusal = restore?.refusal {
             PageLine(words: refusal, error: true).padding(.bottom, Look.Space.s).accessibilityIdentifier("knowledge-restore-refused")
         }

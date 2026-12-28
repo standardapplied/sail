@@ -64,7 +64,7 @@ struct KnowledgeHistoryScreen: View {
         let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
         let shown = KnowledgeVersion(from: row.before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
         return Button { shell?.push(.knowledge(.version(file, shown))) } label: {
-            KnowledgeVersionRow(row: row) { Chevron() }
+            KnowledgeVersionRow(row: row)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -80,10 +80,9 @@ struct KnowledgeHistoryScreen: View {
 }
 
 /// One version in a file's history: its author's mark, its summary over who wrote it and when (one line where it has no summary), and
-/// what stands at its end.
-struct KnowledgeVersionRow<Trail: View>: View {
+/// the chevron of the change it opens.
+struct KnowledgeVersionRow: View {
     let row: KnowledgeHistory.Row
-    @ViewBuilder let trail: () -> Trail
     @Environment(\.look) private var look
 
     var body: some View {
@@ -102,7 +101,7 @@ struct KnowledgeVersionRow<Trail: View>: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trail()
+            Chevron()
         }
         .padding(.horizontal, Look.Space.xl)
         .padding(.vertical, Look.Space.xs)

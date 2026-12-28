@@ -14,7 +14,8 @@ import SwiftUI
 struct KnowledgeRenameSheet: View {
     let file: KnowledgeFile
     let hub: KnowledgeHub
-    let see: (KnowledgeNotice) -> Void
+    /// See their change asked: the change, and the name typed, kept for when the sheet is asked again.
+    let see: (KnowledgeNotice, String) -> Void
     let done: () -> Void
     @State private var draft: KnowledgeRenameDraft
     @FocusState private var focused: Bool
@@ -22,7 +23,7 @@ struct KnowledgeRenameSheet: View {
     private let pressesRename: Bool
 
     init(
-        file: KnowledgeFile, admin: Bool, hub: KnowledgeHub, typed: String? = nil, renames: Bool = false, see: @escaping (KnowledgeNotice) -> Void,
+        file: KnowledgeFile, admin: Bool, hub: KnowledgeHub, typed: String? = nil, renames: Bool = false, see: @escaping (KnowledgeNotice, String) -> Void,
         done: @escaping () -> Void
     ) {
         self.file = file
@@ -74,11 +75,13 @@ struct KnowledgeRenameSheet: View {
         .accessibilityIdentifier("knowledge-rename-sheet")
     }
 
-    /// Under the field: someone else's change told, or why the name cannot be one, or the server's refusal; the line held empty else.
+    /// Under the field: someone else's change told, and why the name cannot be one or the server's refusal; the line held empty where
+    /// nothing is told.
     @ViewBuilder private var told: some View {
         if let notice = draft.notice {
-            KnowledgeNoticeView(notice: notice) { see(notice) }
-        } else {
+            KnowledgeNoticeView(notice: notice) { see(notice, draft.typed) }
+        }
+        if draft.notice == nil || draft.note != nil {
             Text(draft.note ?? " ")
                 .sailText(.small)
                 .foregroundStyle(Color(look.error))

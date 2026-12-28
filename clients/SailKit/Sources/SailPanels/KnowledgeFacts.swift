@@ -99,14 +99,16 @@ public enum KnowledgeWords {
     }
 
     private static func changed(by name: String?, while doing: String) -> String {
-        let who = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (who.isEmpty ? "Someone" : who) + " changed this while you were " + doing + "."
+        let named = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let who = named.isEmpty ? "Someone" : named
+        return "\(who) changed this while you were \(doing)."
     }
 
-    /// A version's change, under its page's bar: the lines added and removed it holds ("1 added · 2 removed"), and for the first kept
-    /// version, diffed against nothing (from revision 0, WIRE.md 4zy AC3), led by "Added" as an added file is; nil where nothing is said.
-    public static func change(_ facts: DiffFacts, from: Int) -> String? {
-        guard from == 0 else { return facts.summary }
+    /// A version's change, under its page's bar: the lines added and removed it holds ("1 added · 2 removed"), and for the file's first
+    /// version (revision 1 diffed against nothing, WIRE.md 4zy AC3) led by "Added" as an added file is; the oldest version kept past the
+    /// server's cap, also diffed against nothing, was no new file and says its lines alone. Nil where nothing is said.
+    public static func change(_ facts: DiffFacts, from: Int, to: Int) -> String? {
+        guard from == 0, to == 1 else { return facts.summary }
         let added = CheckpointWords.status(.known(.added))
         return facts.summary.map { (lines: String) -> String in added + " · " + lines } ?? added
     }

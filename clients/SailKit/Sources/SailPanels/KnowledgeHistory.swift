@@ -3,8 +3,8 @@ import SailAPI
 
 /// A knowledge file's history as its page lists it (WIRE.md 4zw, AA1): its versions newest first, each by its author's mark (an agent's
 /// square or a person's disc, as the server says the author is, 4zy AC2), its summary only where one was given, and who wrote it and
-/// when. Each opens the diff against the version before it, the oldest kept against nothing (revision 0, WIRE.md 4zy AC3), which says
-/// it as an added file. `capped` where the list is exactly the ``KnowledgeRevisions/kept`` the server holds, so older versions may have
+/// when. Each opens the diff against the version before it, the oldest kept against nothing (revision 0, WIRE.md 4zy AC3): an added
+/// file where it is the file's first. `capped` where the list is exactly the ``KnowledgeRevisions/kept`` the server holds, so older versions may have
 /// gone.
 public struct KnowledgeHistory: Equatable, Sendable {
     /// An author's mark: an agent's square, a person's disc, or none where the server named no one or a kind this app does not know

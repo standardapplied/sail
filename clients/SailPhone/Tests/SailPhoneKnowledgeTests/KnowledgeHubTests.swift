@@ -154,7 +154,7 @@ import Testing
         let diff = try await client.send(.knowledgeDiff(DemoKnowledge.Known.pricing, from: 0, to: 1))
         let lines = try #require(diff.hunks.first).lines
         #expect(diff.from == 0 && diff.deletions == 0 && diff.additions == lines.count && lines.allSatisfy { $0.op == .known(.add) })
-        #expect(KnowledgeWords.change(DiffFacts(knowledge: diff), from: diff.from) == "Added · \(lines.count) added")
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: diff), from: diff.from, to: diff.to) == "Added · \(lines.count) added")
     }
 
     /// A file's history over the demo, in the recorded shape: newest first, each against the one before, and one written back as the
@@ -302,12 +302,12 @@ import Testing
         #expect(await eventually { top.state == .read && top.next == "c2" })
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
         #expect(top.files.isEmpty && top.next == "c2", "taken out in place, the cursor kept")
-        for _ in 0 ..< 50 { await Task.yield() }
-        #expect(await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 1, "the first page is not read again")
         await gate.release()
         top.more()
         #expect(await eventually { top.next == nil && !top.reachingMore })
         #expect(top.files.map(\.id) == ["knw_b"] && top.state == .read)
+        let paths = await server.asked.map(\.path).filter { $0.hasPrefix("/v1/knowledge?") }
+        #expect(paths.filter { !$0.contains("cursor") }.count == 1 && paths.filter { $0.contains("cursor=c2") }.count == 1, "the first page never read again")
     }
 
     /// A file's history is read again when the stream says the file changed, and a version is not offered for restore while the file is

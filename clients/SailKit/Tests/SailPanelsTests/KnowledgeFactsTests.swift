@@ -135,8 +135,8 @@ import Testing
         #expect(rename.target == nil && rename.note == KnowledgeWords.reserved)
         rename.typed = "acme.csv"
         #expect(rename.send() == "customers/acme.csv" && rename.step == .saving && rename.send() == nil)
-        rename.refused("Knowledge path 'customers/acme.csv' is already in use.")
-        #expect(rename.step == .editing && rename.note == "Knowledge path 'customers/acme.csv' is already in use.")
+        rename.refused("A knowledge file already exists at 'customers/acme.csv'.")
+        #expect(rename.step == .editing && rename.note == "A knowledge file already exists at 'customers/acme.csv'.")
         rename.typed = "acme.txt"
         #expect(rename.note == nil, "typing again lets the refusal go")
         var table = KnowledgeRenameDraft(path: "sales/leads.csv", admin: false)
@@ -166,6 +166,11 @@ import Testing
         #expect(rename.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 1, to: 3))
         rename.typed = "renamed-2"
         #expect(rename.notice != nil, "typing again keeps what the person was told")
+        rename.typed = ""
+        #expect(rename.notice != nil && rename.note == nil && rename.target == nil)
+        rename.typed = "AGENTS.md"
+        #expect(rename.notice != nil && rename.note == KnowledgeWords.reserved, "why a name cannot be one is said beside the notice")
+        rename.typed = "renamed-2"
         rename.reread("archive/overview.md")
         #expect(rename.folder == "archive/" && rename.target == "archive/renamed-2.md", "the name typed, in the folder the file is in now")
         #expect(rename.send() == "archive/renamed-2.md" && rename.notice == nil, "sent again, the notice goes")
@@ -342,22 +347,23 @@ import Testing
         #expect(draft.refusal == "Only company admins may modify protected knowledge files." && draft.step == .editing)
     }
 
-    /// The first kept version, diffed against nothing (WIRE.md 4zy, AC3), is said as an added file, every line of it added; any other
-    /// version says only what it holds.
+    /// The file's first version, diffed against nothing (WIRE.md 4zy, AC3), is said as an added file, every line of it added; any other
+    /// version, the oldest kept past the cap among them, says only what it holds.
     @Test func theFirstVersionsChangeIsSaidAsAnAddedFile() throws {
         let diff = try recorded("knowledge-diff-first", .knowledgeDiff("knw", from: 0, to: 1))
         let facts = DiffFacts(knowledge: diff)
-        #expect(KnowledgeWords.change(facts, from: diff.from) == "Added · 3 added")
+        #expect(KnowledgeWords.change(facts, from: diff.from, to: diff.to) == "Added · 3 added")
         guard case let .hunks(hunks) = facts.body, let hunk = hunks.first else {
             Issue.record("the recorded first diff has a hunk")
             return
         }
         #expect(hunk.lines.map(\.kind) == [.added, .added, .added] && hunk.lines.map(\.old) == [nil, nil, nil] && hunk.lines.map(\.new) == [1, 2, 3])
         let later = DiffFacts(knowledge: try recorded("knowledge-diff", .knowledgeDiff("knw", from: 1, to: 2)))
-        #expect(KnowledgeWords.change(later, from: 1) == "1 added")
+        #expect(KnowledgeWords.change(later, from: 1, to: 2) == "1 added")
+        #expect(KnowledgeWords.change(facts, from: 0, to: 37) == "3 added", "the oldest kept past the cap was no new file")
         let empty = KnowledgeDiff(fileID: "knw", path: "empty.md", from: 0, to: 1, changed: false, additions: 0, deletions: 0, hunks: [], unified: "")
-        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 0) == "Added", "an empty first version is still an added file")
-        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 2) == nil)
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 0, to: 1) == "Added", "an empty first version is still an added file")
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 2, to: 3) == nil)
     }
 
     @Test func aKnowledgeDiffIsDrawnAsAWorkspaceFilesSayingOnlyWhatItHolds() throws {

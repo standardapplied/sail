@@ -174,7 +174,7 @@ import SailTouchChat
 ///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
 ///     -knowledge-history many|one|loading|failed   how a file's history answers
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
-///     -knowledge-sees-change      a notice of someone else's change (a restore's, a rename's) opens See their change as it shows
+///     -knowledge-sees-change      a version's notice of someone else's change opens See their change as it shows
 ///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
 ///                                 fields; -knowledge-row-adds presses Add
 ///     -knowledge-read exact|windowed|large   how an exact read answers: as recorded, without raw, or every file past the editing ceiling
