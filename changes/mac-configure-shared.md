@@ -1,0 +1,1 @@
+- **Configure on the Mac is the phone's.** Configure lists Company, Agents, Skills, Connectors, Environments and Compute; an agent opens its page with Run now, Pause, Resume, its triggers, spend and runs; Skills shows yours and the company's; a connector whose sign-in ended says Needs you.
