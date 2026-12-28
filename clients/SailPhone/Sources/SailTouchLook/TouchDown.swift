@@ -24,19 +24,17 @@ struct TouchDown: UIGestureRecognizerRepresentable {
     }
 }
 
-/// The recognizer under ``TouchDown``: one finger followed from where it landed, told down then up; it never leaves `.possible` but to
-/// fail, and so prevents nothing and is prevented by nothing. Down is told on the run loop's next turn: every recognizer under the
-/// finger hears the touch land in the same turn, so by the next a control inside the row that answers it itself (``TouchClaim``) has
-/// claimed it, and the row is then not pressed.
+/// The recognizer under ``TouchDown``: one finger followed (``Following``), told down then up; it never leaves `.possible` but to fail,
+/// and so prevents nothing and is prevented by nothing. Down is told on the run loop's next turn: every recognizer under the finger
+/// hears the touch land in the same turn, so by the next a control inside the row that answers it itself (``TouchClaim``) has claimed
+/// it, and the row is then not pressed.
 final class TouchDownRecognizer: UIGestureRecognizer {
     var touched: @MainActor (Bool) -> Void = { _ in }
-    private var track: TouchDownTrack?
+    private var following = Following()
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
-        cancelsTouchesInView = false
-        delaysTouchesBegan = false
-        delaysTouchesEnded = false
+        TouchWatch.dress(self)
     }
 
     override func canPrevent(_: UIGestureRecognizer) -> Bool {
@@ -48,71 +46,68 @@ final class TouchDownRecognizer: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        let fingers = event.allTouches?.count ?? touches.count
-        guard track == nil, let touch = touches.first, RowTouch.takes(fingers: fingers, listMoving: listMoving) else { return letGo() }
-        let landed = TouchDownTrack(from: touch.location(in: nil))
-        track = landed
+        guard let touch = touches.first else { return }
         let key = ObjectIdentifier(touch)
+        let fingers = event.allTouches?.count ?? touches.count
+        guard following.land(key, at: touch.location(in: nil), fingers: fingers, listMoving: TouchWatch.listMoving(under: touch)) else {
+            return letGo()
+        }
         DispatchQueue.main.async { [weak self] in
-            guard let self, track == landed, !TouchClaims.holds(key) else { return }
+            guard let self, following.followed == key, !TouchClaims.holds(key) else { return }
             touched(true)
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with _: UIEvent) {
-        guard let track, let touch = touches.first else { return }
-        if !track.holds(at: touch.location(in: nil)) { letGo() }
+        for touch in touches where !following.move(ObjectIdentifier(touch), to: touch.location(in: nil)) {
+            return letGo()
+        }
     }
 
-    override func touchesEnded(_: Set<UITouch>, with _: UIEvent) {
-        letGo()
+    override func touchesEnded(_ touches: Set<UITouch>, with _: UIEvent) {
+        lift(touches)
     }
 
-    override func touchesCancelled(_: Set<UITouch>, with _: UIEvent) {
-        letGo()
+    override func touchesCancelled(_ touches: Set<UITouch>, with _: UIEvent) {
+        lift(touches)
+    }
+
+    /// The finger followed lifted or was cancelled among `touches`: the row is told, and the touch given up.
+    private func lift(_ touches: Set<UITouch>) {
+        if touches.contains(where: { following.end(ObjectIdentifier($0)) != nil }) { touched(false) }
+        state = .failed
     }
 
     override func reset() {
         super.reset()
-        if track != nil { touched(false) }
-        track = nil
+        if following.drop() != nil { touched(false) }
     }
 
     /// Tells the row the finger is gone, once, and gives the touch up.
     private func letGo() {
-        if track != nil { touched(false) }
-        track = nil
+        if following.drop() != nil { touched(false) }
         state = .failed
-    }
-
-    /// Whether a scroll view the row stands in is moving under the finger: a touch on it stops it, and is no press.
-    private var listMoving: Bool {
-        guard let view else { return false }
-        return sequence(first: view, next: \.superview).contains { view in
-            guard let scroll = view as? UIScrollView else { return false }
-            return scroll.isDecelerating
-        }
     }
 }
 
-/// A control inside a row that answers the finger itself (a button of its own, a row of actions): a touch that lands in it is its own,
-/// and the row around it shows no press. Like ``TouchDown`` it only watches, and holds no touch from anything.
+/// A control inside a row that answers the finger itself (a button of its own, the row's fold): a touch that lands in it is its own,
+/// and the row around it shows no press. Like ``TouchDown`` it only watches, holds no touch from anything, and lets the finger go (it
+/// fails) as soon as it travels past a tap's reach, a second finger lands, or it lifts, so nothing that might wait on it (the drawer's
+/// pan begun on a button) waits past that.
 struct TouchClaim: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context _: Context) -> TouchClaimRecognizer {
         TouchClaimRecognizer()
     }
 }
 
-/// The recognizer under ``TouchClaim``: it notes each touch that lands in its control for as long as the finger is down, and fails as
-/// it lifts.
+/// The recognizer under ``TouchClaim``: the touch it follows is claimed (``TouchClaims``) from its landing to its letting go, that
+/// touch alone.
 final class TouchClaimRecognizer: UIGestureRecognizer {
-    private var claimed: Set<ObjectIdentifier> = []
+    private var following = Following()
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
-        cancelsTouchesInView = false
-        delaysTouchesBegan = false
-        delaysTouchesEnded = false
+        TouchWatch.dress(self)
     }
 
     override func canPrevent(_: UIGestureRecognizer) -> Bool {
@@ -123,32 +118,64 @@ final class TouchClaimRecognizer: UIGestureRecognizer {
         false
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with _: UIEvent) {
-        for touch in touches {
-            let key = ObjectIdentifier(touch)
-            claimed.insert(key)
-            TouchClaims.claim(key)
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = touches.first else { return }
+        let key = ObjectIdentifier(touch)
+        let fingers = event.allTouches?.count ?? touches.count
+        guard following.land(key, at: touch.location(in: nil), fingers: fingers, listMoving: false) else { return giveBack() }
+        TouchClaims.claim(key)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with _: UIEvent) {
+        for touch in touches where !following.move(ObjectIdentifier(touch), to: touch.location(in: nil)) {
+            return giveBack()
         }
     }
 
-    override func touchesEnded(_: Set<UITouch>, with _: UIEvent) {
-        giveBack()
+    override func touchesEnded(_ touches: Set<UITouch>, with _: UIEvent) {
+        lift(touches)
     }
 
-    override func touchesCancelled(_: Set<UITouch>, with _: UIEvent) {
-        giveBack()
+    override func touchesCancelled(_ touches: Set<UITouch>, with _: UIEvent) {
+        lift(touches)
+    }
+
+    /// The finger followed lifted or was cancelled among `touches`: its claim, and that one alone, is given back.
+    private func lift(_ touches: Set<UITouch>) {
+        for touch in touches {
+            if let key = following.end(ObjectIdentifier(touch)) { TouchClaims.release(key) }
+        }
+        state = .failed
     }
 
     override func reset() {
         super.reset()
-        for key in claimed { TouchClaims.release(key) }
-        claimed = []
+        if let key = following.drop() { TouchClaims.release(key) }
     }
 
     private func giveBack() {
-        for key in claimed { TouchClaims.release(key) }
-        claimed = []
+        if let key = following.drop() { TouchClaims.release(key) }
         state = .failed
+    }
+}
+
+/// What the two watchers share of UIKit: how they are dressed, and whether a touch lands on a list still moving.
+@MainActor
+enum TouchWatch {
+    /// A watcher delays and cancels no touch of the view's.
+    static func dress(_ recognizer: UIGestureRecognizer) {
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+    }
+
+    /// Whether a scroll view under the finger is moving: a touch on it stops it, and is no press. Read from the view the touch landed
+    /// in, up, as the drawer's pan reads it: SwiftUI may hang a representable's recognizer above the scroll view.
+    static func listMoving(under touch: UITouch) -> Bool {
+        sequence(first: touch.view, next: { $0?.superview }).contains { view in
+            guard let scroll = view as? UIScrollView else { return false }
+            return scroll.isDecelerating
+        }
     }
 }
 
@@ -178,11 +205,12 @@ public extension View {
     }
 }
 
-/// Where a touch landed, and whether it is still within a tap's reach of it.
+/// A touch followed, by its identity, and where it landed: whether it is still within a tap's reach of there.
 struct TouchDownTrack: Equatable {
     /// How far a finger may travel and still be a tap: past it, a scroll view's or a swipe's pan has begun.
     static let reach = 10.0
 
+    let touch: ObjectIdentifier
     let from: CGPoint
 
     func holds(at point: CGPoint) -> Bool {
@@ -194,5 +222,50 @@ struct TouchDownTrack: Equatable {
 enum RowTouch {
     static func takes(fingers: Int, listMoving: Bool) -> Bool {
         fingers == 1 && !listMoving
+    }
+}
+
+/// The one finger a watcher follows, from its landing to its letting go: one that lands alone on a still list is followed; a second
+/// finger, a travel past a tap's reach, or its lifting lets it go. Each answer that is false (or a touch given back) means the watcher
+/// lets the finger go and fails.
+struct Following: Equatable {
+    private(set) var track: TouchDownTrack?
+
+    /// The touch followed, nil while none is.
+    var followed: ObjectIdentifier? {
+        track?.touch
+    }
+
+    /// Whether the touch that landed is followed; a second finger lets the first go.
+    mutating func land(_ touch: ObjectIdentifier, at point: CGPoint, fingers: Int, listMoving: Bool) -> Bool {
+        guard track == nil, RowTouch.takes(fingers: fingers, listMoving: listMoving) else {
+            track = nil
+            return false
+        }
+        track = TouchDownTrack(touch: touch, from: point)
+        return true
+    }
+
+    /// Whether the finger followed is still within reach after `touch` moved to `point`; a touch not followed changes nothing.
+    mutating func move(_ touch: ObjectIdentifier, to point: CGPoint) -> Bool {
+        guard let track, track.touch == touch else { return true }
+        guard track.holds(at: point) else {
+            self.track = nil
+            return false
+        }
+        return true
+    }
+
+    /// The touch followed, given back as `touch` lifts or is cancelled; nil where it was not the one followed.
+    mutating func end(_ touch: ObjectIdentifier) -> ObjectIdentifier? {
+        guard track?.touch == touch else { return nil }
+        return drop()
+    }
+
+    /// Lets go of whatever is followed, and says which touch it was.
+    mutating func drop() -> ObjectIdentifier? {
+        let held = track?.touch
+        track = nil
+        return held
     }
 }

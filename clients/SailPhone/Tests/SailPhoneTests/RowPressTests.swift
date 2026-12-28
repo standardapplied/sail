@@ -63,17 +63,54 @@ struct RowPressTests {
     }
 
     @Test func aTouchHoldsWithinATapsReachAndIsLetGoPastIt() {
-        let track = TouchDownTrack(from: CGPoint(x: 100, y: 200))
+        let finger = NSObject()
+        let track = TouchDownTrack(touch: ObjectIdentifier(finger), from: CGPoint(x: 100, y: 200))
         #expect(track.holds(at: CGPoint(x: 100, y: 200)))
         #expect(track.holds(at: CGPoint(x: 106, y: 208)), "ten points away, the slop of a tap")
         #expect(!track.holds(at: CGPoint(x: 100, y: 211)), "a scroll has begun")
         #expect(!track.holds(at: CGPoint(x: 89, y: 200)), "a swipe or the drawer's pan has begun")
+        withExtendedLifetime(finger) {}
     }
 
     @Test func oneFingerOnAStillListIsAPressAndNothingElseIs() {
         #expect(RowTouch.takes(fingers: 1, listMoving: false))
         #expect(!RowTouch.takes(fingers: 2, listMoving: false), "a pinch or a second finger is no press")
         #expect(!RowTouch.takes(fingers: 1, listMoving: true), "a touch that stops a moving list stops it, and presses nothing")
+    }
+
+    /// What both watchers (the row's ``TouchDown`` and a control's ``TouchClaim``) do with a finger: follow one that lands alone on a
+    /// still list, and let it go (the watcher fails, so nothing waits on it) once it travels past a tap's reach, once a second finger
+    /// lands, or once it lifts or is cancelled; a touch it does not follow changes nothing.
+    @Test func aFingerIsFollowedUntilItTravelsASecondLandsOrItEnds() {
+        let first = NSObject(), second = NSObject()
+        let one = ObjectIdentifier(first), two = ObjectIdentifier(second)
+        let at = CGPoint(x: 40, y: 40)
+
+        var travelled = Following()
+        let landed = travelled.land(one, at: at, fingers: 1, listMoving: false)
+        let near = travelled.move(one, to: CGPoint(x: 46, y: 46))
+        let other = travelled.move(two, to: CGPoint(x: 300, y: 300))
+        let far = travelled.move(one, to: CGPoint(x: 40, y: 60))
+        #expect(landed && near, "one finger on a still list is followed, and still within reach")
+        #expect(other, "a touch not followed changes nothing")
+        #expect(!far && travelled.followed == nil, "past the reach: let go")
+
+        var joined = Following()
+        let alone = joined.land(one, at: at, fingers: 1, listMoving: false)
+        let both = joined.land(two, at: at, fingers: 2, listMoving: false)
+        #expect(alone && !both && joined.followed == nil, "a second finger lets the first go")
+
+        var cancelled = Following()
+        _ = cancelled.land(one, at: at, fingers: 1, listMoving: false)
+        let given = cancelled.end(one)
+        let again = cancelled.end(one)
+        #expect(given == one && cancelled.followed == nil, "cancelled or lifted, the touch followed is given back")
+        #expect(again == nil, "and only once")
+
+        var stopping = Following()
+        let stops = stopping.land(one, at: at, fingers: 1, listMoving: true)
+        #expect(!stops && stopping.followed == nil, "a touch that stops a moving list is not followed")
+        withExtendedLifetime((first, second)) {}
     }
 
     @MainActor
@@ -88,15 +125,20 @@ struct RowPressTests {
         withExtendedLifetime((finger, another)) {}
     }
 
-    /// The one source: no file of the phone's draws the pressed fill under a row of its own. The ones that may are the shared row
-    /// press, the buttons' and keys' own styles, and the search tiles' card.
-    @Test func onlyTheSharedPressDrawsAPressedFill() throws {
+    /// One file owns the pressed fill of a row (``RowPress``): no other source of the phone draws `fillPressed` in code, but the
+    /// buttons' and the keys' own styles and the search tiles' card, which press what is no row. A comment naming the token is no
+    /// drawing of it.
+    @Test func oneFileOwnsTheRowsPressedFill() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
         let walker = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
         var drawing: [String] = []
         for case let file as URL in walker where file.pathExtension == "swift" {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            if text.contains("fillPressed") { drawing.append(file.deletingLastPathComponent().lastPathComponent + "/" + file.lastPathComponent) }
+            let code = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { line in
+                !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+            }
+            if code.contains(where: { $0.contains("fillPressed") }) {
+                drawing.append(file.deletingLastPathComponent().lastPathComponent + "/" + file.lastPathComponent)
+            }
         }
         let allowed = [
             "Rows/RowButton.swift", "SailTouchLook/CardButtonStyle.swift", "SailTouchLook/RowPress.swift", "Search/SearchTiles.swift",

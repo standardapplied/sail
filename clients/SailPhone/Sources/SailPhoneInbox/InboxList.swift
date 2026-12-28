@@ -75,13 +75,13 @@ struct InboxList: View {
     }
 
     private func line(_ row: InboxRowLook) -> some View {
-        InboxRow(row: row, selected: panel.chosen == row.id, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, settle: { settle($0, on: row.id) }, resolve: { note in
+        InboxRow(row: row, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, settle: { settle($0, on: row.id) }, resolve: { note in
             switch note {
             case .refused: panel.discard(row.id)
             case .unconfirmed: panel.again(row.id)
             }
         })
-        .rowPress(id: "inbox.row." + row.id, opens: !row.pending)
+        .rowPress(rest: panel.chosen == row.id ? .chosen : .bare, id: "inbox.row." + row.id, opens: !row.pending)
         .onTapGesture { if !row.pending { feed.open(row.id) } }
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing, allowsFullSwipe: row.swipe.firm != nil) {
