@@ -58,7 +58,8 @@ public final class RoutineCreateValidation {
       String model,
       CloakMode cloakMode,
       String instructionsMd,
-      long dailyBudgetCents) {}
+      long dailyBudgetCents,
+      String clientId) {}
 
   /** Atomic creation result containing the created routine and optional attached trigger. */
   public record CreatedRoutineWithTrigger(CreatedRoutine routine, CreatedTrigger trigger) {}
@@ -120,6 +121,25 @@ public final class RoutineCreateValidation {
 
   static CreatedRoutine insertRoutineInTx(
       Sqlite db, String personId, ValidatedCreate v, Instant now) {
+    if (v.clientId() != null) {
+      var existing =
+          db.queryOne(
+              "SELECT "
+                  + RoutineSupport.ROUTINE_COLS
+                  + " FROM routines r WHERE r.created_by = ?1 AND r.client_id = ?2",
+              RoutineSupport::mapRoutine,
+              personId,
+              v.clientId());
+      if (existing.isPresent()) {
+        new MessagingAccess(db).checkChannelMember(personId, existing.get().channelId());
+        if (!matchesCreate(existing.get(), v)) {
+          throw new MessagingConflictException(
+              "Client id '" + v.clientId() + "' was already used for another routine.",
+              "client_id");
+        }
+        return new CreatedRoutine(existing.get(), null, false);
+      }
+    }
     checkRoutinePrerequisitesInTx(db, personId, v);
     var nextRunAt =
         RoutineSupport.computeNextRun(
@@ -140,12 +160,12 @@ public final class RoutineCreateValidation {
             id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
             webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
             thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-            created_by, created_at, updated_at, precheck_command, silent_on_noop,
+            created_by, updated_by, created_at, updated_at, precheck_command, silent_on_noop,
             runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents,
-            paused_at, paused_by)
+            paused_at, paused_by, client_id)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                ?16, ?17, ?18, NULL, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-                ?28, ?29)""",
+                ?16, ?17, ?18, NULL, ?19, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
+                ?28, ?29, ?30)""",
         id,
         v.slug(),
         v.name(),
@@ -174,7 +194,8 @@ public final class RoutineCreateValidation {
         v.instructionsMd(),
         v.dailyBudgetCents(),
         pausedAt,
-        pausedBy);
+        pausedBy,
+        v.clientId());
     var inserted =
         db.queryOne(
                 "SELECT " + RoutineSupport.ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -183,7 +204,31 @@ public final class RoutineCreateValidation {
             .orElseThrow();
     StreamLog.foundationChanged(
         db, StreamLog.Audience.channel(inserted.channelId()), "routine", inserted.id(), now);
-    return new CreatedRoutine(inserted, rawSecret);
+    return new CreatedRoutine(inserted, rawSecret, true);
+  }
+
+  private static boolean matchesCreate(RoutineTypes.Routine existing, ValidatedCreate v) {
+    return Objects.equals(existing.slug(), v.slug())
+        && Objects.equals(existing.name(), v.name())
+        && Objects.equals(existing.description(), v.description())
+        && existing.enabled() == v.enabled()
+        && existing.triggerKind() == v.triggerKind()
+        && Objects.equals(existing.scheduleCron(), v.scheduleCron())
+        && Objects.equals(existing.timezone(), v.timezone().getId())
+        && Objects.equals(existing.channelId(), v.channelId())
+        && Objects.equals(existing.ownerId(), v.ownerId())
+        && Objects.equals(existing.agent(), v.agent())
+        && Objects.equals(existing.prompt(), v.prompt())
+        && existing.threadMode() == v.threadMode()
+        && existing.budgetCents() == v.budgetCents()
+        && existing.approvalPolicy() == v.policy()
+        && Objects.equals(existing.precheckCommand(), v.precheckCommand())
+        && existing.silentOnNoop() == v.silentOnNoop()
+        && existing.runtimeKind() == v.runtimeKind()
+        && Objects.equals(existing.model(), v.model())
+        && existing.cloakMode() == v.cloakMode()
+        && Objects.equals(existing.instructionsMd(), v.instructionsMd())
+        && existing.dailyBudgetCents() == v.dailyBudgetCents();
   }
 
   private static void checkRoutinePrerequisitesInTx(Sqlite db, String personId, ValidatedCreate v) {
@@ -199,7 +244,8 @@ public final class RoutineCreateValidation {
           "Routine owner must be an active member of the target channel.");
     }
     if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, v.slug()).isPresent()) {
-      throw new MessagingConflictException("Routine slug '" + v.slug() + "' already exists.");
+      throw new MessagingConflictException(
+          "Routine slug '" + v.slug() + "' already exists.", "slug");
     }
   }
 
@@ -238,6 +284,8 @@ public final class RoutineCreateValidation {
     MessagingLimits.requirePersonId(ownerId, "owner_id");
     RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
     MessagingLimits.requireChannelId(spec.channelId());
+    var clientId =
+        Strings.isBlank(spec.clientId()) ? null : MessagingLimits.requireClientId(spec.clientId());
     return new ValidatedCreate(
         slug,
         name,
@@ -259,6 +307,7 @@ public final class RoutineCreateValidation {
         model,
         cloakMode,
         instructionsMd,
-        dailyBudgetCents);
+        dailyBudgetCents,
+        clientId);
   }
 }

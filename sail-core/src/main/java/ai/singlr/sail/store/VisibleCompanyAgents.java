@@ -52,6 +52,7 @@ public final class VisibleCompanyAgents {
       String name,
       String description,
       String channelId,
+      String channelName,
       String ownerId,
       String ownerName,
       String runtimeKind,
@@ -67,6 +68,49 @@ public final class VisibleCompanyAgents {
       String pausedBy,
       ActiveRunDetail run) {
 
+    public Detail(
+        String id,
+        String slug,
+        String name,
+        String description,
+        String channelId,
+        String ownerId,
+        String ownerName,
+        String runtimeKind,
+        String harness,
+        boolean enabled,
+        String status,
+        Instant lastRunAt,
+        String threadId,
+        Instant nextRunAt,
+        String pausedReason,
+        int consecutiveFailures,
+        Instant pausedAt,
+        String pausedBy,
+        ActiveRunDetail run) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          channelId,
+          null,
+          ownerId,
+          ownerName,
+          runtimeKind,
+          harness,
+          enabled,
+          status,
+          lastRunAt,
+          threadId,
+          nextRunAt,
+          pausedReason,
+          consecutiveFailures,
+          pausedAt,
+          pausedBy,
+          run);
+    }
+
     public Detail withRun(ActiveRunDetail activeRun) {
       return new Detail(
           id,
@@ -74,6 +118,7 @@ public final class VisibleCompanyAgents {
           name,
           description,
           channelId,
+          channelName,
           ownerId,
           ownerName,
           runtimeKind,
@@ -108,6 +153,9 @@ public final class VisibleCompanyAgents {
         map.put("description", description);
       }
       map.put("channel_id", channelId);
+      if (channelName != null && !channelName.isBlank()) {
+        map.put("channel_name", channelName);
+      }
       map.put("runtime_kind", runtimeKind);
       if (harness != null) {
         map.put("harness", harness);
@@ -205,7 +253,8 @@ public final class VisibleCompanyAgents {
              r.owner_id,
              COALESCE(NULLIF(TRIM(owner_f.display_name), ''), owner_f.handle) AS owner_name,
              r.paused_at,
-             r.paused_by
+             r.paused_by,
+             c.name
       FROM channel_members m
       JOIN channels c
         ON c.id = m.channel_id AND c.archived_at IS NULL
@@ -363,6 +412,7 @@ public final class VisibleCompanyAgents {
         row.text(2),
         row.text(3),
         row.text(4),
+        row.text(19),
         row.text(15),
         row.text(16),
         runtime,

@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "name": "Company Google Workspace",
+      "native_callback": true,
+      "provider": "google_workspace",
+      "slug": "google-main"
+    },
+    "method": "POST",
+    "path": "/v1/connectors/oauth:start"
+  },
+  "response": {
+    "body": {
+      "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=sail-google-client-id&redirect_uri=https%3A%2F%2Fsail.example.com%2Fv1%2Fconnectors%2Foauth%2Fcallback&response_type=code&scope=openid+email+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fgmail.readonly+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fgmail.compose+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.events+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.readonly+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdocuments+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fspreadsheets+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fpresentations&state=oauth_state_000000000000000000000001&code_challenge=oauth_pkce_challenge_00000000000000000000001&code_challenge_method=S256&access_type=offline&prompt=consent",
+      "expires_at": "2026-11-11T12:10:00.656Z",
+      "expires_in": 600,
+      "schema_version": 1,
+      "state": "oauth_state_000000000000000000000001"
+    },
+    "status": 200
+  }
+}

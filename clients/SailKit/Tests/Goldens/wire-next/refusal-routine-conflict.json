@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "expected_updated_at": "2026-11-12T09:59:00Z",
+      "name": "Stale Rename"
+    },
+    "method": "PUT",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000232"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Routine 'daily-triage' was updated at 2026-11-12T10:00:00Z (expected 2026-11-12T09:59:00Z)."
+      },
+      "schema_version": 1,
+      "updated_at": "2026-11-12T10:00:00.000Z",
+      "updated_by": "fde_00000000000000000000000000000001",
+      "updated_by_name": "Ada Lovelace"
+    },
+    "headers": {
+      "seq": "2"
+    },
+    "status": 409
+  }
+}

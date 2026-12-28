@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1057;
+  public static final int CURRENT_VERSION = 1058;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2346,7 +2346,23 @@ public final class SchemaManager {
               1057,
               List.of(
                   "DROP TABLE IF EXISTS channel_integrations",
-                  "DROP TABLE IF EXISTS integrations")));
+                  "DROP TABLE IF EXISTS integrations")),
+          new Migration(
+              1058,
+              List.of(
+                  "ALTER TABLE connectors ADD COLUMN reauth_since INTEGER",
+                  "UPDATE connectors SET reauth_since = updated_at"
+                      + " WHERE status = 'needs_reauth' AND reauth_since IS NULL",
+                  "CREATE INDEX IF NOT EXISTS idx_channel_skills_skill ON channel_skills(skill_id)",
+                  "ALTER TABLE routines ADD COLUMN updated_by TEXT",
+                  "UPDATE routines SET updated_by = created_by WHERE updated_by IS NULL",
+                  "ALTER TABLE routines ADD COLUMN client_id TEXT",
+                  "CREATE UNIQUE INDEX IF NOT EXISTS idx_routines_creator_client"
+                      + " ON routines(created_by, client_id) WHERE client_id IS NOT NULL",
+                  "ALTER TABLE routine_triggers ADD COLUMN client_id TEXT",
+                  "CREATE UNIQUE INDEX IF NOT EXISTS idx_routine_triggers_client"
+                      + " ON routine_triggers(routine_id, client_id)"
+                      + " WHERE client_id IS NOT NULL")));
 
   private final Sqlite db;
 

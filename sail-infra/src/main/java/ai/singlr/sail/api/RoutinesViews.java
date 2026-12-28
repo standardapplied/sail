@@ -20,6 +20,7 @@ import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +52,8 @@ final class RoutinesViews {
           "model",
           "cloak_mode",
           "instructions_md",
-          "daily_budget_cents");
+          "daily_budget_cents",
+          "client_id");
 
   private static final Set<String> UPDATE_FIELDS =
       Set.of(
@@ -75,7 +77,8 @@ final class RoutinesViews {
           "model",
           "cloak_mode",
           "instructions_md",
-          "daily_budget_cents");
+          "daily_budget_cents",
+          "expected_updated_at");
 
   private RoutinesViews() {}
 
@@ -102,11 +105,20 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "model"),
         parseCloakMode(MessagingRequest.optionalString(body, "cloak_mode")),
         MessagingRequest.optionalString(body, "instructions_md"),
-        optionalNullableLong(body, "daily_budget_cents"));
+        optionalNullableLong(body, "daily_budget_cents"),
+        MessagingRequest.optionalString(body, "client_id"));
   }
 
-  static UpdateSpec parseUpdate(Map<String, Object> body) {
+  static UpdateSpec parseUpdate(Map<String, Object> body, Instant expectedUpdatedAt) {
     MessagingRequest.rejectUnknown(body, UPDATE_FIELDS);
+    var budget =
+        body.containsKey("budget_cents") && body.get("budget_cents") == null
+            ? Long.valueOf(0L)
+            : optionalNullableLong(body, "budget_cents");
+    var dailyBudget =
+        body.containsKey("daily_budget_cents") && body.get("daily_budget_cents") == null
+            ? Long.valueOf(0L)
+            : optionalNullableLong(body, "daily_budget_cents");
     return new UpdateSpec(
         MessagingRequest.optionalString(body, "name"),
         MessagingRequest.optionalString(body, "description"),
@@ -119,7 +131,7 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "agent"),
         MessagingRequest.optionalString(body, "prompt"),
         parseThreadMode(MessagingRequest.optionalString(body, "thread_mode")),
-        optionalNullableLong(body, "budget_cents"),
+        budget,
         parseApproval(MessagingRequest.optionalString(body, "approval_policy")),
         MessagingRequest.optionalString(body, "precheck_command"),
         optionalNullableBoolean(body, "silent_on_noop"),
@@ -127,7 +139,8 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "model"),
         parseCloakMode(MessagingRequest.optionalString(body, "cloak_mode")),
         MessagingRequest.optionalString(body, "instructions_md"),
-        optionalNullableLong(body, "daily_budget_cents"));
+        dailyBudget,
+        expectedUpdatedAt);
   }
 
   static ApiResponse listSummaryResponse(List<RoutineSummaries.Summary> summaries) {
@@ -149,7 +162,7 @@ final class RoutinesViews {
     if (created.webhookSecret() != null) {
       body.put("webhook_secret", created.webhookSecret());
     }
-    return ApiResponse.created(body);
+    return created.created() ? ApiResponse.created(body) : ApiResponse.ok(body);
   }
 
   static ApiResponse routineResponse(Routine routine) {
@@ -215,6 +228,9 @@ final class RoutinesViews {
     map.put("timezone", r.timezone());
     map.put("has_webhook_secret", r.hasWebhookSecret());
     map.put("channel_id", r.channelId());
+    if (r.channelName() != null && !r.channelName().isBlank()) {
+      map.put("channel_name", r.channelName());
+    }
     map.put("owner_id", r.ownerId());
     map.put("agent", r.agent());
     map.put("prompt", r.prompt());
@@ -227,6 +243,12 @@ final class RoutinesViews {
         !r.enabled() || r.nextRunAt() == null ? null : DateTimeUtils.format(r.nextRunAt()));
     map.put("last_run_at", r.lastRunAt() == null ? null : DateTimeUtils.format(r.lastRunAt()));
     map.put("created_by", r.createdBy());
+    if (r.updatedBy() != null && !r.updatedBy().isBlank()) {
+      map.put("updated_by", r.updatedBy());
+    }
+    if (r.updatedByName() != null && !r.updatedByName().isBlank()) {
+      map.put("updated_by_name", r.updatedByName());
+    }
     map.put("created_at", DateTimeUtils.format(r.createdAt()));
     map.put("updated_at", DateTimeUtils.format(r.updatedAt()));
     if (r.precheckCommand() != null) {

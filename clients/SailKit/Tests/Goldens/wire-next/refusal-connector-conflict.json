@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "expected_updated_at": "2026-11-12T09:59:00Z",
+      "name": "Stale Name"
+    },
+    "method": "PUT",
+    "path": "/v1/connectors/00000000-0000-7000-8000-000000000225"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Connector 'company-google' was updated at 2026-11-12T10:00:00.001Z (expected 2026-11-12T09:59:00Z)."
+      },
+      "schema_version": 1,
+      "updated_at": "2026-11-12T10:00:00.001Z",
+      "updated_by": "ada",
+      "updated_by_name": "Ada Lovelace"
+    },
+    "headers": {
+      "seq": "6"
+    },
+    "status": 409
+  }
+}

@@ -32,6 +32,7 @@
       "company_agents": [
         {
           "channel_id": "00000000-0000-7000-8000-000000000114",
+          "channel_name": "ops",
           "description": "Monitors deals and open tasks.",
           "enabled": true,
           "harness": "claude-code",
@@ -49,6 +50,7 @@
         },
         {
           "channel_id": "00000000-0000-7000-8000-000000000114",
+          "channel_name": "ops",
           "consecutive_failures": 3,
           "description": "Watches CI and release pipelines.",
           "enabled": false,

@@ -30,7 +30,8 @@ final class RoutineTriggerViews {
           "event_channel_id",
           "event_stage",
           "precheck_command",
-          "prompt_override");
+          "prompt_override",
+          "client_id");
 
   private static final Set<String> UPDATE_FIELDS =
       Set.of(
@@ -63,7 +64,8 @@ final class RoutineTriggerViews {
         MessagingRequest.optionalString(body, "event_channel_id"),
         MessagingRequest.optionalString(body, "event_stage"),
         MessagingRequest.optionalString(body, "precheck_command"),
-        MessagingRequest.optionalString(body, "prompt_override"));
+        MessagingRequest.optionalString(body, "prompt_override"),
+        MessagingRequest.optionalString(body, "client_id"));
   }
 
   static UpdateTriggerSpec parseUpdate(Map<String, Object> body) {
@@ -76,7 +78,9 @@ final class RoutineTriggerViews {
         MessagingRequest.optionalString(body, "event_channel_id"),
         MessagingRequest.optionalString(body, "event_stage"),
         MessagingRequest.optionalString(body, "precheck_command"),
-        MessagingRequest.optionalString(body, "prompt_override"));
+        MessagingRequest.optionalString(body, "prompt_override"),
+        body.containsKey("event_stage") && body.get("event_stage") == null,
+        body.containsKey("prompt_override") && body.get("prompt_override") == null);
   }
 
   static ApiResponse listResponse(List<RoutineTrigger> triggers) {
@@ -92,7 +96,7 @@ final class RoutineTriggerViews {
     if (created.webhookSecret() != null) {
       body.put("webhook_secret", created.webhookSecret());
     }
-    return ApiResponse.created(body);
+    return created.created() ? ApiResponse.created(body) : ApiResponse.ok(body);
   }
 
   static ApiResponse triggerResponse(RoutineTrigger trigger) {

@@ -16,6 +16,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.PreconditionConflictException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -104,6 +105,8 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
                 Gate.PEOPLE,
                 (ex, p) -> testConnector(p, false)),
             new Route<>(
+                "GET", "/v1/connectors/{id}", Gate.MEMBERSHIP, (ex, p) -> getConnector(p, false)),
+            new Route<>(
                 "PUT",
                 "/v1/connectors/{id}",
                 Gate.PEOPLE,
@@ -136,6 +139,8 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
                 "/v1/me/connectors/{id}:test",
                 Gate.MEMBERSHIP_WRITES,
                 (ex, p) -> testConnector(p, true)),
+            new Route<>(
+                "GET", "/v1/me/connectors/{id}", Gate.MEMBERSHIP, (ex, p) -> getConnector(p, true)),
             new Route<>(
                 "PUT",
                 "/v1/me/connectors/{id}",
@@ -210,6 +215,8 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
       return endpoint.run(exchange, params);
     } catch (MessagingNotFoundException e) {
       throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
+    } catch (PreconditionConflictException e) {
+      return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
       throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
     }
@@ -259,6 +266,13 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
         ConnectorsViews.connectorsResponse(positioned.value()), positioned.seq());
   }
 
+  private ApiResponse getConnector(Map<String, String> params, boolean personal) {
+    var personId = MessagingEndpoints.personId(fdes);
+    var positioned = connectors.findVisiblePositioned(params.get("id"), personal, personId);
+    return MessagingViews.at(
+        ConnectorsViews.connectorResponse(200, positioned.value()), positioned.seq());
+  }
+
   private ApiResponse createConnector(HttpExchange exchange, boolean personal) throws IOException {
     var personId = personal ? MessagingEndpoints.personId(fdes) : null;
     var spec = ConnectorsViews.parseCreate(JsonBody.readMap(exchange), personal, personId);
@@ -269,27 +283,29 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
 
   private ApiResponse updateConnector(
       HttpExchange exchange, Map<String, String> params, boolean personal) throws IOException {
-    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var personId = MessagingEndpoints.personId(fdes);
+    var body = JsonBody.readMap(exchange);
+    var expectedUpdatedAt = Preconditions.optionalExpectedUpdatedAt(body, exchange);
     var updated =
         connectors.updatePositioned(
             Actor.current().handle(),
             params.get("id"),
             personal,
             personId,
-            ConnectorsViews.parseUpdate(JsonBody.readMap(exchange)));
+            ConnectorsViews.parseUpdate(body, expectedUpdatedAt));
     return MessagingViews.at(
         ConnectorsViews.connectorResponse(200, updated.value()), updated.seq());
   }
 
   private ApiResponse deleteConnector(Map<String, String> params, boolean personal) {
-    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var personId = MessagingEndpoints.personId(fdes);
     var deleted = connectors.deletePositioned(params.get("id"), personal, personId);
     revokeDeletedAsync(deleted.value());
     return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
   }
 
   private ApiResponse testConnector(Map<String, String> params, boolean personal) {
-    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var personId = MessagingEndpoints.personId(fdes);
     var record = connectors.findForEndpoint(params.get("id"), personal, personId);
     var outcome = healthChecker.check(record);
     return MessagingViews.at(

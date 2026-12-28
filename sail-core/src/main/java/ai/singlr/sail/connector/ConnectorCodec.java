@@ -49,8 +49,25 @@ final class ConnectorCodec {
             row.instant(16),
             row.isNull(17) ? null : row.instant(17),
             row.isNull(18) ? null : row.instant(18),
-            row.text(19));
+            row.text(19),
+            row.isNull(20) ? null : row.instant(20));
     return new ConnectorRecord(summary, enc);
+  }
+
+  static String resolveActorNameInTx(Sqlite db, String actor) {
+    if (Strings.isBlank(actor)) {
+      return null;
+    }
+    return db.queryOne(
+            """
+            SELECT COALESCE(
+                (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+                   FROM fdes f WHERE f.id = ?1),
+                (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+                   FROM fdes f WHERE f.handle = ?1))""",
+            row -> row.text(0),
+            actor)
+        .orElse(null);
   }
 
   static String normalizeEmail(String email) {

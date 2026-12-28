@@ -206,7 +206,83 @@ public final class RoutineTypes {
       String instructionsMd,
       long dailyBudgetCents,
       Instant pausedAt,
-      String pausedBy) {
+      String pausedBy,
+      String updatedBy,
+      String updatedByName,
+      String channelName) {
+
+    public Routine(
+        String id,
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        boolean hasWebhookSecret,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        String threadId,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        Instant nextRunAt,
+        Instant lastRunAt,
+        String createdBy,
+        Instant createdAt,
+        Instant updatedAt,
+        String precheckCommand,
+        boolean silentOnNoop,
+        int consecutiveFailures,
+        String pausedReason,
+        RuntimeKind runtimeKind,
+        String model,
+        CloakMode cloakMode,
+        String instructionsMd,
+        long dailyBudgetCents,
+        Instant pausedAt,
+        String pausedBy) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          hasWebhookSecret,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          threadId,
+          budgetCents,
+          approvalPolicy,
+          nextRunAt,
+          lastRunAt,
+          createdBy,
+          createdAt,
+          updatedAt,
+          precheckCommand,
+          silentOnNoop,
+          consecutiveFailures,
+          pausedReason,
+          runtimeKind,
+          model,
+          cloakMode,
+          instructionsMd,
+          dailyBudgetCents,
+          pausedAt,
+          pausedBy,
+          null,
+          null,
+          null);
+    }
 
     public Routine(
         String id,
@@ -366,7 +442,12 @@ public final class RoutineTypes {
       Instant updatedAt) {}
 
   /** Result of creating a trigger, carrying the one-time plaintext webhook secret when minted. */
-  public record CreatedTrigger(RoutineTrigger trigger, String webhookSecret) {}
+  public record CreatedTrigger(RoutineTrigger trigger, String webhookSecret, boolean created) {
+
+    public CreatedTrigger(RoutineTrigger trigger, String webhookSecret) {
+      this(trigger, webhookSecret, true);
+    }
+  }
 
   /** Validated input to attach a trigger to a routine. */
   public record CreateTriggerSpec(
@@ -378,7 +459,32 @@ public final class RoutineTypes {
       String eventChannelId,
       String eventStage,
       String precheckCommand,
-      String promptOverride) {}
+      String promptOverride,
+      String clientId) {
+
+    public CreateTriggerSpec(
+        TriggerRuleKind kind,
+        boolean enabled,
+        String scheduleCron,
+        String timezone,
+        String eventType,
+        String eventChannelId,
+        String eventStage,
+        String precheckCommand,
+        String promptOverride) {
+      this(
+          kind,
+          enabled,
+          scheduleCron,
+          timezone,
+          eventType,
+          eventChannelId,
+          eventStage,
+          precheckCommand,
+          promptOverride,
+          null);
+    }
+  }
 
   /** Validated input to update an attached trigger. */
   public record UpdateTriggerSpec(
@@ -389,7 +495,32 @@ public final class RoutineTypes {
       String eventChannelId,
       String eventStage,
       String precheckCommand,
-      String promptOverride) {}
+      String promptOverride,
+      boolean clearEventStage,
+      boolean clearPromptOverride) {
+
+    public UpdateTriggerSpec(
+        Boolean enabled,
+        String scheduleCron,
+        String timezone,
+        String eventType,
+        String eventChannelId,
+        String eventStage,
+        String precheckCommand,
+        String promptOverride) {
+      this(
+          enabled,
+          scheduleCron,
+          timezone,
+          eventType,
+          eventChannelId,
+          eventStage,
+          precheckCommand,
+          promptOverride,
+          false,
+          false);
+    }
+  }
 
   /** Atomically claimed trigger execution paired with its parent routine and run row. */
   public record ClaimedTriggerRun(Routine routine, RoutineRun run, RoutineTrigger trigger) {}
@@ -398,7 +529,12 @@ public final class RoutineTypes {
   public record HardFailureResult(int consecutiveFailures, boolean autoPaused, Routine routine) {}
 
   /** Result of creating a routine, carrying the one-time plaintext webhook secret when minted. */
-  public record CreatedRoutine(Routine routine, String webhookSecret) {}
+  public record CreatedRoutine(Routine routine, String webhookSecret, boolean created) {
+
+    public CreatedRoutine(Routine routine, String webhookSecret) {
+      this(routine, webhookSecret, true);
+    }
+  }
 
   /** Stored execution record for one routine run. */
   public record RoutineRun(
@@ -499,7 +635,55 @@ public final class RoutineTypes {
       String model,
       CloakMode cloakMode,
       String instructionsMd,
-      Long dailyBudgetCents) {
+      Long dailyBudgetCents,
+      String clientId) {
+
+    public CreateSpec(
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        String precheckCommand,
+        Boolean silentOnNoop,
+        RuntimeKind runtimeKind,
+        String model,
+        CloakMode cloakMode,
+        String instructionsMd,
+        Long dailyBudgetCents) {
+      this(
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          precheckCommand,
+          silentOnNoop,
+          runtimeKind,
+          model,
+          cloakMode,
+          instructionsMd,
+          dailyBudgetCents,
+          null);
+    }
 
     public CreateSpec(
         String slug,
@@ -603,7 +787,53 @@ public final class RoutineTypes {
       String model,
       CloakMode cloakMode,
       String instructionsMd,
-      Long dailyBudgetCents) {
+      Long dailyBudgetCents,
+      Instant expectedUpdatedAt) {
+
+    public UpdateSpec(
+        String name,
+        String description,
+        Boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        Long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        String precheckCommand,
+        Boolean silentOnNoop,
+        RuntimeKind runtimeKind,
+        String model,
+        CloakMode cloakMode,
+        String instructionsMd,
+        Long dailyBudgetCents) {
+      this(
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          precheckCommand,
+          silentOnNoop,
+          runtimeKind,
+          model,
+          cloakMode,
+          instructionsMd,
+          dailyBudgetCents,
+          null);
+    }
 
     public UpdateSpec(
         String name,

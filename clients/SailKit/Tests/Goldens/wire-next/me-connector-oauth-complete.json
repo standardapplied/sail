@@ -1,0 +1,41 @@
+{
+  "request": {
+    "body": {
+      "code": "auth-code-personal",
+      "state": "oauth_state_000000000000000000000042"
+    },
+    "method": "POST",
+    "path": "/v1/me/connectors/oauth:complete"
+  },
+  "response": {
+    "body": {
+      "account_email": "ada@standardapplied.com",
+      "config": {},
+      "created_at": "2026-11-12T10:00:00.000Z",
+      "created_by": "ada",
+      "credential_keys": [
+        "access_token",
+        "expires_at",
+        "refresh_token"
+      ],
+      "id": "00000000-0000-7000-8000-000000000228",
+      "name": "My Google",
+      "person_id": "fde_00000000000000000000000000000001",
+      "provider": "google_workspace",
+      "schema_version": 1,
+      "scope": "person",
+      "scopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "slug": "my-google",
+      "status": "connected",
+      "tool_policies": {},
+      "updated_at": "2026-11-12T10:00:00.000Z",
+      "updated_by": "ada"
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

@@ -42,7 +42,7 @@ public final class CustomMcpConnectorProvider implements ConnectorProvider {
         TransportValidator.strict());
   }
 
-  CustomMcpConnectorProvider(
+  public CustomMcpConnectorProvider(
       HttpApiConnectorProvider.HttpExecutor executor, TransportValidator ssrfValidator) {
     this.executor = Objects.requireNonNull(executor, "executor");
     this.ssrfValidator = Objects.requireNonNull(ssrfValidator, "ssrfValidator");

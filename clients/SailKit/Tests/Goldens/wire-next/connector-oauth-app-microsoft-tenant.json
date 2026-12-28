@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ms-client-id",
+      "client_secret": "ms-secret",
+      "redirect_base_url": "https://sail.example.com",
+      "tenant_id": "contoso.onmicrosoft.com"
+    },
+    "method": "PUT",
+    "path": "/v1/connectors/oauth-apps/microsoft_365"
+  },
+  "response": {
+    "body": {
+      "client_id": "ms-client-id",
+      "has_client_secret": true,
+      "provider": "microsoft_365",
+      "redirect_base_url": "https://sail.example.com",
+      "schema_version": 1,
+      "tenant_id": "contoso.onmicrosoft.com",
+      "updated_at": "2026-11-12T10:00:00.000Z",
+      "updated_by": "ada"
+    },
+    "headers": {
+      "seq": "3"
+    },
+    "status": 200
+  }
+}

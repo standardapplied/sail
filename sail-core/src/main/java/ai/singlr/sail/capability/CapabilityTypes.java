@@ -7,6 +7,7 @@ package ai.singlr.sail.capability;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 /** Value types and enums for the company skills registry and connector tool policies. */
@@ -162,16 +163,64 @@ public final class CapabilityTypes {
       String contentMd,
       String contentSha256,
       String createdBy,
-      Instant createdAt) {}
+      Instant createdAt,
+      String createdByName) {
+
+    /** Backwards-compatible constructor without resolved {@code createdByName}. */
+    public SkillVersion(
+        String skillId,
+        int version,
+        String name,
+        String description,
+        String contentMd,
+        String contentSha256,
+        String createdBy,
+        Instant createdAt) {
+      this(
+          skillId,
+          version,
+          name,
+          description,
+          contentMd,
+          contentSha256,
+          createdBy,
+          createdAt,
+          null);
+    }
+  }
 
   /** Skill attached to a specific channel. */
   public record ChannelSkill(Skill skill, String attachedBy, Instant attachedAt) {}
+
+  /**
+   * Result of attaching a company skill to a channel, distinguishing new vs existing attachment.
+   */
+  public record AttachResult(ChannelSkill channelSkill, boolean created) {}
+
+  /** Channel reference embedded on company skill responses. */
+  public record AttachedChannelRef(String id, String name) {}
+
+  /** Detailed channel attachment row returned by {@code GET /v1/skills/{id}/channels}. */
+  public record AttachedChannel(String id, String name, String attachedBy, Instant attachedAt) {}
+
+  /** Company skill paired with its visible attached channels from the same read snapshot. */
+  public record SkillWithChannels(Skill skill, List<AttachedChannelRef> channels) {}
 
   /** Validated input for creating a company skill. */
   public record CreateSkill(
       String slug, String name, String description, String contentMd, boolean autoAttach) {}
 
-  /** Validated input for updating an existing company skill. */
+  /** Validated input for updating an existing company or personal skill. */
   public record UpdateSkill(
-      String name, String description, String contentMd, Boolean autoAttach) {}
+      String name,
+      String description,
+      String contentMd,
+      Boolean autoAttach,
+      Integer expectedVersion,
+      Instant expectedUpdatedAt) {
+
+    public UpdateSkill(String name, String description, String contentMd, Boolean autoAttach) {
+      this(name, description, contentMd, autoAttach, null, null);
+    }
+  }
 }

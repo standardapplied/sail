@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "client_id": "trigger-client-01",
+      "enabled": true,
+      "kind": "webhook"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000232/triggers"
+  },
+  "response": {
+    "body": {
+      "created_at": "2026-11-12T10:00:00.000Z",
+      "enabled": true,
+      "has_webhook_secret": true,
+      "id": "00000000-0000-7000-8000-000000000233",
+      "kind": "webhook",
+      "routine_id": "00000000-0000-7000-8000-000000000232",
+      "schema_version": 1,
+      "updated_at": "2026-11-12T10:00:00.000Z"
+    },
+    "headers": {
+      "seq": "3"
+    },
+    "status": 200
+  }
+}

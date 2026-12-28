@@ -164,13 +164,60 @@ public final class ConnectorTypes {
       Instant updatedAt,
       Instant lastUsedAt,
       Instant lastCheckedAt,
-      String lastError) {
+      String lastError,
+      Instant reauthSince) {
 
     public ConnectorSummary {
       config = config == null ? Map.of() : Map.copyOf(config);
       credentialKeys = credentialKeys == null ? List.of() : List.copyOf(credentialKeys);
       scopes = scopes == null ? List.of() : List.copyOf(scopes);
       toolPolicies = toolPolicies == null ? Map.of() : Map.copyOf(toolPolicies);
+    }
+
+    /** Backwards-compatible constructor without {@code reauthSince}. */
+    public ConnectorSummary(
+        String id,
+        String slug,
+        String name,
+        ConnectorScope scope,
+        String channelId,
+        String personId,
+        ConnectorProviderKind provider,
+        String accountEmail,
+        ConnectorStatus status,
+        Map<String, Object> config,
+        List<String> credentialKeys,
+        List<String> scopes,
+        Map<String, ToolPolicy> toolPolicies,
+        String createdBy,
+        String updatedBy,
+        Instant createdAt,
+        Instant updatedAt,
+        Instant lastUsedAt,
+        Instant lastCheckedAt,
+        String lastError) {
+      this(
+          id,
+          slug,
+          name,
+          scope,
+          channelId,
+          personId,
+          provider,
+          accountEmail,
+          status,
+          config,
+          credentialKeys,
+          scopes,
+          toolPolicies,
+          createdBy,
+          updatedBy,
+          createdAt,
+          updatedAt,
+          lastUsedAt,
+          lastCheckedAt,
+          lastError,
+          null);
     }
 
     /** Backwards-compatible constructor without health/telemetry fields. */
@@ -286,7 +333,18 @@ public final class ConnectorTypes {
       ConnectorStatus status,
       Map<String, Object> config,
       Map<String, String> credentials,
-      Map<String, ToolPolicy> toolPolicies) {}
+      Map<String, ToolPolicy> toolPolicies,
+      Instant expectedUpdatedAt) {
+
+    public UpdateConnector(
+        String name,
+        ConnectorStatus status,
+        Map<String, Object> config,
+        Map<String, String> credentials,
+        Map<String, ToolPolicy> toolPolicies) {
+      this(name, status, config, credentials, toolPolicies, null);
+    }
+  }
 
   /** Result of executing one host-side connector tool call. */
   public record CallResult(

@@ -13,6 +13,7 @@ import ai.singlr.sail.routine.RoutineTypes.CreatedTrigger;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.TriggerRuleKind;
 import ai.singlr.sail.store.MessagingAccess;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
@@ -39,7 +40,8 @@ public final class RoutineTriggerValidation {
       String eventChannelId,
       String eventStage,
       String precheckCommand,
-      String promptOverride) {}
+      String promptOverride,
+      String clientId) {}
 
   /**
    * Validates {@code spec} for a trigger to be attached to a routine in {@code routineChannelId}
@@ -76,7 +78,8 @@ public final class RoutineTriggerValidation {
         resolvedChannel,
         v.eventStage(),
         v.precheckCommand(),
-        v.promptOverride());
+        v.promptOverride(),
+        v.clientId());
   }
 
   static ValidatedTriggerCreate parseCreate(String personId, CreateTriggerSpec spec) {
@@ -93,6 +96,8 @@ public final class RoutineTriggerValidation {
     var promptOverride =
         RoutineSupport.optionalBoundedText(
             spec.promptOverride(), "prompt_override", RoutineSupport.MAX_PROMPT_CHARS);
+    var clientId =
+        Strings.isBlank(spec.clientId()) ? null : MessagingLimits.requireClientId(spec.clientId());
     return new ValidatedTriggerCreate(
         kind,
         spec.enabled(),
@@ -102,25 +107,44 @@ public final class RoutineTriggerValidation {
         spec.eventChannelId(),
         eventStage,
         precheck,
-        promptOverride);
+        promptOverride,
+        clientId);
   }
 
   static CreatedTrigger insertInTx(
       Sqlite db, String personId, Routine routine, ValidatedTriggerCreate v, Instant now) {
+    var eventChannelId =
+        resolveEventChannelInTx(
+            db, v.kind(), v.eventChannelId(), routine.channelId(), routine.ownerId(), personId);
+    if (v.clientId() != null) {
+      var existing =
+          db.queryOne(
+              "SELECT "
+                  + RoutineTriggerStore.TRIGGER_COLS
+                  + " FROM routine_triggers t WHERE t.routine_id = ?1 AND t.client_id = ?2",
+              RoutineTriggerStore::mapTrigger,
+              routine.id(),
+              v.clientId());
+      if (existing.isPresent()) {
+        if (!matchesTriggerCreate(existing.get(), v, eventChannelId)) {
+          throw new MessagingConflictException(
+              "Client id '" + v.clientId() + "' was already used for another trigger.",
+              "client_id");
+        }
+        return new CreatedTrigger(existing.get(), null, false);
+      }
+    }
     var rawSecret = v.kind() == TriggerRuleKind.WEBHOOK ? Secrets.mint("whsec") : null;
     var secretHash = RoutineSupport.hashSecret(rawSecret);
     var nextRunAt = computeTriggerNextRun(v.enabled(), v.kind(), v.cron(), v.zone(), now);
     var id = Ids.newId().toString();
-    var eventChannelId =
-        resolveEventChannelInTx(
-            db, v.kind(), v.eventChannelId(), routine.channelId(), routine.ownerId(), personId);
     db.execute(
         """
         INSERT INTO routine_triggers (
             id, routine_id, kind, enabled, schedule_cron, timezone, next_run_at,
             event_type, event_channel_id, event_stage, webhook_secret_hash,
-            precheck_command, prompt_override, created_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)""",
+            precheck_command, prompt_override, created_at, updated_at, client_id)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)""",
         id,
         routine.id(),
         v.kind().wire(),
@@ -134,7 +158,8 @@ public final class RoutineTriggerValidation {
         secretHash,
         v.precheckCommand(),
         v.promptOverride(),
-        now);
+        now,
+        v.clientId());
     var inserted =
         db.queryOne(
                 "SELECT "
@@ -148,7 +173,20 @@ public final class RoutineTriggerValidation {
     if (routine.threadId() != null) {
       RoutineDeskThread.announceChangedInTx(db, routine.threadId(), now);
     }
-    return new CreatedTrigger(inserted, rawSecret);
+    return new CreatedTrigger(inserted, rawSecret, true);
+  }
+
+  private static boolean matchesTriggerCreate(
+      RoutineTypes.RoutineTrigger existing, ValidatedTriggerCreate v, String eventChannelId) {
+    return existing.kind() == v.kind()
+        && existing.enabled() == v.enabled()
+        && Objects.equals(existing.scheduleCron(), v.cron())
+        && Objects.equals(existing.timezone(), v.zone().getId())
+        && Objects.equals(existing.eventType(), v.eventType())
+        && Objects.equals(existing.eventChannelId(), eventChannelId)
+        && Objects.equals(existing.eventStage(), v.eventStage())
+        && Objects.equals(existing.precheckCommand(), v.precheckCommand())
+        && Objects.equals(existing.promptOverride(), v.promptOverride());
   }
 
   static String resolveEventChannelInTx(

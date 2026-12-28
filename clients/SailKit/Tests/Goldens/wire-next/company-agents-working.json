@@ -34,6 +34,7 @@
         {
           "auth_source": "api_key",
           "channel_id": "00000000-0000-7000-8000-000000000145",
+          "channel_name": "acme",
           "enabled": true,
           "harness": "claude-code",
           "id": "00000000-0000-7000-8000-000000000147",
@@ -48,6 +49,7 @@
         {
           "auth_source": "api_key",
           "channel_id": "00000000-0000-7000-8000-000000000145",
+          "channel_name": "acme",
           "description": "Daily operations check.",
           "enabled": true,
           "harness": "claude-code",

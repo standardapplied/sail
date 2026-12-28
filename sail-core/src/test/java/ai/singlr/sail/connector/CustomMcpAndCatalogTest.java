@@ -304,7 +304,10 @@ class CustomMcpAndCatalogTest {
     var versions = skills.listVersionsPositioned(SkillScope.COMPANY, null, company.id()).value();
     assertEquals(List.of(2, 1), versions.stream().map(v -> v.version()).toList());
 
-    var rolled = skills.rollbackPositioned(ada, SkillScope.COMPANY, null, company.id(), 1).value();
+    var rolled =
+        skills
+            .rollbackPositioned(ada, SkillScope.COMPANY, null, company.id(), 1, null, null)
+            .value();
     assertEquals(3, rolled.version());
     assertEquals("Step 1", rolled.contentMd());
     assertEquals("Deploy", rolled.name());
