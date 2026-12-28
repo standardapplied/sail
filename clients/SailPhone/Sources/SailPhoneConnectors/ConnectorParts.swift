@@ -156,23 +156,6 @@ struct ChoiceSheet<Choice: Hashable>: View {
     }
 }
 
-/// What the shell asks a form page before anything takes it off its path while it holds what was typed (``UnsavedWork``).
-@MainActor
-final class FormWatcher: UnsavedWork {
-    var page = PhoneDestination.home
-    var holds: @MainActor () -> Bool = { false }
-    var ask: @MainActor (_ leave: @escaping @MainActor () -> Void) -> Void = { _ in }
-    var leave: (@MainActor () -> Void)?
-
-    var holdsUnsaved: Bool {
-        holds()
-    }
-
-    func askToLeave(_ leave: @escaping @MainActor () -> Void) {
-        ask(leave)
-    }
-}
-
 /// A credential copied for the person to paste: on this phone alone (never Universal Clipboard, as the guided sign-in copies its code),
 /// gone from the pasteboard after ten minutes, and marked concealed and transient (the nspasteboard.org types) so clipboard managers
 /// neither show nor keep it.

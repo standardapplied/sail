@@ -19,7 +19,7 @@ struct RunnerEnrollScreen: View {
     @State private var shown: RunnerTokenShown?
     @State private var launched = false
     @State private var asksLeave = false
-    @State private var watcher = FormWatcher()
+    @State private var watcher = EditWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -59,7 +59,7 @@ struct RunnerEnrollScreen: View {
         }
         .alert(ConnectorWords.leave, isPresented: $asksLeave) {
             Button(ConnectorWords.discard, role: .destructive) { discard() }
-            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.leave = nil }
+            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.stay() }
         } message: {
             Text(ConnectorWords.leaveSaid)
         }
@@ -115,22 +115,17 @@ struct RunnerEnrollScreen: View {
     private func guardTyped() {
         watcher.page = .configure(.enroll)
         watcher.holds = { [draft = $draft] in draft.wrappedValue.holdsUnsaved }
-        watcher.ask = { [asks = $asksLeave, draft = $draft, watcher] leave in
-            guard draft.wrappedValue.step == .editing else { return }
-            watcher.leave = leave
+        watcher.ask = { [asks = $asksLeave, draft = $draft] in
+            guard draft.wrappedValue.step == .editing else { return false }
             asks.wrappedValue = true
+            return true
         }
         shell?.guardUnsaved(watcher)
     }
 
     private func discard() {
         shell?.releaseUnsaved(watcher)
-        if let leave = watcher.leave {
-            watcher.leave = nil
-            leave()
-        } else {
-            dismiss()
-        }
+        if !watcher.goOn() { dismiss() }
     }
 }
 

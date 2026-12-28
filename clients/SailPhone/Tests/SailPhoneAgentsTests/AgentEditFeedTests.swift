@@ -4,6 +4,7 @@ import SailPanels
 @testable import SailPhoneAgents
 @testable import SailPhoneSession
 @testable import SailPhoneSessionDemo
+import SailPhoneShell
 import SailSession
 import Testing
 
@@ -93,7 +94,7 @@ import Testing
     @Test func thePagesGuardKeepsNothingAliveOnceThePageGoes() async {
         let session = await started()
         var feed: AgentEditFeed? = AgentEditFeed(session: session, agent: DemoAgentWrites.deal, reading: reading)
-        let watcher = AgentEditWatcher()
+        let watcher = EditWatcher()
         feed?.guarding(watcher, page: .agentEdit(DemoAgentWrites.deal)) {}
         feed?.start()
         weak var editor = feed?.editor
@@ -109,7 +110,7 @@ import Testing
     @Test func aLeaveWhileASaveIsOnItsWayWaitsForItAndForItsSecret() async {
         let session = await started()
         let feed = AgentEditFeed(session: session, agent: nil, reading: reading)
-        let watcher = AgentEditWatcher()
+        let watcher = EditWatcher()
         var asked = 0, left = 0
         feed.guarding(watcher, page: .agentEdit(nil)) { asked += 1 }
         feed.start()

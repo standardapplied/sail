@@ -59,4 +59,44 @@ struct UnsavedWorkTests {
         shell.setPath([], of: .home)
         #expect(editor.asked.count == 2 && shell.path(of: .home).isEmpty)
     }
+
+    /// Every form page's guard: the leave waits for the person's answer and goes on once, Keep editing drops it, and a page that may
+    /// not be left just now drops it at once.
+    @Test func theWatcherKeepsTheLeaveForTheAnswerAndLetsItGoOnOnce() {
+        let watcher = EditWatcher()
+        var asked = 0, left = 0
+        var leavable = true
+        watcher.ask = {
+            asked += 1
+            return leavable
+        }
+        watcher.askToLeave { left += 1 }
+        #expect(asked == 1 && watcher.leave != nil)
+        #expect(watcher.goOn() && left == 1 && watcher.leave == nil)
+        #expect(!watcher.goOn() && left == 1, "it goes on once")
+        watcher.askToLeave { left += 1 }
+        watcher.stay()
+        #expect(!watcher.goOn() && left == 1, "kept editing: the leave is dropped")
+        leavable = false
+        watcher.askToLeave { left += 1 }
+        #expect(asked == 3 && watcher.leave == nil, "a page that may not be left drops the leave")
+    }
+
+    /// The watcher keeps the leave itself, so the closures a page gives it need nothing of it: guarding a page and asking it to leave
+    /// keeps neither the watcher nor what the page's closures hold alive once the page lets go of them.
+    @Test func theWatcherHoldsNothingAliveOnceThePageGoes() {
+        final class Page {}
+        var watcher: EditWatcher? = EditWatcher()
+        var page: Page? = Page()
+        weak var gonePage = page
+        weak var goneWatcher = watcher
+        watcher?.holds = { [weak page] in page != nil }
+        watcher?.ask = { [weak page] in page != nil }
+        watcher?.askToLeave {}
+        #expect(watcher?.holdsUnsaved == true && watcher?.leave != nil)
+        page = nil
+        #expect(gonePage == nil && watcher?.holdsUnsaved == false)
+        watcher = nil
+        #expect(goneWatcher == nil, "the watcher's leave holds nothing of it")
+    }
 }

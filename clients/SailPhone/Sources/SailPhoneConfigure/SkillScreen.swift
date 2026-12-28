@@ -279,12 +279,7 @@ struct SkillScreen: View {
     private func discard() {
         drafts.release(page)
         shell?.releaseUnsaved(watcher)
-        if let leave = watcher.leave {
-            watcher.leave = nil
-            leave()
-        } else {
-            dismiss()
-        }
+        if !watcher.goOn() { dismiss() }
     }
 
     /// The shell asks this page before anything takes it off its path while it holds changes not saved.
@@ -294,9 +289,9 @@ struct SkillScreen: View {
             guard let held = draft.wrappedValue else { return false }
             return held.form.changed || held.form.touched
         }
-        watcher.ask = { [asked = $asked, watcher] leave in
-            watcher.leave = leave
+        watcher.ask = { [asked = $asked] in
             asked.wrappedValue = .leave
+            return true
         }
         shell?.guardUnsaved(watcher)
     }

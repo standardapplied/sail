@@ -17,7 +17,7 @@ struct OAuthAppScreen: View {
     @State private var draft: OAuthAppDraft
     @State private var asksDelete = false
     @State private var asksLeave = false
-    @State private var watcher = FormWatcher()
+    @State private var watcher = EditWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -58,7 +58,7 @@ struct OAuthAppScreen: View {
         }
         .alert(ConnectorWords.leave, isPresented: $asksLeave) {
             Button(ConnectorWords.discard, role: .destructive) { discard() }
-            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.leave = nil }
+            Button(ConnectorWords.keepEditing, role: .cancel) { watcher.stay() }
         } message: {
             Text(ConnectorWords.leaveSaid)
         }
@@ -136,9 +136,9 @@ struct OAuthAppScreen: View {
     private func guardTyped() {
         watcher.page = .configure(.oauthApp(provider.rawValue))
         watcher.holds = { [draft = $draft] in draft.wrappedValue.holdsUnsaved && draft.wrappedValue.step == .editing }
-        watcher.ask = { [asks = $asksLeave, watcher] leave in
-            watcher.leave = leave
+        watcher.ask = { [asks = $asksLeave] in
             asks.wrappedValue = true
+            return true
         }
         shell?.guardUnsaved(watcher)
     }
@@ -149,11 +149,6 @@ struct OAuthAppScreen: View {
 
     private func discard() {
         shell?.releaseUnsaved(watcher)
-        if let leave = watcher.leave {
-            watcher.leave = nil
-            leave()
-        } else {
-            dismiss()
-        }
+        if !watcher.goOn() { dismiss() }
     }
 }

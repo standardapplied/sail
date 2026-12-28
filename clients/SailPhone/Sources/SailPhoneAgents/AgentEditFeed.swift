@@ -30,24 +30,23 @@ final class AgentEditFeed {
     /// The shell asks `watcher` before anything takes page `page` away: while a save is on its way, or a secret it made is still to be
     /// seen, the leave waits (``settle(_:asks:)`` lets it go on); then, with changes not saved, `asks` asks the person first. Nothing it
     /// holds keeps the editor or the watcher alive.
-    func guarding(_ watcher: AgentEditWatcher, page: PhoneDestination, asks: @escaping @MainActor () -> Void) {
+    func guarding(_ watcher: EditWatcher, page: PhoneDestination, asks: @escaping @MainActor () -> Void) {
         watcher.page = page
         watcher.holds = { [weak editor] in editor.map(Self.holds) ?? false }
-        watcher.ask = { [weak watcher, weak editor] leave in
-            watcher?.leave = leave
-            guard let editor, !Self.busy(editor) else { return }
+        watcher.ask = { [weak editor] in
+            guard let editor, !Self.busy(editor) else { return true }
             asks()
+            return true
         }
     }
 
     /// A save ended or a secret was seen: a leave that waited goes on where nothing is left unsaved, else the person is asked first.
-    func settle(_ watcher: AgentEditWatcher, asks: @MainActor () -> Void) {
-        guard let leave = watcher.leave, !Self.busy(editor) else { return }
+    func settle(_ watcher: EditWatcher, asks: @MainActor () -> Void) {
+        guard watcher.leave != nil, !Self.busy(editor) else { return }
         if Self.unsaved(editor) {
             asks()
         } else {
-            watcher.leave = nil
-            leave()
+            watcher.goOn()
         }
     }
 
@@ -86,23 +85,5 @@ final class HeldAgentEdit {
         let feed = make()
         made = feed
         return feed
-    }
-}
-
-/// What the shell asks of the edit page (``UnsavedWork``): its page, whether it holds changes not saved, and the ask, with the leave
-/// the person's Discard goes on with.
-@MainActor
-final class AgentEditWatcher: UnsavedWork {
-    var page = PhoneDestination.agents
-    var holds: @MainActor () -> Bool = { false }
-    var ask: @MainActor (_ leave: @escaping @MainActor () -> Void) -> Void = { _ in }
-    var leave: (@MainActor () -> Void)?
-
-    var holdsUnsaved: Bool {
-        holds()
-    }
-
-    func askToLeave(_ leave: @escaping @MainActor () -> Void) {
-        ask(leave)
     }
 }

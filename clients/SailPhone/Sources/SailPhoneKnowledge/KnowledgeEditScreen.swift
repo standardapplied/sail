@@ -123,7 +123,7 @@ struct KnowledgeEditScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in steps() }
         .alert(KnowledgeWords.leave, isPresented: $asksLeave) {
             Button(KnowledgeWords.discard, role: .destructive) { discard() }
-            Button(KnowledgeWords.keepEditing, role: .cancel) { watcher.leave = nil }
+            Button(KnowledgeWords.keepEditing, role: .cancel) { watcher.stay() }
         } message: {
             Text(KnowledgeWords.leaveNote)
         }
@@ -293,9 +293,9 @@ struct KnowledgeEditScreen: View {
     private func guardWords() {
         watcher.page = .knowledge(.edit(scope, file: file, path: path))
         watcher.holds = { [draft = $draft] in draft.wrappedValue?.changed == true }
-        watcher.ask = { [asks = $asksLeave, watcher] leave in
-            watcher.leave = leave
+        watcher.ask = { [asks = $asksLeave] in
             asks.wrappedValue = true
+            return true
         }
         shell?.guardUnsaved(watcher)
     }
@@ -377,12 +377,7 @@ struct KnowledgeEditScreen: View {
     /// The person let their words go: whatever was taking the page away goes on, or the page goes back.
     private func discard() {
         shell?.releaseUnsaved(watcher)
-        if let leave = watcher.leave {
-            watcher.leave = nil
-            leave()
-        } else {
-            dismiss()
-        }
+        if !watcher.goOn() { dismiss() }
     }
 
     /// The check: past a notice of someone else's write, asked first.

@@ -40,7 +40,7 @@ struct AgentEditScreen: View {
     @State private var moreShown = false
     /// Delete agent was chosen in the More: asked once the card is gone.
     @State private var wantsDelete = false
-    @State private var watcher = AgentEditWatcher()
+    @State private var watcher = EditWatcher()
     @State private var launched = false
     let page: PhoneDestination
     let launch: AgentFormLaunch
@@ -99,7 +99,7 @@ struct AgentEditScreen: View {
             }
             .alert(AgentFormWords.leave, isPresented: $asksLeave) {
                 Button(AgentFormWords.discard, role: .destructive) { discard() }
-                Button(AgentFormWords.keepEditing, role: .cancel) { watcher.leave = nil }
+                Button(AgentFormWords.keepEditing, role: .cancel) { watcher.stay() }
             } message: {
                 Text(AgentFormWords.leaveSaid)
             }
@@ -179,12 +179,7 @@ struct AgentEditScreen: View {
 
     private func discard() {
         shell?.releaseUnsaved(watcher)
-        if let leave = watcher.leave {
-            watcher.leave = nil
-            leave()
-        } else {
-            dismiss()
-        }
+        if !watcher.goOn() { dismiss() }
     }
 
     /// The agent is deleted: the page goes, its own page under it with it, and a toast says so (what it did is off-screen now).
