@@ -571,17 +571,26 @@ extension Driver {
         return true
     }
 
-    /// A mouse-down queued behind what the app already has. What was queued before it (a list's
-    /// fresh answer) may have remade or moved its row by the time the app takes it, and may have left
+    /// A click queued behind what the app already has. What was queued before it (a list's fresh
+    /// answer) may have remade or moved its row by the time the app comes to it, and may have left
     /// the window's layout owed, so a view found then can be one the next layout throws away (the
-    /// row's ⋯ just after a relist, whose click then opened nothing). So as the app takes it off the
-    /// queue the window it was queued to is laid out first, then `target` asked again, and the
-    /// mouse-down is taken where `target` names then, its mouse-up first in the queue, as a person's
-    /// click lands on what is under the pointer as it arrives; named nowhere, the click lands where
-    /// it was queued, in the laid-out window, as a pointer left there. It returns once the app took
-    /// the mouse-down and is back in its default mode, at most 5 s later. A click given up before the
-    /// app took its mouse-down gets its mouse-up queued behind it, so a mouse-down is never left in
-    /// the queue without its mouse-up, which a table's drag tracking would wait on for ever.
+    /// row's ⋯ just after a relist, whose click then opened nothing). So what is queued is a mark
+    /// of the drive's own, not the mouse-down: as the app takes the mark off the queue the window is
+    /// laid out first, then `target` asked again, and the mouse-down is put first in the queue where
+    /// `target` names then, a second mark behind it, as a person's click lands on what is under the
+    /// pointer as it arrives; named nowhere, the click lands where it was queued, in the laid-out
+    /// window, as a pointer left there. The mouse-up is queued first as the mouse-down passes the
+    /// drive's watch, or, where another's watch stopped the mouse-down before the drive's saw it,
+    /// as the second mark arrives, so a mouse-down is never left without its mouse-up, which a
+    /// table's drag tracking would wait on for ever. It returns once the app is past the second
+    /// mark, back in its default mode, and the mouse-up is queued, at most 5 s later. A click given
+    /// up with its mouse-down queued and not yet past the drive's watch gets its mouse-up queued behind it.
+    ///
+    /// The marks are what tell the drive the app took the click, not a watch on the mouse-down: the
+    /// app runs its local event monitors in an order that differs from launch to launch, and a menu's
+    /// swallows the click outside it that dismisses it. CI's drive learned of its mouse-down from its
+    /// own monitor alone, and on the launches where the menu's ran first it waited 5 s for a click
+    /// the app had taken and failed the step. No monitor of the app's stops a mark.
     private func queued(
         _ number: Int, modifiers: NSEvent.ModifierFlags, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?, meanwhile: (@MainActor () async -> Void)?
     ) async -> Bool {
@@ -596,37 +605,77 @@ extension Driver {
                 windowNumber: place.window, context: nil, eventNumber: id, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
             )
         }
-        guard let queuedAt = place(), let queued = event(.leftMouseDown, at: queuedAt), let givenUp = event(.leftMouseUp, at: queuedAt) else { return false }
-        var delivered = false, taken = false
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { seen in
-            guard seen.eventNumber == id else { return seen }
-            delivered = true
-            defer {
+        func mark(_ stage: ClickMark) -> NSEvent? {
+            NSEvent.otherEvent(
+                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: 0, context: nil, subtype: ClickMark.subtype, data1: id, data2: stage.rawValue
+            )
+        }
+        guard let queuedAt = place(), let arrives = mark(.arrives), let past = mark(.past) else { return false }
+        var up: NSEvent?, arrived = false, seen = false, upQueued = false, taken = false
+        func release() {
+            guard let mouseUp = up else { return }
+            up = nil
+            Self.mouseUp(mouseUp, after: meanwhile, atStart: true) { upQueued = true }
+        }
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.applicationDefined, .leftMouseDown]) { got in
+            if got.type == .leftMouseDown {
+                guard got.eventNumber == id else { return got }
+                seen = true
+                release()
+                return got
+            }
+            guard got.subtype.rawValue == ClickMark.subtype, got.data1 == id else { return got }
+            if got.data2 == ClickMark.past.rawValue {
+                release()
                 CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { taken = true }
                 CFRunLoopWakeUp(CFRunLoopGetMain())
+                return nil
             }
             NSApp.window(withWindowNumber: queuedAt.window)?.layoutIfNeeded()
             let at = place() ?? queuedAt
-            guard let down = event(.leftMouseDown, at: at), let up = event(.leftMouseUp, at: at) else { return nil }
-            Self.mouseUp(up, after: meanwhile, atStart: true)
-            return down
+            guard let down = event(.leftMouseDown, at: at), let mouseUp = event(.leftMouseUp, at: at) else { return nil }
+            arrived = true
+            up = mouseUp
+            NSApp.postEvent(past, atStart: true)
+            NSApp.postEvent(down, atStart: true)
+            return nil
         }
         defer { monitor.map(NSEvent.removeMonitor) }
-        NSApp.postEvent(queued, atStart: false)
-        let took = await waitUntil(5) { taken }
-        if !delivered { NSApp.postEvent(givenUp, atStart: false) }
-        lastClick = took ? "taken" : delivered ? "taken off the queue, the app not back in its default mode since" : "never taken off the queue"
+        NSApp.postEvent(arrives, atStart: false)
+        let took = await waitUntil(5) { taken && upQueued }
+        if !took, let mouseUp = up {
+            up = nil
+            NSApp.postEvent(mouseUp, atStart: false)
+        }
+        let watched = seen ? "" : ", its mouse-down stopped by another's watch before the drive's"
+        lastClick = took ? "taken" + watched
+            : !arrived ? "never reached in the queue"
+            : taken ? "taken" + watched + ", its mouse-up not queued yet"
+            : "reached in the queue" + watched + ", the app not past it and back in its default mode since"
         return took
     }
 
     /// A click's mouse-up queued now, or, given `meanwhile`, once that has run: inside the view's
-    /// own tracking of the mouse-down, which waits for its mouse-up.
-    private static func mouseUp(_ up: NSEvent, after meanwhile: (@MainActor () async -> Void)?, atStart: Bool) {
-        guard let meanwhile else { return NSApp.postEvent(up, atStart: atStart) }
+    /// own tracking of the mouse-down, which waits for its mouse-up. `then` is told once it is queued.
+    private static func mouseUp(_ up: NSEvent, after meanwhile: (@MainActor () async -> Void)?, atStart: Bool, then: @escaping @MainActor () -> Void) {
+        guard let meanwhile else {
+            NSApp.postEvent(up, atStart: atStart)
+            return then()
+        }
         Task { @MainActor in
             await meanwhile()
             NSApp.postEvent(up, atStart: atStart)
+            then()
         }
+    }
+
+    /// The drive's marks in the app's event queue either side of a queued click's mouse-down (``queued(_:modifiers:on:meanwhile:)``):
+    /// application-defined events of one subtype, the click's number in `data1` and which mark in `data2`.
+    private enum ClickMark: Int {
+        case arrives, past
+
+        static let subtype: Int16 = 0x5A1
     }
 
     /// A click's own event number, shared by its mouse-down and mouse-up as a person's are.

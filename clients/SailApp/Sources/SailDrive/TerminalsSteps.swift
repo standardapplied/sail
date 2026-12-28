@@ -41,7 +41,8 @@ extension Driver {
         }
         if let id = step.sectionWords {
             guard let (content, point) = await actionSlot(of: id, within: step.seconds ?? 5, words: true) else { return (false, "no section head \(id) is shown") }
-            return (await click(content, at: point), "clicked the words of \(id) at \(point)")
+            let clicked = await click(content, at: point)
+            return (clicked, "clicked the words of \(id) at \(point)" + (lastClick.isEmpty ? "" : "; the click was " + lastClick))
         }
         if let answer = step.chooseFolderAnswer {
             let folder = answer.replacingOccurrences(of: "{home}", with: NSHomeDirectory())
