@@ -59,7 +59,7 @@ struct KnowledgeDiffScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let facts {
-                    if let summary = facts.summary {
+                    if let summary = KnowledgeWords.change(facts, from: from) {
                         Text(summary)
                             .sailText(.small)
                             .foregroundStyle(Color(look.textSecondary))

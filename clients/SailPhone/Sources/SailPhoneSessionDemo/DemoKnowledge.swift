@@ -3,7 +3,7 @@ import SailAPI
 
 /// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
-/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
+/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff` (`knowledge-diff-first`), `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
 /// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
 /// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-rows-plain` or refused as
 /// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
@@ -85,6 +85,7 @@ public struct DemoKnowledge: DemoScript {
         if request.method == .post, rest.count == 1, id.hasSuffix(":restore") { return await restore(String(id.dropLast(":restore".count)), goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
+        case (.get, 2) where rest[1] == "diff" && query["from"] == "0": return try? goldens.exchange("knowledge-diff-first").with(body: first(id)).response
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
         case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
@@ -200,6 +201,18 @@ public struct DemoKnowledge: DemoScript {
         let hunk: [String: Any] = ["old_start": 7, "old_count": 6, "new_start": 7, "new_count": 6, "lines": lines]
         return [
             "file_id": id, "path": file?.path ?? "pricing.md", "from": 4, "to": 5, "changed": true, "additions": 1, "deletions": 1, "hunks": [hunk],
+            "unified": "", "schema_version": 1,
+        ]
+    }
+
+    /// The first version of file `id` against nothing (WIRE.md 4zy, AC3): every line of its words added.
+    private func first(_ id: String) -> [String: Any] {
+        let file = Self.files.first { $0.id == id }
+        let words = (file?.text ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = words.enumerated().map { (at: Int, text: Substring) -> [String: Any] in ["op": "add", "new_line": at + 1, "text": String(text)] }
+        let hunk: [String: Any] = ["old_start": 0, "old_count": 0, "new_start": 1, "new_count": lines.count, "lines": lines]
+        return [
+            "file_id": id, "path": file?.path ?? "pricing.md", "from": 0, "to": 1, "changed": true, "additions": lines.count, "deletions": 0, "hunks": [hunk],
             "unified": "", "schema_version": 1,
         ]
     }

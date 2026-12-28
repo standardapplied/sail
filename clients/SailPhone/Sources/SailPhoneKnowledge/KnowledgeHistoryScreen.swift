@@ -9,10 +9,10 @@ import SwiftUI
 
 /// A knowledge file's history (WIRE.md 4zw, AA1): "History" over the file's name in the bar, then its versions newest first, no rules
 /// between them, each its author's mark (an agent's square or a person's disc, as the server says the author is), its summary only
-/// where one was given, and who wrote it and when. A version opens what it changed against the one before (the
-/// phone's diff page), where it can be restored unless it is the newest or the person may not write the file; the oldest kept has
-/// none before it and opens nothing. Where the list is the most the
-/// server keeps, one quiet line says so at its foot. Read once as it shows, the page's shape standing while it is read.
+/// where one was given, and who wrote it and when. A version opens what it changed against the one before (the phone's diff page), the
+/// oldest kept against nothing (an added file), where it can be restored unless it is the newest or the person may not write the file.
+/// Where the list is the most the server keeps, one quiet line says so at its foot. Read once as it shows, the page's shape standing
+/// while it is read.
 struct KnowledgeHistoryScreen: View {
     let hub: KnowledgeHub
     let file: KnowledgeFileName
@@ -60,22 +60,16 @@ struct KnowledgeHistoryScreen: View {
         .accessibilityIdentifier("knowledge-history-page")
     }
 
-    @ViewBuilder private func versionRow(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory) -> some View {
-        if let before = row.before {
-            let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
-            let shown = KnowledgeVersion(from: before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
-            Button { shell?.push(.knowledge(.version(file, shown))) } label: {
-                KnowledgeVersionRow(row: row) { Chevron() }
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("knowledge-version-\(row.id)")
-        } else {
-            KnowledgeVersionRow(row: row) { EmptyView() }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("knowledge-version-\(row.id)")
+    private func versionRow(_ row: KnowledgeHistory.Row, of history: KnowledgeHistory) -> some View {
+        let restores = Self.restores(row, of: history, writes: reach.writes(protected: file.protected), seen: hub.seen.revision(file.id))
+        let shown = KnowledgeVersion(from: row.before, to: row.id, detail: row.detail, newest: history.newest ?? row.id, capped: history.capped, restores: restores)
+        return Button { shell?.push(.knowledge(.version(file, shown))) } label: {
+            KnowledgeVersionRow(row: row) { Chevron() }
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("knowledge-version-\(row.id)")
     }
 
     /// Whether `row` may be restored: not the newest, by a person who may write the file, and only while no newer revision than the list

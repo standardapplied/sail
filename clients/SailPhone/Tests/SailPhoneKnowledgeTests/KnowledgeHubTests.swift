@@ -148,13 +148,22 @@ import Testing
         await #expect(throws: SailError.self) { _ = try await refusing.writeKnowledge(endpoint) }
     }
 
+    /// The first version over the demo (WIRE.md 4zy, AC3), in the recorded shape: diffed against nothing, every line added.
+    @Test func theDemosFirstVersionIsEveryLineAdded() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
+        let diff = try await client.send(.knowledgeDiff(DemoKnowledge.Known.pricing, from: 0, to: 1))
+        let lines = try #require(diff.hunks.first).lines
+        #expect(diff.from == 0 && diff.deletions == 0 && diff.additions == lines.count && lines.allSatisfy { $0.op == .known(.add) })
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: diff), from: diff.from) == "Added · \(lines.count) added")
+    }
+
     /// A file's history over the demo, in the recorded shape: newest first, each against the one before, and one written back as the
     /// file's newest revision.
     @Test func theDemosHistoryReadsNewestFirstAndARestoreIsTheNewestRevision() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let versions = try await client.send(.knowledgeRevisions(DemoKnowledge.Known.pricing))
         let history = KnowledgeHistory(versions, now: Date())
-        #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, nil])
+        #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, 0])
         #expect(history.rows.map(\.mark) == [.agent("Chief of Staff"), .person("Ada Lovelace"), .agent("Codex"), .person("Mira Kim")], "marks as the server says")
         #expect(history.rows.map(\.summary).last == "Created")
         let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4))
@@ -294,7 +303,8 @@ import Testing
         #expect(await eventually { read.versions != nil })
         let versions = try #require(read.versions)
         let history = KnowledgeHistory(versions, now: Date())
-        let older = try #require(history.rows.last { $0.before != nil })
+        let older = try #require(history.rows.last)
+        #expect(older.before == 0, "the oldest kept is diffed against nothing and offered for restore under the same rules")
         #expect(KnowledgeHistoryScreen.restores(older, of: history, writes: true, seen: hub.seen.revision(DemoKnowledge.Known.pricing)))
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
         #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 })

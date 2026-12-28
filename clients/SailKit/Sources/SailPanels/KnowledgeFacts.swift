@@ -103,6 +103,14 @@ public enum KnowledgeWords {
         return (who.isEmpty ? "Someone" : who) + " changed this while you were " + doing + "."
     }
 
+    /// A version's change, under its page's bar: the lines added and removed it holds ("1 added · 2 removed"), and for the first kept
+    /// version, diffed against nothing (from revision 0, WIRE.md 4zy AC3), led by "Added" as an added file is; nil where nothing is said.
+    public static func change(_ facts: DiffFacts, from: Int) -> String? {
+        guard from == 0 else { return facts.summary }
+        let added = CheckpointWords.status(.known(.added))
+        return facts.summary.map { (lines: String) -> String in added + " · " + lines } ?? added
+    }
+
     /// A delete asked: "Delete pricing.md?"
     public static func deleteAsk(_ name: String) -> String {
         "Delete \(name)?"

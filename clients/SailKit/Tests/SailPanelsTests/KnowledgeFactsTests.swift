@@ -169,11 +169,11 @@ import Testing
     }
 
     /// A file's history (WIRE.md 4zw, AA1), from the recorded versions: newest first, each by its author's mark, its summary only where
-    /// one was given, who and when; each diffed against the one before it, the oldest kept against none.
+    /// one was given, who and when; each diffed against the one before it, the oldest kept against nothing (`0`, WIRE.md 4zy AC3).
     @Test func theHistoryIsNewestFirstEachAgainstTheOneBefore() throws {
         let recorded = try recorded("knowledge-revisions", .knowledgeRevisions("knw"))
         let history = KnowledgeHistory(recorded, now: Self.now, timeZone: Self.utc)
-        #expect(history.rows.map(\.id) == [2, 1] && history.rows.map(\.before) == [1, nil] && history.rows.map(\.newest) == [true, false])
+        #expect(history.rows.map(\.id) == [2, 1] && history.rows.map(\.before) == [1, 0] && history.rows.map(\.newest) == [true, false])
         #expect(history.rows.map(\.summary) == ["Add SSO commitment", "Initial sales decisions"])
         #expect(history.rows.map(\.detail) == ["Bob · 2 h ago", "Ada Lovelace · 2 h ago"])
         #expect(history.rows.map(\.mark) == [.person("Bob"), .person("Ada Lovelace")] && !history.capped)
@@ -300,6 +300,24 @@ import Testing
         _ = draft.save()
         draft.refused("Only company admins may modify protected knowledge files.")
         #expect(draft.refusal == "Only company admins may modify protected knowledge files." && draft.step == .editing)
+    }
+
+    /// The first kept version, diffed against nothing (WIRE.md 4zy, AC3), is said as an added file, every line of it added; any other
+    /// version says only what it holds.
+    @Test func theFirstVersionsChangeIsSaidAsAnAddedFile() throws {
+        let diff = try recorded("knowledge-diff-first", .knowledgeDiff("knw", from: 0, to: 1))
+        let facts = DiffFacts(knowledge: diff)
+        #expect(KnowledgeWords.change(facts, from: diff.from) == "Added · 3 added")
+        guard case let .hunks(hunks) = facts.body, let hunk = hunks.first else {
+            Issue.record("the recorded first diff has a hunk")
+            return
+        }
+        #expect(hunk.lines.map(\.kind) == [.added, .added, .added] && hunk.lines.map(\.old) == [nil, nil, nil] && hunk.lines.map(\.new) == [1, 2, 3])
+        let later = DiffFacts(knowledge: try recorded("knowledge-diff", .knowledgeDiff("knw", from: 1, to: 2)))
+        #expect(KnowledgeWords.change(later, from: 1) == "1 added")
+        let empty = KnowledgeDiff(fileID: "knw", path: "empty.md", from: 0, to: 1, changed: false, additions: 0, deletions: 0, hunks: [], unified: "")
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 0) == "Added", "an empty first version is still an added file")
+        #expect(KnowledgeWords.change(DiffFacts(knowledge: empty), from: 2) == nil)
     }
 
     @Test func aKnowledgeDiffIsDrawnAsAWorkspaceFilesSayingOnlyWhatItHolds() throws {

@@ -91,6 +91,15 @@ import Testing
         #expect(hunk.lines.map(\.op) == [.known(.context), .known(.context), .known(.context), .known(.add)] && hunk.newCount == 4)
     }
 
+    /// The first kept version diffed against nothing (WIRE.md 4zy, AC3, `from=0`): every line of it added.
+    @Test func theFirstVersionIsDiffedAgainstNothing() async throws {
+        let diff = try await client("knowledge-diff-first").send(.knowledgeDiff(file, from: 0, to: 1))
+        let hunk = try #require(diff.hunks.first)
+        #expect(diff.from == 0 && diff.to == 1 && diff.additions == 3 && diff.deletions == 0 && diff.unified.hasPrefix("--- /dev/null\n"))
+        #expect(hunk.lines.map(\.op) == [.known(.add), .known(.add), .known(.add)] && hunk.oldStart == 0 && hunk.oldCount == 0)
+        #expect(Endpoint<KnowledgeDiff>.knowledgeDiff(file, from: 0, to: 1).request.path == "/v1/knowledge/\(file)/diff?from=0&to=1")
+    }
+
     /// A file's versions (WIRE.md 4zw, AA1): newest first, each by its author, with its summary ("" where none was given).
     @Test func aFilesVersionsAreNewestFirstEachByItsAuthor() async throws {
         let versions = try await client("knowledge-revisions").send(.knowledgeRevisions(file))
