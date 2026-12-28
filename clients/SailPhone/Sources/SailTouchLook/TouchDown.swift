@@ -31,6 +31,8 @@ struct TouchDown: UIGestureRecognizerRepresentable {
 final class TouchDownRecognizer: UIGestureRecognizer {
     var touched: @MainActor (Bool) -> Void = { _ in }
     private var following = Following()
+    /// Whether the row was last told the finger is down: it is told up exactly once for each down, however the touch ends.
+    private var told = false
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -54,7 +56,7 @@ final class TouchDownRecognizer: UIGestureRecognizer {
         }
         DispatchQueue.main.async { [weak self] in
             guard let self, following.followed == key, !TouchClaims.holds(key) else { return }
-            touched(true)
+            tell(true)
         }
     }
 
@@ -64,29 +66,32 @@ final class TouchDownRecognizer: UIGestureRecognizer {
         }
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with _: UIEvent) {
-        lift(touches)
+    override func touchesEnded(_: Set<UITouch>, with _: UIEvent) {
+        letGo()
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with _: UIEvent) {
-        lift(touches)
-    }
-
-    /// The finger followed lifted or was cancelled among `touches`: the row is told, and the touch given up.
-    private func lift(_ touches: Set<UITouch>) {
-        if touches.contains(where: { following.end(ObjectIdentifier($0)) != nil }) { touched(false) }
-        state = .failed
+    override func touchesCancelled(_: Set<UITouch>, with _: UIEvent) {
+        letGo()
     }
 
     override func reset() {
         super.reset()
-        if following.drop() != nil { touched(false) }
+        _ = following.drop()
+        tell(false)
     }
 
-    /// Tells the row the finger is gone, once, and gives the touch up.
+    /// Tells the row the finger is gone, once, and gives the touch up: whatever was followed or not, a row told down is told up.
     private func letGo() {
-        if following.drop() != nil { touched(false) }
+        _ = following.drop()
+        tell(false)
         state = .failed
+    }
+
+    /// Tells the row where the finger stands, only when that changed.
+    private func tell(_ down: Bool) {
+        guard told != down else { return }
+        told = down
+        touched(down)
     }
 }
 

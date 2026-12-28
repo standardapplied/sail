@@ -13,14 +13,14 @@ import Testing
 struct RowPressTests {
     @Test func aRowUnderTheFingerTakesThePressedFillAndAtRestNone() {
         let look = Look.light
-        #expect(RowPressLook.fill(shows: true, rest: .bare, in: look) == look.fillPressed)
+        #expect(RowPressLook.fill(shows: true, rest: .bare, in: look) == look.fillChosen)
         #expect(RowPressLook.fill(shows: false, rest: .bare, in: look) == nil, "at rest a row draws nothing under it")
     }
 
     @Test func theRowShownNowRestsOnTheWellAndIsPressedAsAnyOther() {
         let look = Look.dark
         #expect(RowPressLook.fill(shows: false, rest: .well, in: look) == look.fillWell)
-        #expect(RowPressLook.fill(shows: true, rest: .well, in: look) == look.fillPressed)
+        #expect(RowPressLook.fill(shows: true, rest: .well, in: look) == look.fillChosen)
     }
 
     @Test func theChosenRowRestsOnTheChosenFillAndPressedTakesThePressedFillInItsPlace() {

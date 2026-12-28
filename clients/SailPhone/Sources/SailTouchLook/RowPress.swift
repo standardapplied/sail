@@ -83,9 +83,11 @@ enum RowPressLook {
         enabled && (down || pressed || held)
     }
 
-    /// The fill under the row: pressed (in place of its rest, never over it), or its rest's, or none.
+    /// The fill under the row: pressed (in place of its rest, never over it), or its rest's, or none. A pressed row takes the
+    /// quiet chosen fill, a step lighter than a control's press (owner, 28 Dec: the control's was too dark for a whole row); a row
+    /// that rests on the chosen fill takes the control's, so its press still shows.
     static func fill(shows: Bool, rest: RowRest, in look: Look) -> Tint? {
-        if shows { return look.fillPressed }
+        if shows { return rest == .chosen ? look.fillPressed : look.fillChosen }
         return switch rest {
         case .bare: nil
         case .well: look.fillWell
@@ -97,6 +99,11 @@ enum RowPressLook {
     static func easing(shows: Bool, reduced: Bool) -> Animation? {
         shows || reduced ? nil : .easeOut(duration: Look.Timing.fade)
     }
+
+    /// How long the finger's landing alone holds the fill. The landing only bridges the scroll view's wait before a button shows
+    /// itself pressed; after it the button's own pressed state holds the fill, so a landing whose lifting was never heard (a row
+    /// remade or covered under the finger) can never leave a row filled.
+    static let bridge = 0.4
 
     /// Whether the row named `id` is the one a frame holds pressed.
     static func isHeld(_ id: String?, by held: String?) -> Bool {
@@ -130,6 +137,15 @@ struct RowPressed<Label: View>: View {
                     .animation(RowPressLook.easing(shows: shows, reduced: reduced), value: shows)
             }
             .gesture(TouchDown { landed in down = landed })
+            .onChange(of: pressed) { _, now in
+                if !now { down = false }
+            }
+            .onDisappear { down = false }
+            .task(id: down) {
+                guard down else { return }
+                try? await Task.sleep(for: .seconds(RowPressLook.bridge))
+                if !Task.isCancelled { down = false }
+            }
     }
 }
 
