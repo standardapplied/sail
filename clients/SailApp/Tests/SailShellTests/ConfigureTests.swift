@@ -227,7 +227,8 @@ import Testing
     }
 
     /// Skills: the person's own under Yours then the company's, each opening its page; a skill's page says what the kit says of it, its
-    /// name the place's; one gone says so. Connectors: the company's then its channels', a lapsed one needing the person in words.
+    /// name the place's; one gone says so. Connectors: the person's own, the company's, then its channels', a lapsed one needing the
+    /// person in words.
     @Test func skillsAndConnectorsAreTheKitsPages() async throws {
         let bench = try await Bench()
         bench.pages.show(.skills)
@@ -250,12 +251,14 @@ import Testing
             list.append(["id": "k9", "slug": "mail", "name": "Mail", "provider": "google_workspace", "scope": "company", "status": "needs_reauth"])
             body["connectors"] = list
         }
+        try await bench.answer("GET /v1/me/connectors", "me-connectors")
         await bench.until { bench.pages.foundation?.state == .listed }
         let connectors = try #require(bench.pages.foundation)
-        #expect(connectors.sections.map(\.title) == ["Company", "Channels"])
-        let lapsed = try #require(connectors.sections.first?.rows.first { $0.id == "k9" })
+        #expect(connectors.sections.map(\.title) == ["Yours", "Company", "Channels"], "the person's own above the company's, as their skills")
+        let company = try #require(connectors.sections.first { $0.title == "Company" })
+        let lapsed = try #require(company.rows.first { $0.id == "k9" })
         #expect(FoundationRowView.accessory(lapsed) == .needsYou("Needs you") && lapsed.detail == "Google Workspace · Its sign-in ended")
-        let stripe = try #require(connectors.sections.first?.rows.first { $0.id != "k9" })
+        let stripe = try #require(company.rows.first { $0.id != "k9" })
         #expect(FoundationRowView.accessory(stripe) == .none)
         #expect(bench.pages.title(of: .connectors, open: "k9") == nil)
     }
