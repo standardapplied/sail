@@ -6,7 +6,7 @@ import SwiftUI
 /// The Search tab's field, at the page's foot above the tab bar as the reference has it (owner, 27 Dec): a capsule of the bar's glass,
 /// the lens leading (the busy ring while a query is read, as ``SearchField``'s), the filter's chip where a tile narrowed the search
 /// (the kind's name and a cross that lets it go), the words, and while there are any the clear button. Its placeholder names the
-/// kind it is narrowed to. At rest, with no filter, its placeholder stands centred (a space as wide as the lens balances it at the
+/// kind it is narrowed to, but for the accessibility sizes, where the chip names it and the placeholder is just "Search". At rest, with no filter, its placeholder stands centred (a space as wide as the lens balances it at the
 /// end); focused or filtered, the words start at the lens or the chip. It is not focused when the tab opens: a tap focuses it and the
 /// keyboard rises with the field riding on it. A fresh backspace on the empty field lets the chip go too (``SearchWordsField``). While it
 /// is focused the round glass cross beside it puts the keyboard away and empties it, filter and all, as the system's own search does.
@@ -21,6 +21,7 @@ struct SearchFootField: View {
     let unfilter: () -> Void
     let close: () -> Void
     @Environment(\.look) private var look
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var height = SearchFootMeasure.height
     @ScaledMetric(relativeTo: .body) private var lens = SearchFootMeasure.lens
 
@@ -57,7 +58,7 @@ struct SearchFootField: View {
                     .dynamicTypeSize(...SearchFootMeasure.chipType)
             }
             SearchWordsField(
-                text: $text, focused: $focused, placeholder: SearchWords.prompt(filter), centred: resting, reading: reading, look: look, submit: submit,
+                text: $text, focused: $focused, placeholder: SearchWords.prompt(filter, accessibilitySize: typeSize.isAccessibilitySize), centred: resting, reading: reading, look: look, submit: submit,
                 emptyBackspace: chip ? unfilter : nil
             )
             if !text.isEmpty {

@@ -61,7 +61,10 @@ struct SearchRestTests {
 
     @Test func theFieldsPlaceholderNamesTheKindItIsNarrowedTo() {
         #expect(SearchWords.prompt(.all) == "Search")
-        #expect(SearchTiles.kinds.map(SearchWords.prompt) == ["Search threads", "Search messages", "Search people", "Search artifacts", "Search knowledge"])
+        #expect(SearchTiles.kinds.map { SearchWords.prompt($0) } == ["Search threads", "Search messages", "Search people", "Search artifacts", "Search knowledge"])
+        let large = SearchTiles.kinds.map { SearchWords.prompt($0, accessibilitySize: true) }
+        #expect(large == ["Search", "Search", "Search", "Search", "Search"], "at the accessibility sizes the chip beside it names the kind")
+        #expect(SearchWords.prompt(.all, accessibilitySize: true) == "Search")
     }
 
     /// What the field holds is what is asked: fewer than two characters (spaces alone among them) ask nothing, so the page stays
