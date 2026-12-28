@@ -31,7 +31,7 @@ import SailTerminalWire
 /// thread, or closing Terminal, ends it.
 ///
 /// The keys follow one rule: a person's gesture for a drawer (opening Terminal on a computer a terminal comes from, or Files on one
-/// that runs, Start computer or Try again pressed in it, Try again or Open Again on its terminal, Expand) gives it the keys where it
+/// that runs, Start sandbox or Try again pressed in it, Try again or Open Again on its terminal, Expand) gives it the keys where it
 /// shows (the terminal, or the Files' tree or the file in front of it), else gives them to no view, kept for it; a terminal or a
 /// tree coming into sight (made, or shown again as its computer runs) takes them only where no view holds them or they are already
 /// in it, never from a view the person gave them to (``ThreadTerminal/arrived()``, ``ThreadFiles/arrived()``); kept on no view for
@@ -52,8 +52,8 @@ import SailTerminalWire
 /// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. The session the
 /// Terminal shows ending by its program's own end (`exit`, an agent run directly that finished) closes the drawer, as its Close
 /// does; opening it again opens the thread's terminal as at first. Each drawer says the
-/// computer in its place while it is not there to open (``SandboxSaid``): none yet, or failed, why, each offering Start computer;
-/// being made or started; and stopped, offering Start computer, in Files (a files ticket never starts it) and in a Terminal made
+/// computer in its place while it is not there to open (``SandboxSaid``): none yet, or failed, why, each offering Start sandbox;
+/// being made or started; and stopped, offering Start sandbox, in Files (a files ticket never starts it) and in a Terminal made
 /// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them
 /// whatever the computer, and are off, saying why, only while Sail does not ask the server, when both drawers say the connection's
 /// word in their place. A person's opening of Terminal on a stopped computer starts it, by its ticket where no terminal is made,
@@ -74,7 +74,7 @@ import SailTerminalWire
 /// so in a banner over them, with Try again where asking again may mend it. Its header line says what it is doing: its agent's
 /// state, its task's stage and claimant, and its agent; the header's ⋯ offers what the person may do with its task (``TaskOffer``) as
 /// its own fields allow, Add to Board off the board, in flight, offering nothing, while a write of it is under way; and, to its owner,
-/// Stop computer while it runs and Delete computer while it is stopped, each off and saying so while it is under way. Delete computer
+/// Stop sandbox while it runs and Delete sandbox while it is stopped, each off and saying so while it is under way. Delete sandbox
 /// asks first in a sheet over what Sail finds the computer would lose (``DeleteSandboxSheet``), its look let go however the sheet
 /// ends; a delete refused because what it holds changed asks again over the new look. A write of the task, a stop or a delete that
 /// failed is said in a banner under the header line, as a new thread's row says one: refused, in the server's words with Discard; or
@@ -237,7 +237,7 @@ package final class ThreadPane: NSView {
     /// What became of a write of the thread's task, or a stop or delete of its computer, that failed, under the header line.
     package private(set) var taskNote: Banner?
     private var noted: Noted?
-    /// Delete computer's sheet while it is up: whose thread, and the sheet.
+    /// Delete sandbox's sheet while it is up: whose thread, and the sheet.
     package private(set) var deleting: (thread: String, asked: DeleteSandboxSheet)?
     /// The thread whose computer's delete was confirmed while the store no longer asked the server, which sent nothing: said under
     /// the header line until Discard, or until the store asks again.
@@ -605,7 +605,7 @@ package final class ThreadPane: NSView {
         }
     }
 
-    /// Delete computer's sheet on the window over the look at what thread `id`'s computer holds, which it asks: Delete computer sends
+    /// Delete sandbox's sheet on the window over the look at what thread `id`'s computer holds, which it asks: Delete sandbox sends
     /// the delete with that look's word; Look again, where the look failed, asks another; Cancel, the default, deletes nothing. The
     /// look is let go however the sheet ends, by the store that asked it: a delete lets it go as it is sent, and one the store did not
     /// send, as it no longer asks the server, lets it go here and is said under the header line in the connection's word. Withdrawn
@@ -640,7 +640,7 @@ package final class ThreadPane: NSView {
     }
 
     /// The sheet says the look as the store holds it now; while the store no longer asks the server (a look whose failure ended it
-    /// among them), the connection's word in its place, Delete computer off.
+    /// among them), the connection's word in its place, Delete sandbox off.
     private func showLook() {
         guard let deleting, let store else { return }
         if let word = store.closed {
@@ -1277,7 +1277,7 @@ package final class ThreadPane: NSView {
     /// How the Terminal a person opened on a stopped computer starts it: by its ticket, none made before; or by a start asked with
     /// the opening of Terminal on it with its terminal made, which the store holds as its newest start of the computer from then on.
     /// It ends once the computer is no longer stopped, and the start's way on that start's failure; a failure the store remembers
-    /// of a start before the opening (Files' Start computer refused) is no failure of a ticket's way.
+    /// of a start before the opening (Files' Start sandbox refused) is no failure of a ticket's way.
     private enum Starting: Equatable {
         case byTicket, byStart
 
@@ -1387,7 +1387,7 @@ package final class ThreadPane: NSView {
         }
     }
 
-    /// Start computer, and Try again after a failure, pressed in Terminal's drawer or in Files': the open thread's computer made or
+    /// Start sandbox, and Try again after a failure, pressed in Terminal's drawer or in Files': the open thread's computer made or
     /// started; a gesture for that drawer, which keeps the keys for it.
     @objc private func startFromTerminal() {
         startComputer(for: .terminal)

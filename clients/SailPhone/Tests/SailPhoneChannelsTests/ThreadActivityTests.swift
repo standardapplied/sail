@@ -149,7 +149,7 @@ struct ActivitySheetTests {
         let failed = sheet(.init(thread: thread(), childrenFailed: .unreachable("the network is down")))
         #expect(failed.sections == [.children] && failed.childrenFailed == SailError.unreachable("the network is down").description)
         let computer = sheet(.init(thread: thread(computer: .init(kind: .known(.workspace), state: .known(.running)))))
-        #expect(computer.sections == [.sandbox] && computer.sandbox == .init(title: "Cloud sandbox", state: "Running"))
+        #expect(computer.sections == [.sandbox] && computer.sandbox == .init(title: "In the cloud", state: "Running"))
     }
 
     @Test func theOpenTurnSaysWhoAndSinceWhenAndStopIsOfferedOnlyToWhoMayDirectIt() throws {
@@ -202,7 +202,7 @@ struct ActivitySheetTests {
 
     @Test func aSandboxSaysHowManyFilesChangedAfterItsState() {
         let three = ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.running), changedFiles: 3))
-        #expect(three == .init(title: "Cloud sandbox", state: "Running", changed: 3))
+        #expect(three == .init(title: "In the cloud", state: "Running", changed: 3))
         #expect(three?.detail == "Running · 3 files changed")
         #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.stopped), changedFiles: 1))?.detail == "Stopped · 1 file changed")
         #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.running)))?.detail == "Running")
@@ -213,7 +213,7 @@ struct ActivitySheetTests {
         #expect(ThreadActivity.sandbox(of: .init(kind: .unknown("pod"), state: .known(.running))) == nil)
         #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.starting)))?.state == "Starting")
         #expect(ThreadActivity.sandbox(of: .init(kind: .known(.workspace), state: .known(.failed)))?.state == ThreadWords.couldNotStart)
-        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.mac), state: .known(.stopped))) == .init(title: "Personal Mac", state: "Stopped"))
+        #expect(ThreadActivity.sandbox(of: .init(kind: .known(.mac), state: .known(.stopped))) == .init(title: "On your Mac", state: "Stopped"))
     }
 }
 

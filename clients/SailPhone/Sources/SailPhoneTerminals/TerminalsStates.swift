@@ -45,7 +45,7 @@ struct EmptyList: View {
                     .padding(.top, Look.Space.s)
                     .accessibilityIdentifier("terminals-empty-new")
             } else {
-                Text("A sandbox runs while one of your threads uses it.")
+                Text("A sandbox runs while its thread uses it.")
                     .sailText(.small)
                     .foregroundStyle(Color(look.textTertiary))
                     .multilineTextAlignment(.center)

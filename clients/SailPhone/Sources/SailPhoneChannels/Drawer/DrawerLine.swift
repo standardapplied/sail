@@ -72,7 +72,7 @@ private struct ChannelLine: View {
             Button { panel.choose(id) } label: {
                 HStack(spacing: Look.Space.s) {
                     Text(name)
-                        .sailText(needsYou || unread ? .labelStrong : .label)
+                        .sailText(needsYou || (unread && !open) ? .labelStrong : .label)
                         .foregroundStyle(Color(look.text))
                         .lineLimit(type.titleLines)
                     if paused {
@@ -89,7 +89,7 @@ private struct ChannelLine: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(unread && !needsYou ? NeedsYouWords.unread : "")
+            .accessibilityValue(unread && !open && !needsYou ? NeedsYouWords.unread : "")
             .disabled(pending)
         }
         .padding(.leading, Look.Space.xs)
@@ -122,13 +122,16 @@ private struct ThreadLine: View {
             Button { panel.choose(facts.id) } label: {
                 HStack(alignment: .top, spacing: Look.Space.m) {
                     ThreadMarkView(mark: mark).padding(.top, 14)
-                    Text(facts.row.title)
-                        .sailText(strong ? .labelStrong : .label)
-                        .foregroundStyle(Color(strong ? look.text : look.textSecondary))
-                        .lineLimit(type.titleLines)
-                        .frame(minHeight: Look.Size.bar, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(facts.row.title)
+                            .sailText(strong ? .labelStrong : .label)
+                            .foregroundStyle(Color(strong ? look.text : look.textSecondary))
+                            .lineLimit(type.titleLines)
+                            .frame(minHeight: Look.Size.bar, alignment: .leading)
+                        if mark == .needsYou, type.isAccessibilitySize { NeedsYouWords().padding(.bottom, Look.Space.s) }
+                    }
                     Spacer(minLength: Look.Space.s)
-                    if mark == .needsYou { NeedsYouWords().frame(minHeight: Look.Size.bar) }
+                    if mark == .needsYou, !type.isAccessibilitySize { NeedsYouWords().frame(minHeight: Look.Size.bar) }
                     if let letters = AgentTag.letters(facts.agent) { AgentTagView(letters: letters).frame(minHeight: Look.Size.bar) }
                 }
                 .padding(.leading, Measure.leading(level) - Look.Space.xs)

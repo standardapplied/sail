@@ -62,7 +62,7 @@ package final class TemplateTerminal: NSView {
     /// says; nothing while one is asked or its pane stands, once it ended, or where another person signed in meanwhile.
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
-        guard let reached = machine.signedIn() else { return say(TemplateWords.cantOpen, body: ShellError.host("Sign in to open a terminal in a workspace.").description, again: false) }
+        guard let reached = machine.signedIn() else { return say(TemplateWords.cantOpen, body: ShellError.host("Sign in to open this terminal.").description, again: false) }
         say(TemplateWords.connecting, body: "", again: false)
         asking = Task { [weak self, channel] in
             let answer: Result<ThreadTerminalTicket, SailError>
