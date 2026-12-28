@@ -349,7 +349,7 @@ final class CompanyAndFoundationsWireGoldens {
 
       // Legacy integrations removed in Slice C; reserve UUID slot 0058 and advance stream seq by 1
       // via a skill metadata update so promoted wire/ goldens (runners.json, stream-*) stay
-      // byte-identical while wire-next/integrations.json records the empty-list compatibility shim.
+      // byte-identical while wire-next/integrations-shim.json records the empty-list shim.
       recorder.canonicalId("00000000-0000-7000-8000-removed-0058");
       assertEquals(
           200,
@@ -361,7 +361,8 @@ final class CompanyAndFoundationsWireGoldens {
                   Map.of(
                       "description", "Draft user-facing release notes from merged commits (v2)."))
               .statusCode());
-      recorder.record(fixture::send, "integrations", "GET", "/v1/integrations", ada.token(), null);
+      recorder.record(
+          fixture::send, "integrations-shim", "GET", "/v1/integrations", ada.token(), null);
 
       // Populated runners (cloud + personal mac).
       var cloudRunner =
