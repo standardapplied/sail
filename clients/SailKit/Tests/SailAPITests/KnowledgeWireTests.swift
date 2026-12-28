@@ -206,9 +206,9 @@ import Testing
         #expect(deleted.id == file && deleted.deletedAt == went)
     }
 
-    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6) is the conflict a stale write gets, saying who changed it;
-    /// a path another file holds is refused in the server's words, never taken for a conflict. Each sends exactly what was recorded.
-    @Test func aRenameOverAnotherRevisionIsAConflictAndATakenPathTheServersWords() async throws {
+    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6) is the conflict a stale write gets, saying who changed it.
+    /// It sends exactly what was recorded.
+    @Test func aRenameOverAnotherRevisionIsAConflictSayingWhoChangedIt() async throws {
         let moved = "knw_00000000-0000-7000-8000-000000000193"
         let stale = try Exchange("refusal-knowledge-rename-stale-revision", in: "wire")
         let staleServer = RecordedServer([stale])
@@ -222,6 +222,12 @@ import Testing
         }
         let changed = try instant("2026-12-26T10:13:00.000Z")
         #expect(conflict.currentRevision == 1 && conflict.updatedByName == "Ada Lovelace" && conflict.updatedAt == changed)
+    }
+
+    /// A rename to a path another file holds (WIRE.md 4zy, AC6) is refused in the server's words, never taken for a conflict. Two
+    /// tests, not one: the compiler the hosted checks run stops on the two refusals read in one function.
+    @Test func aRenameToATakenPathIsRefusedInTheServersWords() async throws {
+        let moved = "knw_00000000-0000-7000-8000-000000000193"
         let taken = try Exchange("refusal-knowledge-rename-conflict", in: "wire")
         do {
             _ = try await SailClient(transport: RecordedServer([taken]), token: "tok").writeKnowledge(try .renameKnowledge(moved, to: "handbook.md", expectedRevision: 1))
