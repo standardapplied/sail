@@ -406,6 +406,10 @@ public final class SessionStore {
     public internal(set) var foundations = Foundations()
     /// The pages that show them, and each kind's reads in flight.
     var foundationsHold = FoundationsHold()
+    /// The person's writes of skills, by skill: one a skill at a time, kept until its page lets it go (``write(_:skill:)``).
+    public internal(set) var skillWrites: [SkillKey: SkillWrite] = [:]
+    /// Skills' versions their histories read, by skill (``readSkillVersions(_:)``).
+    public internal(set) var skillVersions: [SkillKey: SkillVersionsRead] = [:]
     /// The pulls to refresh waiting for an agents' read that goes after them, by how many had gone when each asked.
     var agentsRefreshes: [(after: Int, done: CheckedContinuation<Void, Never>)] = []
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
@@ -579,6 +583,7 @@ public final class SessionStore {
         (routineResumes, agentAdds) = ([:], [:])
         (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, [:], [:], nil, AgentsPageHold())
         (foundations, foundationsHold) = (Foundations(), FoundationsHold())
+        (skillWrites, skillVersions) = ([:], [:])
         refreshed(sent: .max)
         letGoMembersRead()
         (computerEnds, computerLook, checkpointsTold) = ([:], nil, CheckpointsTold())
