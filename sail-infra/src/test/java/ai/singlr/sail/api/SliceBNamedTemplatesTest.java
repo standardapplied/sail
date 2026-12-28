@@ -17,6 +17,7 @@ import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.DefaultCompanyTemplate;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.TemplateEdits;
+import ai.singlr.sail.store.TemplateStore;
 import ai.singlr.sail.store.TemplateTypists;
 import java.time.Clock;
 import java.time.Instant;
@@ -813,6 +814,33 @@ class SliceBNamedTemplatesTest {
                   "custom-def")
               .isPresent(),
           "admin outside originating channel can type after direct take-over");
+
+      // Unlinked CLI-only project is NOT prematurely cached during periodic pass() before anyone
+      // queries or links it (prevents stale BUILDING snapshot from an out-of-band CLI build).
+      var cliDef = def.withName("cli-unlinked");
+      Acting.as("ada", () -> new ProjectStore(fixture.db()).create(cliDef));
+      box.hold(cliDef, "v1");
+      envs.get().pass();
+      assertEquals(
+          null,
+          new TemplateStore(fixture.db(), fixture.stores().streamLog(), clock)
+              .find("cli-unlinked")
+              .value()
+              .orElseThrow()
+              .templateCurrent(),
+          "periodic pass skips unlinked never-queried CLI project");
+      // Once queried via GET /v1/templates/{slug}, it becomes known and synced on pass().
+      assertEquals(
+          200, fixture.send("GET", "/v1/templates/cli-unlinked", ada.token(), null).statusCode());
+      envs.get().pass();
+      assertEquals(
+          "v1",
+          new TemplateStore(fixture.db(), fixture.stores().streamLog(), clock)
+              .find("cli-unlinked")
+              .value()
+              .orElseThrow()
+              .templateCurrent(),
+          "once queried, periodic pass refreshes and syncs the named template");
     }
   }
 
