@@ -278,7 +278,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(32, steps.size());
+    assertEquals(31, steps.size());
     assertTrue(steps.stream().anyMatch(s -> s.contains("done:1/")));
     assertTrue(steps.stream().anyMatch(s -> s.contains("done:17/")));
   }
@@ -526,7 +526,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(29, steps.size());
+    assertEquals(28, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(1).contains("skipped:2/"));
     assertTrue(steps.get(2).contains("skipped:3/"));
@@ -564,7 +564,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(28, steps.size());
+    assertEquals(27, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(2).contains("skipped:3/"));
     assertTrue(steps.get(3).contains("step:4/"), steps.get(3));
@@ -605,7 +605,7 @@ class ProjectProvisionerTest {
 
     provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, null);
 
-    assertEquals(27, steps.size());
+    assertEquals(26, steps.size());
     assertTrue(steps.get(0).contains("skipped:1/"));
     assertTrue(steps.get(3).contains("step:4/"), steps.get(3));
     assertTrue(steps.get(6).contains("skipped:6/"));

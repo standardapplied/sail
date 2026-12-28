@@ -341,7 +341,11 @@ public final class TemplateStore {
           var slug = rawSlug.trim();
           var target = findInTx(slug).orElseThrow(() -> MessagingNotFoundException.template(slug));
           TemplateViews.requireConfigures(target.project());
-          if (currentProject != null && !currentProject.equals(slug)) {
+          if (slug.equals(currentProject)) {
+            return new Positioned<>(
+                new ChannelAssignment(Optional.of(target), false), streamLog.position());
+          }
+          if (currentProject != null) {
             projects.findByName(currentProject).ifPresent(TemplateViews::requireConfigures);
             db.execute(
                 "UPDATE template_edits SET channel_id = NULL"
@@ -364,13 +368,12 @@ public final class TemplateStore {
           var afterAgents = EnvironmentObjects.offeredBy(target.definition());
           ChannelAgents.announceOfferChanged(
               db, StreamLog.Audience.channel(channelId), beforeAgents, afterAgents, now);
-          if (currentProject != null && !currentProject.equals(slug)) {
+          if (currentProject != null) {
             announceChanged(currentProject, now);
           }
           announceChanged(slug, now);
           return new Positioned<>(
-              new ChannelAssignment(
-                  Optional.of(findInTx(slug).orElseThrow()), !slug.equals(currentProject)),
+              new ChannelAssignment(Optional.of(findInTx(slug).orElseThrow()), true),
               streamLog.position());
         });
   }
