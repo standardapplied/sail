@@ -62,6 +62,7 @@ struct SkillScreen: View {
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
         .easesSteps(on: draft?.form.notice)
+        .onChange(of: draft?.form.notice != nil) { _, told in if told, launch.replaces { save() } }
         .modifier(SkillAsks(asked: $asked, draft: draft, act: act))
         .sheet(item: $field) { field in
             if let draft { SkillFieldSheet(field: field, draft: draft) }

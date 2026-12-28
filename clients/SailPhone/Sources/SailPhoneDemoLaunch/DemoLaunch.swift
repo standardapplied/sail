@@ -130,7 +130,7 @@ import SailTouchChat
 ///     -skill-name TEXT, -skill-description TEXT, -skill-text TEXT   typed into a skill's page as it opens
 ///     -skill-saves, -skill-attach, -skill-delete, -skill-edit-text, -skill-names, -skill-roll-back   a skill's page presses its
 ///                                 check, opens Attach to a channel, asks Delete, opens its text, opens its name's sheet; a
-///                                 version's page asks Roll back
+///                                 version's page asks Roll back; -skill-replaces presses the check once Ada's change is told
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///     -terminals-reconnecting     every terminal's connection is lost and being made again
@@ -386,6 +386,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-skill-edit-text": app.configure.skill.editsText = true
             case "-skill-names": app.configure.skill.names = true
             case "-skill-roll-back": app.configure.skill.rollsBack = true
+            case "-skill-replaces": app.configure.skill.replaces = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true

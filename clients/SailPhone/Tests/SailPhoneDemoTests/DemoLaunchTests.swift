@@ -213,13 +213,13 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-place", "configure:skill-version:s1:x"]).app.phone.place == nil)
         let arguments = [
             "-fake", "-skill-save", "slug-taken", "-skill-theirs", "-skill-name", "N", "-skill-description", "D", "-skill-text", "a\\nb", "-skill-saves",
-            "-skill-attach", "-skill-delete", "-skill-edit-text", "-skill-names", "-skill-roll-back",
+            "-skill-attach", "-skill-delete", "-skill-edit-text", "-skill-names", "-skill-roll-back", "-skill-replaces",
         ]
         let launch = DemoLaunch(arguments: arguments)
         #expect(launch.skillSave == .slugTaken && launch.skillTheirs)
         let skill = launch.app.configure.skill
         #expect(skill.name == "N" && skill.description == "D" && skill.text == "a\nb")
-        #expect(skill.saves && skill.attaching && skill.deleting && skill.editsText && skill.names && skill.rollsBack)
+        #expect(skill.saves && skill.attaching && skill.deleting && skill.editsText && skill.names && skill.rollsBack && skill.replaces)
         #expect(DemoLaunch(arguments: ["-fake"]).skillSave == .ok)
     }
 }
