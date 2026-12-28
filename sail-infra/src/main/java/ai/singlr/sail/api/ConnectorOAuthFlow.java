@@ -213,7 +213,12 @@ final class ConnectorOAuthFlow {
       PendingOAuthStore.PendingAuth pending, String code) {
     var app =
         oauthApps.findConfig(pending.provider()).orElseThrow(MessagingNotFoundException::oauthApp);
-    var tokens = oauthClient.exchangeCode(app, code, pending.redirectUri(), pending.codeVerifier());
+    OAuthTokenClient.TokenResult tokens;
+    try {
+      tokens = oauthClient.exchangeCode(app, code, pending.redirectUri(), pending.codeVerifier());
+    } catch (OAuthTokenClient.OAuthExchangeException rejected) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, rejected.getMessage());
+    }
     var email = oauthClient.fetchAccountEmail(pending.provider(), tokens.accessToken());
     var creds = new LinkedHashMap<String, String>();
     creds.put("access_token", tokens.accessToken());

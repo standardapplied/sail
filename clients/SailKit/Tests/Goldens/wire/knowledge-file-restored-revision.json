@@ -1,6 +1,7 @@
 {
   "request": {
     "body": {
+      "expected_revision": 4,
       "revision": 1
     },
     "method": "POST",

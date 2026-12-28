@@ -1,0 +1,1 @@
+- **Phone press and shadow rule (`touch`) in `ci/rules`.** Added the `touch` rule as `not yet on` to `ci/rules` (with its `not yet` row in `AGENTS.md` and fixture tests in `CiRulesTest`), flagging any `ButtonStyle` or `PrimitiveButtonStyle` conformance and any `.shadow(` modifier in Swift files under `clients/SailPhone/Sources/` outside `clients/SailPhone/Sources/SailTouchLook/`.

@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/runners/run_00000000000070008000000000000010"
+  },
+  "response": {
+    "headers": {
+      "seq": "3"
+    },
+    "status": 204
+  }
+}

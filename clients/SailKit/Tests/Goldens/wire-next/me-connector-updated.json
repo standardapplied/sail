@@ -1,0 +1,46 @@
+{
+  "request": {
+    "body": {
+      "name": "Bob Personal API",
+      "tool_policies": {
+        "request:read": "auto"
+      }
+    },
+    "method": "PUT",
+    "path": "/v1/me/connectors/00000000-0000-7000-8000-000000000217"
+  },
+  "response": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "api.example.com"
+        ],
+        "auth_header": "Authorization",
+        "auth_scheme": "Bearer"
+      },
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "bob",
+      "credential_keys": [
+        "token"
+      ],
+      "id": "00000000-0000-7000-8000-000000000217",
+      "name": "Bob Personal API",
+      "person_id": "fde_00000000000000000000000000000002",
+      "provider": "http_api",
+      "schema_version": 1,
+      "scope": "person",
+      "scopes": [],
+      "slug": "my-api",
+      "status": "connected",
+      "tool_policies": {
+        "request:read": "auto"
+      },
+      "updated_at": "2026-11-11T12:00:00.656Z",
+      "updated_by": "bob"
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}

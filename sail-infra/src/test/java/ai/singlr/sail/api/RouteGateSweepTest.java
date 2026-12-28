@@ -322,6 +322,7 @@ class RouteGateSweepTest {
               "DELETE /v1/me/connectors/{id} membership decides, of a credential that may write",
               "GET /v1/stream the caller's own membership decides",
               "PUT /v1/stream/{stream_id}/focus the caller's own membership decides",
+              "GET /v1/channels/{channel}/setup the caller's own membership decides",
               "POST /v1/auth/register/ticket manages people",
               "POST /v1/auth/register/start unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",
               "POST /v1/auth/register/finish unauthenticated: an enrollment ticket authorizes it; without one, the people gate does",

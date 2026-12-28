@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "kind": "schedule",
+      "schedule_cron": "99 99 * * *"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000200/triggers"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Value 99 out of range [0, 59] in cron minute field."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

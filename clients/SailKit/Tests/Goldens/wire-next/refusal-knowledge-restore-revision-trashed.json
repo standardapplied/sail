@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "expected_revision": 2,
+      "revision": 1
+    },
+    "method": "POST",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000219:restore"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Restore the deleted file from trash before reverting to an older revision."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

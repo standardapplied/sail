@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Channels' Environments (V5a1) and named sandbox templates facade: delegates box-side locking,
@@ -81,6 +82,10 @@ public final class Environments {
 
   Positioned<Map<String, Object>> read(String personId, String channelId) {
     return engine.withFacts(told -> store.read(personId, channelId, told));
+  }
+
+  <T> T withFacts(Function<EnvironmentStore.Facts, T> reader) {
+    return engine.withFacts(reader);
   }
 
   EnvironmentStore.Changed change(

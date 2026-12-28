@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/connectors/oauth-apps/google_workspace"
+  },
+  "response": {
+    "headers": {
+      "seq": "14"
+    },
+    "status": 204
+  }
+}

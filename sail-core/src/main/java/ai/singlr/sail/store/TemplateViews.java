@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -71,6 +72,23 @@ public final class TemplateViews {
           return new Positioned<>(
               renderInTx(rec, personId, memberChannelsInTx(personId), facts), streamLog.position());
         });
+  }
+
+  /**
+   * Named template slug assigned to {@code channelId}, if it points to a template in {@code
+   * templates}. Callers must verify active channel membership before invoking this lookup.
+   */
+  public static Optional<String> templateSlugForChannel(Sqlite db, String channelId) {
+    Objects.requireNonNull(db, "db");
+    Strings.requireNonBlank(channelId, "channelId");
+    return db.read(
+        () ->
+            db.queryOne(
+                "SELECT t.slug FROM channel_environments ce"
+                    + " JOIN templates t ON t.slug = ce.project"
+                    + " WHERE ce.channel_id = ?1",
+                row -> row.text(0),
+                channelId));
   }
 
   static void requireAdmin() {

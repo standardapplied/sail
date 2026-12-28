@@ -1,0 +1,54 @@
+{
+  "request": {
+    "body": {
+      "approval_policy": "ask_all",
+      "budget_cents": 600,
+      "daily_budget_cents": 3000,
+      "description": "Updated weekday ops triage digest.",
+      "instructions_md": "Lead with P1 customer outages, then P2 regressions.",
+      "model": "claude-opus-4-6",
+      "name": "Ops Morning Triage",
+      "precheck_command": "",
+      "prompt": "Summarize open #ops threads and flag stalled P1 items.",
+      "schedule_cron": "30 8 * * 1-5",
+      "silent_on_noop": true,
+      "timezone": "America/New_York"
+    },
+    "method": "PUT",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000200"
+  },
+  "response": {
+    "body": {
+      "agent": "claude-code",
+      "approval_policy": "ask_all",
+      "budget_cents": 600,
+      "channel_id": "00000000-0000-7000-8000-000000000197",
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "fde_00000000000000000000000000000001",
+      "daily_budget_cents": 3000,
+      "description": "Updated weekday ops triage digest.",
+      "enabled": true,
+      "has_webhook_secret": false,
+      "id": "00000000-0000-7000-8000-000000000200",
+      "instructions_md": "Lead with P1 customer outages, then P2 regressions.",
+      "model": "claude-opus-4-6",
+      "name": "Ops Morning Triage",
+      "next_run_at": "2026-11-11T13:30:00.000Z",
+      "owner_id": "fde_00000000000000000000000000000001",
+      "prompt": "Summarize open #ops threads and flag stalled P1 items.",
+      "runtime_kind": "helios",
+      "schedule_cron": "30 8 * * 1-5",
+      "schema_version": 1,
+      "slug": "morning-triage",
+      "thread_id": "00000000-0000-7000-8000-000000000201",
+      "thread_mode": "reuse_thread",
+      "timezone": "America/New_York",
+      "trigger_kind": "schedule",
+      "updated_at": "2026-11-11T12:00:00.656Z"
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

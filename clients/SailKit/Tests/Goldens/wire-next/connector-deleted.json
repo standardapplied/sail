@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/connectors/00000000-0000-7000-8000-000000000214"
+  },
+  "response": {
+    "headers": {
+      "seq": "8"
+    },
+    "status": 204
+  }
+}

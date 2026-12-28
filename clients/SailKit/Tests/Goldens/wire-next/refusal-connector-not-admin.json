@@ -1,0 +1,31 @@
+{
+  "request": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "api.example.com"
+        ]
+      },
+      "credentials": {
+        "token": "secret_token_value"
+      },
+      "name": "Bob Org",
+      "provider": "http_api",
+      "slug": "bob-org"
+    },
+    "method": "POST",
+    "path": "/v1/connectors"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Ask an admin to do it.",
+        "code": "forbidden_admin_only",
+        "field_errors": [],
+        "message": "Only an admin may manage people."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}
