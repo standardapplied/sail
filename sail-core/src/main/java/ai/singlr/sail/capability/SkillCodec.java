@@ -8,9 +8,11 @@ package ai.singlr.sail.capability;
 import ai.singlr.sail.capability.CapabilityTypes.Skill;
 import ai.singlr.sail.capability.CapabilityTypes.SkillScope;
 import ai.singlr.sail.capability.CapabilityTypes.SkillVersion;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.StageSkill;
+import ai.singlr.sail.store.PreconditionConflictException;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.nio.charset.StandardCharsets;
@@ -35,58 +37,118 @@ final class SkillCodec {
           (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
              FROM fdes f WHERE f.handle = s.updated_by))""";
 
+  static final String VERSION_COLS =
+      """
+      sv.skill_id, sv.version, sv.name, sv.description, sv.content_md, sv.content_sha256,
+      sv.created_by, sv.created_at,
+      COALESCE(
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.id = sv.created_by),
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.handle = sv.created_by))""";
+
   private SkillCodec() {}
 
   static void validateRenderedSkill(
       String slug, String name, String description, String contentMd) {
-    var rendered = SkillRegistryStore.renderSkillMd(slug, name, description, contentMd);
-    var bytes = rendered.getBytes(StandardCharsets.UTF_8);
-    StageSkill.of(
-        slug,
-        rendered,
-        List.of(
-            new StageSkill.File(StageSkill.MANIFEST, Secrets.hash(rendered), bytes.length, 0644)));
+    FieldsRefused.naming(
+        "content_md",
+        () -> {
+          var rendered = SkillRegistryStore.renderSkillMd(slug, name, description, contentMd);
+          var bytes = rendered.getBytes(StandardCharsets.UTF_8);
+          return StageSkill.of(
+              slug,
+              rendered,
+              List.of(
+                  new StageSkill.File(
+                      StageSkill.MANIFEST, Secrets.hash(rendered), bytes.length, 0644)));
+        });
   }
 
   static String requireContent(String contentMd) {
-    var trimmed = Strings.requireNonBlank(contentMd, "content_md");
-    if (trimmed.codePointCount(0, trimmed.length()) > StageSkill.MAX_BODY_CODE_POINTS) {
-      throw new IllegalArgumentException(
-          "content_md exceeds maximum length of "
-              + StageSkill.MAX_BODY_CODE_POINTS
-              + " code points.");
-    }
-    return trimmed;
+    return FieldsRefused.naming(
+        "content_md",
+        () -> {
+          var trimmed = Strings.requireNonBlank(contentMd, "content_md");
+          if (trimmed.codePointCount(0, trimmed.length()) > StageSkill.MAX_BODY_CODE_POINTS) {
+            throw new IllegalArgumentException(
+                "content_md exceeds maximum length of "
+                    + StageSkill.MAX_BODY_CODE_POINTS
+                    + " code points.");
+          }
+          return trimmed;
+        });
   }
 
   static String requireBounded(String raw, String field, int max) {
-    var trimmed = Strings.requireNonBlank(raw, field).trim();
-    if (trimmed.length() > max) {
-      throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
-    }
-    return trimmed;
+    return FieldsRefused.naming(
+        field,
+        () -> {
+          var trimmed = Strings.requireNonBlank(raw, field).trim();
+          if (trimmed.length() > max) {
+            throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
+          }
+          return trimmed;
+        });
   }
 
   static String boundedOptional(String raw, String field, int max) {
-    if (raw == null) {
-      return "";
+    return FieldsRefused.naming(
+        field,
+        () -> {
+          if (raw == null) {
+            return "";
+          }
+          var trimmed = raw.trim();
+          if (trimmed.length() > max) {
+            throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
+          }
+          return trimmed;
+        });
+  }
+
+  static void checkPrecondition(
+      Sqlite db, Skill current, Integer expectedVersion, Instant expectedUpdatedAt) {
+    if (expectedVersion != null && current.version() != expectedVersion) {
+      throw new PreconditionConflictException(
+          "Skill '"
+              + current.slug()
+              + "' is at version "
+              + current.version()
+              + " (expected "
+              + expectedVersion
+              + ").",
+          current.version(),
+          current.updatedBy(),
+          current.updatedByName(),
+          current.updatedAt(),
+          StreamLog.position(db));
     }
-    var trimmed = raw.trim();
-    if (trimmed.length() > max) {
-      throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
+    if (expectedUpdatedAt != null && !current.updatedAt().equals(expectedUpdatedAt)) {
+      throw new PreconditionConflictException(
+          "Skill '"
+              + current.slug()
+              + "' was updated at "
+              + current.updatedAt()
+              + " (expected "
+              + expectedUpdatedAt
+              + ").",
+          current.version(),
+          current.updatedBy(),
+          current.updatedByName(),
+          current.updatedAt(),
+          StreamLog.position(db));
     }
-    return trimmed;
   }
 
   static List<SkillVersion> listVersions(Sqlite db, String skillId) {
     return db.query(
-        """
-        SELECT skill_id, version, name, description, content_md, content_sha256,
-               created_by, created_at
-        FROM skill_versions
-        WHERE skill_id = ?1
-        ORDER BY version DESC
-        LIMIT ?2""",
+        "SELECT "
+            + VERSION_COLS
+            + " FROM skill_versions sv"
+            + " WHERE sv.skill_id = ?1"
+            + " ORDER BY sv.version DESC"
+            + " LIMIT ?2",
         SkillCodec::mapVersion,
         skillId,
         MAX_VERSIONS_LIST);
@@ -94,11 +156,9 @@ final class SkillCodec {
 
   static Optional<SkillVersion> findVersion(Sqlite db, String skillId, int version) {
     return db.queryOne(
-        """
-        SELECT skill_id, version, name, description, content_md, content_sha256,
-               created_by, created_at
-        FROM skill_versions
-        WHERE skill_id = ?1 AND version = ?2""",
+        "SELECT "
+            + VERSION_COLS
+            + " FROM skill_versions sv WHERE sv.skill_id = ?1 AND sv.version = ?2",
         SkillCodec::mapVersion,
         skillId,
         version);
@@ -158,7 +218,8 @@ final class SkillCodec {
         row.text(4),
         row.text(5),
         row.text(6),
-        row.instant(7));
+        row.instant(7),
+        row.text(8));
   }
 
   static Optional<Skill> findById(Sqlite db, String id) {

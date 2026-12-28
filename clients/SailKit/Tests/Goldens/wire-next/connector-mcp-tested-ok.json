@@ -1,0 +1,57 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/connectors/00000000-0000-7000-8000-000000000227:test"
+  },
+  "response": {
+    "body": {
+      "checked_at": "2026-11-12T10:00:00.000Z",
+      "connector": {
+        "config": {
+          "auth_header": "Authorization",
+          "auth_scheme": "Bearer",
+          "cached_tools": [
+            {
+              "description": "Search issues in Linear",
+              "name": "list_issues",
+              "parameters": {
+                "query": "string — Search text"
+              },
+              "read_only": true
+            },
+            {
+              "description": "Create a Linear issue",
+              "name": "create_issue",
+              "read_only": false
+            }
+          ],
+          "url": "https://mcp.linear.app/mcp"
+        },
+        "created_at": "2026-11-12T10:00:00.000Z",
+        "created_by": "ada",
+        "credential_keys": [
+          "token"
+        ],
+        "id": "00000000-0000-7000-8000-000000000227",
+        "last_checked_at": "2026-11-12T10:00:00.000Z",
+        "name": "Linear MCP",
+        "provider": "custom_mcp",
+        "scope": "company",
+        "scopes": [],
+        "slug": "linear-mcp",
+        "status": "connected",
+        "tool_policies": {},
+        "updated_at": "2026-11-12T10:00:00.000Z",
+        "updated_by": "ada"
+      },
+      "ok": true,
+      "schema_version": 1,
+      "tools_discovered": 2
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/skills/00000000-0000-7000-8000-000000000213/versions/1:rollback"
+  },
+  "response": {
+    "body": {
+      "auto_attach": false,
+      "content_md": "# Standup\n\nYesterday / Today / Blockers.",
+      "content_sha256": "c0cff8539d4a951c5e9740323223d5627a35a05065b098b1827a758dde02a4a9",
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "fde_00000000000000000000000000000002",
+      "description": "My personal standup template.",
+      "id": "00000000-0000-7000-8000-000000000213",
+      "name": "Standup Notes",
+      "person_id": "fde_00000000000000000000000000000002",
+      "schema_version": 1,
+      "scope": "person",
+      "slug": "standup-notes",
+      "updated_at": "2026-11-11T12:00:00.658Z",
+      "updated_by": "fde_00000000000000000000000000000002",
+      "updated_by_name": "Bob",
+      "version": 3
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}

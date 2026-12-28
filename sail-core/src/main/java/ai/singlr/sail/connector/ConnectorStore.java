@@ -20,10 +20,12 @@ import ai.singlr.sail.connector.ConnectorTypes.UpdateConnector;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.PreconditionConflictException;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,7 +45,7 @@ public final class ConnectorStore {
       c.id, c.slug, c.name, c.scope, c.channel_id, c.person_id, c.provider, c.account_email,
       c.status, c.config_json, c.credentials_enc, c.scopes_json, c.tool_policies_json,
       c.created_by, c.updated_by, c.created_at, c.updated_at, c.last_used_at, c.last_checked_at,
-      c.last_error""";
+      c.last_error, c.reauth_since""";
 
   private final Sqlite db;
   private final IntegrationSecrets secrets;
@@ -126,6 +128,25 @@ public final class ConnectorStore {
                   row -> ConnectorCodec.mapRecord(row, secrets).summary(),
                   personId);
           return new Positioned<>(list, pos);
+        });
+  }
+
+  /**
+   * Reads a single connector by id visible to {@code callerPersonId} on either the org/channel
+   * endpoint ({@code personalEndpoint == false}) or the personal endpoint ({@code personalEndpoint
+   * == true}), paired with the atomic stream cursor.
+   */
+  public Positioned<ConnectorSummary> findVisiblePositioned(
+      String id, boolean personalEndpoint, String callerPersonId) {
+    Strings.requireNonBlank(id, "Connector id");
+    Strings.requireNonBlank(callerPersonId, "callerPersonId");
+    return db.read(
+        () -> {
+          var pos = StreamLog.position(db);
+          var summary =
+              findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector).summary();
+          requireEndpointOwnershipInTx(summary, personalEndpoint, callerPersonId);
+          return new Positioned<>(summary, pos);
         });
   }
 
@@ -259,8 +280,9 @@ public final class ConnectorStore {
               INSERT INTO connectors (
                   id, slug, name, scope, channel_id, person_id, provider, account_email, status,
                   config_json, credentials_enc, scopes_json, tool_policies_json,
-                  created_by, updated_by, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?15)""",
+                  created_by, updated_by, created_at, updated_at, reauth_since)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?15,
+                      ?16)""",
               id,
               slug,
               name,
@@ -275,7 +297,8 @@ public final class ConnectorStore {
               YamlUtil.dumpJson(scopes),
               ConnectorCodec.dumpPolicies(policies),
               actorId,
-              now);
+              now,
+              status == ConnectorStatus.NEEDS_REAUTH ? now : null);
           var saved = findRecordInTx(id).orElseThrow().summary();
           emitChangedInTx(saved, now);
           return new Positioned<>(saved, StreamLog.position(db));
@@ -324,20 +347,21 @@ public final class ConnectorStore {
             if (scope == ConnectorScope.CHANNEL) {
               requireActiveChannelInTx(channelId);
             }
+            var writeAt = monotonicWriteAt(existing.updatedAt(), now);
             db.execute(
                 """
                 UPDATE connectors
                 SET account_email = ?1, status = 'connected', credentials_enc = ?2,
-                    scopes_json = ?3, updated_by = ?4, updated_at = ?5
+                    scopes_json = ?3, updated_by = ?4, updated_at = ?5, reauth_since = NULL
                 WHERE id = ?6""",
                 email != null ? email : existing.accountEmail(),
                 encrypted,
                 YamlUtil.dumpJson(validScopes),
                 actorId,
-                now,
+                writeAt,
                 connectorId);
             var updated = findRecordInTx(connectorId).orElseThrow().summary();
-            emitChangedInTx(updated, now);
+            emitChangedInTx(updated, writeAt);
             return new Positioned<>(updated, StreamLog.position(db));
           }
           if (scope == ConnectorScope.CHANNEL) {
@@ -391,7 +415,23 @@ public final class ConnectorStore {
           var existingRecord =
               findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
           var existing = existingRecord.summary();
-          requireEndpointOwnership(existing, personalEndpoint, callerPersonId);
+          requireEndpointOwnershipInTx(existing, personalEndpoint, callerPersonId);
+          if (spec.expectedUpdatedAt() != null
+              && !existing.updatedAt().equals(spec.expectedUpdatedAt())) {
+            throw new PreconditionConflictException(
+                "Connector '"
+                    + existing.slug()
+                    + "' was updated at "
+                    + existing.updatedAt()
+                    + " (expected "
+                    + spec.expectedUpdatedAt()
+                    + ").",
+                null,
+                existing.updatedBy(),
+                ConnectorCodec.resolveActorNameInTx(db, existing.updatedBy()),
+                existing.updatedAt(),
+                StreamLog.position(db));
+          }
           var nextName =
               spec.name() == null ? existing.name() : ConnectorValidator.requireName(spec.name());
           var nextStatus = spec.status() == null ? existing.status() : spec.status();
@@ -418,22 +458,28 @@ public final class ConnectorStore {
           }
           var nextPolicies =
               spec.toolPolicies() == null ? existing.toolPolicies() : spec.toolPolicies();
+          var writeAt = monotonicWriteAt(existing.updatedAt(), now);
+          var nextReauthSince =
+              nextStatus == ConnectorStatus.NEEDS_REAUTH
+                  ? (existing.reauthSince() != null ? existing.reauthSince() : writeAt)
+                  : null;
           db.execute(
               """
               UPDATE connectors
               SET name = ?1, status = ?2, config_json = ?3, credentials_enc = ?4,
-                  tool_policies_json = ?5, updated_by = ?6, updated_at = ?7
-              WHERE id = ?8""",
+                  tool_policies_json = ?5, updated_by = ?6, updated_at = ?7, reauth_since = ?8
+              WHERE id = ?9""",
               nextName,
               nextStatus.wire(),
               YamlUtil.dumpJson(new LinkedHashMap<>(nextConfig)),
               nextCredsEnc,
               ConnectorCodec.dumpPolicies(nextPolicies),
               actorId,
-              now,
+              writeAt,
+              nextReauthSince,
               id);
           var updated = findRecordInTx(id).orElseThrow().summary();
-          emitChangedInTx(updated, now);
+          emitChangedInTx(updated, writeAt);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -453,16 +499,26 @@ public final class ConnectorStore {
           if (existing == null || existing.summary().status() == ConnectorStatus.DISABLED) {
             return false;
           }
-          db.execute(
-              """
-              UPDATE connectors
-              SET credentials_enc = ?1, status = 'connected', updated_at = ?2
-              WHERE id = ?3 AND status != 'disabled'""",
-              encrypted,
-              now,
-              id);
-          if (existing.summary().status() == ConnectorStatus.NEEDS_REAUTH) {
-            emitChangedInTx(existing.summary(), now);
+          var wasNeedsReauth = existing.summary().status() == ConnectorStatus.NEEDS_REAUTH;
+          if (wasNeedsReauth) {
+            var writeAt = monotonicWriteAt(existing.summary().updatedAt(), now);
+            db.execute(
+                """
+                UPDATE connectors
+                SET credentials_enc = ?1, status = 'connected', updated_at = ?2, reauth_since = NULL
+                WHERE id = ?3 AND status != 'disabled'""",
+                encrypted,
+                writeAt,
+                id);
+            emitChangedInTx(existing.summary(), writeAt);
+          } else {
+            db.execute(
+                """
+                UPDATE connectors
+                SET credentials_enc = ?1, status = 'connected', reauth_since = NULL
+                WHERE id = ?2 AND status != 'disabled'""",
+                encrypted,
+                id);
           }
           return true;
         });
@@ -480,11 +536,13 @@ public final class ConnectorStore {
           if (existing == null || existing.summary().status() == ConnectorStatus.NEEDS_REAUTH) {
             return;
           }
+          var writeAt = monotonicWriteAt(existing.summary().updatedAt(), now);
           db.execute(
-              "UPDATE connectors SET status = 'needs_reauth', updated_at = ?1 WHERE id = ?2",
-              now,
+              "UPDATE connectors SET status = 'needs_reauth', reauth_since = ?1, updated_at = ?1"
+                  + " WHERE id = ?2",
+              writeAt,
               id);
-          emitChangedInTx(existing.summary(), now);
+          emitChangedInTx(existing.summary(), writeAt);
         });
   }
 
@@ -499,7 +557,7 @@ public final class ConnectorStore {
     return db.transaction(
         () -> {
           var existing = findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
-          requireEndpointOwnership(existing.summary(), personalEndpoint, callerPersonId);
+          requireEndpointOwnershipInTx(existing.summary(), personalEndpoint, callerPersonId);
           db.execute("DELETE FROM connectors WHERE id = ?1", id);
           emitChangedInTx(existing.summary(), now);
           return new Positioned<>(existing, StreamLog.position(db));
@@ -584,7 +642,7 @@ public final class ConnectorStore {
     return db.read(
         () -> {
           var existing = findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
-          requireEndpointOwnership(existing.summary(), personalEndpoint, callerPersonId);
+          requireEndpointOwnershipInTx(existing.summary(), personalEndpoint, callerPersonId);
           return existing;
         });
   }
@@ -657,15 +715,27 @@ public final class ConnectorStore {
     return trimmed.length() > 500 ? trimmed.substring(0, 500) : trimmed;
   }
 
-  private static void requireEndpointOwnership(
+  private static Instant monotonicWriteAt(Instant previous, Instant now) {
+    var nowMs = now.truncatedTo(ChronoUnit.MILLIS);
+    return nowMs.isAfter(previous) ? nowMs : previous.plusMillis(1);
+  }
+
+  private void requireEndpointOwnershipInTx(
       ConnectorSummary existing, boolean personalEndpoint, String callerPersonId) {
     if (personalEndpoint) {
       if (existing.scope() != ConnectorScope.PERSON
           || !Objects.equals(existing.personId(), callerPersonId)) {
         throw MessagingNotFoundException.connector();
       }
-    } else if (existing.scope() == ConnectorScope.PERSON) {
-      throw MessagingNotFoundException.connector();
+    } else {
+      if (existing.scope() == ConnectorScope.PERSON) {
+        throw MessagingNotFoundException.connector();
+      }
+      if (existing.scope() == ConnectorScope.CHANNEL
+          && callerPersonId != null
+          && !isActiveChannelMemberInTx(callerPersonId, existing.channelId())) {
+        throw MessagingNotFoundException.connector();
+      }
     }
   }
 

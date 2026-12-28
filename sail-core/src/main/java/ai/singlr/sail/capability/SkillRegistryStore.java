@@ -5,12 +5,14 @@
 
 package ai.singlr.sail.capability;
 
+import ai.singlr.sail.capability.CapabilityTypes.AttachResult;
 import ai.singlr.sail.capability.CapabilityTypes.ChannelSkill;
 import ai.singlr.sail.capability.CapabilityTypes.CreateSkill;
 import ai.singlr.sail.capability.CapabilityTypes.Skill;
 import ai.singlr.sail.capability.CapabilityTypes.SkillScope;
 import ai.singlr.sail.capability.CapabilityTypes.SkillVersion;
 import ai.singlr.sail.capability.CapabilityTypes.UpdateSkill;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
@@ -23,7 +25,9 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import java.time.Instant;
 import java.time.InstantSource;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -136,7 +140,12 @@ public final class SkillRegistryStore {
   private Positioned<Skill> createScoped(
       String actorId, SkillScope scope, String personId, CreateSkill spec) {
     Objects.requireNonNull(spec, "spec");
-    StageSkill.requireName(spec.slug());
+    FieldsRefused.naming(
+        "slug",
+        () -> {
+          StageSkill.requireName(spec.slug());
+          return spec.slug();
+        });
     var name = SkillCodec.requireBounded(spec.name(), "name", SkillCodec.MAX_NAME_CHARS);
     var description =
         SkillCodec.boundedOptional(
@@ -162,7 +171,7 @@ public final class SkillRegistryStore {
                       spec.slug());
           if (duplicate.isPresent()) {
             throw new MessagingConflictException(
-                "Skill slug '" + spec.slug() + "' already exists.");
+                "Skill slug '" + spec.slug() + "' already exists.", "slug");
           }
           db.execute(
               """
@@ -212,12 +221,14 @@ public final class SkillRegistryStore {
 
   private Positioned<Skill> updateScoped(
       String actorId, SkillScope scope, String personId, String idOrSlug, UpdateSkill spec) {
-    var now = clock.instant();
+    var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
     return db.transaction(
         () -> {
           var current =
               SkillCodec.findScoped(db, scope, personId, idOrSlug)
                   .orElseThrow(MessagingNotFoundException::skill);
+          SkillCodec.checkPrecondition(
+              db, current, spec.expectedVersion(), spec.expectedUpdatedAt());
           var name =
               spec.name() != null
                   ? SkillCodec.requireBounded(spec.name(), "name", SkillCodec.MAX_NAME_CHARS)
@@ -245,6 +256,7 @@ public final class SkillRegistryStore {
               && autoAttach == current.autoAttach()) {
             return new Positioned<>(current, StreamLog.position(db));
           }
+          var writeAt = now.isAfter(current.updatedAt()) ? now : current.updatedAt().plusMillis(1);
           db.execute(
               """
               UPDATE skills
@@ -259,13 +271,13 @@ public final class SkillRegistryStore {
               sha256,
               autoAttach ? 1 : 0,
               actorId,
-              now);
+              writeAt);
           if (contentChanged) {
             SkillCodec.recordVersion(
-                db, current.id(), version, name, description, contentMd, sha256, actorId, now);
+                db, current.id(), version, name, description, contentMd, sha256, actorId, writeAt);
           }
           var updated = SkillCodec.findById(db, current.id()).orElseThrow();
-          SkillCodec.emitChanged(db, updated, now);
+          SkillCodec.emitChanged(db, updated, writeAt);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -323,7 +335,13 @@ public final class SkillRegistryStore {
 
   /** Rolls a company or personal skill back to {@code targetVersion} by appending a new version. */
   public Positioned<Skill> rollbackPositioned(
-      String actorId, SkillScope scope, String personId, String idOrSlug, int targetVersion) {
+      String actorId,
+      SkillScope scope,
+      String personId,
+      String idOrSlug,
+      int targetVersion,
+      Integer expectedVersion,
+      Instant expectedUpdatedAt) {
     Strings.requireNonBlank(actorId, "Actor id");
     Objects.requireNonNull(scope, "scope");
     if (scope == SkillScope.PERSON) {
@@ -333,16 +351,18 @@ public final class SkillRegistryStore {
     if (targetVersion < 1) {
       throw new IllegalArgumentException("Skill version must be at least 1.");
     }
-    var now = clock.instant();
+    var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
     return db.transaction(
         () -> {
           var current =
               SkillCodec.findScoped(db, scope, personId, idOrSlug)
                   .orElseThrow(MessagingNotFoundException::skill);
+          SkillCodec.checkPrecondition(db, current, expectedVersion, expectedUpdatedAt);
           var target =
               SkillCodec.findVersion(db, current.id(), targetVersion)
                   .orElseThrow(MessagingNotFoundException::skill);
           var nextVersion = current.version() + 1;
+          var writeAt = now.isAfter(current.updatedAt()) ? now : current.updatedAt().plusMillis(1);
           db.execute(
               """
               UPDATE skills
@@ -356,7 +376,7 @@ public final class SkillRegistryStore {
               target.contentMd(),
               target.contentSha256(),
               actorId,
-              now);
+              writeAt);
           SkillCodec.recordVersion(
               db,
               current.id(),
@@ -366,9 +386,9 @@ public final class SkillRegistryStore {
               target.contentMd(),
               target.contentSha256(),
               actorId,
-              now);
+              writeAt);
           var updated = SkillCodec.findById(db, current.id()).orElseThrow();
-          SkillCodec.emitChanged(db, updated, now);
+          SkillCodec.emitChanged(db, updated, writeAt);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -400,9 +420,10 @@ public final class SkillRegistryStore {
   }
 
   /**
-   * Attaches {@code skillIdOrSlug} to {@code channelId} (idempotent upsert) with its {@code Seq}.
+   * Attaches {@code skillIdOrSlug} to {@code channelId} (idempotent) with its {@code Seq} and
+   * whether the attachment was newly created ({@code created == true}) or already existed.
    */
-  public Positioned<ChannelSkill> attachToChannel(
+  public Positioned<AttachResult> attachToChannel(
       String personId, String channelId, String skillIdOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
@@ -414,19 +435,32 @@ public final class SkillRegistryStore {
           var skill =
               SkillCodec.findScoped(db, SkillScope.COMPANY, null, skillIdOrSlug)
                   .orElseThrow(MessagingNotFoundException::skill);
+          var existing =
+              db.queryOne(
+                  """
+                  SELECT attached_by, attached_at
+                  FROM channel_skills
+                  WHERE channel_id = ?1 AND skill_id = ?2""",
+                  row -> new ChannelSkill(skill, row.text(0), row.instant(1)),
+                  channelId,
+                  skill.id());
+          if (existing.isPresent()) {
+            return new Positioned<>(
+                new AttachResult(existing.get(), false), StreamLog.position(db));
+          }
           db.execute(
               """
               INSERT INTO channel_skills (channel_id, skill_id, attached_by, attached_at)
-              VALUES (?1, ?2, ?3, ?4)
-              ON CONFLICT (channel_id, skill_id) DO UPDATE
-                SET attached_by = excluded.attached_by, attached_at = excluded.attached_at""",
+              VALUES (?1, ?2, ?3, ?4)""",
               channelId,
               skill.id(),
               personId,
               now);
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(channelId), "skill", skill.id(), now);
-          return new Positioned<>(new ChannelSkill(skill, personId, now), StreamLog.position(db));
+          return new Positioned<>(
+              new AttachResult(new ChannelSkill(skill, personId, now), true),
+              StreamLog.position(db));
         });
   }
 

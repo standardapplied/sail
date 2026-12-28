@@ -15,7 +15,6 @@ import ai.singlr.sail.routine.RoutineTypes.HardFailureResult;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
-import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
 import ai.singlr.sail.store.DatabaseCatalog;
@@ -31,6 +30,7 @@ import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -156,210 +156,7 @@ public final class RoutineStore {
    */
   public Positioned<Routine> update(
       String personId, String idOrSlug, UpdateSpec spec, boolean isAdmin) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
-    Objects.requireNonNull(spec, "spec");
-    var now = clock.instant();
-    return db.transaction(
-        () -> {
-          var current =
-              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
-                  .orElseThrow(MessagingNotFoundException::routine);
-          RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
-          var name =
-              spec.name() != null
-                  ? RoutineSupport.requireBoundedText(
-                      spec.name(), "name", RoutineSupport.MAX_NAME_CHARS)
-                  : current.name();
-          var description =
-              spec.description() != null
-                  ? RoutineSupport.boundedOptional(
-                      spec.description(), "description", RoutineSupport.MAX_DESCRIPTION_CHARS)
-                  : current.description();
-          var enabled = spec.enabled() != null ? spec.enabled() : current.enabled();
-          var triggerKind = spec.triggerKind() != null ? spec.triggerKind() : current.triggerKind();
-          if (triggerKind == TriggerKind.WEBHOOK && !current.hasWebhookSecret()) {
-            throw new IllegalArgumentException(
-                "Cannot switch an existing routine to trigger_kind 'webhook'; create a new"
-                    + " webhook routine to mint its secret.");
-          }
-          var timezone =
-              RoutineSupport.validateZone(
-                  spec.timezone() != null ? spec.timezone() : current.timezone());
-          var cronInput =
-              spec.scheduleCron() != null ? spec.scheduleCron() : current.scheduleCron();
-          var scheduleCron = RoutineSupport.validateCron(triggerKind, cronInput, timezone);
-          var channelId = spec.channelId() != null ? spec.channelId() : current.channelId();
-          MessagingLimits.requireChannelId(channelId);
-          if (!channelId.equals(current.channelId())) {
-            access.checkChannelMember(personId, channelId);
-          }
-          var ownerId = spec.ownerId() != null ? spec.ownerId() : current.ownerId();
-          if (Strings.isBlank(ownerId)) {
-            ownerId = personId;
-          }
-          MessagingLimits.requirePersonId(ownerId, "owner_id");
-          if (spec.ownerId() != null) {
-            RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
-          }
-          if (!isActiveMemberInTx(channelId, ownerId)) {
-            throw new IllegalArgumentException(
-                "Routine owner must be an active member of the target channel.");
-          }
-          var agent =
-              spec.agent() != null
-                  ? Strings.requireNonBlank(spec.agent(), "agent").trim()
-                  : current.agent();
-          var prompt =
-              spec.prompt() != null
-                  ? RoutineSupport.requireBoundedText(
-                      spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS)
-                  : current.prompt();
-          var threadMode = spec.threadMode() != null ? spec.threadMode() : current.threadMode();
-          var budget = spec.budgetCents() != null ? spec.budgetCents() : current.budgetCents();
-          RoutineSupport.requireNonNegative(budget, "budget_cents");
-          var policy =
-              spec.approvalPolicy() != null ? spec.approvalPolicy() : current.approvalPolicy();
-          var precheckCommand =
-              spec.precheckCommand() != null
-                  ? RoutineSupport.optionalBoundedText(
-                      spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS)
-                  : current.precheckCommand();
-          var silentOnNoop =
-              spec.silentOnNoop() != null ? spec.silentOnNoop() : current.silentOnNoop();
-          var runtimeKind = spec.runtimeKind() != null ? spec.runtimeKind() : current.runtimeKind();
-          var model =
-              spec.model() != null
-                  ? RoutineSupport.optionalBoundedText(
-                      spec.model(), "model", RoutineSupport.MAX_MODEL_CHARS)
-                  : current.model();
-          var cloakMode = spec.cloakMode() != null ? spec.cloakMode() : current.cloakMode();
-          var instructionsMd =
-              spec.instructionsMd() != null
-                  ? RoutineSupport.optionalBoundedText(
-                      spec.instructionsMd(),
-                      "instructions_md",
-                      RoutineSupport.MAX_INSTRUCTIONS_CHARS)
-                  : current.instructionsMd();
-          var dailyBudgetCents =
-              spec.dailyBudgetCents() != null
-                  ? spec.dailyBudgetCents()
-                  : current.dailyBudgetCents();
-          RoutineSupport.requireNonNegative(dailyBudgetCents, "daily_budget_cents");
-          var reEnabled = enabled && !current.enabled();
-          if (Objects.equals(name, current.name())
-              && Objects.equals(description, current.description())
-              && enabled == current.enabled()
-              && triggerKind == current.triggerKind()
-              && Objects.equals(scheduleCron, current.scheduleCron())
-              && Objects.equals(timezone.getId(), current.timezone())
-              && Objects.equals(channelId, current.channelId())
-              && Objects.equals(ownerId, current.ownerId())
-              && Objects.equals(agent, current.agent())
-              && Objects.equals(prompt, current.prompt())
-              && threadMode == current.threadMode()
-              && budget == current.budgetCents()
-              && policy == current.approvalPolicy()
-              && Objects.equals(precheckCommand, current.precheckCommand())
-              && silentOnNoop == current.silentOnNoop()
-              && runtimeKind == current.runtimeKind()
-              && Objects.equals(model, current.model())
-              && cloakMode == current.cloakMode()
-              && Objects.equals(instructionsMd, current.instructionsMd())
-              && dailyBudgetCents == current.dailyBudgetCents()) {
-            return new Positioned<>(current, StreamLog.position(db));
-          }
-          var nextRunAt =
-              RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
-          var consecutiveFailures = reEnabled ? 0 : current.consecutiveFailures();
-          var pausedReason = reEnabled ? null : current.pausedReason();
-          var newlyPaused = !enabled && current.enabled();
-          var pausedAt = reEnabled ? null : (newlyPaused ? now : current.pausedAt());
-          var pausedBy = reEnabled ? null : (newlyPaused ? personId : current.pausedBy());
-          var nextThreadId = current.threadId();
-          var detachedOldThreadId = (String) null;
-          if (threadMode == ThreadMode.NEW_THREAD && current.threadId() != null) {
-            detachedOldThreadId = current.threadId();
-            nextThreadId = null;
-          } else if (threadMode == ThreadMode.REUSE_THREAD
-              && (current.threadId() == null || !channelId.equals(current.channelId()))) {
-            detachedOldThreadId = current.threadId();
-            nextThreadId =
-                RoutineDeskThread.createInTx(
-                    db, channelId, ownerId, agent, current.id(), current.slug(), name, now);
-          }
-
-          db.execute(
-              """
-              UPDATE routines
-              SET name = ?2, description = ?3, enabled = ?4, trigger_kind = ?5,
-                  schedule_cron = ?6, timezone = ?7, channel_id = ?8, owner_id = ?9,
-                  agent = ?10, prompt = ?11, thread_mode = ?12, thread_id = ?13,
-                  budget_cents = ?14, approval_policy = ?15, next_run_at = ?16, updated_at = ?17,
-                  precheck_command = ?18, silent_on_noop = ?19,
-                  consecutive_failures = ?20, paused_reason = ?21,
-                  runtime_kind = ?22, model = ?23, cloak_mode = ?24,
-                  instructions_md = ?25, daily_budget_cents = ?26,
-                  paused_at = ?27, paused_by = ?28
-              WHERE id = ?1""",
-              current.id(),
-              name,
-              description,
-              enabled ? 1 : 0,
-              triggerKind.wire(),
-              scheduleCron,
-              timezone.getId(),
-              channelId,
-              ownerId,
-              agent,
-              prompt,
-              threadMode.wire(),
-              nextThreadId,
-              budget,
-              policy.wire(),
-              nextRunAt,
-              now,
-              precheckCommand,
-              silentOnNoop ? 1 : 0,
-              consecutiveFailures,
-              pausedReason,
-              runtimeKind.wire(),
-              model,
-              cloakMode.wire(),
-              instructionsMd,
-              dailyBudgetCents,
-              pausedAt,
-              pausedBy);
-          var updated =
-              db.queryOne(
-                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
-                      RoutineSupport::mapRoutine,
-                      current.id())
-                  .orElseThrow();
-          StreamLog.foundationChanged(
-              db, StreamLog.Audience.channel(channelId), "routine", updated.id(), now);
-          if (!channelId.equals(current.channelId())) {
-            StreamLog.foundationChanged(
-                db, StreamLog.Audience.channel(current.channelId()), "routine", updated.id(), now);
-          }
-          if (reEnabled) {
-            InboxStore.resolveAgentPausedInTx(db, updated.id(), now);
-          }
-          if (detachedOldThreadId != null) {
-            RoutineDeskThread.announceChangedInTx(db, detachedOldThreadId, now);
-          }
-          if (updated.threadId() != null && updated.threadId().equals(current.threadId())) {
-            if (!Objects.equals(name, current.name())
-                || !Objects.equals(ownerId, current.ownerId())) {
-              RoutineDeskThread.syncMetadataInTx(db, updated.threadId(), name, ownerId, now);
-            } else if (updated.enabled() != current.enabled()
-                || !Objects.equals(updated.nextRunAt(), current.nextRunAt())
-                || updated.triggerKind() != current.triggerKind()) {
-              RoutineDeskThread.announceChangedInTx(db, updated.threadId(), now);
-            }
-          }
-          return new Positioned<>(updated, StreamLog.position(db));
-        });
+    return RoutineUpdates.update(db, access, clock, personId, idOrSlug, spec, isAdmin);
   }
 
   /**
@@ -462,16 +259,12 @@ public final class RoutineStore {
             if (companyPaused
                 || RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
               db.execute(
-                  "UPDATE routines SET next_run_at = ?2, updated_at = ?3 WHERE id = ?1",
-                  routine.id(),
-                  nextRun,
-                  now);
+                  "UPDATE routines SET next_run_at = ?2 WHERE id = ?1", routine.id(), nextRun);
               RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
               continue;
             }
             db.execute(
-                "UPDATE routines SET last_run_at = ?2, next_run_at = ?3, updated_at = ?2"
-                    + " WHERE id = ?1",
+                "UPDATE routines SET last_run_at = ?2, next_run_at = ?3 WHERE id = ?1",
                 routine.id(),
                 now,
                 nextRun);
@@ -524,10 +317,7 @@ public final class RoutineStore {
           if (activeCount > 0) {
             return Optional.empty();
           }
-          db.execute(
-              "UPDATE routines SET last_run_at = ?2, updated_at = ?2 WHERE id = ?1",
-              routineId,
-              now);
+          db.execute("UPDATE routines SET last_run_at = ?2 WHERE id = ?1", routineId, now);
           var run = RoutineSupport.insertRunInTx(db, routineId, triggerSource, now);
           RoutineDeskThread.announceRunUpdateInTx(db, routineId, now);
           var updated =
@@ -769,7 +559,7 @@ public final class RoutineStore {
           var effectiveBilling = Strings.isBlank(billingSource) ? existingBilling : billingSource;
           var subscription = "subscription".equals(effectiveBilling);
           var totalCost = subscription ? 0L : current.costCents() + Math.max(0L, addedCents);
-          if (!subscription && totalCost > current.budgetCents()) {
+          if (!subscription && current.budgetCents() > 0L && totalCost > current.budgetCents()) {
             db.execute(
                 "UPDATE routine_runs SET status = 'budget_exceeded', cost_cents = ?2,"
                     + " error = ?3, ended_at = ?4, billing_source = COALESCE(?5, billing_source)"
@@ -823,20 +613,25 @@ public final class RoutineStore {
               && current.pausedBy() == null) {
             return new Positioned<>(current, StreamLog.position(db));
           }
+          var clockNow = now.truncatedTo(ChronoUnit.MILLIS);
+          var writeAt =
+              clockNow.isAfter(current.updatedAt()) ? clockNow : current.updatedAt().plusMillis(1);
           var nextRunAt =
               RoutineSupport.computeNextRun(
                   true,
                   current.triggerKind(),
                   current.scheduleCron(),
                   ZoneId.of(current.timezone()),
-                  now);
+                  writeAt);
           db.execute(
               "UPDATE routines SET enabled = 1, consecutive_failures = 0, paused_reason = NULL,"
-                  + " paused_at = NULL, paused_by = NULL, next_run_at = ?2, updated_at = ?3"
+                  + " paused_at = NULL, paused_by = NULL, next_run_at = ?2,"
+                  + " updated_by = ?3, updated_at = ?4"
                   + " WHERE id = ?1",
               current.id(),
               nextRunAt,
-              now);
+              personId,
+              writeAt);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -844,11 +639,15 @@ public final class RoutineStore {
                       current.id())
                   .orElseThrow();
           StreamLog.foundationChanged(
-              db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+              db,
+              StreamLog.Audience.channel(updated.channelId()),
+              "routine",
+              updated.id(),
+              writeAt);
           if (updated.threadId() != null) {
-            RoutineDeskThread.announceChangedInTx(db, updated.threadId(), now);
+            RoutineDeskThread.announceChangedInTx(db, updated.threadId(), writeAt);
           }
-          InboxStore.resolveAgentPausedInTx(db, updated.id(), now);
+          InboxStore.resolveAgentPausedInTx(db, updated.id(), writeAt);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -904,10 +703,9 @@ public final class RoutineStore {
           var now = clock.instant();
           db.execute(
               "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL,"
-                  + " paused_at = NULL, paused_by = NULL, updated_at = ?2"
+                  + " paused_at = NULL, paused_by = NULL"
                   + " WHERE id = ?1 AND enabled = 1",
-              routineId,
-              now);
+              routineId);
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(channelId.get()), "routine", routineId, now);
           InboxStore.resolveAgentPausedInTx(db, routineId, now);
@@ -954,14 +752,13 @@ public final class RoutineStore {
           db.execute(
               "UPDATE routines"
                   + " SET consecutive_failures = ?2, enabled = ?3, paused_reason = ?4,"
-                  + "     next_run_at = ?5, updated_at = ?6, paused_at = ?7, paused_by = ?8"
+                  + "     next_run_at = ?5, paused_at = ?6, paused_by = ?7"
                   + " WHERE id = ?1",
               routineId,
               nextFailures,
               nextEnabled,
               nextPausedReason,
               nextRunAt,
-              now,
               nextPausedAt,
               nextPausedBy);
           var updated =

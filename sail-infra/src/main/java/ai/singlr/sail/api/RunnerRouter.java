@@ -149,8 +149,24 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
     var payload = new LinkedHashMap<String, Object>();
     payload.put("runner", enrolled.value().runner().toObject());
     payload.put("runner_token", enrolled.value().token());
-    tunnel.connectUrl().ifPresent(url -> payload.put("connect_url", url));
+    tunnel
+        .connectUrl()
+        .ifPresent(
+            url -> {
+              payload.put("connect_url", url);
+              payload.put("connect_command", connectCommand(url, enrolled.value().token(), kind));
+            });
     return MessagingViews.at(ApiResponse.created(payload), enrolled.seq());
+  }
+
+  private static String connectCommand(String url, String token, RunnerStore.Kind kind) {
+    var base =
+        "SAIL_RUNNER_TOKEN=" + shellQuote(token) + " sail runner connect --url " + shellQuote(url);
+    return kind == RunnerStore.Kind.CLOUD_INCUS ? base + " --kind cloud_incus" : base;
+  }
+
+  private static String shellQuote(String value) {
+    return "'" + value.replace("'", "'\\''") + "'";
   }
 
   private ApiResponse revoke(String personId, HttpExchange exchange, Map<String, String> params) {

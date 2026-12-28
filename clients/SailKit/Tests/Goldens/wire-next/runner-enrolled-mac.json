@@ -1,0 +1,37 @@
+{
+  "request": {
+    "body": {
+      "kind": "personal_mac",
+      "max_computers": 4,
+      "name": "Bob MacBook Pro"
+    },
+    "method": "POST",
+    "path": "/v1/runners/enroll"
+  },
+  "response": {
+    "body": {
+      "connect_command": "SAIL_RUNNER_TOKEN='sail_run_00000000000000000000000000000002' sail runner connect --url 'wss://sail.example.com/v1/runner/connect'",
+      "connect_url": "wss://sail.example.com/v1/runner/connect",
+      "runner": {
+        "active_computers": 0,
+        "arch": "",
+        "capabilities_json": "{}",
+        "created_at": "2026-11-11T12:00:00.656Z",
+        "created_by": "fde_00000000000000000000000000000002",
+        "id": "run_00000000000070008000000000000011",
+        "kind": "personal_mac",
+        "max_computers": 4,
+        "name": "Bob MacBook Pro",
+        "os": "",
+        "owner_id": "fde_00000000000000000000000000000002",
+        "status": "offline"
+      },
+      "runner_token": "sail_run_00000000000000000000000000000002",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "2"
+    },
+    "status": 201
+  }
+}

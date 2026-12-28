@@ -1,0 +1,66 @@
+{
+  "request": {
+    "body": {
+      "agent": "claude-code",
+      "approval_policy": "ask_outbound",
+      "budget_cents": 400,
+      "channel_id": "00000000-0000-7000-8000-000000000197",
+      "daily_budget_cents": 2000,
+      "description": "Summarize open ops incidents every weekday morning.",
+      "enabled": true,
+      "instructions_md": "Always prioritize customer-impacting incidents first.",
+      "model": "claude-sonnet-4-6",
+      "name": "Morning Triage",
+      "precheck_command": "test -s /tmp/ops-queue",
+      "prompt": "Review #ops open threads and post a concise morning digest.",
+      "runtime_kind": "helios",
+      "schedule_cron": "0 9 * * 1-5",
+      "silent_on_noop": false,
+      "slug": "morning-triage",
+      "thread_mode": "reuse_thread",
+      "timezone": "America/Chicago",
+      "trigger_kind": "schedule"
+    },
+    "method": "POST",
+    "path": "/v1/routines"
+  },
+  "response": {
+    "body": {
+      "agent": "claude-code",
+      "approval_policy": "ask_outbound",
+      "budget_cents": 400,
+      "channel_id": "00000000-0000-7000-8000-000000000197",
+      "channel_name": "ops",
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "fde_00000000000000000000000000000001",
+      "daily_budget_cents": 2000,
+      "description": "Summarize open ops incidents every weekday morning.",
+      "enabled": true,
+      "has_webhook_secret": false,
+      "id": "00000000-0000-7000-8000-000000000200",
+      "instructions_md": "Always prioritize customer-impacting incidents first.",
+      "model": "claude-sonnet-4-6",
+      "name": "Morning Triage",
+      "next_run_at": "2026-11-11T15:00:00.000Z",
+      "owner_id": "fde_00000000000000000000000000000001",
+      "precheck_command": "test -s /tmp/ops-queue",
+      "prompt": "Review #ops open threads and post a concise morning digest.",
+      "runtime_kind": "helios",
+      "schedule_cron": "0 9 * * 1-5",
+      "schema_version": 1,
+      "silent_on_noop": false,
+      "slug": "morning-triage",
+      "thread_id": "00000000-0000-7000-8000-000000000201",
+      "thread_mode": "reuse_thread",
+      "timezone": "America/Chicago",
+      "trigger_kind": "schedule",
+      "updated_at": "2026-11-11T12:00:00.656Z",
+      "updated_by": "fde_00000000000000000000000000000001",
+      "updated_by_name": "Ada Lovelace"
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 201
+  }
+}

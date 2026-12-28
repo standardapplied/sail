@@ -269,6 +269,8 @@ class WireGoldensTest {
       KnowledgeWireGoldens.record(recorder, ADA_ID, BOB_ID);
       NamedTemplatesWireGoldens.record(recorder, ADA_ID);
       GreenfieldWave1WireGoldens.record(turnDir.resolve("greenfield-ae"), recorder, ADA_ID, BOB_ID);
+      GreenfieldAgAhAiWireGoldens.record(
+          turnDir.resolve("greenfield-ag-ah-ai"), recorder, ADA_ID, BOB_ID);
 
       var wireHolds = GoldenFiles.read(WIRE);
       var folders = place(recorder.goldens, wireHolds, GoldenFiles.read(NEXT).keySet());

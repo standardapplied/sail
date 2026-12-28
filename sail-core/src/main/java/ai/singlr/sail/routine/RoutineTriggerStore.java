@@ -166,11 +166,16 @@ public final class RoutineTriggerStore {
               RoutineTriggerValidation.validateEventType(
                   current.kind(),
                   spec.eventType() != null ? spec.eventType() : current.eventType());
+          var rawEventStage =
+              spec.clearEventStage()
+                  ? null
+                  : (spec.eventStage() != null
+                      ? spec.eventStage()
+                      : (spec.eventType() != null && !"task.changed".equals(eventType)
+                          ? null
+                          : current.eventStage()));
           var eventStage =
-              RoutineTriggerValidation.optionalEventStage(
-                  current.kind(),
-                  eventType,
-                  spec.eventStage() != null ? spec.eventStage() : current.eventStage());
+              RoutineTriggerValidation.optionalEventStage(current.kind(), eventType, rawEventStage);
           var eventChannelId =
               spec.eventChannelId() != null
                   ? RoutineTriggerValidation.resolveEventChannelInTx(
@@ -187,10 +192,12 @@ public final class RoutineTriggerStore {
                       spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS)
                   : current.precheckCommand();
           var promptOverride =
-              spec.promptOverride() != null
-                  ? RoutineSupport.optionalBoundedText(
-                      spec.promptOverride(), "prompt_override", RoutineSupport.MAX_PROMPT_CHARS)
-                  : current.promptOverride();
+              spec.clearPromptOverride()
+                  ? null
+                  : (spec.promptOverride() != null
+                      ? RoutineSupport.optionalBoundedText(
+                          spec.promptOverride(), "prompt_override", RoutineSupport.MAX_PROMPT_CHARS)
+                      : current.promptOverride());
           var nextRunAt =
               RoutineTriggerValidation.computeTriggerNextRun(
                   enabled, current.kind(), cron, zone, now);
@@ -294,10 +301,7 @@ public final class RoutineTriggerStore {
               RoutineDeskThread.announceRunUpdateInTx(db, trigger.routineId(), now);
               continue;
             }
-            db.execute(
-                "UPDATE routines SET last_run_at = ?2, updated_at = ?2 WHERE id = ?1",
-                routine.id(),
-                now);
+            db.execute("UPDATE routines SET last_run_at = ?2 WHERE id = ?1", routine.id(), now);
             var run =
                 RoutineSupport.insertRunInTx(db, routine.id(), "schedule:" + trigger.id(), now);
             RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
@@ -410,10 +414,7 @@ public final class RoutineTriggerStore {
               && RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
             return Optional.empty();
           }
-          db.execute(
-              "UPDATE routines SET last_run_at = ?2, updated_at = ?2 WHERE id = ?1",
-              routine.id(),
-              now);
+          db.execute("UPDATE routines SET last_run_at = ?2 WHERE id = ?1", routine.id(), now);
           var run = RoutineSupport.insertRunInTx(db, routine.id(), triggerSource, now);
           RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
           return Optional.of(new ClaimedTriggerRun(routine, run, trigger));

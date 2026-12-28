@@ -281,7 +281,7 @@ class SchemaManagerTest {
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
             1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L, 1054L, 1055L,
-            1056L, 1057L),
+            1056L, 1057L, 1058L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -438,7 +438,8 @@ class SchemaManagerTest {
             Map.entry(1054, "a9ee538fe7235b33d426fbdea33dabcf702b930021daf37ddd7edc25a8400885"),
             Map.entry(1055, "fdde9b6c286627c27a3ad06e9cf2a7a11b0926243ef014b7bf702ea8a24b2fb4"),
             Map.entry(1056, "e0eb407246a0f6b733ca62f8b9dc6d973527824caf7b88c2e6d34914f5f71340"),
-            Map.entry(1057, "8ba0c9a268b6627de1b05f56e2fab17bb6bc82f0a4682fe1f8dc9defe9588e6a")),
+            Map.entry(1057, "8ba0c9a268b6627de1b05f56e2fab17bb6bc82f0a4682fe1f8dc9defe9588e6a"),
+            Map.entry(1058, "3f64f5af89bda91c15e2063400a06c074b01c198e81e4562380c22fac25a648e")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -2142,6 +2143,111 @@ class SchemaManagerTest {
             "SELECT name FROM sqlite_master WHERE type = 'table'"
                 + " AND name IN ('integrations', 'channel_integrations')",
             row -> row.text(0)));
+    assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
+  }
+
+  @Test
+  void aV1057DatabaseMigratesToV1058BackfillingReauthSinceAndUpdatedBy() {
+    stageReleaseThrough(1057);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 'admin', 'active', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'ops', 'c-1', 'fde_ada', 1)");
+    db.execute(
+        """
+        INSERT INTO connectors
+            (id, slug, name, scope, provider, status, created_by, updated_by, created_at,
+             updated_at)
+        VALUES
+            ('cn_reauth', 'gws-reauth', 'GWS', 'company', 'google_workspace', 'needs_reauth',
+             'ada', 'ada', 100, 500),
+            ('cn_ok', 'gws-ok', 'GWS OK', 'company', 'google_workspace', 'connected',
+             'ada', 'ada', 100, 600)""");
+    db.execute(
+        """
+        INSERT INTO routines
+            (id, slug, name, description, enabled, trigger_kind, timezone, channel_id, owner_id,
+             agent, prompt, thread_mode, budget_cents, approval_policy, created_by, created_at,
+             updated_at)
+        VALUES
+            ('rtn_1', 'daily', 'Daily', '', 1, 'manual', 'UTC', 'ch_1', 'fde_ada',
+             'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_ada', 100, 100),
+            ('rtn_2', 'weekly', 'Weekly', '', 1, 'manual', 'UTC', 'ch_1', 'fde_ada',
+             'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_ada', 100, 100)""");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        500L,
+        db.queryOne(
+                "SELECT reauth_since FROM connectors WHERE id = 'cn_reauth'", row -> row.integer(0))
+            .orElseThrow(),
+        "needs_reauth connector backfills reauth_since from updated_at");
+    assertTrue(
+        db.queryOne(
+                "SELECT reauth_since FROM connectors WHERE id = 'cn_ok'",
+                row -> row.isNull(0) ? "NULL" : String.valueOf(row.integer(0)))
+            .orElseThrow()
+            .equals("NULL"),
+        "connected connector keeps NULL reauth_since");
+    assertEquals(
+        "fde_ada",
+        db.queryOne("SELECT updated_by FROM routines WHERE id = 'rtn_1'", row -> row.text(0))
+            .orElseThrow(),
+        "existing routines backfill updated_by from created_by");
+    db.execute("UPDATE routines SET client_id = 'cid-1' WHERE id = 'rtn_1'");
+    assertThrows(
+        SqliteException.class,
+        () -> db.execute("UPDATE routines SET client_id = 'cid-1' WHERE id = 'rtn_2'"),
+        "idx_routines_creator_client enforces uniqueness per creator");
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+            + " VALUES ('fde_bob', 'bob', 'Bob', 'bob@example.com', 'member', 'active', 1)");
+    db.execute(
+        """
+        INSERT INTO routines
+            (id, slug, name, description, enabled, trigger_kind, timezone, channel_id, owner_id,
+             agent, prompt, thread_mode, budget_cents, approval_policy, created_by, updated_by,
+             client_id, created_at, updated_at)
+        VALUES
+            ('rtn_3', 'bob-daily', 'Bob Daily', '', 1, 'manual', 'UTC', 'ch_1', 'fde_bob',
+             'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_bob', 'fde_bob',
+             'cid-1', 100, 100),
+            ('rtn_4', 'null-a', 'Null A', '', 1, 'manual', 'UTC', 'ch_1', 'fde_ada',
+             'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_ada', 'fde_ada',
+             NULL, 100, 100),
+            ('rtn_5', 'null-b', 'Null B', '', 1, 'manual', 'UTC', 'ch_1', 'fde_ada',
+             'claude-code', 'Check.', 'new_thread', 200, 'auto', 'fde_ada', 'fde_ada',
+             NULL, 100, 100)""");
+    db.execute(
+        """
+        INSERT INTO routine_triggers
+            (id, routine_id, kind, enabled, event_type, event_channel_id, client_id, created_at,
+             updated_at)
+        VALUES
+            ('tr_1', 'rtn_1', 'event', 1, 'thread.added', 'ch_1', 'tcid-1', 10, 10),
+            ('tr_other', 'rtn_2', 'event', 1, 'thread.added', 'ch_1', 'tcid-1', 10, 10),
+            ('tr_null_1', 'rtn_1', 'event', 1, 'thread.added', 'ch_1', NULL, 10, 10),
+            ('tr_null_2', 'rtn_1', 'event', 1, 'thread.added', 'ch_1', NULL, 10, 10)""");
+    assertThrows(
+        SqliteException.class,
+        () ->
+            db.execute(
+                """
+                INSERT INTO routine_triggers
+                    (id, routine_id, kind, enabled, event_type, event_channel_id, client_id,
+                     created_at, updated_at)
+                VALUES ('tr_2', 'rtn_1', 'event', 1, 'thread.added', 'ch_1', 'tcid-1', 11, 11)"""),
+        "idx_routine_triggers_client enforces uniqueness per routine");
+    assertTrue(
+        db.queryOne(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name ="
+                    + " 'idx_channel_skills_skill'",
+                row -> row.integer(0))
+            .isPresent());
     assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
   }
 

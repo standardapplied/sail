@@ -11,6 +11,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.PreconditionConflictException;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import com.sun.net.httpserver.HttpExchange;
@@ -48,7 +49,7 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
     this.db = Objects.requireNonNull(db, "db");
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
-    var skillEndpoints = new SkillsEndpoints(this.fdes, this.skills);
+    var skillEndpoints = new SkillsEndpoints(this.fdes, this.skills, this.db);
     this.routes =
         List.of(
             new Route<>(
@@ -58,6 +59,8 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
                 "/v1/skills/{id}",
                 Gate.MEMBERSHIP,
                 (ex, p) -> skillEndpoints.get(ex, p, false)),
+            new Route<>(
+                "GET", "/v1/skills/{id}/channels", Gate.MEMBERSHIP, skillEndpoints::channels),
             new Route<>(
                 "POST", "/v1/skills", Gate.PEOPLE, (ex, p) -> skillEndpoints.create(ex, false)),
             new Route<>(
@@ -173,7 +176,12 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
       return endpoint.run(exchange, params);
     } catch (MessagingNotFoundException e) {
       throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
+    } catch (PreconditionConflictException e) {
+      return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
+      if (e.field() != null) {
+        throw ApiException.field(ErrorCode.CONFLICT, e.getMessage(), e.field(), e.getMessage(), e);
+      }
       throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
     }
   }

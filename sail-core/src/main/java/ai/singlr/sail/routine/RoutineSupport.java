@@ -55,7 +55,13 @@ final class RoutineSupport {
       r.last_run_at, r.created_by, r.created_at, r.updated_at, r.precheck_command,
       r.silent_on_noop, r.consecutive_failures, r.paused_reason, r.runtime_kind,
       r.model, r.cloak_mode, r.instructions_md, r.daily_budget_cents,
-      r.paused_at, r.paused_by""";
+      r.paused_at, r.paused_by, r.updated_by,
+      COALESCE(
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.id = r.updated_by),
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.handle = r.updated_by)),
+      (SELECT ch.name FROM channels ch WHERE ch.id = r.channel_id)""";
 
   private static final Duration RUN_SAFETY_TTL = Duration.ofHours(2);
   private static final Duration ORPHAN_GRACE = Duration.ofMinutes(2);
@@ -210,7 +216,10 @@ final class RoutineSupport {
         row.text(o + 29),
         row.integer(o + 30),
         row.isNull(o + 31) ? null : row.instant(o + 31),
-        row.text(o + 32));
+        row.text(o + 32),
+        row.text(o + 33),
+        row.text(o + 34),
+        row.text(o + 35));
   }
 
   static Optional<Routine> findVisibleInTx(Sqlite db, String personId, String idOrSlug) {
@@ -221,7 +230,8 @@ final class RoutineSupport {
             + " JOIN channels c ON c.id = r.channel_id AND c.archived_at IS NULL"
             + " JOIN channel_members m"
             + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
-            + " WHERE r.id = ?2 OR r.slug = ?2",
+            + " WHERE r.id = ?2 OR r.slug = ?2"
+            + " ORDER BY (r.id = ?2) DESC, r.id ASC LIMIT 1",
         RoutineSupport::mapRoutine,
         personId,
         idOrSlug);

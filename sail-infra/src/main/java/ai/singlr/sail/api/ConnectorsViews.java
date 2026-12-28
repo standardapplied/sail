@@ -43,7 +43,7 @@ final class ConnectorsViews {
   private static final Set<String> CREATE_PERSONAL_FIELDS =
       Set.of("slug", "name", "provider", "config", "credentials", "tool_policies");
   private static final Set<String> UPDATE_FIELDS =
-      Set.of("name", "status", "config", "credentials", "tool_policies");
+      Set.of("name", "status", "config", "credentials", "tool_policies", "expected_updated_at");
   private static final Set<String> OAUTH_START_ORG_FIELDS =
       Set.of(
           "provider",
@@ -122,7 +122,7 @@ final class ConnectorsViews {
         McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies")));
   }
 
-  static UpdateConnector parseUpdate(Map<String, Object> body) {
+  static UpdateConnector parseUpdate(Map<String, Object> body, Instant expectedUpdatedAt) {
     MessagingRequest.rejectUnknown(body, UPDATE_FIELDS);
     var rawStatus = MessagingRequest.optionalString(body, "status");
     var status =
@@ -144,7 +144,8 @@ final class ConnectorsViews {
         body.containsKey("credentials") ? optionalStringMap(body, "credentials") : null,
         body.containsKey("tool_policies")
             ? McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies"))
-            : null);
+            : null,
+        expectedUpdatedAt);
   }
 
   static OAuthStartInput parseOAuthStart(
@@ -277,12 +278,14 @@ final class ConnectorsViews {
     return connector.slug().equals(preset.id()) || connector.slug().startsWith(preset.id() + "-");
   }
 
-  static ApiResponse oauthStartResponse(String authorizeUrl, String state, Instant expiresAt) {
+  static ApiResponse oauthStartResponse(
+      String authorizeUrl, String state, Instant expiresAt, long expiresInSeconds) {
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
     body.put("authorize_url", authorizeUrl);
     body.put("state", state);
     body.put("expires_at", DateTimeUtils.format(expiresAt));
+    body.put("expires_in", expiresInSeconds);
     return ApiResponse.ok(body);
   }
 
@@ -375,6 +378,9 @@ final class ConnectorsViews {
     }
     if (c.lastError() != null) {
       m.put("last_error", c.lastError());
+    }
+    if (c.reauthSince() != null) {
+      m.put("reauth_since", DateTimeUtils.format(c.reauthSince()));
     }
     return m;
   }

@@ -93,7 +93,8 @@ final class ConnectorOAuthFlow {
     var authorizeUrl =
         oauthClient.buildAuthorizeUrl(app, redirectUri, pending.state(), challenge, scopes);
     var response =
-        ConnectorsViews.oauthStartResponse(authorizeUrl, pending.state(), pending.expiresAt());
+        ConnectorsViews.oauthStartResponse(
+            authorizeUrl, pending.state(), pending.expiresAt(), PendingOAuthStore.TTL.toSeconds());
     if (!input.nativeCallback()) {
       return response.withHeader(
           "Set-Cookie", nonceCookie(pending.browserNonce(), redirectUri, 600));

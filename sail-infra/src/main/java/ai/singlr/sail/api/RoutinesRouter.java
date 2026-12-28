@@ -20,6 +20,7 @@ import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.PreconditionConflictException;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import com.sun.net.httpserver.HttpExchange;
@@ -169,7 +170,12 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
       throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
     } catch (MessagingRefusedException e) {
       throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
+    } catch (PreconditionConflictException e) {
+      return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
+      if (e.field() != null) {
+        throw ApiException.field(ErrorCode.CONFLICT, e.getMessage(), e.field(), e.getMessage(), e);
+      }
       throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
     }
   }
@@ -206,7 +212,9 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
 
   private ApiResponse update(HttpExchange exchange, Map<String, String> params) throws IOException {
     var personId = MessagingEndpoints.personId(fdes);
-    var spec = RoutinesViews.parseUpdate(JsonBody.readMap(exchange));
+    var body = JsonBody.readMap(exchange);
+    var expectedUpdatedAt = Preconditions.optionalExpectedUpdatedAt(body, exchange);
+    var spec = RoutinesViews.parseUpdate(body, expectedUpdatedAt);
     var updated = routines.update(personId, params.get("id"), spec, isAdmin());
     return MessagingViews.at(RoutinesViews.routineResponse(updated.value()), updated.seq());
   }

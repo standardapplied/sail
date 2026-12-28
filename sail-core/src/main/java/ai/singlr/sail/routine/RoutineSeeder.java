@@ -75,9 +75,9 @@ public final class RoutineSeeder {
                   id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
                   webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
                   thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-                  created_by, created_at, updated_at)
+                  created_by, updated_by, created_at, updated_at)
               VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, NULL, ?8, ?9, ?10, ?11, ?12, NULL,
-                      ?13, ?14, ?15, NULL, ?9, ?16, ?16)""",
+                      ?13, ?14, ?15, NULL, ?9, ?9, ?16, ?16)""",
               routineId,
               SLUG,
               NAME,

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "description": "Stale edit",
+      "expected_version": 1
+    },
+    "method": "PUT",
+    "path": "/v1/skills/00000000-0000-7000-8000-000000000230"
+  },
+  "response": {
+    "body": {
+      "current_version": 2,
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Skill 'deploy-checks' is at version 2 (expected 1)."
+      },
+      "schema_version": 1,
+      "updated_at": "2026-11-12T10:00:00.001Z",
+      "updated_by": "ada",
+      "updated_by_name": "Ada Lovelace"
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 409
+  }
+}

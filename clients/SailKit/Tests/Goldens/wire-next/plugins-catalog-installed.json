@@ -1,0 +1,351 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/plugins/catalog"
+  },
+  "response": {
+    "body": {
+      "oauth_apps_configured": [
+        "google_workspace",
+        "microsoft_365"
+      ],
+      "plugins": [
+        {
+          "category": "workspace",
+          "default_config": {},
+          "description": "Google Docs, Drive, Sheets, Slides, Gmail, and Calendar via OAuth 2.0.",
+          "id": "google-workspace",
+          "installed_connectors": [
+            {
+              "account_email": "ada@standardapplied.com",
+              "config": {},
+              "created_at": "2026-11-12T10:00:00.000Z",
+              "created_by": "ada",
+              "credential_keys": [
+                "access_token",
+                "expires_at",
+                "refresh_token"
+              ],
+              "id": "00000000-0000-7000-8000-000000000225",
+              "name": "Company Google Workspace",
+              "provider": "google_workspace",
+              "reauth_since": "2026-11-12T10:00:00.002Z",
+              "scope": "company",
+              "scopes": [
+                "https://www.googleapis.com/auth/gmail.readonly"
+              ],
+              "slug": "company-google",
+              "status": "needs_reauth",
+              "tool_policies": {
+                "drive.search": "auto",
+                "gmail.read": "auto",
+                "gmail.send": "deny"
+              },
+              "updated_at": "2026-11-12T10:00:00.002Z",
+              "updated_by": "ada"
+            }
+          ],
+          "name": "Google Workspace",
+          "oauth": true,
+          "oauth_configured": true,
+          "provider": "google_workspace",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "workspace",
+          "default_config": {},
+          "description": "OneDrive, SharePoint, Excel, Outlook Mail, and Calendar via Microsoft Graph.",
+          "id": "microsoft-365",
+          "installed_connectors": [],
+          "name": "Microsoft 365",
+          "oauth": true,
+          "oauth_configured": true,
+          "provider": "microsoft_365",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "developer",
+          "credential_hint": "Fine-grained or classic GitHub Personal Access Token",
+          "default_config": {
+            "allowed_hosts": [
+              "api.github.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "default_headers": {
+              "Accept": "application/vnd.github+json"
+            }
+          },
+          "description": "Issues, pull requests, repositories, releases, and Actions via GitHub REST API.",
+          "id": "github",
+          "installed_connectors": [],
+          "name": "GitHub",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "communication",
+          "credential_hint": "Slack Bot or User OAuth Token (xoxb-... or xoxp-...)",
+          "default_config": {
+            "allowed_hosts": [
+              "slack.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Read channels, search messages, post updates, and manage Slack canvases.",
+          "id": "slack",
+          "installed_connectors": [],
+          "name": "Slack",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "productivity",
+          "credential_hint": "Linear Personal API Key (lin_api_...)",
+          "default_config": {
+            "allowed_hosts": [
+              "api.linear.app"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": ""
+          },
+          "description": "Search issues, create tickets, update project status, and read roadmaps.",
+          "id": "linear",
+          "installed_connectors": [],
+          "name": "Linear",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "productivity",
+          "credential_hint": "Notion Internal Integration Secret (ntn_... or secret_...)",
+          "default_config": {
+            "allowed_hosts": [
+              "api.notion.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer",
+            "default_headers": {
+              "Notion-Version": "2022-06-28"
+            }
+          },
+          "description": "Search, read, create, and update Notion pages and databases.",
+          "id": "notion",
+          "installed_connectors": [],
+          "name": "Notion",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "design",
+          "credential_hint": "Figma Personal Access Token",
+          "default_config": {
+            "allowed_hosts": [
+              "api.figma.com"
+            ],
+            "auth_header": "X-Figma-Token",
+            "auth_scheme": ""
+          },
+          "description": "Inspect Figma files, components, design tokens, and comments.",
+          "id": "figma",
+          "installed_connectors": [],
+          "name": "Figma",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "design",
+          "credential_hint": "Canva Connect API Access Token",
+          "default_config": {
+            "allowed_hosts": [
+              "api.canva.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Search, export, and manage Canva designs and brand templates.",
+          "id": "canva",
+          "installed_connectors": [],
+          "name": "Canva",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "productivity",
+          "credential_hint": "Atlassian API Token or OAuth Bearer Token",
+          "default_config": {
+            "allowed_hosts": [
+              "api.atlassian.com",
+              "*.atlassian.net"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Query Jira issues, update tickets, and read or publish Confluence pages.",
+          "id": "atlassian",
+          "installed_connectors": [],
+          "name": "Atlassian (Jira & Confluence)",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "business",
+          "credential_hint": "Stripe Restricted API Key (rk_live_... or rk_test_...)",
+          "default_config": {
+            "allowed_hosts": [
+              "api.stripe.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Inspect customers, subscriptions, invoices, and billing metrics.",
+          "id": "stripe",
+          "installed_connectors": [
+            {
+              "config": {
+                "allowed_hosts": [
+                  "api.stripe.com"
+                ],
+                "auth_header": "Authorization",
+                "auth_scheme": "Bearer"
+              },
+              "created_at": "2026-11-12T10:00:00.000Z",
+              "created_by": "ada",
+              "credential_keys": [
+                "token"
+              ],
+              "id": "00000000-0000-7000-8000-000000000226",
+              "name": "Stripe API",
+              "provider": "http_api",
+              "scope": "company",
+              "scopes": [],
+              "slug": "stripe-api",
+              "status": "connected",
+              "tool_policies": {},
+              "updated_at": "2026-11-12T10:00:00.000Z",
+              "updated_by": "ada"
+            }
+          ],
+          "name": "Stripe",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "developer",
+          "credential_hint": "Supabase Personal Access Token or Service Key",
+          "default_config": {
+            "allowed_hosts": [
+              "api.supabase.com",
+              "*.supabase.co"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Manage Supabase projects, branches, edge functions, and database queries.",
+          "id": "supabase",
+          "installed_connectors": [],
+          "name": "Supabase",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "custom",
+          "credential_hint": "Optional Bearer token or API key for the MCP endpoint",
+          "default_config": {
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Connect any remote Streamable HTTP MCP server with host-brokered secrets.",
+          "id": "custom-mcp",
+          "installed_connectors": [],
+          "name": "Custom MCP Server",
+          "oauth": false,
+          "provider": "custom_mcp",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        },
+        {
+          "category": "custom",
+          "credential_hint": "API token or key (held host-side, never exposed to containers)",
+          "default_config": {
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "description": "Connect any HTTPS REST or GraphQL API with allowlisted hosts and opaque secrets.",
+          "id": "custom-http-api",
+          "installed_connectors": [],
+          "name": "Custom HTTP API",
+          "oauth": false,
+          "provider": "http_api",
+          "supported_scopes": [
+            "company",
+            "channel",
+            "person"
+          ]
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}
