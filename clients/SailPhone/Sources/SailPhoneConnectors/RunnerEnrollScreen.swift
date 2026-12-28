@@ -136,12 +136,15 @@ struct RunnerEnrollScreen: View {
 
 /// A machine's token, shown once (drawing `AgentWebhook`'s sheet, for a machine): Machine enrolled, that the token is shown once, the
 /// token in the code face in a well with Copy, the address it connects to where the server gave one, that it is a credential, what to
-/// do with it (WIRE.md 4o's words), and the ink Done. It is not swiped away: Done is the person's word that they have it.
+/// do with it (WIRE.md 4o's words), and the ink Done. It is not swiped away: Done is the person's word that they have it. Copy is the
+/// only way to copy the token (it cannot be selected), and while Sail is not in front (the app switcher's snapshot) the token is
+/// covered.
 struct RunnerTokenSheet: View {
     let token: RunnerTokenShown
     let done: () -> Void
     @State private var copied: String?
     @Environment(\.look) private var look
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -154,8 +157,8 @@ struct RunnerTokenSheet: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Look.Space.xs)
-            well(ConnectorWords.token, token.token, id: "enroll-token")
-            if let address = token.connectURL { well(ConnectorWords.connectAddress, address, id: "enroll-address") }
+            well(ConnectorWords.token, token.token, secret: true, id: "enroll-token")
+            if let address = token.connectURL { well(ConnectorWords.connectAddress, address, secret: false, id: "enroll-address") }
             Text(ConnectorWords.tokenIsCredential + " " + token.use)
                 .sailText(.small)
                 .foregroundStyle(Color(look.textTertiary))
@@ -175,15 +178,20 @@ struct RunnerTokenSheet: View {
         .accessibilityIdentifier("enroll-token-sheet")
     }
 
-    private func well(_ label: String, _ value: String, id: String) -> some View {
+    /// What a well shows: a secret covered while Sail is not in front.
+    static func shown(_ value: String, secret: Bool, phase: ScenePhase) -> String {
+        guard secret, phase != .active else { return value }
+        return String(repeating: "•", count: min(value.count, 24))
+    }
+
+    private func well(_ label: String, _ value: String, secret: Bool, id: String) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.xs) {
             Text(label).sailText(.small).foregroundStyle(Color(look.textSecondary))
             HStack(alignment: .center, spacing: Look.Space.s) {
-                Text(value)
+                Text(Self.shown(value, secret: secret, phase: scenePhase))
                     .sailMono(.code)
                     .foregroundStyle(Color(look.text))
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(id)
                 RowButton(copied == id ? ConnectorWords.copied : ConnectorWords.copy) {

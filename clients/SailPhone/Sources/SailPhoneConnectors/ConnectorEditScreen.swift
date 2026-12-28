@@ -29,6 +29,7 @@ struct ConnectorEditScreen: View {
     @State private var draft: ConnectorDraft?
     @State private var choosing: Choosing?
     @State private var asksLeave = false
+    @State private var asksReplace = false
     @State private var watcher = FormWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -64,6 +65,12 @@ struct ConnectorEditScreen: View {
             Text(ConnectorWords.leaveSaid)
         }
         .sheet(item: $choosing) { choosing in sheet(choosing) }
+        .confirmationDialog(draft?.notice ?? "", isPresented: $asksReplace, titleVisibility: .visible) {
+            Button(ConnectorWords.replace, role: .destructive) { send(replacing: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ConnectorWords.replaceAsk + " " + ConnectorWords.replaceSaid)
+        }
         .onAppear {
             guardTyped()
             if case .edit = mode, holds == nil { holds = ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.connectors.foundations) }
@@ -98,8 +105,12 @@ struct ConnectorEditScreen: View {
         return store.foundations.connectors?.value?.first { $0.id == id } ?? store.foundations.personalConnectors?.value?.first { $0.id == id }
     }
 
+    /// The connector as the store holds it: the form opens from it, and, open, takes in someone else's change (``ConnectorDraft/arrived(_:)``).
     private func arrive(_ connector: Connector?) {
-        guard draft == nil else { return }
+        guard draft == nil else {
+            if let connector { draft?.arrived(connector) }
+            return
+        }
         switch mode {
         case .edit:
             guard let connector else { return }
@@ -148,7 +159,9 @@ struct ConnectorEditScreen: View {
             }
         }
         .onPage(top: draft.editing == nil ? Look.Space.xl : Look.Space.s)
-        if draft.fields.count > 1 { fields(draft, binding: binding) }
+        .disabled(draft.step == .saving)
+        if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
+        if let notice = draft.notice { PageNote(words: notice, error: true).accessibilityIdentifier("connector-form-notice") }
         if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("connector-form-refused") }
     }
 
@@ -210,8 +223,13 @@ struct ConnectorEditScreen: View {
         }
     }
 
+    /// The check: past someone else's change to what the person changed too, asked first.
     private func save() {
-        guard var held = draft, let write = held.save() else { return }
+        if draft?.notice != nil { asksReplace = true } else { send(replacing: false) }
+    }
+
+    private func send(replacing: Bool) {
+        guard var held = draft, let write = held.save(replacing: replacing) else { return }
         draft = held
         Task {
             switch write {

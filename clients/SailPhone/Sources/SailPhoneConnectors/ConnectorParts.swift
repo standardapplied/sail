@@ -56,7 +56,7 @@ struct FormField: View {
             Text(label).sailText(.small).foregroundStyle(Color(look.textSecondary))
             Group {
                 if secret {
-                    SecureField(prompt, text: $text).textContentType(.password).sailMono(.code)
+                    SecureField(prompt, text: $text).sailMono(.code)
                 } else if mono {
                     TextField(prompt, text: $text, axis: .vertical).sailMono(.code)
                 } else {
@@ -207,17 +207,22 @@ final class FormWatcher: UnsavedWork {
     }
 }
 
-/// A credential copied for the person to paste on the machine it is for: allowed to the person's other devices (Universal Clipboard,
-/// so a Mac signed in to the same account can paste it), and gone from the pasteboard after ten minutes.
+/// A credential copied for the person to paste: on this phone alone (never Universal Clipboard, as the guided sign-in copies its code),
+/// gone from the pasteboard after ten minutes, and marked concealed and transient (the nspasteboard.org types) so clipboard managers
+/// neither show nor keep it.
 enum CredentialCopy {
     static let lasts: TimeInterval = 600
 
     @MainActor
     static func copy(_ words: String, now: Date = Date()) {
-        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: words]], options: options(now: now))
+        UIPasteboard.general.setItems([item(words)], options: options(now: now))
+    }
+
+    static func item(_ words: String) -> [String: Any] {
+        [UIPasteboard.typeAutomatic: words, "org.nspasteboard.ConcealedType": Data(), "org.nspasteboard.TransientType": Data()]
     }
 
     static func options(now: Date) -> [UIPasteboard.OptionsKey: Any] {
-        [.localOnly: false, .expirationDate: now.addingTimeInterval(lasts)]
+        [.localOnly: true, .expirationDate: now.addingTimeInterval(lasts)]
     }
 }

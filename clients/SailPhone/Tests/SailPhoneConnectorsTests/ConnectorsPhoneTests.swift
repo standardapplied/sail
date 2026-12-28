@@ -14,7 +14,7 @@ import UIKit
 private final class Provider: WebSignInPresenter {
     var cancels = 0
 
-    func present(_ page: URL, callbackScheme: String) async -> WebSignInEnd {
+    func present(_ page: URL, callbackScheme: String, sharesBrowser _: Bool) async -> WebSignInEnd {
         let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
         return URL(string: callbackScheme + "://oauth/callback?state=" + state + "&code=demo-code").map(WebSignInEnd.callback) ?? .cancelled
     }
@@ -46,12 +46,15 @@ private final class Provider: WebSignInPresenter {
         #expect(FoundationScreen.addSaid(.compute) == ConnectorWords.enrollMachine && FoundationScreen.addSaid(.connectors) == ConnectorWords.addConnector)
     }
 
-    /// A credential copied may reach the person's own Mac to be pasted there, and leaves the pasteboard after ten minutes.
-    @Test func aCredentialCopiedGoesToThePersonsDevicesAndEnds() throws {
+    /// A credential copied stays on this phone, leaves the pasteboard after ten minutes, and is marked concealed and transient, so
+    /// clipboard managers neither show nor keep it.
+    @Test func aCredentialCopiedStaysOnThePhoneHiddenAndEnds() throws {
         let now = Date(timeIntervalSince1970: 1_000)
         let options = CredentialCopy.options(now: now)
-        #expect(options[.localOnly] as? Bool == false)
+        #expect(options[.localOnly] as? Bool == true)
         #expect(options[.expirationDate] as? Date == now.addingTimeInterval(600))
+        let item = CredentialCopy.item("secret-value")
+        #expect(Set(item.keys) == [UIPasteboard.typeAutomatic, "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
     }
 
     @Test func aKeySetSaysSoAndNeverItsValue() throws {
@@ -85,7 +88,16 @@ private final class Provider: WebSignInPresenter {
         #expect(signIn.stage == .refused("OAuth token exchange failed for google_workspace (HTTP 400, invalid_grant)."))
     }
 
-    @Test func anEnrolledMachineIsListedAndItsTokenShownOnceOnly() async throws {
+    /// While Sail is not in front the token is covered (the app switcher's snapshot); its address is not a secret.
+    @Test func theTokenIsCoveredWhileSailIsNotInFront() {
+        let token = "sail_run_00000000000000000000000000000001"
+        let covered = RunnerTokenSheet.shown(token, secret: true, phase: .inactive) != token && RunnerTokenSheet.shown(token, secret: true, phase: .background) != token
+        #expect(covered)
+        #expect(RunnerTokenSheet.shown(token, secret: true, phase: .active) == token && RunnerTokenSheet.shown("wss://a", secret: false, phase: .background) == "wss://a")
+    }
+
+    /// The token is handed to its sheet alone: the form and the store hold none, and no second showing can come from them.
+    @Test func anEnrolledMachineIsListedAndItsTokenIsHeldOnlyByItsSheet() async throws {
         let session = await started()
         let holds = ConfigureHolds(store: session.store, kinds: [.runners])
         holds.appear()
@@ -98,8 +110,13 @@ private final class Provider: WebSignInPresenter {
         let answer = try #require(await session.store.enrollRunner(enroll))
         let landed = draft.enrolled(answer)
         let shown = try #require(landed)
-        #expect(shown.name == "Studio Mac" && shown.token.hasPrefix("sail_run_"))
+        let prefixed = shown.token.hasPrefix("sail_run_")
+        #expect(shown.name == "Studio Mac" && prefixed)
         #expect(session.store.foundations.runners?.value?.contains { $0.name == "Studio Mac" } == true)
+        let held = String(reflecting: draft).contains(shown.token) || String(reflecting: session.store.foundations).contains(shown.token)
+        #expect(!held, "only the sheet holds it")
+        let again = draft.enroll()
+        #expect(again == nil, "no second enrolment, so no second showing")
         holds.disappear()
     }
 

@@ -49,7 +49,9 @@ struct RunnerScreen: View {
                 case .reading: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.machines))
                 case let .failed(words, again):
                     ConfigureLack(title: FoundationWords.unread(FoundationWords.machines), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
-                case .gone: ConfigureLack(title: ConnectorWords.machineGone, words: ConnectorWords.machineGoneSaid)
+                case .gone:
+                    ConfigureLack(title: ConnectorWords.machineGone, words: ConnectorWords.machineGoneSaid)
+                    if let refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("runner-revoke-refused") }
                 case .shown: shown(page)
                 }
             }
@@ -63,6 +65,7 @@ struct RunnerScreen: View {
         } message: {
             Text(ConnectorWords.revokeSaid)
         }
+        .onChange(of: page.revocable) { _, revocable in if !revocable { asksRevoke = false } }
         .onChange(of: page.revocable, initial: true) { _, revocable in
             guard revocable, launch.asksRevoke, !launched else { return }
             launched = true
