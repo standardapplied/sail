@@ -42,7 +42,7 @@ struct MarkdownBlocks: View {
         }
 
         func sizeThatFits(_ proposal: ProposedViewSize, nsView stack: BlockStack, context _: Context) -> CGSize? {
-            let width = proposal.width ?? PageMeasure.widest
+            let width: Double = proposal.width.map { Double($0) } ?? PageMeasure.widest
             return CGSize(width: width, height: stack.fit(width))
         }
     }
