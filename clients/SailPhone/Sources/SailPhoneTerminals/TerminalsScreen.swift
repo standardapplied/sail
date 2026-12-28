@@ -20,7 +20,7 @@ struct TerminalsScreen: View {
     var body: some View {
         TerminalList(hub: hub, picking: $picking, open: show)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { newButton } }
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .task(id: hub.list.rows.count + 100 * hub.list.computers.count) {
                 guard !launched, !hub.list.computers.isEmpty else { return }
                 launched = true
@@ -119,7 +119,7 @@ struct TerminalList: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.surface))
+        .background(Color(look.ground))
         .alert("Rename terminal", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $draft)
             Button("Rename") { if let row = renaming { model.rename(row.id, to: draft) } }
@@ -180,7 +180,7 @@ struct TerminalList: View {
     }
 
     private func rowBackground(_ row: CloudTerminalsModel.Row) -> Color {
-        beside && shell?.path(of: .terminals).first == .terminal(row.id) ? Color(look.fillChosen) : Color(look.surface)
+        beside && shell?.path(of: .terminals).first == .terminal(row.id) ? Color(look.fillChosen) : Color(look.ground)
     }
 
     /// A terminal running a program asks first, as the Mac does; a bare shell closes at once.

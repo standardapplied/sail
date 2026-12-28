@@ -95,7 +95,7 @@ struct KnowledgeEditScreen: View {
         page
         .easesSteps(on: draft?.notice)
         .easesSteps(on: draft?.refusal)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)

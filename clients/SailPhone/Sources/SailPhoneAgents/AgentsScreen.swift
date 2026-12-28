@@ -55,7 +55,7 @@ struct AgentsScreen: View {
             if refused { reader.scrollTo(Self.pauseAllAnchor, anchor: .bottom) }
         }
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .barTitle(AgentWords.title)
         .refreshable { await feed.refresh() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {

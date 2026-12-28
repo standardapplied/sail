@@ -83,7 +83,7 @@ struct PlaceholderPage: View {
         .padding(Look.Space.xxl)
         .frame(maxWidth: Look.readableWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
     }
 }
 
@@ -119,6 +119,6 @@ struct SignInPlaceholder: View {
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: Look.readableWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
     }
 }

@@ -30,7 +30,7 @@ struct CompactShell<Screens: PhoneScreens>: View {
             let slide = DrawerSlide(width: DrawerSlide.width(in: proxy.size.width))
             ZStack(alignment: .leading) {
                 // The drawer's ground across the whole width: what shows round the card's corners, as the drawer is narrower.
-                Color(look.surface)
+                Color(look.ground)
                     .ignoresSafeArea()
                 DisplayCorner { corner = $0 }
                     .ignoresSafeArea()
@@ -111,7 +111,7 @@ private struct CardShadow: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(Color(look.surface))
+            .fill(Color(look.ground))
             .sailDepth(.raised)
             .ignoresSafeArea()
             .opacity(motion.progress)
@@ -127,7 +127,7 @@ private struct Veil: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        Color(look.surface)
+        Color(look.ground)
             .ignoresSafeArea()
             .opacity(DrawerSlide.veil(at: motion.progress))
             .allowsHitTesting(false)

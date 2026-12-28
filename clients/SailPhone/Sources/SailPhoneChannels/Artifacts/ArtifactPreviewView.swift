@@ -109,7 +109,7 @@ public struct ArtifactPreviewView: View {
         .overlay(alignment: .top) {
             if case let .arriving(part) = page { ArrivingBar(part: part) }
         }
-        .background(Color(look.surface))
+        .background(Color(look.ground))
         .barTitle(preview.row?.title.text ?? " ")
         .toolbar { bar(preview, page) }
         .onAppear { holds(for: session.store).appear() }

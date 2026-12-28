@@ -43,7 +43,7 @@ struct KeptChangesScreen: View {
             .easesSteps(on: Self.step(held))
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .pageHead(CheckpointWords.changedTitle, thread: pointName)
         .onAppear {
             hub.watch(session)

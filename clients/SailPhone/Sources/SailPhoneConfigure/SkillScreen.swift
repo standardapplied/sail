@@ -27,7 +27,7 @@ struct SkillScreen: View {
         Watching(session, .skills) { store in
             content(SkillPageModel(skill, read: store.foundations.skills, personal: store.foundations.personalSkills, now: Date()))
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .barTitle(ConfigurePlace.skill(skill).title)
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }

@@ -29,7 +29,7 @@ struct RecentScreen: View {
                 .padding(.vertical, Look.Space.s)
             }
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .barTitle(HomeWords.recent)
         .accessibilityIdentifier("recent-screen")
     }

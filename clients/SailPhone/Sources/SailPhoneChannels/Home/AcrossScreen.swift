@@ -194,7 +194,7 @@ struct AcrossScreen: View {
 
     var body: some View {
         content(feed?.facts ?? .reading)
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .barTitle(list.title)
             .task {
                 if feed == nil { feed = AcrossFeed(session: session, list: list) }

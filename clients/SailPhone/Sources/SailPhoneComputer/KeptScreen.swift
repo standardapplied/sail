@@ -53,7 +53,7 @@ struct KeptScreen: View {
             .easesSteps(on: visit.map { KeptStep($0.list) })
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .pageHead(CheckpointWords.title, thread: held.map { ThreadWords.title($0.title) })
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

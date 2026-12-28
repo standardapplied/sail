@@ -38,7 +38,7 @@ struct ConfigureScreen: View {
         Watching(session, Self.kinds) { store in
             content(ConfigurePanelModel(Self.facts(store, standing: standing())))
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .barTitle(FoundationWords.configure)
         .refreshable { session.store.readFoundationsAgain() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {

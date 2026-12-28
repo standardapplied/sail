@@ -26,7 +26,7 @@ struct EnvironmentScreen: View {
         Watching(session, [.environment, .connection, .threads]) { store in
             content(EnvironmentPageModel(Self.facts(store, channel: channel)))
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(FoundationWords.environment)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

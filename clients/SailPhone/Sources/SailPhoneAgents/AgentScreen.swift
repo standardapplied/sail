@@ -47,7 +47,7 @@ struct AgentScreen: View {
             }
             .padding(.bottom, Look.Space.xxl)
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(page?.name.isEmpty == false ? page?.name ?? "" : "Agent")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)

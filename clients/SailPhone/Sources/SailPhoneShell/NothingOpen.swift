@@ -12,6 +12,6 @@ public struct NothingOpen: View {
             .sailText(.body)
             .foregroundStyle(Color(look.textSecondary))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
     }
 }

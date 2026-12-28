@@ -137,7 +137,7 @@ public struct ChannelScreenView: View {
                 ChannelBoardView(session: session, channel: channel.id)
             }
         }
-        .background(Color(look.surface))
+        .background(Color(look.ground))
         .navigationTitle("# " + channel.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }

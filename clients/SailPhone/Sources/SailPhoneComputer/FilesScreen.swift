@@ -70,7 +70,7 @@ struct FilesScreen: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .refreshable { visit?.refreshChanges() }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .pageHead(title, thread: subtitle(held))
         .onChange(of: runs, initial: true) { _, runs in
             if runs { take() }

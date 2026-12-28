@@ -34,7 +34,7 @@ struct DrawerView<Recents: View>: View {
             DrawerFoot(me: me, settings: { model.openSettings() }, newThread: { model.select(.newThread(channel: nil)) })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
     }
 
     /// The company's places the drawer leads to, in order.

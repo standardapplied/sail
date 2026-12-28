@@ -153,7 +153,7 @@ public struct ConversationView: View {
             }
         }
         .animation(.snappy(duration: Look.Timing.fade), value: pin.following)
-        .background(Color(look.surface))
+        .background(Color(look.ground))
     }
 
     private func row(_ line: ThreadLine) -> some View {

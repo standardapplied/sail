@@ -25,7 +25,7 @@ struct LaunchScreen: View {
     var body: some View {
         let failure = app.session.flatMap(failure(of:))
         ZStack(alignment: Alignment(horizontal: .center, vertical: .mark)) {
-            Color(look.surface).ignoresSafeArea()
+            Color(look.ground).ignoresSafeArea()
             VStack(spacing: Look.Space.l) {
                 DrawingMark(side: Self.markSide, label: slow ? "\(Self.connecting), \(Self.waitsOn)" : Self.connecting, held: app.markHeld, still: failure != nil)
                     .alignmentGuide(.mark) { $0[VerticalAlignment.center] }

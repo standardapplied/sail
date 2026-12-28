@@ -75,7 +75,7 @@ public struct ChatThreadView: View {
                     }
                 }
                 .animation(.easeOut(duration: Look.Timing.panel), value: activity == nil)
-                .background(Color(look.surface))
+                .background(Color(look.ground))
                 .toastFloor()
             }
             .barGround()
@@ -91,7 +91,7 @@ public struct ChatThreadView: View {
                 .padding(.horizontal, Look.Space.l)
                 .padding(.top, ConversationMeasure.gap)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(Color(look.surface))
+                .background(Color(look.ground))
         } else {
             ConversationView(lines: lines, quiet: quiet, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
                 .transition(TouchLoader.arrival(arrived))

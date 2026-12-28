@@ -45,7 +45,7 @@ public struct WelcomeScreen: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .onChange(of: model.claims) { claimKeys() }
         .onChange(of: model.address) { model.addressEdited() }
         .onChange(of: focused) { selectDefault() }

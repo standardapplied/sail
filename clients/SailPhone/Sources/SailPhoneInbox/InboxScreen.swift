@@ -36,7 +36,7 @@ public struct InboxScreen: View {
 
     public var body: some View {
         InboxList(feed: feed)
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .onChange(of: beside, initial: true) { _, beside in feed.place(beside ? .split : .push) }
             .onChange(of: shell?.path(of: .inbox).first?.thread, initial: true) { _, open in feed.opened(thread: open) }
             .onChange(of: shell?.inboxOpenListAsked ?? 0, initial: true) { _, asked in feed.follow(openListAsked: asked) }
@@ -66,7 +66,7 @@ public struct InboxEmptyDetail: View {
         }
         .padding(Look.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
     }
 }
 

@@ -34,7 +34,7 @@ struct FoundationScreen: View {
         Watching(session, Self.watched(page)) { store in
             content(Self.drawn(page, store.foundations, finding: finding, channelNames: Self.channelNames(store)))
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .barTitle(page.title)
         .refreshable { session.store.readFoundationsAgain() }
         .onAppear { holds.appear() }

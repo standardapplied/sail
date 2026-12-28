@@ -61,7 +61,7 @@ struct KnowledgeFileScreen: View {
                 if let refusal { PageLine(words: refusal, error: true).padding(.bottom, Look.Space.s).accessibilityIdentifier("knowledge-file-refused") }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .sheet(isPresented: $renaming, onDismiss: seeTheirChange) {
                 if let file {
                     let typed = keptName ?? launch.renameTyped
@@ -169,7 +169,7 @@ struct KnowledgeFileScreen: View {
                 .padding(.horizontal, Look.Space.l)
                 .padding(.top, Look.Space.s)
                 .padding(.bottom, Look.Space.s)
-                .background(Color(look.surface).ignoresSafeArea())
+                .background(Color(look.ground).ignoresSafeArea())
                 .toastFloor()
                 .accessibilityIdentifier("knowledge-add-row")
         }

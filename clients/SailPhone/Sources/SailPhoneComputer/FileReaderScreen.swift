@@ -35,7 +35,7 @@ struct FileReaderScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .pageHead(path.leaf.shown, thread: folder)
         .toolbar {
             if let file = read?.file {

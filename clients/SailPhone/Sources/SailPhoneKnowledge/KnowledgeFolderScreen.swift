@@ -63,7 +63,7 @@ struct KnowledgeFolderScreen: View {
                     .toolbar { bar }
             }
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .touchMenuCard(isPresented: $menu) { card }

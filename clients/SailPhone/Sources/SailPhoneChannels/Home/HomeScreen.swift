@@ -41,7 +41,7 @@ struct HomeScreen: View {
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(atEnd ? .bottom : .top)
         .onScrollPhaseChange { _, phase in feed?.hold(phase != .idle) }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .toolbar { bar }
         .task(id: ObjectIdentifier(session)) { begin() }
         .onChange(of: onScreen) { _, shown in feed?.show(shown) }

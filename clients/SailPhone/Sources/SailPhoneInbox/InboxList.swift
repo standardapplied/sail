@@ -130,7 +130,7 @@ private struct Head: View {
             .padding(.horizontal, Look.Space.l)
             .padding(.top, Look.Space.s)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .background(Color(look.surface))
+            .background(Color(look.ground))
             .listRowInsets(EdgeInsets())
             .accessibilityAddTraits(.isHeader)
     }

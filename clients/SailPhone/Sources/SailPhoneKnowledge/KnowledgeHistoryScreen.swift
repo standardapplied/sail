@@ -50,7 +50,7 @@ struct KnowledgeHistoryScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .refreshable { await read?.reload() }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(KnowledgeWords.history)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { KnowledgeHead(title: KnowledgeWords.history, detail: name) }

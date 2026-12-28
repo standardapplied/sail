@@ -92,7 +92,7 @@ struct KnowledgeDiffScreen: View {
             guard let notice, launch.seesChange else { return }
             see(notice)
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar(name) }
@@ -118,7 +118,7 @@ struct KnowledgeDiffScreen: View {
                 .padding(.horizontal, Look.Space.l)
                 .padding(.top, Look.Space.xs)
                 .padding(.bottom, Look.Space.s)
-                .background(Color(look.surface))
+                .background(Color(look.ground))
         } else if let refusal = restore?.refusal {
             PageLine(words: refusal, error: true).padding(.bottom, Look.Space.s).accessibilityIdentifier("knowledge-restore-refused")
         }

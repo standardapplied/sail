@@ -117,7 +117,7 @@ private struct SearchPage: View {
                 )
                 .toastFloor()
             }
-            .background(Color(shows == .tiles ? look.panel : look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .easesSteps(on: shows)
             .navigationTitle(SearchWords.title)
             .toolbar(rootHasMenu ? .automatic : .hidden, for: .navigationBar)
@@ -131,7 +131,7 @@ private struct SearchPage: View {
                 content(shows)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .background(Color(look.surface).ignoresSafeArea())
+            .background(Color(look.ground).ignoresSafeArea())
             .barTitle(SearchWords.title)
             .toolbar(.hidden, for: .navigationBar)
         }

@@ -35,7 +35,7 @@ public struct ArtifactsScreenView: View {
         Watching(session, [.artifacts, .connection]) { store in
             content(store.artifactsScreen(thread: key))
         }
-        .background(Color(look.surface))
+        .background(Color(look.ground))
         .barTitle(ArtifactWords.title)
         .onAppear { listHold().appear() }
         .onDisappear { hold?.disappear() }

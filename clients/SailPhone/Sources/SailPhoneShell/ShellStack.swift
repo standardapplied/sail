@@ -47,7 +47,7 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
                         .toolbar(.hidden, for: .tabBar)
                 }
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
     }
 }
 

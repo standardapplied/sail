@@ -93,7 +93,7 @@ public struct NewThreadView: View {
                     model.start(sends)
                 }
         }
-        .background(Color(look.surface))
+        .background(Color(look.ground))
         .navigationTitle(NewThreadWords.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { NewThreadHead(channel: model.channelRow?.name) } }
@@ -117,7 +117,7 @@ public struct NewThreadView: View {
         }
         .id(restored)
         .disabled(busy)
-        .background(Color(look.surface))
+        .background(Color(look.ground))
     }
 
     /// A chip's sheet, with the keyboard put away first: it would stand over the sheet's list.

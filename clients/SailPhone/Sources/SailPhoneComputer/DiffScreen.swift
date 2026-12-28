@@ -68,7 +68,7 @@ struct DiffScreen: View {
         .safeAreaInset(edge: .bottom) {
             if Self.opens(held) { OpenFileFoot { shell?.push(.threadFile(thread: thread, path: Self.absolute(path, under: files.visit(thread).root).key)) } }
         }
-        .background(Color(look.surface).ignoresSafeArea())
+        .background(Color(look.ground).ignoresSafeArea())
         .pageHead(named.name, thread: named.folder.isEmpty ? FilesWords.title : named.folder)
         .onAppear {
             let read = diffs ?? hub.diffs(thread)
@@ -285,7 +285,7 @@ private struct OpenFileFoot: View {
             .padding(.horizontal, Look.Space.xl)
             .padding(.vertical, Look.Space.s)
             .frame(maxWidth: .infinity)
-            .background(Color(look.surface))
+            .background(Color(look.ground))
             .accessibilityIdentifier("diff-open-file")
     }
 }

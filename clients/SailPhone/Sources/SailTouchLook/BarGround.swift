@@ -17,7 +17,7 @@ private struct BarGround: ViewModifier {
         content.overlay(alignment: .top) {
             Color.clear
                 .frame(height: 0)
-                .background(Color(look.surface).ignoresSafeArea(edges: .top))
+                .background(Color(look.ground).ignoresSafeArea(edges: .top))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
