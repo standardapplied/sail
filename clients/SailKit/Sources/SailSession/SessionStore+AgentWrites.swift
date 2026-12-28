@@ -116,7 +116,12 @@ extension SessionStore {
 
     /// Makes a company agent (`POST /v1/routines`): its routine as the server answers it, or the server's refusal in its words.
     public func createAgent(_ fields: RoutineFields) async throws(SailError) -> RoutineSettings {
-        try await writing("new:" + (fields.slug ?? "")) { [client] () async throws(SailError) in try await client.send(try .createRoutine(fields)) }
+        try await writing("new:" + (fields.slug ?? "")) { [client] () async throws(SailError) in try await client.send(try .createRoutine(fields)).routine }
+    }
+
+    /// Company agent `id` (or its slug) read whole, once: a create whose answer was lost looks for what it may have made.
+    public func agentRoutine(_ id: String) async throws(SailError) -> RoutineSettings {
+        try await writing("read:" + id) { [client] () async throws(SailError) in try await client.send(.routine(id)) }
     }
 
     /// Changes company agent `id` by what `fields` sets alone (`PUT /v1/routines/{id}`): its owner or an admin alone may.

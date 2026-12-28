@@ -148,6 +148,28 @@ enum RoutineGoldens {
         #expect(made.trigger.kind == .known(.webhook) && made.trigger.hasWebhookSecret == true)
     }
 
+    /// WIRE's prose wraps a made routine and trigger (`{ routine|trigger, webhook_secret? }`); the recording is flat: both are read.
+    @Test func aMadeRoutineAndTriggerAreReadFlatAsRecordedAndWrappedAsWiresProseSaysThem() async throws {
+        let flat = try await served("routine-created").send(try .createRoutine(RoutineGoldens.created))
+        let created = try Exchange("routine-created", in: "wire")
+        let wrapped = try wrapping(created, under: "routine", keeping: ["schema_version"])
+        let read = try await SailClient(transport: RecordedServer([wrapped]), token: "tok").send(try .createRoutine(RoutineGoldens.created))
+        #expect(read == flat && read.routine.slug == "morning-triage")
+        let hook = try wrapping(try Exchange("routine-trigger-webhook-created", in: "wire"), under: "trigger", keeping: ["schema_version", "webhook_secret"])
+        let made = try await SailClient(transport: RecordedServer([hook]), token: "tok").send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.webhooked))
+        let recorded = try await served("routine-trigger-webhook-created").send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.webhooked))
+        #expect(made == recorded && made.secret?.revealed == "whsec_00000000000000000000000000000001")
+    }
+
+    /// `exchange`'s answer as WIRE's prose words it: its fields under `key`, but for `kept` beside them.
+    private func wrapping(_ exchange: Exchange, under key: String, keeping kept: Set<String>) throws -> Exchange {
+        let body = try #require(try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any])
+        let inner = body.filter { !kept.contains($0.key) }
+        var wrapped = try exchange.altered(at: [key], to: inner)
+        for name in inner.keys { wrapped = try wrapped.altered(at: [name], to: nil) }
+        return wrapped
+    }
+
     @Test func aTriggerOtherThanAWebhooksComesWithNoSecret() async throws {
         let made = try await served("routine-trigger-schedule-created").send(try .addTrigger(toRoutine: RoutineGoldens.routine, RoutineGoldens.scheduled))
         #expect(made.secret == nil && made.trigger.scheduleCron == "0 17 * * 5" && made.trigger.timezone == "America/Chicago")

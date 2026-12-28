@@ -263,6 +263,8 @@ public struct WebhookSecret: Codable, Equatable, Sendable, CustomStringConvertib
 }
 
 /// A trigger made (`201`, WIRE.md 4r, 4zzd AE2): the trigger as the server holds it, and a webhook's secret, which comes this once.
+/// The recorded answer is the trigger's own fields beside the secret; WIRE's prose names it `{ trigger, webhook_secret? }`: both are
+/// read, so a webhook made is never an answer this client cannot read, and its secret never lost to one.
 public struct TriggerMade: Codable, Equatable, Sendable {
     public let trigger: RoutineTrigger
     public let secret: WebhookSecret?
@@ -273,8 +275,9 @@ public struct TriggerMade: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: any Decoder) throws {
-        trigger = try RoutineTrigger(from: decoder)
-        secret = try decoder.container(keyedBy: Key.self).decodeIfPresent(WebhookSecret.self, forKey: .secret)
+        let fields = try decoder.container(keyedBy: Key.self)
+        trigger = try fields.contains(.trigger) ? fields.decode(RoutineTrigger.self, forKey: .trigger) : RoutineTrigger(from: decoder)
+        secret = try fields.decodeIfPresent(WebhookSecret.self, forKey: .secret)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -284,6 +287,7 @@ public struct TriggerMade: Codable, Equatable, Sendable {
     }
 
     private enum Key: String, CodingKey {
+        case trigger
         case secret = "webhook_secret"
     }
 }
@@ -345,16 +349,42 @@ private struct GrantAsked: Encodable {
     }
 }
 
-extension Endpoint where Response == RoutineSettings {
-    /// One visible routine whole, by id or slug (`GET /v1/routines/{id}`, WIRE.md 4zo S7).
-    public static func routine(_ id: String) -> Self {
-        Self(.get, Route.routines + [id])
+/// A routine made (`201`, WIRE.md 4p, 4zzd AE1): the routine as the server holds it. The recorded answer is the routine's own fields;
+/// WIRE's prose names it `{ routine, webhook_secret? }`: both are read, so a server that follows either never turns a create that
+/// landed into an answer this client cannot read. It is written back as recorded.
+public struct RoutineMade: Codable, Equatable, Sendable {
+    public let routine: RoutineSettings
+
+    public init(routine: RoutineSettings) {
+        self.routine = routine
     }
 
+    public init(from decoder: any Decoder) throws {
+        let wrapped = try decoder.container(keyedBy: Key.self)
+        routine = try wrapped.contains(.routine) ? wrapped.decode(RoutineSettings.self, forKey: .routine) : RoutineSettings(from: decoder)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try routine.encode(to: encoder)
+    }
+
+    private enum Key: String, CodingKey {
+        case routine
+    }
+}
+
+extension Endpoint where Response == RoutineMade {
     /// Makes a routine (`POST /v1/routines`, `201`): `slug`, `name`, `channel_id`, `trigger_kind` and `prompt` are required; a slug
     /// taken is `409`, a channel the caller is not an active member of `404`, a bad cron or budget `422`.
     public static func createRoutine(_ fields: RoutineFields) throws(SailError) -> Self {
         Self(.post, Route.routines, body: try SailJSON.encode(fields))
+    }
+}
+
+extension Endpoint where Response == RoutineSettings {
+    /// One visible routine whole, by id or slug (`GET /v1/routines/{id}`, WIRE.md 4zo S7).
+    public static func routine(_ id: String) -> Self {
+        Self(.get, Route.routines + [id])
     }
 
     /// Changes routine `id` (`PUT /v1/routines/{id}`): only what `fields` sets, the rest kept; its owner or an admin alone may (`403`).
