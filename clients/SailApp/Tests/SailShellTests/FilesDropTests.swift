@@ -82,13 +82,13 @@ import Testing
         #expect(asked.requests.isEmpty, "sent before the answer")
         panel.drop(files: ["/Users/me/other.txt"], into: "")
         #expect(panel.question === one && asked.requests.isEmpty, "a second drop went past the question")
-        one.cancel.performClick(nil)
+        Support.press(one.cancel)
         #expect(await Support.until { panel.question == nil } && asked.requests.isEmpty, "Stop sent the drop")
         let sources = ["/Users/me/report.pdf", "/Users/me/shots", "/Users/me/new.txt"]
         panel.drop(files: sources, into: "")
         let several = try #require(panel.question)
         #expect(several.title.stringValue == "2 items are already in dock." && several.body.stringValue == "Keep both adds them under new names.")
-        several.confirm.performClick(nil)
+        Support.press(several.confirm)
         #expect(await Support.until { asked.requests.count == 1 } && panel.question == nil)
         #expect(asked.requests.first?.sources == sources && asked.requests.first?.folder == FileName(Self.root))
     }
@@ -156,7 +156,7 @@ import Testing
         #expect(panel.refused == nil && panel.landing(nil) == nil && panel.landing(docs.key) == nil, "a row is a drag's target while a question is up")
         panel.drop(files: ["/Users/me/other.txt"], into: "")
         #expect(asked.requests.isEmpty && panel.question === question && panel.refused == "Answer the question, then drop again.", "said: \(panel.refused ?? "nothing")")
-        question.confirm.performClick(nil)
+        Support.press(question.confirm)
         #expect(await Support.until { asked.requests.count == 1 } && asked.requests.first?.sources == ["/Users/me/report.pdf"])
         #expect(panel.landing(nil) == "")
     }

@@ -329,13 +329,13 @@ import Testing
         #expect(sheet.title.stringValue == "Delete src and everything in it?" && sheet.body.stringValue == "This cannot be undone.")
         #expect(sheet.confirm.kind == .destructivePrimary && sheet.confirm.title == "Delete" && sheet.cancel.isDefault && !sheet.confirm.isDefault, "Return would delete")
         #expect(played.changes.isEmpty, "deleted before the answer")
-        sheet.cancel.performClick(nil)
+        Support.press(sheet.cancel)
         #expect(await Support.until(5) { panel.question == nil } && played.changes.isEmpty, "Cancel deleted")
         panel.list.selectRowIndexes(IndexSet([1, 2]), byExtendingSelection: false)
         panel.deleteFiles(nil)
         let several = try #require(panel.question)
         #expect(several.title.stringValue == "Delete 2 items?")
-        several.confirm.performClick(nil)
+        Support.press(several.confirm)
         try #require(await Support.until(5) { played.changes.count == 2 })
         let first = played.changes[0].id, second = played.changes[1].id
         #expect(played.changes.map(\.frame) == [.filesRemove(id: first, path: FileName(Self.root + "/a.ts")), .filesRemove(id: second, path: FileName(Self.root + "/b.ts"))])
@@ -352,7 +352,7 @@ import Testing
         panel.deleteFiles(nil)
         let sheet = try #require(panel.question)
         #expect(sheet.body.stringValue == "This cannot be undone. tide.ts has unsaved changes; they stay in its pane.")
-        sheet.cancel.performClick(nil)
+        Support.press(sheet.cancel)
         #expect(played.changes.isEmpty && panel.unsaved == FileName(Self.root + "/src/tide.ts"))
     }
 
@@ -405,7 +405,7 @@ import Testing
         panel.deleteFiles(nil)
         let sheet = try #require(panel.question)
         #expect(sheet.title.stringValue == "Delete src and everything in it?")
-        sheet.confirm.performClick(nil)
+        Support.press(sheet.confirm)
         try #require(await Support.until(5) { !played.changes.isEmpty })
         #expect(played.changes.map(\.frame) == [.filesRemove(id: played.changes[0].id, path: FileName(src))], "\(played.changes.map(\.frame))")
     }
@@ -486,7 +486,7 @@ import Testing
         let sheet = try #require(panel.question)
         panel.look = .dark
         #expect(sheet.look == .dark, "the delete question kept the look it opened in")
-        sheet.cancel.performClick(nil)
+        Support.press(sheet.cancel)
         let second = try Played([Self.file("README.md")])
         second.panel.newFile(nil)
         let field = try #require(second.panel.nameRow)

@@ -82,10 +82,6 @@ import Testing
         line.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
     }
 
-    static func press(_ button: NSButton) {
-        _ = button.sendAction(button.action, to: button.target)
-    }
-
     // MARK: One toast
 
     @Test func itsStateSaysWhatItShows() throws {
@@ -189,8 +185,8 @@ import Testing
         var pressed: [String] = []
         toast.onAction = { pressed.append("action") }
         toast.onClose = { pressed.append("close") }
-        Self.press(toast.action)
-        Self.press(toast.close)
+        ControlsTests.press(toast.action)
+        ControlsTests.press(toast.close)
         #expect(pressed == ["action", "close"])
     }
 
@@ -474,8 +470,8 @@ import Testing
         #expect(stage.stack.hitTest(at) != nil)
         stage.show([])
         #expect(toast.superview === stage.stack && stage.stack.hitTest(at) == nil, "a click on a toast fading out reaches \(String(describing: stage.stack.hitTest(at)))")
-        Self.press(toast.action)
-        Self.press(toast.close)
+        ControlsTests.press(toast.action)
+        ControlsTests.press(toast.close)
         #expect(stage.told.isEmpty, "a button of a toast fading out told \(stage.told)")
     }
 
@@ -494,9 +490,9 @@ import Testing
     @Test func itsButtonsTellWhichItemsWasPressed() {
         let stage = Stage()
         stage.show([Self.failed, Self.working], from: 7)
-        Self.press(stage.stack.toasts[1].action)
-        Self.press(stage.stack.toasts[0].action)
-        Self.press(stage.stack.toasts[0].close)
+        ControlsTests.press(stage.stack.toasts[1].action)
+        ControlsTests.press(stage.stack.toasts[0].action)
+        ControlsTests.press(stage.stack.toasts[0].close)
         #expect(stage.told == ["action 8", "action 7", "close 7"])
     }
 

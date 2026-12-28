@@ -119,7 +119,7 @@ import Testing
         #expect(!pane.isHidden && panel.isHidden && pane.covering && pane.frame == files.bounds && pane.header.showBehind.title == ThreadWords.showFiles)
         #expect(KeyHolder.isFirst(pane.keyView) || bench.window.firstResponder === pane.keyView)
         pane.editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
-        pane.header.showBehind.performClick(nil)
+        Support.press(pane.header.showBehind)
         #expect(pane.isHidden && !panel.isHidden && bench.window.firstResponder === panel.list && pane.unsaved && stage.pane === pane)
         #expect(panel.openFile(FileName(Self.readme)))
         #expect(stage.pane === pane && !pane.isHidden && panel.isHidden && pane.unsaved)
@@ -260,7 +260,7 @@ import Testing
     /// The button titled `title` of the question over the window.
     static func answer(_ title: String, in bench: Bench) throws {
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
-        try #require(Self.button(title, in: sheet.contentView)).performClick(nil)
+        Support.press(try #require(Self.button(title, in: sheet.contentView)))
     }
 
     static func button(_ title: String, in view: NSView?) -> NSButton? {

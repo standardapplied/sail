@@ -328,13 +328,13 @@ import Testing
         Hover.put(over: card, false)
         card.chosen = true
         #expect(ControlsTests.tells(fill(), ControlsTests.swatch(canvas, [NSColor(look.fillChosen)], scale: 2), from: bare), "\(name): chosen")
-        card.performClick(nil)
+        ControlsTests.press(card)
         #expect(presses.count == 1)
         card.chosen = false
         card.isEnabled = false
         Hover.put(over: card, true)
         #expect(card.drawnState.pending && fill().near(bare) && card.glyph.alphaValue == CGFloat(Look.dim), "\(name): disabled")
-        card.performClick(nil)
+        ControlsTests.press(card)
         #expect(presses.count == 1, "a disabled card was pressed")
     }
 
@@ -391,11 +391,11 @@ import Testing
         card.frame = NSRect(x: 0, y: 0, width: 420, height: card.height(at: 420))
         card.layoutSubtreeIfNeeded()
         #expect(card.buttons.map(\.title) == ["Allow", "Always Allow", "Don’t allow"] && card.sentence.isHidden)
-        card.buttons[2].performClick(nil)
+        ControlsTests.press(card.buttons[2])
         #expect(answered == [.deny(nil)])
         card.show(.sending(.allow))
         #expect(card.buttons.map(\.held) == [true, false, false] && card.buttons.map(\.isEnabled) == [true, false, false])
-        card.buttons[0].performClick(nil)
+        ControlsTests.press(card.buttons[0])
         #expect(answered == [.deny(nil)], "a second answer went while the first was on its way")
         card.show(.answered("Ada allowed it."))
         #expect(card.buttons.allSatisfy(\.isHidden) && !card.sentence.isHidden)

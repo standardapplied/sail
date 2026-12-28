@@ -202,13 +202,13 @@ import Testing
         #expect(button.accessibilityLabel() == "Starting, busy")
         button.layoutSubtreeIfNeeded()
         #expect(!button.spinner.layer.isHidden)
-        button.performClick(nil)
+        ControlsTests.press(button)
         _ = button.accessibilityPerformPress()
         #expect(presses.count == 0, "a press reached the action in flight")
         button.fly(nil)
         button.layoutSubtreeIfNeeded()
         #expect(button.spinner.layer.isHidden && button.accessibilityLabel() == "Start and Open")
-        button.performClick(nil)
+        ControlsTests.press(button)
         _ = button.accessibilityPerformPress()
         #expect(presses.count == 2)
     }
@@ -343,6 +343,16 @@ import Testing
             #expect(near(laid, wanted), "\(state): the Open is laid out at \(laid), a fresh row's at \(wanted)")
         }
         #expect(Set(widths).count > 1, "the Open's width does not change with each state: \(widths)")
+    }
+
+    /// `button` pressed as a click presses it, an enabled button's action sent, with none of AppKit's
+    /// own click handling (`performClick`, a mouse-down's tracking). That asks AppKit for the next
+    /// event, which starts its event thread pulling the window server's events, and from then on each
+    /// one it pulls signals the main thread by stopping the main run loop: with no `NSApp.run` under a
+    /// test, that ends Swift's asynchronous `main` and the suite's process mid-run (#499).
+    static func press(_ button: NSButton) {
+        guard button.isEnabled else { return }
+        _ = button.sendAction(button.action, to: button.target)
     }
 
     /// A pointer event in the window at `point` of `view`.
@@ -1029,7 +1039,7 @@ import Testing
         let chip = try #require(InlineCode.washes(in: said.text).last?.box), icon = said.copyControl.frame
         #expect(abs(icon.midY - chip.midY) < 0.5 && icon.minX >= chip.maxX + 2 && icon.minX <= chip.maxX + 2 * SaidText.copyGap, "the icon at \(icon), the chip at \(chip)")
         #expect(abs(said.frame.height - said.text.fit(Double(said.frame.width))) < 0.5, "the icon took a row of its own: \(said.frame)")
-        said.copyControl.performClick(nil)
+        ControlsTests.press(said.copyControl)
         #expect(pasteboard.string(forType: .string) == "kill 42284" && said.copyControl.icon == .check)
         let named = Banner(.error, title: "The folder `a` b`c was not found.", look: .light)
         named.frame = NSRect(x: 0, y: 0, width: 420, height: 120)

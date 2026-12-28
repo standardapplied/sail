@@ -61,7 +61,7 @@ import Testing
         bench.view.header.onClose()
         let sheet = try #require(bench.window.attachedSheet, "Close asked nothing")
         #expect(ThreadFilesTests.says("Close this terminal?", in: sheet.contentView))
-        try #require(ThreadFilesTests.button("Close", in: sheet.contentView)).performClick(nil)
+        Support.press(try #require(ThreadFilesTests.button("Close", in: sheet.contentView)))
         #expect(await Support.until(10) { bench.view.model.terminals.isEmpty }, "the terminal never went: \(bench.view.model.terminals)")
     }
 

@@ -211,7 +211,7 @@ import Testing
         #expect(row.facts == .mine(by: "Ada Lovelace", at: "just now", text: "Ready.", sending: .unconfirmed, grouped: true) && row.reason?.string == "Not known whether it was sent.")
         #expect(bench.view.pane.said.last == "Ready., not confirmed")
         let again = try #require(row.again)
-        again.performClick(nil)
+        Support.press(again)
         let retried = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
         #expect(try object(retried.request.body)["client_id"] as? String == id.rawValue)
         retried.answer(try Wire.answer("refusal-client-id-reused", seq: 9))
@@ -336,7 +336,7 @@ import Testing
         #expect(card.facts.about == "Claude Code, for Ada Lovelace · wants to run a command" && card.facts.state == .open && card.buttons.map(\.title) == ["Allow", "Don’t allow"])
         bench.view.pane.composer.text = "Go on."
         #expect(bench.view.pane.composer.send.kind == .secondary, "Allow is the one primary while the ask waits")
-        try #require(card.buttons.first).performClick(nil)
+        Support.press(try #require(card.buttons.first))
         let answer = try await bench.asked("POST /v1/threads/\(Self.asking)/messages/\(Self.asking)%2E2:answer")
         #expect(card.facts.state == .sending(.allow) && card.buttons.first?.held == true && card.buttons.last?.isEnabled == false)
         answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 27))
@@ -362,7 +362,7 @@ import Testing
         try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
         try await Self.open(bench, Self.asking, thread: "thread-ask-open", messages: "thread-messages-ask", at: 23, Self.askOpen)
         let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
-        try #require(card.buttons.first).performClick(nil)
+        Support.press(try #require(card.buttons.first))
         try await bench.asked("POST /v1/threads/\(Self.asking)/messages/\(Self.asking)%2E2:answer").answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 27))
         await bench.until { bench.store.refusals[Self.theAsk] != nil }
         #expect(card.facts.state == .open, "\(card.facts.state)")
@@ -557,7 +557,7 @@ import Testing
         bench.view.channelsPanel.choose(Self.asking)
         let card = try Self.view(bench, .message(Self.theAsk), as: AskCard.self)
         #expect(!card.facts.answerable && card.buttons.allSatisfy { !$0.isEnabled })
-        try #require(card.buttons.first).performClick(nil)
+        Support.press(try #require(card.buttons.first))
         #expect(bench.store.answering.isEmpty)
         try await bench.asked("GET /v1/threads/\(Self.asking)").answer(try Wire.answer("thread-ask-open", seq: 23))
         try await bench.asked("GET /v1/threads/\(Self.asking)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, Self.askOpen))
@@ -855,7 +855,7 @@ import Testing
         bench.view.pane.conversation.onTop()
         await Self.settle()
         #expect(bench.desk.requests.withLock { $0 }.filter { $0 == older }.count == 1 && bench.desk.asked.count == 0, "the failed page was asked again")
-        try #require(bench.view.pane.banner?.action).performClick(nil)
+        Support.press(try #require(bench.view.pane.banner?.action))
         _ = try await bench.asked(older)
     }
 
@@ -870,7 +870,7 @@ import Testing
         let banner = try #require(bench.view.pane.banner)
         bench.view.pane.composer.text = "Hello?"
         #expect(bench.view.pane.conversation.lines == lines && !bench.view.pane.conversation.isHidden && !bench.view.pane.composer.send.isEnabled)
-        try #require(banner.action).performClick(nil)
+        Support.press(try #require(banner.action))
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
     }
 

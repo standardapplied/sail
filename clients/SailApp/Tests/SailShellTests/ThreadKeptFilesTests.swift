@@ -303,7 +303,7 @@ import Testing
         #expect(await Support.until(5) { window.attachedSheet != nil }, "no question was asked")
         let sheet = try #require(window.attachedSheet)
         #expect(Files.button("Cancel", in: sheet.contentView) != nil)
-        try #require(Files.button("Cancel", in: sheet.contentView)).performClick(nil)
+        Support.press(try #require(Files.button("Cancel", in: sheet.contentView)))
         #expect(await Support.until { window.attachedSheet == nil } && pane.unsaved && shell.flow.standing != nil)
     }
 }

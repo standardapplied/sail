@@ -104,7 +104,7 @@ import Testing
         let few = (0 ..< 60).map { Self.tile("\($0)") }
         view.show(.columns([BoardColumnFacts(id: "ready", title: "Ready", tiles: few, more: true, asks: true)] + facts.dropFirst(), failed: nil), chosen: nil)
         #expect(ready.tiles.count == 60)
-        ready.more.performClick(nil)
+        ControlsTests.press(ready.more)
         #expect(asked == 1, "all drawn, Show More asks for the next page")
         view.show(.columns([BoardColumnFacts(id: "ready", title: "Ready", tiles: few)] + facts.dropFirst(), failed: nil), chosen: nil)
         #expect(ready.more.isHidden && view.said.first?.hasPrefix("Ready 60: ") == true)
@@ -203,7 +203,7 @@ import Testing
         view.onAgain = { again.append($0) }
         view.onDiscard = { discarded.append($0) }
         let tile = try #require(view.tile("a"))
-        tile.card.performClick(nil)
+        ControlsTests.press(tile.card)
         #expect(opened == ["a"])
         let menu = try #require(tile.card.menu)
         #expect(menu.items.map(\.title) == ["Claim", "Move to Done"] && tile.more.menu === menu)
@@ -219,11 +219,11 @@ import Testing
         let refused = try #require(tile.note)
         #expect(refused.tone == .error && refused.action?.title == "Discard" && near(refused.frame.minY, tile.card.frame.maxY + BoardMeasure.cardGap))
         #expect(near(tile.frame.height, tile.card.frame.height + BoardMeasure.cardGap + refused.frame.height))
-        refused.action?.performClick(nil)
+        ControlsTests.press(try #require(refused.action))
         view.show(.columns([BoardColumnFacts(id: "ready", title: "Ready", tiles: [Self.tile("a", outcome: .unconfirmed)])], failed: nil), chosen: nil)
         let unknown = try #require(tile.note)
         #expect(unknown.tone == .warning && unknown.action?.title == "Ask again")
-        unknown.action?.performClick(nil)
+        ControlsTests.press(try #require(unknown.action))
         #expect(discarded == ["a"] && again == ["a"])
     }
 

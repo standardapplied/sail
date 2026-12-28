@@ -1362,7 +1362,8 @@ import Testing
 
     /// An icon-only button's tooltip: not at once, shown once the pointer has rested on the
     /// button's box for the style's delay, under the button, saying its label; gone when the
-    /// pointer leaves, and as a press acts.
+    /// pointer leaves, and as a press acts. The drive's kit-the-more-click step clicks ⋯ for real,
+    /// its chip showing.
     @Test func anIconButtonsTooltipShowsAfterItsRestAndGoes() throws {
         let clock = TipClock()
         defer { clock.restore() }
@@ -1390,10 +1391,7 @@ import Testing
         button.action = #selector(Presses.press(_:))
         hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: middle, in: button))
         #expect(tooltip.isShown, "right after the last went, it waited again")
-        // A press here goes through performClick, not a mouse-down sent through the window:
-        // NSButton's own tracking runs a nested event loop, and with it the test process ended
-        // without a result. The drive's kit-the-more-click step clicks ⋯ for real, its chip showing.
-        button.performClick(nil)
+        ControlsTests.press(button)
         #expect(presses.count == 1 && !tooltip.isShown, "a click pressed the button \(presses.count) times and left the chip shown: \(tooltip.isShown)")
     }
 

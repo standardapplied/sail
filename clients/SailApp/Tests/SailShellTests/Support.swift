@@ -45,9 +45,13 @@ enum Support {
         return defaults
     }
 
-    /// `button` pressed as its click would press it, its action sent, with none of AppKit's own
-    /// click handling, which ends a suite's process with no `NSApp.run` under it (#499).
+    /// `button` pressed as a click presses it, an enabled button's action sent, with none of AppKit's
+    /// own click handling (`performClick`, a mouse-down's tracking). That asks AppKit for the next
+    /// event, which starts its event thread pulling the window server's events, and from then on each
+    /// one it pulls signals the main thread by stopping the main run loop: with no `NSApp.run` under a
+    /// test, that ends Swift's asynchronous `main` and the suite's process mid-run (#499).
     static func press(_ button: NSButton) {
+        guard button.isEnabled else { return }
         _ = button.sendAction(button.action, to: button.target)
     }
 

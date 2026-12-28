@@ -185,7 +185,7 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         let refused = try #require(try Self.tile(bench, Self.wireTests).note)
         #expect(refused.tone == .error && refused.action?.title == ThreadWords.discard)
-        refused.action?.performClick(nil)
+        Support.press(try #require(refused.action))
         await bench.until { bench.store.taskWrites.isEmpty }
         #expect(try Self.tile(bench, Self.wireTests).note == nil)
         try Self.choose("Move to Done", on: Self.wireTests, bench)
@@ -195,7 +195,7 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         let unknown = try #require(try Self.tile(bench, Self.wireTests).note)
         #expect(unknown.tone == .warning && unknown.action?.title == ThreadWords.askAgain)
-        unknown.action?.performClick(nil)
+        Support.press(try #require(unknown.action))
         let again = try await bench.asked("PUT /v1/threads/\(Self.wireTests)/task")
         #expect(again.request.body == move.request.body)
         again.answer(try Self.thread("task-changed", Self.wireTests, "Wire tests", task: Self.task("done", accountable: Self.bob), seq: 7))
@@ -232,12 +232,12 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         #expect(Self.said(bench) == ["Ready: Wire tests · Unclaimed; Show more", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
         #expect(bench.desk.asked.count == 0, "nothing asks for the next page by itself")
-        try #require(bench.view.board.board.columns.first).more.performClick(nil)
+        Support.press(try #require(bench.view.board.board.columns.first).more)
         try await bench.asked(page).reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.view.board.board.banner != nil }
         bench.view.board.show()
         #expect(bench.desk.asked.count == 0, "a failed page is not asked again by itself")
-        try #require(bench.view.board.board.banner?.action).performClick(nil)
+        Support.press(try #require(bench.view.board.board.banner?.action))
         let cards = [try Self.card(Self.shipBoard, "Ship board", "done")]
         try await bench.asked(page).answer(try Wire.answer("board-next-page", seq: 5) { $0["cards"] = cards })
         await bench.until { Self.said(bench) == ["Ready 1: Wire tests · Unclaimed", "In progress 0", "In review 0", "Done 1: Ship board · Unclaimed"] }
@@ -252,7 +252,7 @@ import Testing
         #expect(Self.said(bench) == ["Needs you: Wire tests · Ready", "Ready: Show more", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
         #expect(bench.view.board.board.columns.first?.head?.glyph == .waitsOnYou, "Needs you's head leads with a wait on the person")
         #expect(bench.view.board.board.tile(Self.wireTests)?.card.glyph.status == Status(.needsYou, said: "Needs you"), "its card carries its agent's needs you")
-        try #require(bench.view.board.board.columns.dropFirst().first).more.performClick(nil)
+        Support.press(try #require(bench.view.board.board.columns.dropFirst().first).more)
         try await bench.asked("GET /v1/channels/\(Wire.channel)/board?before=MjU&limit=50").reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.view.board.board.banner != nil }
         #expect(bench.view.pick(.threads) && bench.view.pick(.board))
@@ -265,7 +265,7 @@ import Testing
     @Test func aCardOpensItsThreadInTheThreads() async throws {
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Wire.thread, "Launch checklist", "ready")])
-        try Self.tile(bench, Wire.thread).card.performClick(nil)
+        Support.press(try Self.tile(bench, Wire.thread).card)
         #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.model.chosen == .threads && bench.store.openThread == Wire.thread)
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7) { $0["task"] = Self.task("ready") })
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
@@ -307,7 +307,7 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         let note = try #require(bench.view.pane.taskNote)
         #expect(note.tone == .error && note.action?.title == ThreadWords.discard && note.frame.minY >= HeaderMeasure.height)
-        note.action?.performClick(nil)
+        Support.press(try #require(note.action))
         await bench.until { bench.view.pane.taskNote == nil }
     }
 
@@ -353,7 +353,7 @@ import Testing
             body["next"] = nil
         })
         await bench.until { Self.said(bench) != ["reading"] }
-        try Self.tile(bench, Self.shipBoard).card.performClick(nil)
+        Support.press(try Self.tile(bench, Self.shipBoard).card)
         #expect(bench.store.openThread == Self.shipBoard && bench.view.part == .threads)
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(marks() == before, "the thread let go was marked read: \(bench.desk.requests.withLock { $0 })")

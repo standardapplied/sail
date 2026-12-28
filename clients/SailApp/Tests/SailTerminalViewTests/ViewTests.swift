@@ -1086,17 +1086,23 @@ import Testing
         #expect(read >= 10)
     }
 
-    /// No unit test posts an event to the app's queue: with no `NSApp.run` under a test, a posted
-    /// event stopped the main run loop and ended the suite's process; posting is the drive's.
-    @Test func noUnitTestPostsAnEventToTheAppsQueue() throws {
+    /// No unit test posts an event to the app's queue or presses a button through AppKit's own click
+    /// (`performClick`, which asks AppKit for the next event and so starts its event thread pulling
+    /// the window server's events, each of which then stops the main run loop to wake the main
+    /// thread): with no `NSApp.run` under a test, either stopped the main run loop and ended the
+    /// suite's process. A test presses with its target's `press`; posting and real clicks are the drive's.
+    @Test func noUnitTestPostsAnEventOrClicksThroughAppKit() throws {
         let tests = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let banned = [("postEvent" + "(", "posts an event to the app's queue"), ("performClick" + "(", "presses a button through AppKit's own click")]
         var read = 0
         for target in try FileManager.default.contentsOfDirectory(atPath: tests.path) where target.hasSuffix("Tests") {
             let directory = tests.appending(path: target)
             for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") {
                 let text = try String(contentsOf: directory.appending(path: name), encoding: .utf8)
                 read += 1
-                #expect(!text.contains("postEvent" + "("), "\(target)/\(name) posts an event to the app's queue: that is the drive's")
+                for (call, does) in banned {
+                    #expect(!text.contains(call), "\(target)/\(name) \(does): that is the drive's")
+                }
             }
         }
         #expect(read >= 20)

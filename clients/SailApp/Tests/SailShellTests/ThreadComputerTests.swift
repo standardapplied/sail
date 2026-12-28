@@ -73,7 +73,7 @@ import Testing
     /// The drawer in front closed by its Close, or every drawer by its Back where it stands in the conversation's place.
     static func close(_ bench: Bench) throws {
         let side = try #require(Self.side(bench))
-        (side.inPlace ? side.back : side.close).performClick(nil)
+        Support.press(side.inPlace ? side.back : side.close)
     }
 
     /// What the drawer in front says in its place, and its title.
@@ -693,7 +693,7 @@ import Testing
         let note = try #require(pane.taskNote), side = try #require(Self.side(bench))
         #expect(Self.inPlace(bench) && note.frame.minY >= ThreadHeaderMeasure.height && side.frame.minY >= note.frame.maxY, "the note \(note.frame), the pane's header \(side.frame)")
         #expect(terminal.frame.minY >= side.frame.maxY - 0.5 && terminal.frame.intersection(note.frame).height < 0.5)
-        note.action?.performClick(nil)
+        Support.press(try #require(note.action))
         await bench.until { pane.taskNote == nil }
         bench.view.layoutSubtreeIfNeeded()
         #expect(side.frame.minY == ThreadHeaderMeasure.height && terminal.frame.minY == 2 * ThreadHeaderMeasure.height)
@@ -1173,14 +1173,14 @@ import Testing
         let tickets = Self.requests(bench).filter { $0 == Self.ticket }.count, expand = try #require(pane.drawerHeaders[.terminal]?.expand)
         view.layoutSubtreeIfNeeded()
         #expect(pane.focusComposer() && pane.expands == (true, false))
-        expand.performClick(nil)
+        Support.press(expand)
         view.layoutSubtreeIfNeeded()
         let canvas = view.bounds
         #expect(pane.expanded && pane.expands == (true, true) && view.header?.isHidden == true)
         #expect(pane.frame == canvas && terminal.frame == pane.bounds.divided(atDistance: ThreadHeaderMeasure.height, from: .minYEdge).remainder && !terminal.isHidden)
         #expect(pane.conversation.isHidden && pane.composer.isHidden && pane.header?.isHidden == true && pane.drawerHeaders[.terminal]?.expanded == true && pane.dividers[.terminal]?.isHidden == true)
         #expect(bench.window.firstResponder === terminal.pane?.terminal && pane.computer?.terminal === terminal && Self.requests(bench).filter { $0 == Self.ticket }.count == tickets)
-        expand.performClick(nil)
+        Support.press(expand)
         view.layoutSubtreeIfNeeded()
         #expect(!pane.expanded && view.header?.isHidden == true && pane.header?.isHidden == false && !pane.conversation.isHidden)
         #expect(KeyHolder.isFirst(pane.composer.field), "Collapse left the keys with \(String(describing: bench.window.firstResponder))")
@@ -1303,7 +1303,7 @@ import Testing
         await bench.until { confirm.isEnabled }
         let listed = try #require(bench.view.pane.deleting?.asked.list.words.stringValue)
         #expect(listed.hasPrefix("Deleting it loses this work:\n\nworkspace/app\n2 uncommitted changes\nsrc/upload.ts\nsrc/upload.test.ts\n"))
-        try #require(ThreadFilesTests.button("Cancel", in: sheet.contentView)).performClick(nil)
+        Support.press(try #require(ThreadFilesTests.button("Cancel", in: sheet.contentView)))
         #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.store.computerLook == nil && bench.view.pane.deleting == nil && !Self.requests(bench).contains(Self.delete), "Cancel deleted nothing")
 
@@ -1312,7 +1312,7 @@ import Testing
         let again = try #require(bench.window.attachedSheet)
         let deleting = try #require(ThreadFilesTests.button("Delete sandbox", in: again.contentView))
         await bench.until { deleting.isEnabled }
-        deleting.performClick(nil)
+        Support.press(deleting)
         let delete = try await bench.asked(Self.delete)
         let body = try JSONSerialization.jsonObject(with: delete.request.body ?? Data()) as? [String: String]
         #expect(body == ["confirm": "3e4322307d4994c99db1a4a2b26c2767536778519f14f30d96c7431fc269b9c5"] && bench.store.computerLook == nil)
@@ -1358,8 +1358,7 @@ import Testing
     }
 
     /// Delete sandbox confirmed over a look while the store no longer asks the server, which sends nothing: the look is let go and
-    /// the connection's word is said under the header line, until Discard. Discard is sent its action rather than pressed: here,
-    /// `performClick` of a button whose action takes its own banner away ends the test process's main run loop.
+    /// the connection's word is said under the header line, until Discard.
     @Test func aDeleteConfirmedOnceSailNoLongerAsksSaysTheConnectionsWord() async throws {
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped", "since": "2026-11-27T09:00:00.000Z"])
@@ -1371,13 +1370,12 @@ import Testing
         bench.store.onChange = { _ in }
         bench.store.stop()
         bench.store.onChange = drawn
-        asked.sheet.confirm.performClick(nil)
+        Support.press(asked.sheet.confirm)
         #expect(await Support.until { bench.window.attachedSheet == nil }, "Delete sandbox, pressed as the store stopped before that was drawn, did not end the sheet")
         let note = try #require(bench.view.pane.taskNote)
         #expect(note.accessibilityLabel() == "The sandbox was not deleted: signed out" && note.action?.title == ThreadWords.discard)
         #expect(bench.store.computerLook == nil && bench.store.computerEnds.isEmpty && !Self.requests(bench).contains(Self.delete))
-        let discard = try #require(note.action)
-        #expect(discard.sendAction(discard.action, to: discard.target))
+        Support.press(try #require(note.action))
         #expect(bench.view.pane.taskNote == nil)
     }
 
@@ -1390,7 +1388,7 @@ import Testing
         await bench.until { bench.view.pane.taskNote != nil }
         let note = try #require(bench.view.pane.taskNote)
         #expect(note.tone == .error && note.accessibilityLabel() == "Only this thread's owner stops its computer." && note.action?.title == ThreadWords.discard)
-        note.action?.performClick(nil)
+        Support.press(try #require(note.action))
         await bench.until { bench.view.pane.taskNote == nil }
         #expect(Self.items(bench) == ["Stop sandbox on"] && bench.store.computerEnds.isEmpty)
     }
@@ -1404,12 +1402,12 @@ import Testing
         try await bench.asked(Self.holdings).answer(try Wire.answer("thread-computer-holdings", seq: 30))
         let sheet = try #require(bench.window.attachedSheet), confirm = try #require(ThreadFilesTests.button("Delete sandbox", in: sheet.contentView))
         await bench.until { confirm.isEnabled }
-        confirm.performClick(nil)
+        Support.press(confirm)
         try await bench.asked(Self.delete).answer(try Wire.answer("refusal-computer-delete-holds-work", seq: 0))
         await bench.until { bench.view.pane.taskNote != nil }
         let note = try #require(bench.view.pane.taskNote)
         #expect(note.tone == .error && note.action?.title == "Look again" && note.accessibilityLabel()?.hasPrefix("This thread's computer is not deleted: ") == true)
-        note.action?.performClick(nil)
+        Support.press(try #require(note.action))
         _ = try await bench.asked(Self.holdings)
         #expect(bench.store.computerEnds.isEmpty && bench.window.attachedSheet != nil && bench.view.pane.deleting?.asked.facts == .looking)
         await bench.until { bench.view.pane.taskNote == nil }

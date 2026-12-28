@@ -209,8 +209,8 @@ import Testing
         let close = header.close.alignmentRect(forFrame: header.close.frame), expandBox = expand.alignmentRect(forFrame: expand.frame)
         #expect(near(rightToLeft ? close.minX : close.maxX, rightToLeft ? inset : 360 - inset), "Close at \(close)")
         #expect(near(rightToLeft ? expandBox.minX - close.maxX : close.minX - expandBox.maxX, ThreadHeaderMeasure.controlGap), "Expand at \(expandBox), Close at \(close)")
-        expand.performClick(nil)
-        header.close.performClick(nil)
+        ControlsTests.press(expand)
+        ControlsTests.press(header.close)
         #expect(expanded == 1 && closed == 1)
         header.expanded = true
         #expect(expand.title == "Collapse terminal" && expand.tip == "Collapse terminal" && expand.icon == .collapse && expand.held && expand.accessibilityValue() as? Int == 1)
@@ -222,7 +222,7 @@ import Testing
         #expect(header.close.isHidden && !header.back.isHidden && near(rightToLeft ? back.maxX : back.minX, rightToLeft ? 360 - inset : inset), "Back at \(back)")
         #expect(near(rightToLeft ? inPlaceExpand.minX : inPlaceExpand.maxX, rightToLeft ? inset : 360 - inset), "Expand ends the row in place: \(inPlaceExpand)")
         #expect(rightToLeft ? header.name.frame.maxX <= back.minX : header.name.frame.minX >= back.maxX, "the name \(header.name.frame) runs into Back \(back)")
-        header.back.performClick(nil)
+        ControlsTests.press(header.back)
         #expect(closed == 2)
     }
 
@@ -245,7 +245,7 @@ import Testing
         #expect(near(rightToLeft ? name.minX - box.maxX : box.minX - name.maxX, ThreadHeaderMeasure.gap), "the session at \(box), the name at \(name)")
         #expect(near(box.width, Double(button.intrinsicContentSize.width)), "the session \(box.width) wide")
         #expect(header.standingWords.isHidden || (rightToLeft ? words.maxX <= box.minX : words.minX >= box.maxX), "the standing \(words) runs into the session \(box)")
-        button.performClick(nil)
+        ControlsTests.press(button)
         #expect(pressed.count == 1 && pressed.first === button)
         let narrow = Self.drawer(.terminal, width: 220, direction: direction), narrowButton = try #require(narrow.sessions)
         narrow.session = ("Claude Code", "app-90ee3572")
@@ -355,7 +355,7 @@ import Testing
         asked.show(.failed("This thread's computer is busy: look again in a moment."))
         #expect(!asked.sheet.confirm.isEnabled && asked.confirms == nil && !asked.list.again.isHidden && asked.list.again.title == "Look again")
         #expect(asked.list.words.stringValue == "Sail could not look at what it holds. This thread's computer is busy: look again in a moment.")
-        asked.list.again.performClick(nil)
+        ControlsTests.press(asked.list.again)
         #expect(again == 1)
         asked.look = .dark
         #expect(asked.list.scroll.look == .dark && asked.sheet.look == .dark && asked.list.again.look == .dark)
@@ -532,7 +532,7 @@ import Testing
         #expect(abs(Double(try #require(unconfirmed.mine).box.alphaValue) - Look.dim) < 0.001)
         var tried = 0
         failed.onTryAgain = { tried += 1 }
-        again.performClick(nil)
+        ControlsTests.press(again)
         #expect(tried == 1)
     }
 
@@ -701,11 +701,11 @@ import Testing
         card.choices[3].onChoose()
         card.choices[4].onChoose()
         #expect(card.choices[3].chosen && card.choices[4].chosen && answer.isEnabled)
-        answer.performClick(nil)
+        ControlsTests.press(answer)
         #expect(answers == [.answer(["Which region?": .chosen(["us-east-1"]), "Which checks?": .chosen(["Unit", "Lint"])])])
         card.choices[2].onWords("eu-north-1")
         #expect(card.choices[2].chosen && !card.choices[1].chosen && card.choices[2].field?.stringValue == "eu-north-1")
-        answer.performClick(nil)
+        ControlsTests.press(answer)
         #expect(answers.last == .answer(["Which region?": .own("eu-north-1"), "Which checks?": .chosen(["Unit", "Lint"])]))
     }
 
