@@ -117,7 +117,7 @@ struct AgentTriggerSheet: View {
         case .manual: quiet(AgentFormWords.byHandSaid)
         }
         if row != nil, shown?.origin != .own {
-            AgentSwitchRow(title: AgentFormWords.kind(draft.kind) + " on", on: $draft.enabled)
+            TouchCardSwitch(AgentFormWords.kind(draft.kind) + " on", on: $draft.enabled)
                 .padding(.horizontal, -TouchCard.lead)
                 .accessibilityIdentifier("agent-trigger-enabled")
         }

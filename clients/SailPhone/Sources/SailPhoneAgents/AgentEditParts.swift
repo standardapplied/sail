@@ -128,28 +128,3 @@ struct AgentMoreMenu: View {
         .accessibilityIdentifier("agent-edit-menu")
     }
 }
-
-/// A switch on a card's row, its title before it: on, the ink.
-struct AgentSwitchRow: View {
-    let title: String
-    var detail: String?
-    @Binding var on: Bool
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: TouchCard.gap) {
-            VStack(alignment: .leading, spacing: TouchCard.between) {
-                Text(title).sailText(.body).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
-                if let detail { Text(detail).sailText(.small).foregroundStyle(Color(look.textTertiary)).fixedSize(horizontal: false, vertical: true) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle(title, isOn: $on)
-                .labelsHidden()
-                .tint(Color(look.inverse))
-        }
-        .padding(.horizontal, TouchCard.lead)
-        .padding(.vertical, Look.Space.s)
-        .frame(maxWidth: .infinity, minHeight: TouchCard.line, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}

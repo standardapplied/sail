@@ -34,7 +34,7 @@ struct AgentAdvancedPage: View {
                     Button { sheet = .field(.precheck) } label: { precheck(values) }
                         .buttonStyle(.row(.card))
                         .accessibilityIdentifier("agent-precheck")
-                    AgentSwitchRow(title: AgentFormWords.silent, on: Binding(get: { editor.values.silentOnNoop }, set: { editor.values.silentOnNoop = $0 }))
+                    TouchCardSwitch(AgentFormWords.silent, on: Binding(get: { editor.values.silentOnNoop }, set: { editor.values.silentOnNoop = $0 }))
                         .accessibilityIdentifier("agent-silent")
                 }
                 .padding(.top, TouchCard.apart)

@@ -112,11 +112,12 @@ struct SkillCards: View {
 
     @ViewBuilder private var everyChannel: some View {
         if form.may.everyChannel {
-            SkillToggleRow(
-                title: SkillFormWords.everyChannel, detail: form.autoAttach ? SkillFormWords.everyChannelOn : SkillFormWords.everyChannelOff,
+            TouchCardSwitch(
+                SkillFormWords.everyChannel, detail: form.autoAttach ? SkillFormWords.everyChannelOn : SkillFormWords.everyChannelOff,
                 on: Binding(get: { draft.form.autoAttach }, set: { draft.form.autoAttach = $0 })
             )
             .disabled(!changes)
+            .accessibilityIdentifier("skill-every-channel-switch")
         } else if form.autoAttach {
             TouchCardRow(SkillFormWords.everyChannel, detail: SkillFormWords.everyChannelOn, height: TouchCard.line)
                 .accessibilityElement(children: .combine)
@@ -230,29 +231,6 @@ private struct SkillDocument: View {
         .background(Color(look.surface), in: TouchCard.shape)
         .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
         .contentShape(TouchCard.shape)
-    }
-}
-
-/// A card's row with a switch at its end: its title over its quiet line, the switch in the ink.
-private struct SkillToggleRow: View {
-    let title: String
-    let detail: String
-    @Binding var on: Bool
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Toggle(isOn: $on) {
-            VStack(alignment: .leading, spacing: TouchCard.between) {
-                Text(title).sailText(.body).foregroundStyle(Color(look.text))
-                Text(detail).sailText(.small).foregroundStyle(Color(look.textTertiary)).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Color(look.inverse))
-        .padding(.leading, TouchCard.lead)
-        .padding(.trailing, TouchCard.trail)
-        .padding(.vertical, Look.Space.s)
-        .frame(minHeight: TouchCard.row)
-        .accessibilityIdentifier("skill-every-channel-switch")
     }
 }
 
