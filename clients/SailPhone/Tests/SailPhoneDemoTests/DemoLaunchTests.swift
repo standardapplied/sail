@@ -219,6 +219,8 @@ struct DemoLaunchTests {
         #expect(launch.skillSave == .slugTaken && launch.skillTheirs)
         let meddled = DemoLaunch(arguments: ["-fake", "-skill-deleted", "-skill-already", "-skill-delete-fails"])
         #expect(meddled.skillDeleted && meddled.skillAlready && meddled.skillDeleteFails)
+        let acts = DemoLaunch(arguments: ["-fake", "-skill-attach-to", "c1", "-skill-deletes", "-skill-describes"]).app.configure.skill
+        #expect(acts.attachesTo == "c1" && acts.deletes && acts.describes)
         let skill = launch.app.configure.skill
         #expect(skill.name == "N" && skill.description == "D" && skill.text == "a\nb")
         #expect(skill.saves && skill.attaching && skill.deleting && skill.editsText && skill.names && skill.rollsBack && skill.replaces)

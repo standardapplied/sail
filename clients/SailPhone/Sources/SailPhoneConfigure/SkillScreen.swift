@@ -171,6 +171,9 @@ struct SkillScreen: View {
         if launch.deleting { asked = .delete }
         if launch.editsText { openText() }
         if launch.names { field = .name }
+        if launch.describes { field = .description }
+        if launch.deletes { act(.delete) }
+        if let channel = launch.attachesTo, let picked = session.store.me?.channels.first(where: { $0.id == channel }) { attach(picked) }
     }
 
     private func pick(_ picked: SkillField) {

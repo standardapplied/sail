@@ -121,6 +121,12 @@ public struct SkillLaunch: Equatable, Sendable {
     public var names = false
     public var rollsBack = false
     public var replaces = false
+    /// The page attaches the skill to this channel as it opens, as a pick does.
+    public var attachesTo: String?
+    /// The page deletes the skill as it opens, as Delete confirmed does.
+    public var deletes = false
+    /// The line's sheet is up as the page opens.
+    public var describes = false
 
     public init() {}
 

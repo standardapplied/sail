@@ -132,7 +132,9 @@ import SailTouchChat
 ///     -skill-name TEXT, -skill-description TEXT, -skill-text TEXT   typed into a skill's page as it opens
 ///     -skill-saves, -skill-attach, -skill-delete, -skill-edit-text, -skill-names, -skill-roll-back   a skill's page presses its
 ///                                 check, opens Attach to a channel, asks Delete, opens its text, opens its name's sheet; a
-///                                 version's page asks Roll back; -skill-replaces presses the check once Ada's change is told
+///                                 version's page asks Roll back; -skill-replaces presses the check once Ada's change is told;
+///                                 -skill-attach-to CHANNEL attaches it as it opens; -skill-deletes deletes it as it opens;
+///                                 -skill-describes opens the line's sheet
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///     -terminals-reconnecting     every terminal's connection is lost and being made again
@@ -397,6 +399,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-skill-names": app.configure.skill.names = true
             case "-skill-roll-back": app.configure.skill.rollsBack = true
             case "-skill-replaces": app.configure.skill.replaces = true
+            case "-skill-attach-to": app.configure.skill.attachesTo = arguments.next()
+            case "-skill-deletes": app.configure.skill.deletes = true
+            case "-skill-describes": app.configure.skill.describes = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true
