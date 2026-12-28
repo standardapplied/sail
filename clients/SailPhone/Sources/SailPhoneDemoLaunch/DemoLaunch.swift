@@ -96,6 +96,13 @@ import SailTouchChat
 ///                                 sweeper, pricing, outreach or close (``DemoAgents/Known``)
 ///     -agent-run-now              an agent's page opens with Run now's question up
 ///     -agents-pause-all           the Agents page holds every agent as it shows (with -fake-agents pause-fails, refused)
+///     -place agent-edit:new, -place agent-edit:deal   a new agent's edit page over the Agents page, or Deal Desk's over its page
+///     -fake-agent-writes ok|slow|name-taken|bad-cron|conflict   how the demo answers an agent's edit page (``DemoAgentWrites``)
+///     -agent-form-fill            a new agent's page filled as the drawing has it; -agent-form-save presses its check
+///     -agent-form-trigger KIND    the trigger sheet up on a new one: schedule, event, webhook, manual, or cron (with -agent-form-cron)
+///     -agent-form-cron TEXT       the custom cron typed on the sheet, or the filled page's schedule
+///     -agent-form-pick NAME       a pick up: home, reads, posts, asks
+///     -agent-form-advanced, -agent-form-delete, -agent-form-conflict   Advanced open; Delete agent asked; another person's change read
 ///     -search TEXT                Search opens with TEXT typed and asked (with -place search, or -search-open)
 ///     -search-next TEXT           ... then, once TEXT is found, these words typed: a frame of a search read over what the last found
 ///     -search-scope SCOPE         Search opens on threads, messages, people, artifacts or knowledge (on the tab, that tile chosen)
@@ -236,6 +243,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var company = DemoCompany()
     /// `-fake-agents`: the demo's company agents.
     public var agents = DemoAgents.Mode.busy
+    /// `-fake-agent-writes`: how the demo answers an agent's edit page.
+    public var agentWrites = DemoAgentWrites.Mode.ok
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
@@ -348,6 +357,15 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-agents": agents = arguments.next().flatMap(DemoAgents.Mode.init(rawValue:)) ?? .busy
             case "-agent-run-now": app.agents.asksRunNow = true
             case "-agents-pause-all": app.agents.pausesAll = true
+            case "-fake-agent-writes": agentWrites = arguments.next().flatMap(DemoAgentWrites.Mode.init(rawValue:)) ?? .ok
+            case "-agent-form-fill": app.agents.form.fills = true
+            case "-agent-form-save": app.agents.form.saves = true
+            case "-agent-form-trigger": app.agents.form.trigger = arguments.next()
+            case "-agent-form-cron": app.agents.form.cron = arguments.next()
+            case "-agent-form-pick": app.agents.form.pick = arguments.next()
+            case "-agent-form-advanced": app.agents.form.advanced = true
+            case "-agent-form-delete": app.agents.form.asksDelete = true
+            case "-agent-form-conflict": app.agents.form.conflicts = true
             case "-search": app.channels.search = arguments.next()
             case "-refs-files": sandbox = Self.referenceFiles[arguments.next() ?? ""] ?? .running
             case "-search-next": app.channels.searchNext = arguments.next()
@@ -510,6 +528,8 @@ public struct DemoLaunch: Equatable, Sendable {
         case "every-artifact": .destination(.artifacts(thread: nil))
         case "agents": .destination(.agents)
         case _ where name.hasPrefix("agent:"): agent(String(name.dropFirst("agent:".count)))
+        case "agent-edit:new": .over(.agents, .agentEdit(nil))
+        case "agent-edit:deal": .pages(.agents, [.agent(DemoAgents.Known.deal), .agentEdit(DemoAgents.Known.deal)])
         case _ where name == "configure" || name.hasPrefix("configure:"): configure(String(name.dropFirst("configure".count)))
         case _ where name.hasPrefix("knowledge"): knowledge(name)
         case "environment": .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel))
@@ -648,6 +668,7 @@ public struct DemoLaunch: Equatable, Sendable {
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
+        scripts.insert(DemoAgentWrites(mode: agentWrites), at: 0)
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }
