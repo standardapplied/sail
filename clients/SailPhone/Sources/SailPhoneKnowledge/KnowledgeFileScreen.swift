@@ -70,7 +70,6 @@ struct KnowledgeFileScreen: View {
                         keptName = name
                         renaming = false
                     } done: {
-                        keptName = nil
                         renaming = false
                     }
                 }
@@ -138,11 +137,15 @@ struct KnowledgeFileScreen: View {
         }
     }
 
-    /// The change a rename was told of, once its sheet has gone: what the file became from the revision the person saw.
+    /// The sheet went: the change a rename was told of opens (what the file became from the revision the person saw), the name typed
+    /// kept for Rename asked again; gone any other way, nothing is kept.
     private func seeTheirChange() {
-        guard let notice = theirChange, let file = read?.file else { return }
+        guard let notice = theirChange, let file = read?.file else {
+            keptName = nil
+            return
+        }
         theirChange = nil
-        shell?.push(.knowledge(.diff(file: file.id, path: file.path, from: notice.from, to: notice.to)))
+        shell?.push(.knowledge(.diff(file: file.id, path: notice.now ?? file.path, from: notice.from, to: notice.to)))
     }
 
     /// A table's header, once its first window is parsed: the columns a row added holds.

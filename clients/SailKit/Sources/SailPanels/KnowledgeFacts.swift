@@ -98,10 +98,34 @@ public enum KnowledgeWords {
         changed(by: name, while: "looking")
     }
 
-    private static func changed(by name: String?, while doing: String) -> String {
+    /// Someone else's move of a file between what the person was shown at `path` and the file read again at `now`: "Ada renamed this to
+    /// plan-v2.md." in the same folder; "Ada moved this to archive/." keeping its name; "Ada moved this to archive/plan-v2.md." else;
+    /// "the top" for the scope's top.
+    public static func moved(by name: String?, from path: String, to now: String) -> String {
+        let (was, at) = (DiffFacts.split(path), DiffFacts.split(now))
+        let who = someone(name)
+        if was.folder == at.folder { return "\(who) renamed this to \(at.name)." }
+        let folder = at.folder.isEmpty ? "the top" : at.folder + "/"
+        return was.name == at.name ? "\(who) moved this to \(folder)." : "\(who) moved this to \(now)."
+    }
+
+    /// Where a file is now, under a rename's notice: "It is now archive/plan.md."
+    public static func now(_ path: String) -> String {
+        "It is now \(path)."
+    }
+
+    /// Who changed a file, said after the person's own act could not take: "Ada changed it."
+    public static func changedIt(_ name: String?) -> String {
+        "\(someone(name)) changed it."
+    }
+
+    private static func someone(_ name: String?) -> String {
         let named = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let who = named.isEmpty ? "Someone" : named
-        return "\(who) changed this while you were \(doing)."
+        return named.isEmpty ? "Someone" : named
+    }
+
+    private static func changed(by name: String?, while doing: String) -> String {
+        "\(someone(name)) changed this while you were \(doing)."
     }
 
     /// A version's change, under its page's bar: the lines added and removed it holds ("1 added · 2 removed"), and for the file's first

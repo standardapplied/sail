@@ -399,13 +399,43 @@ import Testing
         #expect(hub.seen.path("knw_b") == "other/b.md" && hub.seen.revision("knw_b") == 2, "titles follow the move")
     }
 
+    /// A refused write is told by the file read again and whether its words changed between the two revisions, each read once; neither
+    /// is guessed where it cannot be read.
+    @Test func aRefusedWriteIsToldByTheFileReadAgainAndItsDiff() async {
+        let (hub, server) = served()
+        let now = await hub.reread(DemoKnowledge.Known.pricing, from: 4, to: 5)
+        #expect(now.file?.path == "pricing.md" && now.file?.id == DemoKnowledge.Known.pricing && now.changed == true)
+        let (reads, diffs) = (await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)"), await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/diff"))
+        #expect(reads == 1 && diffs == 1)
+        let gone = await hub.reread("knw_gone", from: 1, to: 2)
+        #expect(gone.file == nil && gone.changed == nil)
+    }
+
+    /// Someone else's move over the demo (`moved`): the restore refused as the recorded conflict, then the file read again in
+    /// `archive/` a revision on, its words unchanged; the notice says the move in words and offers no change to see.
+    @Test func aRestoreRefusedForAMoveIsToldAsTheMove() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .moved)]), token: "demo")
+        let hub = KnowledgeHub(reach: { client })
+        let endpoint: Endpoint<KnowledgeSaved> = try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)
+        guard case let .conflict(conflict) = try await client.writeKnowledge(endpoint) else {
+            Issue.record("the demo's move is a conflict")
+            return
+        }
+        let now = await hub.reread(DemoKnowledge.Known.pricing, from: 4, to: conflict.currentRevision)
+        #expect(now.file?.path == "archive/pricing.md" && now.file?.revision == 5 && now.changed == false)
+        var restore = KnowledgeRestore(revision: 2, newest: 4)
+        _ = restore.send(seen: nil)
+        restore.conflicted(conflict, path: "pricing.md", now: now.file, changed: now.changed)
+        #expect(restore.notice?.words == "Chief of Staff moved this to archive/." && restore.notice?.changesWords == false)
+    }
+
     /// A rename typed with no kind keeps the file's own, is sent over the revision read, and answers the file at its new path.
     @Test func aRenameIsSentAsANewPathOverTheRevisionRead() async throws {
-        var draft = KnowledgeRenameDraft(path: "accounts.csv", admin: false)
+        var draft = KnowledgeRenameDraft(path: "accounts.csv", revision: 12, admin: false)
         draft.typed = "accounts-2025"
         let sent = draft.send()
-        let path = try #require(sent)
-        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.accounts, to: path, expectedRevision: 12)
+        let ask = try #require(sent)
+        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.accounts, to: ask.path, expectedRevision: ask.over)
         let body = try #require(try JSONSerialization.jsonObject(with: endpoint.request.body ?? Data()) as? [String: Any])
         #expect(body["path"] as? String == "accounts-2025.csv" && body["expected_revision"] as? Int == 12 && draft.step == .saving)
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")

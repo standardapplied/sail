@@ -113,11 +113,11 @@ public struct KnowledgeRestore: Equatable, Sendable {
         step = .restored
     }
 
-    /// Refused for its revision: nothing restored, and who changed it said.
-    public mutating func conflicted(_ conflict: KnowledgeConflict) {
+    /// Refused for its revision, the file shown at `path`: nothing restored, and who changed it said, from the file read again (`now`,
+    /// nil where it could not be read) and whether its words changed between (`changed`).
+    public mutating func conflicted(_ conflict: KnowledgeConflict, path: String, now: KnowledgeFile?, changed: Bool?) {
         step = .ready
-        let who = conflict.updatedByName
-        notice = KnowledgeNotice(words: KnowledgeWords.changedWhileLooking(who), who: who, from: newest, to: conflict.currentRevision)
+        notice = KnowledgeNotice.looking(conflict, shown: newest, path: path, now: now, changed: changed)
     }
 
     public mutating func refused(_ words: String) {

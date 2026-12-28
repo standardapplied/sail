@@ -171,7 +171,7 @@ import SailTouchChat
 ///                                 (knowledge-version-capped:ID as though the history were at the server's 50)
 ///                                 knowledge-version-first:ID its first version, against nothing, over the history
 ///     -knowledge full|empty|loading|failed   the demo's knowledge lists (``DemoKnowledge``)
-///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
+///     -knowledge-save ok|hangs|conflict|refused|moved   how a save (and a restore, a rename) answers
 ///     -knowledge-history many|one|loading|failed   how a file's history answers
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
 ///     -knowledge-sees-change      a version's notice of someone else's change opens See their change as it shows

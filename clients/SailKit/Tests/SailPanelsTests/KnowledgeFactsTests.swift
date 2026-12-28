@@ -127,22 +127,22 @@ import Testing
     /// A rename asks the file's name in its folder: sent only as a new path the server would take, busy while it goes, the server's
     /// words kept where it is refused.
     @Test func aRenameKeepsTheFolderAndSendsOnlyANewPathTheServerWouldTake() {
-        var rename = KnowledgeRenameDraft(path: "customers/acme.md", admin: false)
+        var rename = KnowledgeRenameDraft(path: "customers/acme.md", revision: 2, admin: false)
         #expect(rename.typed == "acme.md" && rename.target == nil, "the name as it is renames nothing")
         rename.typed = "acme-2025"
         #expect(rename.target == "customers/acme-2025.md" && rename.note == nil)
         rename.typed = "AGENTS.md"
         #expect(rename.target == nil && rename.note == KnowledgeWords.reserved)
         rename.typed = "acme.csv"
-        #expect(rename.send() == "customers/acme.csv" && rename.step == .saving && rename.send() == nil)
+        #expect(rename.send() == KnowledgeRenameDraft.Ask(path: "customers/acme.csv", over: 2) && rename.step == .saving && rename.send() == nil)
         rename.refused("A knowledge file already exists at 'customers/acme.csv'.")
         #expect(rename.step == .editing && rename.note == "A knowledge file already exists at 'customers/acme.csv'.")
         rename.typed = "acme.txt"
         #expect(rename.note == nil, "typing again lets the refusal go")
-        var table = KnowledgeRenameDraft(path: "sales/leads.csv", admin: false)
+        var table = KnowledgeRenameDraft(path: "sales/leads.csv", revision: 1, admin: false)
         table.typed = "leads-2025"
         #expect(table.target == "sales/leads-2025.csv", "a name with no kind keeps the file's own, never .md")
-        var dotted = KnowledgeRenameDraft(path: ".cursorrules", admin: true)
+        var dotted = KnowledgeRenameDraft(path: ".cursorrules", revision: 1, admin: true)
         dotted.typed = ".windsurfrules"
         #expect(dotted.target == ".windsurfrules", "a dotfile keeps its name")
         dotted.typed = ".notes"
@@ -150,36 +150,69 @@ import Testing
         #expect(KnowledgeName.check(".cursorrules") == .path(".cursorrules.md"), "a new file still gets .md")
     }
 
-    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6): the name typed stays, the notice says who changed it while
-    /// the person was looking, spanning the revision shown to the one it is at, until the next rename is sent; the file read again at
-    /// another path keeps the name in its new folder.
-    @Test func aStaleRenameTellsWhoChangedItAndKeepsTheNameTyped() {
-        var rename = KnowledgeRenameDraft(path: "guides/overview.md", admin: false)
-        rename.typed = "renamed"
-        #expect(rename.send() == "guides/renamed.md")
-        let stale = KnowledgeConflict(
-            error: Refusal(code: .known(.conflict), message: "Knowledge file 'guides/overview.md' is at revision 3."), currentRevision: 3, updatedBy: "fde_ada",
-            updatedByName: "Ada Lovelace", updatedAt: Self.now
+    private static let stale = KnowledgeConflict(
+        error: Refusal(code: .known(.conflict), message: "Knowledge file 'guides/overview.md' is at revision 3."), currentRevision: 3, updatedBy: "fde_ada",
+        updatedByName: "Ada Lovelace", updatedAt: now
+    )
+
+    private func file(_ path: String, revision: Int) -> KnowledgeFile {
+        KnowledgeFile(
+            id: "knw_overview", scope: .known(.company), path: path, sizeBytes: 1, lineCount: 1, revision: revision, createdBy: "fde_1", createdAt: Self.now,
+            updatedBy: "fde_ada", updatedAt: Self.now
         )
-        rename.conflicted(stale, shown: 1)
-        #expect(rename.step == .editing && rename.typed == "renamed" && rename.note == nil)
-        #expect(rename.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 1, to: 3))
-        rename.typed = "renamed-2"
-        #expect(rename.notice != nil, "typing again keeps what the person was told")
+    }
+
+    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6): the name typed stays; the notice says who changed it while
+    /// the person was looking and where it is now, until the next rename is sent; the next goes over the revision read again, in the
+    /// folder the file is in now.
+    @Test func aStaleRenameTellsWhoChangedItAndWhereTheFileIsNow() {
+        var rename = KnowledgeRenameDraft(path: "guides/overview.md", revision: 1, admin: false)
+        rename.typed = "renamed"
+        #expect(rename.send() == KnowledgeRenameDraft.Ask(path: "guides/renamed.md", over: 1))
+        rename.conflicted(Self.stale, now: file("archive/overview.md", revision: 3), changed: false)
+        #expect(rename.step == .editing && rename.typed == "renamed" && rename.note == nil && !rename.awaitsReread)
+        #expect(rename.notice == KnowledgeNotice(words: "Ada Lovelace moved this to archive/.", who: "Ada Lovelace", from: 1, to: 3, changesWords: false, now: "archive/overview.md"))
+        #expect(rename.folder == "archive/" && rename.target == "archive/renamed.md", "the name typed, in the folder the notice names")
         rename.typed = ""
-        #expect(rename.notice != nil && rename.note == nil && rename.target == nil)
+        #expect(rename.notice != nil && rename.note == nil && rename.target == nil, "typing again keeps what the person was told")
         rename.typed = "AGENTS.md"
         #expect(rename.notice != nil && rename.note == KnowledgeWords.reserved, "why a name cannot be one is said beside the notice")
         rename.typed = "renamed-2"
-        rename.reread("archive/overview.md")
-        #expect(rename.folder == "archive/" && rename.target == "archive/renamed-2.md", "the name typed, in the folder the file is in now")
-        #expect(rename.send() == "archive/renamed-2.md" && rename.notice == nil, "sent again, the notice goes")
-        var same = KnowledgeRenameDraft(path: "a.md", admin: false)
-        same.reread("a.md")
-        #expect(same.typed == "a.md" && same.target == nil)
-        var untouched = KnowledgeRenameDraft(path: "guides/overview.md", admin: false)
-        untouched.reread("guides/intro.md")
-        #expect(untouched.typed == "intro.md" && untouched.target == nil, "a name not typed follows the file's, so nothing is moved back")
+        #expect(rename.send() == KnowledgeRenameDraft.Ask(path: "archive/renamed-2.md", over: 3) && rename.notice == nil, "sent again over what was read")
+        var untouched = KnowledgeRenameDraft(path: "guides/overview.md", revision: 1, admin: false)
+        untouched.reread(file("guides/intro.md", revision: 2))
+        #expect(untouched.typed == "intro.md" && untouched.target == nil && untouched.revision == 2, "a name not typed follows the file's, so nothing is moved back")
+    }
+
+    /// A stale rename whose file could not be read again sends nothing until it is: the person is not to rename what they have not seen.
+    @Test func aStaleRenameWaitsForTheFileReadAgain() {
+        var rename = KnowledgeRenameDraft(path: "guides/overview.md", revision: 1, admin: false)
+        rename.typed = "renamed"
+        _ = rename.send()
+        rename.conflicted(Self.stale, now: nil, changed: nil)
+        #expect(rename.awaitsReread && rename.target == nil && rename.send() == nil)
+        #expect(rename.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 1, to: 3))
+        rename.reread(file("guides/overview.md", revision: 3))
+        #expect(rename.send() == KnowledgeRenameDraft.Ask(path: "guides/renamed.md", over: 3))
+    }
+
+    /// What a change while looking says, from the file read again: renamed in its folder, moved (by folder, or whole where its name went
+    /// too, "the top" for the scope's top), else changed; See their change offered unless its words are known unchanged.
+    @Test func aChangeWhileLookingSaysAMoveOrARenameByTheFileReadAgain() {
+        func told(_ path: String, now: String?, changed: Bool?) -> KnowledgeNotice {
+            KnowledgeNotice.looking(Self.stale, shown: 1, path: path, now: now.map { (at: String) -> KnowledgeFile in file(at, revision: 3) }, changed: changed)
+        }
+        #expect(told("plan.md", now: "plan-v2.md", changed: false).words == "Ada Lovelace renamed this to plan-v2.md.")
+        #expect(told("a/plan.md", now: "a/b.md", changed: true).words == "Ada Lovelace renamed this to b.md.")
+        #expect(told("plan.md", now: "archive/plan.md", changed: false).words == "Ada Lovelace moved this to archive/.")
+        #expect(told("archive/plan.md", now: "plan.md", changed: false).words == "Ada Lovelace moved this to the top.")
+        #expect(told("plan.md", now: "archive/plan-v2.md", changed: false).words == "Ada Lovelace moved this to archive/plan-v2.md.")
+        #expect(told("plan.md", now: "plan.md", changed: true).words == "Ada Lovelace changed this while you were looking.")
+        #expect(told("plan.md", now: nil, changed: nil).words == "Ada Lovelace changed this while you were looking.")
+        #expect(told("plan.md", now: "plan-v2.md", changed: false).changesWords == false && told("plan.md", now: nil, changed: nil).changesWords)
+        #expect(told("plan.md", now: "plan.md", changed: true).now == "plan.md" && told("plan.md", now: nil, changed: nil).now == nil)
+        #expect(KnowledgeWords.now("archive/plan.md") == "It is now archive/plan.md." && KnowledgeWords.changedIt(nil) == "Someone changed it.")
+        #expect(KnowledgeWords.changedIt("Ada") == "Ada changed it.")
     }
 
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
@@ -322,9 +355,9 @@ import Testing
             error: Refusal(code: .known(.conflict), message: "Knowledge file 'pricing.md' is at revision 5."), currentRevision: 5, updatedBy: "fde_ada",
             updatedByName: "Ada Lovelace", updatedAt: Self.now
         )
-        restore.conflicted(stale)
+        restore.conflicted(stale, path: "pricing.md", now: file("pricing.md", revision: 5), changed: true)
         #expect(restore.step == .ready && restore.refusal == nil)
-        #expect(restore.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 4, to: 5))
+        #expect(restore.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 4, to: 5, now: "pricing.md"))
         #expect(!restore.offered(seen: nil) && restore.send(seen: nil) == nil, "told of a change, it is not offered again")
         var refused = KnowledgeRestore(revision: 1, newest: 3)
         _ = refused.send(seen: nil)

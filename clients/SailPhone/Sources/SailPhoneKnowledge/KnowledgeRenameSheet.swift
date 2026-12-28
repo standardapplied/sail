@@ -5,12 +5,13 @@ import SailTouchLook
 import SwiftUI
 
 /// A knowledge file's rename (WIRE.md 4zw, AA2), asked on a fitted sheet: "Rename file", its name in the field (its folder kept), why
-/// a name cannot be one or the server's refusal under it (its line held from the first frame, so the sheet keeps its height), and
-/// Rename, the primary, busy in place while it goes and quiet until the name makes a new path. It sends the revision the page read, so
-/// a write between is never moved unseen: refused for it (4zy, AC6), the notice in the line's place says who changed the file while the
-/// person was looking, with See their change (the sheet goes, their change opens), and the file is read again, so a rename asked once
-/// more is over what the person now sees, in the folder it is in now. Renamed, the sheet goes and the file's page and folders read it
-/// again.
+/// a name cannot be one or the server's refusal under it (its line held from the first frame), and Rename, the primary, busy in place
+/// while it goes and quiet until the name makes a new path. It sends the revision the sheet opened on, so a write between is never moved
+/// unseen: refused for it (4zy, AC6), the sheet reads the file again (Rename busy until it has) and the notice above the line says who
+/// changed it while the person was looking, a move or a rename in words, and where the file is now, with See their change where its words
+/// changed (the sheet goes, their change opens, the name typed kept for the sheet asked again); a rename asked once more goes over the
+/// revision read, in the folder the notice names. The notice eases the sheet to its new height. Renamed, the sheet goes and the file's
+/// page and folders read it again.
 struct KnowledgeRenameSheet: View {
     let file: KnowledgeFile
     let hub: KnowledgeHub
@@ -30,7 +31,7 @@ struct KnowledgeRenameSheet: View {
         self.hub = hub
         self.see = see
         self.done = done
-        var made = KnowledgeRenameDraft(path: file.path, admin: admin)
+        var made = KnowledgeRenameDraft(path: file.path, revision: file.revision, admin: admin)
         if let typed { made.typed = typed }
         _draft = State(initialValue: made)
         pressesRename = renames
@@ -71,15 +72,15 @@ struct KnowledgeRenameSheet: View {
             focused = !pressesRename
             if pressesRename { rename() }
         }
-        .onChange(of: file.path) { _, now in draft.reread(now) }
+        .onChange(of: file.revision) { _, _ in if draft.awaitsReread { draft.reread(file) } }
         .accessibilityIdentifier("knowledge-rename-sheet")
     }
 
-    /// Under the field: someone else's change told, and why the name cannot be one or the server's refusal; the line held empty where
-    /// nothing is told.
+    /// Under the field: someone else's change told, where the file is now, and why the name cannot be one or the server's refusal; the
+    /// line held empty where nothing is told.
     @ViewBuilder private var told: some View {
         if let notice = draft.notice {
-            KnowledgeNoticeView(notice: notice) { see(notice, draft.typed) }
+            KnowledgeNoticeView(notice: notice, saysWhere: true) { see(notice, draft.typed) }
         }
         if draft.notice == nil || draft.note != nil {
             Text(draft.note ?? " ")
@@ -92,11 +93,11 @@ struct KnowledgeRenameSheet: View {
     }
 
     private func rename() {
-        guard let client = hub.reach(), let path = draft.send() else { return }
+        guard let client = hub.reach(), let ask = draft.send() else { return }
         let shown = file
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
-            endpoint = try .renameKnowledge(shown.id, to: path, expectedRevision: shown.revision)
+            endpoint = try .renameKnowledge(shown.id, to: ask.path, expectedRevision: ask.over)
         } catch {
             draft.refused(KnowledgeSaid.words(error))
             return
@@ -108,7 +109,8 @@ struct KnowledgeRenameSheet: View {
                     hub.moved(from: shown, to: renamed)
                     done()
                 case let .conflict(conflict):
-                    draft.conflicted(conflict, shown: shown.revision)
+                    let now = await hub.reread(shown.id, from: ask.over, to: conflict.currentRevision)
+                    draft.conflicted(conflict, now: now.file, changed: now.changed)
                     hub.outdated(shown.id, at: conflict.currentRevision)
                 }
             } catch {

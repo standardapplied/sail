@@ -126,7 +126,7 @@ struct KnowledgeDiffScreen: View {
 
     /// Their change: what the file became from the newest the person was shown to the revision it is at.
     private func see(_ notice: KnowledgeNotice) {
-        shell?.push(.knowledge(.diff(file: file, path: hub.seen.path(file) ?? path, from: notice.from, to: notice.to)))
+        shell?.push(.knowledge(.diff(file: file, path: notice.now ?? hub.seen.path(file) ?? path, from: notice.from, to: notice.to)))
     }
 
     private var restoring: Bool {
@@ -178,7 +178,8 @@ struct KnowledgeDiffScreen: View {
                     if !Self.backToFile(named, in: shell) { dismiss() }
                     toasts?.show(KnowledgeToastWords.restored)
                 case let .conflict(conflict):
-                    restore?.conflicted(conflict)
+                    let now = await hub.reread(named.id, from: sent.over, to: conflict.currentRevision)
+                    restore?.conflicted(conflict, path: hub.seen.path(file) ?? path, now: now.file, changed: now.changed)
                     hub.outdated(named.id, at: conflict.currentRevision)
                 }
             } catch {

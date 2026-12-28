@@ -92,6 +92,17 @@ public final class KnowledgeHub {
         for history in histories.compactMap(\.held) where history.id == id { history.refresh() }
     }
 
+    /// What a refused write of file `id` is told by: the file as it is now, and whether its words changed from revision `from` (the one
+    /// the person was shown) to `to` (the one it is at); each nil where it could not be read.
+    func reread(_ id: String, from: Int, to: Int) async -> (file: KnowledgeFile?, changed: Bool?) {
+        guard let client = reach() else { return (nil, nil) }
+        let read: Endpoint<KnowledgeRead> = .knowledgeFile(id, from: 1, count: 1)
+        let diffed: Endpoint<KnowledgeDiff> = .knowledgeDiff(id, from: from, to: to)
+        async let file = try? client.send(read).file
+        async let changed = try? client.send(diffed).changed
+        return await (file, changed)
+    }
+
     /// File `file` was put in the trash by the person.
     func deleted(_ file: KnowledgeFile) {
         guard let scope = KnowledgeScope(of: file) else { return }

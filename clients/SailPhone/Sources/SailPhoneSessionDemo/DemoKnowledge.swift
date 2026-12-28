@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import Synchronization
 
 /// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
@@ -16,9 +17,10 @@ public struct DemoKnowledge: DemoScript {
         case full, empty, loading, failed
     }
 
-    /// A save, and a restore of a version: taken; never answered; refused for someone else's write between; refused as protected.
+    /// A save, a restore of a version and a rename: taken; never answered; refused for someone else's write between; refused as
+    /// protected; refused for someone else's move between, the file then read at `archive/` with its words unchanged.
     public enum Save: String, Sendable {
-        case ok, hangs, conflict, refused
+        case ok, hangs, conflict, refused, moved
     }
 
     /// An exact read: as the server sends it; without `raw` (an older server's windowed answer); of files past the phone's editing
@@ -54,6 +56,8 @@ public struct DemoKnowledge: DemoScript {
     private let reading: Reading
     /// Every window of a file past its first is refused, for a frame of a next window that failed.
     private let moreFails: Bool
+    /// The files someone else moved to `archive/` once a write over them was refused (`moved`).
+    private let moves = Moves()
     private let now: @Sendable () -> Date
 
     public init(
@@ -86,6 +90,8 @@ public struct DemoKnowledge: DemoScript {
         if request.method == .post, rest.count == 1, id.hasSuffix(":append") { return await append(String(id.dropLast(":append".count)), request, goldens) }
         switch (request.method, rest.count) {
         case (.get, 1): return read(id, query)
+        case (.get, 2) where rest[1] == "diff" && !Self.files.contains { $0.id == id }: return missing()
+        case (.get, 2) where rest[1] == "diff" && moves.holds(id) && query["from"] != "0": return object(unchanged(id))
         case (.get, 2) where rest[1] == "diff" && query["from"] == "0": return try? goldens.exchange("knowledge-diff-first").with(body: first(id)).response
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
         case (.get, 2) where rest[1] == "revisions": return await revisions(id)
@@ -163,9 +169,8 @@ public struct DemoKnowledge: DemoScript {
     }
 
     private func read(_ id: String, _ query: [String: String]) -> HTTPResponse? {
-        guard let file = Self.files.first(where: { $0.id == id }) else {
-            return object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
-        }
+        guard let held = Self.files.first(where: { $0.id == id }) else { return missing() }
+        let file = moves.holds(id) ? Self.archived(held) : held
         let lines = file.text.split(separator: "\n", omittingEmptySubsequences: false)
         if query["raw"] == "true" {
             var exact: [String: Any] = [
@@ -184,6 +189,22 @@ public struct DemoKnowledge: DemoScript {
         return object([
             "file": row(file), "content": content, "start_line": start, "end_line": end, "total_lines": lines.count, "truncated": end < lines.count,
         ])
+    }
+
+    private func missing() -> HTTPResponse {
+        object(["error": ["code": "not_found", "message": "Knowledge file not found.", "field_errors": []]], status: 404)
+    }
+
+    /// `file` as someone else's move left it: in `archive/`, a revision on, its words the same.
+    private static func archived(_ file: File) -> File {
+        let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+        return File(id: file.id, scope: file.scope, path: "archive/" + name, by: "Chief of Staff", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
+    }
+
+    /// A move's diff: no line of the words changed.
+    private func unchanged(_ id: String) -> [String: Any] {
+        let path = Self.files.first { $0.id == id }.map { (file: File) -> String in Self.archived(file).path } ?? ""
+        return ["file_id": id, "path": path, "from": 4, "to": 5, "changed": false, "additions": 0, "deletions": 0, "hunks": [Any](), "unified": ""]
     }
 
     private func diff(_ id: String) -> [String: Any] {
@@ -257,7 +278,7 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
+        case .conflict, .refused, .moved:
             return try? goldens.exchange("refusal-knowledge-append-bad-columns", in: "wire-next").response
         case .ok:
             let rows = sent["rows"] as? [[String]] ?? []
@@ -279,7 +300,8 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict:
+        case .conflict, .moved:
+            if save == .moved { moves.add(id) }
             return try? goldens.exchange("refusal-knowledge-rename-stale-revision").with(body: conflict(file)).response
         case .refused:
             let taken: [String: Any] = ["error": ["code": "conflict", "message": "A knowledge file already exists at '\(path)'.", "field_errors": []], "schema_version": 1]
@@ -296,7 +318,8 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict:
+        case .conflict, .moved:
+            if save == .moved { moves.add(id) }
             return try? goldens.exchange("refusal-knowledge-restore-conflict").with(body: conflict(file)).response
         case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
@@ -311,9 +334,10 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict:
+        case .conflict, .moved:
             let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
             let held = Self.files.first { $0.path == sent["path"] as? String } ?? Self.pricing
+            if save == .moved { moves.add(held.id) }
             return try? goldens.exchange("knowledge-file-conflict").with(body: conflict(held)).response
         case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
@@ -479,4 +503,17 @@ public struct DemoKnowledge: DemoScript {
         }
         return lines.joined(separator: "\n")
     }()
+}
+
+/// The demo files someone else moved since the person read them, by id.
+private final class Moves: Sendable {
+    private let held = Mutex<Set<String>>([])
+
+    func add(_ id: String) {
+        held.withLock { (ids: inout Set<String>) -> Void in _ = ids.insert(id) }
+    }
+
+    func holds(_ id: String) -> Bool {
+        held.withLock { (ids: inout Set<String>) -> Bool in ids.contains(id) }
+    }
 }
