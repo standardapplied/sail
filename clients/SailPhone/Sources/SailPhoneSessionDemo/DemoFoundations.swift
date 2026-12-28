@@ -2,10 +2,10 @@ import Foundation
 import SailAPI
 
 /// The demo server's foundations, for frames of Configure, its pages and a channel's Environment (`-fake-foundations MODE`,
-/// `-fake-personal-skills none`, `-fake-environment MODE`): the company's computers (`GET /v1/runners`), skills (`GET /v1/skills`)
-/// and the person's own (`GET /v1/me/skills`), integrations (`GET /v1/integrations`) and connectors (`GET /v1/connectors`), the day's
-/// spend on the person's server, and every channel's Environment, in the shapes the server's goldens record (`runners`,
-/// `runners-draining`, `skills`, `me-skills`, `integrations`, `connectors-list`, `me-server-paused-and-spend`, `environment`,
+/// `-fake-personal-skills none`, `-fake-environment MODE`): the company's machines (`GET /v1/runners`), skills (`GET /v1/skills`)
+/// and the person's own (`GET /v1/me/skills`) and connectors (`GET /v1/connectors`), the day's spend on the person's server, and
+/// every channel's Environment, in the shapes the server's goldens record (`runners`, `runners-draining`, `skills`, `me-skills`,
+/// `connectors-list`, `me-server-paused-and-spend`, `environment`,
 /// `stream-environment-changed-building`, `stream-environment-changed-editing`, `environment-not-set-up`), its names and numbers
 /// plainly made up.
 public struct DemoFoundations: DemoScript {
@@ -58,8 +58,6 @@ public struct DemoFoundations: DemoScript {
             return await list { Skills(skills: mode == .empty ? [] : Self.skills) }
         case ["v1", "me", "skills"]:
             return await list { Skills(skills: mode == .empty || !personal ? [] : Self.personalSkills) }
-        case ["v1", "integrations"]:
-            return await list { Integrations(integrations: mode == .empty ? [] : Self.integrations) }
         case ["v1", "connectors"]:
             return await list { Connectors(connectors: mode == .empty ? [] : Self.connectors) }
         case let route where route.count == 4 && route[1] == "channels" && route[3] == "environment":
@@ -180,12 +178,6 @@ public struct DemoFoundations: DemoScript {
             id: "con_demo_4", slug: "sharepoint", name: "Ops SharePoint", provider: .known(.microsoft365), scope: .known(.channel), channelID: DemoCompany.id(0),
             status: .known(.needsReauth)
         ),
-    ]
-
-    static let integrations = [
-        Integration(id: "int_demo_1", slug: "github", name: "GitHub", kind: .known(.mcpStdio), enabled: true),
-        Integration(id: "int_demo_2", slug: "linear", name: "Linear", kind: .known(.mcpHTTP), enabled: true),
-        Integration(id: "int_demo_3", slug: "sentry", name: "Sentry", kind: .known(.mcpHTTP), enabled: false),
     ]
 
     private static func json(_ value: some Encodable) -> HTTPResponse {

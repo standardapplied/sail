@@ -21,7 +21,7 @@ import Testing
         let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
         let hub = KeptHub(reach: { nil }, shell: shell)
         shell.push(.thread(Self.thread))
-        shell.push(.computer(thread: Self.thread))
+        shell.push(.sandbox(thread: Self.thread))
         let points = hub.points(Self.thread)
         let diffs = hub.diffs(Self.thread)
         shell.push(.kept(thread: Self.thread))
@@ -29,7 +29,7 @@ import Testing
         hub.leave(Self.thread)
         #expect(hub.points(Self.thread) === points, "a page under another is still on the path")
         shell.pop(.kept(thread: Self.thread))
-        shell.pop(.computer(thread: Self.thread))
+        shell.pop(.sandbox(thread: Self.thread))
         hub.leave(Self.thread)
         #expect(hub.points(Self.thread) !== points && hub.diffs(Self.thread) !== diffs, "the next visit reads them again")
     }
@@ -38,7 +38,7 @@ import Testing
         let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
         let hub = KeptHub(reach: { nil }, shell: shell)
         shell.push(.thread(Self.thread))
-        shell.push(.computer(thread: Self.thread))
+        shell.push(.sandbox(thread: Self.thread))
         shell.push(.threadDiff(thread: Self.thread, path: "a.md", base: nil))
         let diffs = hub.diffs(Self.thread)
         diffs.read("a.md")
@@ -55,17 +55,17 @@ import Testing
     /// The computer's page takes the thread's points from the hub once it offers them, outside its drawing: one visit, read once.
     @Test func theComputersPageOffersKeptToItsOwnerOfAComputerThatKeepsPoints() {
         let now = Date(timeIntervalSince1970: 1_795_770_000)
-        func page(_ state: ChannelThread.Computer.State, owner: String) -> ComputerPageModel {
+        func page(_ state: ChannelThread.Computer.State, owner: String) -> SandboxPageModel {
             let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(state), since: now)
             let thread = ChannelThread(
                 id: Self.thread, channelID: "c1", title: "Northwind renewal", visibility: .known(.channel), owner: owner, participants: [owner],
                 last: .init(seq: 1, author: owner, text: "Hi", at: now), lastReadSeq: 1, computer: computer, createdAt: now
             )
-            return ComputerPageModel(thread: thread, me: "fde_me", facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil, now: now)
+            return SandboxPageModel(thread: thread, me: "fde_me", facts: nil, ending: nil, endOutcome: nil, deleted: false, ownerName: nil, terminals: nil, now: now)
         }
-        #expect(ComputerScreen.offersKept(page(.running, owner: "fde_me")) && ComputerScreen.offersKept(page(.stopped, owner: "fde_me")))
-        #expect(!ComputerScreen.offersKept(page(.running, owner: "fde_ada")) && !ComputerScreen.offersKept(page(.starting, owner: "fde_me")))
-        #expect(!ComputerScreen.offersKept(page(.running, owner: "fde_me"), keepsPoints: false), "a Mac's own computer is offered no Kept")
+        #expect(SandboxScreen.offersKept(page(.running, owner: "fde_me")) && SandboxScreen.offersKept(page(.stopped, owner: "fde_me")))
+        #expect(!SandboxScreen.offersKept(page(.running, owner: "fde_ada")) && !SandboxScreen.offersKept(page(.starting, owner: "fde_me")))
+        #expect(!SandboxScreen.offersKept(page(.running, owner: "fde_me"), keepsPoints: false), "a Mac's own computer is offered no Kept")
         let hub = KeptHub(reach: { nil }, shell: PhoneShellModel(phase: .signedIn(FakeShell.me)))
         #expect(hub.points(Self.thread) === hub.points(Self.thread), "the page's second appearance takes the visit the hub holds")
     }
@@ -121,7 +121,7 @@ import Testing
         let (hub, shell, server) = served()
         let thread = DemoComputer.thread
         shell.push(.thread(thread))
-        shell.push(.computer(thread: thread))
+        shell.push(.sandbox(thread: thread))
         shell.push(.kept(thread: thread))
         let changes = hub.changes(thread)
         changes.read("cp_demo_1")
@@ -166,7 +166,7 @@ import Testing
         let session = await session(server)
         hub.watch(session)
         hub.watch(session)
-        shell.push(.computer(thread: thread))
+        shell.push(.sandbox(thread: thread))
         let points = hub.points(thread)
         hub.changes(thread).read("cp_demo_1")
         let route = "/v1/threads/\(thread)/computer/checkpoints", since = "/v1/threads/\(thread)/documents"
@@ -194,7 +194,7 @@ import Testing
         let thread = DemoComputer.thread
         let session = await session(server)
         hub.watch(session)
-        shell.push(.computer(thread: thread))
+        shell.push(.sandbox(thread: thread))
         let points = hub.points(thread)
         let route = "/v1/threads/\(thread)/computer/checkpoints"
         #expect(await eventually { if case .listed = points.list { true } else { false } })

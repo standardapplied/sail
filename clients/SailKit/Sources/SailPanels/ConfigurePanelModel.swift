@@ -43,36 +43,44 @@ public struct ConfigureFacts: Equatable, Sendable {
     public init() {}
 }
 
-/// Configure's first page, reached from the drawer: **Company**, a row each for Computers, Skills (the company's and the person's own)
-/// and Integrations (with the connectors) with how many at its end where they are read; **Agents**, the day's spend against its cap
-/// with a line of how much, and whether the company's agents run, how many and how many work now, with Pause all or Resume all for an
-/// admin.
+/// Configure's first page, reached from the drawer: **Company**, a row each for Compute, Skills (the company's and the person's own)
+/// and Connectors (the company's and its channels') with how many at its end where they are read; **Agents**, the day's spend against
+/// its cap with a line of how much, and whether the company's agents run, how many and how many work now, with Pause all or Resume all
+/// for an admin.
 public struct ConfigurePanelModel: Equatable, Sendable {
     public enum Page: String, CaseIterable, Sendable {
-        case computers, skills, integrations
+        case compute, skills, connectors
 
         public var title: String {
             switch self {
-            case .computers: FoundationWords.computers
+            case .compute: FoundationWords.compute
             case .skills: FoundationWords.skills
-            case .integrations: FoundationWords.integrations
+            case .connectors: FoundationWords.connectors
+            }
+        }
+
+        /// What it lists, as its loader and its failure name it: the machines, the skills, the connectors.
+        public var listed: String {
+            switch self {
+            case .compute: FoundationWords.machines
+            case .skills, .connectors: title.lowercased()
             }
         }
 
         public var symbol: Symbol {
             switch self {
-            case .computers: .computer
+            case .compute: .computer
             case .skills: .skill
-            case .integrations: .integration
+            case .connectors: .integration
             }
         }
 
-        /// The foundations it lists: Skills the company's and the person's own, Integrations the MCP integrations and the connectors.
+        /// The foundations it lists: Skills the company's and the person's own.
         public var foundations: Set<Foundation> {
             switch self {
-            case .computers: [.runners]
+            case .compute: [.runners]
             case .skills: [.skills, .personalSkills]
-            case .integrations: [.integrations, .connectors]
+            case .connectors: [.connectors]
             }
         }
 
@@ -137,11 +145,11 @@ public struct ConfigurePanelModel: Equatable, Sendable {
     /// How many page `page` lists, as its row's end says it; nil while they are read or where they could not be.
     static func count(_ page: Page, _ foundations: Foundations) -> String? {
         switch page {
-        case .computers:
+        case .compute:
             let runners = foundations.runners?.value
             return runners.map { FoundationWords.online($0.filter { $0.status == .known(.online) }.count, of: $0.count) }
         case .skills: return sum(foundations.skills, foundations.personalSkills)
-        case .integrations: return sum(foundations.integrations, foundations.connectors)
+        case .connectors: return foundations.connectors?.value.map { $0.count.formatted() }
         }
     }
 

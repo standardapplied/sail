@@ -119,7 +119,7 @@ struct DrawerRecentRow: View {
 }
 
 /// What a row of the drawer's Recents says, from the place kept: its title (where it has none, where it is, else its kind), the mark
-/// that ends it where it says something, and what VoiceOver reads: the title, where it is (a thread's channel, a terminal's computer)
+/// that ends it where it says something, and what VoiceOver reads: the title, where it is (a thread's channel, a terminal's sandbox)
 /// and its kind or state in words.
 struct DrawerLine: Equatable {
     /// The mark at a row's end: an agent's turn open on the thread, or the place is a terminal. Nothing else is marked.

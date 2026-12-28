@@ -31,13 +31,7 @@ let calls: [String: @Sendable (SailClient) async throws -> Void] = [
     "terminal-ticket-workspace": { _ = try await $0.send(.terminalTicket(open: "harbor", workspace: "dock")) },
     "terminal-ticket-files": { _ = try await $0.send(.terminalTicket(files: "harbor", workspace: "dock")) },
     "refusal-workspace-stopped": { _ = try await $0.send(.terminalTicket(files: "harbor", workspace: "idle")) },
-    "workspace-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-session": { _ = try await $0.send(.terminalTicket(attach: "app-gone")) },
-    "workspace-sessions-not-theirs": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "workspace-sessions-chats": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "workspace-sessions-no-terminal-door": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "refusal-not-found-workspace": { _ = try await $0.send(.sessions(workspace: "gone", project: "harbor")) },
-    "refusal-project-not-in-catalog-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "logins": { _ = try await $0.send(.logins) },
     "logins-no-default": { _ = try await $0.send(.logins) },
     "logins-with-a-default": { _ = try await $0.send(.logins) },
@@ -81,7 +75,7 @@ func answer<Response>(
 
 @Suite struct GoldenRoutesTests {
     @Test func everyRecordedExchangeIsOneThisClientMakes() throws {
-        #expect(Set(calls.keys).union(exchangesReadByOtherTests).union(refusalsOfRoutesNotYetCalled).union(passkeyExchanges).union(reachExchanges)
+        #expect(Set(calls.keys).union(exchangesReadByOtherTests).union(refusalsOfRoutesNotYetCalled).union(exchangesOfRoutesNoAppCalls).union(passkeyExchanges).union(reachExchanges)
             == Set(try Goldens.names(in: "http")))
     }
 
@@ -148,80 +142,6 @@ func answer<Response>(
         #expect(refusal.code == .known(.workspaceStopped))
         #expect(refusal.message == "Workspace idle of harbor is stopped, and reading its files does not start it.")
         #expect(refusal.remedy.contains(.command(run: .known(.sail), verb: "project workspace start", args: ["harbor", "idle"])))
-    }
-
-    /// A workspace's terminal sessions as the runner's host lists them for the caller, newest first:
-    /// one live with its keyboard held, one its workspace's stop ended, in the stop's words; another
-    /// person lists nothing of the owner's.
-    @Test func aWorkspacesSessionsAreReadAsListed() throws {
-        let sessions = Endpoint.sessions(workspace: "dock", project: "harbor")
-        let listed = try sessions.decode(response(try Exchange("workspace-sessions")))
-        #expect(listed == RunnerSessions(sessions: [
-            RunnerSession(
-                name: "app-1f2e3d4c", live: true, attached: 1, writer: "uday", opener: "uday", command: ["claude"],
-                agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "default", login: "stored"),
-                createdAt: Date(timeIntervalSince1970: 1_763_460_000), endedReason: nil
-            ),
-            RunnerSession(
-                name: "app-5a6b7c8d", live: false, attached: 0, writer: "", opener: "uday", command: [],
-                createdAt: Date(timeIntervalSince1970: 1_763_456_400),
-                endedReason: "Workspace dock of harbor was stopped by ana."
-            ),
-        ]))
-        #expect(try sessions.decode(response(try Exchange("workspace-sessions-not-theirs"))) == RunnerSessions(sessions: []))
-        #expect(try SailJSON.decode(RunnerSessions.self, from: SailJSON.encode(listed), route: "sessions") == listed)
-    }
-
-    /// The caller's chats, newest first, one in each of the six states, the first ended; each one
-    /// a message was sent in is titled by it, the ended one and the idle one not.
-    static let chats: [ChatRow] = zip(["16", "17", "18", "19", "20", "21"], ChatState.allCases.reversed()).enumerated().map { index, row in
-        ChatRow(
-            name: "00000000-0000-7000-8000-0000000000\(row.0)", live: row.1 != .ended, state: .known(row.1), opener: "uday",
-            agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "default", login: "stored"),
-            createdAt: (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:0\(6 - index).656Z")) ?? .distantPast,
-            title: [.ended, .idle].contains(row.1) ? nil : "hi"
-        )
-    }
-
-    /// Scenarios 1 and 3: a listing reads each row by its form, the chats beside the terminals,
-    /// every one of the six states, and a person's live terminals as they were; on a box with no
-    /// terminal door, chats alone. It is written back as it was read.
-    @Test func aListingReadsItsChatsBesideItsTerminals() throws {
-        let sessions = Endpoint.sessions(workspace: "dock", project: "harbor")
-        let terminals = try sessions.decode(response(try Exchange("workspace-sessions")))
-        let listed = try sessions.decode(response(try Exchange("workspace-sessions-chats")))
-        #expect(listed == RunnerSessions(sessions: terminals.sessions, chats: Self.chats))
-        #expect(Set(listed.chats.map(\.state)) == Set(ChatState.allCases.map(Open.known)))
-        #expect(listed.live(for: "uday") == terminals.live(for: "uday"))
-        #expect(listed.live(for: "uday").map(\.name) == ["app-1f2e3d4c"])
-        let chatsAlone = try sessions.decode(response(try Exchange("workspace-sessions-no-terminal-door")))
-        #expect(chatsAlone == RunnerSessions(sessions: [], chats: Self.chats))
-        #expect(try SailJSON.decode(RunnerSessions.self, from: SailJSON.encode(listed), route: "sessions") == listed)
-    }
-
-    /// Scenario 2: a row with no form fails the listing, naming it.
-    @Test func aRowWithNoFormFailsTheListing() throws {
-        for (golden, row) in [("workspace-sessions", 0), ("workspace-sessions-chats", 0), ("workspace-sessions-chats", 6)] {
-            let formless = try Exchange(golden).altered(at: ["sessions", row, "form"], to: nil)
-            expectUndecodable(route: "GET /v1/projects/harbor/workspaces/dock/sessions", field: "sessions[\(row)].form") {
-                try Endpoint.sessions(workspace: "dock", project: "harbor").decode(response(formless))
-            }
-        }
-    }
-
-    /// A row of a form this app does not know is kept apart, by its form, and is no terminal or
-    /// chat; a chat with no `title` reads as untitled; a state this app does not know is kept.
-    @Test func aListingKeepsAnUnknownFormApartAndReadsATitle() throws {
-        let sessions = Endpoint.sessions(workspace: "dock", project: "harbor")
-        let golden = try Exchange("workspace-sessions-chats")
-        let drydock = try golden.altered(at: ["sessions", 6, "form"], to: "drydock")
-        let listed = try sessions.decode(response(drydock))
-        #expect(listed.otherForms == ["drydock"])
-        #expect(listed.sessions.map(\.name) == ["app-5a6b7c8d"] && listed.chats.count == 6)
-        #expect(try SailJSON.decode(RunnerSessions.self, from: SailJSON.encode(listed), route: "sessions") == listed)
-        #expect(listed.chats.map(\.title) == [nil, "hi", "hi", "hi", "hi", nil])
-        let newer = try sessions.decode(response(try golden.altered(at: ["sessions", 1, "state"], to: "compacting")))
-        #expect(newer.chats[1].state == .unknown("compacting"))
     }
 
     @Test func aFieldTheClientDoesNotKnowIsIgnored() throws {
@@ -356,6 +276,13 @@ func answer<Response>(
 /// Refusals the server writes for routes this client does not call yet; each still decodes.
 let refusalsOfRoutesNotYetCalled: Set<String> = [
     "refusal-out-of-scope", "refusal-project-not-created", "refusal-run-on-other-node",
+]
+
+/// The exchanges of a project's workspace's sessions listing (`GET /v1/projects/{p}/workspaces/{w}/sessions`), which neither app
+/// calls since a thread's computer replaced the workspace: the server still records them until it deletes the project routes.
+let exchangesOfRoutesNoAppCalls: Set<String> = [
+    "workspace-sessions", "workspace-sessions-not-theirs", "workspace-sessions-chats", "workspace-sessions-no-terminal-door",
+    "refusal-not-found-workspace", "refusal-project-not-in-catalog-sessions",
 ]
 
 /// That `decode` fails naming `route` and `field`, in whatever words the platform's decoder gives.

@@ -155,7 +155,7 @@ final class ThreadModel {
         return ThreadActivity.line(of: ThreadActivity.Facts(
             turn: thread.turn?.agent, doing: thread.turn?.doing, queued: (thread.queue ?? []).map(\.agent), running: thread.childrenRunning ?? 0,
             parent: parent.map { ThreadActivity.Parent(title: $0.title) },
-            more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.computer != nil } ?? false, asks: thread.ask != nil,
+            more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.sandbox != nil } ?? false, asks: thread.ask != nil,
             desk: thread.routine.map { ThreadActivity.Desk(of: $0, now: now(), calendar: .current) }, name: name(of:)
         ))
     }

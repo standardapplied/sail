@@ -7,10 +7,10 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// A thread's kept points (``ThreadCheckpointsVisit``), pushed over its computer: Keep in the bar; the person's own points, then Sail's
+/// A thread's kept points (``ThreadCheckpointsVisit``), pushed over its sandbox: Keep in the bar; the person's own points, then Sail's
 /// (before a turn, before a restore), each newest first, Sail's folded past a few with Show more. A row opens its point's sheet. Rows of
 /// the list's shape while it is read; one quiet line where there are none; the server's refusal in its words, with Try again, or alone
-/// where the server keeps no points of this computer (a Mac's own). Told the thread's checkpoints changed (`checkpoints.changed`, which
+/// where the server keeps no points of this sandbox (a Mac's own). Told the thread's checkpoints changed (`checkpoints.changed`, which
 /// the hub hears), it reads them again, what it shows standing until the answer; a point deleted elsewhere while its sheet is up closes the sheet.
 struct KeptScreen: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .computers, .connection]
@@ -197,7 +197,7 @@ struct KeptPoint: Identifiable, Equatable {
 }
 
 /// Keep: a sheet as tall as what it holds, its title, what keeping does, one field for an optional name, and Keep in ink, busy in
-/// place while it is on its way; a refusal (the computer not running, too many kept) in the server's words in place. Done, it goes.
+/// place while it is on its way; a refusal (the sandbox not running, too many kept) in the server's words in place. Done, it goes.
 struct KeepSheet: View {
     let visit: ThreadCheckpointsVisit
     @State private var name = ""
@@ -233,7 +233,7 @@ struct KeepSheet: View {
                     .accessibilityIdentifier("keep-refusal")
             }
             HStack(spacing: Look.Space.s) {
-                Button(ComputerPageWords.cancel) { dismiss() }
+                Button(SandboxPageWords.cancel) { dismiss() }
                     .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
                     .disabled(busy)
                 Button(action: keep) {
@@ -387,7 +387,7 @@ struct PointSheet: View {
             Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
         }
         HStack(spacing: Look.Space.s) {
-            Button(ComputerPageWords.cancel) {
+            Button(SandboxPageWords.cancel) {
                 visit.dismiss(.delete(point.checkpoint.id))
                 confirming = false
             }
@@ -415,7 +415,7 @@ struct PointSheet: View {
             .foregroundStyle(Color(look.textSecondary))
             .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: Look.Space.s) {
-            Button(ComputerPageWords.cancel) { dismiss() }
+            Button(SandboxPageWords.cancel) { dismiss() }
                 .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
                 .disabled(busy)
             Button {
@@ -547,7 +547,7 @@ enum PointStep: Equatable {
 /// The words of Kept's pages and sheets that the kit's do not say, each once.
 enum KeptWords {
     static let reading = "Reading the restore points"
-    static let keepTitle = "Keep this point", keepBody = "Sail keeps every file of this computer as it is now, to come back to.", name = "Name (optional)"
+    static let keepTitle = "Keep this point", keepBody = "Sail keeps every file of this sandbox as it is now, to come back to.", name = "Name (optional)"
     static let deleteTitle = "Delete this point?", deleteBody = "It can’t be brought back. The files as they are now stay."
 
     /// Who is working, as the thread's open turn names its agent; "An agent" where none is named.

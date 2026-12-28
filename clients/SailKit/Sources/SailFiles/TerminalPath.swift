@@ -102,7 +102,7 @@ public struct TerminalPath: Equatable, Sendable {
             root = tree.folder
             id = firstID
             let top = root.shown, home = tree.home, bound = tree.onThisMac ? top : home
-            outside = "\(path) is outside \(tree.onThisMac ? workspace : "the workspace's home"), so Sail does not look for it."
+            outside = "\(path) is outside \(tree.onThisMac ? workspace : "the sandbox's home"), so Sail does not look for it."
             let absolute = path.hasPrefix("/") || path.hasPrefix("~/")
             let folder = absolute ? nil : cwd.flatMap { Self.plain($0) ? TerminalPath.resolved(".", in: $0, home: home, within: bound) : nil }
             var named: [String] = []

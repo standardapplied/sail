@@ -424,7 +424,7 @@ import Testing
         let pane = try #require(kept.terminal.pane)
         #expect(await Support.until { pane.keyboard.yours })
         kept.holder.isHidden = true
-        #expect(await Support.until { pane.keyboard.free && pane.keyboard.opener == "" })
+        #expect(await Support.until { pane.keyboard.free })
         var heard = 0, said: [String] = []
         let wiring = pane.wiring
         pane.wire(PaneWiring(
@@ -446,6 +446,18 @@ import Testing
         kept.door.takeKeyboard("app-a", by: "grace")
         kept.door.leaveKeyboard("app-a")
         #expect(await Support.until { pane.status.says == "No one holds the keyboard." && pane.status.offers == [Keyboard.take] })
+    }
+
+    /// The first time a Cloud terminal's keyboard goes free while its pane is seen, the pane says no one holds it, with Take
+    /// keyboard, with no other word from its host first.
+    @Test func theFirstFreeKeyboardIsSaid() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        try await Self.show("app-a", kept)
+        let pane = try #require(kept.terminal.pane)
+        #expect(await Support.until { pane.keyboard.yours })
+        #expect(pane.status.says == nil)
+        kept.door.leaveKeyboard("app-a")
+        #expect(await Support.until { pane.status.says == "No one holds the keyboard." && pane.status.offers == [Keyboard.take] }, "the first free was not said: \(pane.status.says ?? "nothing")")
     }
 
     @Test func aPaneOpenedOutOfSightAttachesParked() async throws {

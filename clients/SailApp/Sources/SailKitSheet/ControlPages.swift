@@ -67,7 +67,7 @@ struct IconButtonPage: View {
                         Caption(item.2)
                         HStack(spacing: Look.Space.m) {
                             ForEach(Self.states, id: \.0) { name, shows, on, off in
-                                Specimen(name, shows: shows) { Kit.IconButton(item.1, tip: "Files", size: item.0, on: on, offBecause: off ? "No computer is running" : nil) {} }
+                                Specimen(name, shows: shows) { Kit.IconButton(item.1, tip: "Files", size: item.0, on: on, offBecause: off ? "No sandbox is running" : nil) {} }
                             }
                         }
                     }

@@ -9,7 +9,7 @@ import SwiftUI
 /// The open thread's controls at the trailing end of its header (DESIGN-SYSTEM.md section 4, item 6): its owner's Files and Terminal,
 /// each opening or closing its drawer (``onOpen``), on while its drawer shows (``shown``), both off with why while Sail does not ask
 /// the server (``off``) but one that shows, which closes; and, for a thread read, ⋯, whose menu is what the person may do with the
-/// thread's task (``TaskOffer``) and then, its owner, with its computer (``ComputerItem``), a group of its own; ⋯ is off while that is
+/// thread's task (``TaskOffer``) and then, its owner, with its computer (``SandboxItem``), a group of its own; ⋯ is off while that is
 /// nothing, and while a write of the task is under way, its words saying so.
 @Observable
 @MainActor
@@ -34,13 +34,13 @@ package final class ThreadActions {
     /// The thread's task as ⋯ offers it; nil, a thread not yet read: no ⋯.
     package var task: ThreadTask?
     /// What its owner may do with the thread's computer from ⋯; none for anyone else.
-    package var computer: [ComputerItem] = []
+    package var computer: [SandboxItem] = []
     /// ⋯'s menu shows.
     package var menuOpen = false
 
     @ObservationIgnored package var onOpen: @MainActor (ThreadPart) -> Void = { _ in }
     @ObservationIgnored package var onTask: @MainActor (TaskOffer) -> Void = { _ in }
-    @ObservationIgnored package var onComputer: @MainActor (ComputerOffer) -> Void = { _ in }
+    @ObservationIgnored package var onComputer: @MainActor (SandboxOffer) -> Void = { _ in }
 
     package init() {}
 
@@ -56,7 +56,7 @@ package final class ThreadActions {
     /// is under way.
     package var menu: [MenuItem] {
         guard let task, task.busy == nil else { return [] }
-        return TaskOffer.items(task.offers) + ComputerItem.items(computer, after: !task.offers.isEmpty)
+        return TaskOffer.items(task.offers) + SandboxItem.items(computer, after: !task.offers.isEmpty)
     }
 
     /// Why ⋯ is off: a write of the task under way, in its words, or nothing to offer.

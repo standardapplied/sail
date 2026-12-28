@@ -209,7 +209,7 @@ final class NewThreadModel {
     }
 
     /// What the `@` list finds to refer to in a new thread: the chosen channel's artifacts and threads, and the company's skills; no
-    /// files, as the thread has no computer yet.
+    /// files, as the thread has no sandbox yet.
     @ObservationIgnored private(set) lazy var finder = ReferenceFinder(session: session, thread: nil, channel: { [weak self] in self?.channel })
 
     /// `words` with `agent`'s mention before them where the person asked for one that they do not name already.

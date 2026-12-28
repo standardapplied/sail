@@ -11,7 +11,7 @@ import SailTouchLook
 import SwiftUI
 import UIKit
 
-/// One file of a thread's computer, read whole over the visit's connection (``FileRead``) and shown in the artifacts' reader: text in
+/// One file of a thread's sandbox, read whole over the visit's connection (``FileRead``) and shown in the artifacts' reader: text in
 /// the code face, a row at a time (``TextFileView``); an image drawn to the page's width; anything else said with its size, with
 /// Share. Skeleton lines of the reader's shape while it is read; a file too large, refused or cut off said in words, with Try again
 /// where asking again may mend it. Share in the bar once the bytes are here. Read-only.
@@ -61,7 +61,7 @@ struct FileReaderScreen: View {
         .accessibilityIdentifier("file-reader")
     }
 
-    /// The folder holding the file under the computer's, as the bar says it under its name.
+    /// The folder holding the file under the sandbox's, as the bar says it under its name.
     private var folder: String? {
         let root = FileName(FileTree.workspaceHome + "/workspace")
         guard let holder = path.holder else { return nil }
@@ -97,7 +97,7 @@ struct FileReaderScreen: View {
     }
 }
 
-/// An image of the computer's, drawn to the page's width, scrolled where it is taller.
+/// An image of the sandbox's, drawn to the page's width, scrolled where it is taller.
 private struct ImageFile: View {
     let file: URL
     @State private var image: UIImage?

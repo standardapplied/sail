@@ -14,7 +14,7 @@ import SailTerminalView
 /// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
 /// terminal's fonts, what Sign In does, what the app gives every files stage (the workbench's, as it holds them at each ask), and the
 /// app's one pane per Cloud session (``CloudPanes``) and one Files per thread (``CloudFiles``), which every thread's terminal and
-/// Files it makes borrow from, and the app's one watch of each thread's computer (``ThreadWatches``), which every terminal of the
+/// Files it makes borrow from, and the app's one watch of each thread's sandbox (``ThreadWatches``), which every terminal of the
 /// thread tells and every pane of its sessions waits on.
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
@@ -33,9 +33,9 @@ struct ThreadMachine {
     var alerts: TerminalAlerts?
 }
 
-/// The app's one watch of each thread's computer (``ComputerWatch``), made the first time a terminal of the thread asks for it and
+/// The app's one watch of each thread's sandbox (``ComputerWatch``), made the first time a terminal of the thread asks for it and
 /// shared by every terminal of the thread, wherever it shows, and by every pane of its sessions (their ``ThreadTickets``): whichever
-/// place the store's word of the computer reaches tells it, so a reconnect waiting on it wakes even after its pane was lent from the
+/// place the store's word of the sandbox reaches tells it, so a reconnect waiting on it wakes even after its pane was lent from the
 /// place that began it to another. Signing out, or another sign-in or company, lets every one go.
 @MainActor
 final class ThreadWatches {
@@ -90,15 +90,15 @@ struct SessionMemory {
     }
 }
 
-/// A thread's terminal, in its computer, one session shown at a time, every request of it the thread's alone. Opened on a running
-/// computer it lists the person's live sessions there (`GET …/terminal/sessions`), an agent's among them, and asks the thread's
+/// A thread's terminal, in its sandbox, one session shown at a time, every request of it the thread's alone. Opened on a running
+/// sandbox it lists the person's live sessions there (`GET …/terminal/sessions`), an agent's among them, and asks the thread's
 /// ticket to the one they last had open in this thread on this Mac (``SessionMemory``, forgotten once a listing finds it ended) where
 /// no other client holds it, else to the newest no other client holds; with every one held elsewhere it opens nothing and says so,
 /// offering New terminal and the session menu; only with none live does it ask the thread's ticket naming none, which attaches the
-/// person's own free shell or opens a new one. Opened on a computer stopped or starting, as the store or the listing says it, it asks
+/// person's own free shell or opens a new one. Opened on a sandbox stopped or starting, as the store or the listing says it, it asks
 /// that ticket alone, which starts it, as before. It says it connects meanwhile; what fails opens nothing and says
 /// why with Try again. Its sessions are listed again as its session menu opens (``openSessions(from:)``), as its pane's session
-/// ends, and as the store tells its computer newly running; the menu lists them newest first, the one shown checked, one another
+/// ends, and as the store tells its sandbox newly running; the menu lists them newest first, the one shown checked, one another
 /// client holds noted, then New terminal, which asks the thread for a new shell. Choosing another detaches the one shown, its
 /// session left running, and attaches the chosen; one that ended meanwhile is said so in the pane's place, Try again opening as the
 /// drawer does. Every answer is taken only while the terminal lives, the person who asked is signed in, and nothing was asked after
@@ -112,7 +112,7 @@ struct SessionMemory {
 /// stay with it, hidden while another shows (``panes``): choosing one again shows it as it was, asking nothing, parked at the host
 /// while hidden (``TerminalPane``); one another terminal borrowed meanwhile comes back as this one shows it again, asking nothing;
 /// one let go meanwhile (the least recent, memory short) is attached again as a choice does, and the one shown, let go while out
-/// of sight, as it comes back into sight. Ended, it gives its panes back, still attached. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
+/// of sight, as it comes back into sight. Ended, it gives its panes back, still attached. Its reconnects wait for its sandbox to run (``ComputerWatch``), and its sandbox told
 /// newly running has a waiting one try at once. A person's press for it (Try again, Open again, a session chosen) keeps the keys
 /// for it; coming into sight it takes only keys no view holds (``arrived()``), so a store change takes none from where the person
 /// left them.
@@ -120,7 +120,7 @@ struct SessionMemory {
 final class ThreadTerminal: NSView, PaneBorrower {
     /// What the person asked the terminal for: what opening it does, a session of theirs they chose, or a new shell.
     /// `listed`: that session alone, where the listing holds it, else nothing, said ended; never the thread's own choice, whose
-    /// ticket starts a stopped computer, which only a person's press for the thread's terminal may.
+    /// ticket starts a stopped sandbox, which only a person's press for the thread's terminal may.
     enum Want: Equatable {
         case opening, session(String), listed(String), new
 
@@ -184,7 +184,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// What it asks for a session under way, or the last; and how many it asked, the newest the only one whose answer it takes.
     private(set) var asking: Task<Void, Never>?
     private var asks = 0
-    /// The person's live sessions in the computer, newest first, as last listed; the listing under way, or the last; and how many
+    /// The person's live sessions in the sandbox, newest first, as last listed; the listing under way, or the last; and how many
     /// were asked.
     private(set) var sessions: [ThreadSession] = []
     private(set) var listing: Task<Void, Never>?
@@ -198,12 +198,12 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// The pane opened as a new shell, listed again once it attaches so the menu holds it.
     private weak var unlisted: TerminalPane?
     private var ended = false
-    /// The person asked for it while its computer did not run and it had no session view: it asks once the store tells the computer
+    /// The person asked for it while its sandbox did not run and it had no session view: it asks once the store tells the sandbox
     /// running.
     private var opensOnceRunning = false
-    /// The computer as the store last told it.
+    /// The sandbox as the store last told it.
     private var toldComputer: ChannelThread.Computer?
-    /// The thread's computer as the store told it, which its reconnects wait on: the thread's one watch (``ThreadWatches``).
+    /// The thread's sandbox as the store told it, which its reconnects wait on: the thread's one watch (``ThreadWatches``).
     let watch: ComputerWatch
     /// Its session menu, under the drawer header's session button.
     let picker: Picker
@@ -232,8 +232,8 @@ final class ThreadTerminal: NSView, PaneBorrower {
     }
 
     /// Opens it as the person signed in now, once until it ends: their remembered session where the app still holds its pane, else
-    /// the thread's session the app holds, shown at once and borrowed, nothing asked but the listing; else on a running computer, their remembered session there, else the
-    /// newest, else the thread's choice; else the thread's choice, which starts a stopped computer. Opened, it takes only keys no view
+    /// the thread's session the app holds, shown at once and borrowed, nothing asked but the listing; else on a running sandbox, their remembered session there, else the
+    /// newest, else the thread's choice; else the thread's choice, which starts a stopped sandbox. Opened, it takes only keys no view
     /// holds (``arrived()``).
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
@@ -265,12 +265,12 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private func go(_ want: Want) {
         guard !ended else { return }
         resumes = nil
-        guard let reached = machine.signedIn() else { return say(ShellError.host("Sign in to open a terminal in a workspace.").description) }
+        guard let reached = machine.signedIn() else { return say(ShellError.host("Sign in to open a terminal in a sandbox.").description) }
         hidePane()
         (person, choosing) = (reached.handle, false)
         asks += 1
         asking?.cancel()
-        say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
+        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
         let ask = asks
         asking = Task { [weak self] in await self?.reach(want, as: reached, ask: ask) }
     }
@@ -365,7 +365,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         !ended && ask == asks && machine.signedIn()?.handle == handle
     }
 
-    /// The person's live sessions in the computer, newest first, listed for ask `ask` and taken as the terminal's sessions.
+    /// The person's live sessions in the sandbox, newest first, listed for ask `ask` and taken as the terminal's sessions.
     private func list(as reached: (handle: String, client: SailClient), ask: Int) async throws(SailError) -> ThreadSessions {
         listings += 1
         let listing = listings
@@ -376,7 +376,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     }
 
     /// `listed`, asked as `handle`, as the person's sessions now: the one shown as listed, the menu said again while it is open, and the
-    /// session remembered forgotten where a running computer's listing finds it no longer live.
+    /// session remembered forgotten where a running sandbox's listing finds it no longer live.
     private func take(_ listed: ThreadSessions, as handle: String) {
         if listed.computer.state == .known(.running), let remembered = memory.remembered(thread: thread, person: handle),
            !listed.sessions.contains(where: { $0.name == remembered }) {
@@ -616,7 +616,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         openNew()
     }
 
-    /// A new session opened in the thread's computer and shown in place of the one shown: New terminal in its place, or Terminals'
+    /// A new session opened in the thread's sandbox and shown in place of the one shown: New terminal in its place, or Terminals'
     /// New terminal in this thread. Not `takingKeys`, the keys stay where they are.
     func openNew(takingKeys: Bool = true) {
         pressed(.new, takingKeys: takingKeys)
@@ -690,7 +690,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         onLetGo()
     }
 
-    /// Its pane of `session` ended by the app, its thread or computer gone: let go for good, nothing shown again.
+    /// Its pane of `session` ended by the app, its thread or sandbox gone: let go for good, nothing shown again.
     func paneEnded(_ session: String) {
         if resumes == session { resumes = nil }
         guard let ended = panes.removeValue(forKey: session) else { return }
@@ -738,26 +738,26 @@ final class ThreadTerminal: NSView, PaneBorrower {
         resume()
     }
 
-    /// Try Again, a person's press for the terminal: the keys are kept for it as it is opened as the drawer opens, once its computer
+    /// Try Again, a person's press for the terminal: the keys are kept for it as it is opened as the drawer opens, once its sandbox
     /// runs; never a new shell again, which a failure after the host made one would leave twice.
     @objc private func tryAgain() {
         focus()
         openOnceRunning()
     }
 
-    /// The person asked for the terminal, which has no session view: asked now while the store tells its computer running, else once
-    /// it does, saying it connects meanwhile, so no ticket is asked of a computer stopped or starting. One with its view reconnects as
+    /// The person asked for the terminal, which has no session view: asked now while the store tells its sandbox running, else once
+    /// it does, saying it connects meanwhile, so no ticket is asked of a sandbox stopped or starting. One with its view reconnects as
     /// it waits (``ComputerWatch``).
     func openOnceRunning() {
         guard !ended, pane == nil, asking == nil else { return }
         guard !watch.running else { return go(.opening) }
         opensOnceRunning = true
-        say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
+        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
     }
 
-    /// The store tells the thread's computer as it holds it now: a reconnect waiting for it to run asks once it does, at once, once,
+    /// The store tells the thread's sandbox as it holds it now: a reconnect waiting for it to run asks once it does, at once, once,
     /// whichever terminal of the thread began it; a session of the thread in its wait between tries is rung to try now, wherever it
-    /// is, hidden or parked too; a computer newly running has the sessions listed again; and a terminal the person asked for with no
+    /// is, hidden or parked too; a sandbox newly running has the sessions listed again; and a terminal the person asked for with no
     /// session view asks for one. A store that holds no such thread tells the thread's watch nothing: another place may hold it.
     func told(_ computer: ChannelThread.Computer?) {
         let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
@@ -784,7 +784,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         window?.makeFirstResponder(pane?.terminal)
     }
 
-    /// It came into sight: its view made, as its ticket is answered, or shown again as its computer runs. It takes the keys while it
+    /// It came into sight: its view made, as its ticket is answered, or shown again as its sandbox runs. It takes the keys while it
     /// is shown and they are held by no view or in it, kept for it since the person asked for it, never from a view the person gave
     /// them to meanwhile, the composer beside it among them; so a terminal a store change brings takes nothing held elsewhere.
     func arrived() {
@@ -795,7 +795,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         window.makeFirstResponder(pane.terminal)
     }
 
-    /// The Mac woke or reaches its network again: every session it holds waiting to try again tries now, reading its computer first.
+    /// The Mac woke or reaches its network again: every session it holds waiting to try again tries now, reading its sandbox first.
     func reached() {
         watch.reached()
         machine.panes.reconnect(thread: thread)

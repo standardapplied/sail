@@ -3,9 +3,9 @@ import SailTouchLook
 import SwiftUI
 
 /// What the list says before it has rows, as the Mac's Terminals panel says it (DESIGN-SYSTEM.md section 3.6, Loading): nothing for 150 ms,
-/// then a computer's head and two sessions as skeleton rows, and from 3 s a line saying what it waits on.
+/// then a sandbox's head and two sessions as skeleton rows, and from 3 s a line saying what it waits on.
 struct TerminalsLoading: View {
-    /// A computer's sub-head and two sessions one level in, the Cloud being read.
+    /// A sandbox's sub-head and two sessions one level in, the Cloud being read.
     static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
     /// The skeleton showed, so the content after it fades in.
     let shown: () -> Void
@@ -19,7 +19,7 @@ struct TerminalsLoading: View {
     }
 }
 
-/// No terminal runs: what a Cloud terminal is, in a line, and a way to start one where a computer runs.
+/// No terminal runs: what a Cloud terminal is, in a line, and a way to start one where a sandbox runs.
 struct EmptyList: View {
     let canStart: Bool
     let start: () -> Void
@@ -31,7 +31,7 @@ struct EmptyList: View {
             Text("No terminals yet")
                 .sailTitle(.title)
                 .foregroundStyle(Color(look.text))
-            Text("A cloud terminal is a shell on one of your company’s computers, and it keeps running when you leave.")
+            Text("A cloud terminal is a shell in one of your threads’ sandboxes, and it keeps running when you leave.")
                 .sailText(.body)
                 .foregroundStyle(Color(look.textSecondary))
                 .multilineTextAlignment(.center)
@@ -45,7 +45,7 @@ struct EmptyList: View {
                     .padding(.top, Look.Space.s)
                     .accessibilityIdentifier("terminals-empty-new")
             } else {
-                Text("A computer runs while one of your threads uses it.")
+                Text("A sandbox runs while its thread uses it.")
                     .sailText(.small)
                     .foregroundStyle(Color(look.textTertiary))
                     .multilineTextAlignment(.center)

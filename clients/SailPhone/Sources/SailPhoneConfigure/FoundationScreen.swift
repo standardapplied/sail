@@ -8,8 +8,8 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// A page Configure opens (``FoundationPage``): the company's computers, its skills (the person's own under Yours above them, where
-/// they have any) or its integrations and connectors, read-only, each section under its head with how many it holds, its rows
+/// A page Configure opens (``FoundationPage``): the company's compute, its skills (the person's own under Yours above them, where
+/// they have any) or its connectors and its channels', read-only, each section under its head with how many it holds, its rows
 /// lazily; Skills with a field over the list that narrows what is held as it is typed, and a row that opens the skill's page. It holds its list while it shows, painted at once from what the store holds and
 /// kept live by the stream; its first read draws skeleton rows of its shape, a failure the server's words with Try again, a list of
 /// none one line, and one of its two lists unread a quiet line under the other's rows. A pull reads it again.
@@ -42,16 +42,16 @@ struct FoundationScreen: View {
         .accessibilityIdentifier("configure-page-" + page.rawValue)
     }
 
-    /// What redraws it: its lists, and for Integrations the person's channels, whose names its channels' connectors carry.
+    /// What redraws it: its lists, and for Connectors the person's channels, whose names its channels' connectors carry.
     static func watched(_ page: ConfigurePanelModel.Page) -> SessionStore.Changed {
-        page == .integrations ? page.changed.union(.me) : page.changed
+        page == .connectors ? page.changed.union(.me) : page.changed
     }
 
     static func drawn(_ page: ConfigurePanelModel.Page, _ foundations: Foundations, finding: String, channelNames: [String: String] = [:]) -> FoundationPage {
         switch page {
-        case .computers: FoundationPage.computers(foundations.runners)
+        case .compute: FoundationPage.compute(foundations.runners)
         case .skills: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills, query: finding)
-        case .integrations: FoundationPage.integrations(foundations.integrations, connectors: foundations.connectors, channelNames: channelNames)
+        case .connectors: FoundationPage.connectors(foundations.connectors, channelNames: channelNames)
         }
     }
 
@@ -68,9 +68,9 @@ struct FoundationScreen: View {
                 switch drawn.state {
                 case .reading:
                     if page == .skills { FindField(text: $finding, prompt: FoundationWords.findSkill).disabled(true) }
-                    ConfigureLoader(rows: 4, said: FoundationWords.reading(page.title)) { arrived = true }
+                    ConfigureLoader(rows: 4, said: FoundationWords.reading(page.listed)) { arrived = true }
                 case let .failed(words, again):
-                    ConfigureLack(title: FoundationWords.unread(page.title), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
+                    ConfigureLack(title: FoundationWords.unread(page.listed), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
                         .transition(TouchLoader.arrival(arrived))
                 case let .empty(words):
                     ConfigureLack(title: words, words: Self.emptySaid(page)).transition(TouchLoader.arrival(arrived))
@@ -114,9 +114,9 @@ struct FoundationScreen: View {
 
     static func emptySaid(_ page: ConfigurePanelModel.Page) -> String {
         switch page {
-        case .computers: FoundationWords.noComputersSaid
+        case .compute: FoundationWords.noComputeSaid
         case .skills: FoundationWords.noSkillsSaid
-        case .integrations: FoundationWords.noIntegrationsSaid
+        case .connectors: FoundationWords.noConnectorsSaid
         }
     }
 }

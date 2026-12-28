@@ -329,10 +329,10 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// The computer behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``). The
+    /// The sandbox behind a thread, if it has one: which it is, its owner alone asks the thread for (``ThreadComputer``). The
     /// same for everyone who reads the thread: never why it failed. `since` is when it entered its state, absent with `none`;
     /// `templateVersion` the version of the channel's template it was cloned from, once known; `templateCurrent` the version of
-    /// that template new computers are cloned from now, on a computer of the thread's own while the server knows it, told again
+    /// that template new sandboxes are cloned from now, on a sandbox of the thread's own while the server knows it, told again
     /// (`computer.changed`) when a build or a save makes another current. `changedFiles` is how many files of its workspace differ
     /// from its last checkpoint as the server last counted them (WIRE.md N5), absent at none.
     public struct Computer: Codable, Equatable, Sendable {
@@ -366,7 +366,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case none, workspace, mac
         }
 
-        /// `failed`: the last make or start did not succeed, and its owner's Start Computer tries again.
+        /// `failed`: the last make or start did not succeed, and its owner's Start Sandbox tries again.
         public enum State: String, CaseIterable, Sendable {
             case none, starting, running, stopped, failed
         }
@@ -478,7 +478,7 @@ extension Endpoint where Response == ThreadPage {
     }
 
     /// A page of the threads at work for the caller in every channel they see (WIRE.md section 4x, "Paged `GET /v1/running`"): an
-    /// agent's turn open, or a computer of their own starting or running; the newest activity first, then by id, or those after the
+    /// agent's turn open, or a sandbox of their own starting or running; the newest activity first, then by id, or those after the
     /// page that gave `before`.
     public static func running(before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, ["v1", "running"], query: [("before", before), ("limit", limit.map(String.init))])
@@ -564,7 +564,7 @@ extension Endpoint where Response == ChannelThread {
     }
 }
 
-/// Where a thread's computer is, to its owner: the workspace of the project the server backs the thread with.
+/// Where a thread's sandbox is, to its owner: the workspace of the project the server backs the thread with.
 public struct ThreadPlace: Codable, Equatable, Sendable {
     public let project: String
     public let workspace: String
@@ -575,7 +575,7 @@ public struct ThreadPlace: Codable, Equatable, Sendable {
     }
 }
 
-/// A thread's computer as its owner is told it (`GET /v1/threads/{t}/computer`): as the thread says it, which workspace it is, and
+/// A thread's sandbox as its owner is told it (`GET /v1/threads/{t}/computer`): as the thread says it, which workspace it is, and
 /// `reason`, in words, why its last make or start failed, present only while it is `failed`.
 public struct ThreadComputer: Codable, Equatable, Sendable {
     public let kind: Open<ChannelThread.Computer.Kind>
@@ -635,7 +635,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     }
 }
 
-/// What `POST /v1/threads/{t}/computer:start` answers: the thread and its computer as the start leaves it, `starting` when it began
+/// What `POST /v1/threads/{t}/computer:start` answers: the thread and its sandbox as the start leaves it, `starting` when it began
 /// making or starting it, or as it was when it was already `starting` or `running`.
 public struct ComputerAnswer: Codable, Equatable, Sendable {
     public let threadID: String
@@ -652,9 +652,9 @@ public struct ComputerAnswer: Codable, Equatable, Sendable {
     }
 }
 
-/// What deleting a thread's stopped computer would lose, as Sail sees it (`GET /v1/threads/{t}/computer/holdings`, its owner's
+/// What deleting a thread's stopped sandbox would lose, as Sail sees it (`GET /v1/threads/{t}/computer/holdings`, its owner's
 /// alone): each repository under its home that holds work no remote has, the work named, or why it could not be looked at; whether
-/// its owner's other threads share it (a workspace from before threads had computers of their own); and `confirm`, the word a delete
+/// its owner's other threads share it (a workspace from before threads had sandboxes of their own); and `confirm`, the word a delete
 /// sends to say its owner saw this and confirms losing it. Files outside a repository, and ignored files, are not seen.
 public struct ComputerHoldings: Codable, Equatable, Sendable {
     public let threadID: String
@@ -679,7 +679,7 @@ public struct ComputerHoldings: Codable, Equatable, Sendable {
         repositories.isEmpty && unread == nil
     }
 
-    /// One repository by its path under the computer's home (`.` the home itself), a worktree or submodule as its own: missing when
+    /// One repository by its path under the sandbox's home (`.` the home itself), a worktree or submodule as its own: missing when
     /// its Environment names it and it is not there; else its uncommitted changes and untracked files by the paths git's status gives,
     /// its stashes, and its commits no remote has, each as its short id and subject; a kind it holds none of, nil.
     public struct Repository: Codable, Equatable, Sendable {
@@ -742,7 +742,7 @@ public struct ComputerHoldings: Codable, Equatable, Sendable {
     }
 }
 
-/// What a delete of a thread's computer sends: the word of the look its owner confirmed, nil for none.
+/// What a delete of a thread's sandbox sends: the word of the look its owner confirmed, nil for none.
 struct ComputerDeleteAsked: Encodable {
     let confirm: String?
 }
@@ -785,8 +785,8 @@ public struct ThreadTerminalTicket: Codable, Equatable, Sendable {
     }
 }
 
-/// A ticket to a thread's files (`POST /v1/threads/{t}/files:ticket`): the ticket and where the thread's computer is, which the
-/// files panel shows. It never starts a stopped computer: one stopped, starting or failed is refused in words.
+/// A ticket to a thread's files (`POST /v1/threads/{t}/files:ticket`): the ticket and where the thread's sandbox is, which the
+/// files panel shows. It never starts a stopped sandbox: one stopped, starting or failed is refused in words.
 public struct ThreadFilesTicket: Codable, Equatable, Sendable {
     public let ticket: String
     public let address: String
@@ -822,32 +822,32 @@ struct ThreadTicketAsked: Encodable {
 }
 
 extension Endpoint where Response == ThreadComputer {
-    /// Which workspace thread `id`'s computer is: its owner's to ask.
+    /// Which workspace thread `id`'s sandbox is: its owner's to ask.
     public static func threadComputer(_ id: String) -> Self {
         Self(.get, Route.thread(id) + ["computer"])
     }
 }
 
 extension Endpoint where Response == ComputerAnswer {
-    /// Thread `id`'s computer made or started: its owner's to ask. It names nothing, so asked again it makes nothing twice.
+    /// Thread `id`'s sandbox made or started: its owner's to ask. It names nothing, so asked again it makes nothing twice.
     public static func startComputer(_ id: String) -> Self {
         Self(.post, Route.thread(id) + ["computer"], action: "start")
     }
 
-    /// Thread `id`'s running computer stopped, off the request: its owner's to ask. Asked again once stopped, it stops nothing.
+    /// Thread `id`'s running sandbox stopped, off the request: its owner's to ask. Asked again once stopped, it stops nothing.
     public static func stopComputer(_ id: String) -> Self {
         Self(.post, Route.thread(id) + ["computer"], action: "stop")
     }
 
-    /// Thread `id`'s stopped computer deleted, off the request: its owner's to ask, with `confirm`, the word of the look at what it
-    /// holds they confirmed losing; without it, a computer that holds anything is refused, naming it.
+    /// Thread `id`'s stopped sandbox deleted, off the request: its owner's to ask, with `confirm`, the word of the look at what it
+    /// holds they confirmed losing; without it, a sandbox that holds anything is refused, naming it.
     public static func deleteComputer(_ id: String, confirm: String?) throws(SailError) -> Self {
         Self(.post, Route.thread(id) + ["computer"], action: "delete", body: try SailJSON.encode(ComputerDeleteAsked(confirm: confirm)))
     }
 }
 
 extension Endpoint where Response == ComputerHoldings {
-    /// What deleting thread `id`'s stopped computer would lose, looked at now: its owner's to ask.
+    /// What deleting thread `id`'s stopped sandbox would lose, looked at now: its owner's to ask.
     public static func computerHoldings(_ id: String) -> Self {
         Self(.get, Route.thread(id) + ["computer", "holdings"])
     }
@@ -861,9 +861,9 @@ extension Endpoint where Response == ThreadTerminalTicket {
     }
 }
 
-/// A thread's terminal sessions as its owner may reach them (`GET /v1/threads/{t}/terminal/sessions`): its computer's state, and
+/// A thread's terminal sessions as its owner may reach them (`GET /v1/threads/{t}/terminal/sessions`): its sandbox's state, and
 /// every live session of the owner's there, an agent's among them and a harness's own sign-in left out, newest first; none while the
-/// computer does not run (`none`, `starting`, `stopped`, `failed`, or `gone`, a workspace no longer theirs), which is no refusal.
+/// sandbox does not run (`none`, `starting`, `stopped`, `failed`, or `gone`, a workspace no longer theirs), which is no refusal.
 public struct ThreadSessions: Codable, Equatable, Sendable {
     public struct Computer: Codable, Equatable, Sendable {
         public let state: Open<ChannelThread.Computer.State>
@@ -895,7 +895,7 @@ public struct ForegroundProgram: Codable, Equatable, Sendable {
     }
 }
 
-/// One live session in a thread's computer: who opened it and when, how many clients it has, what it runs, the harness it runs
+/// One live session in a thread's sandbox: who opened it and when, how many clients it has, what it runs, the harness it runs
 /// (nil for a shell), the title its owner gave it (nil while they gave none), and the foreground program currently in front (nil
 /// when the shell itself is in front or unknown).
 public struct ThreadSession: Codable, Equatable, Sendable {
@@ -939,7 +939,7 @@ extension Endpoint where Response == ThreadSessions {
 }
 
 extension Endpoint where Response == ThreadFilesTicket {
-    /// A ticket to thread `id`'s files: its owner's to ask, by the thread alone, while its computer runs.
+    /// A ticket to thread `id`'s files: its owner's to ask, by the thread alone, while its sandbox runs.
     public static func threadFilesTicket(_ id: String) -> Self {
         Self(.post, Route.thread(id) + ["files"], action: "ticket")
     }

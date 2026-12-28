@@ -91,7 +91,7 @@ import Testing
         Self.holding(door)
         try ThreadComputerTests.press(bench, .files)
         let asked = try await bench.asked(Self.ticket), files = try #require(bench.view.pane.files)
-        #expect(asked.request.body == nil && files.saidTitle == "Connecting to this thread’s computer on the runner" && files.stage == nil)
+        #expect(asked.request.body == nil && files.saidTitle == "Connecting to this thread’s sandbox on the runner" && files.stage == nil)
         Self.answer(asked, at: door)
         #expect(await Support.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
         let panel = try #require(files.stage?.panel)
@@ -137,11 +137,11 @@ import Testing
         Self.holding(door)
         try await ThreadComputerTests.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
         try ThreadComputerTests.press(bench, .files)
-        #expect(try ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && ThreadComputerTests.offered(bench).title == ThreadWords.startComputer)
+        #expect(try ThreadComputerTests.stated(bench) == ThreadWords.sandboxStopped && ThreadComputerTests.offered(bench).title == ThreadWords.startSandbox)
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
         try ThreadComputerTests.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("thread-computer-start", seq: 24))
-        await bench.until { ThreadComputerTests.stated(bench) == ThreadWords.startingComputer }
+        await bench.until { ThreadComputerTests.stated(bench) == ThreadWords.startingSandbox }
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
         stream.write(try ThreadComputerTests.changed("running", id: 25))
         Self.answer(try await bench.asked(Self.turnTicket), at: door)
@@ -164,7 +164,7 @@ import Testing
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         door.endFiles(saying: "dock is stopped.", code: ErrorCode.workspaceStopped.rawValue)
         #expect(await Support.until(10) { panel.phase == .stopped("dock is stopped.") }, "the connection says \(panel.phase)")
-        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && stage.pane === pane && pane.unsaved)
+        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.sandboxStopped && stage.pane === pane && pane.unsaved)
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field) || !(bench.window.firstResponder is NSView))
         stream.write(try ThreadComputerTests.told("running", since: "2026-11-27T11:05:00.000Z", id: 25))
         Self.answer(try await bench.asked(Self.ticket), at: door)
@@ -236,7 +236,7 @@ import Testing
         let (bench, _, stream, files) = try await Self.opened()
         stream.write(try Wire.frame("computer-changed-none", id: 24) { frame in (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.asking, ThreadPaneTests.agents) })
         await bench.until { bench.store.thread?.computer.state == .known(.none) }
-        #expect(bench.view.pane.files == nil && files.stage == nil && ThreadComputerTests.stated(bench) == ThreadWords.noComputer)
+        #expect(bench.view.pane.files == nil && files.stage == nil && ThreadComputerTests.stated(bench) == ThreadWords.noSandbox)
     }
 
     /// Paste in Terminal from the tree has nothing to paste into while the thread has no attached terminal.
@@ -313,7 +313,7 @@ import Testing
         let (bench, _, stream, files, pane) = try await Self.unsaved()
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
-        try #require(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped)
+        try #require(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.sandboxStopped)
         bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(!files.isHiddenOrHasHiddenAncestor && ThreadComputerTests.stated(bench) == nil, "the file asked about is hidden behind \(ThreadComputerTests.stated(bench) ?? "nothing")")
@@ -321,7 +321,7 @@ import Testing
         #expect(Self.says("They cannot be saved now. " + ThreadWords.unsaveableNotRunning, in: sheet.contentView))
         try Self.answer("Cancel", in: bench)
         #expect(await Support.until { bench.window.attachedSheet == nil })
-        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
+        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.sandboxStopped && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
     }
 
     /// Asked about while their connection is down on a running computer, the file offers Discard or Cancel, saying it is not

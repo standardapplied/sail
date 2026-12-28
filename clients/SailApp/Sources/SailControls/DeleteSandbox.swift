@@ -2,7 +2,7 @@ import AppKit
 import SailAPI
 import SailLook
 
-/// The look at what deleting a thread's stopped computer would lose, as its sheet shows it: under way, what Sail found, or why it
+/// The look at what deleting a thread's stopped sandbox would lose, as its sheet shows it: under way, what Sail found, or why it
 /// could not look.
 public enum DeleteLook: Equatable, Sendable {
     case looking
@@ -10,23 +10,23 @@ public enum DeleteLook: Equatable, Sendable {
     case failed(String)
 }
 
-/// Delete computer's sheet (V8 rule 16): the kit's destructive sheet, its title asking, its body saying what a delete does, and under
-/// it the look at what the computer holds (``ComputerLossList``): a quiet line while Sail looks, then exactly what it found
-/// (``ComputerLoss``), or why it could not look with Look again. Cancel is the default; Delete computer, in the one semantic colour,
+/// Delete sandbox's sheet (V8 rule 16): the kit's destructive sheet, its title asking, its body saying what a delete does, and under
+/// it the look at what the sandbox holds (``SandboxLossList``): a quiet line while Sail looks, then exactly what it found
+/// (``SandboxLoss``), or why it could not look with Look again. Cancel is the default; Delete sandbox, in the one semantic colour,
 /// is on only once Sail looked, whatever it found, and sends that look's word (``confirms``). Nothing is deleted unless the person
 /// presses it.
 @MainActor
-public final class DeleteComputerSheet {
+public final class DeleteSandboxSheet {
     public let sheet: Sheet
-    package let list: ComputerLossList
+    package let list: SandboxLossList
     /// What the look says now.
     public private(set) var facts = DeleteLook.looking
 
     public init(look: Look, titleFont: TitleFont, mono: LabelFont) {
-        list = ComputerLossList(look: look, mono: mono)
+        list = SandboxLossList(look: look, mono: mono)
         sheet = Sheet(
-            title: ComputerWords.deleteTitle, body: ComputerWords.deleteBody, list: Sheet.Listed(list, keys: list.scroll, tall: ComputerLossList.tall),
-            confirm: ComputerWords.delete, kind: .destructivePrimary, look: look, titleFont: titleFont
+            title: SandboxWords.deleteTitle, body: SandboxWords.deleteBody, list: Sheet.Listed(list, keys: list.scroll, tall: SandboxLossList.tall),
+            confirm: SandboxWords.delete, kind: .destructivePrimary, look: look, titleFont: titleFont
         )
         show(.looking)
     }
@@ -57,12 +57,12 @@ public final class DeleteComputerSheet {
     }
 }
 
-/// What deleting a thread's computer would lose, as its sheet lists it on the sheet's column, scrolling where it runs long: a quiet
-/// line while Sail looks; why it could not, in the error's ink, with Look again under it; else each line of ``ComputerLoss`` in its
+/// What deleting a thread's sandbox would lose, as its sheet lists it on the sheet's column, scrolling where it runs long: a quiet
+/// line while Sail looks; why it could not, in the error's ink, with Look again under it; else each line of ``SandboxLoss`` in its
 /// own style: a repository's path strong, each kind counted, its first names in the code face, the rest counted small, what Sail
 /// cannot see small and a paragraph apart.
 @MainActor
-package final class ComputerLossList: NSView {
+package final class SandboxLossList: NSView {
     /// How tall the list stands in its sheet, whatever it holds.
     package static let tall = 220.0
 
@@ -86,11 +86,11 @@ package final class ComputerLossList: NSView {
         self.look = look
         self.mono = mono
         scroll = QuietScrollView(look: look)
-        again = SailButton(ComputerWords.lookAgain, kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        again = SailButton(SandboxWords.lookAgain, kind: .secondary, size: .small, look: look, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: Sheet.width, height: Self.tall))
         page.addSubview(words)
         scroll.documentView = page
-        scroll.setAccessibilityLabel(ComputerWords.loses)
+        scroll.setAccessibilityLabel(SandboxWords.loses)
         again.target = self
         again.action = #selector(lookAgain(_:))
         again.isHidden = true
@@ -157,11 +157,11 @@ package final class ComputerLossList: NSView {
         let label = NSFont.interface(.label), strong = NSFont.interface(.labelStrong), small = NSFont.interface(.small), code = mono.font(.code) as NSFont
         switch facts {
         case .looking:
-            line(ComputerWords.looking, label, look.textSecondary)
+            line(SandboxWords.looking, label, look.textSecondary)
         case let .failed(why):
-            line(ComputerWords.lookFailed(why), label, Tint(look.error))
+            line(SandboxWords.lookFailed(why), label, Tint(look.error))
         case let .looked(holdings):
-            for said in ComputerLoss(holdings).lines {
+            for said in SandboxLoss(holdings).lines {
                 switch said {
                 case .shared, .nothing, .loses: line(said.said, label, look.text, gap: text.length > 0)
                 case .unread: line(said.said, label, Tint(look.error), gap: text.length > 0)

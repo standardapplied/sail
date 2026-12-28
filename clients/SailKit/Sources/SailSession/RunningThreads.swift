@@ -2,13 +2,13 @@ import Foundation
 import SailAPI
 
 /// The threads at work for the person across every channel they see, as the store holds them (WIRE.md section 4x, `GET /v1/running`):
-/// a thread whose agent's turn is open, or whose computer of the person's own is starting or running, in the server's order, the
+/// a thread whose agent's turn is open, or whose sandbox of the person's own is starting or running, in the server's order, the
 /// newest activity first and two of the same activity by id, the smaller first (comparing the bytes).
 ///
 /// The pages read hold every such thread at or before the place of the last thread of the last page read, `boundary`, and none after
 /// it: those come with a later page, so a thread an event places past the boundary is kept apart (``beyond``), as the event told it,
 /// and one it places above it is held from the event alone, which carries the thread whole. Once no page is left there is no
-/// boundary, and every thread at work is held. A thread the server tells that is no longer at work (its turn ended, its computer
+/// boundary, and every thread at work is held. A thread the server tells that is no longer at work (its turn ended, its sandbox
 /// stopped) is let go. It is true at a cursor, as every piece the store holds is, and at none while its first read is on its way or
 /// its read again failed.
 ///
@@ -61,7 +61,7 @@ public struct RunningThreads: Equatable, Sendable {
         next != nil
     }
 
-    /// Whether `thread` is at work for `person`, as the server lists it: an agent's turn open on it, or a computer of theirs starting
+    /// Whether `thread` is at work for `person`, as the server lists it: an agent's turn open on it, or a sandbox of theirs starting
     /// or running in it.
     static func atWork(_ thread: ChannelThread, for person: String?) -> Bool {
         if thread.turn != nil { return true }

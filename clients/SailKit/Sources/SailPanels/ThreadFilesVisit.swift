@@ -16,14 +16,14 @@ public protocol ThreadFilesDoor: AnyObject {
     func open(thread: String) async throws(SailError) -> (place: ThreadPlace, source: any FilesSource)
     /// Thread `thread`'s workspace files whose path holds every one of `words`, closest first, changed ones first, at most `limit`.
     func documents(thread: String, matching words: String, limit: Int) async throws(SailError) -> ThreadDocuments
-    /// The store tells thread `thread`'s computer as it holds it now: answers whether it newly runs with no ask waiting for it.
+    /// The store tells thread `thread`'s sandbox as it holds it now: answers whether it newly runs with no ask waiting for it.
     func told(_ computer: ChannelThread.Computer?, thread: String) -> Bool
     /// The visit to thread `thread`'s files closed: what the door kept for it goes.
     func closed(thread: String)
 }
 
 /// A thread's files reached through the runner's door, as the Mac reaches them: its first ticket asked once, every one after it (a
-/// reconnect's) through the thread's tickets, which wait for its computer to run (``ThreadTickets``, ``ComputerWatch``). Tickets are
+/// reconnect's) through the thread's tickets, which wait for its sandbox to run (``ThreadTickets``, ``ComputerWatch``). Tickets are
 /// credentials: none is written anywhere.
 @MainActor
 public final class LiveThreadFilesDoor: ThreadFilesDoor {
@@ -67,11 +67,11 @@ public final class LiveThreadFilesDoor: ThreadFilesDoor {
 /// page, the folders pushed over it, a file's reader), closed when the person leaves, opened again on their return and after the app
 /// comes back. It holds, read-only:
 ///
-/// - **Changed**: what differs from `HEAD` in each of the computer's repositories, as the host's changes answer says it (paths, how
+/// - **Changed**: what differs from `HEAD` in each of the sandbox's repositories, as the host's changes answer says it (paths, how
 ///   each changed), asked at each admission and when asked again.
 /// - **The tree**, a folder at a time (``FileTree``): a folder is listed and watched while a page shows it, and let go after.
 /// - **A file**, read whole up to ``FileRead/limit`` into a file of the app's own for the reader and Share (``FileRead``).
-/// - **Find**: the files under the computer's folder whose paths hold typed words, as the server finds them (``find(_:cap:)``), with
+/// - **Find**: the files under the sandbox's folder whose paths hold typed words, as the server finds them (``find(_:cap:)``), with
 ///   or without the connection.
 ///
 /// A dropped connection is tried again by the session's own waits; past them it says so once, with Try again, never a spinner for ever.
@@ -86,13 +86,13 @@ public final class ThreadFilesVisit {
         case reconnecting(String)
         /// Tried for its patience and stopped, or the ticket could not be had: why; ``tryAgain()`` asks again.
         case lost(String)
-        /// The computer stopped under it: the page says the computer's state and offers Start.
+        /// The sandbox stopped under it: the page says the sandbox's state and offers Start.
         case stopped(String)
-        /// Refused for good in the host's or the server's words: who may read it, a sign-in, the computer gone.
+        /// Refused for good in the host's or the server's words: who may read it, a sign-in, the sandbox gone.
         case refused(String)
     }
 
-    /// What the computer's repositories hold that differs from `HEAD`.
+    /// What the sandbox's repositories hold that differs from `HEAD`.
     public enum Changes: Equatable, Sendable {
         case reading
         /// Each changed path, the newest answer's, and whether a repository's list was cut; `failures` git's words for a repository
@@ -104,7 +104,7 @@ public final class ThreadFilesVisit {
     public let thread: String
     public private(set) var connection = Connection.opening
     public private(set) var changes = Changes.reading
-    /// Where the thread's computer is, once its ticket said it.
+    /// Where the thread's sandbox is, once its ticket said it.
     public private(set) var place: ThreadPlace?
     public private(set) var tree: FileTree
 
@@ -140,7 +140,7 @@ public final class ThreadFilesVisit {
         tree = FileTree(openedAt: clock())
     }
 
-    /// The computer's own folder, the tree's root: what Changed and Find say paths under.
+    /// The sandbox's own folder, the tree's root: what Changed and Find say paths under.
     public var root: FileName {
         tree.root
     }
@@ -202,7 +202,7 @@ public final class ThreadFilesVisit {
         ChatWords.refusal(error) ?? error.description
     }
 
-    /// Where a ticket the server refused leaves the connection: a computer that does not run (stopped, starting, failed, none, gone)
+    /// Where a ticket the server refused leaves the connection: a sandbox that does not run (stopped, starting, failed, none, gone)
     /// is the page's state to say, with Start; one the person may not read, or a sign-in ended, is refused for good; anything else
     /// (the server out of reach) is lost, with Try again.
     static func connection(failing error: SailError) -> Connection {
@@ -235,7 +235,7 @@ public final class ThreadFilesVisit {
         }
     }
 
-    /// The store tells the thread's computer as it holds it now: a connection the stop ended, or one waiting, begins again once it runs.
+    /// The store tells the thread's sandbox as it holds it now: a connection the stop ended, or one waiting, begins again once it runs.
     public func told(_ computer: ChannelThread.Computer?) {
         let woken = door.told(computer, thread: thread)
         guard computer?.state == .known(.running) else { return }
@@ -431,10 +431,10 @@ public final class ThreadFilesVisit {
 
     // MARK: Find
 
-    /// The files under the computer's folder whose path holds every typed word, as the server finds them (WIRE.md 4zr W5): changed
+    /// The files under the sandbox's folder whose path holds every typed word, as the server finds them (WIRE.md 4zr W5): changed
     /// files first, then a name that begins with the first word, then one that holds them all, then the shorter path; at most `cap`,
     /// and whether more matched than it lists; the words cut to the wire's longest (``ThreadDocuments/findable(_:)``). Asked of the
-    /// server alone, so it finds while the connection opens or is lost; the server's refusal (the computer not running, the person not
+    /// server alone, so it finds while the connection opens or is lost; the server's refusal (the sandbox not running, the person not
     /// its owner) is thrown in its words.
     public func find(_ typed: String, cap: Int = 20) async throws(SailError) -> FoundFiles {
         let words = ThreadDocuments.findable(typed.split(whereSeparator: \.isWhitespace).joined(separator: " "))
@@ -480,12 +480,12 @@ public struct FileItem: Equatable, Identifiable, Sendable {
     }
 }
 
-/// A path that differs from `HEAD`, as Changed lists it: its name, the folder it is in under the computer's folder (never cut in the
+/// A path that differs from `HEAD`, as Changed lists it: its name, the folder it is in under the sandbox's folder (never cut in the
 /// middle of a name: the page cuts a folder from its head), the mark that says how, and those words to VoiceOver.
 public struct ChangedFile: Equatable, Identifiable, Sendable {
     public let path: FileName
     public let name: String
-    /// The folder holding it under the computer's folder, "" at its top; under the home ("~/notes") for one outside it.
+    /// The folder holding it under the sandbox's folder, "" at its top; under the home ("~/notes") for one outside it.
     public let folder: String
     public let state: Open<ChangeState>
     /// One letter: M, A, D, R, U (untracked), C (conflicted).
@@ -557,7 +557,7 @@ public struct FoundFiles: Equatable, Sendable {
     }
 }
 
-/// A file Find found: its name, the folder holding it under the computer's folder, and whether it differs from the last commit.
+/// A file Find found: its name, the folder holding it under the sandbox's folder, and whether it differs from the last commit.
 public struct FoundFile: Equatable, Identifiable, Sendable {
     public let path: FileName
     public let name: String
@@ -568,12 +568,12 @@ public struct FoundFile: Equatable, Identifiable, Sendable {
         path.key
     }
 
-    /// The path under the computer's folder: "docs/northwind/pricing.md".
+    /// The path under the sandbox's folder: "docs/northwind/pricing.md".
     public var relative: String {
         folder.isEmpty ? name : folder + "/" + name
     }
 
-    /// The server's `document`, its path under the computer's folder `root`; none for a path that is not one under it (empty, or
+    /// The server's `document`, its path under the sandbox's folder `root`; none for a path that is not one under it (empty, or
     /// climbing out with `..`).
     init?(document: ThreadDocument, under root: FileName) {
         let parts = document.path.split(separator: "/", omittingEmptySubsequences: false)
@@ -724,8 +724,8 @@ public final class FileRead {
 
 /// The words of a file's reader, each once.
 public enum FileReadWords {
-    public static let lost = "The connection to this thread’s computer was lost before the file was read."
-    public static let notConnected = "Not connected to this thread’s computer."
+    public static let lost = "The connection to this thread’s sandbox was lost before the file was read."
+    public static let notConnected = "Not connected to this thread’s sandbox."
     public static let notKept = "Sail could not keep this file on the phone."
 
     public static func tooLarge(_ name: String) -> String {

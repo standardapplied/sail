@@ -38,9 +38,10 @@ enum SearchWords {
         scope == .people ? name(scope) : "Recent " + name(scope).lowercased()
     }
 
-    /// The field's placeholder: what it searches, the kind it is narrowed to where it is.
-    static func prompt(_ scope: SearchModel.Scope) -> String {
-        scope == .all ? "Search" : "Search " + name(scope).lowercased()
+    /// The field's placeholder: what it searches, the kind it is narrowed to where it is; at the accessibility sizes, where the
+    /// kind's chip beside it leaves no room for more, just "Search".
+    static func prompt(_ scope: SearchModel.Scope, accessibilitySize: Bool = false) -> String {
+        scope == .all || accessibilitySize ? "Search" : "Search " + name(scope).lowercased()
     }
 
     /// The chip in the field of a search narrowed to `scope`, to VoiceOver: what it is and what a tap does.

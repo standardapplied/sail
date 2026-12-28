@@ -15,7 +15,7 @@ enum HomeMeasure {
     static let rowMark = Look.Size.tileS
 }
 
-/// One of Home's tiles: its glyph (with the flare dot where it wants the person), its name and its count, in a box; a 44-point
+/// One of Home's tiles: its glyph (in ink where it wants the person), its name and its count, in a box; a 44-point
 /// target and more, one element, a button. Its count is a quiet bar while it is not known. It grows with the type, never clips.
 struct HomeTileView: View {
     let tile: HomeFacts.Tile
@@ -202,15 +202,6 @@ private struct HomeLine<Lead: View, Trail: View>: View {
     }
 }
 
-/// "Needs you" at a row's end, in flare: something in it needs the person. Words, never a dot (owner, 27 Dec).
-private struct NeedsWords: View {
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Text(HomeWords.needsYou).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.accent))
-    }
-}
-
 /// A channel on Home: the channel's sign in the marks' slot; its name, at full weight while it holds something unread or needs the
 /// person; and at its end "Needs you" in flare where something in it needs them, or how many of its threads are at work.
 struct HomeChannelRow: View, Equatable {
@@ -222,7 +213,7 @@ struct HomeChannelRow: View, Equatable {
             Text(ChannelRow.sign).sailText(.body).foregroundStyle(Color(look.textTertiary))
         } trail: {
             if line.needsYou {
-                NeedsWords()
+                NeedsYouWords()
             } else if line.working > 0 {
                 Text(HomeFacts.counted(line.working) + " working").sailText(.small).foregroundStyle(Color(look.textTertiary)).monospacedDigit()
             }
@@ -244,7 +235,7 @@ struct HomeAgentRow: View, Equatable {
             AgentMark(letters: line.letters, side: HomeMeasure.rowMark)
         } trail: {
             switch line.stands {
-            case .needsYou: NeedsWords()
+            case .needsYou: NeedsYouWords()
             case .working: Text(HomeWords.working).sailText(.small).foregroundStyle(Color(look.textSecondary))
             case let .quiet(words?): Text(words).sailText(.small).foregroundStyle(Color(look.textTertiary))
             case .quiet(nil): EmptyView()

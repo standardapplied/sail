@@ -284,7 +284,7 @@
   {"name": "w-cloud-an-address", "terminalPrints": "https://example.com/sail-drive"},
   {"name": "w-cloud-click-the-address", "urlCommandClick": ["example.com/sail-drive", "https://example.com/sail-drive"]},
   {"name": "w-cloud-a-file-dropped-before-its-computer-is-told", "terminalDropUnlanded": "early.png"},
-  {"name": "w-cloud-the-drop-says-why-it-waits", "filesToastsSay": ["Waits for this thread’s computer to run"]},
+  {"name": "w-cloud-the-drop-says-why-it-waits", "filesToastsSay": ["Waits for this thread’s sandbox to run"]},
   {"name": "w-cloud-its-computer-runs", "streamFrames": [{"name": "computer-changed-running", "id": 80, "thread": "00000000-0000-7000-8000-000000000002", "channel": "00000000-0000-7000-8000-000000000001"}]},
   {"name": "w-cloud-its-thread-read-says-it-runs", "wireAnswers": {"route": "GET /v1/threads/00000000-0000-7000-8000-000000000002", "name": "thread", "seq": 80, "values": {"computer": {"kind": "workspace", "since": "2026-11-27T09:00:00.000Z", "state": "running", "template_version": "v4"}}}},
   {"name": "w-cloud-a-file-dropped", "terminalDropFile": "shot.png", "seconds": 20},

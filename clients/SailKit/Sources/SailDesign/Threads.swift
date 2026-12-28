@@ -35,7 +35,7 @@ public enum ThreadWords {
     }
 
     /// A thread's `title` as every place that names the thread shows it: its row, its header, its card, the jump field, its
-    /// computer's head in Terminals; ``untitled`` where it has none.
+    /// sandbox's head in Terminals; ``untitled`` where it has none.
     public static func title(_ title: String) -> String {
         title.allSatisfy(\.isWhitespace) ? untitled : title
     }
@@ -105,21 +105,21 @@ public enum ThreadWords {
     public static let gone = "This thread is gone"
     /// The thread pane when its read failed.
     public static let unread = "Sail can’t read this thread"
-    /// A thread's Terminal and Files before it has a computer.
-    public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
+    /// A thread's Terminal and Files before it has a sandbox.
+    public static let noSandbox = "No sandbox yet", noSandboxBody = "Terminal and Files come with the thread’s sandbox."
     /// What its owner's Terminal and Files offer before it has one, and after it failed.
-    public static let startComputer = "Start computer"
-    /// Its owner's Start Computer while the start is on its way.
+    public static let startSandbox = "Start sandbox"
+    /// Its owner's Start sandbox while the start is on its way.
     public static let startingWord = "Starting"
-    /// A thread's Terminal and Files while its computer is being made or started.
-    public static let startingComputer = "Starting this thread’s computer", startingComputerBody = "Terminal and Files open once it runs."
-    /// A thread's Files while its computer is stopped, and its Terminal made before it stopped: a Terminal a person opens starts it.
-    public static let computerStopped = "This thread’s computer is stopped", computerStoppedBody = "Start it to open its Files."
-    public static let computerStoppedTerminalBody = "Start it to reconnect its Terminal."
-    /// A thread's Terminal and Files when its computer's last make or start failed, said over why, to its owner.
+    /// A thread's Terminal and Files while its sandbox is being made or started.
+    public static let startingSandbox = "Starting this thread’s sandbox", startingSandboxBody = "Terminal and Files open once it runs."
+    /// A thread's Files while its sandbox is stopped, and its Terminal made before it stopped: a Terminal a person opens starts it.
+    public static let sandboxStopped = "This thread’s sandbox is stopped", sandboxStoppedBody = "Start it to open its Files."
+    public static let sandboxStoppedTerminalBody = "Start it to reconnect its Terminal."
+    /// A thread's Terminal and Files when its sandbox's last make or start failed, said over why, to its owner.
     public static let couldNotStart = "Couldn’t start"
-    /// A start of a thread's computer whose answer never came: the server may have begun it.
-    public static let notKnownStartedComputer = "Not known whether it started. Start computer asks again."
+    /// A start of a thread's sandbox whose answer never came: the server may have begun it.
+    public static let notKnownStartedSandbox = "Not known whether it started. Start sandbox asks again."
     /// Why the band's button for `part` does nothing while Sail no longer asks the server, on hover: the connection's word where it
     /// has one ("Terminal: signed out", "Terminal: update Sail"), else that Sail is not connected.
     public static func notConnected(_ part: ThreadPart, _ word: String?) -> String {
@@ -133,7 +133,7 @@ public enum ThreadWords {
     /// The Terminal drawer's button that makes it take the whole canvas, and puts it back.
     public static let expandTerminal = "Expand terminal", collapseTerminal = "Collapse terminal"
 
-    /// A session of the person's in a thread's computer as the Terminal drawer's header and Terminals' side panel say it: the title
+    /// A session of the person's in a thread's sandbox as the Terminal drawer's header and Terminals' side panel say it: the title
     /// its owner gave it, else what it runs (``runs(_:)``).
     public static func session(_ session: ThreadSession) -> String {
         session.title ?? runs(session)
@@ -162,7 +162,7 @@ public enum ThreadWords {
     public static let chosenSessionEndedBody = "Choose another of this thread’s sessions, open a new terminal in it, or open the thread."
     /// A session chosen in the Terminal drawer that could not be opened, over why.
     public static let sessionRefused = "Sail can’t open this session"
-    /// Every terminal of the person's in a thread's computer held by another client, so the drawer opened none.
+    /// Every terminal of the person's in a thread's sandbox held by another client, so the drawer opened none.
     public static let heldElsewhere = "Your terminals here are open elsewhere"
     public static let heldElsewhereBody = "Choose one from the session menu above to bring it here, or open a new terminal."
 
@@ -178,9 +178,9 @@ public enum ThreadWords {
     public static let filesRefused = "Sail can’t open this thread’s files"
     /// Why a thread's file with unsaved text cannot be saved now, while it is kept past its thread, in its line.
     public static let keptSignedOut = "Signed out. Your changes are kept here until you sign in again."
-    public static let keptNotConnected = "Not connected to this thread’s computer. Your changes are kept here."
-    public static let keptGone = "This thread or its computer is gone. Your changes are kept here: copy them before you close the file."
-    public static let keptChanged = "This thread’s computer changed while you were away. Your changes are kept here: copy them before you close the file."
+    public static let keptNotConnected = "Not connected to this thread’s sandbox. Your changes are kept here."
+    public static let keptGone = "This thread or its sandbox is gone. Your changes are kept here: copy them before you close the file."
+    public static let keptChanged = "This thread’s sandbox changed while you were away. Your changes are kept here: copy them before you close the file."
     /// What a file over a thread's tree offers, putting it behind the tree with its text kept.
     public static let showFiles = "Show files"
     /// A new thread's row in its channel's list while the server has not answered, or did not take it.
@@ -247,8 +247,8 @@ public enum ThreadPart: CaseIterable, Equatable, Sendable {
 }
 
 /// Why a thread's Files and Terminal cannot be opened: Sail no longer asks the server (signed out, an update needed, stopped),
-/// with the connection's word where it has one. A thread with no computer yet, or one starting, stopped or failed, opens them:
-/// its owner's drawer says the computer's state and offers its start.
+/// with the connection's word where it has one. A thread with no sandbox yet, or one starting, stopped or failed, opens them:
+/// its owner's drawer says the sandbox's state and offers its start.
 public enum ThreadPartsOff: Equatable, Sendable {
     case notConnected(String?)
 
@@ -673,34 +673,34 @@ public enum MessageRowMeasure {
     }
 }
 
-/// The words of a thread's computer stopped and deleted by its owner from the thread (V8 rule 16), each once.
-public enum ComputerWords {
-    /// The band's ⋯ items for the computer, and each said, off, while it is under way.
-    public static let stop = "Stop computer", delete = "Delete computer"
-    public static let stopping = "Stopping computer", deleting = "Deleting computer"
+/// The words of a thread's sandbox stopped and deleted by its owner from the thread (V8 rule 16), each once.
+public enum SandboxWords {
+    /// The band's ⋯ items for the sandbox, and each said, off, while it is under way.
+    public static let stop = "Stop sandbox", delete = "Delete sandbox"
+    public static let stopping = "Stopping sandbox", deleting = "Deleting sandbox"
     /// The delete's sheet: its title, what a delete does, and its button.
-    public static let deleteTitle = "Delete this thread’s computer?"
-    public static let deleteBody = "Everything on it goes, and this cannot be undone. Start computer makes the thread a new one from its channel’s template."
+    public static let deleteTitle = "Delete this thread’s sandbox?"
+    public static let deleteBody = "Everything on it goes, and this cannot be undone. Start sandbox makes the thread a new one from its channel’s template."
     /// While Sail looks at what it holds.
     public static let looking = "Looking at what it holds"
     /// What it found, or that it found nothing a delete would lose.
     public static let loses = "Deleting it loses this work:"
     public static let nothing = "Sail found nothing a delete would lose: no uncommitted, untracked, stashed or unpushed work in its repositories."
-    /// A computer the owner's other threads share: a workspace from before threads had computers of their own.
-    public static let shared = "Your other threads that use this computer lose it too."
+    /// A sandbox the owner's other threads share: one from before each thread had a sandbox of its own.
+    public static let shared = "Your other threads that use this sandbox lose it too."
     /// What Sail cannot see, said under whatever it found.
     public static let notSeen = "Sail sees only git repositories in its home folder: files outside them, and files git ignores, go too."
     /// What the sheet offers where the look failed.
     public static let lookAgain = "Look again"
     /// A delete confirmed while Sail no longer asks the server: the connection's word ("Signed out", "Update Sail").
     public static func notDeleted(_ word: String) -> String {
-        "The computer was not deleted: " + word.prefix(1).lowercased() + word.dropFirst()
+        "The sandbox was not deleted: " + word.prefix(1).lowercased() + word.dropFirst()
     }
 
     /// A stop or a delete whose answer never came.
     public static let notKnownStopped = "Not known whether it stopped.", notKnownDeleted = "Not known whether it was deleted."
 
-    /// Sail looked, but could not look inside the computer: why, in the server's words.
+    /// Sail looked, but could not look inside the sandbox: why, in the server's words.
     public static func unread(_ why: String) -> String {
         "Sail could not look inside it (\(why)), so deleting it may lose work."
     }
@@ -716,7 +716,7 @@ public enum ComputerWords {
     }
 
     /// How many of a kind of work a repository holds: "2 uncommitted changes", "1 untracked file", "1 stash", "3 unpushed commits".
-    public static func counted(_ kind: ComputerLoss.Kind, _ count: Int) -> String {
+    public static func counted(_ kind: SandboxLoss.Kind, _ count: Int) -> String {
         let (one, many) = switch kind {
         case .uncommitted: ("uncommitted change", "uncommitted changes")
         case .untracked: ("untracked file", "untracked files")
@@ -732,12 +732,12 @@ public enum ComputerWords {
     }
 }
 
-/// What deleting a thread's stopped computer loses, as its sheet says it, line by line, from the look Sail made at it
-/// (``ComputerHoldings``): that the owner's other threads lose a shared computer too; then that Sail could not look inside it, and
+/// What deleting a thread's stopped sandbox loses, as its sheet says it, line by line, from the look Sail made at it
+/// (``ComputerHoldings``): that the owner's other threads lose a shared sandbox too; then that Sail could not look inside it, and
 /// why; or that it found nothing a delete would lose; or, repository by repository, each its path, then each kind of work it holds
 /// (uncommitted changes, untracked files, stashes, unpushed commits) counted, its first names under it and the rest counted after
 /// them, or that the repository is not in it; and, under whatever it found, what Sail cannot see.
-public struct ComputerLoss: Equatable, Sendable {
+public struct SandboxLoss: Equatable, Sendable {
     /// A kind of work a repository holds that no remote has.
     public enum Kind: CaseIterable, Equatable, Sendable {
         case uncommitted, untracked, stashes, unpushed
@@ -758,16 +758,16 @@ public struct ComputerLoss: Equatable, Sendable {
         /// Its words.
         public var said: String {
             switch self {
-            case .shared: ComputerWords.shared
-            case let .unread(why): ComputerWords.unread(why)
-            case .nothing: ComputerWords.nothing
-            case .loses: ComputerWords.loses
+            case .shared: SandboxWords.shared
+            case let .unread(why): SandboxWords.unread(why)
+            case .nothing: SandboxWords.nothing
+            case .loses: SandboxWords.loses
             case let .repository(path): path
-            case let .missing(path): ComputerWords.missing(path)
-            case let .kind(kind, count): ComputerWords.counted(kind, count)
+            case let .missing(path): SandboxWords.missing(path)
+            case let .kind(kind, count): SandboxWords.counted(kind, count)
             case let .named(name): name
-            case let .more(count): ComputerWords.more(count)
-            case .notSeen: ComputerWords.notSeen
+            case let .more(count): SandboxWords.more(count)
+            case .notSeen: SandboxWords.notSeen
             }
         }
     }

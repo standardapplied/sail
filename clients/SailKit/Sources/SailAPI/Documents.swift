@@ -190,7 +190,7 @@ extension Route {
 
 extension Endpoint where Response == ThreadDocuments {
     /// Thread `id`'s workspace files, changed ones first; with `words`, those whose path holds every one of them, closest first; at
-    /// most `limit` (1 to 500; the server's 500 where none is given): its owner's to ask, while its computer runs.
+    /// most `limit` (1 to 500; the server's 500 where none is given): its owner's to ask, while its sandbox runs.
     public static func documents(thread id: String, matching words: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.documents(thread: id), query: [("q", words), ("limit", limit.map(String.init))])
     }

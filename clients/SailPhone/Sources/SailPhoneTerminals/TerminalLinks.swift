@@ -20,15 +20,15 @@ public struct Reach: Sendable {
 /// door with the person's tickets; the demo's plays a scripted shell.
 @MainActor
 public protocol TerminalLinks: AnyObject {
-    /// Session `session` of thread `thread`'s computer, attached (not yet started).
+    /// Session `session` of thread `thread`'s sandbox, attached (not yet started).
     func attach(thread: String, session: String, reach: Reach) async throws(SailError) -> any SessionLink
-    /// A new session in thread `thread`'s computer, opened (not yet started), and the name the server gave it.
+    /// A new session in thread `thread`'s sandbox, opened (not yet started), and the name the server gave it.
     func open(thread: String, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink)
-    /// A new session signing the person in to `harness` (WIRE.md 4u), in thread `thread`'s computer where it names one, else in one
+    /// A new session signing the person in to `harness` (WIRE.md 4u), in thread `thread`'s sandbox where it names one, else in one
     /// the server finds or makes for it; opened (not yet started), and the name the server gave it.
     func signIn(to harness: String, thread: String?, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink)
-    /// Which threads' computers run now, as the list read them: a connection waiting for a stopped one asks again when it runs. Answers
-    /// the threads whose computer newly runs while no connection waited for it, whose sessions then connect at once.
+    /// Which threads' sandboxes run now, as the list read them: a connection waiting for a stopped one asks again when it runs. Answers
+    /// the threads whose sandbox newly runs while no connection waited for it, whose sessions then connect at once.
     func computers(running: Set<String>) -> Set<String>
 }
 
@@ -37,7 +37,7 @@ public protocol TerminalLinks: AnyObject {
 @MainActor
 public final class LiveTerminalLinks: TerminalLinks {
     private let current: @MainActor @Sendable () -> Reach?
-    /// Each thread's one watch of its computer, which its sessions' reconnects wait on.
+    /// Each thread's one watch of its sandbox, which its sessions' reconnects wait on.
     private var watches: [String: ComputerWatch] = [:]
 
     /// `current` is who is signed in now, nil when no one is.

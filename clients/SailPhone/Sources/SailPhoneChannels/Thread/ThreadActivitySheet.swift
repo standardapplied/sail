@@ -15,23 +15,23 @@ struct ThreadActivitySheet: View {
     @State private var detent: PresentationDetent
     /// Opens a sub-thread, by its id: the sheet is let go first.
     let open: @MainActor (String) -> Void
-    /// Opens the thread's computer's page: the sheet is let go first.
-    var computer: @MainActor () -> Void = {}
+    /// Opens the thread's sandbox's page: the sheet is let go first.
+    var sandbox: @MainActor () -> Void = {}
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
 
-    init(session: PhoneSession, model: ThreadModel, large: Bool = false, open: @escaping @MainActor (String) -> Void, computer: @escaping @MainActor () -> Void = {}) {
+    init(session: PhoneSession, model: ThreadModel, large: Bool = false, open: @escaping @MainActor (String) -> Void, sandbox: @escaping @MainActor () -> Void = {}) {
         self.session = session
         self.model = model
         self.open = open
-        self.computer = computer
+        self.sandbox = sandbox
         _detent = State(initialValue: large ? .large : .medium)
     }
 
-    /// What the sheet's presses do: the model's, and the computer's row opening its page.
+    /// What the sheet's presses do: the model's, and the sandbox's row opening its page.
     private var actions: ActivitySheetActions {
         var actions = model.sheetActions(open: open)
-        actions.computer = computer
+        actions.sandbox = sandbox
         return actions
     }
 

@@ -62,7 +62,7 @@ import Testing
         #expect(facts.template == .init(rows: [.init("Version", "v3"), .init("Saved by", "Ada Lovelace"), .init("Saved", "Today at 08:30"), .init("Note", "Added the toolchain.")]))
         #expect(facts.agents == ["Claude Code", "Codex"] && facts.changes)
         let heads = try #require(bench.view.environment.page.column).blocks.compactMap { $0.view as? SectionHead }
-        #expect(heads.map(\.name.stringValue) == ["REPOSITORIES", "COMPUTER", "TEMPLATE", "AGENTS"] && heads.map { $0.actions.map(\.title) } == [["Change"], ["Change"], [], []])
+        #expect(heads.map(\.name.stringValue) == ["REPOSITORIES", "SIZE", "TEMPLATE", "AGENTS"] && heads.map { $0.actions.map(\.title) } == [["Change"], ["Change"], [], []])
         #expect(bench.view.pick(.threads) && bench.store.environment == nil && bench.view.environment.isHidden)
     }
 
@@ -120,17 +120,17 @@ import Testing
     @Test func whatKeptItsOldSizeIsSaidByNameForTheirOwnAndCountedForOthers() {
         let own = ChannelEnvironment.Computer.Kept(workspace: "t-1a2b3c4d", reason: "The workspace is stopped.")
         #expect(EnvironmentFacts.said(.init(cpu: 4, memory: "8GB", disk: "50GB", pending: true, keptOldSize: 3, failed: [own])) == [
-            "Running workspaces are taking the new size.", "t-1a2b3c4d kept its old size: The workspace is stopped.", "2 other workspaces kept their old size.",
+            "Running sandboxes are taking the new size.", "t-1a2b3c4d kept its old size: The workspace is stopped.", "2 other sandboxes kept their old size.",
         ])
-        #expect(EnvironmentFacts.said(.init(cpu: 4, memory: "8GB", disk: "50GB", keptOldSize: 1)) == ["1 workspace kept its old size."])
+        #expect(EnvironmentFacts.said(.init(cpu: 4, memory: "8GB", disk: "50GB", keptOldSize: 1)) == ["1 sandbox kept its old size."])
         #expect(EnvironmentFacts.said(.init(cpu: 4, memory: "8GB", disk: "50GB", keptOldSize: 1, failed: [own])) == ["t-1a2b3c4d kept its old size: The workspace is stopped."])
     }
 
     /// With no size set, what a new thread's computer is: none until a size lets a template be built, or one at the size of the
     /// template built before.
     @Test func noSizeSaysWhatANewThreadsComputerIs() {
-        #expect(EnvironmentFacts.unsized(templateBuilt: false) == ["A template is built only at a size, so threads here get no computer until one is set."])
-        #expect(EnvironmentFacts.unsized(templateBuilt: true) == ["New threads’ computers take the size their template was built at."])
+        #expect(EnvironmentFacts.unsized(templateBuilt: false) == ["A template is built only at a size, so threads here get no sandbox until one is set."])
+        #expect(EnvironmentFacts.unsized(templateBuilt: true) == ["New threads’ sandboxes take the size their template was built at."])
     }
 
     @Test func aReadThatFailedSaysWhyAndIsAskedAgain() async throws {

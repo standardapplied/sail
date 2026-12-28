@@ -20,7 +20,7 @@ import Testing
         let door = CountingDoor()
         let hub = ThreadFilesHub(door: door, shell: shell)
         shell.push(.thread(Self.thread))
-        shell.push(.computer(thread: Self.thread))
+        shell.push(.sandbox(thread: Self.thread))
         shell.push(.threadFiles(thread: Self.thread, folder: nil))
         let files = hub.visit(Self.thread)
         shell.push(.threadFiles(thread: Self.thread, folder: "/home/dev/workspace/docs"))

@@ -36,7 +36,7 @@ public struct PhoneLaunch: Equatable, Sendable {
         /// A company agent's page, by its routine's id, pushed over the Agents page.
         case agent(String)
         /// Pages pushed one over another over the place they are opened from: a folder of a thread's files over its Files, over its
-        /// computer, over the thread.
+        /// sandbox, over the thread.
         case pages(PhoneDestination, [PhoneDestination])
     }
 

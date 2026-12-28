@@ -56,7 +56,7 @@ import Testing
 
     /// Only a thread's owner gets its terminal and its files, as drawers beside the conversation; everyone else its conversation
     /// alone, and so no drawer. While Sail no longer asks the server, the band says why each does nothing; a thread with no computer
-    /// yet opens them (its drawer offers Start computer), so that is no reason. Each drawer drags within its own width; the
+    /// yet opens them (its drawer offers Start sandbox), so that is no reason. Each drawer drags within its own width; the
     /// conversation within none.
     @Test func onlyTheOwnerGetsTheTerminalAndTheFiles() {
         #expect(ThreadPart.offered(owner: true) == [.conversation, .terminal, .files])

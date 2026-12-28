@@ -4,7 +4,7 @@ extension Route {
     package static let terminals = ["v1", "terminals"]
 }
 
-/// Every terminal the caller may open from one place (`GET /v1/terminals`): one per running Cloud thread computer of their own,
+/// Every terminal the caller may open from one place (`GET /v1/terminals`): one per running Cloud thread sandbox of their own,
 /// each with its live sessions as the thread's own read lists them, an agent's and a plain shell's alike, newest first, a harness's
 /// own sign-in left out.
 public struct Terminals: Codable, Equatable, Sendable {
@@ -15,7 +15,7 @@ public struct Terminals: Codable, Equatable, Sendable {
     }
 }
 
-/// One thread's computer in `Terminals`: which thread and channel, its title, the thread's state for the caller, the computer's state,
+/// One thread's sandbox in `Terminals`: which thread and channel, its title, the thread's state for the caller, the sandbox's state,
 /// and its sessions, the same `ThreadSession` that `ThreadSessions` holds.
 public struct ThreadTerminals: Codable, Equatable, Sendable {
     /// Where a thread stands for the caller as `GET /v1/terminals` sends it: an open ask or task wait first, then a paused channel's
@@ -54,7 +54,7 @@ public struct ThreadTerminals: Codable, Equatable, Sendable {
 }
 
 extension Endpoint where Response == Terminals {
-    /// The caller's own running thread computers and the sessions open in each: it starts nothing.
+    /// The caller's own running thread sandboxes and the sessions open in each: it starts nothing.
     public static var terminals: Self {
         Self(.get, Route.terminals)
     }
@@ -87,8 +87,8 @@ private struct SessionTitle: Encodable {
 }
 
 extension Endpoint where Response == SessionTitled {
-    /// Session `session` of thread `thread`'s computer titled `title`, or its title cleared by nil: its owner's to ask, while the
-    /// computer runs and the session lives.
+    /// Session `session` of thread `thread`'s sandbox titled `title`, or its title cleared by nil: its owner's to ask, while the
+    /// sandbox runs and the session lives.
     public static func titleSession(_ session: String, thread: String, title: String?) throws(SailError) -> Self {
         Self(.patch, Route.thread(thread) + ["terminal", "sessions", session], body: try SailJSON.encode(SessionTitle(title: title)))
     }

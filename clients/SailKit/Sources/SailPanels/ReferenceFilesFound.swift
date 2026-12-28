@@ -49,8 +49,8 @@ extension ReferenceFile {
 }
 
 extension ReferenceFiles {
-    /// What the `@` list offers of a thread's files: nothing where the person is not its owner or its computer is not one the app
-    /// knows (`facts` nil, ``SessionStore/computerFacts(of:)``); Start where it does not run, as its page offers Start for a computer
+    /// What the `@` list offers of a thread's files: nothing where the person is not its owner or its sandbox is not one the app
+    /// knows (`facts` nil, ``SessionStore/computerFacts(of:)``); Start where it does not run, as its page offers Start for a sandbox
     /// none yet, stopped or failed, busy while it starts; while it runs, the server's refusal of the newest find in its words
     /// (`failed`), else what was found for the words (`found`, nil until a find answered), read meanwhile.
     public static func offered(facts: ThreadComputerFacts?, found: [ReferenceFile]?, failed: String? = nil) -> ReferenceFiles {

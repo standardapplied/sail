@@ -74,7 +74,7 @@ public struct FileTree: Sendable {
     public private(set) var root: FileName
     /// The workspace's own folder, kept whatever the root: where a terminal's path is looked for.
     public let folder: FileName
-    /// The folder `~` names where the tree's files are: the workspace's home on the runner, or the
+    /// The folder `~` names where the tree's files are: the sandbox's home on the runner, or the
     /// person's on this Mac.
     public let home: String
     /// The folder is on this Mac, read from its disk, not a workspace's on the runner.
@@ -130,7 +130,7 @@ public struct FileTree: Sendable {
     /// been waited for is counted from here.
     public let opened: Double
 
-    /// A workspace's tree on the runner, its folder under the workspace's home, rooted at `root`
+    /// A sandbox's tree on the runner, its folder under the sandbox's home, rooted at `root`
     /// (the folder, unless one was opened as the root), asked for at `opened`.
     public init(root: FileName? = nil, openedAt opened: Double = 0) {
         self.init(folder: FileName(Self.workspaceHome + "/workspace"), root: root, home: Self.workspaceHome, onThisMac: false, openedAt: opened)
@@ -162,7 +162,7 @@ public struct FileTree: Sendable {
         LocalPlaces.shown(root.shown, home: home)
     }
 
-    /// The highest folder the tree may be rooted at: the workspace's home on the runner, whose host
+    /// The highest folder the tree may be rooted at: the sandbox's home on the runner, whose host
     /// refuses any path above it; the workspace's own folder on this Mac, whose source reads nothing
     /// outside it.
     public var top: FileName {

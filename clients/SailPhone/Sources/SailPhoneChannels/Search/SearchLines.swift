@@ -18,9 +18,11 @@ struct SearchLines: Equatable {
 
     struct Thread: Equatable, Identifiable {
         let id: String
-        /// Its state's mark; nil, none drawn, for a thread the store does not hold or one in no state (nothing dot-like stands for
-        /// "nothing to say").
+        /// Its state's mark; nil, none drawn, for a thread the store does not hold, one in no state (nothing dot-like stands for
+        /// "nothing to say") or one that needs the person, whose row says so in words (``needsYou``).
         let mark: ThreadMark?
+        /// It needs the person: its row says "Needs you" in words.
+        let needsYou: Bool
         /// Its state's word, as VoiceOver says it before the title; empty for the ring.
         let state: String
         let title: Marked
@@ -106,7 +108,7 @@ struct SearchLines: Equatable {
             let snippet = Marked(found.snippet, query: query)
             let held = facts(found.id)
             return Thread(
-                id: found.id, mark: held.flatMap(Self.mark), state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
+                id: found.id, mark: held.flatMap(Self.mark), needsYou: held.map(Self.needsYou) ?? false, state: held.map(ThreadMark.said) ?? "", title: title, snippet: snippet.text.isEmpty || snippet.text == title.text ? nil : snippet, channel: Shown(found.channelName, otherwise: "channel"),
                 restricted: found.visibility == .known(.restricted), age: age(found.lastAt)
             )
         }
@@ -150,10 +152,16 @@ struct SearchLines: Equatable {
         )
     }
 
-    /// The mark a thread's row draws from its facts: its state's, none where it is in no state.
+    /// The mark a thread's row draws from its facts: its state's, none where it is in no state or needs the person (its words say
+    /// that).
     static func mark(_ facts: ThreadRowFacts) -> ThreadMark? {
         let mark = ThreadMark(facts)
-        return mark == .idle ? nil : mark
+        return mark == .idle || mark == .needsYou ? nil : mark
+    }
+
+    /// Whether a thread's row says it needs the person.
+    static func needsYou(_ facts: ThreadRowFacts) -> Bool {
+        ThreadMark(facts) == .needsYou
     }
 
     /// A member's face as People and agents draws it.

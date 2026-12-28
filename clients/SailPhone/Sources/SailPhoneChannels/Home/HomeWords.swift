@@ -1,6 +1,7 @@
+import SailTouchLook
+
 /// What Home says, in one place.
 enum HomeWords {
-    static let needsYou = "Needs you"
     static let working = "Working"
     static let unread = "Unread"
     static let recent = "Recent"
@@ -18,7 +19,7 @@ enum HomeWords {
 
     static func title(of tile: HomeFacts.Tile) -> String {
         switch tile {
-        case .needsYou: needsYou
+        case .needsYou: NeedsYouWords.said
         case .working: working
         case .unread: unread
         case .recent: recent

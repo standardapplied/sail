@@ -32,7 +32,7 @@ public enum BuildGroupName: String, CaseIterable, Sendable {
         case .repositoriesCloned: "Repositories cloned"
         case .servicesSetUp: "Services set up"
         case .agentsInstalled: "Agents installed"
-        case .ready: "Ready for workspaces"
+        case .ready: "Ready for sandboxes"
         }
     }
 }
@@ -109,7 +109,7 @@ extension ChannelEnvironment {
     }
 }
 
-/// A thread's computer beside its channel's template (rule 16): on the version new threads start from, or on its `own`, made
+/// A thread's sandbox beside its channel's template (rule 16): on the version new threads start from, or on its `own`, made
 /// before `current` was saved or built.
 public enum TemplateStanding: Equatable, Sendable {
     case current(String)
@@ -117,15 +117,15 @@ public enum TemplateStanding: Equatable, Sendable {
 }
 
 extension ChannelThread.Computer {
-    /// Where this computer stands beside `environment`'s template; nil when it names no version it was made from, or the
+    /// Where this sandbox stands beside `environment`'s template; nil when it names no version it was made from, or the
     /// Environment, not held or with no template built, names none.
     public func standing(in environment: ChannelEnvironment?) -> TemplateStanding? {
         Self.standing(own: templateVersion, current: environment?.template?.version)
     }
 
-    /// Where this computer stands beside its channel's template as the thread itself says it (`template_current`), with no
+    /// Where this sandbox stands beside its channel's template as the thread itself says it (`template_current`), with no
     /// Environment held: what a thread shows its owner. Nil when it names no version it was made from, or no current one (a
-    /// computer that shares its owner's workspace, or a template the server has not read).
+    /// sandbox that shares its owner's workspace, or a template the server has not read).
     public var standing: TemplateStanding? {
         Self.standing(own: templateVersion, current: templateCurrent)
     }

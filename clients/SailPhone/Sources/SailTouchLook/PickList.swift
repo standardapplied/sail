@@ -2,7 +2,7 @@ import SailDesign
 import SailVT
 import SwiftUI
 
-/// A sheet's list to choose from (a channel, a computer, a person to add), drawn as the app's own lists are: no rules between its
+/// A sheet's list to choose from (a channel, a sandbox, a person to add), drawn as the app's own lists are: no rules between its
 /// rows (owner, 23 Dec: the system's dividers read as clutter; the rows' own height sets them apart), the sheet's ground under
 /// them, and the rows inset as a page's are.
 public extension View {

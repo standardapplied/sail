@@ -241,6 +241,10 @@ import Testing
         #expect(SessionEnd.refused(token).said == [
             "Workspace 'try' fetches acme's repo app, and uday keeps no token for it.", "An admin stores it on the runner for now.",
         ])
+        let build = HostRefusal(message: "Not ready.", remedy: [.words("Run "), .command(run: .known(.sail), verb: "project template build", args: ["acme"]), .words(".")])
+        #expect(SessionEnd.refused(build).said == ["Not ready."], "a project command WIRE no longer names is left out: the sentence alone")
+        let gone = HostRefusal(message: "Its owner is gone.", remedy: [.command(run: .known(.sail), verb: "project workspace delete", args: ["acme", "try", "--force"])])
+        #expect(SessionEnd.refused(gone).said == ["Its owner is gone.", "Ask an admin to delete it."], "owner_gone's remedy is said by who acts")
     }
 
     /// Scenario 8, the client's half: the API's refusal of the attach ticket is the end, in its words.

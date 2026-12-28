@@ -61,7 +61,10 @@ struct SearchRestTests {
 
     @Test func theFieldsPlaceholderNamesTheKindItIsNarrowedTo() {
         #expect(SearchWords.prompt(.all) == "Search")
-        #expect(SearchTiles.kinds.map(SearchWords.prompt) == ["Search threads", "Search messages", "Search people", "Search artifacts", "Search knowledge"])
+        #expect(SearchTiles.kinds.map { SearchWords.prompt($0) } == ["Search threads", "Search messages", "Search people", "Search artifacts", "Search knowledge"])
+        let large = SearchTiles.kinds.map { SearchWords.prompt($0, accessibilitySize: true) }
+        #expect(large == ["Search", "Search", "Search", "Search", "Search"], "at the accessibility sizes the chip beside it names the kind")
+        #expect(SearchWords.prompt(.all, accessibilitySize: true) == "Search")
     }
 
     /// What the field holds is what is asked: fewer than two characters (spaces alone among them) ask nothing, so the page stays
@@ -164,11 +167,14 @@ struct SearchRestTests {
         let held: [String: SearchLines.Held] = [
             "t1": SearchLines.Held(facts: facts("t1", Status(.working, said: "Working")), restricted: true),
             "t2": SearchLines.Held(facts: facts("t2", nil), restricted: false),
+            "t3": SearchLines.Held(facts: facts("t3", Status(.needsYou, said: "Needs you")), restricted: false),
         ]
-        let read = SearchLatest.threads(recents) { held[$0] }
-        #expect(read.map(\.restricted) == [true, false])
-        #expect(read.map(\.mark) == [.glyph(.working), nil])
-        #expect(read.map(\.state) == ["Working", ""])
+        let asked = recents + [Recent(kind: .thread, place: "t3", title: "Asks", subtitle: "# app")]
+        let read = SearchLatest.threads(asked) { held[$0] }
+        #expect(read.map(\.restricted) == [true, false, false])
+        #expect(read.map(\.mark) == [.glyph(.working), nil, nil], "a thread that needs the person draws no mark: its words say it")
+        #expect(read.map(\.needsYou) == [false, false, true])
+        #expect(read.map(\.state) == ["Working", "", "Needs you"])
     }
 
     @Test func peopleBeforeWordsAreTheCompanysPeopleTheStoreHoldsOnceEachByName() {

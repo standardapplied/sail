@@ -800,10 +800,6 @@ final class FilesPanel: NSView {
         func ticket(for _: TicketRequest) async throws(SailError) -> TerminalTicket {
             throw .signIn(.signedOut)
         }
-
-        func sessions(in _: String, workspace _: String) async throws(SailError) -> RunnerSessions {
-            throw .signIn(.signedOut)
-        }
     }
 }
 
@@ -1350,7 +1346,7 @@ extension FilesPanel {
     // MARK: The root
 
     /// Why Up One Level is off, nil while it is on: the connection not had, in the line's words,
-    /// or the root asked for at the top, the workspace's home on the runner, its folder on this Mac.
+    /// or the root asked for at the top, the sandbox's home on the runner, its folder on this Mac.
     var upOff: String? {
         guard admitted else { return FilesLine.state(of: phase, workspace: workspace) ?? "Connecting to \(workspace)'s files." }
         return tree.up == nil ? "At the top of \(workspace)." : nil

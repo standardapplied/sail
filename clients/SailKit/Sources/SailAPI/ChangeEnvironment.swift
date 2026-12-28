@@ -5,7 +5,7 @@
 /// Save Changes then sends the person's edits again over theirs, and Start Over takes theirs in place of the edits. The sheet only
 /// draws this and sends the person's edits here.
 public struct ChangeEnvironment: Equatable, Sendable {
-    public static let footHelp = "Running workspaces take the new size. New repositories need the template built again."
+    public static let footHelp = "Running sandboxes take the new size. New repositories need the template built again."
 
     /// The repositories and the size, as the person fills them in.
     public var fields: RepositoriesAndSize

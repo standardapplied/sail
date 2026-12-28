@@ -1,24 +1,26 @@
 import Foundation
 import SailAPI
 
-/// The words of Configure on the phone, its pages of the company's computers, skills and integrations, and a channel's Environment
-/// read there, each once; what the Mac's Configure says, said alike.
+/// The words of Configure on the phone, its pages of the company's compute, skills and connectors, and a channel's Environment read
+/// there, each once; what the Mac's Configure says, said alike.
 public enum FoundationWords {
     public static let configure = "Configure", company = "Company", agents = "Agents"
-    public static let computers = "Computers", skills = "Skills", integrations = "Integrations", environment = "Environment"
+    public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment"
     public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
     public static let yours = "Yours", channels = "Channels"
+    /// What a page lists, as its loader and its failure name them: "Reading the machines", "Sail can’t read the connectors."
+    public static let machines = "machines"
     /// The lists a page draws two of, as its quiet line names one that could not be read.
-    public static let companySkills = "the company’s skills", yourSkills = "your skills", connectors = "Connectors"
-    public static let auto = "Auto", off = "Off", everyChannel = "Every channel takes it"
-    public static let byACommand = "MCP, a command its computer runs", overHTTP = "MCP, over HTTP"
+    public static let companySkills = "the company’s skills", yourSkills = "your skills"
+    public static let auto = "Auto", everyChannel = "Every channel takes it"
+    public static let overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
     public static let signInAgain = "Sign in again"
     public static let running = "Agents are running", findSkill = "Find a skill"
-    public static let noComputers = "No computers yet", noSkills = "No skills yet", noIntegrations = "No integrations yet"
-    public static let noComputersSaid = "Cloud computers and your Macs that run the work show here."
+    public static let noCompute = "No machines yet", noSkills = "No skills yet", noConnectors = "No connectors yet"
+    public static let noComputeSaid = "Cloud servers and your Macs that run the work show here."
     public static let noSkillsSaid = "Skills an admin adds are offered to the company’s agents."
-    public static let noIntegrationsSaid = "Integrations an admin adds connect the company’s agents to other tools."
+    public static let noConnectorsSaid = "Connectors an admin adds connect the company’s agents to other tools."
     public static let waitingOn = "Waiting for the server", tryAgain = "Try again"
     public static let between = " · "
     /// A channel's Environment, read on the phone and changed on the Mac.
@@ -26,7 +28,7 @@ public enum FoundationWords {
     public static let current = "Current", building = "Building", editing = "Being edited", noTemplate = "No template yet"
     public static let noTemplates = "No templates", size = "Size", template = "Template", readingEnvironment = "Reading the Environment"
 
-    /// Why a page's list could not be read: "Sail can’t read the computers."
+    /// Why a page's list could not be read: "Sail can’t read the machines."
     public static func unread(_ what: String) -> String {
         "Sail can’t read the \(what.lowercased())."
     }
@@ -47,12 +49,12 @@ public enum FoundationWords {
         "No skills match “\(typed)”."
     }
 
-    /// How many of a runner's computers run: "1 of 16 running".
+    /// How many of a machine's sandboxes run: "3 of 16 sandboxes running".
     public static func running(_ active: Int, of most: Int) -> String {
-        "\(active.formatted()) of \(most.formatted()) running"
+        "\(active.formatted()) of \(most.formatted()) sandboxes running"
     }
 
-    /// How many computers are reached, at Configure's row end: "2 online"; "Offline" where none is; "0" where there are none.
+    /// How many machines are reached, at Configure's row end: "2 online"; "Offline" where none is; "0" where there are none.
     public static func online(_ count: Int, of all: Int) -> String {
         guard all > 0 else { return 0.formatted() }
         return count > 0 ? "\(count.formatted()) online" : offline
@@ -117,7 +119,7 @@ public enum FoundationWords {
         return "Step \(min(max(step, 1), max(steps, 1))) of \(max(steps, 1))" + between + started
     }
 
-    /// A channel's computer's size on one line: "4 cores · 8 GB memory".
+    /// The size of a channel's sandboxes on one line: "4 cores · 8 GB memory".
     public static func size(cpu: Int, memory: String) -> String {
         EnvironmentWords.cores(cpu) + between + EnvironmentWords.size(memory) + " memory"
     }

@@ -19,17 +19,17 @@ import Testing
     @Test func theComputersItemsFollowItsStateWhatIsUnderWayAndWhetherSailMayAsk() {
         for running in [false, true] {
             for stopped in [false, true] where !(running && stopped) {
-                for ending in [ComputerOffer?.none, .stop, .delete] {
+                for ending in [SandboxOffer?.none, .stop, .delete] {
                     for free in [false, true] {
-                        let offered = ComputerItem.offered(running: running, stopped: stopped, ending: ending, free: free)
-                        let wanted: [ComputerItem] = if let ending { [ComputerItem(ending, enabled: false)] } else if !free { [] } else if running { [ComputerItem(.stop)] } else if stopped { [ComputerItem(.delete)] } else { [] }
+                        let offered = SandboxItem.offered(running: running, stopped: stopped, ending: ending, free: free)
+                        let wanted: [SandboxItem] = if let ending { [SandboxItem(ending, enabled: false)] } else if !free { [] } else if running { [SandboxItem(.stop)] } else if stopped { [SandboxItem(.delete)] } else { [] }
                         #expect(offered == wanted, "running \(running) stopped \(stopped) ending \(String(describing: ending)) free \(free)")
                     }
                 }
             }
         }
-        #expect(ComputerOffer.allCases.map(\.title) == ["Stop computer", "Delete computer"] && ComputerOffer.allCases.map(\.busy) == ["Stopping computer", "Deleting computer"])
-        #expect(ComputerItem(.stop).title == "Stop computer" && ComputerItem(.delete, enabled: false).title == "Deleting computer")
+        #expect(SandboxOffer.allCases.map(\.title) == ["Stop sandbox", "Delete sandbox"] && SandboxOffer.allCases.map(\.busy) == ["Stopping sandbox", "Deleting sandbox"])
+        #expect(SandboxItem(.stop).title == "Stop sandbox" && SandboxItem(.delete, enabled: false).title == "Deleting sandbox")
     }
 
     /// The glyph is drawn in its inks at its 16 pt: needs-you's disc in the accent with its bar cut out, through which what it stands
@@ -273,7 +273,7 @@ import Testing
             #expect(words.isHidden && words.stringValue.isEmpty && words.tip == nil, "a header told nothing says \(words.stringValue)")
             header.standing = .behind(own: "v4", current: "v5")
             header.layoutSubtreeIfNeeded()
-            #expect(!words.isHidden && words.stringValue == "v4 · v5 is current" && words.tip == "This thread’s computer was made from v4. New threads start from v5.")
+            #expect(!words.isHidden && words.stringValue == "v4 · v5 is current" && words.tip == "This thread’s sandbox was made from v4. New threads start from v5.")
             #expect(words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
             let gap = rightToLeft ? header.name.frame.minX - words.frame.maxX : words.frame.minX - header.name.frame.maxX
             #expect(near(gap, ThreadHeaderMeasure.gap) && near(words.frame.midY, ThreadHeaderMeasure.height / 2), "the words at \(words.frame), the name at \(header.name.frame)")
@@ -328,14 +328,14 @@ import Testing
         #expect(strip.subviews.first?.isHidden == true && !strip.acceptsFirstResponder && !strip.mouseDownCanMoveWindow)
     }
 
-    /// Delete computer's sheet: destructive, Cancel the default, Delete computer off until Sail looked whatever it found, the look's
+    /// Delete sandbox's sheet: destructive, Cancel the default, Delete sandbox off until Sail looked whatever it found, the look's
     /// word what it confirms; its list says that Sail looks, why it could not with Look again, or what it found line by line in each
     /// line's style; a new look paints it.
     @Test func theDeleteSheetConfirmsOnlyOnceSailLookedAndSaysWhatItFound() throws {
-        let asked = DeleteComputerSheet(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono())
+        let asked = DeleteSandboxSheet(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono())
         var again = 0
         asked.onLookAgain = { again += 1 }
-        #expect(asked.sheet.title.stringValue == "Delete this thread’s computer?" && asked.sheet.confirm.title == "Delete computer")
+        #expect(asked.sheet.title.stringValue == "Delete this thread’s sandbox?" && asked.sheet.confirm.title == "Delete sandbox")
         #expect(asked.sheet.cancel.isDefault && !asked.sheet.confirm.isDefault && asked.sheet.confirm.kind == .destructivePrimary)
         #expect(!asked.sheet.confirm.isEnabled && asked.confirms == nil && asked.list.words.stringValue == "Looking at what it holds" && asked.list.again.isHidden)
         let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped))
@@ -346,8 +346,8 @@ import Testing
         asked.show(.looked(holdings))
         #expect(asked.sheet.confirm.isEnabled && asked.confirms == "word" && asked.list.again.isHidden)
         #expect(asked.list.words.stringValue == [
-            ComputerWords.shared, "", "Deleting it loses this work:", "", "workspace/app", "3 uncommitted changes", "src/a.ts", "and 2 more", "", "workspace/docs is not in it.", "",
-            ComputerWords.notSeen,
+            SandboxWords.shared, "", "Deleting it loses this work:", "", "workspace/app", "3 uncommitted changes", "src/a.ts", "and 2 more", "", "workspace/docs is not in it.", "",
+            SandboxWords.notSeen,
         ].joined(separator: "\n"))
         let said = asked.list.said(.looked(holdings)), path = (said.string as NSString).range(of: "workspace/app"), name = (said.string as NSString).range(of: "src/a.ts")
         #expect((said.attribute(.font, at: path.location, effectiveRange: nil) as? NSFont) == NSFont.interface(.labelStrong))

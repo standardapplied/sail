@@ -6,7 +6,7 @@ import SailPhoneShell
 import SailSession
 
 /// Each thread's one visit to its kept points, what changed since them and its files' diffs while any page shows them (WIRE.md 4q,
-/// 4zr W6, 4zt): made and read as the first page of them shows (its computer's page, Kept, a file's changes), shared by every page over
+/// 4zr W6, 4zt): made and read as the first page of them shows (its sandbox's page, Kept, a file's changes), shared by every page over
 /// it, and closed once none of the shell's paths holds a page of them, so the next visit reads them again. A file's diff is let go once
 /// no page of it is on a path, and every one once a restore is done, as the files are not what they were; what changed since a point,
 /// once neither its sheet nor its page shows it. It listens to the session itself (``watch(_:)``): told a thread's checkpoints changed
@@ -130,7 +130,7 @@ public final class KeptHub {
         PhoneTab.allCases.contains { tab in
             shell.path(of: tab).contains { page in
                 switch page {
-                case let .computer(held), let .kept(held), let .threadDiff(held, _, _), let .threadFiles(held, _), let .keptChanges(held, _): held == thread
+                case let .sandbox(held), let .kept(held), let .threadDiff(held, _, _), let .threadFiles(held, _), let .keptChanges(held, _): held == thread
                 default: false
                 }
             }

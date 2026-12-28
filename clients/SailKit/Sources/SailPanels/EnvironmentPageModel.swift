@@ -25,7 +25,7 @@ public struct EnvironmentFacts: Equatable, Sendable {
 }
 
 /// A channel's Environment, read on the phone (WIRE.md 4j, 4l): where its template stands in one strong line with a line under it,
-/// then its repositories, its computer's size and its template's version, saved note and the like; read-only, its change the Mac's.
+/// then its repositories, its sandbox's size and its template's version, saved note and the like; read-only, its change the Mac's.
 /// A channel with none says so in one line; a read that failed says why, with Try again where it may help.
 public struct EnvironmentPageModel: Equatable, Sendable {
     public enum State: Equatable, Sendable {

@@ -19,7 +19,7 @@ struct AtList: View {
     let row: Double
     let pickMember: (MentionCandidate) -> Void
     let pickThing: (ReferenceOption) -> Void
-    let startComputer: () -> Void
+    let startSandbox: () -> Void
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -106,18 +106,18 @@ struct AtList: View {
             ForEach(0 ..< rows, id: \.self) { index in AtListSkeletonRow(index: index, height: row) }
         case let .failed(words):
             quiet(words)
-        case let .startComputer(starting):
+        case let .startSandbox(starting):
             HStack(spacing: Look.Space.m) {
-                Text(ReferenceWords.startComputer)
+                Text(ReferenceWords.startSandbox)
                     .sailText(.small)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: startComputer) {
+                Button(action: startSandbox) {
                     BusyLabel(ReferenceWords.start, busy: starting, saying: ReferenceWords.starting)
                 }
                 .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
                 .disabled(starting)
-                .accessibilityIdentifier("refs-start-computer")
+                .accessibilityIdentifier("refs-start-sandbox")
             }
             .frame(minHeight: row)
         }

@@ -2,21 +2,21 @@ import Foundation
 import SailAPI
 import Synchronization
 
-/// The demo's thread computer (WIRE.md 4i, 4k, 4m), which no golden records whole: a thread of the first channel, "Northwind renewal",
-/// whose computer stands in the state a launch asks (`-computer`), answered as the server answers it: its read, the person's start,
+/// The demo's thread sandbox (WIRE.md 4i, 4k, 4m), which no golden records whole: a thread of the first channel, "Northwind renewal",
+/// whose sandbox stands in the state a launch asks (`-computer`), answered as the server answers it: its read, the person's start,
 /// stop and delete, the look at what a delete would lose (the recorded look's shape), and its files' ticket, whose place the demo's
 /// files answer (``SailPhoneComputerDemo``). A stop, start or delete is answered and never told done, so its busy state can be seen;
 /// the demo's tickets are plainly fake and name no runner.
 public struct DemoComputer: DemoScript {
-    /// Where the computer stands: running with files changed; stopped; being made; failed; none yet; made from an older environment;
+    /// Where the sandbox stands: running with files changed; stopped; being made; failed; none yet; made from an older environment;
     /// Ada's, read by the person; holding nothing a delete would lose; running on a Mac runner of its own (`remote`); or there, with a
     /// stop that does nothing as an agent works in it, told so once asked (`ended`).
     public enum Mode: String, Sendable {
         case running, stopped, starting, failed, none, behind, other, clean, remote, ended
     }
 
-    /// What the computer kept: points of the person's and of Sail's; none; a read never answered; the server's refusal of a Mac's own
-    /// computer (`refusal-checkpoints-personal-mac`); or the points, then one more an agent's turn kept, told by the stream a moment
+    /// What the sandbox kept: points of the person's and of Sail's; none; a read never answered; the server's refusal of a Mac's own
+    /// sandbox (`refusal-checkpoints-personal-mac`); or the points, then one more an agent's turn kept, told by the stream a moment
     /// after the first read (`live`).
     public enum Kept: String, Sendable {
         case loaded, empty, loading, refused, live
@@ -33,7 +33,7 @@ public struct DemoComputer: DemoScript {
         case done, working, hangs
     }
 
-    /// The demo thread the computer is of (`-place computer:ID`).
+    /// The demo thread the sandbox is of (`-place sandbox:ID`).
     public static let thread = "00000000-0000-7000-8000-000000000725"
 
     private let mode: Mode
@@ -112,7 +112,7 @@ public struct DemoComputer: DemoScript {
         return computer
     }
 
-    /// The computer as the thread says it: ``computer(state:)``'s, in the wire's own type.
+    /// The sandbox as the thread says it: ``computer(state:)``'s, in the wire's own type.
     private func computerTold() -> ChannelThread.Computer {
         let fields = computer()
         let state = (fields["state"] as? String).flatMap(ChannelThread.Computer.State.init(rawValue:)) ?? .none
@@ -124,18 +124,18 @@ public struct DemoComputer: DemoScript {
         )
     }
 
-    /// How long the computer has stood in its state: 2 h 14 min.
+    /// How long the sandbox has stood in its state: 2 h 14 min.
     private static let up = 2.0 * 3600 + 14 * 60
 
     private func computerRead() -> [String: Any] {
         var read = computer()
         guard read["kind"] as? String != "none" else {
-            return ["error": ["code": "conflict", "message": "This thread has no computer yet: Start Computer creates one."]]
+            return ["error": ["code": "conflict", "message": "This thread has no sandbox yet: Start sandbox creates one."]]
         }
         read["project"] = "deals"
         read["workspace"] = "t-00000725"
         if mode == .failed { read["reason"] = "Incus could not clone the channel's template: the storage pool is full." }
-        if mode == .ended { read["ended"] = ["verb": "stop", "reason": "An agent is working in this thread's computer: stop its turn first."] }
+        if mode == .ended { read["ended"] = ["verb": "stop", "reason": "An agent is working in this thread's sandbox: stop its turn first."] }
         return read
     }
 
@@ -184,7 +184,7 @@ public struct DemoComputer: DemoScript {
 
     // MARK: Kept points
 
-    /// After a stop that does nothing (`ended`), the computer told as it was, as the server tells it once the stop's job is done; after
+    /// After a stop that does nothing (`ended`), the sandbox told as it was, as the server tells it once the stop's job is done; after
     /// the live demo's first read of the points, that they changed (`checkpoints.changed`, told to their owner alone).
     public func told(after request: HTTPRequest) -> [[UInt8]] {
         if kept == .live, request.method == .get, request.path.hasSuffix("/computer/checkpoints"), reads.count == 1 {

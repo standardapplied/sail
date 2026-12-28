@@ -9,7 +9,7 @@ import SailChat
 /// server kept of the present before a restore, the one deleted), so nothing is read again for it; a list read that an act's answer
 /// overtook is not taken but asked again, and an act whose answer never came reads the list once more. Told the checkpoints changed elsewhere (`checkpoints.changed`,
 /// 4zt Y2: an agent's turn kept one, another device deleted one), ``refresh()`` reads the list again, what it holds shown until the
-/// answer; one read at a time, a change told while a read is on its way read once more after it. A computer the server keeps no points
+/// answer; one read at a time, a change told while a read is on its way read once more after it. A sandbox the server keeps no points
 /// of (a Mac's own, 4zt Y4: `409 conflict`) is said so in its words (``List/unkept(_:)``), with nothing to try again.
 ///
 /// A restore refused while an agent's turn is open says so (``Outcome/turnOpen(_:)``) for the person to restore with `interrupt`,
@@ -22,7 +22,7 @@ public final class ThreadCheckpointsVisit {
         case listed([Checkpoint])
         /// The read failed, in the server's words; ``tryAgain()`` reads again.
         case failed(String)
-        /// The server keeps no points of this computer (a Mac's own), in its words: nothing to try again.
+        /// The server keeps no points of this sandbox (a Mac's own), in its words: nothing to try again.
         case unkept(String)
     }
 
@@ -98,7 +98,7 @@ public final class ThreadCheckpointsVisit {
     }
 
     /// The thread's checkpoints changed elsewhere: the list is read again, what it holds standing until the answer; a read on its way
-    /// is taken, then followed by one more. A list of a computer that keeps none is not read again.
+    /// is taken, then followed by one more. A list of a sandbox that keeps none is not read again.
     public func refresh() {
         guard !closed else { return }
         if case .unkept = list { return }
@@ -194,7 +194,7 @@ public final class ThreadCheckpointsVisit {
         }
     }
 
-    /// Whether a read was refused as the server keeps no points of the computer (WIRE.md 4zt Y4: `409 conflict` on a Mac's own).
+    /// Whether a read was refused as the server keeps no points of the sandbox (WIRE.md 4zt Y4: `409 conflict` on a Mac's own).
     static func unkept(_ error: SailError) -> Bool {
         if case let .refused(refusal) = error { refusal.code == .known(.conflict) } else { false }
     }

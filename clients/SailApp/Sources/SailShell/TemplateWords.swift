@@ -115,7 +115,7 @@ package enum TemplateWords {
     package static let takeOverTitle = "Take over the template?"
 
     package static func saves(keeping version: String?) -> String {
-        "Saves your changes as a new version. New threads start from it; threads that have a computer keep " + (version ?? "the version they started from") + "."
+        "Saves your changes as a new version. New threads start from it; threads that have a sandbox keep " + (version ?? "the version they started from") + "."
     }
 
     /// What a note breaks of the server's rule, as it is typed; nil while it is empty, which only keeps Save off, or kept.

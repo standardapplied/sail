@@ -59,7 +59,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case skill = "graduationcap"
     case integration = "puzzlepiece.extension"
     case environment = "shippingbox"
-    /// A computer: a screen on a stand, its face cleared where it is drawn (``shadesItsFace``).
+    /// A machine or a sandbox: a screen on a stand, its face cleared where it is drawn (``shadesItsFace``).
     case computer = "display"
     case subThreads = "arrow.triangle.branch"
     /// An artifact by its kind (WIRE.md section 4za): a document is ``document``, a page ``globe``.
@@ -82,7 +82,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case redo = "arrow.uturn.forward"
     /// A thread marked done, offered on its menu.
     case done = "checkmark.circle"
-    /// A computer stopped, offered on its page.
+    /// A sandbox stopped, offered on its page.
     case stop
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn

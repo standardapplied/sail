@@ -19,7 +19,7 @@ enum SearchLatest {
         recents.filter { $0.kind == .thread }.map { recent in
             let known = held(recent.place)
             return SearchLines.Thread(
-                id: recent.place, mark: known.flatMap { SearchLines.mark($0.facts) }, state: known.map { ThreadMark.said($0.facts) } ?? "",
+                id: recent.place, mark: known.flatMap { SearchLines.mark($0.facts) }, needsYou: known.map { SearchLines.needsYou($0.facts) } ?? false, state: known.map { ThreadMark.said($0.facts) } ?? "",
                 title: SearchLines.Marked(recent.title, query: "", otherwise: ArtifactWords.untitled), snippet: nil,
                 channel: Shown(channel(of: recent), otherwise: "channel"), restricted: known?.restricted ?? false, age: ""
             )

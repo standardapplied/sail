@@ -16,7 +16,7 @@ import SailAPI
 ///   4zf, N3); at rest, it may fold six quiet checks before its wake, from five days back, and two since (`-desk-folded`, 4zh, O1); and a thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
 /// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
 ///   `ask.by`, N2).
-/// - The working thread's computer running with files changed, and the newest file its done sub-thread made.
+/// - The working thread's sandbox running with files changed, and the newest file its done sub-thread made.
 /// - A channel's members with two agents and the company's own Chief of Staff, whose desk wakes it next at 14:00, and Revenue Counsel,
 ///   which Sail's own runtime runs; the agents' list with the person signed in to Claude Code and out of Codex; and a thread's
 ///   messages, its sub-threads' and its notes of their start.
@@ -506,7 +506,7 @@ public struct DemoThreads: Sendable {
     /// The note a turn writes when it closed on its owner's sign-in of `harness` having ended, in the server's words for a person named
     /// `owner` (WIRE.md 4u, K2c; `wire-next/stream-message-added-signed-out`).
     static func signedOut(_ harness: String, in owner: String) -> String {
-        "\(EnvironmentWords.agent(harness)) is not signed in in \(owner)'s workspace. \(owner) signs in there in a terminal, and the next message here starts it."
+        "\(EnvironmentWords.agent(harness)) is not signed in in \(owner)'s sandbox. \(owner) signs in there in a terminal, and the next message here starts it."
     }
 
     /// When the routine's desk next checks: 14:00, today's while it is ahead, else tomorrow's.

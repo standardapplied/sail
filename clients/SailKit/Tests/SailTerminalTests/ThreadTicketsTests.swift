@@ -116,6 +116,8 @@ import Testing
         signed.handle = nil
         await #expect(throws: SailError.signIn(.signedOut)) { try await tickets.ticket(for: .files(project: "acme", workspace: "try")) }
         #expect(Self.requests(desk).isEmpty)
+        #expect(SignIn.another(owner: "ada", signedIn: "bob").lines == ["This terminal is ada's, and bob is signed in.", "Sign in as ada to reach it."])
+        #expect(SailError.signIn(.signedOut).route == nil, "the client's own condition, never a server's answer")
     }
 
     /// A files ticket answered for another place than the one asked (the computer made again) is refused, never used.

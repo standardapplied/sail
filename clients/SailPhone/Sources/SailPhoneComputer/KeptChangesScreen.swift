@@ -7,7 +7,7 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// The files of a thread's computer changed since one of its kept points (``CheckpointChangesRead``, WIRE.md 4zt Y1), pushed over
+/// The files of a thread's sandbox changed since one of its kept points (``CheckpointChangesRead``, WIRE.md 4zt Y1), pushed over
 /// Kept from the point's sheet: "Changed since" in the bar over the point's name; the files under Changed and how many changed in all,
 /// each its name over its folder with the mark of how it changed, as Files' Changed draws it, opening what changed in it since the
 /// point; and, in the quiet foot, that the list is partial where the server listed fewer than changed. It draws the answer the sheet

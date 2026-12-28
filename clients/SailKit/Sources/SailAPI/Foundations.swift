@@ -490,7 +490,7 @@ public struct Integrations: Codable, Equatable, Sendable {
 
 /// An integration as Configure lists it: its name, how an agent reaches it, and whether it is on.
 public struct Integration: Codable, Equatable, Sendable, Identifiable {
-    /// How an agent reaches it: a command its computer runs, or an address over HTTP.
+    /// How an agent reaches it: a command its sandbox runs, or an address over HTTP.
     public enum Kind: String, Sendable {
         case mcpStdio = "mcp_stdio"
         case mcpHTTP = "mcp_http"
@@ -572,7 +572,7 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The computers the caller's work runs on (`GET /v1/runners`, WIRE.md 4o): every Cloud runner of the company and the caller's own
+/// The machines the caller's work runs on (`GET /v1/runners`, WIRE.md 4o): every Cloud runner of the company and the caller's own
 /// Macs, never another person's.
 public struct Runners: Codable, Equatable, Sendable {
     public let runners: [CompanyRunner]
@@ -582,7 +582,7 @@ public struct Runners: Codable, Equatable, Sendable {
     }
 }
 
-/// A runner (WIRE.md 4o) as Configure lists it: its name, Cloud or a person's Mac, whether it is reached, and how many of the computers it may
+/// A runner (WIRE.md 4o) as Configure lists it: its name, Cloud or a person's Mac, whether it is reached, and how many of the sandboxes it may
 /// hold it holds.
 public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Sendable {
@@ -590,7 +590,7 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
         case mac = "personal_mac"
     }
 
-    /// Reached; not reached; reached and finishing the computers it holds, taking no new one (W3).
+    /// Reached; not reached; reached and finishing the sandboxes it holds, taking no new one (W3).
     public enum Status: String, Sendable {
         case online, offline, draining
     }

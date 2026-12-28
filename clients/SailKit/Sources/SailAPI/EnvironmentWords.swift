@@ -2,27 +2,27 @@ import Foundation
 
 /// The words of a channel's Environment, its page and its Change sheet, each once.
 public enum EnvironmentWords {
-    public static let repositories = "Repositories", computer = "Computer", template = "Template", agents = "Agents"
+    public static let repositories = "Repositories", sizeHead = "Size", template = "Template", agents = "Agents"
     public static let change = "Change", setUp = "Set up"
     /// The page's first read failed.
     public static let failed = "Sail can’t read the Environment"
     /// A channel with no Environment, and what that means to who may set it up and to anyone else.
     public static let notSetUp = "Not set up"
-    public static let notSetUpBody = "This channel has no Environment yet, so its threads get no computer."
+    public static let notSetUpBody = "This channel has no Environment yet, so its threads get no sandbox."
     public static let setsUp = notSetUpBody + " Set up its repositories and size; an admin then builds its template."
-    public static let othersSetUp = notSetUpBody + " A member who may change projects can set it up."
+    public static let othersSetUp = notSetUpBody + " Any member of this channel who isn’t a viewer can set it up."
     public static let noRepositories = "No repositories", noSize = "No size set"
-    /// What no size means to a new thread: a template is built only at a size and a thread's computer is made from it, so with
-    /// none built there is no computer, and with one built before its size was taken away a new computer takes that one's size.
-    public static let noSizeMeans = "A template is built only at a size, so threads here get no computer until one is set."
-    public static let noSizeTakesTemplates = "New threads’ computers take the size their template was built at."
+    /// What no size means to a new thread: a template is built only at a size and a thread's sandbox is made from it, so with
+    /// none built there is no sandbox, and with one built before its size was taken away a new sandbox takes that one's size.
+    public static let noSizeMeans = "A template is built only at a size, so threads here get no sandbox until one is set."
+    public static let noSizeTakesTemplates = "New threads’ sandboxes take the size their template was built at."
     public static let cpu = "CPU", memory = "Memory", disk = "Disk"
     public static let version = "Version", savedBy = "Saved by", saved = "Saved", note = "Note", noneYet = "None yet"
-    /// A size being applied to the workspaces running.
-    public static let applying = "Running workspaces are taking the new size."
+    /// A size being applied to the sandboxes running.
+    public static let applying = "Running sandboxes are taking the new size."
     public static let stale = "Repositories changed: build the template to include them.", askToBuild = "Ask an admin to build it."
-    public static let missing = "Threads here get no computer until the template is built."
-    public static let unavailable = "This server has no container engine, so it builds no templates.", noComputer = "Threads in this channel get no computer."
+    public static let missing = "Threads here get no sandbox until the template is built."
+    public static let unavailable = "This server has no container engine, so it builds no templates.", noComputer = "Threads in this channel get no sandbox."
     public static let building = "Building the template", built = "The template is built", buildFailed = "The template did not finish"
     public static let keepsGoing = "You can close this; the build keeps going on the server."
     /// The Change sheet: its titles, what saving does, its primary in flight, and the stale refusal.
@@ -30,15 +30,15 @@ public enum EnvironmentWords {
     public static let saving = "Saving", settingUp = "Setting up"
     public static let changedSince = "The Environment changed since you read it."
 
-    /// A workspace that kept its old size, with the server's reason.
+    /// A sandbox that kept its old size, with the server's reason.
     public static func kept(_ kept: ChannelEnvironment.Computer.Kept) -> String {
         "\(kept.workspace) kept its old size: \(kept.reason)"
     }
 
-    /// How many workspaces kept their old size, `others` beside the reader's own said by name.
+    /// How many sandboxes kept their old size, `others` beside the reader's own said by name.
     public static func kept(count: Int, others: Bool) -> String {
         let whose = others ? "other " : ""
-        return count == 1 ? "1 \(whose)workspace kept its old size." : "\(count) \(whose)workspaces kept their old size."
+        return count == 1 ? "1 \(whose)sandbox kept its old size." : "\(count) \(whose)sandboxes kept their old size."
     }
 
     /// New threads start from the template's `version` until another is built.

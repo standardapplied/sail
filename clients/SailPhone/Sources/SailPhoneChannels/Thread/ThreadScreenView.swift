@@ -85,7 +85,7 @@ public struct ThreadScreenView: View {
 
     /// What a choice on the menu card opens once the card is gone.
     private enum AfterMenu {
-        case rename, people, computer, artifacts, board(TaskOffer)
+        case rename, people, sandbox, artifacts, board(TaskOffer)
     }
 
     public init(session: PhoneSession, thread: String) {
@@ -167,9 +167,9 @@ public struct ThreadScreenView: View {
                 ThreadActivitySheet(session: session, model: model, large: large, open: { child in
                     activity = false
                     shell?.push(.subthread(child))
-                }, computer: {
+                }, sandbox: {
                     activity = false
-                    shell?.push(.computer(thread: thread))
+                    shell?.push(.sandbox(thread: thread))
                 })
             }
             // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
@@ -344,7 +344,7 @@ extension ThreadScreenView {
         }
         let artifacts = store.artifactsScreen(thread: thread)
         return ThreadMenuFacts(
-            title: screen?.head?.title ?? model.title, place: model.subtitle, starter: starter, renames: model.renames, done: model.isDone, computer: held?.computer,
+            title: screen?.head?.title ?? model.title, place: model.subtitle, starter: starter, renames: model.renames, done: model.isDone, sandbox: held?.computer,
             artifacts: artifacts.more ? nil : artifacts.rows?.count, people: screen?.members?.count, offers: TaskWords.menuOffers(held?.task, me: me)
         )
     }
@@ -356,7 +356,7 @@ extension ThreadScreenView {
         case ID.done: mark(done: !model.isDone)
         case ID.rename: afterMenu = .rename
         case ID.people: afterMenu = .people
-        case ID.computer: afterMenu = .computer
+        case ID.sandbox: afterMenu = .sandbox
         case ID.artifacts: afterMenu = .artifacts
         default:
             let offers = TaskWords.menuOffers(model.held?.task, me: session.store.me?.person.id ?? "")
@@ -371,7 +371,7 @@ extension ThreadScreenView {
         switch then {
         case .rename: renaming = true
         case .people: people = true
-        case .computer: shell?.push(.computer(thread: thread))
+        case .sandbox: shell?.push(.sandbox(thread: thread))
         case .artifacts: shell?.push(.artifacts(thread: thread))
         case let .board(offer): if offer.takesAway { asking = offer } else { sendBoard(offer) }
         }

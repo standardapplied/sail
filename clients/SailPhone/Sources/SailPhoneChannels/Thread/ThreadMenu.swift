@@ -6,14 +6,14 @@ import SailTouchLook
 
 /// A thread's menu card, opened by More in its bar (owner, 27 Dec, as the channel's title opens its own), a pure function of what the
 /// screen holds: the thread's title, and under it its channel and who started it; Rename where the thread offers it, and Mark done
-/// (Reopen once done); one group headed "This thread's": its Computer (its state's word where it has one; the row stands without
-/// one too, so a thread with no computer, or one deleted, reaches its page and Start computer), its Artifacts
+/// (Reopen once done); one group headed "This thread's": its Sandbox (its state's word where it has one; the row stands without
+/// one too, so a thread with no sandbox, or one deleted, reaches its page and Start sandbox), its Artifacts
 /// (counted once every page of them is read) and its People and agents (counted); then, where the board offers it, putting it on the
 /// board or taking it off.
 struct ThreadMenuFacts: Equatable {
     /// The ids the card's actions and rows go by.
     enum ID {
-        static let rename = "rename", done = "done", computer = "computer", artifacts = "artifacts", people = "people"
+        static let rename = "rename", done = "done", sandbox = "sandbox", artifacts = "artifacts", people = "people"
     }
 
     /// The head of the thread's own group.
@@ -26,10 +26,10 @@ struct ThreadMenuFacts: Equatable {
     let heads: [String?]
 
     /// The card of the thread titled `title` in `place` (its channel as "# name", a sub-thread's parent), started by `starter` (nil:
-    /// the person); `renames` where its rename is offered, `done` as it stands; its `computer`, how many `artifacts` (nil where not all
+    /// the person); `renames` where its rename is offered, `done` as it stands; its `sandbox`, how many `artifacts` (nil where not all
     /// read), how many `people`; and the board's `offers` of it.
     init(
-        title: String, place: String?, starter: String?, renames: Bool, done: Bool, computer: ChannelThread.Computer?, artifacts: Int?, people: Int?,
+        title: String, place: String?, starter: String?, renames: Bool, done: Bool, sandbox: ChannelThread.Computer?, artifacts: Int?, people: Int?,
         offers: [TaskOffer]
     ) {
         self.title = title
@@ -39,7 +39,7 @@ struct ThreadMenuFacts: Equatable {
         if renames { actions.append(TouchMenuAction(id: ID.rename, symbol: .pencil, title: RenameWords.rename)) }
         actions.append(TouchMenuAction(id: ID.done, symbol: done ? .undo : .done, title: done ? PanelWords.reopen : PanelWords.markDone))
         self.actions = actions
-        var mine = [TouchMenuItem(id: ID.computer, symbol: .computer, title: ComputerPageWords.title, value: computer.flatMap(Self.word), goes: true)]
+        var mine = [TouchMenuItem(id: ID.sandbox, symbol: .computer, title: SandboxPageWords.title, value: sandbox.flatMap(Self.word), goes: true)]
         let counted = artifacts.flatMap { $0 > 0 ? String($0) : nil }
         // The artifacts' glyph is the document outline the app's other lists of them use: the photo's mountain draws filled.
         mine.append(TouchMenuItem(id: ID.artifacts, symbol: .document, title: ArtifactWords.title, value: counted, goes: true))
@@ -57,13 +57,13 @@ struct ThreadMenuFacts: Equatable {
         "board." + TaskWords.title(offer)
     }
 
-    /// The computer's state in a word, as its page says it; nil where the thread has none.
-    static func word(_ computer: ChannelThread.Computer) -> String? {
-        if computer.kind == .known(.none) { return nil }
-        switch computer.state {
-        case .known(.running): return ComputerPageWords.running
-        case .known(.starting): return ComputerPageWords.starting
-        case .known(.stopped): return ComputerPageWords.stopped
+    /// The sandbox's state in a word, as its page says it; nil where the thread has none.
+    static func word(_ sandbox: ChannelThread.Computer) -> String? {
+        if sandbox.kind == .known(.none) { return nil }
+        switch sandbox.state {
+        case .known(.running): return SandboxPageWords.running
+        case .known(.starting): return SandboxPageWords.starting
+        case .known(.stopped): return SandboxPageWords.stopped
         case .known(.failed): return ThreadWords.couldNotStart
         case .known(.none), .unknown: return nil
         }

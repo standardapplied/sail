@@ -5,8 +5,8 @@ import SailAPI
 /// purpose, or closed by the app.
 public struct RunnerLine: Equatable, Sendable {
     public static let reconnectNow = "Reconnect now"
-    /// What a pane offers where its session ended: the same session asked for again, or a new one in its workspace.
-    public static let openAgain = "Open again", openANewOne = "Open a new one"
+    /// What a pane offers where its session ended: the same session asked for again.
+    public static let openAgain = "Open again"
     public static let restarted = "The runner restarted, which ends every session it held."
 
     public let said: String

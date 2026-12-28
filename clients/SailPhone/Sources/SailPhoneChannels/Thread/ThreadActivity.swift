@@ -20,7 +20,7 @@ enum ThreadActivity {
         var running = 0
         /// The thread is a sub-thread (`parent_thread_id`): the title of the one it was started from, nil where it is not held.
         var parent: Parent?
-        /// The sheet has something besides the open turn (agents queued, sub-threads, a computer): a sub-thread's line opens it only
+        /// The sheet has something besides the open turn (agents queued, sub-threads, a sandbox): a sub-thread's line opens it only
         /// then, as the composer's Stop already stops the turn.
         var more = false
         /// An agent's ask is open (`thread.ask`): its card says it in the conversation.
@@ -118,17 +118,17 @@ enum ThreadActivity {
         }
         return ActivitySheetFacts(
             now: now, next: next, children: children, moreChildren: facts.moreChildren, childrenFailed: facts.childrenFailed.map(\.description),
-            computer: computer(of: thread.computer)
+            sandbox: sandbox(of: thread.computer)
         )
     }
 
-    /// A thread's computer in plain words, and how many of its files changed where the server counted any; none where it has no
-    /// computer or one of a kind this app does not know.
-    static func computer(of computer: ChannelThread.Computer) -> ActivitySheetFacts.Computer? {
+    /// A thread's sandbox in plain words, and how many of its files changed where the server counted any; none where it has no
+    /// sandbox or one of a kind this app does not know.
+    static func sandbox(of computer: ChannelThread.Computer) -> ActivitySheetFacts.Sandbox? {
         let title: String
         switch computer.kind {
-        case .known(.workspace): title = "Cloud computer"
-        case .known(.mac): title = "Personal Mac"
+        case .known(.workspace): title = "In the cloud"
+        case .known(.mac): title = "On your Mac"
         case .known(.none), .unknown: return nil
         }
         let state = switch computer.state {
@@ -138,7 +138,7 @@ enum ThreadActivity {
         case .known(.failed): ThreadWords.couldNotStart
         case .known(.none), .unknown: "Not started"
         }
-        return ActivitySheetFacts.Computer(title: title, state: state, changed: computer.changedFiles)
+        return ActivitySheetFacts.Sandbox(title: title, state: state, changed: computer.changedFiles)
     }
 
     /// An agent's name: as its channel's members give it, else its program's, else that it is an agent.

@@ -96,12 +96,12 @@ import Testing
         timeline.passAll()
     }
 
-    /// N1: what may still run is said as what is true of it: it runs, and keeps its workspace
-    /// running, until someone ends it or stops the workspace; named by its tab.
+    /// N1: what may still run is said as what is true of it: it runs, and keeps its sandbox
+    /// running, until someone ends it or stops the sandbox; named by its tab.
     @Test func whatMayStillRunIsSaidAsWhatIsTrueOfIt() {
         #expect(EndOutcome.mayStillRun(["harbor · dock"], ["The runner did not answer within 10 s."])
             == "harbor · dock may still be running on the runner. The runner did not answer within 10 s. If it is, it keeps running there, and keeps"
-            + " its workspace running, until someone ends it or stops the workspace.")
+            + " its sandbox running, until someone ends it or stops the sandbox.")
         #expect(EndOutcome.mayStillRun(["This terminal"], ["This Mac's terminal service did not answer within 10 s."], onThisMac: true)
             == "This terminal may still be running on this Mac. This Mac's terminal service did not answer within 10 s. If it is, it keeps running"
             + " until someone ends it, and Sail opens it as a tab of its own at its next launch.")
@@ -123,7 +123,7 @@ import Testing
         #expect(EndOutcome.mayStillRun(["a", "b", "a", "c", "d", "d"], why, onThisMac: true).hasPrefix("a, b, c and 2 more may still be running on this Mac. "))
         #expect(EndOutcome.mayStillRun(["harbor · dock", "harbor · dock 2"], ["The runner did not answer within 10 s."])
             == "harbor · dock and harbor · dock 2 may still be running on the runner. The runner did not answer within 10 s. If they are, they keep"
-            + " running there, and keep their workspace running, until someone ends them or stops the workspace.")
+            + " running there, and keep their sandbox running, until someone ends them or stops the sandbox.")
     }
 }
 

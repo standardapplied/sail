@@ -49,29 +49,48 @@ struct TerminalRow: View {
     }
 
     private var label: String {
-        [row.title, row.program.said, row.detail, row.wants?.said].compactMap(\.self).joined(separator: ", ")
+        [row.title, row.program.said, row.detail, row.wants.map(AttentionLine.said)].compactMap(\.self).joined(separator: ", ")
     }
 }
 
-/// What a terminal asks of the person, in a line.
+/// What a terminal asks of the person, in a line: where it needs them, "Needs you" in flare (``NeedsYouWords``) and what the program
+/// says after it in the secondary ink, cut at its end; else its glyph and its words.
 struct AttentionLine: View {
     let wants: CloudTerminalsModel.Wants
     @Environment(\.look) private var look
 
     var body: some View {
-        HStack(spacing: Look.Space.xs + 2) {
-            mark
-            Text(wants.said)
-                .sailText(.small.weighted(wants.mark == .needsYou ? .semibold : .regular))
-                .foregroundStyle(ink)
+        if wants.mark == .needsYou {
+            Group {
+                if let more = Self.after(wants) { NeedsYouWords.leading(look, then: more) } else { NeedsYouWords.text(look) }
+            }
+            .sailText(.small)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        } else {
+            HStack(spacing: Look.Space.xs + 2) {
+                mark
+                Text(wants.said).sailText(.small).foregroundStyle(ink)
+            }
         }
+    }
+
+    /// What follows "Needs you" for what needs the person: the program's own words, nil where they say just that.
+    static func after(_ wants: CloudTerminalsModel.Wants) -> String? {
+        wants.said == NeedsYouWords.said ? nil : wants.said
+    }
+
+    /// What VoiceOver says of it.
+    static func said(_ wants: CloudTerminalsModel.Wants) -> String {
+        guard wants.mark == .needsYou else { return wants.said }
+        return [NeedsYouWords.said, after(wants)].compactMap(\.self).joined(separator: ", ")
     }
 
     @ViewBuilder
     private var mark: some View {
         switch wants.mark {
         case .needsYou:
-            Circle().fill(Color(look.accent)).frame(width: 8, height: 8)
+            EmptyView()
         case .failed:
             LineIconView(icon: .error, size: 14).foregroundStyle(Color(look.error))
         case .done:
@@ -90,8 +109,8 @@ struct AttentionLine: View {
     }
 }
 
-/// A computer's head: its channel, small, over its thread's title.
-struct ComputerHead: View {
+/// A sandbox's head: its channel, small, over its thread's title.
+struct SandboxHead: View {
     let group: CloudTerminalsModel.Group
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var dynamicType

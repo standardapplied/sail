@@ -8,14 +8,14 @@ import SailSession
 import SailTerminal
 import SailTerminalWire
 
-/// A thread's Files, in its computer, asked of the thread alone: one request (`files:ticket`) says where its computer is and opens
+/// A thread's Files, in its sandbox, asked of the thread alone: one request (`files:ticket`) says where its sandbox is and opens
 /// its files connection, saying it connects meanwhile; one that fails opens nothing and says why with Try Again. Answered, it holds
 /// a ``FilesStage`` made for that place, its host the thread's pane: the tree fills it, and a file opened from it stands over the
 /// tree, as a file pane covers the terminals in a tab too narrow for both, with its own Preview | Raw and close; Show Files in the
 /// file's title puts the file behind the tree, its text kept, and choosing that file in the tree again, or opening another, brings
 /// a file forward; closing the file gives the tree back. Every ticket after the first (a reconnect's, each upload's and download's)
-/// is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its computer runs (``ComputerWatch``);
-/// a computer told running again has a connection that ended as it stopped begin anew. Its drops and downloads are said by its own
+/// is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its sandbox runs (``ComputerWatch``);
+/// a sandbox told running again has a connection that ended as it stopped begin anew. Its drops and downloads are said by its own
 /// toasts at its foot. Ended, its connection and its drops end, its views go, and nothing it made asks again.
 /// What holds a thread's Files and stands them beside its terminal: a thread's pane (its drawer), or Terminals beside a Cloud
 /// session. The Files ask it only for what they cannot know of themselves.
@@ -23,7 +23,7 @@ import SailTerminalWire
 protocol ThreadFilesHolder: AnyObject {
     /// The folder each workspace's tree was rooted at, kept by the holder, so Files made again start there.
     var filesRoots: [String: FileName] { get set }
-    /// The panel's Start, where its connection found the computer stopped: the thread's computer started, as its holder starts it.
+    /// The panel's Start, where its connection found the sandbox stopped: the thread's sandbox started, as its holder starts it.
     func startComputer()
     /// What pastes text at the cursor of the terminal the holder keeps beside the Files, giving it the keys; nil while there is
     /// none to paste into.
@@ -48,7 +48,7 @@ protocol ThreadFilesHolder: AnyObject {
 /// gives the tree back. A drag of files, or of the tree's rows, let go anywhere in it lands where ``FilesColumn/dropInto(over:blocked:)``
 /// says: over a folder's row in that folder, anywhere else in the folder the tree shows. Its drops and downloads are said by its
 /// own toasts at its foot. Where its files are and how they are reached is its
-/// kind's (``ThreadFiles``, a thread's computer; ``MacFiles``, this Mac's disk). Ended, its connection and its drops end, its views
+/// kind's (``ThreadFiles``, a thread's sandbox; ``MacFiles``, this Mac's disk). Ended, its connection and its drops end, its views
 /// go, and nothing it made asks again.
 @MainActor
 class FilesBeside: NSView {
@@ -345,7 +345,7 @@ class FilesBeside: NSView {
         needsLayout = true
     }
 
-    /// Its thread is back for the same person: the file follows it again, its connection asked anew (once the computer runs).
+    /// Its thread is back for the same person: the file follows it again, its connection asked anew (once the sandbox runs).
     func reattach() {
         keptBecause = nil
         stage?.pane?.cannotSave(nil)
@@ -483,15 +483,15 @@ class FilesBeside: NSView {
     }
 }
 
-/// A thread's Files, in its computer, asked of the thread alone: one request (`files:ticket`) says where its computer is and opens
+/// A thread's Files, in its sandbox, asked of the thread alone: one request (`files:ticket`) says where its sandbox is and opens
 /// its files connection, saying it connects meanwhile; one that fails opens nothing and says why with Try Again. Answered, it holds
 /// the stage made for that place, its host the thread's pane or Terminals. Every ticket after the first (a reconnect's, each
-/// upload's and download's) is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its computer runs
-/// (``ComputerWatch``); a computer told running again has a connection that ended as it stopped begin anew.
+/// upload's and download's) is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its sandbox runs
+/// (``ComputerWatch``); a sandbox told running again has a connection that ended as it stopped begin anew.
 @MainActor
 final class ThreadFiles: FilesBeside {
     let thread: String
-    /// The thread's computer as the store told it, which every ticket after the first waits on.
+    /// The thread's sandbox as the store told it, which every ticket after the first waits on.
     let watch: ComputerWatch
 
     /// A drop on a terminal of this thread landed in its session: the paths typed at the prompt of the app's one pane of that
@@ -531,7 +531,7 @@ final class ThreadFiles: FilesBeside {
     override func start() {
         guard !ended, asking == nil, stage == nil else { return }
         guard let reached = machine.signedIn() else { return say(ThreadWords.filesRefused, body: SignIn.signedOut.lines.joined(separator: " "), again: false) }
-        say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
+        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
         asking = Task { [weak self, thread] in
             let answer: Result<ThreadFilesTicket, SailError>
             do throws(SailError) {
@@ -560,7 +560,7 @@ final class ThreadFiles: FilesBeside {
         makeStage(.runner(project: answer.place.project, name: answer.place.workspace), behind: ThreadWords.showFiles)
     }
 
-    /// The store tells the thread's computer as it holds it now: a ticket waiting for it to run is asked once it does, and a
+    /// The store tells the thread's sandbox as it holds it now: a ticket waiting for it to run is asked once it does, and a
     /// connection that ended as it stopped, or waits between its tries, begins again.
     func told(_ computer: ChannelThread.Computer?) {
         guard watch.tell(computer) else { return }
@@ -568,7 +568,7 @@ final class ThreadFiles: FilesBeside {
         if stage == nil, asking == nil, saidTitle == ThreadWords.filesRefused { start() }
     }
 
-    /// The Mac woke or reaches its network again: the next ticket reads the computer first, and a connection waiting to try
+    /// The Mac woke or reaches its network again: the next ticket reads the sandbox first, and a connection waiting to try
     /// again tries now.
     override func reached() {
         watch.reached()
@@ -587,8 +587,8 @@ final class ThreadFiles: FilesBeside {
         tickets
     }
 
-    /// What a drop's toast says while its ticket waits for the thread's computer to run, rather than sit silent at 0 bytes.
-    static let waitsForComputer = "Waits for this thread’s computer to run"
+    /// What a drop's toast says while its ticket waits for the thread's sandbox to run, rather than sit silent at 0 bytes.
+    static let waitsForComputer = "Waits for this thread’s sandbox to run"
 
     override var dropsWait: String? {
         watch.waits ? Self.waitsForComputer : nil
@@ -598,8 +598,8 @@ final class ThreadFiles: FilesBeside {
         .runner(tickets ?? FilesPanel.Unsigned())
     }
 
-    /// The panel's Start, where its connection found the computer stopped before the store said so: the thread's computer started
-    /// by its holder; its connection then waits for the computer to run.
+    /// The panel's Start, where its connection found the sandbox stopped before the store said so: the thread's sandbox started
+    /// by its holder; its connection then waits for the sandbox to run.
     override var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
         { [weak self] _, _ in
             self?.holder?.startComputer()
@@ -609,16 +609,16 @@ final class ThreadFiles: FilesBeside {
 }
 
 /// A thread's Files kept past their thread with unsaved text: whose (the sign-in handle that opened them), of which thread, why they
-/// cannot be saved now, and the computer's `since` when they were kept, by which a return knows it is the same computer.
+/// cannot be saved now, and the sandbox's `since` when they were kept, by which a return knows it is the same sandbox.
 struct KeptFiles: Equatable {
     enum Why: Equatable {
         /// The store was let go (a sign-out, or a sign-in made again): the same person back may follow the thread again.
         case signedOut
-        /// The computer in a state the app does not know.
+        /// The sandbox in a state the app does not know.
         case notConnected
-        /// The thread or its computer gone: never followed again.
+        /// The thread or its sandbox gone: never followed again.
         case gone
-        /// The computer changed meanwhile (stopped, started or made again): never followed again.
+        /// The sandbox changed meanwhile (stopped, started or made again): never followed again.
         case changed
     }
 
@@ -645,14 +645,14 @@ struct KeptFiles: Equatable {
     }
 }
 
-/// A thread's Files, held by its pane: made the first time their drawer shows on a running computer, told the computer as the store
-/// holds it, hidden where they do not show (the keys they held given back), and ended when the thread, the store or the computer
+/// A thread's Files, held by its pane: made the first time their drawer shows on a running sandbox, told the sandbox as the store
+/// holds it, hidden where they do not show (the keys they held given back), and ended when the thread, the store or the sandbox
 /// goes.
 extension ThreadPane {
-    /// The Files of the thread shown, as its computer and its drawers leave them: made and asked the first time their drawer shows
-    /// while the computer runs and Sail asks the server; kept while it starts, stops or failed, while Sail does not ask, and while their
+    /// The Files of the thread shown, as its sandbox and its drawers leave them: made and asked the first time their drawer shows
+    /// while the sandbox runs and Sail asks the server; kept while it starts, stops or failed, while Sail does not ask, and while their
     /// drawer is closed or set aside, hidden, behind what is said in their place where it shows, so a file's unsaved text outlives a
-    /// stop; ended once the computer is none (gone, its workspace with it), and when made for another thread. Coming into sight they
+    /// stop; ended once the sandbox is none (gone, its workspace with it), and when made for another thread. Coming into sight they
     /// take only keys no view holds (``ThreadFiles/arrived()``); going from sight, the keys they held are given back. Not `making`
     /// (inside a layout pass), Files neither made nor followed again from where they were kept: only shown or hidden.
     func showFiles(making: Bool = true) {
@@ -728,7 +728,7 @@ extension ThreadPane {
     }
 
     /// Before the thread's Files are let go (another thread or channel chosen or made, a new thread, a sign-out, a quit): an unsaved
-    /// file is brought into sight in the Files' drawer, even while the band's buttons are off or the computer is said in its place
+    /// file is brought into sight in the Files' drawer, even while the band's buttons are off or the sandbox is said in its place
     /// (``revealing``), Terminal giving back the canvas it filled, and asks Save, Discard, Cancel, or Discard or Cancel where it cannot
     /// be saved now (``cannotSave``), the drawers put back as they were on Cancel; a kept file asks Discard or Cancel where it stands,
     /// shown only to its owner, the drawers of the thread shown left alone. `leave` runs once it is saved or discarded, at once with
@@ -756,7 +756,7 @@ extension ThreadPane {
         })
     }
 
-    /// Why the file asked about cannot be saved now though its thread holds it: its computer is not running, or its Files are not
+    /// Why the file asked about cannot be saved now though its thread holds it: its sandbox is not running, or its Files are not
     /// connected to it; nil, it can.
     private var cannotSave: String? {
         guard screen?.computer?.state == .running else { return ThreadWords.unsaveableNotRunning }
@@ -765,11 +765,11 @@ extension ThreadPane {
 }
 
 extension ThreadWords {
-    /// Why a thread's file with unsaved text cannot be saved as it is asked about, its thread still holding it: its computer is not
+    /// Why a thread's file with unsaved text cannot be saved as it is asked about, its thread still holding it: its sandbox is not
     /// running, or its Files are not connected to it.
-    static let unsaveableNotRunning = "This thread’s computer is not running. Cancel to keep them and save once it runs."
-    static let unsaveableNotConnected = "Not connected to this thread’s computer. Cancel to keep them and save once it connects."
-    /// What a stopped thread's computer offers in place of Start outside its thread, whose Start Computer alone starts it.
+    static let unsaveableNotRunning = "This thread’s sandbox is not running. Cancel to keep them and save once it runs."
+    static let unsaveableNotConnected = "Not connected to this thread’s sandbox. Cancel to keep them and save once it connects."
+    /// What a stopped thread's sandbox offers in place of Start outside its thread, whose Start Sandbox alone starts it.
     static let startFromItsThread = "Start it from its thread."
 }
 
@@ -802,7 +802,7 @@ extension FilesBeside: FilesStageHost {
         supply().showInFinder
     }
 
-    /// A thread's Files start its own computer; this Mac's disk never asks.
+    /// A thread's Files start its own sandbox; this Mac's disk never asks.
     func starts(_: String) -> Bool {
         true
     }
@@ -852,7 +852,7 @@ extension FilesBeside: FilesStageHost {
     }
 }
 
-/// The thread's pane holds its Files in their drawer: Start starts the thread's computer, Paste in Terminal pastes into the
+/// The thread's pane holds its Files in their drawer: Start starts the thread's sandbox, Paste in Terminal pastes into the
 /// thread's terminal and shows its drawer, a closed file gives the keys to the tree, else the composer, and Escape closes the drawer.
 /// The thread pane keeps Files with unsaved text that no place holds, as it keeps its own past their thread: over the pane, for
 /// their owner, Save or Discard (``letGoFiles(gone:)``), one at a time.

@@ -144,7 +144,7 @@ public struct RepositoriesAndSize: Equatable, Sendable {
     /// What SIZE says of the size chosen.
     public var sizeHelp: String {
         let size = resources
-        return "\(size.cores) core\(size.cores == 1 ? "" : "s") · \(size.memory) GB memory · \(size.disk) GB disk for each workspace."
+        return "\(size.cores) core\(size.cores == 1 ? "" : "s") · \(size.memory) GB memory · \(size.disk) GB disk for each sandbox."
     }
 
     /// The rows sent: each given a URL, by its row.

@@ -135,7 +135,7 @@ public final class ChannelsPanelModel {
     /// people to it.
     public private(set) var createsChannels = false
     /// The channels shown folded that hold a thread needing the person, and the threads shown folded that hold a sub-thread
-    /// needing them, as far as their sub-threads are held: their rows carry the accent's dot.
+    /// needing them, as far as their sub-threads are held: their rows say so in the flare.
     public private(set) var needing: Set<String> = []
     /// The threads whose sub-threads show under them now: what the store is asked to list.
     public private(set) var listing: Set<String> = []

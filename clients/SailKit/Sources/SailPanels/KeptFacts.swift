@@ -190,7 +190,7 @@ public struct DiffFacts: Equatable, Sendable {
 
 extension ChannelThread.Computer {
     /// Whether the server keeps points of it to go back to: not of one on a person's own Mac (`runner_kind` `personal_mac`, WIRE.md 4zt
-    /// Y4), whose points it refuses; a computer that names no runner is the server's own, which keeps them.
+    /// Y4), whose points it refuses; a sandbox that names no runner is the server's own, which keeps them.
     public var keepsPoints: Bool {
         runnerKind != CompanyRunner.Kind.mac.rawValue
     }
@@ -199,7 +199,7 @@ extension ChannelThread.Computer {
 /// The words of a thread's checkpoints and its files' diffs, each once.
 public enum CheckpointWords {
     public static let title = "Restore points", yours = "Yours", automatic = "Automatic", row = "Restore points"
-    /// Under Restore points on the computer's page, before the newest point's age.
+    /// Under Restore points on the sandbox's page, before the newest point's age.
     public static let savedBefore = "Saved before each agent turn"
     public static let keep = "Keep", keeping = "Keeping"
     public static let restore = "Restore", restoring = "Restoring", stopAndRestore = "Stop and restore"

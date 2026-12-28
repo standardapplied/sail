@@ -25,7 +25,7 @@ public struct TerminalScreen: View {
     private let given: FirstShowGate?
     private let keyboardUp: Bool
 
-    /// `place` is the computer's name as the loader and the card say it. `link` is what is drawn and typed into, nil until the owner
+    /// `place` is the sandbox's name as the loader and the card say it. `link` is what is drawn and typed into, nil until the owner
     /// has it; `phase` is where the owner's own steps stand (opening the session, a failed sign-in), live once the link tells its
     /// own. `retry` is asked for by the card's button. `firstShow` is the session's own gate where its owner keeps one and tells it
     /// every event, so a screen that comes back to a session already shown covers nothing; without one the screen keeps its own,

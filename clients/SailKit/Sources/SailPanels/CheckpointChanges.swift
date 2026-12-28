@@ -4,7 +4,7 @@ import SailAPI
 import SailChat
 import SailTerminalWire
 
-/// The files of a thread's computer changed since one of its kept points, as the point's sheet and its page say them (WIRE.md 4zt Y1):
+/// The files of a thread's sandbox changed since one of its kept points, as the point's sheet and its page say them (WIRE.md 4zt Y1):
 /// each file's name over the folder holding it and the mark of how it changed, as Files' Changed marks it; how many changed in all,
 /// which may be more than are listed; and whether the list is partial (`truncated`: more changed than the server lists, or it looked
 /// through no more files than its bound).
