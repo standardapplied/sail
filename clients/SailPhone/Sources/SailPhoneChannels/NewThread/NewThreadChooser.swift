@@ -41,7 +41,7 @@ struct NewThreadChooser<Item: Identifiable, Row: View>: View {
                 } label: {
                     ChooserLine(chosen: chosen) { row(item, chosen) }
                 }
-                .pickButton(on: look.surface)
+                .pickButton(on: look.surface, id: "pick-\(item.id)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
             .pickList(on: look.surface)

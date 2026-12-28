@@ -21,9 +21,10 @@ public extension View {
     }
 
     /// Dresses one row of a pick list that is pressed to choose it: edge to edge of the list, so its press (``RowPress``) stands in
-    /// from the sheet's edges as a page's rows' does; its label keeps ``PickList/inset`` at its sides itself.
-    func pickButton(on ground: RGB) -> some View {
-        buttonStyle(.row)
+    /// from the sheet's edges as a page's rows' does; its label keeps ``PickList/inset`` at its sides itself. `id` names its press for a
+    /// frame.
+    func pickButton(on ground: RGB, id: String? = nil) -> some View {
+        buttonStyle(.row(id: id))
             .listRowSeparator(.hidden)
             .listRowBackground(Color(ground))
             .listRowInsets(EdgeInsets())
