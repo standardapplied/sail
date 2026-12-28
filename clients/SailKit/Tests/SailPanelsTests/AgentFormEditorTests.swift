@@ -52,6 +52,11 @@ import Testing
             }
         }
 
+        /// Waits until the read asked after the save waits out the floor on the clock, so advancing the clock is never lost before it.
+        func floorWaited() async {
+            while let length = await clock.sleeps.next(), length != SessionStore.agentsFloor {}
+        }
+
         func until(_ condition: () -> Bool) async throws {
             while !condition() { try #require(await changes.next() != nil) }
         }
@@ -172,6 +177,7 @@ import Testing
         try await rig.until { rig.store.heldAgentRead(Self.read) == 2 }
         page.heard()
         #expect(page.values.name == "Ops Morning Triage" && page.form?.notice == nil, "a read the save overtook is not taken")
+        await rig.floorWaited()
         rig.clock.advance(by: SessionStore.agentsFloor)
         try await rig.answerRead(Self.read, routine: "routine-get", seq: 7, triggers: [], grants: []) { $0["name"] = "Ops Morning Triage" }
         try await rig.until { rig.store.heldAgentRead(Self.read) == 3 }
