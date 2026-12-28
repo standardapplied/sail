@@ -16,10 +16,8 @@ public enum Said {
         }
         guard let command = commands.first else { return words }
         switch command.verb {
-        case "project template build": return "An admin builds \(command.args.first ?? "the project")'s template on the runner first."
         case "git login": return "An admin stores it on the runner for now."
         case "fde update": return "An admin sets it on main for now."
-        case "project workspace delete" where command.args.contains("--force"): return "Ask an admin to delete it."
         default: return nil
         }
     }
@@ -32,7 +30,7 @@ public enum Said {
 
     /// A session's end, a shell's or a chat's: "Ended" and its time as `locale` tells it ("Ended
     /// 12:07 PM"), then `how` where it says more than that it ended ("Ended 12:07 PM · exit 255").
-    /// Workspaces stop; sessions end.
+    /// Sandboxes stop; sessions end.
     public static func ended(_ date: Date?, how: String? = nil, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let time = date.map { " " + $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)) } ?? ""
         return "Ended" + time + (how.map { " · " + $0 } ?? "")
