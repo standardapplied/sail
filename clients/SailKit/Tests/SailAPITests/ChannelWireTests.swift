@@ -401,6 +401,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func everyRecordedExampleOfTheWireIsOneThisClientMakes() throws {
         let exchanges = try Goldens.names(in: "wire").filter { !$0.hasPrefix(Goldens.streamFramePrefix) }
         #expect(Set(wireCalls.keys).union(refusals.keys) == Set(exchanges).subtracting(retired))
+        #expect(retired.isSubset(of: Set(exchanges)), "a retired golden the server no longer records leaves this list")
     }
 
     /// Draft 11: every answer carries `Seq`, a command's too. The examples are recorded before the server sends it on

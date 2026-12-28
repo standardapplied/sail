@@ -74,15 +74,17 @@ struct ConfigureScreen: View {
                     .accessibilityIdentifier("configure-" + row.page.rawValue)
                 }
                 AgentsHead(title: FoundationWords.agents, count: nil)
-                SpendRow(spend: panel.spend)
-                RunningRow(running: panel.running) { act in
-                    switch act {
-                    case .pauseAll: asksPauseAll = true
-                    case .resumeAll: hold(false)
+                if let spend = panel.spend { SpendRow(spend: spend) }
+                if let running = panel.running {
+                    RunningRow(running: running) { act in
+                        switch act {
+                        case .pauseAll: asksPauseAll = true
+                        case .resumeAll: hold(false)
+                        }
                     }
                 }
-                if let refusal = panel.running.hold.refusal {
-                    let said = panel.running.hold.held ? refusal : AgentWords.pauseAllFailed + " " + refusal
+                if let running = panel.running, let refusal = running.hold.refusal {
+                    let said = running.hold.held ? refusal : AgentWords.pauseAllFailed + " " + refusal
                     RefusalLine(words: said) { session.store.letGoCompanyHold() }
                         .padding(.leading, ConfigureMeasure.inset + ConfigureMeasure.tile + ConfigureMeasure.gap)
                         .padding(.trailing, Look.Space.s)

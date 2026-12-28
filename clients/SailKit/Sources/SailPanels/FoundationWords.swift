@@ -15,7 +15,8 @@ public enum FoundationWords {
     public static let auto = "Auto", everyChannel = "Every channel takes it"
     public static let overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
-    public static let signInAgain = "Sign in again", needsYou = "Needs you"
+    /// A connector whose grant lapsed: it needs the person, and why, as a state (its Sign in again comes with its own slice).
+    public static let needsYou = "Needs you", signInEnded = "Its sign-in ended"
     public static let running = "Agents are running", findSkill = "Find a skill"
     public static let noCompute = "No machines yet", noSkills = "No skills yet", noConnectors = "No connectors yet"
     public static let noComputeSaid = "Cloud servers and your Macs that run the work show here."
@@ -72,12 +73,12 @@ public enum FoundationWords {
         }
     }
 
-    /// A connector's state, at its row's end: nothing while it is connected, Sign in again once its grant lapsed, one the app does not
+    /// A connector's state, at its row's end: nothing while it is connected, Needs you once its grant lapsed, one the app does not
     /// know of capitalised ("Disabled").
     public static func status(_ status: Open<Connector.Status>) -> String? {
         switch status {
         case .known(.connected): nil
-        case .known(.needsReauth): signInAgain
+        case .known(.needsReauth): needsYou
         case let .unknown(word): told(word)
         }
     }

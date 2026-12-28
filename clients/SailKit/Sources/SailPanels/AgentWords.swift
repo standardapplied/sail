@@ -7,7 +7,7 @@ public enum AgentWords {
     public static let title = "Agents"
     public static let needsYou = "Needs you", working = "Working", scheduled = "Scheduled", paused = "Paused", idle = "Idle"
     public static let coding = "Coding agents"
-    public static let now = "Now", desk = "Desk thread", schedule = "Schedule", runs = "Recent runs", spend = "Spend today"
+    public static let now = "Now", desk = "Desk thread", triggers = "Triggers", runs = "Recent runs", spend = "Spend today"
     public static let resume = "Resume", pause = "Pause", runNow = "Run now", openDesk = "Open desk thread", signIn = "Sign in"
     public static let showAll = "Show all", showMore = "Show more runs", tryAgain = "Try again", dismiss = "Dismiss"
     public static let companyPaused = "All agents are paused", resumeAll = "Resume all", pauseAll = "Pause all agents"

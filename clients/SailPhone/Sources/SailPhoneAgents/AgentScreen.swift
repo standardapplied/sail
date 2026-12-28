@@ -9,7 +9,7 @@ import SwiftUI
 
 /// One company agent's page (``AgentPageModel``), pushed from its row, from People and agents, or wherever an agent is named: its tile,
 /// name, kind and where it stands; Resume as the one primary while it is paused, else Run now (asked first, on a short sheet: it may
-/// cost and it writes), Pause and Open desk thread, quiet, each only where the person may; then Now, Schedule, Spend today and Recent
+/// cost and it writes), Pause and Open desk thread, quiet, each only where the person may; then Now, Triggers, Spend today and Recent
 /// runs, each a section of its own under its head. A run's row opens the thread it ran in. Its first read draws skeleton rows; an
 /// agent no longer among the person's says so.
 struct AgentScreen: View {
@@ -115,7 +115,7 @@ struct AgentScreen: View {
             }
         }
         if !page.schedule.isEmpty || page.nextRun != nil {
-            AgentsHead(title: AgentWords.schedule, count: nil)
+            AgentsHead(title: AgentWords.triggers, count: nil)
             ScheduleLines(lines: page.schedule, next: page.nextRun)
         }
         if let spend = page.spend {

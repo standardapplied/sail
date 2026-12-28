@@ -32,7 +32,7 @@ final class AgentsFeed {
     /// Reads the person's sign-in again (their role may have changed), then draws again.
     @ObservationIgnored private let refreshStanding: @MainActor () async -> Void
     @ObservationIgnored private var subscription: Subscription?
-    @ObservationIgnored private var wasLive = true
+    @ObservationIgnored private var rereads = AgentsRereads()
     /// The tokens of the holds this page took, which it alone gives back.
     @ObservationIgnored private var holds: (agents: Int?, runs: Int?) = (nil, nil)
     /// How many times the model was drawn again from the store, which a test reads.
@@ -78,15 +78,9 @@ final class AgentsFeed {
     }
 
     private func heard(_ changed: SessionStore.Changed) {
-        if changed.contains(.connection) {
-            let live = store.connection == .live
-            if live, !wasLive {
-                store.readAgentsAgain()
-                rereadStanding()
-            }
-            wasLive = live
-        }
-        if changed.contains(.people) { rereadStanding() }
+        let asked = rereads.heard(changed, live: store.connection == .live)
+        if asked.everything { store.readAgentsAgain() }
+        if asked.standing { rereadStanding() }
         if changed == .threads, desks() == drawnDesks { return }
         redraw()
     }

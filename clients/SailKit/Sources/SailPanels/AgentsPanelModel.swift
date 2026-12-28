@@ -197,6 +197,32 @@ extension AgentsFacts {
     }
 }
 
+/// What the agents' pages read again as the store tells them a change, the same on both apps: everything they show, and what the
+/// person may do, when the stream comes back after a break (which may have missed a change); what the person may do when the
+/// company's people change (a role among them). It keeps whether the stream was live; a page made anew, or another person's store,
+/// starts it anew.
+public struct AgentsRereads: Equatable, Sendable {
+    /// What one change asks read again.
+    public struct Asked: Equatable, Sendable {
+        public let everything: Bool
+        public let standing: Bool
+    }
+
+    private var wasLive = true
+
+    public init() {}
+
+    /// What `changed` asks read again, the stream `live` now.
+    public mutating func heard(_ changed: SessionStore.Changed, live: Bool) -> Asked {
+        var back = false
+        if changed.contains(.connection) {
+            back = live && !wasLive
+            wasLive = live
+        }
+        return Asked(everything: back, standing: back || changed.contains(.people))
+    }
+}
+
 /// How an agent's tile is drawn: a company agent's letters, or a coding agent's program mark.
 public enum AgentFace: Equatable, Sendable {
     case company(String)

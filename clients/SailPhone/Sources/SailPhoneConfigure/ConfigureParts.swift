@@ -14,24 +14,27 @@ enum ConfigureMeasure {
     static let gap = Look.Space.m
     static let inset = Look.Space.xl
     /// The spend's line: as thick as the design's hairline doubled twice, its corner its half.
-    static let meter = 4.0
+    static let meter = MeterMeasure.height
 }
 
 /// A row of Configure: its glyph in a tile's square (a symbol or a state), its name over its one line, and at its end the quiet word
-/// or count and a chevron where it opens a page; the whole row the target, one element to VoiceOver, a button where it opens.
+/// or count and a chevron where it opens a page; the whole row the target, one element to VoiceOver, a button where it opens. A row
+/// that needs the person (`needsYou`) says Needs you in flare in place of its note.
 struct ConfigureRow<Lead: View>: View {
     let title: String
     let detail: String?
     let note: String?
+    let needsYou: Bool
     let opens: Bool
     let lead: Lead
     let open: () -> Void
     @Environment(\.look) private var look
 
-    init(title: String, detail: String? = nil, note: String? = nil, opens: Bool, open: @escaping () -> Void = {}, @ViewBuilder lead: () -> Lead) {
+    init(title: String, detail: String? = nil, note: String? = nil, needsYou: Bool = false, opens: Bool, open: @escaping () -> Void = {}, @ViewBuilder lead: () -> Lead) {
         self.title = title
         self.detail = detail
         self.note = note
+        self.needsYou = needsYou
         self.opens = opens
         self.open = open
         self.lead = lead()
@@ -45,7 +48,11 @@ struct ConfigureRow<Lead: View>: View {
                 if let detail { Text(detail).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let note { Text(note).sailText(.small).monospacedDigit().foregroundStyle(Color(look.textTertiary)).lineLimit(1).layoutPriority(1) }
+            if needsYou {
+                NeedsYouWords().layoutPriority(1)
+            } else if let note {
+                Text(note).sailText(.small).monospacedDigit().foregroundStyle(Color(look.textTertiary)).lineLimit(1).layoutPriority(1)
+            }
             if opens {
                 Image(systemName: Symbol.chevronTrailing.rawValue)
                     .sailSymbol(.xs, weight: .semibold)

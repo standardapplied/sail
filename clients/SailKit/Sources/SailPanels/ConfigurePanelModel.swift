@@ -141,26 +141,39 @@ public struct ConfigurePanelModel: Equatable, Sendable {
     }
 
     public let rows: [Row]
-    public let spend: Spend
-    public let running: Running
+    /// The day's spend; nil until the server says a spend or a budget, so no default amount is ever said.
+    public let spend: Spend?
+    /// Whether the agents run; nil until the person and the agents' list are both read, so nothing is said of them before.
+    public let running: Running?
     /// Why what the person may do could not be read; nothing is offered, and this says why.
     public let standingUnread: String?
 
     public init(_ facts: ConfigureFacts) {
         rows = Page.allCases.map { Row(page: $0, count: Self.count($0, facts.foundations)) }
         let server = facts.me?.server
-        let budget = server?.dailyBudgetCents.flatMap { $0 > 0 ? $0 : nil }
-        let spent = server?.dailySpentCents ?? 0
-        spend = Spend(said: AgentWords.spend(spent, of: budget, locale: facts.locale), share: budget.map { min(max(Double(spent) / Double($0), 0), 1) })
-        let held = server?.agentsPaused == true
+        spend = server.flatMap { Self.spend(of: $0, locale: facts.locale) }
+        running = server.flatMap { server in facts.agents?.list.map { Self.running(server: server, list: $0, facts: facts) } }
+        standingUnread = facts.standingUnread
+    }
+
+    /// The day's spend of `server` against its cap; nil where it says neither a spend nor a budget.
+    static func spend(of server: Me.Server, locale: Locale) -> Spend? {
+        let budget = server.dailyBudgetCents.flatMap { $0 > 0 ? $0 : nil }
+        guard server.dailySpentCents != nil || budget != nil else { return nil }
+        let spent = server.dailySpentCents ?? 0
+        return Spend(said: AgentWords.spend(spent, of: budget, locale: locale), share: budget.map { min(max(Double(spent) / Double($0), 0), 1) })
+    }
+
+    /// Whether the agents of `list` run, with the hold the person may ask.
+    static func running(server: Me.Server, list: CompanyAgents, facts: ConfigureFacts) -> Running {
+        let held = server.agentsPaused == true
         let offers = facts.admin && facts.writes && facts.standingUnread == nil
         let hold = CompanyHoldOffer(held: held, hold: facts.companyHold, offers: offers)
-        let company = facts.agents?.list.map { $0.companyAgents ?? [] }
-        let working = company?.filter { $0.status == .known(.working) }.count ?? 0
-        let detail = company.map { $0.isEmpty ? AgentWords.empty : FoundationWords.agents($0.count, working: held ? 0 : working) }
+        let company = list.companyAgents ?? []
+        let working = company.filter { $0.status == .known(.working) }.count
+        let detail = company.isEmpty ? AgentWords.empty : FoundationWords.agents(company.count, working: held ? 0 : working)
         let glyph: StatusGlyph = held ? .paused : working > 0 ? .working : .running
-        running = Running(title: held ? AgentWords.companyPaused : FoundationWords.running, detail: detail, glyph: glyph, hold: hold)
-        standingUnread = facts.standingUnread
+        return Running(title: held ? AgentWords.companyPaused : FoundationWords.running, detail: detail, glyph: glyph, hold: hold)
     }
 
     /// How many page `page` lists, as its row's end says it; nil while they are read or where they could not be.

@@ -25,7 +25,7 @@ public struct FoundationPage: Equatable, Sendable {
         public let glyph: StatusGlyph?
         /// It opens a page of its own.
         public let opens: Bool
-        /// It waits on the person (a connector whose sign-in lapsed): its note is what they must do, and the Mac says Needs you.
+        /// It waits on the person (a connector whose sign-in ended): its note is Needs you, which both apps draw in flare.
         public let needsYou: Bool
 
         public init(id: String, title: String, detail: String?, note: String?, glyph: StatusGlyph? = nil, opens: Bool = false, needsYou: Bool = false) {
@@ -179,14 +179,15 @@ public struct FoundationPage: Equatable, Sendable {
     }
 
     /// A connector's row: what it reaches, unless its name says just that ("Google Workspace"), then its channel's name where it is
-    /// a channel's.
+    /// a channel's, then, where its grant lapsed, that its sign-in ended (the wire says not when).
     static func connector(_ connector: Connector, channel: String?) -> Row {
         let provider = FoundationWords.provider(connector.provider)
         let reached = provider.caseInsensitiveCompare(connector.name) == .orderedSame ? nil : provider
-        let parts = [reached, channel.map { "# " + $0 }].compactMap(\.self)
+        let lapsed = connector.status == .known(.needsReauth)
+        let parts = [reached, channel.map { "# " + $0 }, lapsed ? FoundationWords.signInEnded : nil].compactMap(\.self)
         let detail = parts.isEmpty ? nil : parts.joined(separator: FoundationWords.between)
         let note = FoundationWords.status(connector.status)
-        return Row(id: connector.id, title: connector.name, detail: detail, note: note, needsYou: connector.status == .known(.needsReauth))
+        return Row(id: connector.id, title: connector.name, detail: detail, note: note, needsYou: lapsed)
     }
 
     /// A text's first line, or nil where it says nothing.
