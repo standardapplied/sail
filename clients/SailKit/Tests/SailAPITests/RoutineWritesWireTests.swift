@@ -201,7 +201,9 @@ enum RoutineGoldens {
 
     @Test func theRefusalsAreTheServersWordsWithTheirCodes() async throws {
         let slug = try served("refusal-routine-slug-taken")
-        await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: "Routine slug 'morning-triage' already exists."))) {
+        let message = "Routine slug 'morning-triage' already exists."
+        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message)])
+        await #expect(throws: SailError.refused(refusal)) {
             _ = try await slug.send(try .createRoutine(RoutineGoldens.refused("morning-triage", name: "Duplicate", prompt: "Duplicate slug check.")))
         }
     }
