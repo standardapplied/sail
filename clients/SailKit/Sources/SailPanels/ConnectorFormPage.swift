@@ -23,10 +23,21 @@ public enum ConnectorTestState: Equatable, Sendable {
     public static func landed(_ answer: Result<ConnectorTest, SailError>) -> Self {
         switch answer {
         case let .success(test) where test.ok: .worked(ConnectorWords.worked(tools: test.toolsDiscovered))
-        case let .success(test): .failed(test.error ?? test.connector.lastError ?? ConnectorWords.refusal(.unexpected(route: "test", status: 200)))
+        case let .success(test): .failed(Self.words(test.error) ?? Self.words(test.connector.lastError) ?? ConnectorWords.testFailed)
         case let .failure(error): .failed(ConnectorWords.refusal(error))
         }
     }
+
+    private static func words(_ said: String?) -> String? {
+        said.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    }
+}
+
+/// What a pick of a tool's policy sends: at once, or, where someone else changed that same tool since the page was drawn, after the
+/// person chose to replace their change (what they changed is said).
+public enum PolicyPick: Equatable, Sendable {
+    case send(ConnectorChange)
+    case asks(String, ConnectorChange)
 }
 
 /// A change of one tool's policy on its way, or refused: the tool, and the server's words once it did not take.
@@ -55,12 +66,12 @@ public struct ConnectorPageModel: Equatable, Sendable {
         case shown
     }
 
-    /// A tool's row: its words, what agents may do with it now (as a write on its way asks it), whether its policy is its own or the
-    /// default, what may be chosen, and the write's refusal in the server's words.
+    /// A tool's row: its words, what agents may do with it now (as a write on its way asks it; nil for a word a newer server sent,
+    /// said as it came), what may be chosen, and the write's refusal in the server's words.
     public struct ToolRow: Equatable, Sendable, Identifiable {
         public let id: String
         public let title: String
-        public let policy: ToolPolicy
+        public let policy: ToolPolicy?
         public let said: String
         public let picks: [ToolPolicy]
         public let busy: Bool
@@ -123,20 +134,27 @@ public struct ConnectorPageModel: Equatable, Sendable {
     static func rows(_ connector: Connector, write: ToolPolicyWrite?) -> [ToolRow] {
         ConnectorTools.of(connector).map { (tool: ConnectorTool) -> ToolRow in
             let mine = write?.tool == tool.id ? write : nil
-            let held = connector.toolPolicies[tool.id]?.known ?? connector.defaultPolicy(of: tool.id)
+            let set = connector.toolPolicies[tool.id]
+            let held: ToolPolicy? = if let set { set.known } else { connector.defaultPolicy(of: tool.id) }
             let busy = mine != nil && mine?.refusal == nil
-            let policy = busy ? (mine?.policy ?? held) : held
-            return ToolRow(id: tool.id, title: tool.title, policy: policy, said: ConnectorWords.said(policy), picks: tool.picks, busy: busy, refusal: mine?.refusal)
+            let policy: ToolPolicy? = busy ? mine?.policy : held
+            let said = policy.map(ConnectorWords.said) ?? FoundationWords.told(set?.rawValue ?? "")
+            return ToolRow(id: tool.id, title: tool.title, policy: policy, said: said, picks: tool.picks, busy: busy, refusal: mine?.refusal)
         }
     }
 
-    /// What a pick of `policy` for `tool` sends: the connector's policies whole (the wire replaces them), that tool's set; nil where
-    /// it is what the tool holds already, a write of the page is on its way, or the person does not manage it.
-    public func change(_ tool: String, to policy: ToolPolicy, writing: Bool) -> ConnectorChange? {
-        guard manages, !writing, let connector, let row = tools.first(where: { $0.id == tool }), row.policy != policy, row.picks.contains(policy) else { return nil }
-        var policies = connector.toolPolicies
+    /// What a pick of `policy` for `tool` sends, the page drawn from ``connector`` and the store holding `fresh` now: the policies
+    /// whole (the wire replaces them, with no precondition yet), read from `fresh`, that tool's set, so nobody's change to another tool
+    /// is undone; asked first where someone else changed this same tool since. Nil where it is what the tool holds already, a write of
+    /// the page is on its way, the person does not manage it, or the tool may not be that.
+    public func pick(_ tool: String, to policy: ToolPolicy, writing: Bool, fresh: Connector?) -> PolicyPick? {
+        guard manages, !writing, let drawn = connector, let row = tools.first(where: { $0.id == tool }), row.policy != policy, row.picks.contains(policy) else { return nil }
+        let latest = fresh.flatMap { $0.id == drawn.id ? $0 : nil } ?? drawn
+        var policies = latest.toolPolicies
         policies[tool] = .known(policy)
-        return ConnectorChange(toolPolicies: policies)
+        let change = ConnectorChange(toolPolicies: policies)
+        guard latest.toolPolicies[tool] != drawn.toolPolicies[tool] else { return .send(change) }
+        return .asks(ConnectorWords.changedBy(latest.updatedBy), change)
     }
 }
 

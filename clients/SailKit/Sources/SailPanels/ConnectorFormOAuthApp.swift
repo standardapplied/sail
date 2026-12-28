@@ -4,9 +4,10 @@ import SailSession
 
 /// The server's OAuth app of one provider, as its page sets it (WIRE.md 4y, AE5; an admin's alone): its client ID, its client secret,
 /// write-only (one set is said Set and never shown; one is sent only where a new one is typed), and the address the provider sends the
-/// person back to. It owns what is valid, what changed, what is sent, and where a save or a delete stands. A tenant is not offered: no
-/// golden records one.
-public struct OAuthAppDraft: Equatable, Sendable {
+/// person back to. It owns what is valid, what changed, what is sent, and where a save or a delete stands. A tenant and clearing the
+/// secret (`clear_client_secret`) are not offered: no golden records either. An address held cannot be blanked: `PUT` omits a blank
+/// one, which keeps it, so a blank field is refused in place rather than seeming to clear it.
+public struct OAuthAppDraft: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public enum Step: Equatable, Sendable {
         case reading
         case editing
@@ -70,9 +71,28 @@ public struct OAuthAppDraft: Equatable, Sendable {
         redirect.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A client ID, and a secret held or typed.
+    /// A client ID, a secret held or typed, and an address where one was held.
     public var valid: Bool {
-        !trimmedID.isEmpty && (secretSet || !typedSecret.isEmpty)
+        !trimmedID.isEmpty && (secretSet || !typedSecret.isEmpty) && redirectRefusal == nil
+    }
+
+    /// What the address field says where it was blanked: an address held is never cleared by a blank one.
+    public var redirectRefusal: String? {
+        guard trimmedRedirect.isEmpty, app?.redirectBaseURL?.isEmpty == false else { return nil }
+        return ConnectorWords.enterAddress
+    }
+
+    /// Never the secret typed.
+    public var description: String {
+        "an OAuth app form for \(provider.rawValue)" + (secret.isEmpty ? "" : " with a secret typed")
+    }
+
+    public var debugDescription: String {
+        description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["provider": provider, "step": step, "secretSet": secretSet], displayStyle: .struct)
     }
 
     public var changed: Bool {

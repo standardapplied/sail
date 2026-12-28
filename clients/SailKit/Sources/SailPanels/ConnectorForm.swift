@@ -45,7 +45,7 @@ public enum ConnectorWhose: Equatable, Hashable, Sendable {
 /// `config` (an HTTP API's hosts, header and scheme; an MCP server's address) and its key, which is write-only: an edit says one is
 /// set and never shows it, and sends one only where a new one is typed. It owns every decision: what is valid, what changed, what is
 /// sent (only what changed, on a change), whether the person may, how a refusal lands on its field, and where a save stands.
-public struct ConnectorDraft: Equatable, Sendable {
+public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public enum Step: Equatable, Sendable {
         case editing
         case saving
@@ -63,10 +63,10 @@ public struct ConnectorDraft: Equatable, Sendable {
     }
 
     public let provider: Connector.Provider
-    /// The connector edited; nil for a new one.
-    public let editing: Connector?
+    /// The connector edited, as last read; nil for a new one.
+    public private(set) var editing: Connector?
     /// The `config` it started from (the preset's, or the connector's), so what the form does not show (default headers) is kept.
-    let base: ConnectorConfig
+    private(set) var base: ConnectorConfig
     public let offered: [ConnectorWhose]
     public var name: String { didSet { if name != oldValue { letGo(.name, .slug) } } }
     public var whose: ConnectorWhose { didSet { if whose != oldValue { letGo(.channel) } } }
@@ -82,6 +82,10 @@ public struct ConnectorDraft: Equatable, Sendable {
     public private(set) var refusals: [Field: String] = [:]
     /// The server's words for a save that did not take, where no field is named.
     public private(set) var refusal: String?
+    /// Someone else changed what the person changed too, since the form was read: said, and a save asks before it replaces theirs.
+    public private(set) var notice: String?
+    /// The key a save on its way sent: one typed again meanwhile stays to be sent next.
+    private var sentKey: String?
 
     /// A new connector of `provider`, from `preset` (its name and `config`) where one was chosen, for one standing as `standing`.
     public init(new provider: Connector.Provider, preset: Plugin? = nil, standing: AgentsStanding) {
@@ -227,13 +231,21 @@ public struct ConnectorDraft: Equatable, Sendable {
         editing?.credentialKeys.isEmpty == false
     }
 
-    /// A save asked: what it sends, or nil where none may be. A new connector sends its whole form; an edit only what changed.
-    public mutating func save() -> Write? {
-        guard saves else { return nil }
+    /// The name a typed key is sent under: the connector's own credential's where it holds one, `token` for a new one (as recorded).
+    var credentialKey: String {
+        editing?.credentialKeys.first ?? "token"
+    }
+
+    /// A save asked: what it sends, or nil where none may be (or where someone else's change is said and the person has not chosen
+    /// to replace it). A new connector sends its whole form; an edit only what changed.
+    public mutating func save(replacing: Bool = false) -> Write? {
+        guard saves, notice == nil || replacing else { return nil }
         refusal = nil
         refusals = [:]
         step = .saving
-        let credentials = typedKey.isEmpty ? nil : ["token": typedKey]
+        let credentials = typedKey.isEmpty ? nil : [credentialKey: typedKey]
+        sentKey = key
+        notice = nil
         guard let editing else {
             let channel: String? = if case let .channel(id) = whose { id } else { nil }
             let create = ConnectorCreate(channel: channel, slug: slug, name: trimmedName, provider: provider, config: config, credentials: credentials)
@@ -254,7 +266,42 @@ public struct ConnectorDraft: Equatable, Sendable {
     /// The save took.
     public mutating func saved() {
         step = .editing
-        key = ""
+        if key == sentKey { key = "" }
+        sentKey = nil
+    }
+
+    /// The connector as the store holds it now. Read anew since the form was (its `updated_at` moved): what the person did not change
+    /// takes the new values; where they changed what someone else changed too, the notice says who, and a save asks before it
+    /// replaces it. A `PUT` sends `config` whole (WIRE.md 4y, no precondition), so nobody's change is undone unseen.
+    public mutating func arrived(_ fresh: Connector) {
+        guard let held = editing, fresh.id == held.id, fresh.updatedAt != held.updatedAt || fresh != held else { return }
+        let mineName = trimmedName != held.name, mineConfig = config != held.config
+        let theirName = fresh.name != held.name, theirConfig = fresh.config != held.config
+        if (mineName && theirName) || (mineConfig && theirConfig) { notice = ConnectorWords.changedBy(fresh.updatedBy) }
+        editing = fresh
+        base = fresh.config
+        if !mineName { name = fresh.name }
+        if !mineConfig { fill(from: fresh.config) }
+    }
+
+    private mutating func fill(from config: ConnectorConfig) {
+        hosts = (config.allowedHosts ?? []).joined(separator: ", ")
+        header = config.authHeader ?? ""
+        scheme = config.authScheme ?? ""
+        address = config.url ?? ""
+    }
+
+    /// Never the key typed.
+    public var description: String {
+        "a connector form for \(slug)" + (key.isEmpty ? "" : " with a key typed")
+    }
+
+    public var debugDescription: String {
+        description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["provider": provider, "slug": slug, "step": step], displayStyle: .struct)
     }
 
     /// The save was refused: on the field it names where the server names one this form shows, else under the form; the typed key

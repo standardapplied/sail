@@ -69,11 +69,12 @@ public struct RunnerPageModel: Equatable, Sendable {
         return facts
     }
 
-    /// The server itself never; another person's Mac never; a cloud server by an admin; the person's own Mac by them.
+    /// The server itself never; another person's Mac never (nor one whose owner is not said); a cloud server by an admin; the
+    /// person's own Mac by them.
     static func revocable(_ runner: CompanyRunner, standing: AgentsStanding, me: String?) -> Bool {
         guard !runner.isLocal, standing.writes, standing.unread == nil else { return false }
         switch runner.kind {
-        case .known(.mac): return runner.ownerID == nil || runner.ownerID == me
+        case .known(.mac): return runner.ownerID != nil && runner.ownerID == me
         case .known(.cloud): return standing.admin
         case .known(.local), .unknown: return false
         }

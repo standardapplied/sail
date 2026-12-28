@@ -4,7 +4,7 @@ import SailSession
 
 /// A machine's token as its sheet shows it once (WIRE.md AE6): the machine's name, the token, and the address it connects to where the
 /// server's tunnel is on. The sheet's alone: when it closes, nothing holds it. It never says the token in what it describes.
-public struct RunnerTokenShown: Equatable, Sendable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct RunnerTokenShown: Equatable, Sendable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public let id: String
     public let name: String
     public let token: String
@@ -28,6 +28,10 @@ public struct RunnerTokenShown: Equatable, Sendable, Identifiable, CustomStringC
 
     public var debugDescription: String {
         description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["id": id, "name": name], displayStyle: .struct)
     }
 }
 

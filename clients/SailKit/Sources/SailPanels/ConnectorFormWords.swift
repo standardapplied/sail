@@ -53,6 +53,18 @@ public enum ConnectorWords {
     public static let token = "Token", connectAddress = "Address", copy = "Copy", copied = "Copied", done = "Done"
     public static let enrolled = "Machine enrolled"
 
+    /// Someone else changed what the person changed too: "ada changed this."; "Someone else changed this." where the server names
+    /// nobody.
+    public static func changedBy(_ who: String?) -> String {
+        guard let who, !who.isEmpty else { return "Someone else changed this." }
+        return "\(who) changed this."
+    }
+
+    public static let replaceAsk = "Replace their change?", replace = "Replace"
+    public static let replaceSaid = "What you chose is saved over what they changed."
+    public static let testFailed = "The test failed."
+    public static let enterAddress = "Enter the address"
+
     /// A channel's connector: "# ops connector".
     public static func channelConnector(_ channel: String?) -> String {
         channel.map { "# \($0) connector" } ?? "Channel connector"

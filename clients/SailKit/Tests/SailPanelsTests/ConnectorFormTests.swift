@@ -60,6 +60,15 @@ private func mcpConnector() throws -> Connector {
         _ = draft.save()
         draft.saved()
         #expect(draft.step == .editing && draft.key.isEmpty, "the key is forgotten once sent")
+        let masked = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        draft.key = "typed-secret"
+        let typedSaid = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        let leaked = (masked + typedSaid).contains { $0.contains("typed-secret") || $0.contains("rk_test_1") }
+        #expect(!leaked, "the form never describes its key")
+        _ = draft.save()
+        draft.key = "typed-meanwhile"
+        draft.saved()
+        #expect(draft.key == "typed-meanwhile", "a key typed while a save went stays, to be sent next")
     }
 
     @Test func aChannelsNeedsItsChannelAndYoursGoesUnderMe() throws {
@@ -116,6 +125,51 @@ private func mcpConnector() throws -> Connector {
         #expect(!ConnectorDraft(editing: connector, standing: member).allowed, "the company's is an admin's alone")
     }
 
+    /// A key typed on an edit goes under the connector's own credential's name.
+    @Test func aKeyIsSentUnderTheConnectorsOwnCredential() throws {
+        let held = try mcpConnector()
+        let renamed = Connector(
+            id: held.id, slug: held.slug, name: held.name, provider: held.provider, scope: held.scope, status: held.status, config: held.config,
+            credentialKeys: ["api_key"], updatedAt: held.updatedAt
+        )
+        var draft = ConnectorDraft(editing: renamed, standing: admin)
+        draft.key = "k"
+        let sent = draft.save()
+        #expect(sent == .change(held.id, ConnectorChange(credentials: ["api_key": "k"]), personal: false))
+    }
+
+    /// Someone else's change read while the form is open: what the person did not touch takes it; what they both changed is said, and
+    /// a save asks before replacing it.
+    @Test func someoneElsesChangeIsTakenOrSaidBeforeItIsReplaced() throws {
+        let held = try mcpConnector()
+        func changed(name: String, url: String) -> Connector {
+            Connector(
+                id: held.id, slug: held.slug, name: name, provider: held.provider, scope: held.scope, status: held.status,
+                config: ConnectorConfig(url: url, authHeader: "Authorization", authScheme: "Bearer"), credentialKeys: held.credentialKeys,
+                updatedAt: Date(timeIntervalSince1970: 2_000_000_000), updatedBy: "bob"
+            )
+        }
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(draft.notice == nil && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
+        let sent = draft.save()
+        #expect(sent == .change(held.id, ConnectorChange(name: "Mine"), personal: false), "their address is not sent back")
+        draft.saved()
+        var clash = ConnectorDraft(editing: held, standing: admin)
+        clash.address = "https://mine.example/sse"
+        clash.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(clash.notice == "bob changed this." && clash.address == "https://mine.example/sse")
+        let held0 = clash.save()
+        #expect(held0 == nil, "not without the person's word")
+        let replaced = clash.save(replacing: true)
+        guard case let .change(_, change, _)? = replaced else { Issue.record("not sent"); return }
+        #expect(change.config?.url == "https://mine.example/sse" && clash.notice == nil)
+        var same = ConnectorDraft(editing: held, standing: admin)
+        same.arrived(held)
+        #expect(same.notice == nil && !same.changed, "the same read changes nothing")
+    }
+
     @Test func anOAuthConnectorIsEditedByItsNameAlone() throws {
         let google = try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete")
         var draft = ConnectorDraft(editing: google, standing: admin)
@@ -153,6 +207,10 @@ private func mcpConnector() throws -> Connector {
         #expect(draft.step == .reading && !draft.saves && !draft.holdsUnsaved)
         draft.read(.success(try ConfigurePanelModelTests.read(.oauthApps, "connector-oauth-apps")))
         #expect(draft.clientID == "sail-google-client-id" && draft.secretSet && draft.secret.isEmpty && draft.redirect == "https://sail.example.com")
+        draft.redirect = " "
+        #expect(draft.redirectRefusal == "Enter the address" && !draft.valid, "an address held is never blanked silently")
+        draft.redirect = "https://sail.example.com"
+        #expect(draft.redirectRefusal == nil)
         #expect(!draft.changed && draft.deletes)
         draft.secret = "new-secret"
         let set = draft.save()
@@ -166,6 +224,9 @@ private func mcpConnector() throws -> Connector {
         #expect(draft.step == .editing)
         draft.secret = "newer"
         #expect(draft.refusal == nil)
+        let reflected = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
+        let leaked = reflected.contains { $0.contains("newer") }
+        #expect(!leaked, "the form never describes its secret")
         _ = draft.save()
         draft.saved(.success(try ConfigurePanelModelTests.read(try .setOAuthApp(.googleWorkspace, OAuthAppChange(clientID: "x")), "connector-oauth-app-put")))
         #expect(draft.secret.isEmpty && draft.step == .editing && !draft.changed)

@@ -74,12 +74,12 @@ private let member = AgentsStanding(admin: false, writes: true)
     @Test func aPickSendsThePoliciesWholeAndShowsWhatItAsked() throws {
         let lapsed = try google()
         let page = ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: admin)
-        let change = try #require(page.change("gmail.draft", to: .deny, writing: false))
-        #expect(change == ConnectorChange(toolPolicies: ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)]))
-        #expect(page.change("gmail.read", to: .auto, writing: false) == nil, "what it holds already sends nothing")
-        #expect(page.change("gmail.send", to: .auto, writing: false) == nil, "nor what it may not be")
-        #expect(page.change("gmail.draft", to: .deny, writing: true) == nil, "nor while a write is on its way")
-        #expect(ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: member).change("gmail.draft", to: .deny, writing: false) == nil)
+        let picked = page.pick("gmail.draft", to: .deny, writing: false, fresh: lapsed)
+        #expect(picked == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])))
+        #expect(page.pick("gmail.read", to: .auto, writing: false, fresh: nil) == nil, "what it holds already sends nothing")
+        #expect(page.pick("gmail.send", to: .auto, writing: false, fresh: nil) == nil, "nor what it may not be")
+        #expect(page.pick("gmail.draft", to: .deny, writing: true, fresh: nil) == nil, "nor while a write is on its way")
+        #expect(ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: member).pick("gmail.draft", to: .deny, writing: false, fresh: nil) == nil)
         let going = ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: admin, policyWrite: ToolPolicyWrite(tool: "gmail.draft", policy: .deny))
         let row = try #require(going.tools.first { $0.id == "gmail.draft" })
         #expect(row.busy && row.policy == .deny && row.refusal == nil)
@@ -88,6 +88,35 @@ private let member = AgentsStanding(admin: false, writes: true)
         )
         let back = try #require(refused.tools.first { $0.id == "gmail.draft" })
         #expect(!back.busy && back.policy == .askInbox && back.refusal == "No.", "refused, it says what it holds, and why")
+    }
+
+    /// Someone else changed the policies after the page was drawn: a pick of another tool is sent over their whole fresh map, so
+    /// theirs is kept; a pick of the same tool they changed says who changed it and asks first.
+    @Test func aPickAfterSomeoneElsesChangeKeepsTheirsAndAsksBeforeReplacingTheSameTool() throws {
+        let drawn = try google()
+        let page = ConnectorPageModel(drawn.id, read: .read([drawn]), personal: .read([]), standing: admin)
+        let fresh = try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete") { body in
+            body["status"] = "needs_reauth"
+            body["tool_policies"] = ["gmail.read": "deny", "gmail.send": "deny"]
+            body["updated_at"] = "2026-11-11T13:00:00.000Z"
+            body["updated_by"] = "bob"
+        }
+        let other = page.pick("gmail.draft", to: .deny, writing: false, fresh: fresh)
+        #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])), "their tightening is kept")
+        let same = page.pick("gmail.read", to: .askInbox, writing: false, fresh: fresh)
+        #expect(same == .asks("bob changed this.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)])))
+        #expect(ConnectorWords.changedBy(nil) == "Someone else changed this.")
+    }
+
+    /// A word a newer server sent is said as it came, and the person may still choose the default explicitly.
+    @Test func aPolicyThisAppDoesNotKnowIsSaidAndTheDefaultMayBeChosen() throws {
+        let odd = try ConfigurePanelModelTests.read(try .createConnector(ConnectorCreate(slug: "s", name: "n", provider: .httpAPI), personal: false), "connector-company-created") {
+            $0["tool_policies"] = ["request:write": "ask_owner"]
+        }
+        let page = ConnectorPageModel(odd.id, read: .read([odd]), personal: .read([]), standing: admin)
+        let row = try #require(page.tools.first { $0.id == Connector.httpWrite })
+        #expect(row.policy == nil && row.said == "Ask owner")
+        #expect(page.pick(Connector.httpWrite, to: .askInbox, writing: false, fresh: nil) == .send(ConnectorChange(toolPolicies: [Connector.httpWrite: .known(.askInbox)])))
     }
 
     @Test func itIsReadFailedOrGoneAsItsListsAre() throws {
@@ -105,6 +134,8 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(ConnectorTestState.landed(.success(ok)) == .worked("It works. 1 tool found."))
         #expect(ConnectorTestState.landed(.success(failed)) == .failed("Connector is disabled."))
         #expect(ConnectorTestState.landed(.failure(.unreachable("down"))) == .failed(SailError.unreachable("down").description))
+        let mute = ConnectorTest(ok: false, error: " ", toolsDiscovered: 0, checkedAt: ok.checkedAt, connector: ok.connector)
+        #expect(ConnectorTestState.landed(.success(mute)) == .failed("The test failed."), "no words from the server: no status code either")
         #expect(ConnectorWords.worked(tools: 0) == "It works." && ConnectorWords.worked(tools: 4) == "It works. 4 tools found.")
         let stripe = try #require(try company().first { $0.slug == "stripe" })
         let page = ConnectorPageModel(stripe.id, read: .read(try company()), personal: .read([]), standing: member, test: .testing)
