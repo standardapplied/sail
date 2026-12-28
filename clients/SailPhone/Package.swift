@@ -133,7 +133,7 @@ let package = Package(
         ),
         .target(
             name: "SailTouchEditor",
-            dependencies: ["SailPhoneShell", "SailTouchChat", "SailTouchLook", kit("SailDesign"), kit("SailPanels"), kit("SailVT")],
+            dependencies: ["SailTouchChat", "SailTouchLook", kit("SailDesign"), kit("SailPanels"), kit("SailVT")],
             swiftSettings: strict
         ),
         .target(
@@ -205,6 +205,7 @@ let package = Package(
             dependencies: [
                 "SailPhoneConfigure", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailPhoneAgents", kit("SailAPI"), kit("SailKitTestSupport"),
                 kit("SailPanels"), kit("SailSession"),
+                "SailTouchEditor", "SailTouchLook",
             ],
             swiftSettings: strict
         ),

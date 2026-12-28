@@ -126,7 +126,9 @@ import SailTouchChat
 ///                                 skill's text over its page; configure:skill-history:ID its history over its page;
 ///                                 configure:skill-version:ID:N version N over its history
 ///     -skill-save ok|hangs|slug-taken|too-large|not-admin   how a skill's save answers (``DemoSkills``)
-///     -skill-theirs               Ada changes the release notes (skill_demo_2) once its page is open
+///     -skill-theirs               Ada changes the release notes (skill_demo_2) once its page is open; -skill-deleted someone
+///                                 deletes it; -skill-already every channel holds every skill already; -skill-delete-fails a delete
+///                                 is refused
 ///     -skill-name TEXT, -skill-description TEXT, -skill-text TEXT   typed into a skill's page as it opens
 ///     -skill-saves, -skill-attach, -skill-delete, -skill-edit-text, -skill-names, -skill-roll-back   a skill's page presses its
 ///                                 check, opens Attach to a channel, asks Delete, opens its text, opens its name's sheet; a
@@ -263,6 +265,11 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-skill-save`, `-skill-theirs`: how a skill's save answers, and whether Ada changes one while its page is open.
     public var skillSave = DemoSkills.Save.ok
     public var skillTheirs = false
+    /// `-skill-deleted`, `-skill-already`, `-skill-delete-fails`: someone deletes the release notes while its page is open; every channel
+    /// holds every skill already; a delete is refused.
+    public var skillDeleted = false
+    public var skillAlready = false
+    public var skillDeleteFails = false
     /// `-sandbox`, `-files`: the demo thread's sandbox and how its files answer.
     public var sandbox = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
@@ -377,6 +384,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-skill-save": skillSave = arguments.next().flatMap(DemoSkills.Save.init(rawValue:)) ?? .ok
             case "-skill-theirs": skillTheirs = true
+            case "-skill-deleted": skillDeleted = true
+            case "-skill-already": skillAlready = true
+            case "-skill-delete-fails": skillDeleteFails = true
             case "-skill-name": app.configure.skill.name = arguments.next()
             case "-skill-description": app.configure.skill.description = arguments.next()
             case "-skill-text": app.configure.skill.text = arguments.next()?.replacingOccurrences(of: "\\n", with: "\n")
@@ -684,7 +694,7 @@ public struct DemoLaunch: Equatable, Sendable {
             HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
-        scripts.append(DemoSkills(save: skillSave, theirs: skillTheirs))
+        scripts.append(DemoSkills(save: skillSave, theirs: skillTheirs, deletes: skillDeleted, attached: skillAlready, deleteFails: skillDeleteFails))
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))

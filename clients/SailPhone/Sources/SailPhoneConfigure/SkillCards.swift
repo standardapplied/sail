@@ -43,6 +43,12 @@ struct SkillCards: View {
     }
 
     var body: some View {
+        if form.gone {
+            SkillGoneCard().padding(.top, Look.Space.s)
+        }
+        if let words = deleteRefused {
+            TouchCardLines([words]).accessibilityIdentifier("skill-delete-refused")
+        }
         if let notice = form.notice {
             SkillNoticeCard(notice: notice, see: see, useTheirs: useTheirs).padding(.top, Look.Space.s)
         }
@@ -60,8 +66,20 @@ struct SkillCards: View {
         details.padding(.top, Look.Space.l)
         TouchCardLines([form.refusal(on: .name), form.refusal(on: .slug), form.refusal(on: .description)].compactMap(\.self))
             .accessibilityIdentifier("skill-field-refused")
+        spacer
         attached
         skillText
+    }
+
+    /// The server's words for a delete of this skill that did not take.
+    private var deleteRefused: String? {
+        guard let write = store.skillWrites[draft.key], write.kind == .delete, case let .failed(error) = write.outcome else { return nil }
+        return SkillFormWords.deleteFailed + " " + SkillFormWords.refusal(error)
+    }
+
+    /// The parts may be changed: by one who may write it, while no save is on its way and it is not gone.
+    private var changes: Bool {
+        form.may.writes && form.step == .editing && !form.gone
     }
 
     private var details: some View {
@@ -70,7 +88,7 @@ struct SkillCards: View {
                 TouchCardRow(SkillFormWords.name, value: form.name.isEmpty ? nil : form.name, opens: form.may.writes, height: TouchCard.line)
             }
             .buttonStyle(TouchCardPress())
-            .disabled(!form.may.writes || form.step == .saving)
+            .disabled(!changes)
             .accessibilityIdentifier("skill-name")
             if form.id == nil, !form.slug.isEmpty {
                 TouchCardRow(SkillFormWords.slug, value: form.slug, valueTone: .quiet, height: TouchCard.line)
@@ -81,7 +99,7 @@ struct SkillCards: View {
                 TouchCardRow(SkillFormWords.whenToUse, value: SkillCardsText.oneLine(form.description), opens: form.may.writes, height: TouchCard.line)
             }
             .buttonStyle(TouchCardPress())
-            .disabled(!form.may.writes || form.step == .saving)
+            .disabled(!changes)
             .accessibilityIdentifier("skill-description")
             if form.scope == .company { everyChannel }
         }
@@ -93,19 +111,19 @@ struct SkillCards: View {
                 title: SkillFormWords.everyChannel, detail: form.autoAttach ? SkillFormWords.everyChannelOn : SkillFormWords.everyChannelOff,
                 on: Binding(get: { draft.form.autoAttach }, set: { draft.form.autoAttach = $0 })
             )
-            .disabled(form.step == .saving)
+            .disabled(!changes)
         } else if form.autoAttach {
             TouchCardRow(SkillFormWords.everyChannel, detail: SkillFormWords.everyChannelOn, height: TouchCard.line)
                 .accessibilityElement(children: .combine)
         }
     }
 
-    /// Attached to, for a company skill made already that the person may attach: the one line where every channel takes it, else
-    /// Attach to a channel, busy in place while an attach is on its way.
+    /// For a company skill made already that the person may attach: an act, Attach to a channel, busy in place while an attach is on
+    /// its way and waiting while any other write of the skill is; or, where every channel takes it, that one line. No heading: the wire
+    /// lists no skill's channels, so nothing here claims to.
     @ViewBuilder private var attached: some View {
-        if form.scope == .company, let id = form.id, form.may.attaches {
+        if form.scope == .company, let id = form.id, form.may.attaches, !form.gone {
             let write = store.skillWrites[SkillKey(.company, id: id)]
-            TouchCardHead(SkillFormWords.attachedTo)
             TouchCardGroup(ruleInset: TouchCard.words) {
                 if form.base.autoAttach {
                     TouchCardRow(FoundationWords.everyChannel, tone: .quiet, height: TouchCard.line).accessibilityIdentifier("skill-every-channel")
@@ -116,7 +134,7 @@ struct SkillCards: View {
                         }
                     }
                     .buttonStyle(TouchCardPress())
-                    .disabled(Self.attaching(write))
+                    .disabled(write?.underWay == true)
                     .accessibilityLabel(Self.attaching(write) ? SkillFormWords.attaching : SkillFormWords.attach)
                     .accessibilityIdentifier("skill-attach")
                 }
@@ -124,6 +142,16 @@ struct SkillCards: View {
             if case let .failed(error)? = write?.outcome, Self.isAttach(write?.kind) {
                 TouchCardLines([SkillFormWords.refusal(error)]).accessibilityIdentifier("skill-attach-refused")
             }
+        }
+    }
+
+    private var attachedTop: some View {
+        Color.clear.frame(height: TouchCard.headTop)
+    }
+
+    @ViewBuilder private var spacer: some View {
+        if form.scope == .company, form.id != nil, form.may.attaches, !form.gone {
+            attachedTop
         }
     }
 
@@ -142,12 +170,16 @@ struct SkillCards: View {
     private var skillText: some View {
         VStack(alignment: .leading, spacing: 0) {
             TouchCardHead(SkillFormWords.theSkill)
-            Button(action: open) {
-                SkillDocument(content: form.content, edits: form.may.writes)
+            if form.gone {
+                SkillDocument(content: form.content, edits: false).textSelection(.enabled).accessibilityIdentifier("skill-text")
+            } else {
+                Button(action: open) {
+                    SkillDocument(content: form.content, edits: form.may.writes)
+                }
+                .buttonStyle(.plain)
+                .disabled(!form.may.writes)
+                .accessibilityIdentifier("skill-text")
             }
-            .buttonStyle(.plain)
-            .disabled(!form.may.writes)
-            .accessibilityIdentifier("skill-text")
             let lines = [form.refusal(on: .content), Self.textSaid(form)].compactMap(\.self)
             TouchCardLines(lines).accessibilityIdentifier("skill-text-said")
             if form.refusal(on: .content) == nil, let length = form.lengthSaid, form.invalid?.field != .content {
@@ -216,6 +248,23 @@ private struct SkillToggleRow: View {
         .padding(.vertical, Look.Space.s)
         .frame(minHeight: TouchCard.row)
         .accessibilityIdentifier("skill-every-channel-switch")
+    }
+}
+
+/// The skill deleted on the server while its page was open: said on the well, the words kept to be copied.
+private struct SkillGoneCard: View {
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Text(SkillFormWords.deletedElsewhere)
+            .sailText(.body.weighted(.medium))
+            .foregroundStyle(Color(look.text))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, TouchCard.lead)
+            .padding(.vertical, Look.Space.m)
+            .background(Color(look.fillWell), in: TouchCard.shape)
+            .accessibilityIdentifier("skill-gone")
     }
 }
 

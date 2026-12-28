@@ -19,11 +19,25 @@ public struct DemoSkills: DemoScript {
 
     let save: Save
     let theirs: Bool
+    /// Someone deletes the release notes once its page is open.
+    let deletes: Bool
+    /// Every channel holds every skill attached already, so an attach finds it there.
+    let attached: Bool
+    /// A delete is refused, as one by someone who is no admin is.
+    let deleteFails: Bool
     private let reads = SkillReads()
 
-    public init(save: Save = .ok, theirs: Bool = false) {
+    public init(save: Save = .ok, theirs: Bool = false, deletes: Bool = false, attached: Bool = false, deleteFails: Bool = false) {
         self.save = save
         self.theirs = theirs
+        self.deletes = deletes
+        self.attached = attached
+        self.deleteFails = deleteFails
+    }
+
+    /// Someone else writes or deletes a skill while its page is open.
+    private var meddles: Bool {
+        theirs || deletes
     }
 
     /// The skill Ada changes while its page is open.
@@ -33,13 +47,18 @@ public struct DemoSkills: DemoScript {
         let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
         let parts = path.split(separator: "/").map(String.init)
         switch (request.method, parts) {
-        case (.get, ["v1", "skills"]) where theirs:
-            return Self.json(Skills(skills: reads.next() > 1 ? Self.afterAda : DemoFoundations.skills))
+        case (.get, ["v1", "skills"]) where meddles:
+            let later = reads.next() > 1
+            if deletes { return Self.json(Skills(skills: later ? DemoFoundations.skills.filter { $0.id != Self.changed } : DemoFoundations.skills)) }
+            return Self.json(Skills(skills: later ? Self.afterAda : DemoFoundations.skills))
+        case let (.get, route) where route.count == 4 && route[1] == "channels" && route[3] == "skills":
+            return Self.json(Skills(skills: attached ? DemoFoundations.skills : []))
         case (.post, ["v1", "skills"]), (.post, ["v1", "me", "skills"]):
             return await saved(request, goldens: goldens) { Self.made(from: $0, personal: parts.count == 3) }
         case let (.put, route) where Self.skillRoute(route) != nil:
             return await saved(request, goldens: goldens) { Self.changed(Self.held(Self.skillRoute(route) ?? ""), by: $0) }
         case let (.delete, route) where Self.skillRoute(route) != nil:
+            if deleteFails { return Self.refusal("refusal-skill-not-admin", goldens) }
             return HTTPResponse(status: 204, headers: ["seq": "7"], body: Data())
         case let (.get, route) where route.last == "versions":
             return Self.json(SkillVersions(versions: Self.versions(of: Self.held(route[route.count - 2]))))
@@ -55,7 +74,7 @@ public struct DemoSkills: DemoScript {
     }
 
     public func told(after request: HTTPRequest) -> [[UInt8]] {
-        guard theirs, request.method == .get, request.path.split(separator: "?").first == "/v1/skills", reads.count == 1 else { return [] }
+        guard meddles, request.method == .get, request.path.split(separator: "?").first == "/v1/skills", reads.count == 1 else { return [] }
         let data: [String: Any] = ["type": "foundations.changed", "channel_id": "", "object": ["kind": "skill", "id": Self.changed], "schema_version": 1]
         return [DemoServer.sse("change", id: 9, data)]
     }

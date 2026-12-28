@@ -20,6 +20,8 @@ struct SkillTextScreen: View {
     let person: String
     @State private var moreShown = false
     @State private var asksReplace = false
+    /// Their change as it stood when Replace was asked: confirmed against a newer one, it is asked again.
+    @State private var askedOver: SkillValues?
     @State private var length: String?
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -47,7 +49,7 @@ struct SkillTextScreen: View {
             MarkdownLinkSheet(ask: ask) { address in draft.editing?.link(address, for: ask) }
         }
         .confirmationDialog(SkillFormWords.replaceAsk(draft.form.notice?.who), isPresented: $asksReplace, titleVisibility: .visible) {
-            Button(SkillFormWords.replace, role: .destructive) { draft.save() }
+            Button(SkillFormWords.replace, role: .destructive) { if draft.form.notice?.theirs == askedOver { draft.save() } else { Task { save() } } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(SkillFormWords.replaceNote)
@@ -178,7 +180,12 @@ struct SkillTextScreen: View {
     }
 
     private func save() {
-        if draft.form.replaces { asksReplace = true } else { draft.save() }
+        if draft.form.replaces {
+            askedOver = draft.form.notice?.theirs
+            asksReplace = true
+        } else {
+            draft.save()
+        }
     }
 
     private func back() {

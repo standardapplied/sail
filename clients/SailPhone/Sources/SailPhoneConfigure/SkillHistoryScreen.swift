@@ -145,9 +145,13 @@ struct SkillVersionScreen: View {
             let write = key.flatMap { store.skillWrites[$0] }
             content(page, write: write)
                 .barTitle(page?.title ?? SkillFormWords.version(version), detail: page?.detail)
-                .toolbar { if let page, page.rollsBack { ToolbarItem(placement: .topBarTrailing) { more(busy: Self.rolling(write)) } } }
+                .toolbar {
+                    if let page, page.rollsBack {
+                        ToolbarItem(placement: .topBarTrailing) { more(busy: Self.rolling(write), blocked: write?.underWay == true) }
+                    }
+                }
                 .confirmationDialog(page?.ask ?? "", isPresented: $asks, titleVisibility: .visible) {
-                    Button(SkillFormWords.rollBack) { if let key { store.write(.rollBack(version), skill: key) } }
+                    Button(SkillFormWords.rollBack) { if let key, store.skillWrites[key]?.underWay != true { store.write(.rollBack(version), skill: key) } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text(page?.note ?? "")
@@ -162,7 +166,10 @@ struct SkillVersionScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .onAppear { holds.appear() }
-        .onDisappear { holds.disappear() }
+        .onDisappear {
+            holds.disappear()
+            letGoFailedRollBack()
+        }
         .accessibilityIdentifier("skill-version-page")
     }
 
@@ -171,9 +178,18 @@ struct SkillVersionScreen: View {
         return true
     }
 
-    private func more(busy: Bool) -> some View {
+    /// A roll back that failed is let go as the page goes, so its refusal does not come back on the next visit.
+    private func letGoFailedRollBack() {
+        guard let scope = SkillPage.scope(of: skill, in: session.store) else { return }
+        let key = SkillKey(scope, id: skill)
+        guard let write = session.store.skillWrites[key], case .rollBack = write.kind, case .failed = write.outcome else { return }
+        session.store.letGo(skillWrite: key)
+    }
+
+    private func more(busy: Bool, blocked: Bool) -> some View {
         Menu {
             Button(SkillFormWords.rollBack, systemImage: Symbol.routine.rawValue) { asks = true }
+                .disabled(blocked)
                 .accessibilityIdentifier("skill-roll-back")
         } label: {
             if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }

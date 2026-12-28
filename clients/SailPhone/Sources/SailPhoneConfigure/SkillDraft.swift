@@ -49,6 +49,8 @@ final class SkillDraft {
     var form: SkillForm
     /// The text page's editor, made as it first opens and kept with the draft.
     var editing: MarkdownEditing?
+    /// The editor's reopening on words the form took, while it runs (a test waits on it).
+    @ObservationIgnored private(set) var reopening: Task<Void, Never>?
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private var listening: Subscription?
 
@@ -57,6 +59,7 @@ final class SkillDraft {
         self.form = form
         key = SkillKey(form.scope, id: form.id)
         store = session.store
+        self.form.me = session.store.me?.person.id
         listening = session.subscribe(to: .skills) { [weak self] _ in self?.heard() }
     }
 
@@ -85,7 +88,13 @@ final class SkillDraft {
         }
     }
 
-    /// What the store now holds: a save's answer, then the skill as the server holds it.
+    /// Whether another write of the skill (an attach, a delete, a roll back) is on its way: the page's acts on it wait.
+    var busy: Bool {
+        store.skillWrites[key]?.underWay == true
+    }
+
+    /// What the store now holds: a save's answer; the person's own roll back, which becomes the form's base; then the skill as the server
+    /// holds it, or that it is gone. The editor, where the person has not touched it, is opened again on any words the form took.
     func heard() {
         if form.step == .saving, let write = store.skillWrites[key], !write.underWay, Self.isSave(write.kind) {
             switch write.outcome {
@@ -96,11 +105,30 @@ final class SkillDraft {
             case let .failed(error):
                 form.refused(error)
                 store.letGo(skillWrite: key)
-            case .done(nil), .underWay:
+            case .done(nil), .underWay, .already:
                 break
             }
         }
-        if let skill = store.skill(key) { form.heard(skill) }
+        if let write = store.skillWrites[key], case .rollBack = write.kind, case let .done(skill?) = write.outcome { form.rebased(skill) }
+        if let skill = store.skill(key) {
+            form.heard(skill)
+        } else if Self.listed(key.scope, in: store), !deleting {
+            form.deleted()
+        }
+        syncEditor()
+    }
+
+    /// Whether the skills of `scope` are read, so one missing from them is gone.
+    private static func listed(_ scope: SkillScope, in store: SessionStore) -> Bool {
+        switch scope {
+        case .company: store.foundations.skills?.value != nil
+        case .personal: store.foundations.personalSkills?.value != nil
+        }
+    }
+
+    /// The person's own delete of it is on its way or done: its page goes, nothing is told.
+    private var deleting: Bool {
+        store.skillWrites[key]?.kind == .delete
     }
 
     private static func isSave(_ kind: SkillWrite.Kind) -> Bool {
@@ -113,14 +141,15 @@ final class SkillDraft {
     /// The person let their changes go for the skill as the server holds it: the editor opened again on its words.
     func useTheirs() {
         form.useTheirs()
-        reopen()
+        syncEditor()
     }
 
-    /// The editor, where one is made, opened again on the form's words: after their write was taken, nothing of the person's is in it.
-    func reopen() {
-        guard let editing, !form.touched else { return }
+    /// The editor, where one is made and the person has not touched its words, opened again on the form's words where they differ
+    /// (someone else's write, a save's answer, a roll back): an editor left on old words would send them back at the next keystroke.
+    func syncEditor() {
+        guard let editing, editing.opened, !form.touched, !editing.text.utf8.elementsEqual(form.content.utf8) else { return }
         let words = form.content
-        Task { [editing] in await editing.reopen(words) }
+        reopening = Task { [editing] in await editing.reopen(words) }
     }
 }
 
@@ -130,9 +159,20 @@ final class SkillDraft {
 @MainActor
 final class SkillDrafts {
     private var held: [String: SkillDraft] = [:]
+    /// The session the drafts were made in: another (a sign-in again, another company) lets every draft go, so none shows another
+    /// person's or company's words.
+    private var session: ObjectIdentifier?
+
+    private func adopt(_ given: PhoneSession) {
+        let id = ObjectIdentifier(given)
+        guard session != id else { return }
+        held = [:]
+        session = id
+    }
 
     /// The draft of `page`: the one kept where it holds changes, else one made from the store (nil while an open skill is not read yet).
     func draft(_ page: SkillPage, session: PhoneSession, standing: AgentsStanding) -> SkillDraft? {
+        adopt(session)
         if let kept = held[page.key], kept.form.changed || kept.form.step == .saving { return kept }
         let made: SkillForm
         switch page {
@@ -147,14 +187,16 @@ final class SkillDrafts {
         return draft
     }
 
-    /// The draft kept for `key`.
-    func kept(_ key: String) -> SkillDraft? {
-        held[key]
+    /// The draft kept for `key` in `session`.
+    func kept(_ key: String, session: PhoneSession) -> SkillDraft? {
+        adopt(session)
+        return held[key]
     }
 
     /// The draft of `page` kept, or one made from the store where none is: for the text page, which may open before its page made one.
     func keptOrMade(_ page: SkillPage, session: PhoneSession, standing: AgentsStanding) -> SkillDraft? {
-        held[page.key] ?? draft(page, session: session, standing: standing)
+        adopt(session)
+        return held[page.key] ?? draft(page, session: session, standing: standing)
     }
 
     func release(_ page: SkillPage) {

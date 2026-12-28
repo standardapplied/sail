@@ -5,7 +5,10 @@ import SailPanels
 @testable import SailPhoneSession
 @testable import SailPhoneSessionDemo
 import SailSession
+@testable import SailTouchEditor
+import SailTouchLook
 import Testing
+import UIKit
 
 /// A skill's draft on the demo's server: made from the skill held, kept while it holds changes, a save asked of the store and its
 /// answer landed on the form (a new skill opening as the one made), a refusal said on its part, someone else's write noticed while the
@@ -47,10 +50,10 @@ import Testing
         let unchanged = drafts.draft(.open("skill_demo_2"), session: session, standing: Self.admin)
         #expect(unchanged !== draft, "a draft with nothing changed is made again from the store")
         unchanged?.form.name = "Changed"
-        #expect(drafts.draft(.open("skill_demo_2"), session: session, standing: Self.admin) === unchanged && drafts.kept("skill_demo_2") === unchanged)
+        #expect(drafts.draft(.open("skill_demo_2"), session: session, standing: Self.admin) === unchanged && drafts.kept("skill_demo_2", session: session) === unchanged)
         #expect(drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin) === unchanged)
         drafts.release(.open("skill_demo_2"))
-        #expect(drafts.kept("skill_demo_2") == nil)
+        #expect(drafts.kept("skill_demo_2", session: session) == nil)
         let made = drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin)
         #expect(made != nil && drafts.keptOrMade(.open("skill_demo_2"), session: session, standing: Self.admin) === made)
     }
@@ -91,7 +94,7 @@ import Testing
         #expect(draft.form.refusal(on: .slug) == "Skill slug 'release-checklist' already exists." && session.store.skillWrites.isEmpty)
     }
 
-    @Test func theirWriteWhileThePageIsOpenIsNoticedAndTheEditorKeepsTheWords() async throws {
+    @Test func theirWriteWhileThePageIsOpenIsNoticedAndUntouchedMarkdownTakesTheirs() async throws {
         let session = await started(DemoSkills(theirs: true))
         let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
         draft.form.name = "My release notes"
@@ -122,5 +125,108 @@ import Testing
         session.store.write(.rollBack(2), skill: key)
         await ConfigureTests.until(session) { session.store.skillWrites[key]?.underWay == false }
         #expect(session.store.skill(key)?.version == 5)
+    }
+
+    /// An editor really open on the text, in a window as the text page holds it.
+    private func editor(_ words: String) async -> MarkdownEditing {
+        let editing = MarkdownEditing(mode: .rich)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.addSubview(editing.view)
+        editing.view.frame = window.bounds
+        window.makeKeyAndVisible()
+        await editing.open(words, dress: MarkdownDress(look: .light, traits: UITraitCollection(userInterfaceStyle: .light)))
+        return editing
+    }
+
+    /// The person opened the text and went back untouched; Ada saves new words: the editor is opened again on hers, so a keystroke and a
+    /// save never send the old words back over them.
+    @Test func anOpenEditorThePersonDidNotTouchIsOpenedAgainOnTheirWords() async throws {
+        let session = await started(DemoSkills(theirs: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.editing = await editor(draft.form.content)
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.base.version == 3 }
+        await draft.reopening?.value
+        #expect(draft.editing?.text.hasSuffix("Link each to its pull request.") == true)
+        #expect(draft.form.notice == nil && !draft.form.touched)
+    }
+
+    @Test func anEditorThePersonTouchedKeepsTheirWordsAndTheirWriteIsNoticed() async throws {
+        let session = await started(DemoSkills(theirs: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        let editing = await editor(draft.form.content)
+        draft.editing = editing
+        draft.form.touch()
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.notice != nil }
+        #expect(draft.reopening == nil && editing.text == "# Release notes\n\nSummarise user-visible changes, newest first.")
+    }
+
+    /// A save's answer lands on an editor left untouched since: it holds the words saved.
+    @Test func aSavesAnswerReopensAnUntouchedEditorOnTheWordsSaved() async throws {
+        let session = await started()
+        let draft = try #require(SkillDrafts().draft(.open("skill_demo_3"), session: session, standing: Self.admin))
+        draft.editing = await editor("stale")
+        draft.form.name = "Tax"
+        draft.save()
+        await ConfigureTests.until(session) { draft.form.step == .editing }
+        await draft.reopening?.value
+        #expect(draft.editing?.text == draft.form.content)
+    }
+
+    @Test func aSheetOpenWhileTheirWriteLandsTellsTheirChangeInsteadOfOverwritingIt() async throws {
+        let session = await started(DemoSkills(theirs: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        let opened = draft.form.name
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.base.version == 3 }
+        #expect(draft.form.name == "Release notes for customers")
+        draft.form.set(.name, to: "Mine", openedOn: opened)
+        #expect(draft.form.name == "Mine" && draft.form.replaces)
+    }
+
+    @Test func thePersonsOwnRollBackWithTheDraftOpenBecomesItsBaseUntold() async throws {
+        let session = await started()
+        let draft = try #require(SkillDrafts().draft(.open("skill_demo_1"), session: session, standing: Self.admin))
+        draft.form.name = "Mine"
+        session.store.write(.rollBack(2), skill: draft.key)
+        await ConfigureTests.until(session) { draft.form.base.version == 5 }
+        #expect(draft.form.notice == nil && draft.form.name == "Mine")
+    }
+
+    @Test func aSkillDeletedWhileItsPageIsOpenIsSaidAndCannotBeSaved() async throws {
+        let session = await started(DemoSkills(deletes: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.form.name = "Mine"
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.gone }
+        #expect(!draft.saves && draft.form.name == "Mine")
+    }
+
+    @Test func aDeleteOfThePersonsOwnIsNotToldAsSomeoneElses() async throws {
+        let session = await started()
+        let draft = try #require(SkillDrafts().draft(.open("skill_demo_3"), session: session, standing: Self.admin))
+        session.store.write(.delete, skill: draft.key)
+        await ConfigureTests.until(session) { session.store.skillWrites[draft.key]?.underWay == false }
+        #expect(!draft.form.gone)
+    }
+
+    @Test func anAttachOfASkillAChannelHoldsAlreadyOffersNothingToUndo() async throws {
+        let session = await started(DemoSkills(attached: true))
+        let key = SkillKey(.company, id: "skill_demo_2")
+        session.store.write(.attach(channel: DemoCompany.recordedChannel), skill: key)
+        await ConfigureTests.until(session) { session.store.skillWrites[key]?.underWay == false }
+        #expect(session.store.skillWrites[key]?.outcome == .already)
+    }
+
+    @Test func draftsNeverOutliveTheirSession() async throws {
+        let first = await started()
+        let drafts = SkillDrafts()
+        let made = try #require(drafts.draft(.new(.company), session: first, standing: Self.admin))
+        made.form.name = "Ada's secret plan"
+        let second = await started()
+        let other = try #require(drafts.keptOrMade(.new(.company), session: second, standing: Self.admin))
+        #expect(other !== made && other.form.name.isEmpty)
+        #expect(drafts.kept("new:company", session: first)?.form.name.isEmpty != false, "going back lets the second session's go too")
     }
 }

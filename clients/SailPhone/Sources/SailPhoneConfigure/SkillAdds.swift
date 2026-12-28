@@ -16,7 +16,7 @@ enum SkillAdds {
     /// The page of `key`: someone else's version, or the skill's text in the editor over its page.
     @MainActor
     static func text(_ key: String, drafts: SkillDrafts, context: LiveScreens.Destinations.Context, standing: @escaping @MainActor () -> AgentsStanding) -> AnyView {
-        if let id = SkillTextKey.theirsOf(key) { return AnyView(SkillTheirsScreen(notice: drafts.kept(id)?.form.notice)) }
+        if let id = SkillTextKey.theirsOf(key) { return AnyView(SkillTheirsScreen(notice: drafts.kept(id, session: context.session)?.form.notice)) }
         return AnyView(SkillTextPage(page: SkillPage(key: key), drafts: drafts, session: context.session, person: context.me.person.id, standing: standing))
     }
 }

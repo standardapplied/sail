@@ -29,6 +29,10 @@ struct SkillScreen: View {
     @State private var field: SkillField?
     @State private var picking = false
     @State private var launched = false
+    /// Back was pressed while a save was on its way: the page goes once it lands, and stays to say why where it did not.
+    @State private var leaving = false
+    /// Their change as it stood when Replace was asked: confirmed against a newer one, it is asked again.
+    @State private var askedOver: SkillValues?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -63,6 +67,7 @@ struct SkillScreen: View {
         .toolbar { bar }
         .easesSteps(on: draft?.form.notice)
         .onChange(of: draft?.form.notice != nil) { _, told in if told, launch.replaces { save() } }
+        .onChange(of: draft?.form.step) { _, step in if step == .editing, leaving { landedLeaving() } }
         .modifier(SkillAsks(asked: $asked, draft: draft, act: act))
         .sheet(item: $field) { field in
             if let draft { SkillFieldSheet(field: field, draft: draft) }
@@ -75,7 +80,10 @@ struct SkillScreen: View {
             open()
             guardWords()
         }
-        .onDisappear { holds.disappear() }
+        .onDisappear {
+            holds.disappear()
+            letGoFailedDelete()
+        }
         .accessibilityIdentifier("configure-skill")
     }
 
@@ -116,15 +124,18 @@ struct SkillScreen: View {
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button(action: leave) { BarSymbol.back.image }
-                .tip("Back")
-                .accessibilityLabel("Back")
-                .accessibilityIdentifier("skill-back")
+            Button(action: leave) {
+                if leaving { ProgressView().controlSize(.small) } else { BarSymbol.back.image }
+            }
+            .disabled(leaving)
+            .tip("Back")
+            .accessibilityLabel(leaving ? MarkdownWords.saving : "Back")
+            .accessibilityIdentifier("skill-back")
         }
         BarTitleItem(title, detail: draft.map { SkillFormWords.kind($0.form.scope, version: $0.form.base.version) })
-        if let draft, draft.form.id != nil {
+        if let draft, draft.form.id != nil, !draft.form.gone {
             ToolbarItem(placement: .topBarTrailing) {
-                SkillMore(writes: draft.form.may.writes, busy: deleting) { picked in
+                SkillMore(writes: draft.form.may.writes, busy: deleting, blocked: draft.busy) { picked in
                     switch picked {
                     case .history: if let id = draft.form.id { shell?.push(.configure(.skillHistory(id))) }
                     case .delete: asked = .delete
@@ -178,22 +189,28 @@ struct SkillScreen: View {
     /// The check: past a notice of someone else's write, asked first.
     private func save() {
         guard let draft else { return }
-        if draft.form.replaces { asked = .replace(draft.form.notice?.who) } else { draft.save() }
+        if draft.form.replaces {
+            askedOver = draft.form.notice?.theirs
+            asked = .replace
+        } else {
+            draft.save()
+        }
     }
 
     private func act(_ ask: SkillAsk) {
         guard let draft else { return }
         switch ask {
-        case .replace: draft.save()
+        case .replace:
+            if draft.form.notice?.theirs == askedOver { draft.save() } else { Task { save() } }
         case .useTheirs: draft.useTheirs()
-        case .delete: session.store.write(.delete, skill: draft.key)
+        case .delete: if !draft.busy { session.store.write(.delete, skill: draft.key) }
         case .leave: discard()
         }
     }
 
     private func attach(_ channel: Channel) {
         picking = false
-        guard let draft else { return }
+        guard let draft, !draft.busy else { return }
         session.store.write(.attach(channel: channel.id), skill: draft.key)
     }
 
@@ -210,9 +227,17 @@ struct SkillScreen: View {
         case let (.attach(channel), .done):
             session.store.letGo(skillWrite: write.key)
             let name = session.store.me?.channels.first { $0.id == channel }?.name ?? ""
-            toasts?.show(SkillFormWords.attached(name), action: SkillToastWords.undo) { [store = session.store] in
+            toasts?.show(SkillFormWords.attached(name), action: SkillToastWords.undo) { [store = session.store, toasts] in
+                guard store.skillWrites[write.key]?.underWay != true else {
+                    toasts?.show(SkillFormWords.cannotUndo)
+                    return
+                }
                 store.write(.detach(channel: channel), skill: write.key)
             }
+        case let (.attach(channel), .already):
+            session.store.letGo(skillWrite: write.key)
+            let name = session.store.me?.channels.first { $0.id == channel }?.name ?? ""
+            toasts?.show(SkillFormWords.alreadyAttachedPrefix + name)
         case (.detach, .done):
             session.store.letGo(skillWrite: write.key)
         default:
@@ -223,12 +248,29 @@ struct SkillScreen: View {
     // MARK: Leaving
 
     private func leave() {
-        if draft?.form.changed == true || draft?.form.touched == true {
+        if draft?.form.step == .saving {
+            leaving = true
+        } else if draft?.form.changed == true || draft?.form.touched == true {
             asked = .leave
         } else {
             drafts.release(page)
             dismiss()
         }
+    }
+
+    /// A save asked before Back landed: gone where it took and left nothing unsaved, else the page stays to say why.
+    private func landedLeaving() {
+        leaving = false
+        guard draft?.form.changed == false, draft?.form.touched == false else { return }
+        drafts.release(page)
+        shell?.releaseUnsaved(watcher)
+        dismiss()
+    }
+
+    /// A delete that failed is let go as the page goes, so its refusal does not come back on the next visit.
+    private func letGoFailedDelete() {
+        guard let key = draft?.key, let write = session.store.skillWrites[key], write.kind == .delete, case .failed = write.outcome else { return }
+        session.store.letGo(skillWrite: key)
     }
 
     private func discard() {
@@ -260,7 +302,7 @@ struct SkillScreen: View {
 /// What the page asks before it acts: replacing someone else's change, letting the person's go for theirs, deleting the skill, or
 /// leaving with changes not saved.
 enum SkillAsk: Identifiable, Equatable {
-    case replace(String?)
+    case replace
     case useTheirs
     case delete
     case leave
@@ -289,8 +331,8 @@ private struct SkillAsks: ViewModifier {
     func body(content: Content) -> some View {
         let form = draft?.form
         content
-            .confirmationDialog(SkillFormWords.replaceAsk(form?.notice?.who), isPresented: shown(.replace(nil)), titleVisibility: .visible) {
-                Button(SkillFormWords.replace, role: .destructive) { act(.replace(nil)) }
+            .confirmationDialog(SkillFormWords.replaceAsk(form?.notice?.who), isPresented: shown(.replace), titleVisibility: .visible) {
+                Button(SkillFormWords.replace, role: .destructive) { act(.replace) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(SkillFormWords.replaceNote)
@@ -324,6 +366,8 @@ private struct SkillMore: View {
 
     let writes: Bool
     let busy: Bool
+    /// Another write of the skill is on its way: Delete waits.
+    let blocked: Bool
     let pick: (Picked) -> Void
 
     var body: some View {
@@ -332,6 +376,7 @@ private struct SkillMore: View {
                 .accessibilityIdentifier("skill-history")
             if writes {
                 Button(SkillFormWords.deleteSkill, systemImage: Symbol.trash.rawValue, role: .destructive) { pick(.delete) }
+                    .disabled(blocked)
                     .accessibilityIdentifier("skill-delete")
             }
         } label: {

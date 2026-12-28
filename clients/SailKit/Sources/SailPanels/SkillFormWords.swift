@@ -7,7 +7,7 @@ public enum SkillFormWords {
     public static let newSkill = "New skill", companySkill = "Company skill", yourSkill = "Your skill"
     public static let name = "Name", slug = "Slug", whenToUse = "Says when to use it", everyChannel = "Every channel"
     public static let everyChannelOff = "Off: only channels it is attached to", everyChannelOn = "On: every channel takes it"
-    public static let attachedTo = "Attached to", attach = "Attach to a channel", theSkill = "The skill"
+    public static let attach = "Attach to a channel", theSkill = "The skill"
     public static let edit = "Edit", write = "Write what it says", namePrompt = "Renewal playbook", whenPrompt = "When a customer is within 60 days of renewal"
     public static let history = "History", deleteSkill = "Delete skill", delete = "Delete", more = "More"
     public static let nameNeeded = "Give it a name.", slugNeeded = "Its name needs a letter or a digit to make a slug from."

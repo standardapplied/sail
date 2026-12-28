@@ -6,11 +6,15 @@ import SailTouchLook
 import SwiftUI
 
 /// A skill's name or its line, changed on a fitted sheet: its title, the field focused with what it holds, and Done, the primary,
-/// which gives the words to the form (nothing is sent: the page's check saves). Its line may run to several lines.
+/// which gives the words to the form (nothing is sent: the page's check saves) only where the person typed something else; where the
+/// part moved while the sheet was up (someone else's write taken), the form tells their change rather than overwrite it unseen. Its
+/// line may run to five lines, its room held from the first frame so the sheet never jumps.
 struct SkillFieldSheet: View {
     let field: SkillField
     let draft: SkillDraft
     @State private var typed: String
+    /// What the part held as the sheet opened.
+    private let opened: String
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -18,7 +22,9 @@ struct SkillFieldSheet: View {
     init(field: SkillField, draft: SkillDraft) {
         self.field = field
         self.draft = draft
-        _typed = State(initialValue: field == .name ? draft.form.name : draft.form.description)
+        let held = field == .name ? draft.form.name : draft.form.description
+        opened = held
+        _typed = State(initialValue: held)
     }
 
     var body: some View {
@@ -27,7 +33,7 @@ struct SkillFieldSheet: View {
             TextField(field == .name ? SkillFormWords.namePrompt : SkillFormWords.whenPrompt, text: $typed, axis: field == .name ? .horizontal : .vertical)
                 .sailText(.body)
                 .foregroundStyle(Color(look.text))
-                .lineLimit(field == .name ? 1 ... 1 : 1 ... 5)
+                .lineLimit(field == .name ? 1 : 5, reservesSpace: field == .description)
                 .focused($focused)
                 .submitLabel(.done)
                 .onSubmit(done)
@@ -60,10 +66,7 @@ struct SkillFieldSheet: View {
     }
 
     private func done() {
-        switch field {
-        case .name: draft.form.name = typed
-        case .description: draft.form.description = typed
-        }
+        draft.form.set(field == .name ? .name : .description, to: typed, openedOn: opened)
         dismiss()
     }
 }
