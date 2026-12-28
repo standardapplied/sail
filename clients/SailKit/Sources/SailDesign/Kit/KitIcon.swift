@@ -84,6 +84,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case done = "checkmark.circle"
     /// A sandbox stopped, offered on its page.
     case stop
+    /// A paused agent resumed, its row's hover action.
+    case resume = "play"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

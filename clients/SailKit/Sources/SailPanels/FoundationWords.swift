@@ -21,6 +21,8 @@ public enum FoundationWords {
     public static let noComputeSaid = "Cloud servers and your Macs that run the work show here."
     public static let noSkillsSaid = "Skills an admin adds are offered to the company’s agents."
     public static let noConnectorsSaid = "Connectors an admin adds connect the company’s agents to other tools."
+    /// What a skill's page says where the skill is gone.
+    public static let skillGone = "This skill is gone", skillGoneSaid = "It was deleted on the server."
     public static let waitingOn = "Waiting for the server", tryAgain = "Try again"
     public static let between = " · "
     /// A channel's Environment, read on the phone and changed on the Mac.

@@ -113,11 +113,7 @@ struct FoundationScreen: View {
     }
 
     static func emptySaid(_ page: ConfigurePanelModel.Page) -> String {
-        switch page {
-        case .compute: FoundationWords.noComputeSaid
-        case .skills: FoundationWords.noSkillsSaid
-        case .connectors: FoundationWords.noConnectorsSaid
-        }
+        page.emptySaid
     }
 }
 

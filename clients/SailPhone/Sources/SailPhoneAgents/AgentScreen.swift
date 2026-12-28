@@ -374,7 +374,7 @@ private struct ScheduleLines: View {
                     HStack(spacing: Look.Space.s) {
                         Text(cron).sailMono(.code).foregroundStyle(Color(look.text))
                         if let zone { Text(zone).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
-                        if off { Text("· off").sailText(.small).foregroundStyle(Color(look.textSecondary)) }
+                        if off { Text(ScheduleWords.off).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
                     }
                 }
             }

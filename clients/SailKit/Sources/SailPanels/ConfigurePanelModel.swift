@@ -79,6 +79,15 @@ public struct ConfigurePanelModel: Equatable, Sendable {
             }
         }
 
+        /// What its page says under its notice where it lists none.
+        public var emptySaid: String {
+            switch self {
+            case .compute: FoundationWords.noComputeSaid
+            case .skills: FoundationWords.noSkillsSaid
+            case .connectors: FoundationWords.noConnectorsSaid
+            }
+        }
+
         public var symbol: Symbol {
             switch self {
             case .compute: .computer

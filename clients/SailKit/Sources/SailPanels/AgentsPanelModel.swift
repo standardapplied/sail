@@ -150,26 +150,29 @@ public struct AgentsStanding: Equatable, Sendable {
 extension AgentsFacts {
     /// What the agents' pages are drawn from, as `store` holds it now, for the person standing as `standing`, as of `now`: the page of
     /// agent `page` where one shows (whose desk is looked up whether it works or not), else the Agents page; each routine's first
-    /// schedule from `schedules`, which keeps them until the routines change. The Mac and the phone draw from this one reading.
+    /// schedule from `schedules`, which keeps them until the routines change. The Mac and the phone draw from this one reading. It is
+    /// built on a value of its own and then taken whole, so the routines' and the channels' indexes are made as they are set (an
+    /// initializer's own assignments run no `didSet`).
     @MainActor
     public init(store: SessionStore, standing: AgentsStanding, page: String?, schedules: inout ScheduleBook, now: Date) {
-        self.init()
+        var facts = AgentsFacts()
         let list = store.companyAgents?.list
-        agents = list
-        agentsFailed = store.companyAgents.flatMap { if case let .failed(error) = $0 { error } else { nil } }
-        routines = store.routines?.value
-        routinesFailed = store.routines?.failure
-        me = store.me
-        (admin, writes, standingUnread) = (standing.admin, standing.writes, standing.unreadSaid)
-        self.now = now
+        facts.agents = list
+        facts.agentsFailed = store.companyAgents.flatMap { if case let .failed(error) = $0 { error } else { nil } }
+        facts.routines = store.routines?.value
+        facts.routinesFailed = store.routines?.failure
+        facts.me = store.me
+        (facts.admin, facts.writes, facts.standingUnread) = (standing.admin, standing.writes, standing.unreadSaid)
+        facts.now = now
         let company = list?.companyAgents ?? []
-        desks = Self.desks(of: company, in: store.threads, page: page)
-        names = Self.waitedOn(company, me: store.me?.person.id, members: store.members)
-        self.schedules = schedules.words(for: routines, calendar: calendar)
+        facts.desks = Self.desks(of: company, in: store.threads, page: page)
+        facts.names = Self.waitedOn(company, me: store.me?.person.id, members: store.members)
+        facts.schedules = schedules.words(for: facts.routines, calendar: facts.calendar)
         for routine in store.agentWrites.keys {
-            if let outcome = store.outcome(ofAgent: routine) { outcomes[routine] = outcome }
+            if let outcome = store.outcome(ofAgent: routine) { facts.outcomes[routine] = outcome }
         }
-        companyHold = store.companyHold
+        facts.companyHold = store.companyHold
+        self = facts
     }
 
     /// The desks a page draws, by thread: of the agents that keep one and work, or of agent `page` whose page shows, from their own
