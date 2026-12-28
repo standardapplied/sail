@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "SailPhoneInbox", targets: ["SailPhoneInbox"]),
         .library(name: "SailPhoneAgents", targets: ["SailPhoneAgents"]),
         .library(name: "SailPhoneConfigure", targets: ["SailPhoneConfigure"]),
+        .library(name: "SailPhoneConnectors", targets: ["SailPhoneConnectors"]),
         .library(name: "SailPhoneTerminals", targets: ["SailPhoneTerminals"]),
         .library(name: "SailTouchTerminal", targets: ["SailTouchTerminal"]),
         .library(name: "SailPhoneComposition", targets: ["SailPhoneComposition"]),
@@ -112,6 +113,14 @@ let package = Package(
             swiftSettings: strict
         ),
         .target(
+            name: "SailPhoneConnectors",
+            dependencies: [
+                "SailPhoneShell", "SailPhoneSession", "SailPhoneConfigure", "SailTouchLook", "SailTouchChat", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"),
+                kit("SailSession"),
+            ],
+            swiftSettings: strict
+        ),
+        .target(
             name: "SailPhoneComputer",
             dependencies: [
                 "SailPhoneShell", "SailPhoneSession", "SailPhoneChannels", "SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailFiles"),
@@ -141,6 +150,7 @@ let package = Package(
                 "SailPhoneConfigure",
                 "SailPhoneComputer",
                 "SailPhoneKnowledge",
+                "SailPhoneConnectors",
             ],
             swiftSettings: strict
         ),
@@ -153,6 +163,7 @@ let package = Package(
                 "SailPhoneConfigure",
                 "SailPhoneComputer", "SailPhoneComputerDemo",
                 "SailPhoneKnowledge",
+                "SailPhoneConnectors",
             ],
             swiftSettings: strict
         ),
@@ -195,6 +206,14 @@ let package = Package(
             name: "SailPhoneConfigureTests",
             dependencies: [
                 "SailPhoneConfigure", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailPhoneAgents", kit("SailAPI"), kit("SailKitTestSupport"),
+                kit("SailPanels"), kit("SailSession"),
+            ],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "SailPhoneConnectorsTests",
+            dependencies: [
+                "SailPhoneConnectors", "SailPhoneConfigure", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", kit("SailAPI"), kit("SailKitTestSupport"),
                 kit("SailPanels"), kit("SailSession"),
             ],
             swiftSettings: strict
@@ -250,6 +269,7 @@ let package = Package(
                 kit("SailPanels"),
                 "SailPhoneConfigure",
                 "SailPhoneKnowledge", kit("SailAPI"), "SailPhoneSessionDemo",
+                "SailPhoneConnectors",
             ],
             swiftSettings: strict
         ),

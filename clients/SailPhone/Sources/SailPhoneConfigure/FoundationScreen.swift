@@ -16,6 +16,8 @@ import SwiftUI
 struct FoundationScreen: View {
     let session: PhoneSession
     let page: ConfigurePanelModel.Page
+    /// What the person may do, which says whether the page offers "+".
+    var standing: (@MainActor () -> AgentsStanding)?
     @State private var holds: ConfigureHolds
     @State private var finding: String
     /// The skeleton of the first read showed, so what takes its place fades in.
@@ -23,9 +25,10 @@ struct FoundationScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "") {
+    init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "", standing: (@MainActor () -> AgentsStanding)? = nil) {
         self.session = session
         self.page = page
+        self.standing = standing
         _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: page.foundations))
         _finding = State(initialValue: finding)
     }
@@ -36,6 +39,16 @@ struct FoundationScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(page.title)
+        .toolbar {
+            if let adds = standing.flatMap({ page.adds($0()) }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { shell?.push(.configure(adds)) } label: { BarSymbol.add.image }
+                        .tip(Self.addSaid(page))
+                        .accessibilityLabel(Self.addSaid(page))
+                        .accessibilityIdentifier("configure-add-" + page.rawValue)
+                }
+            }
+        }
         .refreshable { session.store.readFoundationsAgain() }
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }
@@ -49,9 +62,9 @@ struct FoundationScreen: View {
 
     static func drawn(_ page: ConfigurePanelModel.Page, _ foundations: Foundations, finding: String, channelNames: [String: String] = [:]) -> FoundationPage {
         switch page {
-        case .compute: FoundationPage.compute(foundations.runners)
+        case .compute: FoundationPage.compute(foundations.runners, opens: true)
         case .skills: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills, query: finding)
-        case .connectors: FoundationPage.connectors(foundations.connectors, channelNames: channelNames)
+        case .connectors: FoundationPage.connectors(foundations.connectors, personal: foundations.personalConnectors, channelNames: channelNames, opens: true)
         }
     }
 
@@ -87,7 +100,7 @@ struct FoundationScreen: View {
         ForEach(drawn.sections) { section in
             AgentsHead(title: section.title, count: section.count)
             ForEach(section.rows) { row in
-                ConfigureRow(title: row.title, detail: row.detail, note: row.note, needsYou: row.needsYou, opens: row.opens, open: { shell?.push(.configure(.skill(row.id))) }) {
+                ConfigureRow(title: row.title, detail: row.detail, note: row.note, needsYou: row.needsYou, opens: row.opens, open: { shell?.push(.configure(page.opened(row.id))) }) {
                     if let glyph = row.glyph { StatusGlyphView(glyph: glyph) } else { ConfigureSymbol(symbol: page.symbol) }
                 }
                 .accessibilityIdentifier("configure-row-" + row.id)
@@ -114,6 +127,11 @@ struct FoundationScreen: View {
 
     static func emptySaid(_ page: ConfigurePanelModel.Page) -> String {
         page.emptySaid
+    }
+
+    /// What its "+" says.
+    static func addSaid(_ page: ConfigurePanelModel.Page) -> String {
+        page == .compute ? ConnectorWords.enrollMachine : ConnectorWords.addConnector
     }
 }
 

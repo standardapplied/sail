@@ -216,6 +216,17 @@ public enum ConfigurePlace: Hashable, Sendable {
     case home, compute, skills, connectors
     /// One skill's page, by its id.
     case skill(String)
+    /// One connector's page, by its id; its form, to edit it.
+    case connector(String)
+    case editConnector(String)
+    /// What can be connected, from Connectors' "+"; a new connector of one of it, by the plugin's id (its sign-in or its form).
+    case catalog
+    case addConnector(String)
+    /// The server's OAuth app of a provider, by its wire name.
+    case oauthApp(String)
+    /// One machine's page, by its id; a machine enrolled, from Compute's "+".
+    case runner(String)
+    case enroll
 
     public var title: String {
         switch self {
@@ -224,6 +235,13 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .skills: "Skills"
         case .connectors: "Connectors"
         case .skill: "Skill"
+        case .connector: "Connector"
+        case .editConnector: "Edit"
+        case .catalog: "Add a connector"
+        case .addConnector: "New connector"
+        case .oauthApp: "OAuth app"
+        case .runner: "Machine"
+        case .enroll: "Enroll a machine"
         }
     }
 
@@ -233,6 +251,8 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .compute: .computer
         case .skills, .skill: .skill
         case .connectors: .connector
+        case .connector, .editConnector, .catalog, .addConnector, .oauthApp: .connector
+        case .runner, .enroll: .computer
         }
     }
 }

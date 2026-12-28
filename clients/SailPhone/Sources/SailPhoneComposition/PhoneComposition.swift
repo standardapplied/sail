@@ -3,6 +3,7 @@ import SailPanels
 import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneConfigure
+import SailPhoneConnectors
 import SailPhoneComputer
 import SailPhoneInbox
 import SailPhoneKnowledge
@@ -26,6 +27,8 @@ public struct AppLaunch: Equatable, Sendable {
     public var sandbox = SandboxLaunch()
     /// What Knowledge's pages open with.
     public var knowledge = KnowledgeLaunch()
+    /// What the connectors' and machines' pages open with.
+    public var connectors = ConnectorsLaunch()
 
     public init(
         phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch(),
@@ -64,7 +67,8 @@ public struct PhoneComposition {
         terminalLinks: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any TerminalLinks = { LiveTerminalLinks(current: $0) },
         filesDoor: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any ThreadFilesDoor = { reach in
             LiveThreadFilesDoor { reach().map { (handle: $0.handle, client: $0.client) } }
-        }
+        },
+        signInPresenter: @escaping @MainActor () -> any WebSignInPresenter = { WebAuthPresenter() }
     ) {
         let app = PhoneApp(environment: environment, launch: launch.phone)
         let terminals = TerminalsHub(app: app, links: terminalLinks)
@@ -86,6 +90,7 @@ public struct PhoneComposition {
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
         )
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
+        ConnectorsPhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, presenter: signInPresenter, launch: launch.connectors)
         let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)
         SandboxPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.sandbox)
         let knowledge = KnowledgeHub(reach: { [weak app] () -> SailClient? in app?.flow.client() })

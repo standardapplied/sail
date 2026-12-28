@@ -27,10 +27,11 @@ public enum ConfigurePhone {
         destinations.configure = { place, context in
             switch place {
             case .home: AnyView(ConfigureScreen(session: context.session, standing: standing, pausesAll: launch.pausesAll))
-            case .compute: AnyView(FoundationScreen(session: context.session, page: .compute))
+            case .compute: AnyView(FoundationScreen(session: context.session, page: .compute, standing: standing))
             case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? ""))
-            case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors))
+            case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors, standing: standing))
             case let .skill(id): AnyView(SkillScreen(session: context.session, skill: id))
+            case .connector, .editConnector, .catalog, .addConnector, .oauthApp, .runner, .enroll: LiveScreens.Destinations.placeholder(.configure(place), context)
             }
         }
         destinations.environment = { channel, context in
@@ -46,6 +47,26 @@ extension ConfigurePanelModel.Page {
         case .compute: .compute
         case .skills: .skills
         case .connectors: .connectors
+        }
+    }
+
+    /// Where a row of its list opens, by the row's id: a machine's page, a skill's, a connector's.
+    func opened(_ id: String) -> ConfigurePlace {
+        switch self {
+        case .compute: .runner(id)
+        case .skills: .skill(id)
+        case .connectors: .connector(id)
+        }
+    }
+
+    /// Where its "+" goes, for one standing as `standing`: Compute enrolls a machine (a Mac is any writer's), Connectors offers the
+    /// catalog (the person's own are any writer's); nil where the person may add nothing here.
+    func adds(_ standing: AgentsStanding) -> ConfigurePlace? {
+        guard standing.writes, standing.unread == nil else { return nil }
+        switch self {
+        case .compute: return .enroll
+        case .connectors: return .catalog
+        case .skills: return nil
         }
     }
 }

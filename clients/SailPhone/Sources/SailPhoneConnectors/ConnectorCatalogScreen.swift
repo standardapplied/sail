@@ -1,0 +1,230 @@
+import SailAPI
+import SailDesign
+import SailPanels
+import SailPhoneConfigure
+import SailPhoneSession
+import SailPhoneShell
+import SailSession
+import SailTouchChat
+import SailTouchLook
+import SwiftUI
+
+/// What can be connected (``ConnectorCatalogModel``), from Connectors' "+": read once as it shows (its skeleton meanwhile, the server's
+/// words with Try again where it could not be), then in three cards, each row by its name and what it does, Not set up where its OAuth
+/// app is not; a row opens its sign-in or its form.
+struct ConnectorCatalogScreen: View {
+    let session: PhoneSession
+    let hub: ConnectorsHub
+    let standing: @MainActor () -> AgentsStanding
+    @State private var failure: SailError?
+    @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let catalog = hub.catalog {
+                    listed(ConnectorCatalogModel(catalog, standing: standing()))
+                } else if let failure {
+                    ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: ConnectorWords.refusal(failure), retry: failure.mayTryAgain ? { Task { await read() } } : nil)
+                } else {
+                    ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.connectors))
+                }
+            }
+            .padding(.bottom, Look.Space.xxl)
+        }
+        .background(Color(look.ground).ignoresSafeArea())
+        .barTitle(ConnectorWords.addConnector)
+        .task { await read() }
+        .accessibilityIdentifier("connector-catalog")
+    }
+
+    private func listed(_ model: ConnectorCatalogModel) -> some View {
+        ForEach(model.sections) { section in
+            TouchCardHead(section.title).padding(.horizontal, TouchCard.side)
+            TouchCardGroup(ruleInset: TouchCard.lead) {
+                ForEach(section.rows) { row in
+                    Button { shell?.push(.configure(.addConnector(row.id))) } label: {
+                        TouchCardRow(row.title, detail: row.detail, value: row.note, valueTone: .quiet, opens: true)
+                    }
+                    .buttonStyle(TouchCardPress())
+                    .accessibilityIdentifier("connector-catalog-" + row.id)
+                }
+            }
+            .padding(.horizontal, TouchCard.side)
+        }
+    }
+
+    private func read() async {
+        failure = nil
+        switch await session.store.readCatalog() {
+        case let .success(catalog)?: hub.hold(catalog)
+        case let .failure(error)?: if hub.catalog == nil { failure = error }
+        case nil: break
+        }
+    }
+}
+
+/// A new connector of a plugin of the catalog: one that signs in by OAuth (drawing `ConnectorPage`'s flow) shows whose it will be
+/// (Company, A channel and which, Yours, as the person may), says plainly where the server's OAuth app is not set up (with Set it up
+/// for an admin, a line to ask one for anyone else), and its ink Sign in to …, busy in place while the sign-in runs, the server's or
+/// the provider's words under it; done, the page becomes the connector's page. Any other plugin opens its form (``ConnectorEditScreen``).
+struct ConnectorAddScreen: View {
+    let session: PhoneSession
+    let hub: ConnectorsHub
+    let plugin: String
+    let standing: @MainActor () -> AgentsStanding
+    let launch: ConnectorsLaunch
+    @State private var signIn: ConnectorSignIn
+    @State private var setup: ConnectorSignInSetup?
+    @State private var choosing: ConnectorEditScreen.Choosing?
+    @State private var failure: SailError?
+    @State private var launched = false
+    @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+
+    init(
+        session: PhoneSession, hub: ConnectorsHub, plugin: String, standing: @escaping @MainActor () -> AgentsStanding,
+        presenter: @MainActor () -> any WebSignInPresenter, launch: ConnectorsLaunch
+    ) {
+        self.session = session
+        self.hub = hub
+        self.plugin = plugin
+        self.standing = standing
+        self.launch = launch
+        _signIn = State(initialValue: ConnectorSignIn(door: .store(session.store), presenter: presenter()))
+    }
+
+    var body: some View {
+        Group {
+            if let found = hub.catalog?.plugins.first(where: { $0.id == plugin }) {
+                if found.oauth {
+                    signInPage(found)
+                } else if case let .known(provider) = found.provider {
+                    ConnectorEditScreen(session: session, mode: .new(provider, preset: plugin), standing: standing, launch: launch, preset: found)
+                }
+            } else {
+                ScrollView {
+                    if let failure {
+                        ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: ConnectorWords.refusal(failure), retry: { Task { await read() } })
+                    } else {
+                        ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.connectors))
+                    }
+                }
+                .background(Color(look.ground).ignoresSafeArea())
+                .barTitle(ConfigurePlace.addConnector(plugin).title)
+                .task { await read() }
+            }
+        }
+        .onOpenURL { url in Task { await signIn.open(url) } }
+        .onDisappear { signIn.cancel() }
+    }
+
+    private func read() async {
+        failure = nil
+        switch await session.store.readCatalog() {
+        case let .success(catalog)?: hub.hold(catalog)
+        case let .failure(error)?: failure = error
+        case nil: break
+        }
+    }
+
+    private func signInPage(_ plugin: Plugin) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let setup { form(setup) }
+            }
+            .padding(.bottom, Look.Space.xxl)
+            .easesSteps(on: signIn.stage)
+        }
+        .background(Color(look.ground).ignoresSafeArea())
+        .barTitle(plugin.name, detail: ConnectorWords.newConnector)
+        .sheet(item: $choosing) { choosing in sheet(choosing) }
+        .onAppear {
+            if setup == nil, let catalog = hub.catalog { setup = ConnectorSignInSetup(plugin, in: catalog, standing: standing()) }
+        }
+        .onChange(of: signIn.stage) { _, stage in
+            if case let .done(connector) = stage { shell?.replace(.configure(.addConnector(self.plugin)), with: .configure(.connector(connector.id))) }
+        }
+        .onChange(of: setup?.starts == true, initial: true) { _, starts in
+            guard starts, launch.signsIn, !launched else { return }
+            launched = true
+            begin()
+        }
+        .accessibilityIdentifier("connector-add")
+    }
+
+    @ViewBuilder private func form(_ setup: ConnectorSignInSetup) -> some View {
+        Text(setup.plugin.description)
+            .sailText(.body)
+            .foregroundStyle(Color(look.textSecondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, TouchCard.side + TouchCard.lead)
+            .padding(.top, Look.Space.m)
+        if setup.offered.count > 1 || Self.channel(setup.whose) != nil {
+            TouchCardGroup(ruleInset: TouchCard.lead) {
+                Button { choosing = .whose } label: { TouchCardRow(ConnectorWords.whose, value: setup.whose.said, opens: setup.offered.count > 1) }
+                    .buttonStyle(TouchCardPress())
+                    .disabled(setup.offered.count < 2 || signIn.stage.busy)
+                    .accessibilityIdentifier("connector-add-whose")
+                if case let .channel(id) = setup.whose {
+                    let channels = session.store.me?.channels ?? []
+                    Button { choosing = .channel } label: {
+                        TouchCardRow(ConnectorWords.channel, value: id.flatMap { id in channels.first { $0.id == id }.map { "# " + $0.name } } ?? ConnectorWords.pickChannel, opens: true)
+                    }
+                    .buttonStyle(TouchCardPress())
+                    .disabled(signIn.stage.busy)
+                    .accessibilityIdentifier("connector-add-channel")
+                }
+            }
+            .onPage(top: Look.Space.xl)
+        }
+        if let notSetUp = setup.notSetUpSaid {
+            VStack(alignment: .leading, spacing: Look.Space.m) {
+                Text(notSetUp).sailText(.body).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
+                if setup.setsUp, case let .known(provider) = setup.plugin.provider {
+                    RowButton(ConnectorWords.setUp) { shell?.push(.configure(.oauthApp(provider.rawValue))) }
+                        .accessibilityIdentifier("connector-add-set-up")
+                }
+            }
+            .padding(TouchCard.lead)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(look.surface), in: TouchCard.shape)
+            .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+            .onPage(top: Look.Space.xl)
+            .accessibilityIdentifier("connector-add-not-set-up")
+        } else {
+            PagePrimary(
+                words: ConnectorWords.signIn(to: setup.plugin.name), busy: signIn.stage.busy, busyWords: ConnectorWords.signingIn, enabled: setup.starts, id: "connector-add-sign-in",
+                action: begin
+            )
+            .onPage(top: Look.Space.xl)
+            if case let .refused(words) = signIn.stage { PageNote(words: words, error: true).accessibilityIdentifier("connector-add-refused") }
+            PageNote(words: ConnectorWords.keptOnServerSignIn)
+        }
+    }
+
+    private func begin() {
+        guard let setup, let start = setup.start else { return }
+        Task { await signIn.begin(start, personal: setup.whose.personal) }
+    }
+
+    static func channel(_ whose: ConnectorWhose) -> String? {
+        if case let .channel(id) = whose { return id ?? "" }
+        return nil
+    }
+
+    @ViewBuilder private func sheet(_ choosing: ConnectorEditScreen.Choosing) -> some View {
+        switch choosing {
+        case .whose:
+            ChoiceSheet(title: ConnectorWords.whose, options: (setup?.offered ?? []).map { .init(choice: $0.kind, title: $0.said) }, chosen: setup?.whose.kind, id: "connector-whose") {
+                picked in setup?.whose = picked
+            }
+        case .channel:
+            let channels = session.store.me?.channels ?? []
+            ChoiceSheet(title: ConnectorWords.pickChannel, options: channels.map { .init(choice: $0.id, title: "# " + $0.name) }, chosen: ConnectorEditScreen.channel(setup?.whose), id: "connector-channel") {
+                picked in setup?.whose = .channel(picked)
+            }
+        }
+    }
+}

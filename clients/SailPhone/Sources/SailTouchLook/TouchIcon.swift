@@ -108,11 +108,14 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     case code = "chevron.left.forwardslash.chevron.right"
     /// People and agents, on a channel's and a thread's page, beside how many they are. Twice as wide as tall, so drawn at the flat step.
     case people = "person.2"
+    /// Add, on a list a person may add to (Configure's Connectors and Compute). Its strokes run edge to edge, so it is drawn at the
+    /// tall step to fill the box.
+    case add = "plus"
 
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
-        case .back, .edit: .tall
+        case .back, .edit, .add: .tall
         case .share, .link, .history: .upright
         case .bold, .italic: .letter
         case .code, .people: .flat
