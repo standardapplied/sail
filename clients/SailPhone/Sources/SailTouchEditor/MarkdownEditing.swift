@@ -130,6 +130,12 @@ public final class MarkdownEditing {
         selectionChanged()
     }
 
+    /// Opens `text` in the look it was last opened in; nothing before it was first opened.
+    public func reopen(_ text: String) async {
+        guard let dress else { return }
+        await open(text, dress: dress)
+    }
+
     /// Shows the words as `mode`: painted again off the main actor, the text and its steps kept.
     public func show(_ new: MarkdownMode) async {
         guard new != mode else { return }

@@ -122,6 +122,15 @@ import SailTouchChat
 ///                                 other word), the day's spend as the server recorded it
 ///     -configure-find TEXT        Skills opens with TEXT in its find field
 ///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
+///     -place configure:new-skill[:personal]   a new company (or personal) skill's page over Skills; configure:skill-text:ID the
+///                                 skill's text over its page; configure:skill-history:ID its history over its page;
+///                                 configure:skill-version:ID:N version N over its history
+///     -skill-save ok|hangs|slug-taken|too-large|not-admin   how a skill's save answers (``DemoSkills``)
+///     -skill-theirs               Ada changes the release notes (skill_demo_2) once its page is open
+///     -skill-name TEXT, -skill-description TEXT, -skill-text TEXT   typed into a skill's page as it opens
+///     -skill-saves, -skill-attach, -skill-delete, -skill-edit-text, -skill-names, -skill-roll-back   a skill's page presses its
+///                                 check, opens Attach to a channel, asks Delete, opens its text, opens its name's sheet; a
+///                                 version's page asks Roll back
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///     -terminals-reconnecting     every terminal's connection is lost and being made again
@@ -251,6 +260,9 @@ public struct DemoLaunch: Equatable, Sendable {
     public var spend = DemoFoundations.Spend.recorded
     /// `-fake-personal-skills none`: the person has no skills of their own.
     public var personalSkills = true
+    /// `-skill-save`, `-skill-theirs`: how a skill's save answers, and whether Ada changes one while its page is open.
+    public var skillSave = DemoSkills.Save.ok
+    public var skillTheirs = false
     /// `-sandbox`, `-files`: the demo thread's sandbox and how its files answer.
     public var sandbox = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
@@ -363,6 +375,17 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-personal-skills": personalSkills = arguments.next() != "none"
             case "-configure-find": app.configure.finding = arguments.next()
             case "-configure-pause-all": app.configure.pausesAll = true
+            case "-skill-save": skillSave = arguments.next().flatMap(DemoSkills.Save.init(rawValue:)) ?? .ok
+            case "-skill-theirs": skillTheirs = true
+            case "-skill-name": app.configure.skill.name = arguments.next()
+            case "-skill-description": app.configure.skill.description = arguments.next()
+            case "-skill-text": app.configure.skill.text = arguments.next()?.replacingOccurrences(of: "\\n", with: "\n")
+            case "-skill-saves": app.configure.skill.saves = true
+            case "-skill-attach": app.configure.skill.attaching = true
+            case "-skill-delete": app.configure.skill.deleting = true
+            case "-skill-edit-text": app.configure.skill.editsText = true
+            case "-skill-names": app.configure.skill.names = true
+            case "-skill-roll-back": app.configure.skill.rollsBack = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true
@@ -610,11 +633,25 @@ public struct DemoLaunch: Equatable, Sendable {
 
     /// `configure`, or `configure:PAGE` a page of it over Configure, or `configure:skill:ID` a skill's page over Skills.
     private static func configure(_ page: String) -> PhoneLaunch.Place? {
+        if let place = skillPlace(page) { return place }
         let skill = ":skill:"
         if page.hasPrefix(skill) { return .over(.configure(.skills), .configure(.skill(String(page.dropFirst(skill.count))))) }
         let pages: [String: ConfigurePlace] = ["": .home, ":compute": .compute, ":skills": .skills, ":connectors": .connectors]
         guard let place = pages[page] else { return nil }
         return place == .home ? .destination(.configure(.home)) : .over(.configure(.home), .configure(place))
+    }
+
+    /// `configure:new-skill[:personal]`, `configure:skill-text:ID`, `configure:skill-history:ID`, `configure:skill-version:ID:N`.
+    private static func skillPlace(_ page: String) -> PhoneLaunch.Place? {
+        let parts = page.split(separator: ":").map(String.init)
+        switch parts.first {
+        case "new-skill": return .over(.configure(.skills), .configure(.newSkill(parts.last == "personal" ? .personal : .company)))
+        case "skill-text" where parts.count == 2: return .over(.configure(.skill(parts[1])), .configure(.skillText(parts[1])))
+        case "skill-history" where parts.count == 2: return .over(.configure(.skill(parts[1])), .configure(.skillHistory(parts[1])))
+        case "skill-version" where parts.count == 3:
+            return Int(parts[2]).map { (number: Int) -> PhoneLaunch.Place in .over(.configure(.skillHistory(parts[1])), .configure(.skillVersion(parts[1], version: number))) }
+        default: return nil
+        }
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -646,6 +683,7 @@ public struct DemoLaunch: Equatable, Sendable {
             HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
+        scripts.append(DemoSkills(save: skillSave, theirs: skillTheirs))
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))

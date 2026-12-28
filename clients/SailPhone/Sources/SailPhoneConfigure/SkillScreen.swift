@@ -4,86 +4,346 @@ import SailPanels
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
+import SailTouchEditor
 import SailTouchLook
 import SwiftUI
 
-/// One skill's page, pushed from Skills (``SkillPageModel``), read-only: its name in the title's serif and what it is for, Every
-/// channel takes it where it attaches by itself, what it says to an agent as it is written (its Markdown, in the code face, in a
-/// well), and at the foot its version, when it last changed and who changed it, where the server names them. It holds the company's
-/// skills and the person's own while it shows, so an edit on the server reaches it; one deleted says so.
+/// One skill's page, or a new one's (drawing `SkillEdit`, ``SkillForm``): grouped cards on the page's ground. Its slug in the bar
+/// over "Company skill · version 4", ⋯ (History; Delete skill, asked first, for one who may write it) and the filled ink check that
+/// saves, busy in place and quiet until something changed that may be saved. Then Name and Says when to use it, each opening a small
+/// sheet, a new skill's slug made from its name, and for a company skill Every channel (an admin's to change) with its line; Attached to,
+/// with Attach to a channel (or, where every channel takes it, that one line); and The skill, its Markdown drawn as a document with Edit,
+/// which opens it in the Markdown editor. Refusals are said under what they are about in the server's words; someone else's write of a
+/// part the person changed is told under the bar with their version to see, and the check then asks before it replaces their change.
+/// Leaving with changes not saved asks first, whatever takes the page away (``UnsavedWork``). Nothing is offered to one who may not do it.
 struct SkillScreen: View {
     let session: PhoneSession
-    let skill: String
+    let page: SkillPage
+    let standing: @MainActor () -> AgentsStanding
+    let drafts: SkillDrafts
+    let launch: SkillLaunch
     @State private var holds: ConfigureHolds
+    @State private var draft: SkillDraft?
+    @State private var watcher = EditWatcher()
+    @State private var asked: SkillAsk?
+    @State private var field: SkillField?
+    @State private var picking = false
+    @State private var launched = false
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.toasts) private var toasts
 
-    init(session: PhoneSession, skill: String) {
+    init(session: PhoneSession, page: SkillPage, standing: @escaping @MainActor () -> AgentsStanding, drafts: SkillDrafts, launch: SkillLaunch = SkillLaunch()) {
         self.session = session
-        self.skill = skill
+        self.page = page
+        self.standing = standing
+        self.drafts = drafts
+        self.launch = launch
         _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.skills.foundations))
     }
 
+    private var place: PhoneDestination {
+        switch page {
+        case let .open(id): .configure(.skill(id))
+        case let .new(scope): .configure(.newSkill(scope))
+        }
+    }
+
     var body: some View {
-        Watching(session, .skills) { store in
-            content(SkillPageModel(skill, read: store.foundations.skills, personal: store.foundations.personalSkills, now: Date()))
+        Watching(session, [.skills, .me]) { store in
+            content(store)
+                .onChange(of: store.skillWrites[draft?.key ?? SkillKey(.company, id: nil)]) { _, write in landed(write) }
+                .onChange(of: store.foundations.skills?.value != nil && store.foundations.personalSkills?.value != nil) { _, _ in open() }
         }
         .background(Color(look.ground).ignoresSafeArea())
-        .barTitle(ConfigurePlace.skill(skill).title)
-        .onAppear { holds.appear() }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar { bar }
+        .easesSteps(on: draft?.form.notice)
+        .modifier(SkillAsks(asked: $asked, draft: draft, act: act))
+        .sheet(item: $field) { field in
+            if let draft { SkillFieldSheet(field: field, draft: draft) }
+        }
+        .sheet(isPresented: $picking) {
+            SkillAttachSheet(channels: session.store.me?.channels ?? []) { channel in attach(channel) }
+        }
+        .onAppear {
+            holds.appear()
+            open()
+            guardWords()
+        }
         .onDisappear { holds.disappear() }
         .accessibilityIdentifier("configure-skill")
     }
 
-    @ViewBuilder private func content(_ page: SkillPageModel) -> some View {
+    private var title: String {
+        guard let form = draft?.form else { return ConfigurePlace.skill("").title }
+        return form.id == nil ? SkillFormWords.newSkill : form.slug
+    }
+
+    // MARK: The page
+
+    @ViewBuilder private func content(_ store: SessionStore) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                switch page.state {
-                case .reading: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.skills))
-                case let .failed(words, again):
-                    ConfigureLack(title: FoundationWords.unread(FoundationWords.skills), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
-                case .gone: ConfigureLack(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
-                case .shown: shown(page)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let draft {
+                    SkillCards(draft: draft, store: store, open: openText, pick: pick, attach: { picking = true }, see: seeTheirs, useTheirs: { asked = .useTheirs })
+                } else {
+                    unread(store)
                 }
             }
+            .padding(.horizontal, TouchCard.side)
             .padding(.bottom, Look.Space.xxl)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// While the skill is not held: its list read, could not be, or the skill gone.
+    @ViewBuilder private func unread(_ store: SessionStore) -> some View {
+        if case let .open(id) = page {
+            let model = SkillPageModel(id, read: store.foundations.skills, personal: store.foundations.personalSkills, now: Date())
+            switch model.state {
+            case .reading, .shown: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.skills))
+            case let .failed(words, again):
+                ConfigureLack(title: FoundationWords.unread(FoundationWords.skills), words: words, retry: again ? { store.readFoundationsAgain() } : nil)
+            case .gone: ConfigureLack(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
+            }
         }
     }
 
-    @ViewBuilder private func shown(_ page: SkillPageModel) -> some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(page.name).sailTitle(.heading).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
-            if let description = page.description {
-                Text(description).sailText(.body).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-            }
-            if page.auto {
-                Text(FoundationWords.everyChannel).sailText(.small).foregroundStyle(Color(look.textTertiary)).padding(.top, Look.Space.xs)
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(action: leave) { BarSymbol.back.image }
+                .tip("Back")
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("skill-back")
+        }
+        BarTitleItem(title, detail: draft.map { SkillFormWords.kind($0.form.scope, version: $0.form.base.version) })
+        if let draft, draft.form.id != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                SkillMore(writes: draft.form.may.writes, busy: deleting) { picked in
+                    switch picked {
+                    case .history: if let id = draft.form.id { shell?.push(.configure(.skillHistory(id))) }
+                    case .delete: asked = .delete
+                    }
+                }
             }
         }
-        .padding(.horizontal, ConfigureMeasure.inset)
-        .padding(.top, Look.Space.l)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        if let content = page.content {
-            Text(content)
-                .sailMono(.code)
-                .foregroundStyle(Color(look.text))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Look.Space.m)
-                .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-                .padding(.horizontal, Look.Space.l)
-                .padding(.top, Look.Space.l)
-                .accessibilityIdentifier("configure-skill-content")
-        }
-        if let version = page.version {
-            Text(version)
-                .sailText(.small)
-                .foregroundStyle(Color(look.textTertiary))
-                .padding(.horizontal, ConfigureMeasure.inset)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, Look.Space.m)
-                .accessibilityIdentifier("configure-skill-version")
+        if let draft, draft.form.may.writes {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                SaveDisc(busy: draft.form.step == .saving, ready: draft.saves, identifier: "skill-save", action: save)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
     }
+
+    private var deleting: Bool {
+        guard let key = draft?.key, let write = session.store.skillWrites[key] else { return false }
+        return write.kind == .delete && write.underWay
+    }
+
+    // MARK: Acts
+
+    /// The draft of this page, made once the skill is held; what the launch asks, once.
+    private func open() {
+        guard draft == nil, let made = drafts.draft(page, session: session, standing: standing()) else { return }
+        draft = made
+        guard !launched else { return }
+        launched = true
+        launch.type(into: made)
+        if launch.saves { save() }
+        if launch.attaching { picking = true }
+        if launch.deleting { asked = .delete }
+        if launch.editsText { openText() }
+        if launch.names { field = .name }
+    }
+
+    private func pick(_ picked: SkillField) {
+        field = picked
+    }
+
+    private func openText() {
+        shell?.push(.configure(.skillText(page.key)))
+    }
+
+    private func seeTheirs() {
+        guard let id = draft?.form.id else { return }
+        shell?.push(.configure(.skillText(SkillTextKey.theirs(id))))
+    }
+
+    /// The check: past a notice of someone else's write, asked first.
+    private func save() {
+        guard let draft else { return }
+        if draft.form.replaces { asked = .replace(draft.form.notice?.who) } else { draft.save() }
+    }
+
+    private func act(_ ask: SkillAsk) {
+        guard let draft else { return }
+        switch ask {
+        case .replace: draft.save()
+        case .useTheirs: draft.useTheirs()
+        case .delete: session.store.write(.delete, skill: draft.key)
+        case .leave: discard()
+        }
+    }
+
+    private func attach(_ channel: Channel) {
+        picking = false
+        guard let draft else { return }
+        session.store.write(.attach(channel: channel.id), skill: draft.key)
+    }
+
+    /// A write of this skill that landed: a delete takes the page away; an attach is said by a toast with Undo; a detach is let go.
+    private func landed(_ write: SkillWrite?) {
+        guard let write, !write.underWay, let draft else { return }
+        switch (write.kind, write.outcome) {
+        case (.delete, .done):
+            session.store.letGo(skillWrite: write.key)
+            drafts.release(page)
+            shell?.releaseUnsaved(watcher)
+            toasts?.show(SkillFormWords.deleted + " " + draft.form.base.name)
+            dismiss()
+        case let (.attach(channel), .done):
+            session.store.letGo(skillWrite: write.key)
+            let name = session.store.me?.channels.first { $0.id == channel }?.name ?? ""
+            toasts?.show(SkillFormWords.attached(name), action: SkillToastWords.undo) { [store = session.store] in
+                store.write(.detach(channel: channel), skill: write.key)
+            }
+        case (.detach, .done):
+            session.store.letGo(skillWrite: write.key)
+        default:
+            break
+        }
+    }
+
+    // MARK: Leaving
+
+    private func leave() {
+        if draft?.form.changed == true || draft?.form.touched == true {
+            asked = .leave
+        } else {
+            drafts.release(page)
+            dismiss()
+        }
+    }
+
+    private func discard() {
+        drafts.release(page)
+        shell?.releaseUnsaved(watcher)
+        if let leave = watcher.leave {
+            watcher.leave = nil
+            leave()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// The shell asks this page before anything takes it off its path while it holds changes not saved.
+    private func guardWords() {
+        watcher.page = place
+        watcher.holds = { [draft = $draft] in
+            guard let held = draft.wrappedValue else { return false }
+            return held.form.changed || held.form.touched
+        }
+        watcher.ask = { [asked = $asked, watcher] leave in
+            watcher.leave = leave
+            asked.wrappedValue = .leave
+        }
+        shell?.guardUnsaved(watcher)
+    }
+}
+
+/// What the page asks before it acts: replacing someone else's change, letting the person's go for theirs, deleting the skill, or
+/// leaving with changes not saved.
+enum SkillAsk: Identifiable, Equatable {
+    case replace(String?)
+    case useTheirs
+    case delete
+    case leave
+
+    var id: String {
+        switch self {
+        case .replace: "replace"
+        case .useTheirs: "theirs"
+        case .delete: "delete"
+        case .leave: "leave"
+        }
+    }
+}
+
+/// The page's asks, each in the system's dialog: Replace (destructive) past a notice; Use theirs; Delete, saying which channels lose
+/// the skill; Discard or Keep editing.
+private struct SkillAsks: ViewModifier {
+    @Binding var asked: SkillAsk?
+    let draft: SkillDraft?
+    let act: (SkillAsk) -> Void
+
+    private func shown(_ ask: SkillAsk) -> Binding<Bool> {
+        Binding(get: { asked?.id == ask.id }, set: { if !$0 { asked = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        let form = draft?.form
+        content
+            .confirmationDialog(SkillFormWords.replaceAsk(form?.notice?.who), isPresented: shown(.replace(nil)), titleVisibility: .visible) {
+                Button(SkillFormWords.replace, role: .destructive) { act(.replace(nil)) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(SkillFormWords.replaceNote)
+            }
+            .confirmationDialog(SkillFormWords.useTheirs + "?", isPresented: shown(.useTheirs), titleVisibility: .visible) {
+                Button(SkillFormWords.useTheirs, role: .destructive) { act(.useTheirs) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(SkillFormWords.useTheirsNote)
+            }
+            .confirmationDialog(SkillFormWords.deleteAsk(form?.base.name ?? ""), isPresented: shown(.delete), titleVisibility: .visible) {
+                Button(SkillFormWords.delete, role: .destructive) { act(.delete) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(SkillFormWords.deleteNote(form?.scope ?? .company, everyChannel: form?.base.autoAttach == true))
+            }
+            .alert(SkillFormWords.leave, isPresented: shown(.leave)) {
+                Button(SkillFormWords.discard, role: .destructive) { act(.leave) }
+                Button(SkillFormWords.keepEditing, role: .cancel) {}
+            } message: {
+                Text(SkillFormWords.leaveNote)
+            }
+    }
+}
+
+/// The bar's More of an open skill: History for anyone, Delete skill for one who may write it; busy in place while a delete is on its way.
+private struct SkillMore: View {
+    enum Picked {
+        case history, delete
+    }
+
+    let writes: Bool
+    let busy: Bool
+    let pick: (Picked) -> Void
+
+    var body: some View {
+        Menu {
+            Button(SkillFormWords.history, systemImage: Symbol.clock.rawValue) { pick(.history) }
+                .accessibilityIdentifier("skill-history")
+            if writes {
+                Button(SkillFormWords.deleteSkill, systemImage: Symbol.trash.rawValue, role: .destructive) { pick(.delete) }
+                    .accessibilityIdentifier("skill-delete")
+            }
+        } label: {
+            if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+        }
+        .disabled(busy)
+        .tip(SkillFormWords.more)
+        .accessibilityLabel(busy ? SkillFormWords.deleting : SkillFormWords.more)
+        .accessibilityIdentifier("skill-more")
+    }
+}
+
+/// What a toast of a skill's page offers.
+enum SkillToastWords {
+    static let undo = "Undo"
 }
