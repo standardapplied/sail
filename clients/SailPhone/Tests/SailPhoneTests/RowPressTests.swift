@@ -126,7 +126,7 @@ struct RowPressTests {
     }
 
     /// One file owns the pressed fill of a row (``RowPress``): no other source of the phone draws `fillPressed` in code, but the
-    /// buttons' and the keys' own styles and the search tiles' card, which press what is no row. A comment naming the token is no
+    /// buttons' and the keys' own styles and the tile's (``TouchTilePress``), which press what is no row. A comment naming the token is no
     /// drawing of it.
     @Test func oneFileOwnsTheRowsPressedFill() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
@@ -141,7 +141,7 @@ struct RowPressTests {
             }
         }
         let allowed = [
-            "Rows/RowButton.swift", "SailTouchLook/CardButtonStyle.swift", "SailTouchLook/RowPress.swift", "Search/SearchTiles.swift",
+            "Rows/RowButton.swift", "SailTouchLook/CardButtonStyle.swift", "SailTouchLook/RowPress.swift", "SailTouchLook/TouchTile.swift",
             "SailTouchTerminal/KeyRow.swift",
         ]
         #expect(drawing.sorted() == allowed.sorted())
