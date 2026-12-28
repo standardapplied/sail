@@ -289,7 +289,7 @@ final class KnowledgeWireGoldens {
           "POST",
           "/v1/knowledge/" + fileId + ":restore",
           ada.token(),
-          Map.of("revision", 1));
+          Map.of("revision", 1, "expected_revision", 4));
 
       // 10. AA4: bad path segment & unsupported extension refusals on PUT /v1/knowledge/file.
       recorder.record(

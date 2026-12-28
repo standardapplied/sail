@@ -340,7 +340,7 @@ final class ConnectorsViews {
     return m;
   }
 
-  private static LinkedHashMap<String, Object> connectorMap(ConnectorSummary c) {
+  static LinkedHashMap<String, Object> connectorMap(ConnectorSummary c) {
     var m = new LinkedHashMap<String, Object>();
     m.put("id", c.id());
     m.put("slug", c.slug());

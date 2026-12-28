@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "agent": "claude-code",
+      "channel_id": "00000000-0000-7000-8000-000000000199",
+      "name": "Bob Sneak",
+      "prompt": "Should be refused.",
+      "slug": "bob-sneak",
+      "trigger_kind": "manual"
+    },
+    "method": "POST",
+    "path": "/v1/routines"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "Channel not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

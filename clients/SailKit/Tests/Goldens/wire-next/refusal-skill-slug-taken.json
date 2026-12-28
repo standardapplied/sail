@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "content_md": "Duplicate skill.",
+      "name": "Dup",
+      "slug": "release-checklist"
+    },
+    "method": "POST",
+    "path": "/v1/skills"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Skill slug 'release-checklist' already exists."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

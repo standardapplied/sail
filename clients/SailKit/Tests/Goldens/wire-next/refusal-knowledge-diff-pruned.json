@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000221/diff?from=1&to=52"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "Knowledge revision not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

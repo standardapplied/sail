@@ -14,6 +14,7 @@ import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.RunPage;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.DailySpend;
+import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.PageToken;
@@ -79,25 +80,57 @@ public final class RoutineSummaries {
           if (list.isEmpty()) {
             return new Positioned<>(List.of(), position);
           }
-          var ids = list.stream().map(Routine::id).toList();
-          var triggersByRoutine = listTriggersByRoutineIdsInTx(db, ids);
-          var spentByRoutine = DailySpend.dailySpentByRoutineInTx(db, now);
-          var latestRunByRoutine = latestRunsByRoutineIdsInTx(db, ids);
-          var summaries =
-              list.stream()
-                  .map(
-                      r -> {
-                        var triggers = triggersByRoutine.getOrDefault(r.id(), List.of());
-                        return new Summary(
-                            r,
-                            triggers,
-                            spentByRoutine.getOrDefault(r.id(), 0L),
-                            latestRunByRoutine.get(r.id()),
-                            effectiveNextRunAt(r, triggers));
-                      })
-                  .toList();
-          return new Positioned<>(summaries, position);
+          return new Positioned<>(summarizeInTx(db, list, now), position);
         });
+  }
+
+  /**
+   * Lists routines anchored to home channel {@code channelId} (verifying active membership) with
+   * inline {@code triggers}, UTC-day {@code daily_spent_cents}, and latest run in one snapshot.
+   */
+  public static Positioned<List<Summary>> listForChannel(
+      Sqlite db, String personId, String channelId, Instant now) {
+    Objects.requireNonNull(db, "db");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    Objects.requireNonNull(now, "now");
+    return db.read(
+        () -> {
+          new MessagingAccess(db).checkChannelMember(personId, channelId);
+          var position = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT "
+                      + RoutineSupport.ROUTINE_COLS
+                      + " FROM routines r"
+                      + " WHERE r.channel_id = ?1"
+                      + " ORDER BY r.name ASC, r.id ASC",
+                  RoutineSupport::mapRoutine,
+                  channelId);
+          if (list.isEmpty()) {
+            return new Positioned<>(List.of(), position);
+          }
+          return new Positioned<>(summarizeInTx(db, list, now), position);
+        });
+  }
+
+  private static List<Summary> summarizeInTx(Sqlite db, List<Routine> list, Instant now) {
+    var ids = list.stream().map(Routine::id).toList();
+    var triggersByRoutine = listTriggersByRoutineIdsInTx(db, ids);
+    var spentByRoutine = DailySpend.dailySpentByRoutineInTx(db, now);
+    var latestRunByRoutine = latestRunsByRoutineIdsInTx(db, ids);
+    return list.stream()
+        .map(
+            r -> {
+              var triggers = triggersByRoutine.getOrDefault(r.id(), List.of());
+              return new Summary(
+                  r,
+                  triggers,
+                  spentByRoutine.getOrDefault(r.id(), 0L),
+                  latestRunByRoutine.get(r.id()),
+                  effectiveNextRunAt(r, triggers));
+            })
+        .toList();
   }
 
   /**

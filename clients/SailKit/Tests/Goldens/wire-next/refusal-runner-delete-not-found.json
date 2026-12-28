@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/runners/run_00000000000070008000000000000099"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [],
+        "message": "Runner not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "rows": [
+        [
+          "2026-11-12",
+          "99"
+        ]
+      ]
+    },
+    "method": "POST",
+    "path": "/v1/knowledge/knw_00000000-0000-7000-8000-000000000223:append"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "rows is only supported for .csv and .tsv files."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

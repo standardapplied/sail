@@ -203,7 +203,7 @@ class CapabilityStoreTest {
     assertEquals(2, skills.list().size());
 
     skills.attachToChannel(memberId, channelId, optSkill.id());
-    assertEquals(1, skills.channelSkills(memberId, channelId).size());
+    assertEquals(1, skills.channelSkillsPositioned(memberId, channelId).value().size());
     assertEquals(2, skills.effectiveForChannel(channelId).size());
     skills.detachFromChannel(memberId, channelId, optSkill.id());
     assertEquals(1, skills.effectiveForChannel(channelId).size());

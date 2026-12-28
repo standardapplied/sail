@@ -1,0 +1,32 @@
+{
+  "request": {
+    "body": {
+      "content_md": "# Release Checklist\n\nVerify CI green and release notes before tagging.",
+      "name": "Release Checklist v2"
+    },
+    "method": "PUT",
+    "path": "/v1/skills/00000000-0000-7000-8000-000000000212"
+  },
+  "response": {
+    "body": {
+      "auto_attach": false,
+      "content_md": "# Release Checklist\n\nVerify CI green and release notes before tagging.",
+      "content_sha256": "c354b01db2cf1bafcccbe6b8c9d8f28ee73f4166f1ee490821ed7318638d2725",
+      "created_at": "2026-11-11T12:00:00.656Z",
+      "created_by": "ada",
+      "description": "Pre-release verification steps.",
+      "id": "00000000-0000-7000-8000-000000000212",
+      "name": "Release Checklist v2",
+      "schema_version": 1,
+      "slug": "release-checklist",
+      "updated_at": "2026-11-11T12:00:00.656Z",
+      "updated_by": "ada",
+      "updated_by_name": "Ada Lovelace",
+      "version": 2
+    },
+    "headers": {
+      "seq": "3"
+    },
+    "status": 200
+  }
+}

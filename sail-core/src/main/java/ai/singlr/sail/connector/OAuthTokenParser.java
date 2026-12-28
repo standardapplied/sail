@@ -13,11 +13,13 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Parses OAuth 2.0 token responses and evaluates refresh expiry skew. */
 final class OAuthTokenParser {
 
   private static final Duration REFRESH_SKEW = Duration.ofSeconds(60);
+  private static final Pattern SAFE_ERROR_CODE = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
   private OAuthTokenParser() {}
 
@@ -28,7 +30,7 @@ final class OAuthTokenParser {
       Instant now) {
     var parsed = safeParseMap(res.body());
     if (res.status() < 200 || res.status() >= 300) {
-      var errCode = asNonBlankString(parsed.get("error"));
+      var errCode = sanitizeErrorCode(asNonBlankString(parsed.get("error")));
       var revoked =
           "invalid_grant".equals(errCode)
               || "invalid_token".equals(errCode)
@@ -37,13 +39,17 @@ final class OAuthTokenParser {
         throw new OAuthTokenClient.ReauthRequiredException(
             "OAuth refresh rejected by " + app.provider().wire() + ".");
       }
-      throw new IllegalStateException(
+      var msg =
           "OAuth token exchange failed for "
               + app.provider().wire()
               + " (HTTP "
               + res.status()
               + (errCode == null ? "" : ", " + errCode)
-              + ").");
+              + ").";
+      if (!isRefresh && res.status() >= 400 && res.status() < 500) {
+        throw new OAuthTokenClient.OAuthExchangeException(msg);
+      }
+      throw new IllegalStateException(msg);
     }
     var access = asNonBlankString(parsed.get("access_token"));
     if (access == null) {
@@ -85,6 +91,10 @@ final class OAuthTokenParser {
 
   static String asNonBlankString(Object raw) {
     return raw instanceof String s && !s.isBlank() ? s.trim() : null;
+  }
+
+  private static String sanitizeErrorCode(String raw) {
+    return raw != null && SAFE_ERROR_CODE.matcher(raw).matches() ? raw : null;
   }
 
   private static long parseExpiresIn(Object raw) {

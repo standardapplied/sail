@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "kind": "cloud_incus",
+      "name": "unauthorized-cloud"
+    },
+    "method": "POST",
+    "path": "/v1/runners/enroll"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Ask an admin to do it.",
+        "code": "forbidden_admin_only",
+        "field_errors": [],
+        "message": "Only an admin may manage people."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000197/setup"
+  },
+  "response": {
+    "body": {
+      "agents": [
+        {
+          "agent": "claude-code",
+          "approval_policy": "ask_outbound",
+          "budget_cents": 500,
+          "channel_id": "00000000-0000-7000-8000-000000000197",
+          "created_at": "2026-11-11T12:00:00.656Z",
+          "created_by": "fde_00000000000000000000000000000002",
+          "description": "",
+          "enabled": true,
+          "has_webhook_secret": false,
+          "id": "00000000-0000-7000-8000-000000000207",
+          "name": "Bob Ops",
+          "owner_id": "fde_00000000000000000000000000000002",
+          "prompt": "Check ops.",
+          "slug": "bob-ops",
+          "thread_mode": "new_thread",
+          "timezone": "UTC",
+          "trigger_kind": "manual",
+          "updated_at": "2026-11-11T12:00:00.656Z"
+        },
+        {
+          "agent": "claude-code",
+          "approval_policy": "ask_all",
+          "budget_cents": 600,
+          "channel_id": "00000000-0000-7000-8000-000000000197",
+          "created_at": "2026-11-11T12:00:00.656Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "daily_budget_cents": 3000,
+          "description": "Updated weekday ops triage digest.",
+          "enabled": true,
+          "has_webhook_secret": false,
+          "id": "00000000-0000-7000-8000-000000000200",
+          "instructions_md": "Lead with P1 customer outages, then P2 regressions.",
+          "model": "claude-opus-4-6",
+          "name": "Ops Morning Triage",
+          "next_run_at": "2026-11-11T13:30:00.000Z",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "prompt": "Summarize open #ops threads and flag stalled P1 items.",
+          "runtime_kind": "helios",
+          "schedule_cron": "30 8 * * 1-5",
+          "slug": "morning-triage",
+          "thread_id": "00000000-0000-7000-8000-000000000201",
+          "thread_mode": "reuse_thread",
+          "timezone": "America/New_York",
+          "trigger_kind": "schedule",
+          "triggers": [
+            {
+              "created_at": "2026-11-11T12:00:00.656Z",
+              "enabled": false,
+              "id": "00000000-0000-7000-8000-000000000202",
+              "kind": "schedule",
+              "routine_id": "00000000-0000-7000-8000-000000000200",
+              "schedule_cron": "0 18 * * 5",
+              "timezone": "UTC",
+              "updated_at": "2026-11-11T12:00:00.656Z"
+            },
+            {
+              "created_at": "2026-11-11T12:00:00.656Z",
+              "enabled": true,
+              "event_channel_id": "00000000-0000-7000-8000-000000000197",
+              "event_stage": "in_review",
+              "event_type": "task.changed",
+              "id": "00000000-0000-7000-8000-000000000203",
+              "kind": "event",
+              "routine_id": "00000000-0000-7000-8000-000000000200",
+              "updated_at": "2026-11-11T12:00:00.656Z"
+            },
+            {
+              "created_at": "2026-11-11T12:00:00.656Z",
+              "enabled": true,
+              "has_webhook_secret": true,
+              "id": "00000000-0000-7000-8000-000000000204",
+              "kind": "webhook",
+              "routine_id": "00000000-0000-7000-8000-000000000200",
+              "updated_at": "2026-11-11T12:00:00.656Z"
+            }
+          ],
+          "updated_at": "2026-11-11T12:00:00.656Z"
+        }
+      ],
+      "auto_attached_skills": [
+        {
+          "auto_attach": true,
+          "content_md": "# Style\n\nKeep updates short.",
+          "content_sha256": "d45f9be00dcd17e13ffcc35d119e4b7029d993d7f894044272e045462cbd9a2c",
+          "created_at": "2026-11-11T12:00:00.656Z",
+          "created_by": "ada",
+          "description": "Auto-attached writing style.",
+          "id": "00000000-0000-7000-8000-000000000209",
+          "name": "Company Style",
+          "slug": "company-style",
+          "updated_at": "2026-11-11T12:00:00.656Z",
+          "updated_by": "ada",
+          "updated_by_name": "Ada Lovelace",
+          "version": 1
+        }
+      ],
+      "channel_id": "00000000-0000-7000-8000-000000000197",
+      "connectors": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000197",
+          "config": {
+            "allowed_hosts": [
+              "api.pagerduty.com"
+            ],
+            "auth_header": "Authorization",
+            "auth_scheme": "Bearer"
+          },
+          "created_at": "2026-11-11T12:00:00.656Z",
+          "created_by": "ada",
+          "credential_keys": [
+            "token"
+          ],
+          "id": "00000000-0000-7000-8000-000000000210",
+          "name": "Ops PagerDuty",
+          "provider": "http_api",
+          "scope": "channel",
+          "scopes": [],
+          "slug": "pagerduty",
+          "status": "connected",
+          "tool_policies": {},
+          "updated_at": "2026-11-11T12:00:00.656Z",
+          "updated_by": "ada"
+        }
+      ],
+      "environment": {
+        "agents_found": [
+          "claude-code",
+          "codex",
+          "antigravity"
+        ],
+        "changed": {
+          "at": "2026-11-11T09:00:00.656Z",
+          "by": "fde_00000000000000000000000000000001"
+        },
+        "channel_id": "00000000-0000-7000-8000-000000000197",
+        "computer": {
+          "cpu": 2,
+          "disk": "30GB",
+          "memory": "4GB"
+        },
+        "may": {
+          "change": true,
+          "set_up": false,
+          "template": true
+        },
+        "repositories": [
+          {
+            "path": "ops",
+            "url": "https://github.com/acme/ops.git"
+          }
+        ],
+        "set_up": true,
+        "tag": "9dbe53cdf668",
+        "template": {
+          "stale": false,
+          "state": "unavailable"
+        }
+      },
+      "schema_version": 1,
+      "skills": [
+        {
+          "attached_at": "2026-11-11T12:00:00.656Z",
+          "attached_by": "fde_00000000000000000000000000000001",
+          "auto_attach": false,
+          "content_md": "# Incident Runbook\n\nPage on-call within 5 minutes.",
+          "content_sha256": "b4148ae2441d54ea563ff3260f840938ce935f371de0c718df5a67c9ec3cf07f",
+          "created_at": "2026-11-11T12:00:00.656Z",
+          "created_by": "ada",
+          "description": "Escalation checklist.",
+          "id": "00000000-0000-7000-8000-000000000208",
+          "name": "Incident Runbook",
+          "slug": "incident-runbook",
+          "updated_at": "2026-11-11T12:00:00.656Z",
+          "updated_by": "ada",
+          "updated_by_name": "Ada Lovelace",
+          "version": 1
+        }
+      ],
+      "template": "ops-box"
+    },
+    "headers": {
+      "seq": "35"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "event_type": "channel.deleted",
+      "kind": "event"
+    },
+    "method": "POST",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000200/triggers"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "event_type must be \"thread.added\" or \"task.changed\"."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

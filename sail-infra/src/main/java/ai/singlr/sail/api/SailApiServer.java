@@ -9,8 +9,10 @@ import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.connector.ConnectorHealthChecker;
 import ai.singlr.sail.connector.ConnectorRouter;
 import ai.singlr.sail.connector.ConnectorStore;
+import ai.singlr.sail.connector.CustomMcpConnectorProvider;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.routine.RoutineGrantStore;
@@ -82,7 +84,17 @@ public final class SailApiServer implements AutoCloseable {
       ConnectorStore store,
       OAuthTokenClient oauthClient,
       PendingOAuthStore pendingOAuth,
-      String defaultOrigin) {
+      String defaultOrigin,
+      ConnectorHealthChecker healthChecker) {
+
+    public Connectors(
+        OAuthAppStore oauthApps,
+        ConnectorStore store,
+        OAuthTokenClient oauthClient,
+        PendingOAuthStore pendingOAuth,
+        String defaultOrigin) {
+      this(oauthApps, store, oauthClient, pendingOAuth, defaultOrigin, null);
+    }
 
     public Connectors {
       Objects.requireNonNull(oauthApps, "oauthApps");
@@ -92,7 +104,12 @@ public final class SailApiServer implements AutoCloseable {
     }
 
     public Connectors withDefaultOrigin(String origin) {
-      return new Connectors(oauthApps, store, oauthClient, pendingOAuth, origin);
+      return new Connectors(oauthApps, store, oauthClient, pendingOAuth, origin, healthChecker);
+    }
+
+    public Connectors withHealthChecker(ConnectorHealthChecker customHealthChecker) {
+      return new Connectors(
+          oauthApps, store, oauthClient, pendingOAuth, defaultOrigin, customHealthChecker);
     }
 
     public static Connectors open(MessagingRouter.Stores stores) {
@@ -102,6 +119,7 @@ public final class SailApiServer implements AutoCloseable {
           new ConnectorStore(stores.db(), secrets, stores.clock()),
           new OAuthTokenClient(stores.clock()),
           new PendingOAuthStore(stores.clock()),
+          null,
           null);
     }
   }
@@ -369,6 +387,15 @@ public final class SailApiServer implements AutoCloseable {
               mounted.stores().fdes(), auto.skills(), mounted.stores().db(), auth, rateLimits);
       var connectorDeps =
           auto.connectors() != null ? auto.connectors() : Connectors.open(mounted.stores());
+      var healthChecker =
+          connectorDeps.healthChecker() != null
+              ? connectorDeps.healthChecker()
+              : new ConnectorHealthChecker(
+                  connectorDeps.store(),
+                  connectorDeps.oauthApps(),
+                  connectorDeps.oauthClient(),
+                  new CustomMcpConnectorProvider(),
+                  mounted.stores().clock());
       var connectorsRouter =
           new ConnectorsRouter(
               mounted.stores().fdes(),
@@ -377,6 +404,7 @@ public final class SailApiServer implements AutoCloseable {
               connectorDeps.oauthClient(),
               connectorDeps.pendingOAuth(),
               connectorDeps.defaultOrigin(),
+              healthChecker,
               auth,
               rateLimits);
       var routineRunner =
@@ -408,6 +436,9 @@ public final class SailApiServer implements AutoCloseable {
               auto.traces(),
               auth,
               rateLimits);
+      var channelSetup =
+          new ChannelSetupEndpoints(
+              mounted.stores(), mounted.environments(), auto.skills(), connectorDeps.store());
       var messagingRouter =
           new MessagingRouter(
               mounted.stores(),
@@ -420,9 +451,13 @@ public final class SailApiServer implements AutoCloseable {
               rateLimits,
               exchange -> {
                 var delegated = capabilities.tryDispatchAuthenticated(exchange);
+                if (delegated != null) {
+                  return delegated;
+                }
+                delegated = connectorsRouter.tryDispatchAuthenticated(exchange);
                 return delegated != null
                     ? delegated
-                    : connectorsRouter.tryDispatchAuthenticated(exchange);
+                    : channelSetup.tryDispatchAuthenticated(exchange);
               });
       var artifactStore =
           new ArtifactStore(
@@ -486,6 +521,7 @@ public final class SailApiServer implements AutoCloseable {
           connectorsRouter,
           streamHandler,
           apiRouter);
+      tables.add(channelSetup);
     } else {
       streamHandler = null;
       messagingRouter = null;
