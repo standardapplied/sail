@@ -52,7 +52,7 @@ struct HomeTileView: View {
         .contentShape(shape)
     }
 
-    /// The glyph, in ink where the tile wants the person (its name strong and its ground filled say it too; no dot does).
+    /// The glyph, in ink where the tile wants the person (its ground filled says it too; no dot does, and its name keeps the regular weight).
     private var mark: some View {
         let ink = lit ? Color(look.text) : Color(look.textSecondary)
         return Image(systemName: Self.symbol(tile).rawValue).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
@@ -61,7 +61,7 @@ struct HomeTileView: View {
 
     private var name: some View {
         Text(HomeWords.title(of: tile))
-            .sailText(lit ? .small.weighted(.semibold) : .small.weighted(.medium))
+            .sailText(.small)
             .foregroundStyle(Color(look.text))
             .padding(.top, Look.Space.s)
     }
