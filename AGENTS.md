@@ -324,6 +324,7 @@ blocks and character literals). `CiRulesTest` holds each rule to an offending an
 | `parameters` | not yet | A `func` or `subscript` takes at most 6 parameters | Swift under `clients/`; an `init`, which takes its type's stored properties |
 | `nesting` | not yet | A function's body nests at most 4 blocks deep | Swift under `clients/` |
 | `file-lines` | not yet | A file is at most 800 code lines | Swift under `clients/` |
+| `touch` | not yet | On the phone a row's or a tile's press and every shadow are `SailTouchLook`'s: no type or extension conforming to `ButtonStyle` or `PrimitiveButtonStyle` (single- or multi-line, including generics and extensions) and no SwiftUI `.shadow(` modifier. What it cannot see: an unqualified `shadow(` inside an `extension View` and a `.shadow` whose `(` starts on a later line | `clients/SailPhone/Sources/` outside `clients/SailPhone/Sources/SailTouchLook/` (demo targets included) |
 
 What a script cannot decide, a reviewer holds to the same sentences: a bare number used as a
 size or a spacing in frame arithmetic or an anchor; a view that styles a primitive it did not
