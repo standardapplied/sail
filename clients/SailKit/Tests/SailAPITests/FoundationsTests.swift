@@ -80,7 +80,9 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         let body = try await served("runners").send(.runners)
         #expect(body.runners == [
             CompanyRunner(id: "run_00000000000070008000000000000001", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.offline), activeComputers: 0, maxComputers: 16, os: "", arch: ""),
-            CompanyRunner(id: "run_00000000000070008000000000000002", name: "ada-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, os: "", arch: ""),
+            CompanyRunner(id: "run_00000000000070008000000000000002", name: "ada-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, os: "", arch: "",
+                ownerID: "fde_00000000000000000000000000000001"
+            ),
         ])
         #expect(try await served("runners-empty").send(.runners).runners.isEmpty)
         let told = try #require(try Goldens.object("wire/stream-runner-changed.json")["data"] as? [String: Any])

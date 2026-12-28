@@ -16,7 +16,7 @@ public enum FoundationWords {
     public static let overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"
     /// A connector whose grant lapsed: it needs the person, and why, as a state (its Sign in again comes with its own slice).
-    public static let needsYou = "Needs you", signInEnded = "Its sign-in ended"
+    public static let needsYou = "Needs you", signInEnded = "Its sign-in ended", disabled = "Disabled"
     public static let running = "Agents are running", findSkill = "Find a skill"
     public static let noCompute = "No machines yet", noSkills = "No skills yet", noConnectors = "No connectors yet"
     public static let noComputeSaid = "Cloud servers and your Macs that run the work show here."
@@ -79,6 +79,7 @@ public enum FoundationWords {
         switch status {
         case .known(.connected): nil
         case .known(.needsReauth): needsYou
+        case .known(.disabled): disabled
         case let .unknown(word): told(word)
         }
     }

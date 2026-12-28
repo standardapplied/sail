@@ -61,6 +61,27 @@ private func sent(_ name: String, _ key: String) throws -> String {
     try #require(try json(try recorded(name).requestBody)?[key] as? String)
 }
 
+/// What a route that answers nothing (a 204) wrote back: nothing.
+private func answeredNothing(_: NoContent) -> Data {
+    Data()
+}
+
+/// The credentials the recorded request `name` sent: the golden's placeholders, read from it so no credential is written here.
+private func credentials(_ name: String) throws -> [String: String] {
+    try #require(try json(try recorded(name).requestBody)?["credentials"] as? [String: String])
+}
+
+/// The state and code the recorded request `name` ended a sign-in with: the golden's placeholders, read from it.
+private func completion(_ name: String) throws -> OAuthCompletion {
+    OAuthCompletion(state: try sent(name, "state"), code: try sent(name, "code"))
+}
+
+/// The recorded connectors (WIRE.md AE5): the channel one was made in; the MCP server's, changed and deleted; the person's own; the
+/// HTTP API tested; the Google Workspace one signed in to again.
+private let connectedChannel = "00000000-0000-7000-8000-000000000094"
+private let (mcpConnector, ownConnector) = ("00000000-0000-7000-8000-000000000214", "00000000-0000-7000-8000-000000000217")
+private let (testedConnector, signedInConnector) = ("00000000-0000-7000-8000-000000000215", "00000000-0000-7000-8000-000000000216")
+
 private let withWeb = EnvironmentChange(repositories: [.init(url: "https://github.com/acme/app.git", path: "app"), .init(url: "https://github.com/acme/web.git", path: "web")])
 private let recordedSince = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")) ?? .distantPast
 /// The routine whose quiet runs were recorded (WIRE.md 4v, K3g).
@@ -254,6 +275,60 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
     "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 4))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
+    "plugins-catalog": { try wrote(try await $0.send(.pluginCatalog)) },
+    "me-connectors": { try wrote(try await $0.send(.personalConnectors)) },
+    "connector-company-created": {
+        let config = ConnectorConfig(allowedHosts: ["api.stripe.com"], authHeader: "Authorization", authScheme: "Bearer")
+        let create = ConnectorCreate(slug: "stripe", name: "Company Stripe", provider: .httpAPI, config: config, credentials: try credentials("connector-company-created"), toolPolicies: ["request:write": .askInbox])
+        return try wrote(try await $0.send(try .createConnector(create, personal: false)))
+    },
+    "connector-channel-created": {
+        let create = ConnectorCreate(
+            channel: connectedChannel, slug: "linear", name: "Ops Linear", provider: .httpAPI, config: ConnectorConfig(allowedHosts: ["api.linear.app"]),
+            credentials: try credentials("connector-channel-created")
+        )
+        return try wrote(try await $0.send(try .createConnector(create, personal: false)))
+    },
+    "connector-personal-created": {
+        let create = ConnectorCreate(slug: "github", name: "Bob GitHub", provider: .httpAPI, config: ConnectorConfig(allowedHosts: ["api.github.com"]), credentials: try credentials("connector-personal-created"))
+        return try wrote(try await $0.send(try .createConnector(create, personal: true)))
+    },
+    "connector-mcp-created": {
+        let create = ConnectorCreate(
+            slug: "linear-mcp", name: "Linear MCP", provider: .customMCP, config: ConnectorConfig(url: "https://mcp.linear.app/sse"), credentials: try credentials("connector-mcp-created"),
+            toolPolicies: ["create_*": .askInbox, "list_*": .auto]
+        )
+        return try wrote(try await $0.send(try .createConnector(create, personal: false)))
+    },
+    "connector-updated": {
+        let change = ConnectorChange(name: "Linear Issues MCP", toolPolicies: ["delete_*": .deny, "list_*": .auto])
+        return try wrote(try await $0.send(try .changeConnector(mcpConnector, change, personal: false)))
+    },
+    "me-connector-updated": {
+        let change = ConnectorChange(name: "Bob Personal API", toolPolicies: ["request:read": .auto])
+        return try wrote(try await $0.send(try .changeConnector(ownConnector, change, personal: true)))
+    },
+    "connector-deleted": { try answeredNothing(try await $0.send(.deleteConnector(mcpConnector, personal: false))) },
+    "me-connector-deleted": { try answeredNothing(try await $0.send(.deleteConnector(ownConnector, personal: true))) },
+    "connector-tested-ok": { try wrote(try await $0.send(.testConnector(testedConnector, personal: false))) },
+    "connector-tested-failed": { try wrote(try await $0.send(.testConnector(testedConnector, personal: false))) },
+    "connector-oauth-apps": { try wrote(try await $0.send(.oauthApps)) },
+    "connector-oauth-apps-empty": { try wrote(try await $0.send(.oauthApps)) },
+    "connector-oauth-app-put": {
+        let change = OAuthAppChange(clientID: "sail-google-client-id", clientSecret: try sent("connector-oauth-app-put", "client_secret"), redirectBaseURL: "https://sail.example.com")
+        return try wrote(try await $0.send(try .setOAuthApp(.googleWorkspace, change)))
+    },
+    "connector-oauth-app-deleted": { try answeredNothing(try await $0.send(.deleteOAuthApp(.googleWorkspace))) },
+    "connector-oauth-start-native": {
+        try wrote(try await $0.send(try .startOAuth(.new(.googleWorkspace, slug: "google-main", name: "Company Google Workspace"), personal: false)))
+    },
+    "connector-oauth-reauth-start-native": { try wrote(try await $0.send(try .startOAuth(.again(signedInConnector, provider: .googleWorkspace), personal: false))) },
+    "me-connector-oauth-start-native": { try wrote(try await $0.send(try .startOAuth(.new(.googleWorkspace, slug: "my-google", name: "Bob Google"), personal: true))) },
+    "connector-oauth-complete": { try wrote(try await $0.send(try .completeOAuth(try completion("connector-oauth-complete"), personal: false))) },
+    "runners-with-local": { try wrote(try await $0.send(.runners)) },
+    "runner-enrolled-cloud": { try wrote(try await $0.send(try .enrollRunner(RunnerEnroll(name: "hetzner-eu-2", kind: .cloud, maxComputers: 16)))) },
+    "runner-enrolled-mac": { try wrote(try await $0.send(try .enrollRunner(RunnerEnroll(name: "Bob MacBook Pro", kind: .mac, maxComputers: 4)))) },
+    "runner-deleted": { try answeredNothing(try await $0.send(.revokeRunner("run_00000000000070008000000000000010"))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
@@ -280,11 +355,19 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
     "skills": ("skills", ["content_sha256", "created_by", "created_at"]),
-    "runners": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
-    "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
+    "runners": ("runners", ["capabilities_json", "created_by", "created_at"]),
+    "runners-draining": ("runners", ["capabilities_json", "created_by", "created_at"]),
+    "runners-with-local": ("runners", ["capabilities_json"]),
+    "plugins-catalog": ("plugins", ["installed_connectors"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
-    "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
     "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
+]
+
+/// The keys of an object inside an answer this client does not keep, by the golden's name and their paths: what Configure does not say
+/// of an enrolled machine.
+private let unkeptAt: [String: [[String]]] = [
+    "runner-enrolled-cloud": [["runner", "capabilities_json"], ["runner", "created_by"], ["runner", "created_at"]],
+    "runner-enrolled-mac": [["runner", "capabilities_json"], ["runner", "created_by"], ["runner", "created_at"]],
 ]
 
 /// What neither Configure nor the Agents page says of a routine.
@@ -296,8 +379,9 @@ private let unkeptOfARoutine = [
 /// replaced in both apps (GREENFIELD-UNIFICATION, Wave 1) and which the server deletes in its Slice C, these goldens with it.
 private let retired: Set<String> = ["integrations", "integrations-empty"]
 
-/// Every recorded answer carries a `Seq` header (S4 cleared `routine-runs-quiet`).
-private let unsequenced: Set<String> = []
+/// Every recorded answer carries a `Seq` header (S4 cleared `routine-runs-quiet`), but a native sign-in's start, which writes nothing
+/// and is told by no stream (WIRE.md AE5: its state lives ten minutes in the server's memory).
+private let unsequenced: Set<String> = ["connector-oauth-start-native", "connector-oauth-reauth-start-native", "me-connector-oauth-start-native"]
 
 /// `exchange` with `keys` taken out of each object of its answer's `list`.
 private func dropping(_ keys: [String], inEachOf list: String, from exchange: Exchange) throws -> Exchange {
@@ -373,7 +457,15 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     }),
     "refusal-agent-sign-in-code-timed-out": (.signInTimedOut, {
         _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedSlow, code: try sent("refusal-agent-sign-in-code-timed-out", "code")))
+    }),    "refusal-connector-not-admin": (.forbiddenAdminOnly, {
+        let create = ConnectorCreate(slug: "bob-org", name: "Bob Org", provider: .httpAPI, config: ConnectorConfig(allowedHosts: ["api.example.com"]), credentials: try credentials("refusal-connector-not-admin"))
+        _ = try await $0.send(try .createConnector(create, personal: false))
     }),
+    "refusal-connector-oauth-not-configured": (.notFound, { _ = try await $0.send(try .startOAuth(.new(.googleWorkspace), personal: false)) }),
+    "refusal-connector-oauth-state-expired": (.notFound, { _ = try await $0.send(try .completeOAuth(try completion("refusal-connector-oauth-state-expired"), personal: false)) }),
+    "refusal-connector-oauth-provider-refused": (.invalidRequest, { _ = try await $0.send(try .completeOAuth(try completion("refusal-connector-oauth-provider-refused"), personal: false)) }),
+    "refusal-runner-enroll-not-admin": (.forbiddenAdminOnly, { _ = try await $0.send(try .enrollRunner(RunnerEnroll(name: "unauthorized-cloud", kind: .cloud))) }),
+    "refusal-runner-delete-not-found": (.notFound, { _ = try await $0.send(.revokeRunner("run_00000000000070008000000000000099")) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {
@@ -437,6 +529,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(envelope["schema_version"] as? Int == 1)
         var kept = try (unkept[name] ?? []).reduce(try exchange.altered(at: ["schema_version"], to: nil)) { try $0.altered(at: [$1], to: nil) }
         if let each = unkeptInEach[name] { kept = try dropping(each.keys, inEachOf: each.list, from: kept) }
+        kept = try (unkeptAt[name] ?? []).reduce(kept) { (held: Exchange, path: [String]) throws -> Exchange in try held.altered(at: path.map { $0 as any JSONPathStep }, to: nil) }
         #expect(try json(answer) == json(kept.body), "\(name) holds a key this client drops")
     }
 
