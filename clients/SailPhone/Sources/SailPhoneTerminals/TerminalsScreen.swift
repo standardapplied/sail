@@ -152,27 +152,26 @@ struct TerminalList: View {
     private func rows(_ model: CloudTerminalsModel) -> some View {
         List {
             ForEach(model.groups) { group in
-                Section {
-                    ForEach(group.rows) { row in
-                        Button { open(row.id) } label: { TerminalRow(row: row) }
-                            .buttonStyle(.row(rest: chosen(row) ? .chosen : .bare, id: "terminal-row-" + row.session))
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color(look.ground))
-                            .listRowSeparator(.hidden)
-                            .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
-                                    .tint(Color(look.error))
-                            }
-                            .contextMenu {
-                                Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
-                            }
-                    }
-                } header: {
-                    SandboxHead(group: group).listRowInsets(EdgeInsets())
+                SandboxHead(group: group)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color(look.ground))
+                    .listRowSeparator(.hidden)
+                ForEach(group.rows) { row in
+                    Button { open(row.id) } label: { TerminalRow(row: row) }
+                        .buttonStyle(.row(rest: chosen(row) ? .chosen : .bare, id: "terminal-row-" + row.session))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color(look.ground))
+                        .listRowSeparator(.hidden)
+                        .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                                .tint(Color(look.error))
+                        }
+                        .contextMenu {
+                            Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", systemImage: "pencil") }
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                        }
                 }
-                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.plain)
