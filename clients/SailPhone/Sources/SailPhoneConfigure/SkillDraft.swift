@@ -48,7 +48,7 @@ final class SkillDraft {
     private(set) var key: SkillKey
     var form: SkillForm
     /// The text page's editor, made as it first opens and kept with the draft.
-    @ObservationIgnored var editing: MarkdownEditing?
+    var editing: MarkdownEditing?
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private var listening: Subscription?
 

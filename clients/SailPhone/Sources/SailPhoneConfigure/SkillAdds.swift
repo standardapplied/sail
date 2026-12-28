@@ -49,20 +49,38 @@ struct SkillAddButton: View {
 }
 
 /// A skill's text page with its draft: the one its page keeps, or, opened before its page made one, one made once the skill is held.
+/// It holds the skills while it shows, so the skill is read where its page did not read it first.
 struct SkillTextPage: View {
     let page: SkillPage
     let drafts: SkillDrafts
     let session: PhoneSession
     let person: String
     let standing: @MainActor () -> AgentsStanding
+    @State private var holds: ConfigureHolds
+    @Environment(\.look) private var look
+
+    init(page: SkillPage, drafts: SkillDrafts, session: PhoneSession, person: String, standing: @escaping @MainActor () -> AgentsStanding) {
+        self.page = page
+        self.drafts = drafts
+        self.session = session
+        self.person = person
+        self.standing = standing
+        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: ConfigurePanelModel.Page.skills.foundations))
+    }
 
     var body: some View {
         Watching(session, .skills) { _ in
             if let draft = drafts.keptOrMade(page, session: session, standing: standing()) {
                 SkillTextScreen(draft: draft, person: person)
             } else {
-                ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.skills))
+                VStack(spacing: 0) {
+                    ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.skills))
+                    Spacer()
+                }
+                .background(Color(look.ground).ignoresSafeArea())
             }
         }
+        .onAppear { holds.appear() }
+        .onDisappear { holds.disappear() }
     }
 }
