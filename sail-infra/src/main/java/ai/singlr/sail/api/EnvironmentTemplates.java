@@ -122,6 +122,11 @@ final class EnvironmentTemplates {
     return Optional.ofNullable(known.get(project)).map(Known::status);
   }
 
+  /** Whether {@code project} has been observed by a prior template read. */
+  boolean isKnown(String project) {
+    return known.containsKey(project);
+  }
+
   /** The current version of {@code project}'s template as last read, or empty when none. */
   Optional<String> currentVersion(String project) {
     return status(project)

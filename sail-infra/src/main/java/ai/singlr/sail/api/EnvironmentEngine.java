@@ -163,11 +163,18 @@ final class EnvironmentEngine {
   }
 
   void pass() {
-    var definitions =
-        templateStore.list().value().stream().map(TemplateStore.Record::definition).toList();
-    templates.read(definitions);
     var defaultSlug =
         DefaultCompanyTemplate.currentProject(store).orElse(DefaultCompanyTemplate.PROJECT);
+    var definitions =
+        templateStore.list().value().stream()
+            .filter(
+                rec ->
+                    !rec.channelIds().isEmpty()
+                        || rec.slug().equals(defaultSlug)
+                        || templates.isKnown(rec.slug()))
+            .map(TemplateStore.Record::definition)
+            .toList();
+    templates.read(definitions);
     for (var definition : definitions) {
       var slug = definition.name();
       try {
