@@ -15,7 +15,12 @@
     "body": {
       "error": {
         "code": "conflict",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "slug",
+            "message": "Routine slug 'morning-triage' already exists."
+          }
+        ],
         "message": "Routine slug 'morning-triage' already exists."
       },
       "schema_version": 1

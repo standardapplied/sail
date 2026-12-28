@@ -12,7 +12,12 @@
     "body": {
       "error": {
         "code": "conflict",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "slug",
+            "message": "Skill slug 'release-checklist' already exists."
+          }
+        ],
         "message": "Skill slug 'release-checklist' already exists."
       },
       "schema_version": 1

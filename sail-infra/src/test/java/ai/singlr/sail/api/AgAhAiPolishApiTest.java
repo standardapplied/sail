@@ -461,13 +461,23 @@ class AgAhAiPolishApiTest {
       var companyAgents = (List<?>) agentsList.get("company_agents");
       assertEquals("ops", ((Map<?, ?>) companyAgents.getFirst()).get("channel_name"));
 
+      var badCronAlias =
+          fixture.send(
+              "PUT",
+              "/v1/routines/" + routineId,
+              ada.token(),
+              Map.of("schedule_cron", "0 9 * * *", "cron_expr", "0 10 * * *"));
+      assertEquals(422, badCronAlias.statusCode(), badCronAlias.body());
+
       var clearBudgetBody = new LinkedHashMap<String, Object>();
       clearBudgetBody.put("budget_cents", null);
+      clearBudgetBody.put("daily_budget_cents", null);
       clearBudgetBody.put("expected_updated_at", created.get("updated_at"));
       var cleared = fixture.send("PUT", "/v1/routines/" + routineId, ada.token(), clearBudgetBody);
       assertEquals(200, cleared.statusCode(), cleared.body());
       var clearedMap = YamlUtil.parseMap(cleared.body());
       assertEquals(0L, ((Number) clearedMap.get("budget_cents")).longValue());
+      assertNull(clearedMap.get("daily_budget_cents"));
       assertNotEquals(created.get("updated_at"), clearedMap.get("updated_at"));
 
       var staleNoOp =
@@ -719,6 +729,17 @@ class AgAhAiPolishApiTest {
               .send("PUT", "/v1/skills/" + skillId, ada.token(), Map.of("name", "E"), "\"0\"")
               .statusCode(),
           "zero If-Match version must be rejected");
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/skills/" + skillId,
+                  ada.token(),
+                  Map.of("name", "E"),
+                  "\"99999999999999999999\"")
+              .statusCode(),
+          "overflow If-Match version must be rejected");
       assertEquals(
           422,
           fixture
