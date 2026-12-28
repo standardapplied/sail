@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 class CommandsUseTheSeamTest {
   private static final Set<String> ALLOWED =
-      Set.of("MigrateCommand", "ServerStartCommand", "FdeCommand");
+      Set.of("MigrateCommand", "ServerStartCommand", "FdeCommand", "SandboxAdoptCommand");
 
   @Test
   void commandsUseOperationsInsteadOfOpeningStores() throws Exception {

@@ -228,7 +228,18 @@ class SwitchStoreTest {
     assertEquals(0L, thread.lastReadSeq(), "the note is news to its owner");
     assertEquals(
         new ThreadStore.Computer(
-            "app", "try", ComputerStore.State.STOPPED, null, AT, true, null, null, null, null, 0),
+            "app",
+            "try",
+            ComputerStore.State.STOPPED,
+            null,
+            AT,
+            true,
+            null,
+            null,
+            null,
+            null,
+            0,
+            false),
         thread.computer());
     var note = new ThreadMessages(db, new StreamLog(db, StreamLog.Listener.NONE));
     var page = note.messages(bob, converted.threadId(), null, 50).value().messages();

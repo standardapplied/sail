@@ -112,80 +112,15 @@ final class ThreadComputers {
   }
 
   /**
-   * Caller {@code personId}'s own running thread computers (filtered from {@code active}) paired
-   * with their thread state and live terminal sessions on the terminal host (agent and shell
-   * sessions alike, newest first; empty session list when no terminal door is offered).
+   * Caller {@code personId}'s own present thread sandboxes ({@code running}, {@code starting}, and
+   * {@code stopped}, filtered from {@code active}) paired with their thread state and live terminal
+   * sessions on the terminal host ({@code []} for starting/stopped sandboxes, newest first; pinned
+   * {@code keep_alive} workspaces first, then live before stopped).
    */
   Positioned<List<Map<String, Object>>> terminals(
       String personId, String credential, Positioned<List<ThreadStore.ActiveThread>> active) {
-    var owned =
-        active.value().stream()
-            .filter(
-                entry -> {
-                  var thread = entry.thread();
-                  return thread.ownerId().equals(personId)
-                      && thread.computer() != null
-                      && thread.computer().state() == ComputerStore.State.RUNNING;
-                })
-            .sorted(
-                (a, b) -> {
-                  var cmp = b.thread().computer().since().compareTo(a.thread().computer().since());
-                  return cmp != 0 ? cmp : a.thread().id().compareTo(b.thread().id());
-                })
-            .toList();
-    if (owned.isEmpty()) {
-      return new Positioned<>(List.of(), active.seq());
-    }
-    var handle = handleOf(personId);
-    var allSessions = terminal.map(door -> door.allSessions(credential)).orElse(List.of());
-    var titlesByThread =
-        sessionTitles.titlesForThreads(owned.stream().map(e -> e.thread().id()).toList());
-    var items =
-        owned.stream()
-            .map(
-                activeThread -> {
-                  var thread = activeThread.thread();
-                  var computer = thread.computer();
-                  var entry = new LinkedHashMap<String, Object>();
-                  entry.put("thread_id", thread.id());
-                  entry.put("channel_id", thread.channelId());
-                  entry.put("title", thread.title());
-                  entry.put(
-                      "thread_state",
-                      MessagingObjects.threadState(
-                          thread, personId, activeThread.channelAgentsPaused()));
-                  entry.put("computer", Map.of("state", computer.state().wire()));
-                  var threadTitles = titlesByThread.getOrDefault(thread.id(), Map.of());
-                  List<Map<String, Object>> sessions;
-                  if (computer.runnerId() != null) {
-                    if (remote.hasRunner(computer.runnerId())) {
-                      remote.enforceRunnerAccess(computer.runnerId(), thread.ownerId(), personId);
-                      var remoteListed =
-                          remote.listSessions(
-                              computer.runnerId(),
-                              handle,
-                              computer.project(),
-                              computer.workspace());
-                      sessions =
-                          WorkspaceSessionsResponse.Session.threadSessions(
-                              remoteListed, handle, threadTitles);
-                    } else {
-                      sessions = List.of();
-                    }
-                  } else {
-                    sessions =
-                        WorkspaceSessionsResponse.Session.threadSessionsFor(
-                            allSessions,
-                            computer.project(),
-                            computer.workspace(),
-                            handle,
-                            threadTitles);
-                  }
-                  entry.put("sessions", sessions);
-                  return (Map<String, Object>) entry;
-                })
-            .toList();
-    return new Positioned<>(items, active.seq());
+    return TerminalListings.list(
+        personId, handleOf(personId), credential, active, terminal, remote, sessionTitles);
   }
 
   /**

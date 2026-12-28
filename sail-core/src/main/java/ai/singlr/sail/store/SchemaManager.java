@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1054;
+  public static final int CURRENT_VERSION = 1055;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2212,7 +2212,17 @@ public final class SchemaManager {
                       + " ON routine_channel_grants(routine_id, created_at DESC, id DESC)")),
           new Migration(
               1054,
-              List.of("ALTER TABLE threads ADD COLUMN auto_title INTEGER NOT NULL DEFAULT 0")));
+              List.of("ALTER TABLE threads ADD COLUMN auto_title INTEGER NOT NULL DEFAULT 0")),
+          new Migration(
+              1055,
+              List.of(
+                  "ALTER TABLE thread_computers ADD COLUMN keep_alive INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (keep_alive IN (0, 1))",
+                  "ALTER TABLE thread_computers ADD COLUMN pin_local INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (pin_local IN (0, 1))",
+                  "CREATE INDEX idx_thread_computers_present"
+                      + " ON thread_computers(state, thread_id)"
+                      + " WHERE state IN ('starting', 'running', 'stopped')")));
 
   private final Sqlite db;
 

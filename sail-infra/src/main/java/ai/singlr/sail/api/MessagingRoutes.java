@@ -129,6 +129,7 @@ final class MessagingRoutes {
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),
         route(GET, THREAD + "/steps/{message}", membership, endpoints::steps),
         route(GET, THREAD + "/computer", membership, computer::computer),
+        route(PATCH, THREAD + "/computer", writes, computer::updateComputer),
         route(POST, THREAD + "/computer:start", writes, computer::startComputer),
         route(POST, THREAD + "/computer:stop", writes, computer::stopComputer),
         route(GET, THREAD + "/computer/holdings", writes, computer::holdings),

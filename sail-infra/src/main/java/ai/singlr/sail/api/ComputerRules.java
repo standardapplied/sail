@@ -5,6 +5,9 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.Remedied;
+import ai.singlr.sail.engine.Workspaces;
+import ai.singlr.sail.pty.PtyAdmission;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -91,6 +94,21 @@ final class ComputerRules {
           "This thread's computer is kept: Sail could not look at what it holds, and looks again"
               + " in a day. Delete the computer from this thread once nothing in it is needed.";
     };
+  }
+
+  /**
+   * {@code failed} in words a person reads: its own when it was written for one (a refusal, words
+   * with their remedy, a busy box), else the runner's, the failure itself to the server's log.
+   */
+  static String reasonOf(Exception failed) {
+    if (failed instanceof ApiException
+        || failed instanceof IllegalArgumentException
+        || failed instanceof Remedied
+        || failed instanceof Workspaces.Busy) {
+      return failed.getMessage();
+    }
+    ApiLog.unexpected("a thread's computer", failed);
+    return PtyAdmission.Unavailable.UNFINISHED;
   }
 
   private static final List<Integer> NAME_CHARACTERS = List.of(8, 12, 16);

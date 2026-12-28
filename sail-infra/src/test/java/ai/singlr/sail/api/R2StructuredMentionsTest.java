@@ -722,7 +722,8 @@ class R2StructuredMentionsTest {
               null,
               null,
               null,
-              0);
+              0,
+              false);
       var caWaiting =
           new TurnStore.Waiting(
               ownerConfinedThread.id(),

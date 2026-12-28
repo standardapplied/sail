@@ -7,6 +7,7 @@ package ai.singlr.sail.commands;
 
 import ai.singlr.sail.api.DefaultTemplateWarmer;
 import ai.singlr.sail.api.Environments;
+import ai.singlr.sail.api.LocalComputeHost;
 import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.PortalsAndDocs;
@@ -47,6 +48,7 @@ import ai.singlr.sail.store.ExpiredRowSweeper;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.PendingChallengeStore;
 import ai.singlr.sail.store.ProjectStore;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
 import ai.singlr.sail.store.WebauthnCredentialStore;
@@ -150,17 +152,27 @@ public final class ServerStartCommand implements Runnable {
               + " X-Forwarded-For, CF-Connecting-IP, and X-Forwarded-Proto. Repeatable.")
   private List<String> trustedProxyCidrs;
 
-  @Option(names = "--apns-key-id", description = "10-character Apple APNs signing key ID.")
-  private String apnsKeyId;
+  @Option(
+      names = "--max-computers",
+      defaultValue = "16",
+      description = "Maximum concurrent local sandboxes reported for this server (1-1024).")
+  private int maxComputers = RunnerStore.DEFAULT_MAX_COMPUTERS;
 
-  @Option(names = "--apns-team-id", description = "10-character Apple Developer Team ID.")
-  private String apnsTeamId;
+  static final class ApnsOptions {
+    @Option(names = "--apns-key-id", description = "10-character Apple APNs signing key ID.")
+    String keyId;
 
-  @Option(names = "--apns-key-path", description = "Path to the Apple APNs .p8 private key file.")
-  private String apnsKeyPath;
+    @Option(names = "--apns-team-id", description = "10-character Apple Developer Team ID.")
+    String teamId;
 
-  @Option(names = "--apns-topic", description = "APNs bundle identifier topic.")
-  private String apnsTopic;
+    @Option(names = "--apns-key-path", description = "Path to the Apple APNs .p8 private key file.")
+    String keyPath;
+
+    @Option(names = "--apns-topic", description = "APNs bundle identifier topic.")
+    String topic;
+  }
+
+  @picocli.CommandLine.Mixin private ApnsOptions apns = new ApnsOptions();
 
   @Override
   public void run() {
@@ -341,10 +353,10 @@ public final class ServerStartCommand implements Runnable {
             apiAutomation.triggers(), messaging.threads(), routineRunner, messaging.clock());
     var pushWiring =
         ServerPush.wire(
-            apnsKeyId,
-            apnsTeamId,
-            apnsKeyPath,
-            apnsTopic,
+            apns.keyId,
+            apns.teamId,
+            apns.keyPath,
+            apns.topic,
             messaging,
             serverRunners.remoteTerminal(),
             eventTriggers,
@@ -375,7 +387,8 @@ public final class ServerStartCommand implements Runnable {
                     serverRunners.tunnel(),
                     apiAutomation,
                     portalsAndDocs,
-                    apnsTopicBanner.orElse(null))),
+                    apnsTopicBanner.orElse(null),
+                    LocalComputeHost.onThisBox(new ShellExecutor(false), maxComputers))),
             webauthn.resolvedAppleAppIds());
     var sweeper = new ExpiredRowSweeper(dbPath);
     shutdown.register(eventTriggers).register(routineScheduler).register(server).register(sweeper);

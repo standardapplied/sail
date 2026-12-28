@@ -30,8 +30,20 @@ public interface ComputerDoors {
    * {@code POST /v1/threads/{t}/computer:start} targeting an optional explicit {@code runnerId}.
    */
   default Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
+    return start(personId, threadId, runnerId, null);
+  }
+
+  /**
+   * {@code POST /v1/threads/{t}/computer:start} targeting an optional explicit {@code runnerId} and
+   * optional {@code keepAlive} flag.
+   */
+  default Positioned<ComputerStore.Begun> start(
+      String personId, String threadId, String runnerId, Boolean keepAlive) {
     return start(personId, threadId);
   }
+
+  /** {@code PATCH /v1/threads/{t}/computer}: toggles {@code keep_alive} for the thread's owner. */
+  Positioned<Map<String, Object>> setKeepAlive(String personId, String threadId, boolean keepAlive);
 
   /**
    * Verifies an optional requested {@code runnerId} is usable by {@code personId}; no-op if null.
@@ -39,12 +51,18 @@ public interface ComputerDoors {
   default void requireUsableRunner(String personId, String runnerId) {}
 
   /**
-   * Starts a newly created thread's computer on {@code runnerId} when requested and newly created.
+   * Starts a newly created thread's computer when {@code runnerId} or {@code keepAlive} is
+   * requested and the thread was newly created.
    */
   default void startRequestedIfCreated(
       String personId, String threadId, String runnerId, boolean created) {
-    if (runnerId != null && created) {
-      start(personId, threadId, runnerId);
+    startRequestedIfCreated(personId, threadId, runnerId, false, created);
+  }
+
+  default void startRequestedIfCreated(
+      String personId, String threadId, String runnerId, boolean keepAlive, boolean created) {
+    if (created && (runnerId != null || keepAlive)) {
+      start(personId, threadId, runnerId, keepAlive ? Boolean.TRUE : null);
     }
   }
 

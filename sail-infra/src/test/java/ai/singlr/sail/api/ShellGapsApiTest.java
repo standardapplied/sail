@@ -639,7 +639,7 @@ class ShellGapsApiTest {
       assertEquals(1, calls.get());
       @SuppressWarnings("unchecked")
       var terminals = (List<Map<String, Object>>) listed.get("terminals");
-      assertEquals(1, terminals.size());
+      assertEquals(3, terminals.size());
       var first = terminals.get(0);
       assertEquals(t1, first.get("thread_id"));
       assertEquals(chId, first.get("channel_id"));
@@ -682,7 +682,7 @@ class ShellGapsApiTest {
           .execute("UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", t2);
       var ordered = body(withDoor.send("GET", "/v1/terminals", a.token(), null));
       assertEquals(
-          List.of(t2, t1),
+          List.of(t2, t1, tStopped),
           ((List<Map<String, Object>>) ordered.get("terminals"))
               .stream().map(entry -> entry.get("thread_id")).toList());
     }
