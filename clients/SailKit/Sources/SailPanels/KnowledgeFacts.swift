@@ -15,8 +15,7 @@ public enum KnowledgeWords {
     public static let seeTheirChange = "See their change", theirChange = "Their change"
     public static let history = "History", readingHistory = "Reading the history", historyUnread = "The history could not be read"
     public static let restore = "Restore this version", restoring = "Restoring", restoreAsk = "Restore this version?"
-    public static let restoreNote = "It becomes the newest version. Nothing is lost.", restoreButton = "Restore"
-    public static let restoreNoteCapped = "It becomes the newest version. The server keeps \(KnowledgeRevisions.kept), so the oldest kept version goes."
+    public static let restoreButton = "Restore"
     public static let tooLargeToEdit = "This file is too large to edit on a phone."
     public static let notExact = "The server did not send this file exactly, so it is not opened to edit."
     public static let addRow = "Add row", add = "Add", adding = "Adding"
@@ -135,6 +134,15 @@ public enum KnowledgeWords {
         guard from == 0, to == 1 else { return facts.summary }
         let added = CheckpointWords.status(.known(.added))
         return facts.summary.map { (lines: String) -> String in added + " · " + lines } ?? added
+    }
+
+    /// What a restore asked says it does: below the server's cap nothing goes; at it, the oldest kept version goes, and where that is the
+    /// version restored, its words live on as the newest.
+    public static func restoreNote(capped: Bool, oldest: Bool) -> String {
+        guard capped else { return "It becomes the newest version. Nothing is lost." }
+        let kept = "The server keeps \(KnowledgeRevisions.kept)"
+        guard oldest else { return "It becomes the newest version. \(kept), so the oldest kept version goes." }
+        return "Its words become the newest version. \(kept), so this oldest version then leaves the history."
     }
 
     /// A delete asked: "Delete pricing.md?"

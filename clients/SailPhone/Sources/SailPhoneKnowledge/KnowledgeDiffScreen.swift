@@ -100,7 +100,7 @@ struct KnowledgeDiffScreen: View {
             Button(KnowledgeWords.restoreButton) { ask() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(version?.shown.capped == true ? KnowledgeWords.restoreNoteCapped : KnowledgeWords.restoreNote)
+            Text(KnowledgeWords.restoreNote(capped: version?.shown.capped == true, oldest: from == 0))
         }
         .task {
             if facts == nil { await load() }
@@ -157,10 +157,13 @@ struct KnowledgeDiffScreen: View {
         return restore.offered(seen: hub.seen.revision(file))
     }
 
-    /// Writes this version back as the newest over the newest shown; once it took, the page goes back to the file's page under it, and a
-    /// toast says so; refused for its revision, nothing is restored and the change is told.
+    /// Writes this version back as the newest over the newest shown; once it took, a toast says so and, where this page is still on top,
+    /// it goes back to the file's page under it (from anywhere else the person went, nothing moves). Refused for its revision, nothing is
+    /// restored and the change is told here, or by a toast where the person has left this page; any other refusal likewise.
     private func ask() {
-        guard let named = version?.file, version?.shown.restores == true, let client = hub.reach() else { return }
+        guard let shown = version, shown.shown.restores, restore?.revision == to, let client = hub.reach() else { return }
+        let named = shown.file
+        let page = PhoneDestination.knowledge(.version(named, shown.shown))
         guard let sent = restore?.send(seen: hub.seen.revision(file)) else { return }
         let endpoint: Endpoint<KnowledgeSaved>
         do throws(SailError) {
@@ -175,17 +178,29 @@ struct KnowledgeDiffScreen: View {
                 case let .saved(restored):
                     restore?.restored()
                     hub.saved(restored)
-                    if !Self.backToFile(named, in: shell) { dismiss() }
+                    if Self.onTop(page, in: shell), !Self.backToFile(named, in: shell) { dismiss() }
                     toasts?.show(KnowledgeToastWords.restored)
                 case let .conflict(conflict):
                     let now = await hub.reread(named.id, from: sent.over, to: conflict.currentRevision)
                     restore?.conflicted(conflict, path: hub.seen.path(file) ?? path, now: now.file, changed: now.changed)
                     hub.outdated(named.id, at: conflict.currentRevision)
+                    if !Self.onTop(page, in: shell) { notRestored(KnowledgeWords.changedIt(conflict.updatedByName)) }
                 }
             } catch {
                 restore?.refused(KnowledgeSaid.words(error))
+                if !Self.onTop(page, in: shell) { notRestored(KnowledgeSaid.words(error)) }
             }
         }
+    }
+
+    /// A restore that did not take, said by a toast once the person has left its page: "Couldn't restore pricing.md. Ada changed it."
+    private func notRestored(_ words: String) {
+        toasts?.show(KnowledgeToastWords.notRestored(DiffFacts.split(hub.seen.path(file) ?? path).name, words))
+    }
+
+    /// Whether `page` is the one on top of the tab shown; with no shell (a page shown alone), it is.
+    static func onTop(_ page: PhoneDestination, in shell: PhoneShellModel?) -> Bool {
+        shell.map { (held: PhoneShellModel) -> Bool in held.isOnTop(page, in: held.tab) } ?? true
     }
 
     /// Goes back to `named`'s page where it stands under this one, never pushing another; whether it did.

@@ -215,6 +215,14 @@ import Testing
         #expect(KnowledgeWords.changedIt("Ada") == "Ada changed it.")
     }
 
+    /// A restore's confirm says what is true of the history: nothing goes below the cap; at it the oldest kept goes, and where that is the
+    /// version restored, its words become the newest.
+    @Test func aRestoresNoteSaysWhatGoesFromTheHistory() {
+        #expect(KnowledgeWords.restoreNote(capped: false, oldest: true) == "It becomes the newest version. Nothing is lost.")
+        #expect(KnowledgeWords.restoreNote(capped: true, oldest: false) == "It becomes the newest version. The server keeps 50, so the oldest kept version goes.")
+        #expect(KnowledgeWords.restoreNote(capped: true, oldest: true) == "Its words become the newest version. The server keeps 50, so this oldest version then leaves the history.")
+    }
+
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
         #expect(!KnowledgeReach(role: .known(.viewer)).writes(protected: false))
         #expect(KnowledgeReach(role: .known(.admin)).writes(protected: true))

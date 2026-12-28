@@ -380,6 +380,22 @@ import Testing
         #expect(!KnowledgeDiffScreen.backToFile(other, in: shell) && !shell.holds(.knowledge(.file(.company, id: "knw_other"))), "never a new page")
     }
 
+    /// A restore answered once the person has left its version page moves nothing: the page is no longer on top, so its answer is said
+    /// by a toast and the path stays where they went.
+    @Test func aRestoreAnsweredAfterThePersonLeftMovesNothing() {
+        let shell = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let named = KnowledgeFileName(scope: .company, id: DemoKnowledge.Known.pricing, path: "pricing.md", protected: false)
+        let version = PhoneDestination.knowledge(.version(named, KnowledgeVersion(from: 2, to: 3, detail: "Ada", newest: 4, capped: false, restores: true)))
+        shell.select(.knowledge(.top(.company)))
+        for page in [PhoneDestination.knowledge(.file(.company, id: named.id)), .knowledge(.history(named)), version] { shell.push(page) }
+        #expect(KnowledgeDiffScreen.onTop(version, in: shell) && KnowledgeDiffScreen.onTop(version, in: nil))
+        let elsewhere = PhoneDestination.knowledge(.diff(file: named.id, path: "pricing.md", from: 3, to: 4))
+        shell.push(elsewhere)
+        #expect(!KnowledgeDiffScreen.onTop(version, in: shell))
+        shell.selectTab(.inbox)
+        #expect(!KnowledgeDiffScreen.onTop(version, in: shell), "another tab shown is somewhere else too")
+    }
+
     /// A file moved out of a folder leaves it, and the folder it now sits deeper under reads its level again for its counts.
     @Test func aFileMovedLeavesTheFolderThatHeldItAndTheFolderAboveReadsAgain() async throws {
         let server = DemoServer(goldens: Self.goldens, scripts: [Moving()])
