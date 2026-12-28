@@ -621,13 +621,17 @@ final class Driver {
         String(format: "%.1f", milliseconds)
     }
 
-    /// Whether the app is active, its window on screen and key, and which app is in front: what a
-    /// failed step's frames depended on.
+    /// What became of the last click queued behind the app's own events (``queued(_:modifiers:on:meanwhile:)``); empty before any.
+    var lastClick = ""
+
+    /// Whether the app is active, its window on screen and key, and which app is in front, and what became of the last queued
+    /// click: what a failed step's frames depended on.
     var whereTheWindowIs: String {
         let window = shell.window
         return "the app is \(NSApp.isActive ? "" : "not ")active, its window is \(window.occlusionState.contains(.visible) ? "" : "not ")"
             + "visible and \(window.isKeyWindow ? "" : "not ")key, the app in front is "
             + (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none") + "; " + whereKeysGo
+            + (lastClick.isEmpty ? "" : "; the last queued click was " + lastClick)
     }
 
     /// Which window is key and what holds its keys: where a typed key goes.

@@ -576,7 +576,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: clients/SailPhone

@@ -793,7 +793,10 @@ import Testing
     /// m4: the layer resized on the main thread while an ask is under way (its drawables held, so
     /// the ask may block in the layer): the main thread does not wait, and the frame owed is drawn
     /// at the new size once a drawable of it comes. Whether the ask really blocked inside the layer
-    /// on this machine only a Mac with a starved window server can show.
+    /// on this machine only a Mac with a starved window server can show. An ask with every drawable
+    /// held waits a second in the layer before it answers none, so a main thread that waited on it
+    /// takes that second, and one that did not takes the resize alone: half a second tells them
+    /// apart on a slow runner too (macOS 27's took 253 ms over the resize with no wait).
     @Test func aResizeWhileAnAskIsUnderWayDoesNotHoldTheMainThread() async throws {
         let harness = try Harness()
         await harness.drainMain()
@@ -814,7 +817,7 @@ import Testing
         let began = ContinuousClock.now
         harness.window.setContentSize(NSSize(width: 640, height: 400))
         harness.window.layoutIfNeeded()
-        #expect(ContinuousClock.now - began < .milliseconds(50), "the main thread waited on the layer while an ask was under way")
+        #expect(ContinuousClock.now - began < .milliseconds(500), "the main thread waited on the layer while an ask was under way")
         harness.view.nextDrawable = { $0.nextDrawable() }
         await harness.drawn()
         #expect(await harness.until { harness.view.visibleText.contains("resized") }, "the owed frame was drawn")

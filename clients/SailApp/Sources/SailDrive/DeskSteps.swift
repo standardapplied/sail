@@ -615,6 +615,7 @@ extension Driver {
         NSApp.postEvent(queued, atStart: false)
         let took = await waitUntil(5) { taken }
         if !delivered { NSApp.postEvent(givenUp, atStart: false) }
+        lastClick = took ? "taken" : delivered ? "taken off the queue, the app not back in its default mode since" : "never taken off the queue"
         return took
     }
 
