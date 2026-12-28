@@ -563,20 +563,19 @@ jobs:
 
   # The iPhone app: every test target of the package on the simulator, then the app bundled as the
   # simulator runs it (ci/bundle, ad hoc, no signing), which fails where the app a phone runs holds
-  # any of the demo (ci/demo-free), and the demo app bundled beside it (BUNDLE_DEMO=1) and its screens
-  # photographed from the demo data (ci/sim -fake, no server): the drawer, the inbox, the terminals
-  # and a thread on an iPhone 17 in both looks, and the inbox opened out on an iPad mini, which stands
-  # for the iPhone Duo's wide layout. The frames are uploaded for 7 days. The simulator is chosen and
+  # any of the demo (ci/demo-free), and the demo app bundled beside it (BUNDLE_DEMO=1), so it still
+  # builds. Its screens are not photographed here: nothing read the frames, and taking them was 15 of
+  # the job's 37 minutes; ci/sim takes them on a Mac when someone wants to look. The simulator is chosen and
   # booted first, before the build, which takes minutes: a bundle tested within the first minutes of
   # a simulator's boot has run up to 50 times slower. ci/hosted-simulator fails at once, naming what
-  # the image holds, when it has no iOS 26 runtime or lacks either device. Runs where SailKit on iOS
+  # the image holds, when it has no iOS 26 runtime or lacks the device. Runs where SailKit on iOS
   # does.
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: clients/SailPhone
@@ -586,11 +585,11 @@ jobs:
       - name: Xcode
         run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
-      - name: The iPhone and iPad simulators
+      - name: The iPhone simulator
         run: |
           echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
           xcodebuild -version
-          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17' 'iPad mini (A20 Pro)')" >> "$GITHUB_ENV"
+          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17')" >> "$GITHUB_ENV"
 
       - name: Keep SwiftPM's downloads
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -618,33 +617,6 @@ jobs:
 
       - name: Bundle the demo app
         run: BUNDLE_DEMO=1 BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhoneDemo.app"
-
-      - name: Photograph the demo
-        run: |
-          app="$RUNNER_TEMP/SailPhoneDemo.app"
-          frames="$RUNNER_TEMP/frames"
-          thread=thread:00000000-0000-7000-8000-000000000701
-          for look in dark light; do
-            export SIM_APPEARANCE=$look SIM_KEEP=1
-            SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-drawer.png" -fake -drawer
-            SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-inbox.png" -fake -place inbox
-            SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-terminals.png" -fake -place terminals
-            SIM_DEVICE='iPhone 17' ci/sim "$app" "$frames/iphone-$look-thread.png" -fake -place "$thread"
-            SIM_DEVICE='iPad mini (A20 Pro)' ci/sim "$app" "$frames/ipad-mini-$look-inbox.png" -fake -place inbox -inbox-open
-          done
-          for frame in "$frames"/*.png; do
-            [[ -s $frame ]] || { echo "::error::$frame is empty"; exit 1; }
-          done
-          ls -l "$frames"
-
-      - name: Leave the frames
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailphone-frames-${{ github.event.pull_request.head.sha || github.sha }}
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/frames
 
       - name: Leave the test results
         if: failure()
