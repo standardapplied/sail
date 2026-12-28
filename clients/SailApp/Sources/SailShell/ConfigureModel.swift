@@ -1,45 +1,61 @@
 import Foundation
 import Observation
 import SailAPI
-import SailDesign
 import SailControls
+import SailDesign
+import SailLook
+import SailPanels
 import SailSession
 
-/// A page of Configure (DESIGN-SYSTEM.md section 4: "Only the pages the server can back are listed"): the company, and each of its
-/// foundations the server lists today (WIRE.md 4n, 4o, 4p) or the app holds (a channel's Environment), in the design's order.
+/// A page of Configure (GREENFIELD-UNIFICATION section 2): the company, its agents, its skills, its connectors, each channel's
+/// Environment and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same.
 package enum ConfigurePage: String, CaseIterable, Sendable {
-    case company, agents, routines, skills, integrations, environments, computers
+    case company, agents, skills, connectors, environments, compute
 
     /// Its row's icon in the side panel.
     package var icon: KitIcon {
         switch self {
         case .company: .symbol(.company)
         case .agents: .symbol(.agent)
-        case .routines: .symbol(.routine)
         case .skills: .symbol(.skill)
-        case .integrations: .symbol(.integration)
+        case .connectors: .symbol(.connector)
         case .environments: .symbol(.environment)
-        case .computers: .symbol(.computer)
+        case .compute: .symbol(.computer)
         }
     }
 
     /// Its name, its row's in the side panel and its page's title.
     package var title: String {
         switch self {
-        case .company: ConfigureWords.company
-        case .agents: ConfigureWords.agents
-        case .routines: ConfigureWords.routines
-        case .skills: ConfigureWords.skills
-        case .integrations: ConfigureWords.integrations
-        case .environments: ConfigureWords.environments
-        case .computers: ConfigureWords.computers
+        case .company: FoundationWords.company
+        case .agents: FoundationWords.agents
+        case .skills: FoundationWords.skills
+        case .connectors: FoundationWords.connectors
+        case .environments: FoundationWords.environments
+        case .compute: FoundationWords.compute
         }
+    }
+
+    /// The kit's page of the company's foundations it draws (``FoundationPage``); nil for one that lists none.
+    package var foundation: ConfigurePanelModel.Page? {
+        switch self {
+        case .skills: .skills
+        case .connectors: .connectors
+        case .compute: .compute
+        case .company, .agents, .environments: nil
+        }
+    }
+
+    /// A row of it opens a page of its own over its list: an agent's, a skill's.
+    package var opens: Bool {
+        self == .agents || self == .skills
     }
 }
 
 /// Configure's side panel (DESIGN-SYSTEM.md section 4): its pages, the one chosen, which shows in the main surface and is kept on
-/// this Mac, so Configure opens on the page last chosen. ↑ and ↓ walk the pages, each chosen as the keys reach it; entering Configure
-/// gives its list the keys (``takeKeys()``).
+/// this Mac, so Configure opens on the page last chosen, and the row of it opened over its list, an agent's or a skill's page, until
+/// the person goes back to the list. ↑ and ↓ walk the pages, each chosen as the keys reach it; entering Configure gives its list the
+/// keys (``takeKeys()``), and Escape there gives them to the page (``pageKeysAsked``).
 @Observable
 @MainActor
 package final class ConfigureModel {
@@ -54,10 +70,14 @@ package final class ConfigureModel {
     @ObservationIgnored var onLeave: @MainActor () -> Void = {}
     /// The page chosen, which the main surface shows.
     package private(set) var chosen: ConfigurePage
+    /// The row of the page chosen opened over its list, by its id: an agent's page, a skill's; nil while the list shows.
+    package private(set) var opened: String?
     /// How many times the list was given the keys: each time its list takes them.
     package private(set) var keysAsked = 0
+    /// How many times the page shown was given the keys: each time its list or its page takes them.
+    package private(set) var pageKeysAsked = 0
 
-    /// A page chosen by the person, in the side panel.
+    /// A page chosen by the person, in the side panel, or a row of it opened or gone back from.
     @ObservationIgnored var onChoose: @MainActor (ConfigurePage) -> Void = { _ in }
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -69,28 +89,55 @@ package final class ConfigureModel {
         chosen = defaults.string(forKey: Self.pageKey).flatMap(ConfigurePage.init(rawValue:)) ?? .company
     }
 
-    /// A row clicked, or reached by ↑ and ↓: its page shown and kept.
+    /// A row clicked, or reached by ↑ and ↓: its page shown, its list, and kept.
     package func choose(_ page: ConfigurePage) {
         show(page)
         onChoose(page)
     }
 
-    /// Page `page` the one chosen, and kept on this Mac: what Back, Forward and the jump field show it by.
-    package func show(_ page: ConfigurePage) {
-        guard page != chosen else { return }
-        chosen = page
-        defaults.set(page.rawValue, forKey: Self.pageKey)
+    /// Page `page` the one chosen, and kept on this Mac, the row `open` of it opened over its list where a row of it opens: what Back,
+    /// Forward and the jump field show it by.
+    package func show(_ page: ConfigurePage, open: String? = nil) {
+        let open = page.opens ? open : nil
+        guard page != chosen || open != opened else { return }
+        if page != chosen {
+            chosen = page
+            defaults.set(page.rawValue, forKey: Self.pageKey)
+        }
+        opened = open
+    }
+
+    /// A row of the page chosen opened over its list (Return, a click): its page shown.
+    package func open(_ id: String) {
+        guard chosen.opens, id != opened else { return }
+        opened = id
+        onChoose(chosen)
+    }
+
+    /// Back to the page's list from the row opened over it (Escape, its crumb); false where its list shows already.
+    @discardableResult
+    package func backToList() -> Bool {
+        guard opened != nil else { return false }
+        opened = nil
+        onChoose(chosen)
+        pageKeysAsked += 1
+        return true
     }
 
     /// Configure entered by the person: its list takes the keys.
     package func takeKeys() {
         keysAsked += 1
     }
+
+    /// Escape in the side panel's list: the page shown takes the keys.
+    package func givePageKeys() {
+        pageKeysAsked += 1
+    }
 }
 
-/// One of the company's lists read for a page of Configure (`GET` of `endpoint`): read each time its page shows, and again while it
-/// shows when the stream tells it changed (``changed()``); what it held kept while it is read again, and a later read's failure said
-/// over it.
+/// The company's people, read for Configure ▸ Company (`GET /v1/people`): read each time its page shows, and again while it shows when
+/// the stream tells them changed (``changed()``); what it held kept while it is read again, and a later read's failure said over it.
+/// The phone lists no company people, so the store holds none: this page alone reads them.
 @Observable
 @MainActor
 package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
@@ -158,72 +205,107 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
     }
 }
 
-/// What Configure's pages show, each its own model: the company and its people, and each list read from the server; the person's
-/// channels, which Environments lists and a routine's row names. A page is read when it shows; another person signed in forgets them
-/// all.
+/// What Configure's pages show, all of it the store's but the company's people: the page of the company's foundations shown
+/// (``FoundationPage``, drawn from ``SessionStore/foundations``, held while it shows), a skill's page (``SkillPageModel``), the agents'
+/// pages (``ConfigureAgents``), and the person's channels, which Environments lists. Each page's hold is taken as it shows and given
+/// back as it goes or Configure is left (``show(_:open:)``); what the store tells it draws again, the kinds its page is drawn from
+/// alone. Another person signed in forgets everything.
 @Observable
 @MainActor
 package final class ConfigurePages {
     package let company: CompanyPageModel
     package let people = ConfigureRead(Endpoint.people)
-    package let agents = ConfigureRead(Endpoint.companyAgents)
-    package let routines = ConfigureRead(Endpoint.routines)
-    package let skills = ConfigureRead(Endpoint.skills)
-    package let integrations = ConfigureRead(Endpoint.integrations)
-    package let computers = ConfigureRead(Endpoint.runners)
+    package let agents: ConfigureAgents
     /// The person's channels, in their order.
     package private(set) var channels: [Channel] = []
+    /// The page of the company's foundations shown, drawn from the store; nil while none shows.
+    package private(set) var foundation: FoundationPage?
+    /// The skill whose page shows, drawn from the store; nil while none does.
+    package private(set) var skill: SkillPageModel?
+    /// The page shown and the row of it opened, as the hold stands; nil while Configure is not shown.
+    package private(set) var shown: (page: ConfigurePage, open: String?)?
 
     /// A channel's Environment chosen on Environments: shown in its channel.
     @ObservationIgnored var onEnvironment: @MainActor (String) -> Void = { _ in }
+    /// The app's bundled mono face, which a skill's Markdown is drawn in; none where the fonts are not read.
+    @ObservationIgnored package var labels: LabelFont?
+    /// The time a skill's last change is said as of.
+    @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
+    /// The store's hold of the foundations the page shown lists.
+    @ObservationIgnored private var token: Int?
+    @ObservationIgnored package private(set) var store: SessionStore?
 
-    package init(company: CompanyPageModel) {
+    package init(company: CompanyPageModel, agents: ConfigureAgents = ConfigureAgents()) {
         self.company = company
+        self.agents = agents
     }
 
-    /// The API as the person signed in, for every list's read.
+    /// The API as the person signed in, for the people's read.
     @ObservationIgnored package var reach: @MainActor () -> SailClient? = { nil } {
-        didSet {
-            people.reach = reach
-            agents.reach = reach
-            routines.reach = reach
-            skills.reach = reach
-            integrations.reach = reach
-            computers.reach = reach
-        }
+        didSet { people.reach = reach }
     }
 
-    /// Page `page` shows: its list read again.
-    package func shown(_ page: ConfigurePage) {
-        switch page {
-        case .routines: routines.read()
-        case .skills: skills.read()
-        case .integrations: integrations.read()
-        case .computers: computers.read()
-        case .company: people.read()
-        case .agents: agents.read()
-        case .environments: break
-        }
+    /// The store of the person signed in, or none: every hold of the last one's given back, and every page forgets what it held.
+    package func use(_ store: SessionStore?) {
+        let showing = shown
+        show(nil)
+        company.forget()
+        people.forget()
+        self.store = store
+        agents.store = store
+        told(store?.me)
+        if let showing { show(showing.page, open: showing.open) }
     }
 
-    /// What the store told while page `page` shows: its list changed (its own event), or the connection (the stream back after a
-    /// break, which may have missed a change), read again.
-    package func told(_ changed: SessionStore.Changed, shown page: ConfigurePage) {
-        guard let (changes, readAgain) = list(page), !changed.isDisjoint(with: changes.union(.connection)) else { return }
-        readAgain()
+    /// Page `page` shows, row `open` of it opened over its list; nil, Configure is no longer shown. The holds of what showed and no
+    /// longer does are given back before what now shows is held; what shows already holds what it held.
+    package func show(_ page: ConfigurePage?, open: String? = nil) {
+        let next = page.map { (page: $0, open: $0.opens ? open : nil) }
+        guard next?.page != shown?.page || next?.open != shown?.open else { return }
+        let before = shown
+        shown = next
+        let kinds = next.flatMap { Self.kinds($0.page) }
+        if before.flatMap({ Self.kinds($0.page) }) != kinds {
+            store?.hideFoundations(token)
+            token = kinds.flatMap { store?.showFoundations($0) }
+        }
+        if next?.page == .agents { agents.show(agent: next?.open) } else { agents.hide() }
+        if next?.page == .company, before?.page != .company { people.read() }
+        draw()
     }
 
-    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's.
-    private func list(_ page: ConfigurePage) -> (SessionStore.Changed, () -> Void)? {
-        switch page {
-        case .routines: (.routines, routines.changed)
-        case .skills: (.skills, skills.changed)
-        case .integrations: (.integrations, integrations.changed)
-        case .computers: (.runners, computers.changed)
-        case .company: (.people, people.changed)
-        case .agents: (.agents, agents.changed)
-        case .environments: nil
+    /// The foundations page `page` holds while it shows; nil for one that holds none.
+    static func kinds(_ page: ConfigurePage) -> Set<Foundation>? {
+        page.foundation?.foundations
+    }
+
+    /// What the store told while Configure shows: the page shown drawn again where it is drawn from what changed; the people read
+    /// again on Company when they changed, or when the stream came back after a break, which may have missed a change.
+    package func told(_ changed: SessionStore.Changed) {
+        guard let shown else { return }
+        if shown.page == .company, !changed.isDisjoint(with: [.people, .connection]) { people.changed() }
+        if let page = shown.page.foundation, !changed.isDisjoint(with: page.changed.union(.me)) { draw() }
+        if shown.page == .agents { agents.told(changed) }
+    }
+
+    /// The page of the foundations shown, and the skill opened, drawn again from the store; each kept where nothing it shows changed.
+    private func draw() {
+        let foundations = store?.foundations ?? Foundations()
+        let drawn: FoundationPage? = switch shown?.page {
+        case .compute?: FoundationPage.compute(foundations.runners)
+        case .skills?: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills)
+        case .connectors?: FoundationPage.connectors(foundations.connectors, channelNames: channelNames)
+        default: nil
         }
+        if drawn != foundation { foundation = drawn }
+        let opened = shown?.page == .skills ? shown?.open : nil
+        let page = opened.map { SkillPageModel($0, read: foundations.skills, personal: foundations.personalSkills, now: now()) }
+        if page != skill { skill = page }
+    }
+
+    /// Try again, where a page of the foundations could not be read.
+    package func readAgain() {
+        store?.readFoundationsAgain()
     }
 
     /// The person's channels as the store reads them now.
@@ -232,26 +314,41 @@ package final class ConfigurePages {
         if channels != self.channels { self.channels = channels }
     }
 
-    /// Another person signed in, or none: every page forgets what it held.
-    func forget() {
-        company.forget()
-        people.forget()
-        agents.forget()
-        routines.forget()
-        skills.forget()
-        integrations.forget()
-        computers.forget()
-        told(nil)
+    /// The person's channels' names, by id.
+    package var channelNames: [String: String] {
+        Dictionary(channels.map { (channel: Channel) in (channel.id, channel.name) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Channel `id`'s name, by the person's channels; nil for one not theirs.
-    package func channelName(_ id: String) -> String? {
-        channels.first { $0.id == id }?.name
+    /// What the row `open` of page `page` is called, where it is held: an agent's name, a skill's.
+    package func title(of page: ConfigurePage, open: String) -> String? {
+        switch page {
+        case .agents:
+            return store?.companyAgents?.list?.companyAgents?.first { $0.id == open }?.name
+        case .skills:
+            let foundations = store?.foundations
+            let skills = (foundations?.skills?.value ?? []) + (foundations?.personalSkills?.value ?? [])
+            return skills.first { $0.id == open }?.name
+        case .company, .connectors, .environments, .compute:
+            return nil
+        }
     }
 }
 
-/// What Configure says, each once.
+/// What Configure's pages the kit does not say say, each once: Environments and the company's people, which only the Mac's Configure
+/// lists.
 package enum ConfigureWords {
-    package static let configure = "Configure", company = "Company", agents = "Agents", routines = "Routines", skills = "Skills", integrations = "Integrations"
-    package static let environments = "Environments", computers = "Computers"
+    package static let environmentsNote = "Each channel’s sandboxes are set up in its Environment."
+    package static let noEnvironments = (title: "No channels yet", words: "Each channel has its own Environment. Create a channel in Home first.")
+    package static let people = "People"
+    package static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
+
+    /// A role as a person's row says it, whatever the server calls it: one word, capitalised ("admin", "VIEWER": Admin, Viewer).
+    package static func role(_ word: String) -> String {
+        word.prefix(1).uppercased() + word.dropFirst().lowercased()
+    }
+
+    /// The company's people could not be read: "People could not be read".
+    package static func cannotRead(_ what: String) -> String {
+        "\(what) could not be read"
+    }
 }

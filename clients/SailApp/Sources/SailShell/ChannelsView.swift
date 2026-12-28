@@ -92,8 +92,7 @@ public final class ChannelsView: NSView {
             }
             board.store = store
             tasks.store = store
-            configurePages.forget()
-            if configureChosen { configurePages.shown(configure.chosen) }
+            configurePages.use(store)
             environment.store = store
             inboxPanel.store = store
             inboxPanel.opened(nil)
@@ -107,6 +106,8 @@ public final class ChannelsView: NSView {
     package private(set) var newChannel: NewChannelSheet?
     /// Add People, while it asks.
     package private(set) var addPeople: AddPeopleSheet?
+    /// What a write of Configure ▸ Agents asks before it goes (Run now, Pause all agents), while it asks.
+    package private(set) var configureQuestion: Sheet?
     /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
     /// it lets it go a moment), until the person chooses a channel themself.
     private var made: String?
@@ -162,10 +163,13 @@ public final class ChannelsView: NSView {
     /// What the main surface says in Tasks in place of the columns: no task is on the board, or why it could not be read.
     package private(set) var tasksState: EmptyState?
     package let terminals: TerminalsView
-    /// The destination chosen on the rail: Home at first.
+    /// The destination chosen on the rail: Home at first. Configure left gives back what its page held.
     package private(set) var destination: Destination {
         get { shell.destination }
-        set { shell.destination = newValue }
+        set {
+            shell.destination = newValue
+            if newValue != .configure { configurePages.show(nil) }
+        }
     }
     /// The Inbox is chosen, and shows in place of the channel while the section does.
     package var inboxChosen: Bool {
@@ -257,6 +261,7 @@ public final class ChannelsView: NSView {
         tasksPane = hosting
         configure = ConfigureModel(defaults: defaults)
         configurePages = ConfigurePages(company: CompanyPageModel(server: company))
+        configurePages.labels = mono
         let configuring = NSHostingView(rootView: ConfigureSurface(shell: shell, configure: configure, pages: configurePages, mono: MonoFaces(mono)))
         configuring.sizingOptions = []
         configurePane = configuring
@@ -295,10 +300,13 @@ public final class ChannelsView: NSView {
         tasks.onOpen = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
         tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
         configure.onChoose = { [weak self] page in
-            self?.configurePages.shown(page)
-            self?.placed()
+            guard let self else { return }
+            configurePages.show(page, open: configure.opened)
+            placed()
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
+        configurePages.agents.onThread = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
+        configurePages.agents.asks = { [weak self] question, answer in self?.ask(question, answer) ?? false }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
         inboxPanel.onList = { [weak self] in self?.sayInbox() }
         inboxPanel.now = { [weak self] in self?.now() ?? Date() }
@@ -565,7 +573,7 @@ public final class ChannelsView: NSView {
             if let store, store.asks, store.board == nil { showThePart() } else { drawTasks() }
         }
         if terminalsChosen { terminalsPanel.told(changed) }
-        if configureChosen { configurePages.told(changed, shown: configure.chosen) }
+        if configureChosen { configurePages.told(changed) }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
@@ -712,7 +720,7 @@ public final class ChannelsView: NSView {
         if welcomes { return nil }
         if inboxChosen { return .inbox(inboxPanel.open) }
         if tasksChosen { return .tasks }
-        if configureChosen { return .configure(configure.chosen) }
+        if configureChosen { return .configure(configure.chosen, open: configure.opened) }
         return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
     }
 
@@ -856,19 +864,20 @@ public final class ChannelsView: NSView {
         }
     }
 
-    /// Configure chosen, on the rail, by View ▸ Show Configure, the jump field, Back or Forward: the page `page`, else the one chosen
-    /// last, shown across the main surface in place of the channel as it was left, the thread kept behind as the inbox keeps it, and
-    /// read again; its list given the keys, but where the company's name is being typed, whose field holds them.
-    package func showConfigure(_ page: ConfigurePage? = nil) {
+    /// Configure chosen, on the rail, by View ▸ Show Configure, the jump field, Back or Forward: the page `page` with its row `open`
+    /// opened over its list, else the page chosen last, shown across the main surface in place of the channel as it was left, the
+    /// thread kept behind as the inbox keeps it, and held while it shows; its list given the keys, but where the company's name is
+    /// being typed, whose field holds them.
+    package func showConfigure(_ page: ConfigurePage? = nil, open: String? = nil) {
         guard !signedOut else { return }
-        if let page { configure.show(page) }
+        if let page { configure.show(page, open: open) }
         if !configureChosen {
             made = nil
             destination = .configure
             showThePart()
             drawPanels()
         }
-        configurePages.shown(configure.chosen)
+        configurePages.show(configure.chosen, open: configure.opened)
         if !configurePages.company.renaming { configure.takeKeys() }
         placed()
     }
@@ -955,8 +964,24 @@ public final class ChannelsView: NSView {
     /// Escape in a side panel's list (DESIGN-SYSTEM.md section 6a, principle 3): the keys given to the main surface, Configure's
     /// page where it shows, else as ``giveKeys()`` gives them.
     func leaveToMain() {
-        if configureChosen { return _ = window?.makeFirstResponder(configurePane) }
+        if configureChosen {
+            window?.makeFirstResponder(configurePane)
+            return configure.givePageKeys()
+        }
         giveKeys()
+    }
+
+    /// A write of Configure ▸ Agents asked first, on a sheet over the window: its question, what it costs or holds, its confirm the
+    /// primary and Cancel; one at a time, none while another sheet is up.
+    private func ask(_ question: ConfigureAgents.Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard let window, window.attachedSheet == nil, configureQuestion == nil else { return false }
+        let sheet = Sheet(title: question.title, body: question.body, confirm: question.confirm, kind: .primary, look: look, titleFont: titleFont)
+        configureQuestion = sheet
+        sheet.ask(on: window) { [weak self] confirmed in
+            self?.configureQuestion = nil
+            answer(confirmed)
+        }
+        return true
     }
 
     /// The view `part` chosen as a click on the header's tab chooses it: whether it shows now.
@@ -1354,6 +1379,7 @@ public final class ChannelsView: NSView {
 
     private func relook() {
         newChannel?.sheet.look = look
+        configureQuestion?.look = look
         addPeople?.sheet.look = look
         addPeople?.people.look = look
         header?.look = look

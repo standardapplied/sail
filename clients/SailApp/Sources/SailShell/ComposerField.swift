@@ -80,9 +80,10 @@ final class ComposerField: ArrowTextView {
         smartInsertDeleteEnabled = false
         textStorage?.delegate = self
         layoutManager?.delegate = self
+        let undone: @MainActor () -> Void = { [weak self] in self?.undone() }
         undoWatch = [NSNotification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: history, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.undone() }
+            NotificationCenter.default.addObserver(forName: name, object: history, queue: nil) { _ in
+                MainActor.assumeIsolated { undone() }
             }
         }
         paint()

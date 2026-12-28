@@ -134,6 +134,37 @@ package enum ShellIDs {
         "configure.\(page.rawValue).loader"
     }
 
+    /// The page opened over a Configure page's list (an agent's, a skill's), and its crumb back to the list.
+    package static func configureOpened(_ page: ConfigurePage) -> String {
+        "configure.\(page.rawValue).opened"
+    }
+
+    package static let configureCrumb = "configure.crumb"
+    /// A skill's page: its Markdown and its version line.
+    package static let configureSkillContent = "configure.skill.content", configureSkillVersion = "configure.skill.version"
+    /// Agents: the company's line, Pause all agents and Resume all, the day's spend, and a capped group's Show all.
+    package static let configureRunning = "configure.agents.running", configureSpend = "configure.agents.spend"
+    package static let configurePauseAll = "configure.agents.pauseAll", configureResumeAll = "configure.agents.resumeAll"
+
+    package static func configureShowAll(_ group: String) -> String {
+        "configure.agents.showAll.\(group)"
+    }
+
+    /// An agent's page: where it stands, its acts, why Run now is not offered, the server's refusal, its Now, Schedule and Spend, its
+    /// runs, their skeleton and Show more runs.
+    package static let configureAgentStanding = "configure.agent.standing", configureAgentBlocked = "configure.agent.blocked"
+    package static let configureAgentRefusal = "configure.agent.refusal", configureAgentNow = "configure.agent.now"
+    package static let configureAgentSchedule = "configure.agent.schedule", configureAgentSpend = "configure.agent.spend"
+    package static let configureAgentRunsLoader = "configure.agent.runs.loader", configureAgentMoreRuns = "configure.agent.moreRuns"
+
+    package static func configureAgentAct(_ act: String) -> String {
+        "configure.agent.act.\(act)"
+    }
+
+    package static func configureAgentRun(_ id: String) -> String {
+        "configure.agent.run.\(id)"
+    }
+
     /// The skeleton of an Account section's rows while they are read.
     package static func accountLoader(_ section: String) -> String {
         "account.loader.\(section)"

@@ -11,8 +11,8 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and its Computers,
-/// in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
+/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and an
+/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute, in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -41,6 +41,8 @@ enum Shots {
         var empty = false
         var admin = false
         var page: ConfigurePage?
+        /// The row of the page opened over its list: an agent's page, a skill's.
+        var open: String?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -86,44 +88,6 @@ enum Shots {
         }
     }
 
-    /// What the shots' control plane answers Configure's reads with: `GET /v1/runners` a Cloud runner and the person's Mac, offline;
-    /// `GET /v1/people` the company's three people, one an admin; `GET /v1/company/agents` the two agents its channels offer.
-    struct Foundations: Transport {
-        static var bodies: [String: [String: Any]] { [
-            "GET /v1/runners": [
-                "schema_version": 1,
-                "runners": [
-                    ["id": "n1", "name": "cloud-1", "kind": "cloud_incus", "status": "online", "capabilities": [], "active_computers": 3, "max_computers": 8, "created_at": "2026-12-01T00:00:00.000Z"],
-                    ["id": "n2", "name": "Uday's MacBook Pro", "kind": "personal_mac", "status": "offline", "capabilities": [], "active_computers": 0, "max_computers": 2, "created_at": "2026-12-01T00:00:00.000Z"],
-                ],
-            ],
-            "GET /v1/people": [
-                "schema_version": 1,
-                "people": [
-                    ["id": "p1", "name": "Ada Lovelace", "handle": "ada", "role": "member", "passkeys": 1],
-                    ["id": "p2", "name": "Grace Hopper", "handle": "grace", "role": "member", "passkeys": 2],
-                    ["id": "p3", "name": "Uday Chandra", "handle": "uday", "role": "admin", "passkeys": 2],
-                ],
-            ],
-            "GET /v1/company/agents": [
-                "schema_version": 1,
-                "agents": [
-                    ["id": "claude-code", "name": "Claude Code", "harness": "claude-code", "asks_first": true, "channels": ["c1", "c2"]],
-                    ["id": "codex", "name": "Codex CLI", "harness": "codex", "asks_first": false, "channels": ["c1"]],
-                ],
-            ],
-        ] }
-
-        func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-            guard let body = Self.bodies[request.route] else { throw .unexpected(route: request.route, status: 404) }
-            return HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
-        }
-
-        func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
-            throw .unexpected(route: request.route, status: 404)
-        }
-    }
-
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
         Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true), Scene(name: "inbox-done", destination: .inbox, signedIn: true),
@@ -131,25 +95,18 @@ enum Shots {
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
         Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
         Scene(name: "configure-company-member", destination: .configure, signedIn: true, page: .company),
-        Scene(name: "configure-agents", destination: .configure, signedIn: true, page: .agents),
-        Scene(name: "configure-computers", destination: .configure, signedIn: true, page: .computers),
+        Scene(name: "configure-agents", destination: .configure, signedIn: true, admin: true, page: .agents),
+        Scene(name: "configure-agent", destination: .configure, signedIn: true, admin: true, page: .agents, open: ConfigureShots.chief),
+        Scene(name: "configure-skills", destination: .configure, signedIn: true, page: .skills),
+        Scene(name: "configure-skill", destination: .configure, signedIn: true, page: .skills, open: ConfigureShots.skill),
+        Scene(name: "configure-connectors", destination: .configure, signedIn: true, page: .connectors),
+        Scene(name: "configure-environments", destination: .configure, signedIn: true, page: .environments),
+        Scene(name: "configure-compute", destination: .configure, signedIn: true, page: .compute),
     ]
 
-    /// Configure on the scene's page: its side panel's pages and what the page shows, its list read from the shots' control plane.
-    static func configure(_ scene: Scene, defaults: UserDefaults) async -> (ConfigureModel, ConfigurePages) {
-        let configure = ConfigureModel(defaults: defaults)
-        configure.show(scene.page ?? .company)
-        let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
-        pages.reach = { SailClient(transport: Foundations(), token: "shots") }
-        pages.told(Me(
-            person: .init(id: "p3", name: "Uday Chandra"), server: .init(id: "s1"),
-            channels: [Channel(id: "c1", name: "sail", agentsPaused: false, unread: nil), Channel(id: "c2", name: "infra", agentsPaused: false, unread: nil)], inboxOpen: 0
-        ))
-        pages.shown(configure.chosen)
-        await pages.computers.reading?.value
-        await pages.people.reading?.value
-        await pages.agents.reading?.value
-        return (configure, pages)
+    /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
+    static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
+        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin)
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on
@@ -269,7 +226,7 @@ enum Shots {
             terminals.channelName = { ["c1": "sail", "c2": "infra"][$0] }
             await terminals.refresh()?.value
         }
-        let (configure, pages) = await configure(scene, defaults: defaults)
+        let (configure, pages) = await configure(scene)
         return (shell, channels, terminals, configure, pages)
     }
 
@@ -306,7 +263,7 @@ enum Shots {
             .frame(height: NSWindow.titleRow)
             ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), configure: configure, actions: actions, mono: mono) {
                 if scene.destination == .configure {
-                    ConfigurePageView(page: configure.chosen, shell: shell, pages: pages)
+                    ConfigurePageView(configure: configure, shell: shell, pages: pages)
                 } else if scene.destination == .tasks {
                     ZStack {
                         TasksBoard(model: tasks(scene))
