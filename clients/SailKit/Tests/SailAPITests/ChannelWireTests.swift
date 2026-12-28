@@ -350,6 +350,10 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
         _ = try await $0.send(try .writeKnowledge(.company, path: "policies/refunds.md", content: content, expectedRevision: 0))
     }),
     "refusal-knowledge-restore-conflict": (.conflict, { _ = try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 1)) }),
+    "refusal-knowledge-rename-stale-revision": (.conflict, {
+        _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "guides/renamed.md", expectedRevision: 99))
+    }),
+    "refusal-knowledge-rename-conflict": (.conflict, { _ = try await $0.send(try .renameKnowledge("knw_00000000-0000-7000-8000-000000000193", to: "handbook.md", expectedRevision: 1)) }),
     "refusal-knowledge-append-bad-columns": (.invalidRequest, {
         _ = try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
     }),

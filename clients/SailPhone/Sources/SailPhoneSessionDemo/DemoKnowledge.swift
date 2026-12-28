@@ -6,7 +6,8 @@ import SailAPI
 /// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff` (`knowledge-diff-first`), `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
 /// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
 /// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-rows-plain` or refused as
-/// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
+/// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, `refusal-knowledge-rename-stale-revision` or
+/// `refusal-knowledge-rename-conflict`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
 /// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
 /// how an exact read does (`-knowledge-read`) are the launch's.
 public struct DemoKnowledge: DemoScript {
@@ -89,7 +90,7 @@ public struct DemoKnowledge: DemoScript {
         case (.get, 2) where rest[1] == "diff": return try? goldens.exchange("knowledge-diff").with(body: diff(id)).response
         case (.get, 2) where rest[1] == "revisions": return await revisions(id)
         case (.delete, 1): return object(["id": id, "deleted_at": stamp(now())])
-        case (.patch, 1): return await rename(id, request)
+        case (.patch, 1): return await rename(id, request, goldens)
         default: return nil
         }
     }
@@ -268,17 +269,20 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused where the path is taken.
-    private func rename(_ id: String, _ request: HTTPRequest) async -> HTTPResponse? {
+    /// A file moved to a new path (WIRE.md 4zw, AA2): the file there at its next revision; refused as changed since (4zy, AC6), or where
+    /// the path is taken, in the recorded shapes.
+    private func rename(_ id: String, _ request: HTTPRequest, _ goldens: DemoGoldens) async -> HTTPResponse? {
         let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
         guard let file = Self.files.first(where: { $0.id == id }), let path = sent["path"] as? String else { return nil }
         switch save {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
-            let words = "Knowledge path '\(path)' is already in use."
-            return object(["error": ["code": "conflict", "message": words, "field_errors": []]], status: 409)
+        case .conflict:
+            return try? goldens.exchange("refusal-knowledge-rename-stale-revision").with(body: conflict(file)).response
+        case .refused:
+            let taken: [String: Any] = ["error": ["code": "conflict", "message": "A knowledge file already exists at '\(path)'.", "field_errors": []], "schema_version": 1]
+            return try? goldens.exchange("refusal-knowledge-rename-conflict").with(body: taken).response
         case .ok:
             let made = File(id: id, scope: file.scope, path: path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
             return object(["file": row(made)])
@@ -326,7 +330,7 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    /// Someone else's write between, as the server refuses a write or a restore over it: `file` one revision on, by the company's Chief
+    /// Someone else's write between, as the server refuses a write, a restore or a rename over it: `file` one revision on, by the company's Chief
     /// of Staff a minute ago.
     private func conflict(_ file: File) -> [String: Any] {
         let current = file.revision + 1

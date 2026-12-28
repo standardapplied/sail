@@ -137,6 +137,33 @@ import Testing
         #expect(KnowledgeName.check(".cursorrules") == .path(".cursorrules.md"), "a new file still gets .md")
     }
 
+    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6): the name typed stays, the notice says who changed it while
+    /// the person was looking, spanning the revision shown to the one it is at, until the next rename is sent; the file read again at
+    /// another path keeps the name in its new folder.
+    @Test func aStaleRenameTellsWhoChangedItAndKeepsTheNameTyped() {
+        var rename = KnowledgeRenameDraft(path: "guides/overview.md", admin: false)
+        rename.typed = "renamed"
+        #expect(rename.send() == "guides/renamed.md")
+        let stale = KnowledgeConflict(
+            error: Refusal(code: .known(.conflict), message: "Knowledge file 'guides/overview.md' is at revision 3."), currentRevision: 3, updatedBy: "fde_ada",
+            updatedByName: "Ada Lovelace", updatedAt: Self.now
+        )
+        rename.conflicted(stale, shown: 1)
+        #expect(rename.step == .editing && rename.typed == "renamed" && rename.note == nil)
+        #expect(rename.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 1, to: 3))
+        rename.typed = "renamed-2"
+        #expect(rename.notice != nil, "typing again keeps what the person was told")
+        rename.reread("archive/overview.md")
+        #expect(rename.folder == "archive/" && rename.target == "archive/renamed-2.md", "the name typed, in the folder the file is in now")
+        #expect(rename.send() == "archive/renamed-2.md" && rename.notice == nil, "sent again, the notice goes")
+        var same = KnowledgeRenameDraft(path: "a.md", admin: false)
+        same.reread("a.md")
+        #expect(same.typed == "a.md" && same.target == nil)
+        var untouched = KnowledgeRenameDraft(path: "guides/overview.md", admin: false)
+        untouched.reread("guides/intro.md")
+        #expect(untouched.typed == "intro.md" && untouched.target == nil, "a name not typed follows the file's, so nothing is moved back")
+    }
+
     @Test func aViewerWritesNothingAnAdminEverythingAnyoneElseWhatIsNotProtected() {
         #expect(!KnowledgeReach(role: .known(.viewer)).writes(protected: false))
         #expect(KnowledgeReach(role: .known(.admin)).writes(protected: true))

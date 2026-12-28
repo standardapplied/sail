@@ -221,17 +221,25 @@ import Testing
         await #expect(throws: SailError.self) { _ = try await refusing.send(endpoint) }
     }
 
-    /// A rename over the demo answers the file at its new path and next revision; refused, in the server's words.
+    /// A rename over the demo answers the file at its new path and next revision; refused as changed since (WIRE.md 4zy, AC6), the
+    /// conflict naming who; a path taken, in the server's words.
     @Test func aRenameAnswersTheNewPathAndARefusalTheServersWords() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let renamed = try await client.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "archive/pricing.md", expectedRevision: 4))
         #expect(renamed.file.path == "archive/pricing.md" && renamed.file.revision == 5)
+        let endpoint: Endpoint<KnowledgeSaved> = try .renameKnowledge(DemoKnowledge.Known.pricing, to: "glossary.md", expectedRevision: 4)
+        let stale = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .conflict)]), token: "demo")
+        guard case let .conflict(conflict) = try await stale.writeKnowledge(endpoint) else {
+            Issue.record("the demo's stale rename is a conflict")
+            return
+        }
+        #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
         do {
-            _ = try await refusing.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "glossary.md", expectedRevision: 4))
+            _ = try await refusing.writeKnowledge(endpoint)
             Issue.record("a path taken is refused")
         } catch {
-            #expect(KnowledgeSaid.words(error) == "Knowledge path 'glossary.md' is already in use.")
+            #expect(KnowledgeSaid.words(error) == "A knowledge file already exists at 'glossary.md'.")
         }
     }
 

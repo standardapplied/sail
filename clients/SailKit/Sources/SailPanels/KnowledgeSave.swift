@@ -205,25 +205,32 @@ public struct KnowledgeRowDraft: Equatable, Sendable {
 
 /// A knowledge file's rename, asked by its name in its folder (WIRE.md 4zw, AA2): the name typed, the path it makes there (``KnowledgeName``
 /// rules, the file's own kind kept where it names none), sent only where that is a new path the server would take; busy while it goes; the
-/// server's words kept where it is refused, and let go once typed again.
+/// server's words kept where it is refused, and let go once typed again. Refused for its revision (4zy, AC6), the notice says who changed
+/// the file while the person was looking until the next rename is sent; the file read again where it is now (``reread(_:)``).
 public struct KnowledgeRenameDraft: Equatable, Sendable {
     public enum Step: Equatable, Sendable {
         case editing
         case saving
     }
 
-    public let path: String
+    /// The file's path as last read.
+    public private(set) var path: String
     public let admin: Bool
     public var typed: String {
         didSet { if typed != oldValue { refusal = nil } }
     }
     public private(set) var step = Step.editing
+    public private(set) var notice: KnowledgeNotice?
     private var refusal: String?
 
     public init(path: String, admin: Bool) {
         self.path = path
         self.admin = admin
-        typed = path.split(separator: "/").last.map(String.init) ?? path
+        typed = Self.leaf(path)
+    }
+
+    private static func leaf(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? path
     }
 
     /// The folder it stays in, its slash included; "" at the top.
@@ -257,11 +264,25 @@ public struct KnowledgeRenameDraft: Equatable, Sendable {
         guard step == .editing, let made = target else { return nil }
         step = .saving
         refusal = nil
+        notice = nil
         return made
     }
 
     public mutating func refused(_ words: String) {
         step = .editing
         refusal = words
+    }
+
+    /// Refused for its revision, the file at `shown` as the person saw it: who changed it said, the name typed kept.
+    public mutating func conflicted(_ conflict: KnowledgeConflict, shown: Int) {
+        step = .editing
+        let who = conflict.updatedByName
+        notice = KnowledgeNotice(words: KnowledgeWords.changedWhileLooking(who), who: who, from: shown, to: conflict.currentRevision)
+    }
+
+    /// The file read again at `path`: the name typed stays, in the folder it is in now; a name not typed follows the file's own.
+    public mutating func reread(_ moved: String) {
+        if typed == Self.leaf(path) { typed = Self.leaf(moved) }
+        path = moved
     }
 }

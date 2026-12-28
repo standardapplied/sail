@@ -34,6 +34,8 @@ struct KnowledgeFileScreen: View {
     @State private var rowAsked = false
     @State private var renaming = false
     @State private var renameAsked = false
+    /// Someone else's change a rename was told of, opened once its sheet has gone.
+    @State private var theirChange: KnowledgeNotice?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -59,9 +61,14 @@ struct KnowledgeFileScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { addRow(file) }
             .background(Color(look.surface).ignoresSafeArea())
-            .sheet(isPresented: $renaming) {
+            .sheet(isPresented: $renaming, onDismiss: seeTheirChange) {
                 if let file {
-                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { renaming = false }
+                    KnowledgeRenameSheet(file: file, admin: reach.admin, hub: hub, typed: launch.renameTyped, renames: launch.renames) { (notice: KnowledgeNotice) in
+                        theirChange = notice
+                        renaming = false
+                    } done: {
+                        renaming = false
+                    }
                 }
             }
             .sheet(isPresented: $addingRow) {
@@ -125,6 +132,13 @@ struct KnowledgeFileScreen: View {
                 }
             }
         }
+    }
+
+    /// The change a rename was told of, once its sheet has gone: what the file became from the revision the person saw.
+    private func seeTheirChange() {
+        guard let notice = theirChange, let file = read?.file else { return }
+        theirChange = nil
+        shell?.push(.knowledge(.diff(file: file.id, path: file.path, from: notice.from, to: notice.to)))
     }
 
     /// A table's header, once its first window is parsed: the columns a row added holds.

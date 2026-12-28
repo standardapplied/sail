@@ -192,6 +192,31 @@ import Testing
         #expect(deleted.id == file && deleted.deletedAt == went)
     }
 
+    /// A rename over a revision the file is no longer at (WIRE.md 4zy, AC6) is the conflict a stale write gets, saying who changed it;
+    /// a path another file holds is refused in the server's words, never taken for a conflict. Each sends exactly what was recorded.
+    @Test func aRenameOverAnotherRevisionIsAConflictAndATakenPathTheServersWords() async throws {
+        let moved = "knw_00000000-0000-7000-8000-000000000193"
+        let stale = try Exchange("refusal-knowledge-rename-stale-revision", in: "wire")
+        let staleServer = RecordedServer([stale])
+        let renamed = try await SailClient(transport: staleServer, token: "tok").writeKnowledge(try .renameKnowledge(moved, to: "guides/renamed.md", expectedRevision: 99))
+        let sent = try #require(await staleServer.requests.first)
+        #expect(sent.method == .patch && sent.path == stale.path)
+        #expect(try JSONSerialization.jsonObject(with: sent.body ?? Data()) as? NSDictionary == ["path": "guides/renamed.md", "expected_revision": 99])
+        guard case let .conflict(conflict) = renamed else {
+            Issue.record("a stale rename is a conflict, not \(renamed)")
+            return
+        }
+        let changed = try instant("2026-12-26T10:13:00.000Z")
+        #expect(conflict.currentRevision == 1 && conflict.updatedByName == "Ada Lovelace" && conflict.updatedAt == changed)
+        let taken = try Exchange("refusal-knowledge-rename-conflict", in: "wire")
+        do {
+            _ = try await SailClient(transport: RecordedServer([taken]), token: "tok").writeKnowledge(try .renameKnowledge(moved, to: "handbook.md", expectedRevision: 1))
+            Issue.record("a taken path is refused")
+        } catch let SailError.refused(refusal) {
+            #expect(refusal.code == .known(.conflict) && refusal.message == "A knowledge file already exists at 'handbook.md'.")
+        }
+    }
+
     @Test func aDeleteAndAWindowedReadAskTheRoutesWIREGives() {
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.path == "/v1/knowledge/\(file)")
         #expect(Endpoint<KnowledgeDeleted>.deleteKnowledge(file).request.method == .delete)

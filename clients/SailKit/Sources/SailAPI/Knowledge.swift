@@ -720,7 +720,8 @@ extension Endpoint where Response == KnowledgeSaved {
     }
 
     /// Moves knowledge file `id` to `path` (WIRE.md 4zw, AA2) over revision `expectedRevision`, so a write between is never moved
-    /// unseen. Answers the file at its new path and revision; refused in the server's words where the path is taken or not one it takes.
+    /// unseen. Answers the file at its new path and revision; refused `409` where the file is at another revision (4zy, AC6), which
+    /// ``SailClient/writeKnowledge(_:)`` reads, and in the server's words where the path is taken or not one it takes.
     public static func renameKnowledge(_ id: String, to path: String, expectedRevision: Int) throws(SailError) -> Self {
         Self(.patch, Route.knowledge(id), body: try SailJSON.encode(KnowledgeRenamed(path: path, expectedRevision: expectedRevision)))
     }
@@ -743,8 +744,9 @@ extension Endpoint where Response == KnowledgeDeleted {
 extension SailClient {
     /// Writes a knowledge file by `endpoint`, each sent over the revision the person read (a write,
     /// ``Endpoint/writeKnowledge(_:path:content:expectedRevision:summary:)``; a version restored,
-    /// ``Endpoint/restoreKnowledge(_:revision:expectedRevision:)``): the file saved, or what the server's `409` says of the file now;
-    /// any other refusal, a `409` that names no revision among them, is thrown in the server's words.
+    /// ``Endpoint/restoreKnowledge(_:revision:expectedRevision:)``; a rename, ``Endpoint/renameKnowledge(_:to:expectedRevision:)``):
+    /// the file saved, or what the server's `409` says of the file now; any other refusal, a `409` that names no revision among them
+    /// (a path taken), is thrown in the server's words.
     public func writeKnowledge(_ endpoint: Endpoint<KnowledgeSaved>) async throws(SailError) -> KnowledgeWrite {
         let answer = try await transport.send(authorized(endpoint.request))
         if answer.status == 409, let conflict = try? SailJSON.decode(KnowledgeConflict.self, from: answer.body, route: endpoint.request.route) {
