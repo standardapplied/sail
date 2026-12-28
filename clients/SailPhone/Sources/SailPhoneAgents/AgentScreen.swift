@@ -51,6 +51,7 @@ struct AgentScreen: View {
         .navigationTitle(page?.name.isEmpty == false ? page?.name ?? "" : "Agent")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .toolbar { edit(page) }
         .refreshable { await feed.refresh() }
         .onChange(of: page?.acts.contains(.runNow) == true) { _, offered in
             if !offered { asksRunNow = false }
@@ -68,6 +69,17 @@ struct AgentScreen: View {
         .onAppear { still.shown = true }
         .onDisappear { still.shown = false }
         .accessibilityIdentifier("agent-page")
+    }
+
+    /// Edit in the bar, beside what is there: its owner's or an admin's.
+    @ToolbarContentBuilder private func edit(_ page: AgentPageModel?) -> some ToolbarContent {
+        if let page, page.state == .shown, page.mayEdit {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(AgentFormWords.edit) { shell?.push(.agentEdit(page.id)) }
+                    .sailText(.label)
+                    .accessibilityIdentifier("agent-edit")
+            }
+        }
     }
 
     @ViewBuilder private func shown(_ page: AgentPageModel) -> some View {

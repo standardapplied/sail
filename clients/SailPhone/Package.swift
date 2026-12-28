@@ -100,7 +100,10 @@ let package = Package(
         ),
         .target(
             name: "SailPhoneAgents",
-            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailTouchLook", "SailTouchChat", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
+            dependencies: [
+                "SailPhoneShell", "SailPhoneSession", "SailTouchLook", "SailTouchChat", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession"),
+                "SailPhoneKnowledge",
+            ],
             swiftSettings: strict
         ),
         .target(
@@ -250,6 +253,7 @@ let package = Package(
                 kit("SailPanels"),
                 "SailPhoneConfigure",
                 "SailPhoneKnowledge", kit("SailAPI"), "SailPhoneSessionDemo",
+                "SailPhoneAgents",
             ],
             swiftSettings: strict
         ),

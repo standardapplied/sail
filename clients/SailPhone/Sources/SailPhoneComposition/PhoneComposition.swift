@@ -83,7 +83,8 @@ public struct PhoneComposition {
         destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
         AgentsPhone.install(
-            into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() }, launch: launch.agents
+            into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() },
+            server: { [weak app] in app?.flow.standing?.controlPlane.url }, launch: launch.agents
         )
         ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
         let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)

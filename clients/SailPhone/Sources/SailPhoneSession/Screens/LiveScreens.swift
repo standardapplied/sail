@@ -53,6 +53,8 @@ public struct LiveScreens: PhoneScreens {
         public var agents: @MainActor (Context) -> AnyView
         /// One company agent's page, by its routine's id.
         public var agent: @MainActor (String, Context) -> AnyView
+        /// A company agent's edit page, by its routine's id; a new agent's, nil.
+        public var agentEdit: @MainActor (String?, Context) -> AnyView = { Self.placeholder(.agentEdit($0), $1) }
         /// Configure and the pages it opens.
         public var configure: @MainActor (ConfigurePlace, Context) -> AnyView = { Self.placeholder(.configure($0), $1) }
         /// A channel's Environment, by the channel's id.
@@ -120,7 +122,7 @@ public struct LiveScreens: PhoneScreens {
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
              .environment, .sandbox, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges,
-             .knowledge:
+             .knowledge, .agentEdit:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -141,6 +143,7 @@ public struct LiveScreens: PhoneScreens {
                 case let .artifact(id): destinations.artifact(id, context)
                 case .agents: destinations.agents(context)
                 case let .agent(id): destinations.agent(id, context)
+                case let .agentEdit(id): destinations.agentEdit(id, context)
                 case let .configure(place): destinations.configure(place, context)
                 case let .environment(channel): destinations.environment(channel, context)
                 case let .sandbox(thread): destinations.sandbox(thread, context)
