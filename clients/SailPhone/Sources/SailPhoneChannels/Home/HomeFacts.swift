@@ -13,7 +13,7 @@ import SailSession
 ///   agent's turn is open in), Unread (the server's count of the person's unread threads across channels; how many of their channels hold
 ///   something unread when the server tells none) and Recent (the threads last opened on this device). Each is said from what the store holds: no tile asks
 ///   anything of the server to be drawn.
-/// - **Channels**: each with its needs-you dot, its unread weight and how many threads of it are at work; a handful, then Show all.
+/// - **Channels**: each with its "Needs you" in words, its unread weight and how many threads of it are at work; a handful, then Show all.
 /// - **Agents**: the company's agents that need the person first, then those at work, then the rest, as the Agents page groups them;
 ///   a few.
 /// - **Artifacts**: the newest few the person may see across the company.
@@ -44,7 +44,7 @@ struct HomeFacts: Equatable, Sendable {
         }
     }
 
-    /// A tile as it stands: its count in words, and whether it wants the person (the flare dot, Needs you's alone).
+    /// A tile as it stands: its count in words, and whether it wants the person (Needs you's alone, said by its ink and weight).
     struct TileLine: Equatable, Identifiable, Sendable {
         let tile: Tile
         let count: String
@@ -101,8 +101,8 @@ struct HomeFacts: Equatable, Sendable {
         }
     }
 
-    /// A company agent as Home lists it: its mark's letters, its name, and at its end where it stands: needing the person (the flare
-    /// dot), at work, or the quiet fact the Agents page says (when it runs next, paused).
+    /// A company agent as Home lists it: its mark's letters, its name, and at its end where it stands: needing the person ("Needs you"
+    /// in flare), at work, or the quiet fact the Agents page says (when it runs next, paused).
     struct AgentLine: Equatable, Identifiable, Sendable {
         enum Stands: Equatable, Sendable {
             case needsYou, working

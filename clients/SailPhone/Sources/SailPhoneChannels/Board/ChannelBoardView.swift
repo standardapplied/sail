@@ -202,8 +202,8 @@ private struct BoardStageHead: View {
     }
 }
 
-/// A task's row: its title, and under it its line where it has one, both lined up with the stage's name; at its end the flare where it
-/// waits on the person, then the mark of who holds it. One line stands a bar high, two a row of two lines. One element to VoiceOver.
+/// A task's row: its title, strong where it waits on the person, and under it its line where it has one, both lined up with the
+/// stage's name; at its end "Needs you" in flare where it waits on the person (words, never a dot), then the mark of who holds it. One line stands a bar high, two a row of two lines. One element to VoiceOver.
 struct BoardRow: View, Equatable {
     let row: BoardRowFacts
     @Environment(\.look) private var look
@@ -215,7 +215,7 @@ struct BoardRow: View, Equatable {
         HStack(spacing: Look.Space.m) {
             VStack(alignment: .leading, spacing: ThreadRowMeasure.between) {
                 Text(row.title)
-                    .sailText(.label)
+                    .sailText(row.needsYou ? .labelStrong : .label)
                     .foregroundStyle(Color(look.text))
                     .lineLimit(stacked ? 3 : 1)
                 if let detail = row.detail {
@@ -226,9 +226,7 @@ struct BoardRow: View, Equatable {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if row.needsYou {
-                Circle().fill(Color(look.accent)).frame(width: Look.Space.s, height: Look.Space.s)
-            }
+            if row.needsYou { NeedsYouWords() }
             if let mark = row.mark { TaskMark(mark: mark) }
         }
         .padding(.leading, ThreadRowMeasure.inset + slot + ThreadRowMeasure.markGap)

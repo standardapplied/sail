@@ -72,7 +72,7 @@ private struct ChannelLine: View {
             Button { panel.choose(id) } label: {
                 HStack(spacing: Look.Space.s) {
                     Text(name)
-                        .sailText(.labelStrong)
+                        .sailText(needsYou || unread ? .labelStrong : .label)
                         .foregroundStyle(Color(look.text))
                         .lineLimit(type.titleLines)
                     if paused {
@@ -82,17 +82,14 @@ private struct ChannelLine: View {
                             .accessibilityLabel("Agents paused")
                     }
                     Spacer(minLength: Look.Space.s)
-                    if needsYou {
-                        Circle().fill(Color(look.accent)).frame(width: 8, height: 8).accessibilityLabel("Needs you")
-                    } else if unread && !open {
-                        Circle().fill(Color(look.text)).frame(width: 8, height: 8).accessibilityLabel("Unread")
-                    }
+                    if needsYou { NeedsYouWords() }
                 }
                 .padding(.trailing, Look.Space.m)
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(unread && !needsYou ? NeedsYouWords.unread : "")
             .disabled(pending)
         }
         .padding(.leading, Look.Space.xs)
@@ -131,6 +128,7 @@ private struct ThreadLine: View {
                         .lineLimit(type.titleLines)
                         .frame(minHeight: Look.Size.bar, alignment: .leading)
                     Spacer(minLength: Look.Space.s)
+                    if mark == .needsYou { NeedsYouWords().frame(minHeight: Look.Size.bar) }
                     if let letters = AgentTag.letters(facts.agent) { AgentTagView(letters: letters).frame(minHeight: Look.Size.bar) }
                 }
                 .padding(.leading, Measure.leading(level) - Look.Space.xs)
@@ -165,11 +163,10 @@ private struct ThreadLine: View {
     private var fold: some View {
         Button { panel.setExpanded(facts.id, !expanded) } label: {
             HStack(spacing: Look.Space.xs) {
-                if needsYouBelow { Circle().fill(Color(look.accent)).frame(width: 8, height: 8) }
                 Text(facts.children.formatted())
-                    .sailText(.small)
+                    .sailText(needsYouBelow ? .small.weighted(.medium) : .small)
                     .monospacedDigit()
-                    .foregroundStyle(Color(look.textTertiary))
+                    .foregroundStyle(needsYouBelow ? Color(look.accent) : Color(look.textTertiary))
                 Image(systemName: "chevron.down")
                     .sailSymbol(.xs, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
@@ -181,7 +178,7 @@ private struct ThreadLine: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(expanded ? PanelWords.collapse : PanelWords.expand)
-        .accessibilityValue("\(facts.children) sub-threads")
+        .accessibilityValue(needsYouBelow ? "\(facts.children) sub-threads, \(NeedsYouWords.said)" : "\(facts.children) sub-threads")
     }
 }
 

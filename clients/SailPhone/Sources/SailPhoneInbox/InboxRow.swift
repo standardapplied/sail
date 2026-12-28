@@ -5,7 +5,7 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// One item of the Inbox: a flare dot where it needs the person (else its state glyph), its title in bold while its thread holds
+/// One item of the Inbox: the design's needs-you glyph in flare where it needs the person (never a dot; else its state glyph), its title in bold while its thread holds
 /// something unread, its time, one line under it; a row that settles what its item asks (the Inbox board) says the question, who
 /// asks and where, what is asked in up to three lines, and its actions inline, the primary in ink, the rest under its ⋯. Any other
 /// row offers the buttons its kind can be settled with; under a write that failed, what became of it.
@@ -69,18 +69,11 @@ struct InboxRow: View {
         .accessibilityLabel(row.voice)
     }
 
-    /// The flare dot where the item needs the person; its state glyph where it does not.
-    @ViewBuilder private var mark: some View {
-        if row.asks {
-            Circle()
-                .fill(Color(look.accent))
-                .frame(width: glyph / 2, height: glyph / 2)
-                .frame(width: glyph, height: glyph)
-                .accessibilityHidden(true)
-        } else {
-            StatusMark(glyph: row.status?.glyph ?? .ready, strong: Color(look.accent), side: glyph)
-                .opacity(row.status == nil ? 0 : 1)
-        }
+    /// The needs-you glyph where the item needs the person; its state glyph where it does not.
+    private var mark: some View {
+        let shown: StatusGlyph? = row.asks ? .needsYou : row.status?.glyph
+        return StatusMark(glyph: shown ?? .ready, strong: Color(look.accent), side: glyph)
+            .opacity(shown == nil ? 0 : 1)
     }
 }
 

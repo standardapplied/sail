@@ -59,13 +59,13 @@ struct DrawerRow: Identifiable, Equatable {
 
 /// How a thread's row leads: the state glyph the row's status asks for, as the drawer shows it.
 enum ThreadMark: Equatable {
-    /// Needs the person: a flare dot.
+    /// Needs the person: the quiet ring, its row saying "Needs you" in words.
     case needsYou
     /// Another state of the design's own set (working, waiting, paused, done…).
     case glyph(StatusGlyph)
     /// None: a quiet ring, so titles stand on one line.
     case idle
-    /// A routine's desk at rest, pinned above its channel's groups: the pin.
+    /// An agent's desk at rest, pinned above its channel's groups: the pin.
     case pinned
 
     init(_ facts: ThreadRowFacts) {

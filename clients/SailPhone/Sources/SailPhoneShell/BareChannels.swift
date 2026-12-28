@@ -37,11 +37,7 @@ public struct BareChannels: View {
             action: { model.select(.channel(channel.id)) },
             leading: { RowSymbol(name: Symbol.hash.rawValue) },
             trailing: {
-                if channel.needsYou == true {
-                    Circle().fill(Color(look.accent)).frame(width: 8, height: 8).accessibilityLabel("Needs you")
-                } else if unread {
-                    Circle().fill(Color(look.text)).frame(width: 8, height: 8).accessibilityLabel("Unread")
-                }
+                if channel.needsYou == true { NeedsYouWords() }
             }
         )
     }

@@ -2,7 +2,8 @@ import SailTouchLook
 import SwiftUI
 
 /// One row of the side column or the drawer: a symbol, its words (with a quiet line under them where it has one) and what trails
-/// them, 44 points tall at the least, the chosen one on the chosen fill.
+/// them, 44 points tall at the least, the chosen one on the chosen fill; its words strong while it holds something unread, which
+/// VoiceOver says.
 struct SideRow<Leading: View, Trailing: View>: View {
     let title: String
     let subtitle: String?
@@ -58,6 +59,7 @@ struct SideRow<Leading: View, Trailing: View>: View {
         }
         .buttonStyle(SidePressStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(isUnread ? NeedsYouWords.unread : "")
         .accessibilityIdentifier(identifier)
     }
 }
