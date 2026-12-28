@@ -291,8 +291,9 @@ import Testing
         #expect(top.files.map(\.id) == ["knw_a", "knw_b"])
     }
 
-    /// The last file held taken out while pages are left reads the first page again: the cursor names a file that is gone.
-    @Test func theLastFileGoneWhilePagesAreLeftReadsTheFirstPageAgain() async {
+    /// The last file held taken out while pages are left keeps the cursor (WIRE.md 4zy, AC5: it resumes from its path even once its
+    /// file is gone): nothing is read again, and the next page goes on from it.
+    @Test func theLastFileGoneWhilePagesAreLeftKeepsTheCursor() async {
         let gate = PageGate()
         let server = DemoServer(goldens: Self.goldens, scripts: [Paged(gate: gate)])
         let client = SailClient(transport: server, token: "demo")
@@ -300,8 +301,13 @@ import Testing
         let top = hub.folder(.company, prefix: "")
         #expect(await eventually { top.state == .read && top.next == "c2" })
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: "knw_a", scope: .known(.company), path: "a.md", revision: 2, deleted: true)]))
-        #expect(await eventually { await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 2 })
-        #expect(await eventually { top.holds("knw_a") }, "read again, the first page holds what the server has")
+        #expect(top.files.isEmpty && top.next == "c2", "taken out in place, the cursor kept")
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(await server.asked.filter { $0.path.hasPrefix("/v1/knowledge?") && !$0.path.contains("cursor") }.count == 1, "the first page is not read again")
+        await gate.release()
+        top.more()
+        #expect(await eventually { top.next == nil && !top.reachingMore })
+        #expect(top.files.map(\.id) == ["knw_b"] && top.state == .read)
     }
 
     /// A file's history is read again when the stream says the file changed, and a version is not offered for restore while the file is

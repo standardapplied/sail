@@ -291,7 +291,8 @@ enum KnowledgeSaid {
 
 /// One folder of one scope's knowledge as its page shows it, read a level at a time (WIRE.md 4zw, AA3): the folders right under it with
 /// the server's counts, and its own files, read a page at a time by the server's cursor when the person asks for more (never chained by
-/// itself); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
+/// itself), the cursor kept whatever goes from the files held (the server resumes from its path even once its file is gone, WIRE.md
+/// 4zy AC5); its listing built once each time they change, not as the page draws. Told one file right under it changed, it reads that
 /// file alone by its id and puts it in place (or takes it out, deleted or moved away), the rows and the scroll kept; read again whole
 /// (after a break, or a change deeper under it), what it showed stands until the answer. Reads are one at a time: one asked while
 /// another is out is made once that one answers. A read that fails before anything is shown says so; a next page that fails says so
@@ -382,7 +383,6 @@ final class KnowledgeFolderRead {
         guard state == .read else { return refresh() }
         guard !change.deleted else {
             files.removeAll { $0.id == change.id }
-            readAgainWhereEmptied()
             return
         }
         guard let client = reach() else { return }
@@ -408,12 +408,6 @@ final class KnowledgeFolderRead {
             if at < held.endIndex || next == nil { held.insert(file, at: at) }
         }
         files = held
-        readAgainWhereEmptied()
-    }
-
-    /// The last file held went while pages are left: the cursor names a file that is gone, so the first page is read again.
-    private func readAgainWhereEmptied() {
-        if files.isEmpty, next != nil { refresh() }
     }
 
     private func read(after cursor: String?, of asked: Int? = nil) async {
