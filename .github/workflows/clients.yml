@@ -563,9 +563,10 @@ jobs:
 
   # The iPhone app: every test target of the package on the simulator, then the app bundled as the
   # simulator runs it (ci/bundle, ad hoc, no signing), which fails where the app a phone runs holds
-  # any of the demo (ci/demo-free), and the demo app bundled beside it (BUNDLE_DEMO=1), so it still
-  # builds. Its screens are not photographed here: nothing read the frames, and taking them was 15 of
-  # the job's 37 minutes; ci/sim takes them on a Mac when someone wants to look. The simulator is chosen and
+  # any of the demo (ci/demo-free). The demo app (the same screens on recorded data, for looking at
+  # them in a simulator with no server) is neither bundled nor photographed here: it is a tool for a
+  # Mac (BUNDLE_DEMO=1 ci/bundle, ci/sim), nothing read its frames, and its targets are still compiled
+  # by the test step, being the package's. The simulator is chosen and
   # booted first, before the build, which takes minutes: a bundle tested within the first minutes of
   # a simulator's boot has run up to 50 times slower. ci/hosted-simulator fails at once, naming what
   # the image holds, when it has no iOS 26 runtime or lacks the device. Runs where SailKit on iOS
@@ -614,9 +615,6 @@ jobs:
 
       - name: Bundle the app, which holds none of the demo
         run: BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhone.app"
-
-      - name: Bundle the demo app
-        run: BUNDLE_DEMO=1 BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhoneDemo.app"
 
       - name: Leave the test results
         if: failure()
