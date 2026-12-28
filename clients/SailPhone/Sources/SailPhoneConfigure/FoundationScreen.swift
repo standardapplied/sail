@@ -47,7 +47,7 @@ struct FoundationScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { SkillAddButton(scopes: adds) }
             } else if let adds = standing.flatMap({ page.adds($0()) }) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { shell?.push(.configure(adds)) } label: { BarSymbol.add.image }
+                    Button { shell?.push(.configure(adds)) } label: { LineIconView(icon: .plus, size: TouchIcon.barLine) }
                         .tip(Self.addSaid(page))
                         .accessibilityLabel(Self.addSaid(page))
                         .accessibilityIdentifier("configure-add-" + page.rawValue)
