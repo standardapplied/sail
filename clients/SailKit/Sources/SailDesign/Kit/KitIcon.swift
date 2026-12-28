@@ -53,6 +53,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case addPerson = "person.badge.plus"
     case company = "building.2"
     case agent = "cpu"
+    case routine = "clock.arrow.circlepath"
     /// A skill: what an agent has learned to do, a cap (owner, 27 Dec: never a book beside Knowledge's; SF Symbols draws its sparkle
     /// only filled).
     case skill = "graduationcap"
