@@ -155,9 +155,9 @@ struct TerminalList: View {
                 Section {
                     ForEach(group.rows) { row in
                         Button { open(row.id) } label: { TerminalRow(row: row) }
-                            .buttonStyle(.row(id: "terminal-row-" + row.session))
+                            .buttonStyle(.row(rest: chosen(row) ? .chosen : .bare, id: "terminal-row-" + row.session))
                             .listRowInsets(EdgeInsets())
-                            .listRowBackground(rowBackground(row))
+                            .listRowBackground(Color(look.ground))
                             .listRowSeparator(.hidden)
                             .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -182,8 +182,9 @@ struct TerminalList: View {
         .accessibilityIdentifier("terminals-list")
     }
 
-    private func rowBackground(_ row: CloudTerminalsModel.Row) -> Color {
-        beside && shell?.path(of: .terminals).first == .terminal(row.id) ? Color(look.fillChosen) : Color(look.ground)
+    /// Whether `row` is the terminal shown beside the list.
+    private func chosen(_ row: CloudTerminalsModel.Row) -> Bool {
+        beside && shell?.path(of: .terminals).first == .terminal(row.id)
     }
 
     /// A terminal running a program asks first, as the Mac does; a bare shell closes at once.

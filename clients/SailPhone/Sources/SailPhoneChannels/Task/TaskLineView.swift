@@ -47,7 +47,7 @@ struct TaskLineView: View {
             switch slot {
             case let .line(line):
                 Button(action: open) { lineBody(line) }
-                    .buttonStyle(.row(.inPlace, filled: true))
+                    .buttonStyle(.row(.inPlace, rest: .well))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(line.spoken)
                     .accessibilityHint("Shows the task")

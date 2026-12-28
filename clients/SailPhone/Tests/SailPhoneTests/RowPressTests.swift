@@ -13,14 +13,20 @@ import Testing
 struct RowPressTests {
     @Test func aRowUnderTheFingerTakesThePressedFillAndAtRestNone() {
         let look = Look.light
-        #expect(RowPressLook.fill(shows: true, filled: false, in: look) == look.fillPressed)
-        #expect(RowPressLook.fill(shows: false, filled: false, in: look) == nil, "at rest a row draws nothing under it")
+        #expect(RowPressLook.fill(shows: true, rest: .bare, in: look) == look.fillPressed)
+        #expect(RowPressLook.fill(shows: false, rest: .bare, in: look) == nil, "at rest a row draws nothing under it")
     }
 
     @Test func theRowShownNowRestsOnTheWellAndIsPressedAsAnyOther() {
         let look = Look.dark
-        #expect(RowPressLook.fill(shows: false, filled: true, in: look) == look.fillWell)
-        #expect(RowPressLook.fill(shows: true, filled: true, in: look) == look.fillPressed)
+        #expect(RowPressLook.fill(shows: false, rest: .well, in: look) == look.fillWell)
+        #expect(RowPressLook.fill(shows: true, rest: .well, in: look) == look.fillPressed)
+    }
+
+    @Test func theChosenRowRestsOnTheChosenFillAndPressedTakesThePressedFillInItsPlace() {
+        let look = Look.light
+        #expect(RowPressLook.fill(shows: false, rest: .chosen, in: look) == look.fillChosen)
+        #expect(RowPressLook.fill(shows: true, rest: .chosen, in: look) == look.fillPressed, "one designed fill, not two tints stacked")
     }
 
     @Test func theFillComesAtOnceAndEasesOutButNeverEasesUnderReduceMotion() {

@@ -23,28 +23,35 @@ public struct RowFit: Equatable, Sendable {
     public static let reaching = RowFit(margin: -TouchMenu.rowInset, corner: TouchMenu.rowCorner)
 }
 
+/// What a row stands on while no finger is on it: nothing; the quiet well (the view shown now in a menu, the task line); or the chosen
+/// fill (the place shown beside the list, the Inbox's item open). It takes the press's own shape, and a finger on it draws the pressed
+/// fill in its place, never over it.
+public enum RowRest: Sendable {
+    case bare, well, chosen
+}
+
 /// The one press of every list row on the phone (owner, 28 Dec, after Slack's rows): the design's pressed fill under the whole row,
 /// edge to edge of its target in its ``RowFit``, its words and glyphs unchanged, nothing moving or scaling. The fill is there the
 /// moment the finger lands, a scroll view's wait or not (``TouchDown``), and goes as the touch becomes a scroll; once the finger lifts
 /// it eases out over the design's fade, and under Reduce Motion it comes and goes with no ease. A row that is the one shown now rests
-/// on the quiet well (`filled`). A row that cannot be pressed shows no fill; how it says so (dimmed words) is the row's own. `id` names the row for a frame that holds
+/// on its rest (``RowRest``) in the same shape. A row that cannot be pressed shows no fill; how it says so (dimmed words) is the row's own. `id` names the row for a frame that holds
 /// it pressed (``EnvironmentValues/heldRow``).
 ///
 /// A row that is not a button (it holds buttons of its own, or a list's row taps through `onTapGesture`) takes the same press through
-/// ``SwiftUI/View/rowPress(_:filled:id:)``.
+/// ``SwiftUI/View/rowPress(_:rest:id:opens:)``.
 public struct RowPress: ButtonStyle {
     let fit: RowFit
-    let filled: Bool
+    let rest: RowRest
     let id: String?
 
-    public init(_ fit: RowFit = .list, filled: Bool = false, id: String? = nil) {
+    public init(_ fit: RowFit = .list, rest: RowRest = .bare, id: String? = nil) {
         self.fit = fit
-        self.filled = filled
+        self.rest = rest
         self.id = id
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        RowPressed(fit: fit, filled: filled, id: id, pressed: configuration.isPressed) { configuration.label }
+        RowPressed(fit: fit, rest: rest, id: id, pressed: configuration.isPressed) { configuration.label }
     }
 }
 
@@ -54,17 +61,17 @@ public extension ButtonStyle where Self == RowPress {
         RowPress()
     }
 
-    /// A row's press in `fit`, resting on the well where `filled`, named `id` for a frame.
-    static func row(_ fit: RowFit = .list, filled: Bool = false, id: String? = nil) -> RowPress {
-        RowPress(fit, filled: filled, id: id)
+    /// A row's press in `fit`, on its `rest`, named `id` for a frame.
+    static func row(_ fit: RowFit = .list, rest: RowRest = .bare, id: String? = nil) -> RowPress {
+        RowPress(fit, rest: rest, id: id)
     }
 }
 
 public extension View {
     /// The row press on a row that is not itself a button: the fill from the finger's landing to its lifting or travelling. A row
     /// that opens nothing just now (`opens` false) shows none.
-    func rowPress(_ fit: RowFit = .list, filled: Bool = false, id: String? = nil, opens: Bool = true) -> some View {
-        RowPressed(fit: fit, filled: filled, id: id, pressed: false, opens: opens) { self }
+    func rowPress(_ fit: RowFit = .list, rest: RowRest = .bare, id: String? = nil, opens: Bool = true) -> some View {
+        RowPressed(fit: fit, rest: rest, id: id, pressed: false, opens: opens) { self }
     }
 }
 
@@ -76,10 +83,14 @@ enum RowPressLook {
         enabled && (down || pressed || held)
     }
 
-    /// The fill under the row: pressed, or the well of the row shown now, or none.
-    static func fill(shows: Bool, filled: Bool, in look: Look) -> Tint? {
+    /// The fill under the row: pressed (in place of its rest, never over it), or its rest's, or none.
+    static func fill(shows: Bool, rest: RowRest, in look: Look) -> Tint? {
         if shows { return look.fillPressed }
-        return filled ? look.fillWell : nil
+        return switch rest {
+        case .bare: nil
+        case .well: look.fillWell
+        case .chosen: look.fillChosen
+        }
     }
 
     /// How the fill changes: at once as it comes, easing out as it goes; at once both ways under Reduce Motion.
@@ -97,7 +108,7 @@ enum RowPressLook {
 /// A row and its fill, which shows while the finger is on it.
 struct RowPressed<Label: View>: View {
     let fit: RowFit
-    let filled: Bool
+    let rest: RowRest
     let id: String?
     let pressed: Bool
     var opens = true
@@ -110,7 +121,7 @@ struct RowPressed<Label: View>: View {
 
     var body: some View {
         let shows = RowPressLook.shows(down: down, pressed: pressed, held: RowPressLook.isHeld(id, by: held), enabled: isEnabled && opens)
-        let tint = RowPressLook.fill(shows: shows, filled: filled, in: look)
+        let tint = RowPressLook.fill(shows: shows, rest: rest, in: look)
         label()
             .background {
                 RoundedRectangle(cornerRadius: fit.corner, style: .continuous)

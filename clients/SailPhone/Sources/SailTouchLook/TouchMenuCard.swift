@@ -190,7 +190,7 @@ public struct TouchMenuCard: View {
         Button { pick(item.id) } label: {
             TouchMenuRow(item: item)
         }
-        .buttonStyle(.row(.inPlace, filled: item.isCurrent, id: "menu-card-row-" + item.id))
+        .buttonStyle(.row(.inPlace, rest: item.isCurrent ? .well : .bare, id: "menu-card-row-" + item.id))
         .padding(.horizontal, TouchMenu.rowInset)
         .accessibilityLabel(item.title)
         .accessibilityValue(item.value ?? "")

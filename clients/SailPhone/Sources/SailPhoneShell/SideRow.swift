@@ -54,10 +54,9 @@ struct SideRow<Leading: View, Trailing: View>: View {
             .padding(.vertical, subtitle == nil ? 0 : Look.Space.xs)
             .frame(minHeight: Look.Size.bar)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
             .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
         }
-        .buttonStyle(.row(.inPlace))
+        .buttonStyle(.row(.inPlace, rest: isSelected ? .chosen : .bare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityValue(isUnread ? NeedsYouWords.unread : "")
         .accessibilityIdentifier(identifier)
