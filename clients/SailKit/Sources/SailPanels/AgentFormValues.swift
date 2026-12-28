@@ -169,6 +169,27 @@ public struct AgentValues: Equatable, Sendable {
         return slug.isEmpty ? nil : slug
     }
 
+    /// Dollars as a person types them ("20", "12.5", "$1,000") in cents; nil for words that are no amount, a negative one, more than two
+    /// places of cents, or past the server's most (`100_000_000`).
+    public static func cents(of dollars: String) -> Int? {
+        let plain = dollars.filter { !"$, ".contains($0) }
+        guard !plain.isEmpty, plain.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), plain.filter({ $0 == "." }).count <= 1 else { return nil }
+        let parts = plain.split(separator: ".", omittingEmptySubsequences: false)
+        let whole = Int(parts.first.map(String.init) ?? "") ?? 0
+        let fraction = parts.count > 1 ? String(parts[1]) : ""
+        guard fraction.count <= 2, whole <= mostCents / 100 else { return nil }
+        let cents = whole * 100 + (Int(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) ?? 0)
+        return cents <= mostCents ? cents : nil
+    }
+
+    /// Cents as the field shows them to edit: "20", "12.50".
+    public static func dollars(_ cents: Int) -> String {
+        cents % 100 == 0 ? String(cents / 100) : String(cents / 100) + "." + String(format: "%02d", cents % 100)
+    }
+
+    /// The most a budget may be, in cents (WIRE.md 4zzd AE1).
+    public static let mostCents = 100_000_000
+
     /// The most characters of instructions the server takes, and the count from which the page says how many are left.
     public static let mostInstructions = 32000, countFrom = 28000
     /// The most characters of a model's name the server takes.

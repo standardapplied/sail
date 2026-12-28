@@ -15,6 +15,13 @@ public enum AgentFormWords {
     public static let precheck = "Check first", precheckSaid = "A command run before each run: when it prints nothing, the run is skipped."
     public static let silent = "Say nothing when there is nothing to report"
     public static let modelPrompt = "The server's default"
+    public static let dailySaid = "In dollars, over the server's day (UTC). Empty for no limit."
+    public static let runSaid = "In dollars: the most one run may spend."
+    public static let notAnAmount = "Type an amount in dollars, like 20 or 12.50."
+    public static let webhookMade = "Sail makes its address and secret when you save."
+    public static let byHandSaid = "It runs when someone presses Run now on its page."
+    public static let deleteTriggerAsk = "Delete this trigger?"
+    public static let deleteTriggerSaid = "It stops waking the agent once you save."
     public static let deleteAgent = "Delete agent", deleting = "Deleting"
     public static let more = "More", done = "Done", add = "Add", adding = "Adding"
     public static let removeTrigger = "Delete trigger"
@@ -25,6 +32,11 @@ public enum AgentFormWords {
     /// "Delete Deal Desk?" and what goes with it.
     public static func deleteAsk(_ name: String) -> String {
         "Delete \(name.isEmpty ? "this agent" : name)?"
+    }
+
+    /// The toast once it is deleted.
+    public static func deleted(_ name: String) -> String {
+        "Deleted " + (name.isEmpty ? "the agent" : name)
     }
 
     public static let deleteSaid = "It stops running and its triggers and grants go with it. The threads it wrote in stay."

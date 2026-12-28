@@ -349,6 +349,9 @@ public struct AgentsPanelModel: Equatable, Sendable {
     public let routinesUnread: String?
     /// Why what the person may do could not be read; nil where it was.
     public let standingUnread: String?
+    /// The person may make a new agent ("+" in the page's bar): anyone who writes (WIRE.md 4p, `Gate.MEMBERSHIP_WRITES`), in a channel
+    /// of theirs.
+    public let adds: Bool
 
     /// The page drawn from `facts`, the groups the person chose to see whole in `whole`.
     public init(_ facts: AgentsFacts, whole: Set<Group> = []) {
@@ -361,6 +364,7 @@ public struct AgentsPanelModel: Equatable, Sendable {
         pauseAll = !held && facts.companyHold?.paused == true ? PauseAll(busy: hold.busy, refusal: hold.refusal) : nil
         routinesUnread = facts.agents == nil ? nil : facts.routinesFailed?.description
         standingUnread = facts.standingUnread
+        adds = facts.writes && facts.standingUnread == nil && facts.me?.channels.isEmpty == false
         guard let agents = facts.agents else {
             state = facts.agentsFailed.map { .failed($0.description, mayTryAgain: $0.mayTryAgain) } ?? .reading
             sections = []

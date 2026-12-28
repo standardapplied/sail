@@ -110,6 +110,7 @@ import Testing
         let shown = try #require(page.webhooks.first)
         #expect(shown.address == "https://sail.example.com/v1/webhooks/triggers/00000000-0000-7000-8000-000000000204")
         #expect(shown.secret.revealed == "whsec_00000000000000000000000000000001")
+        #expect(shown.masked == "whsec_" + String(repeating: "•", count: 24) && !shown.masked.contains("0001"))
         page.closeWebhook()
         #expect(page.webhooks.isEmpty, "closed, the secret is let go")
         try await rig.answerRead(Self.made, routine: "routine-created", seq: 25, triggers: [Self.webhook], grants: [Self.grant])

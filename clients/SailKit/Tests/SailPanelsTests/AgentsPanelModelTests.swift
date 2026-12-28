@@ -88,6 +88,21 @@ import Testing
         #expect(needs.offer == .resume(channel: "00000000-0000-7000-8000-000000000129"), "paused by failures, it needs one who may resume it")
     }
 
+    /// Anyone who writes may make a new agent, in a channel of theirs; a viewer, one whose standing is not read, or one in no channel
+    /// may not.
+    @Test func aNewAgentIsOfferedToAnyoneWhoWritesInAChannel() throws {
+        #expect(AgentsPanelModel(try facts(me: ada)).adds)
+        var viewer = try facts(me: ada)
+        viewer.writes = false
+        #expect(!AgentsPanelModel(viewer).adds)
+        var unread = try facts(me: ada)
+        unread.standingUnread = "Not reachable."
+        #expect(!AgentsPanelModel(unread).adds)
+        var alone = try facts(me: ada)
+        alone.me = try Self.read(.me, "me") { $0["channels"] = [Any]() }
+        #expect(!AgentsPanelModel(alone).adds)
+    }
+
     @Test func aHeldCompanySaysSoOnceWithResumeAllForAnAdminAlone() throws {
         #expect(AgentsPanelModel(try facts(me: ada, held: true)).banner == AgentsPanelModel.Banner(resumes: false, busy: false, refusal: nil))
         #expect(AgentsPanelModel(try facts(me: ada, admin: true, held: true)).banner?.resumes == true)
@@ -142,6 +157,7 @@ import Testing
         ])
         #expect(page.spend == "$3.42 of $20.00")
         #expect(page.primary == nil && page.acts == [.runNow, .pause], "its owner may run and pause it")
+        #expect(page.mayEdit, "its owner may edit it")
         guard case let .listed(rows, more) = page.runs else { Issue.record("no runs"); return }
         #expect(rows.map(\.title) == ["Skipped", "Nothing to report"] && more)
         #expect(rows.first?.detail == "Skipped precheck: no new tickets")
@@ -150,8 +166,10 @@ import Testing
 
         var member = facts
         member.me = try Self.read(.me, "me") { $0["person"] = ["id": "fde_someone_else", "name": "Bo"] }
-        #expect(AgentPageModel(chief, facts: member, runs: nil).acts.isEmpty, "a member who is not its owner takes no act")
-        #expect(AgentPageModel("gone", facts: facts, runs: nil).state == .gone)
+        let others = AgentPageModel(chief, facts: member, runs: nil)
+        #expect(others.acts.isEmpty && !others.mayEdit, "a member who is not its owner takes no act and edits nothing")
+        let gone = AgentPageModel("gone", facts: facts, runs: nil)
+        #expect(gone.state == .gone && !gone.mayEdit)
     }
 
     @Test func aScheduledAgentStaysScheduledWhenItsRunFallsDueAndSaysSo() throws {

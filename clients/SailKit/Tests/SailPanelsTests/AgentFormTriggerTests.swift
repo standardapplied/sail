@@ -138,4 +138,12 @@ import Testing
         #expect(AgentFormWords.changed(by: "Ada", fields: []) == "Ada changed this agent.")
         #expect(AgentFormWords.changed(by: nil, fields: ["its name"]) == "Someone changed this agent: its name.")
     }
+
+    @Test func dollarsAreReadAsCentsAndShownToEdit() {
+        #expect(AgentValues.cents(of: "20") == 2000 && AgentValues.cents(of: "$1,000") == 100_000 && AgentValues.cents(of: "12.5") == 1250)
+        #expect(AgentValues.cents(of: "0.05") == 5 && AgentValues.cents(of: ".5") == 50 && AgentValues.cents(of: "0") == 0)
+        #expect(AgentValues.cents(of: "") == nil && AgentValues.cents(of: "1.234") == nil && AgentValues.cents(of: "-5") == nil)
+        #expect(AgentValues.cents(of: "1.2.3") == nil && AgentValues.cents(of: "ten") == nil && AgentValues.cents(of: "1000001") == nil)
+        #expect(AgentValues.dollars(2000) == "20" && AgentValues.dollars(1250) == "12.50" && AgentValues.dollars(5) == "0.05")
+    }
 }
