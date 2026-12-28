@@ -160,7 +160,7 @@ struct KnowledgeFileScreen: View {
         return first
     }
 
-    /// Add row, the page's primary at its foot, on a table the person may write.
+    /// Add row, the page's primary at its foot, on a table the person may write: a toast stands above it.
     @ViewBuilder private func addRow(_ file: KnowledgeFile?) -> some View {
         if let file, read?.state == .read, header != nil, reach.writes(protected: file.protected) {
             Button { addingRow = true } label: { Text(KnowledgeWords.addRow).frame(maxWidth: .infinity) }
@@ -170,6 +170,7 @@ struct KnowledgeFileScreen: View {
                 .padding(.top, Look.Space.s)
                 .padding(.bottom, Look.Space.s)
                 .background(Color(look.surface).ignoresSafeArea())
+                .toastFloor()
                 .accessibilityIdentifier("knowledge-add-row")
         }
     }

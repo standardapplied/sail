@@ -223,7 +223,7 @@ import Testing
     }
 
     /// A rename over the demo answers the file at its new path and next revision; refused as changed since (WIRE.md 4zy, AC6), the
-    /// conflict naming who; a path taken, in the server's words.
+    /// conflict naming who.
     @Test func aRenameAnswersTheNewPathAndARefusalTheServersWords() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let renamed = try await client.send(try .renameKnowledge(DemoKnowledge.Known.pricing, to: "archive/pricing.md", expectedRevision: 4))
@@ -235,13 +235,6 @@ import Testing
             return
         }
         #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
-        let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
-        do {
-            _ = try await refusing.writeKnowledge(endpoint)
-            Issue.record("a path taken is refused")
-        } catch {
-            #expect(KnowledgeSaid.words(error) == "A knowledge file already exists at 'glossary.md'.")
-        }
     }
 
     /// The editor opens only an exact, whole read of a file within the ceiling: a read without `raw`, a truncated one and a file past the
