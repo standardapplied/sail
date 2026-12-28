@@ -41,6 +41,8 @@ public enum TouchSkeletonRow: Equatable, Sendable {
     case thread
     /// A group's head over thread rows.
     case head
+    /// A list's section head (Terminals' sandbox), its words on the rows' words' line (``ThreadRowMeasure/sectionHead``).
+    case sectionHead
     /// A thread's row on a channel's page, led by its last author's mark (``AuthoredRowMeasure``).
     case authored
     /// A thread's row on a list of many channels, led by nothing: its state is in its words.
@@ -52,6 +54,7 @@ public enum TouchSkeletonRow: Equatable, Sendable {
         case let .design(row): SkeletonMeasure.bars(row, index: 0).first { $0.shape == .bar }?.x ?? 0
         case .thread: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
         case .head: ThreadRowMeasure.inset
+        case .sectionHead: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
         case .authored: AuthoredRowMeasure.words(mark: AuthoredRowMeasure.mark)
         case .unmarked: ThreadRowMeasure.inset
         }
@@ -125,6 +128,19 @@ struct HeadSkeleton: View {
             .padding(.top, ThreadRowMeasure.headTop)
             .padding(.bottom, ThreadRowMeasure.headBottom)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A section head's skeleton: one bar where its strong words stand, on the rows' words' line, a section head tall.
+struct SectionHeadSkeleton: View {
+    @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
+    @ScaledMetric(relativeTo: .body) private var height = ThreadRowMeasure.sectionHead
+
+    var body: some View {
+        SkeletonLine(style: TextStyle<TextFace.Sans>.labelStrong, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.titles[1])
+            .padding(.leading, ThreadRowMeasure.words(slot: slot))
+            .padding(.trailing, ThreadRowMeasure.inset)
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
     }
 }
 
