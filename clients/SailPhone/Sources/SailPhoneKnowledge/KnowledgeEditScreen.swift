@@ -255,7 +255,11 @@ struct KnowledgeEditScreen: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                SaveDisc(busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), action: save)
+                BarSaveDisc(
+                    busy: draft?.step == .saving, ready: draft?.saves == true && Self.sends(editing), words: KnowledgeWords.save, busyWords: KnowledgeWords.saving,
+                    action: save
+                )
+                .accessibilityIdentifier("knowledge-save")
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -482,38 +486,5 @@ private struct EditGlyph: View {
         Image(systemName: symbol.rawValue)
             .font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium))
             .imageScale(.large)
-    }
-}
-
-/// The editor's save: a filled ink circle with a check, a finger's size; busy, the spinner in place of the check; quiet (dimmed, and
-/// not pressable) until there is something to save.
-private struct SaveDisc: View {
-    let busy: Bool
-    let ready: Bool
-    let action: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color(look.inverse))
-                if busy {
-                    ProgressView().controlSize(.small).tint(Color(look.onInverse))
-                } else {
-                    Image(systemName: Symbol.check.rawValue)
-                        .sailSymbol(.l, weight: .semibold)
-                        .foregroundStyle(Color(look.onInverse))
-                }
-            }
-            .frame(width: Look.Size.bar, height: Look.Size.bar)
-            .opacity(ready || busy ? 1 : Look.dim)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(ready && !busy)
-        .tip(KnowledgeWords.save)
-        .accessibilityAddTraits(ready && !busy ? [] : .isStaticText)
-        .accessibilityLabel(busy ? KnowledgeWords.saving : KnowledgeWords.save)
-        .accessibilityIdentifier("knowledge-save")
     }
 }
