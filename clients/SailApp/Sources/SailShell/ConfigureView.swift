@@ -174,9 +174,9 @@ private struct FoundationPageView: View {
     }
 }
 
-/// A row of a page of the foundations: a machine's status glyph, else the page's icon; what it names over its detail; at its end its
-/// state in words. A connector whose sign-in lapsed leads with the Needs you glyph, in flare, its title in the strong weight, says
-/// Needs you at its end and what to do on its second line. A skill's row opens its page.
+/// A row of a page of the foundations: the page's icon (state is said in words, never a dot); what it names over its detail; at its
+/// end its state in words. A connector whose sign-in ended says Needs you in flare at its end, its title in the strong weight. A
+/// skill's row opens its page; any other row opens nothing, and takes no hover and no press.
 struct FoundationRowView: View {
     let row: FoundationPage.Row
     let page: ConfigurePage
@@ -185,35 +185,18 @@ struct FoundationRowView: View {
 
     var body: some View {
         Kit.ListRow(
-            row.title, detail: Self.detail(row), glyph: Self.glyph(row, page: page), accessory: Self.accessory(row), selected: keyed, emphasised: row.needsYou,
-            main: true, press: { if row.opens { open() } }
+            row.title, detail: row.detail, glyph: .icon(page.icon), accessory: Self.accessory(row), selected: keyed, emphasised: row.needsYou,
+            main: true, press: row.opens ? open : nil
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.said(row))
+        .accessibilityLabel(row.said)
         .accessibilityAddTraits(row.opens ? .isButton : [])
         .accessibilityIdentifier(ShellIDs.configureRow(page, row.id))
     }
 
-    static func glyph(_ row: FoundationPage.Row, page: ConfigurePage) -> Kit.RowGlyph {
-        if row.needsYou { return .status(.needsYou, said: FoundationWords.needsYou) }
-        if let glyph = row.glyph { return .status(glyph, said: row.note ?? "") }
-        return .icon(page.icon)
-    }
-
-    /// Its detail, and where it needs the person, what they must do after it.
-    static func detail(_ row: FoundationPage.Row) -> String? {
-        guard row.needsYou, let note = row.note else { return row.detail }
-        return [row.detail, note].compactMap(\.self).joined(separator: FoundationWords.between)
-    }
-
     static func accessory(_ row: FoundationPage.Row) -> Kit.RowAccessory {
-        if row.needsYou { return .word(FoundationWords.needsYou) }
-        return row.note.map(Kit.RowAccessory.word) ?? .none
-    }
-
-    /// What VoiceOver hears of it: Needs you first where it does.
-    static func said(_ row: FoundationPage.Row) -> String {
-        row.needsYou ? [row.title, FoundationWords.needsYou, detail(row)].compactMap(\.self).joined(separator: ", ") : row.said
+        guard let note = row.note else { return .none }
+        return row.needsYou ? .needsYou(note) : .word(note)
     }
 }
 
@@ -239,7 +222,7 @@ private struct SkillPageView: View {
                 if let skill { shown(skill) }
             }
         }
-        .backOnEscape(configure)
+        .openedPageKeys(configure)
         .accessibilityIdentifier(ShellIDs.configureOpened(.skills))
     }
 
@@ -272,15 +255,19 @@ private struct SkillPageView: View {
 }
 
 extension View {
-    /// A page opened over a list holds the keys as it opens and each time it is given them, and Escape goes back to the list.
-    func backOnEscape(_ configure: ConfigureModel) -> some View {
-        modifier(BackOnEscape(configure: configure))
+    /// A page opened over a list holds the keys as it opens and each time it is given them: ↑ and ↓ move the row the keys stand on among
+    /// `ids` (drawn chosen through `keyed`), Return does what that row does, Escape goes back to the list.
+    func openedPageKeys(_ configure: ConfigureModel, ids: [String] = [], keyed: Binding<String?> = .constant(nil), open: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
+        modifier(OpenedPageKeys(configure: configure, ids: ids, keyed: keyed, open: open))
     }
 }
 
-/// What ``View/backOnEscape(_:)`` does.
-private struct BackOnEscape: ViewModifier {
+/// What ``View/openedPageKeys(_:ids:keyed:open:)`` does.
+private struct OpenedPageKeys: ViewModifier {
     let configure: ConfigureModel
+    let ids: [String]
+    @Binding var keyed: String?
+    let open: @MainActor (String) -> Void
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
@@ -290,7 +277,20 @@ private struct BackOnEscape: ViewModifier {
             .focused($focused)
             .onAppear { focused = true }
             .onChange(of: configure.pageKeysAsked) { focused = true }
+            .onKeyPress(.upArrow) { step(-1) }
+            .onKeyPress(.downArrow) { step(1) }
+            .onKeyPress(.return) {
+                guard let keyed, ids.contains(keyed) else { return .ignored }
+                open(keyed)
+                return .handled
+            }
             .onKeyPress(.escape) { configure.backToList() ? .handled : .ignored }
+    }
+
+    private func step(_ by: Int) -> KeyPress.Result {
+        guard let next = ListKeys.next(after: keyed, by: by, in: ids) else { return .ignored }
+        keyed = next
+        return .handled
     }
 }
 

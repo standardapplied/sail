@@ -61,11 +61,17 @@ package final class ConfigureAgents {
     /// The store of the person signed in; nil, no one is. Set while a page shows, the holds of the last are given back.
     @ObservationIgnored var store: SessionStore? {
         willSet { if newValue !== store { letGo() } }
-        didSet { if store !== oldValue, shows { hold() } }
+        didSet {
+            guard store !== oldValue else { return }
+            rereads = AgentsRereads()
+            if shows { hold() }
+        }
     }
 
     /// What the person may do, as their sign-in says it, read each time the pages draw.
     @ObservationIgnored package var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
+    /// Reads the person's sign-in again (their role may have changed); the pages draw again once it answers.
+    @ObservationIgnored package var refreshStanding: @MainActor () async -> Void = {}
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
     /// Asks the person `question`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
     @ObservationIgnored var asks: @MainActor (Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
@@ -74,7 +80,7 @@ package final class ConfigureAgents {
     @ObservationIgnored private var holds: (agents: Int?, runs: Int?) = (nil, nil)
     @ObservationIgnored private var schedules = ScheduleBook()
     @ObservationIgnored private var drawnDesks: [String: ChannelThread] = [:]
-    @ObservationIgnored private var wasLive = true
+    @ObservationIgnored private var rereads = AgentsRereads()
 
     /// The kinds of change the pages are drawn from: the agents and routines, the person and their server (its hold, its spend), their
     /// channels' threads (a desk's turn), the connection, and the company's people (a role among them).
@@ -101,6 +107,7 @@ package final class ConfigureAgents {
         guard shows else { return }
         letGo()
         (shows, page) = (false, nil)
+        rereads = AgentsRereads()
     }
 
     private func hold() {
@@ -115,18 +122,27 @@ package final class ConfigureAgents {
         holds = (nil, nil)
     }
 
-    /// What the store told while a page of the agents shows: drawn again where it is drawn from what changed; a change of threads
-    /// alone only where a desk drawn changed; the stream back after a break reads everything shown again.
+    /// What the store told while a page of the agents shows, decided on the kinds the pages are drawn from alone (a message among
+    /// them draws nothing): drawn again where one of them changed; a change of threads alone only where a desk drawn changed; the
+    /// stream back after a break reads everything shown again, and it or the company's people changed reads again what the person may
+    /// do (``AgentsRereads``, as the phone does).
     package func told(_ changed: SessionStore.Changed) {
         guard shows, let store else { return }
-        if changed.contains(.connection) {
-            let live = store.connection == .live
-            if live, !wasLive { store.readAgentsAgain() }
-            wasLive = live
-        }
-        guard !changed.isDisjoint(with: Self.kinds) else { return }
-        if changed == .threads, desks() == drawnDesks { return }
+        let asked = rereads.heard(changed, live: store.connection == .live)
+        if asked.everything { store.readAgentsAgain() }
+        if asked.standing { rereadStanding() }
+        let relevant = changed.intersection(Self.kinds)
+        guard !relevant.isEmpty else { return }
+        if relevant == .threads, desks() == drawnDesks { return }
         redraw()
+    }
+
+    /// The person's sign-in read again, then the pages drawn with what it says.
+    private func rereadStanding() {
+        Task { [weak self] in
+            await self?.refreshStanding()
+            self?.redraw()
+        }
     }
 
     /// Both models drawn again from the store, as of now; each kept where nothing it shows changed.
@@ -180,22 +196,26 @@ package final class ConfigureAgents {
         store?.pause(agent: id)
     }
 
-    /// Run now on the agent's page: asked first, with what it costs and where it writes, then sent.
+    /// Run now on the agent's page: asked first, with what it costs and where it writes, then sent to the store it was asked of, and
+    /// to no other.
     package func askRunNow() {
         guard let agent, agent.acts.contains(.runNow) else { return }
-        let id = agent.id
+        let id = agent.id, asking = store
         _ = asks(.runNow(name: agent.name, said: agent.runNowSaid)) { [weak self] confirmed in
-            guard confirmed, let self else { return }
-            store?.letGoAgentWrite(id)
-            store?.runNow(agent: id)
+            guard confirmed, let self, let store, store === asking else { return }
+            store.letGoAgentWrite(id)
+            store.runNow(agent: id)
         }
     }
 
-    /// Pause all agents, asked first; Resume all at once.
+    /// Pause all agents, asked first; Resume all at once. What is confirmed goes only to the store it was asked of: another person
+    /// signed in meanwhile sends nothing.
     package func holdAll(_ paused: Bool) {
         guard paused else { return send(hold: false) }
+        let asking = store
         _ = asks(.pauseAll) { [weak self] confirmed in
-            if confirmed { self?.send(hold: true) }
+            guard confirmed, let self, let store, store === asking else { return }
+            send(hold: true)
         }
     }
 
@@ -204,11 +224,13 @@ package final class ConfigureAgents {
         store?.holdCompanyAgents(paused)
     }
 
-    /// The agent's page asks for more of its runs.
+    /// The agent's page asks for more of its runs, while more may be asked: drawn again at once, so Show more runs is not offered
+    /// while that read is out (its runs as many as asked only once it lands), and two presses never skip a page.
     package func moreRuns() {
-        guard let page else { return }
+        guard let page, case .listed(_, more: true)? = agent?.runs else { return }
         runs = min(runs + Self.moreRuns, SessionStore.mostRuns)
         store?.askRuns(of: page, limit: runs)
+        redraw()
     }
 
     /// The agent's page reads its runs again, after they could not be read.

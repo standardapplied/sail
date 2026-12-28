@@ -79,6 +79,7 @@ public final class ChannelsView: NSView {
             oldValue?.onChange = { _ in }
             newChannel?.withdraw()
             addPeople?.withdraw()
+            configureQuestion?.withdraw()
             made = nil
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
@@ -92,7 +93,9 @@ public final class ChannelsView: NSView {
             }
             board.store = store
             tasks.store = store
+            configure.closeOpened()
             configurePages.use(store)
+            holdConfigure()
             environment.store = store
             inboxPanel.store = store
             inboxPanel.opened(nil)
@@ -168,7 +171,7 @@ public final class ChannelsView: NSView {
         get { shell.destination }
         set {
             shell.destination = newValue
-            if newValue != .configure { configurePages.show(nil) }
+            holdConfigure()
         }
     }
     /// The Inbox is chosen, and shows in place of the channel while the section does.
@@ -220,6 +223,7 @@ public final class ChannelsView: NSView {
                 made = nil
                 destination = .home
             }
+            holdConfigure()
             showThePart()
             drawPanels()
             placed()
@@ -301,7 +305,7 @@ public final class ChannelsView: NSView {
         tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
         configure.onChoose = { [weak self] page in
             guard let self else { return }
-            configurePages.show(page, open: configure.opened)
+            holdConfigure()
             placed()
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
@@ -468,6 +472,7 @@ public final class ChannelsView: NSView {
     func away(_ away: Bool) {
         guard away != offScreen else { return }
         offScreen = away
+        holdConfigure()
         environment.page.buildCard.away = away
         if away {
             ages = nil
@@ -522,10 +527,24 @@ public final class ChannelsView: NSView {
     /// showing the section again opens it.
     override public func viewDidHide() {
         super.viewDidHide()
+        holdConfigure()
         ages = nil
         store?.closeBoard()
         store?.closeEnvironment()
         store?.closeInbox()
+    }
+
+    /// Shown again (the Account page or the welcome gave the card back): Configure holds what its page shows again.
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        holdConfigure()
+    }
+
+    /// Configure holds what its page shows (its chosen page and the row opened over it) while it is seen: chosen, no welcome over it,
+    /// the section shown and its window on screen; else it holds nothing, and takes its holds again when it is seen again.
+    func holdConfigure() {
+        let seen = configureChosen && !welcomes && !offScreen && !isHiddenOrHasHiddenAncestor
+        configurePages.show(seen ? configure.chosen : nil, open: configure.opened)
     }
 
     /// What a change of the store's touched, drawn again. The person's read touches the threads'
@@ -877,7 +896,7 @@ public final class ChannelsView: NSView {
             showThePart()
             drawPanels()
         }
-        configurePages.show(configure.chosen, open: configure.opened)
+        holdConfigure()
         if !configurePages.company.renaming { configure.takeKeys() }
         placed()
     }

@@ -157,6 +157,8 @@ package enum ShellIDs {
     package static let configureAgentRefusal = "configure.agent.refusal", configureAgentNow = "configure.agent.now"
     package static let configureAgentSchedule = "configure.agent.schedule", configureAgentSpend = "configure.agent.spend"
     package static let configureAgentRunsLoader = "configure.agent.runs.loader", configureAgentMoreRuns = "configure.agent.moreRuns"
+    /// The skeleton of an agent's page while the agents are read.
+    package static let configureAgentLoader = "configure.agent.loader"
 
     package static func configureAgentAct(_ act: String) -> String {
         "configure.agent.act.\(act)"

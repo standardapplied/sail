@@ -45,7 +45,6 @@ struct AgentsPageView: View {
     }
 
     @ViewBuilder private func listed(_ panel: AgentsPanelModel) -> some View {
-        let opens = panel.sections.flatMap(\.rows).filter(\.opens).map(\.id)
         VStack(alignment: .leading, spacing: Look.Space.xxl) {
             if panel.companyEmpty { AgentsNote(words: AgentWords.empty + ". " + AgentWords.emptySaid) }
             ForEach(panel.sections) { section in
@@ -54,60 +53,89 @@ struct AgentsPageView: View {
                         AgentRowView(row: row, needsYou: section.group == .needsYou, keyed: keyed == row.id, agents: agents) { configure.open(row.id) }
                     }
                     if section.capped {
-                        Kit.ListRow(AgentWords.showAll, accessory: .count(section.count), main: true, press: { agents.showWhole(section.group) })
+                        let id = Self.showAll(section.group)
+                        Kit.ListRow(AgentWords.showAll, accessory: .count(section.count), selected: keyed == id, main: true, press: { agents.showWhole(section.group) })
+                            .accessibilityLabel(AgentWords.showAll + ", " + section.count.formatted())
                             .accessibilityIdentifier(ShellIDs.configureShowAll(section.group.rawValue))
                     }
                 }
             }
         }
         .animation(.linear(duration: Look.Timing.fade), value: panel.sections)
-        .modifier(PageKeys(ids: opens, asked: configure.pageKeysAsked, open: { configure.open($0) }, leave: configure.giveListKeys, keyed: $keyed))
+        .modifier(PageKeys(ids: Self.keyed(panel), asked: configure.pageKeysAsked, open: open, leave: configure.giveListKeys, keyed: $keyed))
+    }
+
+    /// The rows the keys walk, in the page's order: each company agent's, which opens its page, and each capped group's Show all.
+    static func keyed(_ panel: AgentsPanelModel) -> [String] {
+        panel.sections.flatMap { section in
+            section.rows.filter(\.opens).map(\.id) + (section.capped ? [showAll(section.group)] : [])
+        }
+    }
+
+    /// The key of a group's Show all among the rows the keys walk.
+    static func showAll(_ group: AgentsPanelModel.Group) -> String {
+        "showAll." + group.rawValue
+    }
+
+    /// Return on the row the keys stand on: Show all shows its group whole, an agent's row opens its page.
+    private func open(_ id: String) {
+        if let group = AgentsPanelModel.Group.allCases.first(where: { Self.showAll($0) == id }) { return agents.showWhole(group) }
+        configure.open(id)
     }
 }
 
 /// The company line of Agents: whether its agents run, with the hold an admin may ask and, where it did not take, the server's words
-/// under it with Dismiss; and the day's spend against its cap.
+/// under it with Dismiss, once the person and the agents are read; and the day's spend against its cap, once the server says one.
 struct CompanyAgentsSection: View {
     let company: ConfigurePanelModel
     let agents: ConfigureAgents
     @Environment(\.look) private var look
 
     var body: some View {
-        let running = company.running
-        PageSection(FoundationWords.company) {
-            PageRowFrame {
-                Text(running.title).font(.interface(.label)).foregroundStyle(Color(look.text))
-                if let detail = running.detail { Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)) }
-            } trailing: {
-                if let act = running.hold.act {
-                    Kit.Button(Self.words(act, busy: running.hold.busy), size: .small, busy: running.hold.busy) { agents.holdAll(act == .pauseAll) }
-                        .disabled(running.hold.busy)
-                        .accessibilityIdentifier(act == .pauseAll ? ShellIDs.configurePauseAll : ShellIDs.configureResumeAll)
-                }
+        if company.running != nil || company.spend != nil {
+            PageSection(FoundationWords.company) {
+                if let running = company.running { runningRows(running) }
+                if let spend = company.spend { spendRow(spend) }
             }
-            .accessibilityIdentifier(ShellIDs.configureRunning)
-            if let refusal = Self.refusal(running.hold) {
-                HStack(spacing: Look.Space.s) {
-                    Kit.InlineError(refusal)
-                    Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small, action: agents.letGoHold)
-                }
-                .padding(.leading, RowStyle.list.leading)
-                .padding(.bottom, Look.Space.m)
-                .accessibilityIdentifier(ShellIDs.configureHoldRefusal)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                PageRow(AgentWords.spend, detail: company.spend.said)
-                if let share = company.spend.share {
-                    Meter(share: share)
-                        .padding(.leading, RowStyle.list.leading)
-                        .padding(.trailing, RowStyle.list.trailing)
-                        .padding(.bottom, Look.Space.m)
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(ShellIDs.configureSpend)
         }
+    }
+
+    @ViewBuilder private func runningRows(_ running: ConfigurePanelModel.Running) -> some View {
+        PageRowFrame {
+            Text(running.title).font(.interface(.label)).foregroundStyle(Color(look.text))
+            if let detail = running.detail { Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)) }
+        } trailing: {
+            if let act = running.hold.act {
+                Kit.Button(Self.words(act, busy: running.hold.busy), size: .small, busy: running.hold.busy) { agents.holdAll(act == .pauseAll) }
+                    .disabled(running.hold.busy)
+                    .accessibilityIdentifier(act == .pauseAll ? ShellIDs.configurePauseAll : ShellIDs.configureResumeAll)
+            }
+        }
+        .accessibilityIdentifier(ShellIDs.configureRunning)
+        if let refusal = Self.refusal(running.hold) {
+            HStack(spacing: Look.Space.s) {
+                Kit.InlineError(refusal)
+                Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small, action: agents.letGoHold)
+            }
+            .padding(.leading, RowStyle.list.leading)
+            .padding(.bottom, Look.Space.m)
+            .accessibilityIdentifier(ShellIDs.configureHoldRefusal)
+        }
+    }
+
+    private func spendRow(_ spend: ConfigurePanelModel.Spend) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PageRow(AgentWords.spend, detail: spend.said)
+            if let share = spend.share {
+                Meter(share: share)
+                    .padding(.leading, RowStyle.list.leading)
+                    .padding(.trailing, RowStyle.list.trailing)
+                    .padding(.bottom, Look.Space.m)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(ShellIDs.configureSpend)
     }
 
     /// What the hold's button says, and while it is on its way.
@@ -132,7 +160,7 @@ private struct Meter: View {
     var body: some View {
         Capsule()
             .fill(Color(look.fillWellStrong))
-            .frame(height: Look.Space.xs)
+            .frame(height: MeterMeasure.height)
             .overlay(alignment: .leading) {
                 GeometryReader { box in
                     Capsule().fill(Color(look.text)).frame(width: box.size.width * share)
@@ -158,9 +186,10 @@ private struct AgentsNote: View {
     }
 }
 
-/// An agent's row, its name in the strong weight under Needs you: a company agent's mark or a coding agent's program, its name over its line, the last run's or a wait's glyph after
-/// the name, and at its end when it runs next or how long ago it ran; Resume as its hover action where it is offered, busy in place
-/// ("Resuming"), the server's refusal under it with Dismiss.
+/// An agent's row, its name in the strong weight under Needs you: a company agent's mark or a coding agent's program, its name over
+/// its line, and at its end when it runs next or how long ago it ran, its state in words and no status glyph; Resume as its action,
+/// shown under the pointer or with the keys on it (Tab reaches it), in its right-click menu and VoiceOver's, busy in place
+/// ("Resuming"), the server's refusal under it with Dismiss. A coding agent's row opens nothing, and takes no hover and no press.
 private struct AgentRowView: View {
     let row: AgentsPanelModel.Row
     /// It stands under Needs you: its name in the strong weight.
@@ -173,8 +202,7 @@ private struct AgentRowView: View {
         VStack(alignment: .leading, spacing: 0) {
             Kit.ListRow(
                 row.name, detail: row.detail, glyph: Self.glyph(row), accessory: Self.accessory(row), actions: actions, selected: keyed,
-                emphasised: needsYou, main: true, mark: row.mark.map { ($0.glyph, $0.said) },
-                context: actions.isEmpty ? nil : (Self.menu, { _ in resume() }), press: { if row.opens { open() } }
+                emphasised: needsYou, main: true, context: actions.isEmpty ? nil : (Self.menu, { _ in resume() }), press: row.opens ? open : nil
             )
             .accessibilityLabel(row.said)
             .accessibilityAddTraits(row.opens ? .isButton : [])

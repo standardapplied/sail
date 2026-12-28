@@ -299,7 +299,7 @@ public struct PageList: View {
 
     public var body: some View {
         ForEach(rows) { row in
-            Kit.ListRow(row.title, detail: row.detail, accessory: row.note.map(Kit.RowAccessory.word) ?? .none, main: true, press: { press?(row.id) })
+            Kit.ListRow(row.title, detail: row.detail, accessory: row.note.map(Kit.RowAccessory.word) ?? .none, main: true, press: press.map { press in { press(row.id) } })
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.said)
                 .accessibilityAddTraits(press == nil ? [] : .isButton)

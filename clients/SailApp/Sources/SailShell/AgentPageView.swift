@@ -10,13 +10,15 @@ import SwiftUI
 /// the header, its crumb going back to the list, as Escape does. Under the header what runs it and where it stands, what it is for,
 /// and what the person may do: Resume as the one primary while it is paused, else Run now (asked first: it may cost, and it writes)
 /// and Pause, quiet, each only where the person may, busy in place, the server's refusal under them in its words; why Run now is not
-/// offered where it is not. Then **Now**, the thread it works in (its desk), which opens in its channel; **Schedule**, every rule
-/// that wakes it in plain words; **Spend today**, with its cap; **Recent runs**, newest first, each opening the thread it ran in, more
-/// on Show more runs. Its first read draws skeleton rows; an agent no longer among the person's says so.
+/// offered where it is not. Then **Now**, the thread it works in (its desk), which opens in its channel; **Triggers**, every rule
+/// that wakes it in plain words; **Spend today**, with its cap; **Recent runs**, newest first, each its outcome in words and opening
+/// the thread it ran in, more on Show more runs. ↑ and ↓ walk the rows that open something, Return opens the one the keys stand on.
+/// Its first read draws a skeleton of its shape (its head, then its sections); an agent no longer among the person's says so.
 struct AgentPageView: View {
     let agents: ConfigureAgents
     let configure: ConfigureModel
     @State private var arrived = false
+    @State private var keyed: String?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -28,11 +30,35 @@ struct AgentPageView: View {
                 PageNotice(title: AgentWords.unread, words: words, failed: true, action: again ? AgentWords.tryAgain : nil, press: agents.tryAgain)
             case .gone?: PageNotice(title: AgentWords.gone, words: AgentWords.goneSaid)
             case .reading?, nil:
-                Kit.Loader(Array(repeating: .page(glyph: false), count: 4), waitsOn: AgentWords.waitingOn, said: AgentWords.reading, identifier: ShellIDs.configureLoader(.agents)) { arrived = true }
+                Kit.Loader(Self.reading, waitsOn: AgentWords.waitingOn, said: AgentWords.reading, identifier: ShellIDs.configureAgentLoader) { arrived = true }
             }
         }
-        .backOnEscape(configure)
+        .openedPageKeys(configure, ids: page.map(Self.keyed) ?? [], keyed: $keyed) { open($0, page) }
         .accessibilityIdentifier(ShellIDs.configureOpened(.agents))
+    }
+
+    /// The page being read, in its shape: its head's lines, then a section's rows.
+    static var reading: [SkeletonRow] {
+        [.page(glyph: false), .page(glyph: false), .page(glyph: true), .page(glyph: true), .page(glyph: true)]
+    }
+
+    /// The rows the keys walk, in the page's order: its Now line where it opens a thread, each run that opens one, and Show more runs.
+    static func keyed(_ page: AgentPageModel) -> [String] {
+        let now = page.now.enumerated().compactMap { index, line in line.thread == nil ? nil : "now.\(index)" }
+        guard case let .listed(rows, more) = page.runs else { return now }
+        return now + rows.compactMap { $0.thread == nil ? nil : "run." + $0.id } + (more ? [moreKey] : [])
+    }
+
+    static let moreKey = "more"
+
+    /// Return on the row the keys stand on: its thread opened, or more runs asked.
+    private func open(_ id: String, _ page: AgentPageModel?) {
+        guard let page else { return }
+        if id == Self.moreKey { return agents.moreRuns() }
+        if id.hasPrefix("now."), let index = Int(id.dropFirst(4)), page.now.indices.contains(index), let thread = page.now[index].thread {
+            return agents.open(thread: thread)
+        }
+        if case let .listed(rows, _) = page.runs, let thread = rows.first(where: { "run." + $0.id == id })?.thread { agents.open(thread: thread) }
     }
 
     static func title(_ page: AgentPageModel?) -> String {
@@ -45,24 +71,24 @@ struct AgentPageView: View {
             AgentHead(page: page, agents: agents)
             if !page.now.isEmpty {
                 PageSection(page.working ? AgentWords.now : AgentWords.desk) {
-                    ForEach(Array(page.now.enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(page.now.enumerated()), id: \.offset) { index, line in
                         Kit.ListRow(
                             line.title, detail: line.detail, glyph: .icon(.symbol(.hash)), accessory: line.thread == nil ? .none : .mark(.symbol(.chevronTrailing), said: nil),
-                            main: true, press: { if let thread = line.thread { agents.open(thread: thread) } }
+                            selected: keyed == "now.\(index)", main: true, press: line.thread.map { thread in { agents.open(thread: thread) } }
                         )
                         .accessibilityIdentifier(ShellIDs.configureAgentNow)
                     }
                 }
             }
             if !page.schedule.isEmpty || page.nextRun != nil {
-                PageSection(AgentWords.schedule) { ScheduleRows(lines: page.schedule, next: page.nextRun) }
+                PageSection(AgentWords.triggers) { ScheduleRows(lines: page.schedule, next: page.nextRun) }
             }
             if let spend = page.spend {
                 PageSection(AgentWords.spend, note: page.spendNote) {
-                    Kit.ListRow(spend, main: true).accessibilityIdentifier(ShellIDs.configureAgentSpend)
+                    Kit.ListRow(spend, main: true, press: nil).accessibilityIdentifier(ShellIDs.configureAgentSpend)
                 }
             }
-            PageSection(AgentWords.runs) { RunsRows(runs: page.runs, agents: agents) }
+            PageSection(AgentWords.runs) { RunsRows(runs: page.runs, agents: agents, keyed: keyed) }
         }
     }
 }
@@ -193,7 +219,7 @@ private struct ScheduleRows: View {
     var body: some View {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
             switch line {
-            case let .words(words): Kit.ListRow(words, main: true)
+            case let .words(words): Kit.ListRow(words, main: true, press: nil)
             case let .cron(cron, zone, off):
                 HStack(spacing: Look.Space.s) {
                     Text(cron).font(mono.code).foregroundStyle(Color(look.text))
@@ -206,16 +232,17 @@ private struct ScheduleRows: View {
             }
         }
         .accessibilityIdentifier(ShellIDs.configureAgentSchedule)
-        if let next { Kit.ListRow(next, main: true) }
+        if let next { Kit.ListRow(next, main: true, press: nil) }
     }
 }
 
-/// The agent's runs: skeleton rows while they are read, why they could not be with Try again, none in one line, else each run's result
-/// glyph, its result over what it said of itself and when, how long and what it cost, opening the thread it ran in; Show more runs
-/// while more may be asked.
+/// The agent's runs: skeleton rows while they are read, why they could not be with Try again, none in one line, else each run's outcome
+/// in words (no glyph) over what it said of itself and when, how long and what it cost, opening the thread it ran in where it names
+/// one; Show more runs while more may be asked, gone while that read is out.
 private struct RunsRows: View {
     let runs: AgentPageModel.Runs
     let agents: ConfigureAgents
+    let keyed: String?
     @State private var arrived = false
 
     var body: some View {
@@ -229,17 +256,16 @@ private struct RunsRows: View {
                 if again { Kit.Button(AgentWords.tryAgain, size: .small, action: agents.readRunsAgain) }
             }
         case let .listed(rows, more):
-            if rows.isEmpty { Kit.ListRow(AgentWords.noRuns, main: true) }
+            if rows.isEmpty { Kit.ListRow(AgentWords.noRuns, main: true, press: nil) }
             ForEach(rows) { row in
-                Kit.ListRow(row.title, detail: Self.detail(row), glyph: .status(row.glyph, said: row.title), main: true, press: {
-                    if let thread = row.thread { agents.open(thread: thread) }
-                })
+                Kit.ListRow(row.title, detail: Self.detail(row), selected: keyed == "run." + row.id, main: true, press: row.thread.map { thread in { agents.open(thread: thread) } })
                 .accessibilityLabel(row.said)
                 .accessibilityIdentifier(ShellIDs.configureAgentRun(row.id))
                 .transition(Kit.arrival(arrived))
             }
             if more {
-                Kit.ListRow(AgentWords.showMore, main: true, press: agents.moreRuns).accessibilityIdentifier(ShellIDs.configureAgentMoreRuns)
+                Kit.ListRow(AgentWords.showMore, selected: keyed == AgentPageView.moreKey, main: true, press: agents.moreRuns)
+                    .accessibilityIdentifier(ShellIDs.configureAgentMoreRuns)
             }
         }
     }

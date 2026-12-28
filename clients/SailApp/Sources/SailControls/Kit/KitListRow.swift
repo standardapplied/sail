@@ -13,11 +13,13 @@ extension Kit {
 
     /// What a row says at its trailing end: a count, a state word, or the 6 pt dot (the accent for a folded channel that holds a
     /// thread needing you, or a thread that holds a sub-thread needing you), never cut; a mark of what works in the row (a
-    /// sub-thread's agent), its name on hover; or a folder, which gives way to the title, cut from its head (``PathCut``).
+    /// sub-thread's agent), its name on hover; or a folder, which gives way to the title, cut from its head (``PathCut``). `needsYou`:
+    /// its words ("Needs you") in flare at medium weight, the one state said in the accent, never a dot.
     public enum RowAccessory: Equatable {
         case none
         case count(Int)
         case word(String)
+        case needsYou(String)
         case dot
         case mark(KitIcon, said: String?)
         case path(String)
@@ -115,7 +117,9 @@ extension Kit {
         let disclosure: Disclosure?
         let context: (items: [MenuItem], choose: (String) -> Void)?
         let again: (() -> Void)?
-        let press: () -> Void
+        /// What a click, Return or VoiceOver's action does; nil for a row that opens nothing, which takes no hover, no press and no
+        /// action and is no button.
+        let press: (() -> Void)?
         @State private var hovering = false
         @State private var pressed = false
         @State private var menuOpen = false
@@ -132,7 +136,7 @@ extension Kit {
             _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
             mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, disclosure: Disclosure? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil, again: (() -> Void)? = nil,
-            press: @escaping () -> Void = {}
+            press: (() -> Void)? = {}
         ) {
             self.title = title
             self.detail = detail
@@ -184,23 +188,42 @@ extension Kit {
             .padding(.horizontal, main ? 0 : ListRowMeasure.tileInset)
             .opacity(paint.opacity)
             .contentShape(Rectangle())
-            .onHover { hovering = $0 && !off }
-            .onTapGesture { if !off, rename == nil { press() } }
+            .onHover { hovering = $0 && !off && press != nil }
+            .onTapGesture { if !off, rename == nil { press?() } }
             .simultaneousGesture(TapGesture(count: 2).onEnded { if !off, rename == nil { again?() } }, including: again == nil ? .subviews : .all)
-            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = !off }.onEnded { _ in pressed = false })
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = !off && press != nil }.onEnded { _ in pressed = false })
             .kitContextMenu(off ? [] : contextMenu) { id in
                 if let context { context.choose(id) } else { actions.last { $0.menu != nil }?.press(id) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel([title, glyphSaid, detail].compactMap(\.self).joined(separator: ", "))
-            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
-            .accessibilityAction { if !off { press() } }
+            .accessibilityAddTraits(Self.traits(selected: selected, presses: press != nil))
+            .modifier(PressAction(press: off ? nil : press))
             .accessibilityActions {
                 ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                     if !off, action.offBecause == nil {
                         SwiftUI.Button(action.tip) { if action.menu != nil { menuOpen = true } else { action.press("") } }
                     }
                 }
+            }
+        }
+
+        /// A row is a button only where it does something; chosen, it says so.
+        static func traits(selected: Bool, presses: Bool) -> AccessibilityTraits {
+            switch (selected, presses) {
+            case (true, true): [.isSelected, .isButton]
+            case (true, false): .isSelected
+            case (false, true): .isButton
+            case (false, false): []
+            }
+        }
+
+        /// VoiceOver's action of a row that does something; none for one that does nothing.
+        private struct PressAction: ViewModifier {
+            let press: (() -> Void)?
+
+            func body(content: Content) -> some View {
+                if let press { content.accessibilityAction { press() } } else { content }
             }
         }
 
@@ -308,6 +331,7 @@ extension Kit {
             case .none: EmptyView()
             case let .count(count): Kit.Count(count, selected: selected)
             case let .word(word): Text(word).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
+            case let .needsYou(words): Text(words).font(.interface(.small)).fontWeight(.medium).foregroundStyle(Color(look.accent)).lineLimit(1)
             case .dot: Circle().fill(Color(look.accent)).frame(width: ListRowMeasure.dot, height: ListRowMeasure.dot)
             case let .mark(icon, said):
                 Kit.Icon(icon, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(paint.detail)).tip(said).accessibilityHidden(true)

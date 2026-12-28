@@ -558,6 +558,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         companies.reach = { [weak self] in self?.client() }
         channels.configurePages.reach = { [weak self] in self?.client() }
         channels.configurePages.agents.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
+        channels.configurePages.agents.refreshStanding = { [weak self] in await self?.flow.refresh() }
         companies.onChange = { [weak self] in self?.showTheCompany() }
         logo.send = { [weak self] endpoint throws(SailError) in
             guard let client = self?.client() else { throw .signIn(.signedOut) }

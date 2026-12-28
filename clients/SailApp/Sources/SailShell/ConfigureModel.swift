@@ -114,6 +114,12 @@ package final class ConfigureModel {
         onChoose(chosen)
     }
 
+    /// Another person signed in, or another company: the row opened is closed, so nothing of the last one's opens again; its page shows
+    /// its list.
+    package func closeOpened() {
+        opened = nil
+    }
+
     /// Back to the page's list from the row opened over it (Escape, its crumb); false where its list shows already.
     @discardableResult
     package func backToList() -> Bool {
@@ -245,16 +251,15 @@ package final class ConfigurePages {
         didSet { people.reach = reach }
     }
 
-    /// The store of the person signed in, or none: every hold of the last one's given back, and every page forgets what it held.
+    /// The store of the person signed in, or none: every hold of the last one's given back, and every page forgets what it held. What
+    /// shows next is shown again by the one who shows Configure (``show(_:open:)``), on the new store.
     package func use(_ store: SessionStore?) {
-        let showing = shown
         show(nil)
         company.forget()
         people.forget()
         self.store = store
         agents.store = store
         told(store?.me)
-        if let showing { show(showing.page, open: showing.open) }
     }
 
     /// Page `page` shows, row `open` of it opened over its list; nil, Configure is no longer shown. The holds of what showed and no

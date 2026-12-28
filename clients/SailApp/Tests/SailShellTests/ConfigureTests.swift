@@ -29,6 +29,9 @@ import Testing
         /// What the agents' pages asked, and the answer they are given.
         var asked: [ConfigureAgents.Question] = []
         var confirms = true
+        /// Answers held, not given, while the test answers them itself.
+        var holdsAnswers = false
+        var held: [@MainActor (Bool) -> Void] = []
 
         init(admin: Bool = true) async throws {
             let clock = clock
@@ -40,8 +43,9 @@ import Testing
             let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read)]
             pages.agents.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .viewer), capabilities: capabilities)) }
             pages.agents.asks = { [weak self] question, answer in
-                self?.asked.append(question)
-                answer(self?.confirms == true)
+                guard let self else { return false }
+                asked.append(question)
+                if holdsAnswers { held.append(answer) } else { answer(confirms) }
                 return true
             }
             store.start()
@@ -250,11 +254,9 @@ import Testing
         let connectors = try #require(bench.pages.foundation)
         #expect(connectors.sections.map(\.title) == ["Company", "Channels"])
         let lapsed = try #require(connectors.sections.first?.rows.first { $0.id == "k9" })
-        #expect(FoundationRowView.accessory(lapsed) == .word("Needs you") && FoundationRowView.detail(lapsed) == "Google Workspace · Sign in again")
-        #expect(FoundationRowView.glyph(lapsed, page: .connectors) == .status(.needsYou, said: "Needs you"))
-        #expect(FoundationRowView.said(lapsed) == "Mail, Needs you, Google Workspace · Sign in again")
+        #expect(FoundationRowView.accessory(lapsed) == .needsYou("Needs you") && lapsed.detail == "Google Workspace · Its sign-in ended")
         let stripe = try #require(connectors.sections.first?.rows.first { $0.id != "k9" })
-        #expect(FoundationRowView.accessory(stripe) == .none && FoundationRowView.glyph(stripe, page: .connectors) == .icon(.symbol(.connector)))
+        #expect(FoundationRowView.accessory(stripe) == .none)
         #expect(bench.pages.title(of: .connectors, open: "k9") == nil)
     }
 
@@ -287,8 +289,9 @@ import Testing
         await bench.until { bench.pages.agents.panel.state == .listed && bench.store.routines?.value != nil }
         let panel = bench.pages.agents.panel
         #expect(panel.sections.map(\.group) == [.scheduled, .idle, .coding])
-        #expect(panel.pausesAll && bench.pages.agents.company.running.hold.act == .pauseAll)
-        #expect(bench.pages.agents.company.spend.said.contains("3.42") && bench.pages.agents.company.spend.share != nil)
+        #expect(panel.pausesAll && bench.pages.agents.company.running?.hold.act == .pauseAll)
+        let spend = try #require(bench.pages.agents.company.spend)
+        #expect(spend.said.contains("3.42") && spend.share != nil)
         #expect(bench.pages.title(of: .agents, open: Self.chief) == "Chief of Staff")
         bench.pages.show(.agents, open: Self.chief)
         let runs = try await bench.asked("GET /v1/routines/\(Self.chief)/runs?limit=20")
@@ -311,7 +314,10 @@ import Testing
         bench.pages.show(.agents, open: Self.chief)
         try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
-        try await bench.answer("GET /v1/routines/\(Self.chief)/runs?limit=20", "routine-runs-quiet")
+        try await bench.answer("GET /v1/routines/\(Self.chief)/runs?limit=20", "routine-runs-quiet") { body in
+            let one = (body["runs"] as? [[String: Any]])?.first ?? [:]
+            body["runs"] = (0 ..< ConfigureAgents.firstRuns).map { index in one.merging(["id": "run-\(index)"]) { _, new in new } }
+        }
         await bench.until { bench.pages.agents.agent?.acts == [.runNow, .pause] }
         let agents = bench.pages.agents
         bench.confirms = false
@@ -334,8 +340,12 @@ import Testing
         agents.holdAll(true)
         #expect(bench.asked.last == .pauseAll && bench.asked.last?.title == "Pause all agents?" && bench.asked.last?.body == AgentWords.pauseAllSaid)
         try await bench.answer("PATCH /v1/server", "server-paused-and-spend")
+        await bench.until { bench.store.companyHold == nil }
         agents.holdAll(false)
         #expect(bench.asked.count == 3, "Resume all is not asked")
+        let resume = try await bench.asked("PATCH /v1/server")
+        let sent = try #require(try JSONSerialization.jsonObject(with: resume.request.body ?? Data()) as? [String: Any])
+        #expect(sent["agents_paused"] as? Bool == false, "Resume all lets every agent go")
         agents.letGoHold()
         #expect(bench.store.companyHold?.failed == nil)
         var opened: [String] = []
@@ -344,6 +354,58 @@ import Testing
         #expect(opened == ["00000000-0000-7000-8000-000000000129/t1"], "a thread opens in the agent's channel")
         agents.moreRuns()
         #expect(agents.runs == ConfigureAgents.firstRuns + ConfigureAgents.moreRuns)
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        _ = try await bench.asked("GET /v1/routines/\(Self.chief)/runs?limit=50")
+        agents.moreRuns()
+        #expect(agents.runs == ConfigureAgents.firstRuns + ConfigureAgents.moreRuns, "while that read is out, a second press asks nothing more")
+    }
+
+    /// What is confirmed goes only to the store it was asked of: another person signed in before the answer sends nothing.
+    @Test func aConfirmAfterAnotherSignInSendsNothing() async throws {
+        let bench = try await Bench()
+        bench.pages.show(.agents, open: Self.chief)
+        try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
+        try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
+        await bench.until { bench.pages.agents.agent?.acts == [.runNow, .pause] }
+        bench.holdsAnswers = true
+        bench.pages.agents.askRunNow()
+        bench.pages.agents.holdAll(true)
+        try #require(bench.held.count == 2)
+        bench.pages.use(nil)
+        for answer in bench.held { answer(true) }
+        #expect(!bench.lines.contains { $0.hasSuffix(":run") || $0 == "PATCH /v1/server" }, "neither went to a store no longer the person's")
+    }
+
+    /// Another store over Agents and an agent's page gives back every hold of the last one; a quick switch from one agent to another
+    /// lets the first one's runs go, its late answer held nowhere.
+    @Test func anotherStoreAndAnotherAgentGiveBackWhatTheLastHeld() async throws {
+        let bench = try await Bench()
+        let deal = "00000000-0000-7000-8000-000000000130"
+        bench.pages.show(.agents, open: Self.chief)
+        try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
+        try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
+        let first = try await bench.asked("GET /v1/routines/\(Self.chief)/runs?limit=20")
+        bench.pages.show(.agents, open: deal)
+        #expect(bench.store.routineRuns[Self.chief] == nil && bench.store.routineRuns[deal] != nil)
+        first.answer(try Wire.answer("routine-runs-quiet", seq: 2))
+        try await bench.answer("GET /v1/routines/\(deal)/runs?limit=20", "routine-runs-quiet")
+        await bench.until { if case .listed? = bench.pages.agents.agent?.runs { true } else { false } }
+        #expect(bench.store.routineRuns[Self.chief] == nil && bench.pages.agents.agent?.id == deal, "the first agent's late runs are held nowhere")
+        bench.pages.use(nil)
+        #expect(bench.store.companyAgents == nil && bench.store.routines == nil && bench.store.routineRuns.isEmpty, "the old store holds nothing")
+        #expect(bench.pages.shown == nil && !bench.pages.agents.shows)
+    }
+
+    /// The person's standing is read again when the company's people change, and when the stream comes back after a break, as the
+    /// phone does; then the pages draw again.
+    @Test func theStandingIsReadAgainWhenThePeopleChange() async throws {
+        let bench = try await Bench()
+        var refreshed = 0
+        bench.pages.agents.refreshStanding = { refreshed += 1 }
+        bench.pages.show(.agents)
+        bench.pages.agents.told(.people)
+        for _ in 0 ..< 1000 where refreshed == 0 { await Task.yield() }
+        #expect(refreshed == 1)
     }
 
     /// A viewer is offered no write; a group of many shows its first rows and Show all; a change of threads alone draws nothing when
@@ -355,28 +417,18 @@ import Testing
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
         await bench.until { bench.pages.agents.agent?.state == .shown }
         let agents = bench.pages.agents
-        #expect(agents.agent?.acts == [] && agents.agent?.primary == nil && agents.company.running.hold.act == nil)
+        #expect(agents.agent?.acts == [] && agents.agent?.primary == nil && agents.company.running?.hold.act == nil)
         let builds = agents.builds
         agents.told(.threads)
         #expect(agents.builds == builds, "no desk drawn changed")
+        agents.told([.threads, .messages, .spoken])
+        #expect(agents.builds == builds, "a message beside the threads draws nothing either: only the kinds the pages are drawn from count")
         agents.told(.terminals)
         #expect(agents.builds == builds, "a kind the pages are not drawn from draws nothing")
         agents.told(.agents)
         #expect(agents.builds == builds + 1)
         agents.showWhole(.coding)
         #expect(agents.whole == [.coding])
-    }
-
-    /// What the agents' rows and acts say on the Mac, in the kit's words: Resuming while a resume is on its way, a run's line, the
-    /// hold's button while busy.
-    @Test func theAgentsWordsAreTheKits() {
-        #expect(AgentActs.words(.runNow, busy: true) == "Starting" && AgentActs.words(.pause, busy: false) == "Pause" && AgentActs.words(.resume, busy: true) == "Resuming")
-        #expect(AgentActs.busy(.runNow, .run) && !AgentActs.busy(.pause, .run) && AgentActs.id(.runNow) == "runNow")
-        #expect(CompanyAgentsSection.words(.pauseAll, busy: true) == "Pausing all agents" && CompanyAgentsSection.words(.resumeAll, busy: false) == "Resume all")
-        let held = CompanyHoldOffer(held: false, hold: CompanyHold(paused: true, failed: .refused(Refusal(code: .known(.forbidden), message: "Admins only."))), offers: true)
-        #expect(CompanyAgentsSection.refusal(held) == "Pause all agents did not take. Admins only.")
-        #expect(AgentPageView.title(nil) == "Agents")
-        #expect(EnvironmentsPage.rows([Channel(id: "c1", name: "ops", agentsPaused: false, unread: nil)]) == [PageRowFacts(id: "c1", title: "# ops", detail: "Environment")])
     }
 
     /// Configure, entered on the rail, shows the page chosen last (Company, which reads the people) and gives its list the keys; a
@@ -418,6 +470,31 @@ import Testing
         #expect(shell.currentPlace == .channel(channel, part: .environment, thread: nil) && shell.model.chosen == .home)
         shell.flow.show(nil)
         #expect(shell.restorable(.configure(.company)) == nil && pages.channels.isEmpty)
+    }
+
+    /// Configure holds what its page shows only while it is seen: the window away, or the Account page in the card, it gives every
+    /// hold back, and takes them again for the page and the agent opened as it is seen again; another person's store closes the agent
+    /// opened, so nothing of the last company's opens again.
+    @Test func configureHoldsNothingWhileNothingShowsIt() async throws {
+        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: "Harbor Works")
+        let pages = shell.channels.configurePages, configure = shell.channels.configure
+        pages.reach = { SailClient(transport: StreamDesk(), token: "test") }
+        shell.showWork()
+        shell.settle()
+        shell.choose(destination: .configure)
+        configure.choose(.agents)
+        configure.open("a1")
+        #expect(pages.shown?.page == .agents && pages.shown?.open == "a1" && pages.agents.shows)
+        shell.channels.away(true)
+        #expect(pages.shown == nil && !pages.agents.shows, "the window away holds nothing")
+        shell.channels.away(false)
+        #expect(pages.shown?.page == .agents && pages.shown?.open == "a1" && pages.agents.page == "a1", "back, it holds again")
+        shell.show(WindowPlace.account)
+        #expect(pages.shown == nil && !pages.agents.shows, "the Account page in the card holds nothing")
+        shell.showWork()
+        #expect(pages.shown?.open == "a1" && pages.agents.shows, "Configure seen again holds again")
+        shell.channels.store = SessionStore(client: SailClient(transport: StreamDesk(), token: "another"))
+        #expect(configure.opened == nil && pages.shown?.page == .agents && pages.shown?.open == nil, "another store shows the list, not the last one's agent")
     }
 
     /// Entering any destination gives what it shows the keys, by the one mechanism: Home's, Terminals' with no terminal, and
