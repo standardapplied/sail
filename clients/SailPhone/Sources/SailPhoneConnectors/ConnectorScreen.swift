@@ -103,7 +103,7 @@ struct ConnectorScreen: View {
     }
 
     @ViewBuilder private func shown(_ page: ConnectorPageModel, writing: Bool) -> some View {
-        if page.needsYou { needsYou(page) }
+        if page.needsYou { needsYou(page, writing: writing) }
         TouchCardHead(ConnectorWords.whatAgentsMay).padding(.horizontal, TouchCard.side)
         TouchCardGroup(ruleInset: TouchCard.lead) {
             ForEach(page.tools) { row in toolRow(row, manages: page.manages, writing: writing) }
@@ -117,7 +117,7 @@ struct ConnectorScreen: View {
     }
 
     /// Needs you, in flare, with why; Sign in again for one who manages it, busy in place, what was said of it under it.
-    private func needsYou(_ page: ConnectorPageModel) -> some View {
+    private func needsYou(_ page: ConnectorPageModel, writing: Bool) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                 NeedsYouWords().sailText(.label.weighted(.semibold))
@@ -125,7 +125,7 @@ struct ConnectorScreen: View {
             }
             .accessibilityElement(children: .combine)
             if page.signsInAgain {
-                PagePrimary(words: ConnectorWords.signInAgain, busy: signIn.stage.busy, busyWords: ConnectorWords.signingIn, id: "connector-sign-in-again") {
+                PagePrimary(words: ConnectorWords.signInAgain, busy: signIn.stage.busy, busyWords: ConnectorWords.signingIn, enabled: !writing, id: "connector-sign-in-again") {
                     signInAgain(page)
                 }
                 if case let .refused(words) = signIn.stage {

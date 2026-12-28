@@ -34,7 +34,7 @@ public struct RunnerPageModel: Equatable, Sendable {
     /// Machine `id` of `read`, for one standing as `standing` who is `me`; its revoke on its way (`revoking`) or refused (`refusal`).
     public init(
         _ id: String, read: PageRead<[CompanyRunner]>?, standing: AgentsStanding, me: String?, revoking: Bool = false, refusal: String? = nil,
-        now: Date, locale: Locale = .current
+        now: Date, timeZone: TimeZone = .current
     ) {
         let runner = read?.value?.first { $0.id == id }
         state = runner != nil ? .shown : FoundationPage.unlisted(read).map { unlisted in
@@ -42,7 +42,7 @@ public struct RunnerPageModel: Equatable, Sendable {
         } ?? .gone
         title = runner?.name ?? ""
         kind = runner.map(Self.kind) ?? ""
-        facts = runner.map { Self.facts($0, now: now, locale: locale) } ?? []
+        facts = runner.map { Self.facts($0, now: now, timeZone: timeZone) } ?? []
         revocable = runner.map { Self.revocable($0, standing: standing, me: me) } ?? false
         self.revoking = revocable && revoking
         self.refusal = revocable ? refusal : nil
@@ -54,7 +54,7 @@ public struct RunnerPageModel: Equatable, Sendable {
     }
 
     /// Only what it says: its status, its sandboxes, its system where reported, when last heard from where it was.
-    static func facts(_ runner: CompanyRunner, now: Date, locale: Locale) -> [Fact] {
+    static func facts(_ runner: CompanyRunner, now: Date, timeZone: TimeZone) -> [Fact] {
         let system = [runner.os, runner.arch].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
         var facts = [
             Fact(title: ConnectorWords.status, value: FoundationWords.status(runner.status)),
@@ -62,9 +62,7 @@ public struct RunnerPageModel: Equatable, Sendable {
         ]
         if !system.isEmpty { facts.append(Fact(title: ConnectorWords.system, value: system)) }
         if let seen = runner.lastSeen {
-            let relative = RelativeDateTimeFormatter()
-            relative.locale = locale
-            facts.append(Fact(title: ConnectorWords.lastSeen, value: relative.localizedString(for: seen, relativeTo: now)))
+            facts.append(Fact(title: ConnectorWords.lastSeen, value: EnvironmentWords.day(seen, now: now, timeZone: timeZone)))
         }
         return facts
     }

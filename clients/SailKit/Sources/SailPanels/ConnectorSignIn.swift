@@ -127,11 +127,11 @@ public final class ConnectorSignIn {
             stage = .idle
             return
         }
+        guard stage == .starting else { return }
         switch answer {
         case let .failure(error):
             stage = .refused(ConnectorWords.refusal(error))
         case let .success(begun):
-            guard stage == .starting else { return }
             guard let page = URL(string: begun.authorizeURL), page.scheme?.lowercased() == "https" else {
                 stage = .refused(ConnectorWords.signInPageUnusable)
                 return

@@ -49,6 +49,7 @@ struct RunnerEnrollScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(ConnectorWords.enrollMachine)
+        .navigationBarBackButtonHidden(draft.step == .enrolling)
         .sheet(item: $shown) { token in
             RunnerTokenSheet(token: token) {
                 shown = nil
@@ -114,7 +115,8 @@ struct RunnerEnrollScreen: View {
     private func guardTyped() {
         watcher.page = .configure(.enroll)
         watcher.holds = { [draft = $draft] in draft.wrappedValue.holdsUnsaved }
-        watcher.ask = { [asks = $asksLeave, watcher] leave in
+        watcher.ask = { [asks = $asksLeave, draft = $draft, watcher] leave in
+            guard draft.wrappedValue.step == .editing else { return }
             watcher.leave = leave
             asks.wrappedValue = true
         }

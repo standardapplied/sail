@@ -236,4 +236,23 @@ private func connector() throws -> Connector {
         await running.value
         #expect(signIn.stage == .idle && presenter.pages.isEmpty)
     }
+
+    /// The person putting it away while the start is on its way: a refusal that lands after says nothing.
+    @Test func putAwayWhileStartingSaysNoRefusal() async {
+        let gate = AsyncStream<Void>.makeStream()
+        let slow = ConnectorSignInDoor(
+            start: { (_: OAuthStart, _: Bool) async -> Result<OAuthStarted, SailError>? in
+                for await _ in gate.stream { break }
+                return .failure(.refused(Refusal(code: .known(.notFound), message: "OAuth app is not configured for this provider.")))
+            },
+            complete: Door().door.complete
+        )
+        let signIn = ConnectorSignIn(door: slow, presenter: ScriptedPresenter(), now: { Door.now })
+        let running = Task { await signIn.begin(.new(.googleWorkspace), personal: false) }
+        while signIn.stage != .starting { await Task.yield() }
+        signIn.cancel()
+        gate.continuation.yield()
+        await running.value
+        #expect(signIn.stage == .idle)
+    }
 }

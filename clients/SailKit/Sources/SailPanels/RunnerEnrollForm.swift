@@ -71,8 +71,9 @@ public struct RunnerEnrollDraft: Equatable, Sendable {
         allowed && !trimmed.isEmpty && step == .editing
     }
 
+    /// The page holds something to lose: a name typed, or an enrolment on its way, whose token is shown once and only on this page.
     public var holdsUnsaved: Bool {
-        !trimmed.isEmpty && step == .editing
+        step == .enrolling || !trimmed.isEmpty
     }
 
     /// What the kind means, under its pick.
