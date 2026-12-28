@@ -90,8 +90,17 @@ public enum KnowledgeWords {
 
     /// Someone else's write between the person's read and their save: "Bob changed this while you were editing."
     public static func changedWhileEditing(_ name: String?) -> String {
-        guard let who = name, !who.isEmpty else { return "Someone changed this while you were editing." }
-        return who + " changed this while you were editing."
+        changed(by: name, while: "editing")
+    }
+
+    /// Someone else's write between what the person was shown and their restore or rename: "Bob changed this while you were looking."
+    public static func changedWhileLooking(_ name: String?) -> String {
+        changed(by: name, while: "looking")
+    }
+
+    private static func changed(by name: String?, while doing: String) -> String {
+        let who = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (who.isEmpty ? "Someone" : who) + " changed this while you were " + doing + "."
     }
 
     /// A delete asked: "Delete pricing.md?"

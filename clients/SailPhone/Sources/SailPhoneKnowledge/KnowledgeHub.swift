@@ -84,6 +84,14 @@ public final class KnowledgeHub {
         }
     }
 
+    /// A write of the person's was refused because file `id` is at `revision` now: that revision is noted, so nothing is offered behind
+    /// it, and its pages and its history read it again, so what the person sees is the file as it is.
+    func outdated(_ id: String, at revision: Int) {
+        seen.note(id, revision: revision)
+        for file in files.compactMap(\.held) where file.id == id { file.refresh() }
+        for history in histories.compactMap(\.held) where history.id == id { history.refresh() }
+    }
+
     /// File `file` was put in the trash by the person.
     func deleted(_ file: KnowledgeFile) {
         guard let scope = KnowledgeScope(of: file) else { return }
@@ -199,6 +207,12 @@ final class KnowledgeSeen {
         guard revision >= revisions[id] ?? 0 else { return }
         revisions[id] = revision
         paths[id] = path
+    }
+
+    /// A revision told with no path (a refusal names none): the path held stays.
+    func note(_ id: String, revision: Int) {
+        guard revision > revisions[id] ?? 0 else { return }
+        revisions[id] = revision
     }
 
     func revision(_ id: String) -> Int? {

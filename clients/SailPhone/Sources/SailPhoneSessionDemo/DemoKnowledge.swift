@@ -4,9 +4,9 @@ import SailAPI
 /// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
 /// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions`, a write's `knowledge-file-created`, its
-/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision`, rows added as
-/// `knowledge-file-appended-rows-plain` or refused as `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a
-/// delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
+/// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
+/// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-rows-plain` or refused as
+/// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
 /// (`-knowledge`), how a save, a restore, a row added and a rename do (`-knowledge-save`), how a history does (`-knowledge-history`) and
 /// how an exact read does (`-knowledge-read`) are the launch's.
 public struct DemoKnowledge: DemoScript {
@@ -276,7 +276,9 @@ public struct DemoKnowledge: DemoScript {
         case .hangs:
             try? await Task.sleep(for: .seconds(3600))
             return nil
-        case .conflict, .refused:
+        case .conflict:
+            return try? goldens.exchange("refusal-knowledge-restore-conflict").with(body: conflict(file)).response
+        case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
         case .ok:
             let made = File(id: id, scope: file.scope, path: file.path, by: "Bob", hours: 0, protected: file.protected, text: file.text, revision: file.revision + 1)
@@ -290,7 +292,9 @@ public struct DemoKnowledge: DemoScript {
             try? await Task.sleep(for: .seconds(3600))
             return nil
         case .conflict:
-            return try? goldens.exchange("knowledge-file-conflict").with(body: conflict()).response
+            let sent = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
+            let held = Self.files.first { $0.path == sent["path"] as? String } ?? Self.pricing
+            return try? goldens.exchange("knowledge-file-conflict").with(body: conflict(held)).response
         case .refused:
             return try? goldens.exchange("refusal-knowledge-protected").response
         case .ok:
@@ -307,10 +311,13 @@ public struct DemoKnowledge: DemoScript {
         }
     }
 
-    private func conflict() -> [String: Any] {
-        [
-            "current_revision": 5, "error": ["code": "conflict", "field_errors": [], "message": "Knowledge file 'pricing.md' is at revision 5 (expected 4)."],
-            "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": "agt_demo_chief", "updated_by_name": "Chief of Staff",
+    /// Someone else's write between, as the server refuses a write or a restore over it: `file` one revision on, by the company's Chief
+    /// of Staff a minute ago.
+    private func conflict(_ file: File) -> [String: Any] {
+        let current = file.revision + 1
+        return [
+            "current_revision": current, "error": ["code": "conflict", "field_errors": [], "message": "Knowledge file '\(file.path)' is at revision \(current)."],
+            "schema_version": 1, "updated_at": stamp(now().addingTimeInterval(-60)), "updated_by": DemoThreads.chief, "updated_by_name": "Chief of Staff",
         ]
     }
 
@@ -355,6 +362,9 @@ public struct DemoKnowledge: DemoScript {
     static let channel = DemoCompany.recordedChannel
 
     static let files: [File] = company + channelFiles + mine
+
+    /// The file a save the demo cannot place is refused as written over.
+    private static let pricing = company[1]
 
     private static let company: [File] = [
         File(id: Known.agents, scope: "company", path: "AGENTS.md", by: "Ada Lovelace", hours: 74, protected: true, text: agentsText, revision: 6),

@@ -173,6 +173,7 @@ import SailTouchChat
 ///     -knowledge-save ok|hangs|conflict|refused   how a save (and a restore) answers
 ///     -knowledge-history many|one|loading|failed   how a file's history answers
 ///     -knowledge-restore          a version's page opens with its restore asked; -knowledge-restores sends it as it shows
+///     -knowledge-sees-change      a notice of someone else's change (a restore's, a rename's) opens See their change as it shows
 ///     -knowledge-add-row          a table's page opens with its Add row sheet up; -knowledge-row A|B|C types those values in its
 ///                                 fields; -knowledge-row-adds presses Add
 ///     -knowledge-read exact|windowed|large   how an exact read answers: as recorded, without raw, or every file past the editing ceiling
@@ -407,6 +408,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-knowledge-history": knowledgeHistory = arguments.next().flatMap(DemoKnowledge.History.init(rawValue:)) ?? .many
             case "-knowledge-restore": app.knowledge.restoreAsked = true
             case "-knowledge-restores": app.knowledge.restores = true
+            case "-knowledge-sees-change": app.knowledge.seesChange = true
             case "-knowledge-add-row": app.knowledge.addsRow = true
             case "-knowledge-row": app.knowledge.rowTyped = arguments.next().map { $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init) } ?? []
             case "-knowledge-row-adds": app.knowledge.rowAdds = true

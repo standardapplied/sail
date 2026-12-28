@@ -251,7 +251,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-diff": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 1, to: 2))) },
     "knowledge-revisions": { try wrote(try await $0.send(.knowledgeRevisions(knownFile))) },
     "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
-    "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1))) },
+    "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 4))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
 ]
 
@@ -261,6 +261,10 @@ private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 /// The keys of a recorded request's body this client never sends, by the golden's name: a new thread's `agent`, as the agent a person
 /// asks for is sent as a mention, and No agent is offered only where the channel has no default to opt out of (WIRE.md 4n).
 private let unsent: [String: [String]] = ["message-refs-create-thread": ["agent"]]
+
+/// The keys of a request's body this client sends that its recording, made before WIRE asked for them, does not hold, by the golden's
+/// name: a restore's `expected_revision` (WIRE.md 4zy, AC1), recorded since on its refusal alone.
+private let unrecorded: [String: [String]] = ["knowledge-file-restored-revision": ["expected_revision"]]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
@@ -344,6 +348,7 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
         let content = try sent("refusal-knowledge-protected", "content")
         _ = try await $0.send(try .writeKnowledge(.company, path: "policies/refunds.md", content: content, expectedRevision: 0))
     }),
+    "refusal-knowledge-restore-conflict": (.conflict, { _ = try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 1)) }),
     "refusal-knowledge-append-bad-columns": (.invalidRequest, {
         _ = try await $0.send(try .appendKnowledgeRows(.channel(knowing), path: "leads.csv", rows: [["4", "Umbrella", "extra-col"]]))
     }),
@@ -419,7 +424,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(request.path == exchange.path)
         #expect(request.headers["Authorization"] == "Bearer tok")
         let sentAsRecorded = without(unsent[name], in: try json(exchange.requestBody))
-        #expect(try instantsRead(json(request.body), at: instants[name]) == instantsRead(sentAsRecorded, at: instants[name]))
+        #expect(try instantsRead(without(unrecorded[name], in: json(request.body)), at: instants[name]) == instantsRead(sentAsRecorded, at: instants[name]))
         #expect((200 ..< 300).contains(exchange.status))
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))

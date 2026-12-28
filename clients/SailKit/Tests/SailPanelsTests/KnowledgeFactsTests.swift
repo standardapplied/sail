@@ -218,7 +218,7 @@ import Testing
         #expect(draft.changed && draft.save() == KnowledgeDraft.Write(content: "one two", over: 1) && draft.step == .saving && !draft.saves)
         draft.conflicted(try await conflict())
         #expect(draft.text == "one two" && draft.step == .editing)
-        #expect(draft.notice == KnowledgeDraft.Notice(words: "Bob changed this while you were editing.", who: "Bob", from: 1, to: 2))
+        #expect(draft.notice == KnowledgeNotice(words: "Bob changed this while you were editing.", who: "Bob", from: 1, to: 2))
         #expect(draft.save() == KnowledgeDraft.Write(content: "one two", over: 2), "saved again past the notice, over the revision it named")
         let saved = file("decisions.md")
         draft.saved(saved)
@@ -251,6 +251,34 @@ import Testing
         let largest = file("edge.md", size: KnowledgeDraft.largest)
         #expect(KnowledgeDraft.refusal(opening: KnowledgeRead(file: largest, content: "", startLine: 1, endLine: 1, totalLines: 1, truncated: false, raw: true)) == nil)
         #expect(KnowledgeDraft.edits(large) == false && KnowledgeDraft.edits(largest))
+    }
+
+    /// A restore (WIRE.md 4zy, AC1) is sent over the revision the person was shown as newest, busy while it goes, once; where the file
+    /// moved on since, nothing is restored, the notice says who changed it while they were looking and spans the shown newest to the
+    /// revision it is at, and no restore is offered again. The client's own withholding (a newer revision told since) asks nothing.
+    @Test func aRestoreIsSentOverTheNewestShownAndAConflictTellsWhoChangedIt() async throws {
+        var restore = KnowledgeRestore(revision: 2, newest: 4)
+        #expect(restore.offered(seen: nil) && restore.offered(seen: 4))
+        #expect(!restore.offered(seen: 5) && restore.send(seen: 5) == nil, "a newer revision told since asks nothing")
+        #expect(restore.send(seen: 4) == KnowledgeRestore.Ask(revision: 2, over: 4) && restore.step == .restoring)
+        #expect(!restore.offered(seen: 4) && restore.send(seen: 4) == nil, "one at a time")
+        let stale = KnowledgeConflict(
+            error: Refusal(code: .known(.conflict), message: "Knowledge file 'pricing.md' is at revision 5."), currentRevision: 5, updatedBy: "fde_ada",
+            updatedByName: "Ada Lovelace", updatedAt: Self.now
+        )
+        restore.conflicted(stale)
+        #expect(restore.step == .ready && restore.refusal == nil)
+        #expect(restore.notice == KnowledgeNotice(words: "Ada Lovelace changed this while you were looking.", who: "Ada Lovelace", from: 4, to: 5))
+        #expect(!restore.offered(seen: nil) && restore.send(seen: nil) == nil, "told of a change, it is not offered again")
+        var refused = KnowledgeRestore(revision: 1, newest: 3)
+        _ = refused.send(seen: nil)
+        refused.refused("Only company admins may modify protected knowledge files.")
+        #expect(refused.step == .ready && refused.refusal == "Only company admins may modify protected knowledge files." && refused.notice == nil)
+        #expect(refused.send(seen: nil) == KnowledgeRestore.Ask(revision: 1, over: 3) && refused.refusal == nil, "asked again, the refusal goes")
+        refused.restored()
+        #expect(refused.step == .restored && !refused.offered(seen: nil))
+        #expect(KnowledgeWords.changedWhileLooking(nil) == "Someone changed this while you were looking.")
+        #expect(KnowledgeWords.changedWhileLooking(" ") == "Someone changed this while you were looking.")
     }
 
     @Test func aNewFileSavesEmptyAndAPathTakenIsTheServersWords() async throws {

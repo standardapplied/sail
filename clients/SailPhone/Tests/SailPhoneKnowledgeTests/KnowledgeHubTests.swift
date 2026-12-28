@@ -156,10 +156,33 @@ import Testing
         let history = KnowledgeHistory(versions, agents: KnowledgeHistoryScreen.agents([:]), now: Date())
         #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, nil])
         #expect(history.rows.map(\.summary).last == "Created")
-        let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2))
+        let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4))
         #expect(restored.file.revision == 5)
         let refusing = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .refused)]), token: "demo")
-        await #expect(throws: SailError.self) { _ = try await refusing.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2)) }
+        await #expect(throws: SailError.self) { _ = try await refusing.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)) }
+    }
+
+    /// A restore over a file someone else changed (WIRE.md 4zy, AC1), over the demo in the recorded shape: a conflict naming who and the
+    /// revision it is at, never a restore; told it, the hub notes that revision and reads the file's page and history again.
+    @Test func aRestoreRefusedForItsRevisionIsTheConflictAndTheFileIsReadAgain() async throws {
+        let server = DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge(save: .conflict)])
+        let client = SailClient(transport: server, token: "demo")
+        let endpoint: Endpoint<KnowledgeSaved> = try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4)
+        guard case let .conflict(conflict) = try await client.writeKnowledge(endpoint) else {
+            Issue.record("the demo's stale restore is a conflict")
+            return
+        }
+        #expect(conflict.currentRevision == 5 && conflict.updatedByName == "Chief of Staff")
+        let hub = KnowledgeHub(reach: { client })
+        let page = hub.file(DemoKnowledge.Known.pricing)
+        let history = hub.history(DemoKnowledge.Known.pricing)
+        #expect(await eventually { page.state == .read && history.versions != nil })
+        hub.outdated(DemoKnowledge.Known.pricing, at: conflict.currentRevision)
+        #expect(hub.seen.revision(DemoKnowledge.Known.pricing) == 5 && hub.seen.path(DemoKnowledge.Known.pricing) == nil, "a refusal names no path")
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)") == 2 }, "its page reads it again")
+        #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 }, "and its history")
+        hub.outdated(DemoKnowledge.Known.pricing, at: 3)
+        #expect(hub.seen.revision(DemoKnowledge.Known.pricing) == 5, "an older revision never takes a newer one's place")
     }
 
     /// The authors drawn as agents are those the channels held name agents, the person's own and the company's, and no one else.

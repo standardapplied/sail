@@ -35,6 +35,8 @@ public struct KnowledgeLaunch: Equatable, Sendable {
     /// A version's page asks its restore once it is read, or sends it as though asked and confirmed.
     public var restoreAsked = false
     public var restores = false
+    /// A notice of someone else's change opens See their change as it shows.
+    public var seesChange = false
     /// A table's page opens with its Add row sheet up, these values typed in its fields, and Add pressed where `rowAdds`.
     public var addsRow = false
     public var rowTyped: [String] = []

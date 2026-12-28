@@ -102,9 +102,32 @@ import Testing
 
     /// Restoring a version (WIRE.md 4zw, AA2) writes it back as a new revision, and answers the file at it.
     @Test func aVersionRestoredIsTheFilesNewestRevision() async throws {
-        let restored = try await client("knowledge-file-restored-revision").send(try .restoreKnowledge(file, revision: 1))
-        #expect(restored.file.revision == 5 && restored.file.lineCount == 3)
-        #expect(try Endpoint<KnowledgeSaved>.restoreKnowledge(file, revision: 1).request.path == "/v1/knowledge/\(file):restore")
+        let restored = try await client("knowledge-file-restored-revision").writeKnowledge(try .restoreKnowledge(file, revision: 1, expectedRevision: 4))
+        guard case let .saved(saved) = restored else {
+            Issue.record("the recorded restore took, not \(restored)")
+            return
+        }
+        #expect(saved.revision == 5 && saved.lineCount == 3)
+        #expect(try Endpoint<KnowledgeSaved>.restoreKnowledge(file, revision: 1, expectedRevision: 4).request.path == "/v1/knowledge/\(file):restore")
+    }
+
+    /// A restore sends the revision the person was shown as newest (WIRE.md 4zy, AC1), exactly as recorded; where the file moved on
+    /// since, the server refuses it with the same conflict a stale write gets, and nothing is restored.
+    @Test func aRestoreOverAnotherRevisionIsAConflictSayingWhoChangedIt() async throws {
+        let exchange = try Exchange("refusal-knowledge-restore-conflict", in: "wire")
+        let server = RecordedServer([exchange])
+        let restored = try await SailClient(transport: server, token: "tok").writeKnowledge(try .restoreKnowledge(file, revision: 1, expectedRevision: 1))
+        let request = try #require(await server.requests.first)
+        #expect(request.method == .post && request.path == exchange.path)
+        #expect(try JSONSerialization.jsonObject(with: request.body ?? Data()) as? NSDictionary == ["revision": 1, "expected_revision": 1])
+        guard case let .conflict(conflict) = restored else {
+            Issue.record("a stale restore is a conflict, not \(restored)")
+            return
+        }
+        #expect(conflict.currentRevision == 5 && conflict.updatedBy == "fde_00000000000000000000000000000001" && conflict.updatedByName == "Ada Lovelace")
+        #expect(conflict.updatedAt == (try instant("2026-12-26T10:06:00.000Z")) && conflict.error.message == "Knowledge file 'archive/decisions.md' is at revision 5.")
+        let untrashed = try Endpoint<KnowledgeSaved>.restoreKnowledgeFromTrash(file).request
+        #expect(try JSONSerialization.jsonObject(with: untrashed.body ?? Data()) as? NSDictionary == [:], "out of the trash sends nothing")
     }
 
     /// One level of a scope (WIRE.md 4zw, AA3): its folders with how many files each holds under it, protected ones said, then its

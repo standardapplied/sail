@@ -674,9 +674,15 @@ private struct KnowledgeRenamed: Encodable {
 /// The body of a restore from the trash: nothing, which the server reads as "out of the trash".
 private struct KnowledgeUntrashed: Encodable {}
 
-/// The body of a restore of a version: the revision written back.
+/// The body of a restore of a version: the revision written back, over the revision the person was shown as newest.
 private struct KnowledgeRestored: Encodable {
     let revision: Int
+    let expectedRevision: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case revision
+        case expectedRevision = "expected_revision"
+    }
 }
 
 extension Endpoint where Response == KnowledgeRevisions {
@@ -687,10 +693,13 @@ extension Endpoint where Response == KnowledgeRevisions {
 }
 
 extension Endpoint where Response == KnowledgeSaved {
-    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2): nothing is lost, the version
-    /// it replaces stays in its history. Answers the file at its new revision.
-    public static func restoreKnowledge(_ id: String, revision: Int) throws(SailError) -> Self {
-        Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(KnowledgeRestored(revision: revision)))
+    /// Writes revision `revision` (from 1) of knowledge file `id` back as its newest (WIRE.md 4zw, AA2) over revision
+    /// `expectedRevision`, the newest the person was shown (4zy, AC1), so a write between is never written over unseen: nothing is
+    /// lost, the version it replaces stays in its history. Answers the file at its new revision; refused `409` where the file is at
+    /// another revision, which ``SailClient/writeKnowledge(_:)`` reads.
+    public static func restoreKnowledge(_ id: String, revision: Int, expectedRevision: Int) throws(SailError) -> Self {
+        let body = KnowledgeRestored(revision: revision, expectedRevision: expectedRevision)
+        return Self(.post, Route.knowledge(id), action: "restore", body: try SailJSON.encode(body))
     }
 
     /// Takes knowledge file `id` back out of the server's trash, where a delete put it for 30 days (WIRE.md 4zw, AA2): `{}`, which
@@ -721,8 +730,10 @@ extension Endpoint where Response == KnowledgeDeleted {
 }
 
 extension SailClient {
-    /// Writes a knowledge file by `endpoint` (``Endpoint/writeKnowledge(_:path:content:expectedRevision:summary:)``): the file saved, or
-    /// what the server's `409` says of the file now; any other refusal is thrown in the server's words.
+    /// Writes a knowledge file by `endpoint`, each sent over the revision the person read (a write,
+    /// ``Endpoint/writeKnowledge(_:path:content:expectedRevision:summary:)``; a version restored,
+    /// ``Endpoint/restoreKnowledge(_:revision:expectedRevision:)``): the file saved, or what the server's `409` says of the file now;
+    /// any other refusal, a `409` that names no revision among them, is thrown in the server's words.
     public func writeKnowledge(_ endpoint: Endpoint<KnowledgeSaved>) async throws(SailError) -> KnowledgeWrite {
         let answer = try await transport.send(authorized(endpoint.request))
         if answer.status == 409, let conflict = try? SailJSON.decode(KnowledgeConflict.self, from: answer.body, route: endpoint.request.route) {

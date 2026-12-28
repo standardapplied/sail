@@ -1,22 +1,21 @@
 import Foundation
 import SailAPI
 
+/// Someone else's write the person was told of, where a write of theirs was refused for its revision: what is said, who wrote (by name
+/// where the server gives one), and the revisions their change spans, from the one the person was shown to the one the file is at.
+public struct KnowledgeNotice: Equatable, Sendable {
+    public let words: String
+    public let who: String?
+    public let from: Int
+    public let to: Int
+}
+
 /// The editor of one knowledge file (WIRE.md 4zu): the words it was read as, exactly as stored (``Endpoint/exactKnowledgeFile(_:)``,
 /// WIRE.md 4zw AA6), at which revision (0 for a file not there yet); what the person typed (whether they typed is a flag, never a
 /// compare of the whole text); and where a save stands. A save sends the words whole, so every byte the person did not touch goes back
 /// as it was read, and the revision they were read at, so someone else's write between is never written over unseen: the server refuses
 /// it (`409`), the person's words stay, and the notice says who changed it, with their change to see.
 public struct KnowledgeDraft: Equatable, Sendable {
-    /// Someone else's write the person was told of.
-    public struct Notice: Equatable, Sendable {
-        public let words: String
-        /// Who wrote, by name where the server gives one.
-        public let who: String?
-        /// The revisions their change spans: from the one the person read to the one the file is at.
-        public let from: Int
-        public let to: Int
-    }
-
     public enum Step: Equatable, Sendable {
         case editing
         case saving
@@ -60,7 +59,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
     /// The person typed since the last read or save.
     public private(set) var edited = false
     public private(set) var step = Step.editing
-    public private(set) var notice: Notice?
+    public private(set) var notice: KnowledgeNotice?
     /// The server's words, or the editor's, for a save that did not take otherwise.
     public private(set) var refusal: String?
 
@@ -130,7 +129,7 @@ public struct KnowledgeDraft: Equatable, Sendable {
             return
         }
         let who = conflict.updatedByName
-        notice = Notice(words: KnowledgeWords.changedWhileEditing(who), who: who, from: revision, to: conflict.currentRevision)
+        notice = KnowledgeNotice(words: KnowledgeWords.changedWhileEditing(who), who: who, from: revision, to: conflict.currentRevision)
     }
 
     /// The save was refused otherwise, in `words`.

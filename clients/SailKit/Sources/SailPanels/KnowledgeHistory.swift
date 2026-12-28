@@ -54,3 +54,63 @@ public struct KnowledgeHistory: Equatable, Sendable {
         capped = listed.count == KnowledgeRevisions.kept
     }
 }
+
+/// A version's restore (WIRE.md 4zw AA2, 4zy AC1): version `revision` written back as the file's newest over `newest`, the revision the
+/// person was shown as newest, so the server refuses (`409`) a write between rather than restore over it unseen: nothing is restored,
+/// the notice says who changed it while they were looking, spanning the shown newest to the revision it is at, and it is not offered
+/// again from where it was asked. Withheld before anything is sent while the file is known at a newer revision than shown (a round trip
+/// saved; the server's precondition is the safety). One at a time, busy while it goes; any other refusal in the server's words.
+public struct KnowledgeRestore: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case ready
+        case restoring
+        case restored
+    }
+
+    /// What a restore sends: the version written back, over the revision shown as newest.
+    public struct Ask: Equatable, Sendable {
+        public let revision: Int
+        public let over: Int
+    }
+
+    public let revision: Int
+    public let newest: Int
+    public private(set) var step = Step.ready
+    public private(set) var notice: KnowledgeNotice?
+    public private(set) var refusal: String?
+
+    public init(revision: Int, newest: Int) {
+        self.revision = revision
+        self.newest = newest
+    }
+
+    /// Whether it may be asked, the file known at `seen` (the newest revision told since; nil for none): none on its way or done, no
+    /// change told while the person looked, and the file not known past the newest shown.
+    public func offered(seen: Int?) -> Bool {
+        step == .ready && notice == nil && (seen ?? newest) <= newest
+    }
+
+    /// A restore asked: what it sends, the restore then busy; nil where it may not be asked.
+    public mutating func send(seen: Int?) -> Ask? {
+        guard offered(seen: seen) else { return nil }
+        step = .restoring
+        refusal = nil
+        return Ask(revision: revision, over: newest)
+    }
+
+    public mutating func restored() {
+        step = .restored
+    }
+
+    /// Refused for its revision: nothing restored, and who changed it said.
+    public mutating func conflicted(_ conflict: KnowledgeConflict) {
+        step = .ready
+        let who = conflict.updatedByName
+        notice = KnowledgeNotice(words: KnowledgeWords.changedWhileLooking(who), who: who, from: newest, to: conflict.currentRevision)
+    }
+
+    public mutating func refused(_ words: String) {
+        step = .ready
+        refusal = words
+    }
+}
