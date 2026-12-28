@@ -261,14 +261,14 @@ class TurnPolicyApiTest {
       bench.executor.quiesce();
 
       var initLine = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-mcp\"}";
-      var readAllowReq =
+      var bashAllowReq =
           "{\"type\":\"control_request\",\"request_id\":\"r-allow\",\"request\":"
-              + "{\"subtype\":\"can_use_tool\",\"tool_name\":\"Read\","
-              + "\"input\":{\"file_path\":\"README.md\"}}}";
+              + "{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\","
+              + "\"tool_use_id\":\"tu-allow\",\"input\":{\"command\":\"echo ok\"}}}";
       var fake =
           bench.chat.says(
               initLine,
-              readAllowReq,
+              bashAllowReq,
               mcpControlRequest("r-deny", "mcp__claude_ai_Gmail__send_email"),
               mcpControlRequest("r-ask", "mcp__gh__merge_pr"));
       bench.executor.quiesce();
@@ -280,9 +280,11 @@ class TurnPolicyApiTest {
               .toList();
       assertEquals(2, responses.size());
       assertTrue(responses.get(0).toString().contains("r-allow"));
-      assertTrue(responses.get(0).toString().contains("allow"));
+      assertTrue(
+          responses.get(0).toString().contains("behavior=allow"), responses.get(0).toString());
       assertTrue(responses.get(1).toString().contains("r-deny"));
-      assertTrue(responses.get(1).toString().contains("deny"));
+      assertTrue(
+          responses.get(1).toString().contains("behavior=deny"), responses.get(1).toString());
 
       var inbox = bench.stores.inbox().page(bench.samId, null, 20).value().items();
       assertEquals(1, inbox.size());
