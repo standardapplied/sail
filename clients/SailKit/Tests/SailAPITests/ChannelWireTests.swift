@@ -74,6 +74,8 @@ private let (sinceKept, sincePoint) = ("00000000-0000-7000-8000-000000000177", "
 private let (knowing, knownFile) = ("00000000-0000-7000-8000-000000000182", "knw_00000000-0000-7000-8000-000000000183")
 /// The recorded thread whose stop did nothing (W7), and the one whose computer runs on a remote runner (W8).
 private let (stillRunning, remote) = ("00000000-0000-7000-8000-000000000169", "00000000-0000-7000-8000-000000000098")
+/// The recorded company skill written, versioned, rolled back, attached and deleted (WIRE.md 4zzd AE4), its channel, and the person's own.
+private let (skilled, skillChannel, mySkill) = ("00000000-0000-7000-8000-000000000212", "00000000-0000-7000-8000-000000000211", "00000000-0000-7000-8000-000000000213")
 
 private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me": { try wrote(try await $0.send(.me)) },
@@ -254,6 +256,28 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
     "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 4))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
+    "skill-created": {
+        let made = SkillMade(slug: "release-checklist", name: "Release Checklist", description: "Pre-release verification steps.", content: try sent("skill-created", "content_md"), autoAttach: false)
+        return try wrote(try await $0.send(try .createSkill(made, in: .company)))
+    },
+    "skill-updated": {
+        let change = SkillChange(name: "Release Checklist v2", content: try sent("skill-updated", "content_md"))
+        return try wrote(try await $0.send(try .changeSkill(skilled, change, in: .company)))
+    },
+    "skill-versions": { try wrote(try await $0.send(.skillVersions(skilled, in: .company))) },
+    "skill-rolled-back": { try wrote(try await $0.send(.rollBackSkill(skilled, to: 1, in: .company))) },
+    "skill-deleted": { _ = try await $0.send(.deleteSkill(skilled, in: .company)); return Data() },
+    "me-skill-created": {
+        let made = SkillMade(slug: "standup-notes", name: "Standup Notes", description: "My personal standup template.", content: try sent("me-skill-created", "content_md"), autoAttach: nil)
+        return try wrote(try await $0.send(try .createSkill(made, in: .personal)))
+    },
+    "me-skill-updated": { try wrote(try await $0.send(try .changeSkill(mySkill, SkillChange(content: try sent("me-skill-updated", "content_md")), in: .personal))) },
+    "me-skill-versions": { try wrote(try await $0.send(.skillVersions(mySkill, in: .personal))) },
+    "me-skill-rolled-back": { try wrote(try await $0.send(.rollBackSkill(mySkill, to: 1, in: .personal))) },
+    "me-skill-deleted": { _ = try await $0.send(.deleteSkill(mySkill, in: .personal)); return Data() },
+    "channel-skill-attached": { try wrote(try await $0.send(.attachSkill(skilled, channel: skillChannel))) },
+    "channel-skill-detached": { _ = try await $0.send(.detachSkill(skilled, channel: skillChannel)); return Data() },
+    "channel-skills": { try wrote(try await $0.send(.channelSkills(skillChannel))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
@@ -272,7 +296,18 @@ private let unrecorded: [String: [String]] = [:]
 private let unkept: [String: [String]] = [
     "task-claimed": ["claim_token"],
     "task-claim-retried": ["claim_token"],
+    "skill-created": unkeptOfASkill,
+    "skill-updated": unkeptOfASkill,
+    "skill-rolled-back": unkeptOfASkill,
+    "me-skill-created": unkeptOfASkill + ["scope", "person_id"],
+    "me-skill-updated": unkeptOfASkill + ["scope", "person_id"],
+    "me-skill-rolled-back": unkeptOfASkill + ["scope", "person_id"],
+    "channel-skill-attached": unkeptOfASkill + ["attached_at", "attached_by"],
 ]
+
+/// What a skill's page and form do not say of a skill a write answers: its Markdown's hash, who made it and when, and, attached, who
+/// attached it and when (WIRE.md 4p, AE4).
+private let unkeptOfASkill = ["content_sha256", "created_by", "created_at"]
 
 /// The keys of each object of a list an answer holds that this client does not keep, by the golden's name: what Configure does not
 /// say of a routine, a skill, a connector or a runner (WIRE.md 4o, 4p, 4x, 4y).
@@ -285,6 +320,7 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
     "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
+    "channel-skills": ("skills", ["content_sha256", "created_by", "created_at", "attached_at", "attached_by"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.
@@ -373,6 +409,18 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     }),
     "refusal-agent-sign-in-code-timed-out": (.signInTimedOut, {
         _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedSlow, code: try sent("refusal-agent-sign-in-code-timed-out", "code")))
+    }),
+    "refusal-skill-slug-taken": (.conflict, {
+        let made = SkillMade(slug: "release-checklist", name: "Dup", description: nil, content: try sent("refusal-skill-slug-taken", "content_md"), autoAttach: false)
+        _ = try await $0.send(try .createSkill(made, in: .company))
+    }),
+    "refusal-skill-not-admin": (.forbiddenAdminOnly, {
+        let made = SkillMade(slug: "bob-company", name: "Bob Company", description: nil, content: try sent("refusal-skill-not-admin", "content_md"), autoAttach: false)
+        _ = try await $0.send(try .createSkill(made, in: .company))
+    }),
+    "refusal-skill-content-too-large": (.invalidRequest, {
+        let made = SkillMade(slug: "too-big", name: "Too Big", description: nil, content: try sent("refusal-skill-content-too-large", "content_md"), autoAttach: false)
+        _ = try await $0.send(try .createSkill(made, in: .company))
     }),
 ]
 

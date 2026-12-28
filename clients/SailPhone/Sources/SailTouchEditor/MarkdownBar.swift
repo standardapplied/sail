@@ -27,7 +27,7 @@ struct MarkdownBar: View {
         .sailDepth(.raised)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Formatting")
-        .accessibilityIdentifier("knowledge-format-bar")
+        .accessibilityIdentifier("markdown-format-bar")
     }
 
     @ViewBuilder private var rich: some View {
@@ -39,7 +39,7 @@ struct MarkdownBar: View {
         .tip(MarkdownWords.textStyle)
         .accessibilityLabel(MarkdownWords.textStyle)
         .accessibilityValue(state.style.map(MarkdownWords.style) ?? "")
-        .accessibilityIdentifier("knowledge-bar-style")
+        .accessibilityIdentifier("markdown-bar-style")
         Spacer(minLength: 0)
         button(.bold, symbol: .bold, name: MarkdownWords.bold, on: state.bold, id: "bold")
         Spacer(minLength: 0)
@@ -76,7 +76,7 @@ struct MarkdownBar: View {
             .tip(name)
             .accessibilityLabel(name)
             .accessibilityAddTraits(on ? .isSelected : [])
-            .accessibilityIdentifier("knowledge-bar-" + id)
+            .accessibilityIdentifier("markdown-bar-" + id)
     }
 
     private func mark(_ act: MarkdownBarAct, _ glyph: String, name: String, id: String) -> some View {
@@ -84,7 +84,7 @@ struct MarkdownBar: View {
             .buttonStyle(.plain)
             .tip(name)
             .accessibilityLabel(name)
-            .accessibilityIdentifier("knowledge-bar-" + id)
+            .accessibilityIdentifier("markdown-bar-" + id)
     }
 }
 
@@ -102,7 +102,7 @@ struct MarkdownBarStack: View {
                 }
                 .transition(.opacity)
                 .accessibilityAction(.escape) { editing.stylesShown = false }
-                .accessibilityIdentifier("knowledge-style-menu")
+                .accessibilityIdentifier("markdown-style-menu")
             }
             MarkdownBar(editing: editing)
                 .dynamicTypeSize(...MarkdownBarMeasure.largest)
@@ -159,34 +159,35 @@ enum MarkdownBarMeasure {
 }
 
 /// The editor's words.
-enum MarkdownWords {
-    static let textStyle = "Text style"
-    static let styleGlyph = "Aa"
-    static let bold = "Bold"
-    static let italic = "Italic"
-    static let bullets = "Bulleted list"
-    static let checklist = "Checklist"
-    static let link = "Link"
-    static let code = "Code"
-    static let headingMark = "Heading"
-    static let hideKeyboard = "Hide keyboard"
-    static let markdown = "Markdown"
-    static let editAsMarkdown = "Edit as Markdown"
-    static let editAsRich = "Edit as rich text"
-    static let discard = "Discard changes"
-    static let discardAsk = "Discard your changes?"
-    static let discardNote = "The file stays as it was saved."
-    static let linkTitle = "Link"
-    static let linkPrompt = "Address"
-    static let addLink = "Add link"
-    static let saveLink = "Save link"
-    static let removeLink = "Remove link"
-    static let done = "Done"
-    static let referenceNote = "Edit as Markdown to change"
-    static let tick = "Tick"
-    static let untick = "Untick"
+public enum MarkdownWords {
+    public static let textStyle = "Text style"
+    public static let styleGlyph = "Aa"
+    public static let bold = "Bold"
+    public static let italic = "Italic"
+    public static let bullets = "Bulleted list"
+    public static let checklist = "Checklist"
+    public static let link = "Link"
+    public static let code = "Code"
+    public static let headingMark = "Heading"
+    public static let hideKeyboard = "Hide keyboard"
+    public static let markdown = "Markdown"
+    public static let editAsMarkdown = "Edit as Markdown"
+    public static let editAsRich = "Edit as rich text"
+    public static let discard = "Discard changes"
+    public static let discardAsk = "Discard your changes?"
+    public static let linkTitle = "Link"
+    public static let linkPrompt = "Address"
+    public static let addLink = "Add link"
+    public static let saveLink = "Save link"
+    public static let removeLink = "Remove link"
+    public static let done = "Done"
+    public static let save = "Save"
+    public static let saving = "Saving"
+    public static let referenceNote = "Edit as Markdown to change"
+    public static let tick = "Tick"
+    public static let untick = "Untick"
 
-    static func style(_ style: MarkdownStyle) -> String {
+    public static func style(_ style: MarkdownStyle) -> String {
         switch style {
         case .title: "Title"
         case .heading: "Heading"

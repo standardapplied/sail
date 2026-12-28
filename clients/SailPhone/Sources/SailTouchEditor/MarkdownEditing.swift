@@ -7,7 +7,7 @@ import UIKit
 
 /// What the formatting bar does: a text style, an inline style or a list toggled (or, in Markdown text, its marks put in), the link
 /// sheet asked, or the keyboard put away.
-enum MarkdownBarAct: Equatable {
+public enum MarkdownBarAct: Equatable {
     case style(MarkdownStyle)
     case bold, italic, bullets, checklist, link, code, heading
     case dismiss
@@ -15,8 +15,8 @@ enum MarkdownBarAct: Equatable {
 
 /// The link sheet's question: the words it links, where they stand, the address they link to now (empty for a new link), and
 /// whether it may be changed here.
-struct MarkdownLinkAsk: Identifiable, Equatable {
-    let id = UUID()
+public struct MarkdownLinkAsk: Identifiable, Equatable {
+    public let id = UUID()
     let selection: NSRange
     let words: String
     let address: String
@@ -33,22 +33,22 @@ struct MarkdownLinkAsk: Identifiable, Equatable {
 /// link sheet's question. The page reads the words only when it saves (``text``); typing marks the draft once (``touched``).
 @MainActor
 @Observable
-final class MarkdownEditing {
-    private(set) var mode: MarkdownMode
+public final class MarkdownEditing {
+    public private(set) var mode: MarkdownMode
     private(set) var state = MarkdownState()
-    private(set) var canUndo = false
-    private(set) var canRedo = false
-    private(set) var opened = false
-    var linkAsk: MarkdownLinkAsk?
+    public private(set) var canUndo = false
+    public private(set) var canRedo = false
+    public private(set) var opened = false
+    public var linkAsk: MarkdownLinkAsk?
     /// The formatting bar's text styles are open over it.
-    var stylesShown = false
+    public var stylesShown = false
     /// Styles turned on with the caret in no word: they wait for what is typed next, so no empty marks go in (``MarkdownEditor/typing(_:at:styled:)``).
     private(set) var waiting: [MarkdownInlineStyle] = []
     @ObservationIgnored let view = MarkdownTextView()
     /// The person changed the words.
-    @ObservationIgnored var touched: () -> Void = {}
+    @ObservationIgnored public var touched: () -> Void = {}
     /// The registry's Save was pressed.
-    @ObservationIgnored var saves: () -> Void = {}
+    @ObservationIgnored public var saves: () -> Void = {}
     @ObservationIgnored private var glue: MarkdownGlue?
     @ObservationIgnored private var outline = MarkdownOutline("")
     @ObservationIgnored private var dress: MarkdownDress?
@@ -60,7 +60,7 @@ final class MarkdownEditing {
     @ObservationIgnored private var painting = 0
     @ObservationIgnored private var owed: Range<Int>?
     /// The undo came back to a step: the words, for the page to tell its draft (an undo back to the saved bytes leaves nothing to save).
-    @ObservationIgnored var returned: (String) -> Void = { _ in }
+    @ObservationIgnored public var returned: (String) -> Void = { _ in }
     /// The text as it was before the edit the storage is making: every edit is made to it too, so an edit the editor did not
     /// answer (an input method's, dictation's) is reconciled against the words it replaced.
     @ObservationIgnored private var shadow = NSMutableString()
@@ -70,7 +70,7 @@ final class MarkdownEditing {
     /// before.
     @ObservationIgnored private var unanswered: (start: Int, end: Int, old: String)?
 
-    init(mode: MarkdownMode) {
+    public init(mode: MarkdownMode) {
         self.mode = mode
         let glue = MarkdownGlue(self)
         self.glue = glue
@@ -90,14 +90,25 @@ final class MarkdownEditing {
     }
 
     /// The words, as the page saves them.
-    var text: String {
+    public var text: String {
         view.textStorage.string
+    }
+
+    /// Whether a save may read `editing`'s words: never from an editor still opening, whose text view holds nothing yet; with no rich
+    /// editor (a plain one), always.
+    public static func sends(_ editing: MarkdownEditing?) -> Bool {
+        editing?.opened ?? true
+    }
+
+    /// The keyboard up in the text view, the caret where it stands.
+    public func focus() {
+        view.becomeFirstResponder()
     }
 
     // MARK: Opening and painting
 
     /// Opens `text`: read into an outline and painted off the main actor, then put in the view whole, with no step to undo.
-    func open(_ text: String, dress: MarkdownDress) async {
+    public func open(_ text: String, dress: MarkdownDress) async {
         self.dress = dress
         view.layout.dress = dress
         view.layout.look = dress.look
@@ -119,8 +130,14 @@ final class MarkdownEditing {
         selectionChanged()
     }
 
+    /// Opens `text` in the look it was last opened in; nothing before it was first opened.
+    public func reopen(_ text: String) async {
+        guard let dress else { return }
+        await open(text, dress: dress)
+    }
+
     /// Shows the words as `mode`: painted again off the main actor, the text and its steps kept.
-    func show(_ new: MarkdownMode) async {
+    public func show(_ new: MarkdownMode) async {
         guard new != mode else { return }
         mode = new
         typingFor(new)
@@ -129,7 +146,7 @@ final class MarkdownEditing {
     }
 
     /// The look or the type size changed: the whole painted again.
-    func redress(_ new: MarkdownDress) async {
+    public func redress(_ new: MarkdownDress) async {
         dress = new
         view.layout.dress = new
         view.layout.look = new.look
@@ -419,7 +436,7 @@ final class MarkdownEditing {
         return true
     }
 
-    func perform(_ bar: MarkdownBarAct) {
+    public func perform(_ bar: MarkdownBarAct) {
         let selection = view.selectedRange
         switch (bar, mode) {
         case (.dismiss, _): view.resignFirstResponder()
@@ -471,7 +488,7 @@ final class MarkdownEditing {
     }
 
     /// The link sheet answered: the link made, changed, or (an empty address) taken away; nothing for no address.
-    func link(_ address: String?, for ask: MarkdownLinkAsk) {
+    public func link(_ address: String?, for ask: MarkdownLinkAsk) {
         linkAsk = nil
         view.becomeFirstResponder()
         guard let address else { return }
@@ -479,7 +496,7 @@ final class MarkdownEditing {
     }
 
     /// The first of `words` selected (a launch's, for the demo's frames); words that end in `|` put the caret after them instead.
-    func select(_ words: String) {
+    public func select(_ words: String) {
         let caret = words.hasSuffix("|")
         let found = (view.textStorage.string as NSString).range(of: caret ? String(words.dropLast()) : words)
         guard found.location != NSNotFound else { return }
@@ -487,11 +504,11 @@ final class MarkdownEditing {
         selectionChanged()
     }
 
-    func undo() {
+    public func undo() {
         view.history.undo()
     }
 
-    func redo() {
+    public func redo() {
         view.history.redo()
     }
 

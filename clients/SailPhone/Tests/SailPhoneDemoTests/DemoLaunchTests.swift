@@ -209,4 +209,27 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-fake", "-fake-recents-few"]).app.phone.recents.map(\.place) == DemoRecents.places.prefix(2).map(\.place))
         #expect(DemoRecents.many.count > DemoRecents.places.count + 1)
     }
+
+    @Test func theLaunchNamesASkillsPagesAndWhatTheyOpenWith() {
+        #expect(DemoLaunch(arguments: ["-place", "configure:new-skill"]).app.phone.place == .over(.configure(.skills), .configure(.newSkill(.company))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:new-skill:personal"]).app.phone.place == .over(.configure(.skills), .configure(.newSkill(.personal))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skill-text:s1"]).app.phone.place == .over(.configure(.skill("s1")), .configure(.skillText("s1"))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skill-history:s1"]).app.phone.place == .over(.configure(.skill("s1")), .configure(.skillHistory("s1"))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skill-version:s1:2"]).app.phone.place == .over(.configure(.skillHistory("s1")), .configure(.skillVersion("s1", version: 2))))
+        #expect(DemoLaunch(arguments: ["-place", "configure:skill-version:s1:x"]).app.phone.place == nil)
+        let arguments = [
+            "-fake", "-skill-save", "slug-taken", "-skill-theirs", "-skill-name", "N", "-skill-description", "D", "-skill-text", "a\\nb", "-skill-saves",
+            "-skill-attach", "-skill-delete", "-skill-edit-text", "-skill-names", "-skill-roll-back", "-skill-replaces",
+        ]
+        let launch = DemoLaunch(arguments: arguments)
+        #expect(launch.skillSave == .slugTaken && launch.skillTheirs)
+        let meddled = DemoLaunch(arguments: ["-fake", "-skill-deleted", "-skill-already", "-skill-delete-fails"])
+        #expect(meddled.skillDeleted && meddled.skillAlready && meddled.skillDeleteFails)
+        let acts = DemoLaunch(arguments: ["-fake", "-skill-attach-to", "c1", "-skill-deletes", "-skill-describes"]).app.configure.skill
+        #expect(acts.attachesTo == "c1" && acts.deletes && acts.describes)
+        let skill = launch.app.configure.skill
+        #expect(skill.name == "N" && skill.description == "D" && skill.text == "a\nb")
+        #expect(skill.saves && skill.attaching && skill.deleting && skill.editsText && skill.names && skill.rollsBack && skill.replaces)
+        #expect(DemoLaunch(arguments: ["-fake"]).skillSave == .ok)
+    }
 }

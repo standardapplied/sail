@@ -48,7 +48,7 @@ public enum MarkdownMode: String, Sendable {
 /// The fonts, inks and measures the editor draws with, made once on the main actor for a look and a type size, at the read page's
 /// document scale (``DocumentBlockView``): a level 1 heading in the serif's page title, a level 2 in the panel title's face, the rest
 /// in the body's face at a title's weight; the words at the body's size; code and the Markdown text in the code face.
-struct MarkdownDress: @unchecked Sendable {
+public struct MarkdownDress: @unchecked Sendable {
     /// One face's fonts: its words, strong, stressed, both, and code at its size. Made on the main actor, so painting off it makes
     /// no font.
     struct Faces {
@@ -87,7 +87,7 @@ struct MarkdownDress: @unchecked Sendable {
     let ruleHeight: Double
 
     @MainActor
-    init(look: Look, traits: UITraitCollection) {
+    public init(look: Look, traits: UITraitCollection) {
         self.look = look
         let metrics = UIFontMetrics(forTextStyle: .body)
         func scaled(_ size: Double) -> Double {
@@ -106,7 +106,7 @@ struct MarkdownDress: @unchecked Sendable {
         list = metrics.scaledValue(for: ConversationMeasure.listIndent * TouchScale.growth, compatibleWith: traits)
         quote = metrics.scaledValue(for: ConversationMeasure.quoteIndent * TouchScale.growth, compatibleWith: traits)
         codeInset = metrics.scaledValue(for: ConversationMeasure.codePadding.x, compatibleWith: traits)
-        gap = metrics.scaledValue(for: KnowledgeGap.block, compatibleWith: traits)
+        gap = metrics.scaledValue(for: MarkdownGap.block, compatibleWith: traits)
         above = (metrics.scaledValue(for: Look.Space.l, compatibleWith: traits), metrics.scaledValue(for: Look.Space.s, compatibleWith: traits))
         ruleHeight = metrics.scaledValue(for: ConversationMeasure.rule.height + Look.Space.s, compatibleWith: traits)
     }
@@ -260,4 +260,9 @@ enum MarkdownPaint {
             }
         }
     }
+}
+
+/// The room between a document's blocks, as a message's: the editor paints it, and a page that reads a document draws it the same.
+public enum MarkdownGap {
+    public static let block = Look.Space.m
 }

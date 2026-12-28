@@ -18,14 +18,17 @@ struct FoundationScreen: View {
     let page: ConfigurePanelModel.Page
     @State private var holds: ConfigureHolds
     @State private var finding: String
+    /// The kinds of skill the person may make, offered by the bar's plus on Skills: none, no plus.
+    let adds: [SkillScope]
     /// The skeleton of the first read showed, so what takes its place fades in.
     @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "") {
+    init(session: PhoneSession, page: ConfigurePanelModel.Page, finding: String = "", adds: [SkillScope] = []) {
         self.session = session
         self.page = page
+        self.adds = adds
         _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: page.foundations))
         _finding = State(initialValue: finding)
     }
@@ -36,6 +39,7 @@ struct FoundationScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(page.title)
+        .toolbar { if page == .skills, !adds.isEmpty { ToolbarItem(placement: .topBarTrailing) { SkillAddButton(scopes: adds) } } }
         .refreshable { session.store.readFoundationsAgain() }
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }

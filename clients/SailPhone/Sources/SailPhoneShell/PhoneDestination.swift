@@ -216,6 +216,13 @@ public enum ConfigurePlace: Hashable, Sendable {
     case home, compute, skills, connectors
     /// One skill's page, by its id.
     case skill(String)
+    /// A new skill's page: the company's, or the person's own.
+    case newSkill(SkillScope)
+    /// A skill's text in the Markdown editor, over its page, by its page's key: the skill's id, or `new:company` or `new:personal`.
+    case skillText(String)
+    /// A skill's history, by its id, and one version of it.
+    case skillHistory(String)
+    case skillVersion(String, version: Int)
 
     public var title: String {
         switch self {
@@ -224,6 +231,10 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .skills: "Skills"
         case .connectors: "Connectors"
         case .skill: "Skill"
+        case .newSkill: "New skill"
+        case .skillText: "Skill"
+        case .skillHistory: "History"
+        case .skillVersion: "Version"
         }
     }
 
@@ -232,6 +243,7 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .home: .configure
         case .compute: .computer
         case .skills, .skill: .skill
+        case .newSkill, .skillText, .skillHistory, .skillVersion: .skill
         case .connectors: .connector
         }
     }

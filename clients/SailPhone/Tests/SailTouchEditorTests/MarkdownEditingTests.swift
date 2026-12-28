@@ -2,7 +2,7 @@ import Foundation
 import SailAPI
 import SailDesign
 import SailPanels
-@testable import SailPhoneKnowledge
+@testable import SailTouchEditor
 import SwiftUI
 import Testing
 import UIKit
@@ -178,7 +178,7 @@ import UIKit
 
     @Test func aSaveWaitsForTheEditorToOpen() {
         let editing = MarkdownEditing(mode: .rich)
-        #expect(!KnowledgeEditScreen.sends(editing) && KnowledgeEditScreen.sends(nil))
+        #expect(!MarkdownEditing.sends(editing) && MarkdownEditing.sends(nil))
     }
 
     @Test func voiceOverReadsNoHiddenMark() async {
@@ -279,9 +279,4 @@ import UIKit
         draft.text = words
         return draft.save()?.content
     }
-
-    @Test func theEditorReadsItsFileExactly() {
-        #expect(KnowledgeEditScreen.reading("knw_a").request.path == "/v1/knowledge/knw_a?raw=true")
-    }
 }
-
