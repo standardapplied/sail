@@ -155,9 +155,10 @@ struct TerminalList: View {
                 Section {
                     ForEach(group.rows) { row in
                         Button { open(row.id) } label: { TerminalRow(row: row) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row(id: "terminal-row-" + row.session))
+                            .listRowInsets(EdgeInsets())
                             .listRowBackground(rowBackground(row))
-                            .listRowSeparatorTint(Color(look.separator))
+                            .listRowSeparator(.hidden)
                             .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
@@ -169,12 +170,14 @@ struct TerminalList: View {
                             }
                     }
                 } header: {
-                    SandboxHead(group: group)
+                    SandboxHead(group: group).listRowInsets(EdgeInsets())
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await model.refresh()?.value }
         .accessibilityIdentifier("terminals-list")
     }
@@ -212,11 +215,11 @@ struct NewSessionSheet: View {
                             Text(channel).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1)
                         }
                     }
+                    .padding(.horizontal, PickList.inset)
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .pickRow(on: look.surfacePop)
+                .pickButton(on: look.surfacePop)
                 .accessibilityIdentifier("terminals-sandbox-" + group.id)
             }
             .pickList(on: look.surfacePop)
