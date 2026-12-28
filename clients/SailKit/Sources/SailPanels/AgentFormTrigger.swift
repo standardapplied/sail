@@ -155,3 +155,29 @@ public struct TriggerDraft: Equatable, Sendable {
         return old.sentStage != nil && sentStage == nil && kind == .event ? AgentFormWords.stageKept : nil
     }
 }
+
+/// A schedule's time of day as the system's time picker takes it: an hour and a minute on a clock, not an instant. The picker is driven
+/// in one fixed zone (``zone``, UTC, which keeps no daylight saving) on one fixed day, both here, so what it shows is the hour and minute
+/// the draft holds whatever the phone's zone, the trigger's zone, or a zone the phone cannot read; the trigger's zone is sent as it is.
+public enum WallClock {
+    /// The zone the picker is driven in.
+    public static let zone = TimeZone(secondsFromGMT: 0) ?? .gmt
+
+    /// The calendar the picker is driven with.
+    public static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar
+    }
+
+    /// The instant the picker shows `hour`:`minute` at.
+    public static func date(hour: Int, minute: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: hour, minute: minute)) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    /// The hour and minute the picker shows at `date`.
+    public static func time(of date: Date) -> (hour: Int, minute: Int) {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0, parts.minute ?? 0)
+    }
+}

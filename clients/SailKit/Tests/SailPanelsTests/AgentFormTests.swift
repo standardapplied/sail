@@ -75,7 +75,8 @@ import Testing
     @Test func aSlugIsTheNamesLettersAndDigitsJoinedByOneHyphen() {
         #expect(AgentValues.slug(of: "Morning Triage") == "morning-triage")
         #expect(AgentValues.slug(of: "  Deal -- Desk 2!  ") == "deal-desk-2")
-        #expect(AgentValues.slug(of: "Café Bot") == "caf-bot")
+        #expect(AgentValues.slug(of: "Café Bot") == "cafe-bot")
+        #expect(AgentValues.slug(of: "Équipe Ventes") == "equipe-ventes")
         #expect(AgentValues.slug(of: "!!!") == nil)
     }
 
@@ -365,5 +366,65 @@ import Testing
         #expect(last == nil && !form.changed && form.base.name == "Deals")
         form.refused(.change(routine: "r1", RoutineFields()), Self.refusal(.forbidden, "Only the routine owner or an admin may manage this routine."))
         #expect(form.refusal == "Only the routine owner or an admin may manage this routine.")
+    }
+
+    // MARK: Answers that never came
+
+    @Test func aCreateWhoseAnswerWasLostIsSentAgainUnderItsSlug() throws {
+        var form = Self.filled()
+        try Self.saving(&form)
+        let create = try Self.ask(&form)
+        form.refused(create, .unreachable("The network connection was lost."))
+        let over = form.next()
+        #expect(over == nil && !form.saving)
+        #expect(form.createUnconfirmed == "deal-desk" && form.refusal == AgentFormWords.createNotKnown && form.refusals.isEmpty)
+        form.values.name = "Renewals"
+        try Self.saving(&form)
+        guard case let .create(fields) = try Self.ask(&form) else { Issue.record("no create"); return }
+        #expect(fields.slug == "deal-desk" && fields.name == "Renewals", "sent again under the slug it may have been made by")
+        form.answered(.create(fields), with: .routine(Self.settings()))
+        #expect(form.createUnconfirmed == nil && form.id == "r1")
+        var refused = Self.filled()
+        try Self.saving(&refused)
+        refused.refused(try Self.ask(&refused), Self.refusal(.conflict, "Routine slug 'deal-desk' already exists."))
+        #expect(refused.createUnconfirmed == nil && refused.refusals[.name] != nil, "a refusal is proof nothing was made")
+    }
+
+    @Test func aTriggerWhoseAnswerWasLostWaitsForTheReadAndIsTakenAsMadeWhereItIs() throws {
+        var form = Self.edit()
+        form.add(TriggerDraft(kind: .webhook, zone: "UTC", channel: nil))
+        form.add(TriggerDraft(kind: .manual, zone: "UTC", channel: nil))
+        try Self.saving(&form)
+        let hook = try Self.ask(&form)
+        form.refused(hook, .unreachable("The network connection was lost."))
+        let manual = try Self.ask(&form)
+        form.refused(manual, .unreachable("The network connection was lost."))
+        let last = form.next()
+        #expect(last == nil && form.triggers.map(\.unconfirmed) == [true, true])
+        let shown = try #require(form.triggers.first)
+        #expect(form.line(shown, calendar: Calendar(identifier: .gregorian), now: Self.instant).detail == AgentFormWords.notKnownSaved)
+        try Self.saving(&form)
+        let waits = form.next()
+        #expect(waits == nil, "not sent again before the agent is read: it may be made")
+        form.reread(Self.held(triggers: [Self.trigger("t9", kind: .webhook)]))
+        #expect(form.triggers.map(\.id) == ["t9", "new-2"] && form.notice == nil, "the webhook found is the create's, no one else's change")
+        let adopted = try #require(form.triggers.first)
+        #expect(adopted.secretLost && !adopted.pending)
+        #expect(form.line(adopted, calendar: Calendar(identifier: .gregorian), now: Self.instant).detail == AgentFormWords.secretLost)
+        try Self.saving(&form)
+        guard case let .addTrigger(row, _, fields)? = form.next() else { Issue.record("the one not found is sent again"); return }
+        #expect(row == "new-2" && fields.kind == .manual)
+    }
+
+    @Test func aTriggerNotSavedYetSaysSoOnAnAgentThatExists() throws {
+        var form = Self.edit(Self.held(triggers: [Self.trigger("t1", kind: .manual)]))
+        form.add(TriggerDraft(kind: .webhook, zone: "UTC", channel: nil))
+        form.turn(trigger: "t1", on: false)
+        let calendar = Calendar(identifier: .gregorian)
+        #expect(form.triggers.map { form.line($0, calendar: calendar, now: Self.instant).detail } == ["Off · Not saved yet", "Not saved yet"])
+        var fresh = Self.filled()
+        fresh.add(TriggerDraft(kind: .manual, zone: "UTC", channel: nil))
+        let row = try #require(fresh.triggers.first)
+        #expect(fresh.line(row, calendar: calendar, now: Self.instant).detail == nil, "on a new agent everything is unsaved: nothing said")
     }
 }

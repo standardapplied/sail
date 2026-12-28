@@ -46,7 +46,7 @@ import Testing
         await feed.editor.save()
         #expect(feed.editor.id == DemoAgentWrites.made && feed.editor.form?.changed == false)
         #expect(feed.editor.webhooks.map(\.address) == ["https://sail.example.com/v1/webhooks/triggers/trg_demo_webhook"])
-        feed.editor.closeWebhook()
+        feed.editor.closeWebhook("trg_demo_webhook")
         #expect(feed.editor.webhooks.isEmpty)
     }
 
@@ -82,8 +82,56 @@ import Testing
         var values = AgentValues()
         values.dailyBudgetCents = 2000
         values.budgetCents = 1250
-        #expect(AgentFieldSheet.shown(.dailyBudget, values) == "20" && AgentFieldSheet.shown(.budget, values) == "12.50")
+        let english = Locale(identifier: "en_US"), german = Locale(identifier: "de_DE")
+        #expect(AgentFieldSheet.shown(.dailyBudget, values, locale: english) == "20" && AgentFieldSheet.shown(.budget, values, locale: english) == "12.50")
+        #expect(AgentFieldSheet.shown(.budget, values, locale: german) == "12,50")
         values.dailyBudgetCents = 0
-        #expect(AgentFieldSheet.shown(.dailyBudget, values) == "")
+        #expect(AgentFieldSheet.shown(.dailyBudget, values, locale: english) == "")
+    }
+
+    /// The page's guard holds neither the editor nor itself: gone, the page lets the editor go.
+    @Test func thePagesGuardKeepsNothingAliveOnceThePageGoes() async {
+        let session = await started()
+        var feed: AgentEditFeed? = AgentEditFeed(session: session, agent: DemoAgentWrites.deal, reading: reading)
+        let watcher = AgentEditWatcher()
+        feed?.guarding(watcher, page: .agentEdit(DemoAgentWrites.deal)) {}
+        feed?.start()
+        weak var editor = feed?.editor
+        weak var guarded = watcher
+        #expect(editor != nil && guarded != nil)
+        feed = nil
+        #expect(editor == nil, "the guard's closures hold the editor weakly")
+        #expect(!watcher.holdsUnsaved)
+    }
+
+    /// Leaving while a save is on its way waits, asking nothing; it waits too for the secret the save made to be seen; then, nothing
+    /// left unsaved, the leave goes on by itself.
+    @Test func aLeaveWhileASaveIsOnItsWayWaitsForItAndForItsSecret() async {
+        let session = await started()
+        let feed = AgentEditFeed(session: session, agent: nil, reading: reading)
+        let watcher = AgentEditWatcher()
+        var asked = 0, left = 0
+        feed.guarding(watcher, page: .agentEdit(nil)) { asked += 1 }
+        feed.start()
+        var launch = AgentFormLaunch()
+        launch.fills = true
+        var sheet: AgentEditSheet?
+        var advanced = false, asks = false
+        launch.apply(to: feed.editor, sheet: &sheet, advanced: &advanced, asksDelete: &asks)
+        let saving = Task { await feed.editor.save() }
+        var turns = 0
+        while feed.editor.form?.saving != true, turns < 1000 {
+            await Task.yield()
+            turns += 1
+        }
+        #expect(feed.editor.form?.saving == true && watcher.holdsUnsaved)
+        watcher.askToLeave { left += 1 }
+        #expect(asked == 0 && left == 0 && watcher.leave != nil, "no discard question while the save is on its way")
+        await saving.value
+        feed.settle(watcher) { asked += 1 }
+        #expect(asked == 0 && left == 0 && feed.editor.webhooks.count == 1, "its secret not seen yet: still waiting")
+        feed.editor.closeWebhook("trg_demo_webhook")
+        feed.settle(watcher) { asked += 1 }
+        #expect(asked == 0 && left == 1 && watcher.leave == nil, "saved and seen: the leave goes on")
     }
 }

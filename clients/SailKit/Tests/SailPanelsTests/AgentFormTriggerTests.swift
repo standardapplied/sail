@@ -139,11 +139,71 @@ import Testing
         #expect(AgentFormWords.changed(by: nil, fields: ["its name"]) == "Someone changed this agent: its name.")
     }
 
-    @Test func dollarsAreReadAsCentsAndShownToEdit() {
-        #expect(AgentValues.cents(of: "20") == 2000 && AgentValues.cents(of: "$1,000") == 100_000 && AgentValues.cents(of: "12.5") == 1250)
-        #expect(AgentValues.cents(of: "0.05") == 5 && AgentValues.cents(of: ".5") == 50 && AgentValues.cents(of: "0") == 0)
-        #expect(AgentValues.cents(of: "") == nil && AgentValues.cents(of: "1.234") == nil && AgentValues.cents(of: "-5") == nil)
-        #expect(AgentValues.cents(of: "1.2.3") == nil && AgentValues.cents(of: "ten") == nil && AgentValues.cents(of: "1000001") == nil)
-        #expect(AgentValues.dollars(2000) == "20" && AgentValues.dollars(1250) == "12.50" && AgentValues.dollars(5) == "0.05")
+    private let english = Locale(identifier: "en_US"), german = Locale(identifier: "de_DE")
+
+    @Test func dollarsAreReadInThePersonsLocale() {
+        #expect(AgentValues.cents(of: "20", locale: english) == 2000 && AgentValues.cents(of: "$1,000", locale: english) == 100_000)
+        #expect(AgentValues.cents(of: "12.5", locale: english) == 1250 && AgentValues.cents(of: "1,000.50", locale: english) == 100_050)
+        #expect(AgentValues.cents(of: "0.05", locale: english) == 5 && AgentValues.cents(of: ".5", locale: english) == 50 && AgentValues.cents(of: "0", locale: english) == 0)
+        #expect(AgentValues.cents(of: "12,50", locale: german) == 1250, "a comma-decimal phone's 12,50 is twelve fifty, not 1,250")
+        #expect(AgentValues.cents(of: "1.000,50", locale: german) == 100_050 && AgentValues.cents(of: "1.234", locale: german) == 123_400)
+        #expect(AgentValues.dollars(2000, locale: english) == "20" && AgentValues.dollars(1250, locale: english) == "12.50")
+        #expect(AgentValues.dollars(1250, locale: german) == "12,50" && AgentValues.dollars(5, locale: english) == "0.05")
+    }
+
+    @Test func whatIsNoPlainAmountIsRefusedNeverZero() {
+        for typed in ["", ".", "-5", "1.234", "1.2.3", "ten", "12,50", "1,00", "1000001", "99999999999999999999", "1,000,0000"] {
+            #expect(AgentValues.cents(of: typed, locale: english) == nil, "\(typed)")
+        }
+        #expect(AgentValues.cents(of: "1000000", locale: english) == AgentValues.mostCents, "the server's most is taken")
+        #expect(AgentValues.cents(of: "12.50", locale: german) == nil && AgentValues.cents(of: ",", locale: german) == nil)
+    }
+
+    @Test func aSpendADayOfNothingIsRefusedAndNoLimitIsOnlyTheEmptyField() {
+        #expect(AgentValues.daily("", locale: english) == .empty && AgentValues.daily("20", locale: english) == .cents(2000))
+        #expect(AgentValues.daily("0", locale: english) == .refused(AgentFormWords.zeroDaily) && AgentValues.daily("0.00", locale: english).problem == AgentFormWords.zeroDaily)
+        #expect(AgentValues.daily("1.", locale: english) == .cents(100) && AgentValues.daily("x", locale: english).problem == AgentFormWords.notAnAmount)
+        #expect(AgentValues.perRun("", locale: english, held: nil) == .empty && AgentValues.perRun("", locale: english, held: 400).problem == AgentFormWords.runKept)
+        #expect(AgentValues.perRun("0", locale: english, held: nil).problem == AgentFormWords.zeroRun && AgentValues.perRun("4", locale: english, held: 400) == .cents(400))
+        #expect(AgentValues.perRun("4,5", locale: english, held: nil).problem == AgentFormWords.notAnAmount && AmountTyped.empty.problem == nil)
+    }
+
+    @Test func aTimeOfDayIsTheDraftsHourAndMinuteWhateverTheZone() {
+        for hour in 0 ..< 24 {
+            for minute in stride(from: 0, to: 60, by: 1) {
+                let shown = WallClock.time(of: WallClock.date(hour: hour, minute: minute))
+                #expect(shown.hour == hour && shown.minute == minute)
+            }
+        }
+        var chicago = Calendar(identifier: .gregorian)
+        chicago.timeZone = TimeZone(identifier: "America/Chicago") ?? .gmt
+        let spring = chicago.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 2, minute: 30))
+        #expect(spring.map { chicago.component(.hour, from: $0) } == 3, "on a DST start day 2:30 is no time in Chicago")
+        let picked = WallClock.time(of: WallClock.date(hour: 2, minute: 30))
+        #expect(picked.hour == 2 && picked.minute == 30, "the picker's clock keeps no daylight saving, so 2:30 is 2:30")
+        #expect(WallClock.zone.secondsFromGMT() == 0 && WallClock.calendar.timeZone == WallClock.zone)
+    }
+
+    @Test func aZoneThePhoneCannotReadIsKeptAsItIsAndSentUnchanged() throws {
+        var draft = try #require(TriggerDraft(RoutineTrigger(
+            id: "t", routineID: "r", kind: .known(.schedule), scheduleCron: "0 9 * * 1-5", timezone: "Mars/Olympus", createdAt: AgentFormTests.instant,
+            updatedAt: AgentFormTests.instant
+        ), zone: "America/Chicago"))
+        let old = draft
+        #expect(draft.zone == "Mars/Olympus" && draft.hour == 9)
+        let later = WallClock.time(of: WallClock.date(hour: 10, minute: 15))
+        (draft.hour, draft.minute) = (later.hour, later.minute)
+        let changed = draft.changes(from: old)
+        #expect(changed.schedule == "15 10 * * 1-5" && changed.timezone == nil, "the zone is not touched unless the person picks another")
+        #expect(draft.created.timezone == "Mars/Olympus")
+    }
+
+    @Test func anEventWithNoChannelIsItsHomeChannels() throws {
+        var event = TriggerDraft(kind: .event, zone: "UTC", channel: nil)
+        event.event = .known(.threadAdded)
+        let form = AgentFormTests.edit()
+        let row = AgentTriggerRow(id: "t", origin: .rule("t"), saved: event, draft: event)
+        #expect(form.line(row, calendar: Calendar(identifier: .gregorian), now: AgentFormTests.instant).detail == "In # deals")
+        #expect(event.problem == nil && event.created.eventChannelID == nil, "none named, the server takes its home")
     }
 }

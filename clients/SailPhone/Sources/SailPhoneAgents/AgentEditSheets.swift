@@ -15,7 +15,7 @@ struct AgentEditSheets: View {
         switch sheet {
         case let .trigger(row): AgentTriggerSheet(editor: editor, row: row, launch: launch)
         case let .pick(pick): AgentPickSheet(editor: editor, pick: pick)
-        case let .field(field): AgentFieldSheet(editor: editor, field: field)
+        case let .field(field): AgentFieldSheet(editor: editor, field: field, launched: launch.field == field.rawValue ? launch.typed : nil)
         case .instructions: AgentInstructionsEditor(editor: editor)
         }
     }
@@ -198,10 +198,13 @@ struct AgentSearchLine: View {
 struct AgentFieldSheet: View {
     let editor: AgentEditor
     let field: AgentFieldAsk
+    /// What the launch typed in it, for a frame.
+    var launched: String?
     @State private var typed = ""
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
@@ -234,7 +237,7 @@ struct AgentFieldSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .onAppear {
-            typed = Self.shown(field, editor.values)
+            typed = launched ?? Self.shown(field, editor.values, locale: locale)
             focused = true
         }
     }
@@ -274,27 +277,23 @@ struct AgentFieldSheet: View {
         }
     }
 
-    /// Why what is typed cannot be taken: an amount that is none (a run's budget the server holds cannot be emptied).
+    /// Why what is typed cannot be taken: an amount that is none, nothing for a spend a day (empty is no limit), a run's budget the
+    /// server holds emptied, a model's name too long.
     private var problem: String? {
         switch field {
-        case .dailyBudget:
-            return typed.isEmpty || AgentValues.cents(of: typed) != nil ? nil : AgentFormWords.notAnAmount
-        case .budget:
-            if typed.isEmpty { return editor.form?.base.budgetCents == nil ? nil : AgentFormWords.notAnAmount }
-            return AgentValues.cents(of: typed) == nil ? AgentFormWords.notAnAmount : nil
-        case .model:
-            return typed.count > AgentValues.mostModel ? AgentFormWords.modelTooLong : nil
-        case .name, .prompt, .precheck:
-            return nil
+        case .dailyBudget: AgentValues.daily(typed, locale: locale).problem
+        case .budget: AgentValues.perRun(typed, locale: locale, held: editor.form?.base.budgetCents).problem
+        case .model: typed.count > AgentValues.mostModel ? AgentFormWords.modelTooLong : nil
+        case .name, .prompt, .precheck: nil
         }
     }
 
-    static func shown(_ field: AgentFieldAsk, _ values: AgentValues) -> String {
+    static func shown(_ field: AgentFieldAsk, _ values: AgentValues, locale: Locale) -> String {
         switch field {
         case .name: values.name
         case .prompt: values.prompt
-        case .dailyBudget: values.dailyBudgetCents > 0 ? AgentValues.dollars(values.dailyBudgetCents) : ""
-        case .budget: values.budgetCents.map(AgentValues.dollars) ?? ""
+        case .dailyBudget: values.dailyBudgetCents > 0 ? AgentValues.dollars(values.dailyBudgetCents, locale: locale) : ""
+        case .budget: values.budgetCents.map { AgentValues.dollars($0, locale: locale) } ?? ""
         case .model: values.model
         case .precheck: values.precheck
         }
@@ -305,8 +304,10 @@ struct AgentFieldSheet: View {
         switch field {
         case .name: editor.values.name = typed
         case .prompt: editor.values.prompt = typed
-        case .dailyBudget: editor.values.dailyBudgetCents = AgentValues.cents(of: typed) ?? 0
-        case .budget: editor.values.budgetCents = AgentValues.cents(of: typed)
+        case .dailyBudget:
+            if case let .cents(cents) = AgentValues.daily(typed, locale: locale) { editor.values.dailyBudgetCents = cents } else { editor.values.dailyBudgetCents = 0 }
+        case .budget:
+            if case let .cents(cents) = AgentValues.perRun(typed, locale: locale, held: editor.form?.base.budgetCents) { editor.values.budgetCents = cents }
         case .model: editor.values.model = typed
         case .precheck: editor.values.precheck = typed
         }

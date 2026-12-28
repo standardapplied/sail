@@ -21,6 +21,15 @@ public struct AgentFormLaunch: Equatable, Sendable {
     public var asksDelete = false
     /// The person changes what it is asked, then another person's change is read.
     public var conflicts = false
+    /// A trigger's sheet up on the one of this id (an agent that exists).
+    public var opensTrigger: String?
+    /// A trigger added by hand and not saved yet (an agent that exists).
+    public var addsTrigger = false
+    /// A field's sheet up (`dailyBudget`, `budget`, …), with ``typed`` in it.
+    public var field: String?
+    public var typed: String?
+    /// The server's address not known: a webhook's sheet says its route instead.
+    public var hidesAddress = false
 
     public init() {}
 
@@ -47,7 +56,10 @@ public struct AgentFormLaunch: Equatable, Sendable {
             editor.values.prompt = "Lead with renewals due this week."
             editor.tryAgain()
         }
+        if addsTrigger { editor.add(TriggerDraft(kind: .manual, zone: TimeZone.current.identifier, channel: nil)) }
         if trigger != nil { sheet = .trigger(nil) }
+        if let opensTrigger { sheet = .trigger(opensTrigger) }
+        if let field, let asked = AgentFieldAsk(rawValue: field) { sheet = .field(asked) }
         if let pick, let picked = AgentPick(rawValue: pick) { sheet = .pick(picked) }
         shows = advanced
         asks = asksDelete

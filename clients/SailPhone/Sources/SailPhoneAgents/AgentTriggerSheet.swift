@@ -146,7 +146,10 @@ struct AgentTriggerSheet: View {
             }
             if draft.preset.asksTime {
                 AgentValueRow(title: AgentFormWords.at) {
-                    DatePicker(AgentFormWords.at, selection: time, displayedComponents: .hourAndMinute).labelsHidden()
+                    DatePicker(AgentFormWords.at, selection: time, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .environment(\.timeZone, WallClock.zone)
+                        .environment(\.calendar, WallClock.calendar)
                 }
                 .padding(.top, Look.Space.s)
             }
@@ -170,16 +173,15 @@ struct AgentTriggerSheet: View {
         }
     }
 
-    /// The time of day of a schedule, as the system's time picker reads it, in the schedule's own zone.
+    /// The time of day of a schedule: the draft's hour and minute on the picker's own clock (``WallClock``), never an instant read in
+    /// the phone's zone or the trigger's, so what is shown is what is sent.
     private var time: Binding<Date> {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: draft.zone) ?? .current
-        return Binding(
-            get: { calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: draft.hour, minute: draft.minute)) ?? Date() },
+        Binding(
+            get: { WallClock.date(hour: draft.hour, minute: draft.minute) },
             set: { picked in
-                let parts = calendar.dateComponents([.hour, .minute], from: picked)
-                draft.hour = parts.hour ?? draft.hour
-                draft.minute = parts.minute ?? draft.minute
+                let shown = WallClock.time(of: picked)
+                draft.hour = shown.hour
+                draft.minute = shown.minute
             }
         )
     }
@@ -194,7 +196,7 @@ struct AgentTriggerSheet: View {
             AgentCheckRow(title: AgentFormWords.taskChanged, on: draft.event == .known(.taskChanged)) { draft.event = .known(.taskChanged) }
             Button { nested = .channel } label: {
                 AgentValueRow(title: AgentFormWords.channel) {
-                    Text(channelName.map { "# " + $0 } ?? "").sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
+                    Text(channelName).sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
                     Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                 }
             }
@@ -214,8 +216,10 @@ struct AgentTriggerSheet: View {
         }
     }
 
-    private var channelName: String? {
-        draft.channelID.flatMap { editor.form?.channelNames[$0] }
+    /// The event's channel as the row says it: none named is its home channel (the server's default), one the person is not in so said.
+    private var channelName: String {
+        guard let channel = draft.channelID ?? editor.values.channelID else { return AgentFormWords.homeChannel }
+        return editor.form?.channelNames[channel].map { "# " + $0 } ?? AgentFormWords.notMember
     }
 
     // MARK: A webhook
@@ -247,7 +251,7 @@ struct AgentTriggerSheet: View {
     }
 
     private var blocked: Bool {
-        draft.problem != nil || problem != nil || (draft.kind == .event && draft.channelID == nil)
+        draft.problem != nil || problem != nil
     }
 
     private func done() {
@@ -365,10 +369,17 @@ struct AgentCopyBox: View {
     /// Copied to this device's pasteboard alone; a secret leaves it again after a while.
     private func copy() {
         var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
-        if secret { options[.expirationDate] = Date().addingTimeInterval(AgentCopyBox.secretLasts) }
-        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: copied]], options: options)
+        var item: [String: Any] = [UIPasteboard.typeAutomatic: copied]
+        if secret {
+            options[.expirationDate] = Date().addingTimeInterval(AgentCopyBox.secretLasts)
+            for marker in AgentCopyBox.secretMarkers { item[marker] = Data() }
+        }
+        UIPasteboard.general.setItems([item], options: options)
         told()
     }
+
+    /// The markers that tell clipboard managers and the system a copy is a secret, to be kept out of their histories.
+    static let secretMarkers = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]
 
     /// How long a copied secret stays on the pasteboard.
     static let secretLasts: TimeInterval = 300

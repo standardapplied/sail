@@ -20,6 +20,11 @@ public struct AgentTriggerRow: Identifiable, Equatable, Sendable {
     public internal(set) var nextRunAt: Date?
     public internal(set) var busy = false
     public internal(set) var refusal: String?
+    /// Its create was sent and its answer never came: it may be on the server. It is not sent again until the agent is read again,
+    /// which either finds it (it is taken as made) or does not (it is sent with the next save).
+    public internal(set) var unconfirmed = false
+    /// A webhook found made after its create's answer was lost: its secret was never received, so nothing can call it.
+    public internal(set) var secretLost = false
 
     /// Something of it is not saved: it is new, changed, or to be deleted.
     public var pending: Bool {
@@ -115,6 +120,9 @@ public struct AgentForm: Equatable, Sendable {
     private var made = 0
     private var attempted: Set<String> = []
     private var halted = false
+    /// The slug a create was sent under whose answer never came: the next create is sent under it again, so a create that landed is
+    /// found by its slug (``createUnconfirmed``).
+    public private(set) var createUnconfirmed: String?
 
     /// A new agent, by a person who may write (`writes`), at home in `channel`, run by `agent`; `zone` the person's.
     public init(writes: Bool, channel: String?, agent: String?, zone: String, channels: [String: String]) {
@@ -263,6 +271,16 @@ public struct AgentForm: Equatable, Sendable {
         }
     }
 
+    /// A trigger's row as the page says it: its sentence, and under it what is so of it before where and when: its secret lost, its
+    /// create not known to have saved, or, on an agent that exists, that it is not saved yet.
+    public func line(_ row: AgentTriggerRow, calendar: Calendar, now: Date) -> (title: String, detail: String?) {
+        let said = AgentFormWords.line(row, channels: channelNames, home: typed.channelID, calendar: calendar, now: now)
+        if row.secretLost { return (said.title, AgentFormWords.secretLost) }
+        if row.unconfirmed { return (said.title, AgentFormWords.notKnownSaved) }
+        guard id != nil, row.pending, row.origin != .own || !row.deleting else { return said }
+        return (said.title, [said.detail, AgentFormWords.notSavedYet].compactMap(\.self).joined(separator: " · "))
+    }
+
     /// The person let the notice go.
     public mutating func letGoNotice() {
         notice = nil
@@ -295,11 +313,11 @@ extension AgentForm {
     private func nextAsk() -> AgentAsk? {
         guard !halted else { return nil }
         guard let id else {
-            guard let slug = AgentValues.slug(of: values.name) else { return nil }
+            guard let slug = createUnconfirmed ?? AgentValues.slug(of: values.name) else { return nil }
             return .create(values.created(slug: slug))
         }
         if !attempted.contains(Self.routineKey), let fields = routineChange { return .change(routine: id, fields) }
-        for row in triggers where row.pending && !attempted.contains(row.id) {
+        for row in triggers where row.pending && !row.unconfirmed && !attempted.contains(row.id) {
             if let ask = ask(row, of: id) { return ask }
         }
         for row in grants where row.pending && !attempted.contains(row.id) {
@@ -392,6 +410,7 @@ extension AgentForm {
         base = now
         id = answered.id
         settings = answered
+        createUnconfirmed = nil
         let own = Self.ownRow(answered, zone: zone)
         if let index = triggers.firstIndex(where: { $0.origin == .own }) {
             if let own { triggers[index] = own } else { triggers.remove(at: index) }
@@ -401,15 +420,30 @@ extension AgentForm {
     }
 
     /// `ask` refused with `error`: said where it is about, the rest of the save going on where it may. A routine's write refused stops
-    /// the save (a create made nothing, so nothing else can be sent).
+    /// the save (a create made nothing, so nothing else can be sent). A failure that is no refusal (the answer was lost) is no proof
+    /// nothing was made: a create keeps its slug to be found by, a trigger's create waits for the agent read again.
     public mutating func refused(_ ask: AgentAsk, _ error: SailError) {
         mark(ask, busy: false)
         let words = Self.words(error)
         switch ask {
-        case .create, .change:
+        case let .create(fields):
             halted = true
-            if let field = Self.field(of: error, creating: id == nil) { refusals[field] = words } else { refusal = words }
-        case let .addTrigger(row, _, _), let .changeTrigger(row, _, _, _), let .deleteTrigger(row, _, _):
+            if !error.tookNothing {
+                createUnconfirmed = fields.slug
+                refusal = AgentFormWords.createNotKnown
+            } else if let field = Self.field(of: error, creating: true) {
+                refusals[field] = words
+            } else {
+                refusal = words
+            }
+        case .change:
+            halted = true
+            if let field = Self.field(of: error, creating: false) { refusals[field] = words } else { refusal = words }
+        case let .addTrigger(row, _, _):
+            guard let index = triggers.firstIndex(where: { $0.id == row }) else { return }
+            triggers[index].unconfirmed = !error.tookNothing
+            triggers[index].refusal = error.tookNothing ? words : nil
+        case let .changeTrigger(row, _, _, _), let .deleteTrigger(row, _, _):
             if let index = triggers.firstIndex(where: { $0.id == row }) { triggers[index].refusal = words }
         case let .grant(row, _, _, _), let .revoke(row, _, _):
             if let index = grants.firstIndex(where: { $0.id == row }) { grants[index].refusal = words }
@@ -469,9 +503,18 @@ extension AgentForm {
         if !unique.isEmpty { notice = AgentFormWords.changed(by: nil, fields: unique) }
     }
 
-    /// The triggers as read: whether any the page showed saved changed.
+    /// The triggers as read: whether any the page showed saved changed. A trigger the page did not know that is what an unconfirmed
+    /// create sent is taken as that create's, made (a webhook's secret then lost); an unconfirmed create the read does not hold was
+    /// not made, and is sent with the next save.
     private mutating func rereadTriggers(_ held: AgentHeld) -> Bool {
-        let read = Self.rows(of: held, zone: zone)
+        var read = Self.rows(of: held, zone: zone)
+        let known = Set(triggers.filter { $0.origin != .new }.map(\.id))
+        for index in read.indices where !known.contains(read[index].id) {
+            guard let draft = read[index].saved, let found = triggers.firstIndex(where: { $0.unconfirmed && $0.draft.created == draft.created }) else { continue }
+            read[index].secretLost = draft.kind == .webhook
+            triggers[found] = read[index]
+        }
+        for index in triggers.indices where triggers[index].unconfirmed { triggers[index].unconfirmed = false }
         var changed = false
         var rows: [AgentTriggerRow] = []
         for row in read {
@@ -485,7 +528,7 @@ extension AgentForm {
                 rows.append(row)
             }
         }
-        let gone = triggers.filter { shown in shown.origin != .new && !read.contains { $0.id == shown.id } }
+        let gone = triggers.filter { shown in shown.origin != .new && known.contains(shown.id) && !read.contains { $0.id == shown.id } }
         if !gone.isEmpty { changed = true }
         rows += triggers.filter { $0.origin == .new }
         triggers = rows

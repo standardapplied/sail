@@ -27,6 +27,43 @@ final class AgentEditFeed {
         editor.start()
     }
 
+    /// The shell asks `watcher` before anything takes page `page` away: while a save is on its way, or a secret it made is still to be
+    /// seen, the leave waits (``settle(_:asks:)`` lets it go on); then, with changes not saved, `asks` asks the person first. Nothing it
+    /// holds keeps the editor or the watcher alive.
+    func guarding(_ watcher: AgentEditWatcher, page: PhoneDestination, asks: @escaping @MainActor () -> Void) {
+        watcher.page = page
+        watcher.holds = { [weak editor] in editor.map(Self.holds) ?? false }
+        watcher.ask = { [weak watcher, weak editor] leave in
+            watcher?.leave = leave
+            guard let editor, !Self.busy(editor) else { return }
+            asks()
+        }
+    }
+
+    /// A save ended or a secret was seen: a leave that waited goes on where nothing is left unsaved, else the person is asked first.
+    func settle(_ watcher: AgentEditWatcher, asks: @MainActor () -> Void) {
+        guard let leave = watcher.leave, !Self.busy(editor) else { return }
+        if Self.unsaved(editor) {
+            asks()
+        } else {
+            watcher.leave = nil
+            leave()
+        }
+    }
+
+    /// A save on its way, or a secret it made not seen yet: the page may not go.
+    static func busy(_ editor: AgentEditor) -> Bool {
+        editor.form?.saving == true || !editor.webhooks.isEmpty
+    }
+
+    static func unsaved(_ editor: AgentEditor) -> Bool {
+        editor.form?.changed == true && editor.form?.mayEdit == true && !editor.deleted
+    }
+
+    static func holds(_ editor: AgentEditor) -> Bool {
+        busy(editor) || unsaved(editor)
+    }
+
     isolated deinit {
         guard let subscription else { return }
         subscription.cancel()

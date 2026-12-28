@@ -67,11 +67,19 @@ import Testing
         }
     }
 
-    private func editor(_ rig: Rig, agent: String?) -> AgentEditor {
+    private func editor(_ rig: Rig, agent: String?, server: URL? = URL(string: "https://sail.example.com/"), opened: Date = .distantPast) -> AgentEditor {
         AgentEditor(
-            store: rig.store, agent: agent, standing: { AgentsStanding(admin: true, writes: true) }, server: { URL(string: "https://sail.example.com/") },
-            zone: "America/Chicago"
+            store: rig.store, agent: agent, standing: { AgentsStanding(admin: true, writes: true) }, server: { server }, zone: "America/Chicago",
+            now: { opened }
         )
+    }
+
+    /// A new agent's page filled with a name, a home and what it is asked, and started.
+    private func filled(_ page: AgentEditor) {
+        page.start()
+        page.values.name = "Morning Triage"
+        page.values.channelID = Self.ops
+        page.values.prompt = "Review #ops open threads."
     }
 
     private static let webhook: [String: Any] = [
@@ -111,7 +119,7 @@ import Testing
         #expect(shown.address == "https://sail.example.com/v1/webhooks/triggers/00000000-0000-7000-8000-000000000204")
         #expect(shown.secret.revealed == "whsec_00000000000000000000000000000001")
         #expect(shown.masked == "whsec_" + String(repeating: "•", count: 24) && !shown.masked.contains("0001"))
-        page.closeWebhook()
+        page.closeWebhook(shown.id)
         #expect(page.webhooks.isEmpty, "closed, the secret is let go")
         try await rig.answerRead(Self.made, routine: "routine-created", seq: 25, triggers: [Self.webhook], grants: [Self.grant])
         try await rig.until { rig.store.heldAgent(Self.made)?.value != nil }
@@ -208,6 +216,104 @@ import Testing
         #expect(page.state == .shown)
         #expect(page.address(of: "t9") == "https://sail.example.com/v1/webhooks/triggers/t9")
         #expect(page.address(of: "", own: true) == "https://sail.example.com/v1/webhooks/routines/\(Self.read)")
+        page.stop()
+    }
+
+    @Test func twoWebhooksMadeInOneSaveAreShownOneAfterTheOtherAndWithNoAddressStill() async throws {
+        let rig = Rig()
+        try await rig.launch()
+        let page = editor(rig, agent: nil, server: nil)
+        filled(page)
+        page.add(TriggerDraft(kind: .webhook, zone: "UTC", channel: nil))
+        page.add(TriggerDraft(kind: .webhook, zone: "UTC", channel: nil))
+        let saving = Task { await page.save() }
+        try await rig.asked("POST /v1/routines").answer(try Wire.answer("routine-created", seq: 9))
+        try await rig.asked("POST /v1/routines/\(Self.made)/triggers").answer(try Wire.answer("routine-trigger-webhook-created", seq: 17))
+        try await rig.asked("POST /v1/routines/\(Self.made)/triggers").answer(try Wire.answer("routine-trigger-webhook-created", seq: 18) { body in
+            body["id"] = "00000000-0000-7000-8000-000000000214"
+            body["webhook_secret"] = "whsec_00000000000000000000000000000002"
+        })
+        await saving.value
+        #expect(page.webhooks.map(\.id) == ["00000000-0000-7000-8000-000000000204", "00000000-0000-7000-8000-000000000214"])
+        #expect(page.webhooks.map(\.address) == [nil, nil], "with no server address the secret is still shown")
+        page.closeWebhook("00000000-0000-7000-8000-000000000214")
+        page.closeWebhook("00000000-0000-7000-8000-000000000214")
+        #expect(page.webhooks.map(\.id) == ["00000000-0000-7000-8000-000000000204"], "closing one never skips the other")
+        page.stop()
+    }
+
+    @Test func aSaveThatLandsAfterThePageWentKeepsItsSecretAndHoldsNothing() async throws {
+        let rig = Rig()
+        try await rig.launch()
+        let page = editor(rig, agent: nil)
+        filled(page)
+        try await rig.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
+        page.add(TriggerDraft(kind: .webhook, zone: "UTC", channel: nil))
+        let saving = Task { await page.save() }
+        let create = try await rig.asked("POST /v1/routines")
+        page.stop()
+        create.answer(try Wire.answer("routine-created", seq: 9))
+        try await rig.asked("POST /v1/routines/\(Self.made)/triggers").answer(try Wire.answer("routine-trigger-webhook-created", seq: 17))
+        await saving.value
+        #expect(page.webhooks.map(\.secret.revealed) == ["whsec_00000000000000000000000000000001"], "a secret made after the page went is kept for its sheet")
+        #expect(rig.store.heldAgent(Self.made) == nil, "the save takes no hold once the page went")
+        rig.clock.advance(by: SessionStore.agentsFloor)
+        rig.stream?.write(try Wire.frame("foundations-changed", id: 30) { $0["object"] = ["kind": "routine", "id": Self.made] })
+        try await rig.until { rig.store.cursor == Cursor(30) }
+        rig.clock.advance(by: SessionStore.agentsFloor)
+        try await rig.until { rig.store.running == 1 }
+        #expect(rig.desk.asked.count == 0, "nothing reads the agent for a page that went")
+    }
+
+    @Test func aCreateWhoseAnswerWasLostTakesTheAgentItMadeWhenTheRetryFindsItsSlugTaken() async throws {
+        let rig = Rig()
+        try await rig.launch()
+        let page = editor(rig, agent: nil, opened: .distantPast)
+        filled(page)
+        let first = Task { await page.save() }
+        try await rig.asked("POST /v1/routines").reply(.failure(.unreachable("The network connection was lost.")))
+        await first.value
+        #expect(page.form?.createUnconfirmed == "morning-triage" && page.id == nil)
+        let again = Task { await page.save() }
+        try await rig.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
+        try await rig.asked("GET /v1/routines/morning-triage").answer(try Wire.answer("routine-get", seq: 10) { $0["id"] = Self.made })
+        await again.value
+        #expect(page.id == Self.made && page.form?.refusals.isEmpty == true && page.form?.createUnconfirmed == nil)
+        page.stop()
+    }
+
+    @Test func aSlugTakenBySomethingOlderStandsUnderTheName() async throws {
+        let rig = Rig()
+        try await rig.launch()
+        let page = editor(rig, agent: nil, opened: Date(timeIntervalSince1970: 1_900_000_000))
+        filled(page)
+        let first = Task { await page.save() }
+        try await rig.asked("POST /v1/routines").reply(.failure(.unreachable("The network connection was lost.")))
+        await first.value
+        let again = Task { await page.save() }
+        try await rig.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
+        try await rig.asked("GET /v1/routines/morning-triage").answer(try Wire.answer("routine-get", seq: 10))
+        await again.value
+        #expect(page.id == nil && page.form?.refusals[.name] == "Routine slug 'morning-triage' already exists.", "made before this page opened: not this page's")
+        page.stop()
+    }
+
+    @Test func deleteWaitsForASaveOnItsWay() async throws {
+        let rig = Rig()
+        try await rig.launch()
+        let page = editor(rig, agent: Self.read)
+        page.start()
+        try await rig.answerRead(Self.read, routine: "routine-get", seq: 2, triggers: [], grants: [])
+        try await rig.until { rig.store.heldAgent(Self.read)?.value != nil }
+        page.heard()
+        page.values.name = "Ops Digest"
+        let saving = Task { await page.save() }
+        let change = try await rig.asked("PUT /v1/routines/\(Self.read)")
+        await page.delete()
+        #expect(!page.deleting && !page.deleted, "no delete while a save is on its way")
+        change.answer(try Wire.answer("routine-get", seq: 3) { $0["name"] = "Ops Digest" })
+        await saving.value
+        #expect(page.form?.base.name == "Ops Digest" && !page.deleted)
         page.stop()
     }
 }

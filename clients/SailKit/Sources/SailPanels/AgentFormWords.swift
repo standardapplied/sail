@@ -17,7 +17,10 @@ public enum AgentFormWords {
     public static let modelPrompt = "The server's default"
     public static let dailySaid = "In dollars, over the server's day (UTC). Empty for no limit."
     public static let runSaid = "In dollars: the most one run may spend."
-    public static let notAnAmount = "Type an amount in dollars, like 20 or 12.50."
+    public static let notAnAmount = "Type an amount in dollars, like 20 or 12.50, up to 1,000,000."
+    public static let zeroDaily = "Enter an amount, or leave it empty for no limit."
+    public static let zeroRun = "Enter an amount more than nothing."
+    public static let runKept = "A run's budget once set cannot be taken off here: enter an amount."
     public static let webhookMade = "Sail makes its address and secret when you save."
     public static let byHandSaid = "It runs when someone presses Run now on its page."
     public static let deleteTriggerAsk = "Delete this trigger?"
@@ -85,6 +88,14 @@ public enum AgentFormWords {
     }
 
     public static let webhook = "Webhook", byHand = "By hand", off = "Off"
+    public static let notSavedYet = "Not saved yet", notKnownSaved = "Not known to have saved: Sail checks when it reads the agent again."
+    public static let secretLost = "Its secret was not received. Delete it and add it again."
+    public static let createNotKnown = "The server's answer did not come, so Sail does not know whether the agent was made. Save again: Sail looks for it first."
+    public static let homeChannel = "Its home channel", notMember = "A channel you are not in"
+    public static func addressOnServer(_ trigger: String) -> String {
+        "Call it at POST /v1/webhooks/triggers/" + trigger + " on your server."
+    }
+
     public static let webhookAdded = "Webhook added", shownOnce = "Copy the secret now. Sail shows it once."
     public static let url = "URL", copyURL = "Copy URL", copySecret = "Copy secret", copied = "Copied"
     public static func secretHeader(_ header: String) -> String {
@@ -166,7 +177,7 @@ public enum AgentFormWords {
 extension AgentFormWords {
     /// A trigger's row as the page says it: its sentence ("Weekdays at 9:00", "A thread is added", "Webhook", "By hand"), and under it
     /// where it is ("In # deals"), when a saved schedule runs next, or that it is off. A cron words cannot say is shown as it is.
-    public static func line(_ row: AgentTriggerRow, channels: [String: String], calendar: Calendar, now: Date) -> (title: String, detail: String?) {
+    public static func line(_ row: AgentTriggerRow, channels: [String: String], home: String? = nil, calendar: Calendar, now: Date) -> (title: String, detail: String?) {
         let draft = row.draft
         let off = draft.enabled ? nil : AgentFormWords.off
         switch draft.kind {
@@ -179,7 +190,7 @@ extension AgentFormWords {
             let next = row.pending ? nil : row.nextRunAt.flatMap { $0 > now ? AgentWords.nextRun($0, now: now, calendar: calendar) : nil }
             return (title, off ?? next)
         case .event:
-            let place = draft.channelID.flatMap { channels[$0] }.map(inChannel)
+            let place = (draft.channelID ?? home).flatMap { channels[$0] }.map(inChannel)
             let detail = [place, off].compactMap(\.self).joined(separator: " · ")
             return (event(draft.event, stage: draft.stage), detail.isEmpty ? nil : detail)
         case .webhook:

@@ -50,7 +50,8 @@ struct AgentEditScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     init(session: PhoneSession, agent: String?, reading: AgentsReading, launch: AgentFormLaunch) {
-        _held = State(initialValue: HeldAgentEdit { AgentEditFeed(session: session, agent: agent, reading: reading) })
+        let shown = launch.hidesAddress ? AgentsReading(standing: reading.standing, refresh: reading.refresh, server: { nil }) : reading
+        _held = State(initialValue: HeldAgentEdit { AgentEditFeed(session: session, agent: agent, reading: shown) })
         page = .agentEdit(agent)
         self.launch = launch
     }
@@ -67,6 +68,8 @@ struct AgentEditScreen: View {
             }
             .onChange(of: editor.state == .shown) { _, shown in if shown { launchOnce() } }
             .onChange(of: editor.deleted) { _, gone in if gone { left() } }
+            .onChange(of: editor.form?.saving == true) { _, _ in held.feed.settle(watcher) { asksLeave = true } }
+            .onChange(of: editor.webhooks.count) { _, _ in held.feed.settle(watcher) { asksLeave = true } }
             .onDisappear { if !shellHolds { shell?.releaseUnsaved(watcher) } }
             .accessibilityIdentifier("agent-edit-page")
     }
@@ -91,8 +94,8 @@ struct AgentEditScreen: View {
             }
             .navigationDestination(isPresented: $advanced) { AgentAdvancedPage(editor: editor, sheet: $sheet) }
             .sheet(item: $sheet) { asked in AgentEditSheets(editor: editor, sheet: asked, launch: launch) }
-            .sheet(item: Binding(get: { editor.webhooks.first }, set: { if $0 == nil { editor.closeWebhook() } })) { made in
-                AgentWebhookSheet(made: made) { editor.closeWebhook() }
+            .sheet(item: Binding(get: { editor.webhooks.first }, set: { _ in })) { made in
+                AgentWebhookSheet(made: made) { editor.closeWebhook(made.id) }
             }
             .alert(AgentFormWords.leave, isPresented: $asksLeave) {
                 Button(AgentFormWords.discard, role: .destructive) { discard() }
@@ -130,19 +133,21 @@ struct AgentEditScreen: View {
 
     /// Its home channel, under its name.
     private var detail: String? {
-        guard let form = editor.form, form.id != nil, let home = form.base.channelID, let name = form.channelNames[home] else { return nil }
-        return "# " + name
+        guard let form = editor.form, form.id != nil, let home = form.base.channelID else { return nil }
+        return form.channelNames[home].map { "# " + $0 } ?? AgentFormWords.notMember
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(action: back) { BarSymbol.back.image }
+                .disabled(editor.form?.saving == true)
                 .tip("Back")
                 .accessibilityLabel("Back")
+                .accessibilityHint(editor.form?.saving == true ? AgentFormWords.saving : "")
                 .accessibilityIdentifier("agent-edit-back")
         }
         BarTitleItem(title, detail: detail)
-        if editor.form?.id != nil, editor.form?.mayEdit == true {
+        if editor.form?.id != nil, editor.form?.mayEdit == true, editor.form?.saving != true {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { moreShown.toggle() } label: { BarSymbol.more.image }
                     .tip(AgentFormWords.more)
@@ -165,17 +170,14 @@ struct AgentEditScreen: View {
     // MARK: Leaving
 
     private func guardChanges() {
-        watcher.page = page
-        watcher.holds = { [editor] in editor.form?.changed == true && editor.form?.mayEdit == true && !editor.deleted }
-        watcher.ask = { [asks = $asksLeave, watcher] leave in
-            watcher.leave = leave
-            asks.wrappedValue = true
-        }
+        held.feed.guarding(watcher, page: page) { [asks = $asksLeave] in asks.wrappedValue = true }
         shell?.guardUnsaved(watcher)
     }
 
+    /// Back: never while a save is on its way (it waits, busy in place); with changes not saved, asked first.
     private func back() {
-        if watcher.holdsUnsaved { asksLeave = true } else { dismiss() }
+        guard editor.form?.saving != true else { return }
+        if AgentEditFeed.unsaved(editor) { asksLeave = true } else { dismiss() }
     }
 
     private func discard() {
@@ -265,14 +267,15 @@ private struct AgentEditCards: View {
     }
 
     private var home: String? {
-        form.values.channelID.flatMap { form.channelNames[$0] }.map { "# " + $0 }
+        guard let home = form.values.channelID else { return nil }
+        return form.channelNames[home].map { "# " + $0 } ?? AgentFormWords.notMember
     }
 
     private var triggers: some View {
         VStack(spacing: 0) {
             TouchCardGroup {
                 ForEach(form.triggers.filter { !$0.deleting }) { row in
-                    AgentTriggerRowView(row: row, line: AgentFormWords.line(row, channels: form.channelNames, calendar: calendar, now: Date())) {
+                    AgentTriggerRowView(row: row, line: form.line(row, calendar: calendar, now: Date())) {
                         sheet = .trigger(row.id)
                     }
                 }
@@ -289,7 +292,7 @@ private struct AgentEditCards: View {
     /// Each trigger's refusal, said with the trigger it is about.
     private var triggerRefusals: [String] {
         form.triggers.compactMap { row in
-            row.refusal.map { AgentFormWords.line(row, channels: form.channelNames, calendar: calendar, now: Date()).title + ": " + $0 }
+            row.refusal.map { form.line(row, calendar: calendar, now: Date()).title + ": " + $0 }
         }
     }
 

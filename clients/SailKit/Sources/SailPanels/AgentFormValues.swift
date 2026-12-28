@@ -152,12 +152,13 @@ public struct AgentValues: Equatable, Sendable {
         words.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The slug a name makes, as the routine is known by once (WIRE.md 4zzd AE1): its letters and digits lowercased, every run of
-    /// anything else one hyphen, none at either end; nil where nothing is left.
+    /// The slug a name makes, as the routine is known by once (WIRE.md 4zzd AE1): its letters and digits lowercased, their accents
+    /// folded first ("Équipe" is "equipe"), every run of anything else one hyphen, none at either end; nil where nothing is left.
     public static func slug(of name: String) -> String? {
         var slug = ""
         var gap = false
-        for character in name.lowercased().unicodeScalars {
+        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        for character in folded.lowercased().unicodeScalars {
             if character.isASCII, CharacterSet.alphanumerics.contains(character) {
                 if gap, !slug.isEmpty { slug.append("-") }
                 slug.unicodeScalars.append(character)
@@ -169,22 +170,54 @@ public struct AgentValues: Equatable, Sendable {
         return slug.isEmpty ? nil : slug
     }
 
-    /// Dollars as a person types them ("20", "12.5", "$1,000") in cents; nil for words that are no amount, a negative one, more than two
-    /// places of cents, or past the server's most (`100_000_000`).
-    public static func cents(of dollars: String) -> Int? {
-        let plain = dollars.filter { !"$, ".contains($0) }
-        guard !plain.isEmpty, plain.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), plain.filter({ $0 == "." }).count <= 1 else { return nil }
-        let parts = plain.split(separator: ".", omittingEmptySubsequences: false)
-        let whole = Int(parts.first.map(String.init) ?? "") ?? 0
-        let fraction = parts.count > 1 ? String(parts[1]) : ""
-        guard fraction.count <= 2, whole <= mostCents / 100 else { return nil }
-        let cents = whole * 100 + (Int(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) ?? 0)
+    /// Dollars as a person types them, read in their `locale`: its decimal separator and its grouping separator (in groups of three,
+    /// before the decimal one alone), a currency sign and spaces let go: "20", "12.50", "1,000.50" in English, "12,50", "1.000,50" in
+    /// German. Cents, or nil for anything that is no plain amount (a sign, more than two decimals, a lone separator, a grouping out
+    /// of place) or past the server's most, never 0 for words that do not read.
+    public static func cents(of dollars: String, locale: Locale) -> Int? {
+        let decimal = locale.decimalSeparator ?? "."
+        let grouping = locale.groupingSeparator ?? ","
+        var plain = dollars.trimmingCharacters(in: .whitespaces)
+        if let sign = locale.currencySymbol, plain.hasPrefix(sign) { plain = String(plain.dropFirst(sign.count)).trimmingCharacters(in: .whitespaces) }
+        let halves = plain.components(separatedBy: decimal)
+        guard (1 ... 2).contains(halves.count), let whole = halves.first else { return nil }
+        let fraction = halves.count == 2 ? halves[1] : ""
+        guard fraction.count <= 2, fraction.allSatisfy(\.isASCIIDigit), let units = wholeUnits(whole, grouping: grouping) else { return nil }
+        guard !(units.isEmpty && fraction.isEmpty) else { return nil }
+        guard units.count <= 7, let count = Int(units.isEmpty ? "0" : units) else { return nil }
+        let cents = count * 100 + (Int(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) ?? 0)
         return cents <= mostCents ? cents : nil
     }
 
-    /// Cents as the field shows them to edit: "20", "12.50".
-    public static func dollars(_ cents: Int) -> String {
-        cents % 100 == 0 ? String(cents / 100) : String(cents / 100) + "." + String(format: "%02d", cents % 100)
+    /// The digits of a whole part, its grouping separators where they belong (after the first one to three digits, then every three):
+    /// nil where they do not.
+    private static func wholeUnits(_ whole: String, grouping: String) -> String? {
+        guard !grouping.isEmpty, whole.contains(grouping) else { return whole.allSatisfy(\.isASCIIDigit) ? whole : nil }
+        let groups = whole.components(separatedBy: grouping)
+        guard let first = groups.first, (1 ... 3).contains(first.count) else { return nil }
+        guard groups.allSatisfy({ $0.allSatisfy(\.isASCIIDigit) }), groups.dropFirst().allSatisfy({ $0.count == 3 }) else { return nil }
+        return groups.joined()
+    }
+
+    /// Cents as the field shows them to edit, in the person's `locale`: "20", "12.50" (or "12,50").
+    public static func dollars(_ cents: Int, locale: Locale) -> String {
+        guard cents % 100 != 0 else { return String(cents / 100) }
+        return String(cents / 100) + (locale.decimalSeparator ?? ".") + String(format: "%02d", cents % 100)
+    }
+
+    /// What is typed as a spend a day: empty for no limit; an amount over nothing; never 0, which would read as no limit unasked.
+    public static func daily(_ typed: String, locale: Locale) -> AmountTyped {
+        if typed.trimmingCharacters(in: .whitespaces).isEmpty { return .empty }
+        guard let cents = cents(of: typed, locale: locale) else { return .refused(AgentFormWords.notAnAmount) }
+        return cents == 0 ? .refused(AgentFormWords.zeroDaily) : .cents(cents)
+    }
+
+    /// What is typed as a run's budget: an amount over nothing (WIRE does not say what 0 means); empty only where the server holds none
+    /// (`held`), for the wire has no way to take one off.
+    public static func perRun(_ typed: String, locale: Locale, held: Int?) -> AmountTyped {
+        if typed.trimmingCharacters(in: .whitespaces).isEmpty { return held == nil ? .empty : .refused(AgentFormWords.runKept) }
+        guard let cents = cents(of: typed, locale: locale) else { return .refused(AgentFormWords.notAnAmount) }
+        return cents == 0 ? .refused(AgentFormWords.zeroRun) : .cents(cents)
     }
 
     /// The most a budget may be, in cents (WIRE.md 4zzd AE1).
@@ -194,4 +227,22 @@ public struct AgentValues: Equatable, Sendable {
     public static let mostInstructions = 32000, countFrom = 28000
     /// The most characters of a model's name the server takes.
     public static let mostModel = 128
+}
+
+/// A budget as typed in its field: nothing typed, an amount in cents, or why it cannot be taken.
+public enum AmountTyped: Equatable, Sendable {
+    case empty
+    case cents(Int)
+    case refused(String)
+
+    /// Why it cannot be taken; nil where it can.
+    public var problem: String? {
+        if case let .refused(words) = self { words } else { nil }
+    }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool {
+        isASCII && isNumber
+    }
 }
