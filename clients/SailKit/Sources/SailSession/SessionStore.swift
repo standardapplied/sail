@@ -406,6 +406,11 @@ public final class SessionStore {
     public internal(set) var foundations = Foundations()
     /// The pages that show them, and each kind's reads in flight.
     var foundationsHold = FoundationsHold()
+    /// The connectors (by id, ``ConnectorWrites/new`` for one being made, ``ConnectorWrites/app(_:)`` for an OAuth app) a write of the
+    /// person's is on its way to: one at a time each (``SessionStore/writing(connector:)``).
+    public internal(set) var connectorWrites: Set<String> = []
+    /// The machines (by id, ``RunnerWrites/enrolling`` for one being enrolled) a write of the person's is on its way to.
+    public internal(set) var runnerWrites: Set<String> = []
     /// The pulls to refresh waiting for an agents' read that goes after them, by how many had gone when each asked.
     var agentsRefreshes: [(after: Int, done: CheckedContinuation<Void, Never>)] = []
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
