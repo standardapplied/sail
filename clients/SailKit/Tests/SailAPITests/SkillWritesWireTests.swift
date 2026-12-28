@@ -73,6 +73,20 @@ import Testing
         #expect(try await client("channel-skill-detached").send(.detachSkill(skill, channel: channel)) == NoContent())
     }
 
+    @Test func aChannelsAttachedSkillsAreReadToSeeWhetherOneIsThereAlready() async throws {
+        let (read, cursor) = try await client("channel-skills").read(.channelSkills(channel))
+        #expect(read.skills.map(\.id) == [skill] && cursor == Cursor(5))
+        #expect(Endpoint<Skills>.channelSkills(channel).request.route == "GET /v1/channels/\(channel)/skills")
+    }
+
+    @Test func copiesOfASkillAreOrderedByWhenTheyWereWrittenElseByVersion() {
+        let early = Skill(id: "s", slug: "s", name: "a", autoAttach: false, version: 5, updatedAt: Date(timeIntervalSince1970: 10))
+        let late = Skill(id: "s", slug: "s", name: "b", autoAttach: false, version: 4, updatedAt: Date(timeIntervalSince1970: 20))
+        #expect(late.written(after: early) && !early.written(after: late) && !late.written(after: late))
+        let unstamped = Skill(id: "s", slug: "s", name: "c", autoAttach: false, version: 6)
+        #expect(unstamped.written(after: early) && !Skill(id: "s", slug: "s", name: "d", autoAttach: false).written(after: unstamped))
+    }
+
     @Test func aSlugTakenIsAConflictInTheServersWords() async throws {
         let made = SkillMade(slug: "release-checklist", name: "Dup", description: nil, content: "Duplicate skill.", autoAttach: false)
         await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: "Skill slug 'release-checklist' already exists."))) {

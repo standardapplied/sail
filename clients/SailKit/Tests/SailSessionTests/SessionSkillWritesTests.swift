@@ -105,6 +105,7 @@ import Testing
         let bench = try await shown()
         let key = SkillKey(.company, id: skill)
         bench.store.write(.attach(channel: channel), skill: key)
+        try await bench.asked("GET /v1/channels/\(channel)/skills").answer(try Wire.answer("channel-skills", seq: 4) { $0["skills"] = [] })
         try await bench.asked("PUT /v1/channels/\(channel)/skills/\(skill)").answer(try Wire.answer("channel-skill-attached", seq: 5))
         #expect(await done(bench, key)?.id == skill)
         #expect(bench.store.foundations.skills?.value?.map(\.name) == ["Release Notes"], "an attach changes no skill held")
@@ -112,6 +113,34 @@ import Testing
         bench.store.write(.detach(channel: channel), skill: key)
         try await bench.asked("DELETE /v1/channels/\(channel)/skills/\(skill)").answer(HTTPResponse(status: 204, headers: ["seq": "6"], body: Data()))
         #expect(await done(bench, key) == nil)
+    }
+
+    /// The server answers an attach of a skill attached already as if it made it: the channel's skills are read first, and one there
+    /// already is said so with nothing sent, so no Undo can take away an attachment someone else made.
+    @Test func anAttachOfASkillTheChannelHoldsAlreadySendsNothing() async throws {
+        let bench = try await shown()
+        let key = SkillKey(.company, id: skill)
+        bench.store.write(.attach(channel: channel), skill: key)
+        try await bench.asked("GET /v1/channels/\(channel)/skills").answer(try Wire.answer("channel-skills", seq: 5))
+        await bench.until { bench.store.skillWrites[key]?.underWay == false }
+        #expect(bench.store.skillWrites[key]?.outcome == .already)
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0, "no PUT is sent")
+    }
+
+    /// A read of someone else's later write that lands while a save is on its way is kept over the save's answer: the answer still goes
+    /// to the page that asked, and the form then hears the later copy.
+    @Test func aSavesAnswerOlderThanTheCopyHeldDoesNotReplaceIt() async throws {
+        let bench = try await shown()
+        let id = "00000000-0000-7000-8000-000000000057"
+        let key = SkillKey(.company, id: id)
+        bench.store.write(.change(SkillChange(name: "Mine")), skill: key)
+        let asked = try await bench.asked("PUT /v1/skills/\(id)")
+        let theirs = Skill(id: id, slug: "release-notes", name: "Theirs", autoAttach: true, version: 2, updatedAt: Date(timeIntervalSince1970: 2_000_000_000))
+        bench.store.foundations.skills = .read([theirs])
+        asked.answer(try Wire.answer("skill-updated", seq: 3) { $0["id"] = id; $0["name"] = "Mine" })
+        #expect(await done(bench, key)?.name == "Mine")
+        #expect(bench.store.skill(key)?.name == "Theirs", "the later copy held stays")
     }
 
     @Test func aRefusalIsKeptInTheServersWordsAndNeverSentAgainByTheStore() async throws {

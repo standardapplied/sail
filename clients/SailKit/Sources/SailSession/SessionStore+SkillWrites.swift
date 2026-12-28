@@ -30,6 +30,8 @@ public struct SkillWrite: Equatable, Sendable {
     public enum Outcome: Equatable, Sendable {
         case underWay
         case done(Skill?)
+        /// An attach found the skill attached to the channel already: nothing was sent, so nothing is to undo.
+        case already
         case failed(SailError)
     }
 
@@ -111,7 +113,7 @@ extension SessionStore {
         spawn { [self] in
             let outcome: SkillWrite.Outcome
             do throws(SailError) {
-                outcome = .done(try await answer(write))
+                outcome = try await attachedAlready(write) ? .already : .done(try await answer(write))
             } catch {
                 guard !Task.isCancelled, !ends(error) else { return }
                 outcome = .failed(error)
@@ -119,6 +121,13 @@ extension SessionStore {
             skillWrites[key]?.outcome = outcome
             onChange(.skills)
         }
+    }
+
+    /// Whether `write` attaches a skill the channel holds already, read first: the server answers an attach of one attached as if it
+    /// made it, so an Undo of it would take away an attachment someone else made.
+    private func attachedAlready(_ write: SkillWrite) async throws(SailError) -> Bool {
+        guard case let .attach(channel) = write.kind, let id = write.key.id else { return false }
+        return try await answered(.channelSkills(channel)).0.skills.contains { $0.id == id }
     }
 
     /// Sends `write` and holds what it answered: a skill placed among those held, one deleted taken out of them.
@@ -141,10 +150,16 @@ extension SessionStore {
         }
     }
 
-    /// `skill` in place of the one of its id held for `scope`, or added where none is; its versions read again where held.
+    /// `skill` in place of the one of its id held for `scope`, unless the one held was written after it (a read of someone else's
+    /// later write landed while this write was on its way), or added where none is; its versions read again where held. It answers
+    /// the write's own answer either way, for the page that asked.
     private func hold(_ skill: Skill, in scope: SkillScope, versionsOf key: SkillKey? = nil) -> Skill {
         if var list = heldSkills(scope) {
-            if let place = list.firstIndex(where: { $0.id == skill.id }) { list[place] = skill } else { list.append(skill) }
+            if let place = list.firstIndex(where: { $0.id == skill.id }) {
+                if !list[place].written(after: skill) { list[place] = skill }
+            } else {
+                list.append(skill)
+            }
             setHeld(list, scope)
         }
         if let key, skillVersions[key] != nil { readSkillVersions(key) }

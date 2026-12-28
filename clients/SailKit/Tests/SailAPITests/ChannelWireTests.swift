@@ -277,6 +277,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me-skill-deleted": { _ = try await $0.send(.deleteSkill(mySkill, in: .personal)); return Data() },
     "channel-skill-attached": { try wrote(try await $0.send(.attachSkill(skilled, channel: skillChannel))) },
     "channel-skill-detached": { _ = try await $0.send(.detachSkill(skilled, channel: skillChannel)); return Data() },
+    "channel-skills": { try wrote(try await $0.send(.channelSkills(skillChannel))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.
@@ -319,6 +320,7 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
     "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
+    "channel-skills": ("skills", ["content_sha256", "created_by", "created_at", "attached_at", "attached_by"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.

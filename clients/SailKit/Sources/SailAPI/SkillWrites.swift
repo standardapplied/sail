@@ -113,6 +113,28 @@ public struct SkillVersion: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+extension Skill {
+    /// Whether a write at `at`, `version` came after one at `otherAt`, `otherVersion`: by its time where both carry one, else by its
+    /// version. The store and the form order a skill's copies by this one rule, so an earlier copy landing late never wins.
+    public static func later(_ at: Date?, _ version: Int?, than otherAt: Date?, _ otherVersion: Int?) -> Bool {
+        if let at, let otherAt { return at > otherAt }
+        return (version ?? 0) > (otherVersion ?? 0)
+    }
+
+    /// Whether this copy was written after `other`.
+    public func written(after other: Skill) -> Bool {
+        Self.later(updatedAt, version, than: other.updatedAt, other.version)
+    }
+}
+
+extension Endpoint where Response == Skills {
+    /// The company skills attached to channel `channel` (`GET /v1/channels/{c}/skills`, WIRE.md 4zzd AE4): only those attached by
+    /// hand, never the ones every channel takes.
+    public static func channelSkills(_ channel: String) -> Self {
+        Self(.get, Route.channels + [channel, "skills"])
+    }
+}
+
 extension Endpoint where Response == Skill {
     /// Makes `made` in `scope` (WIRE.md 4zzd AE4): a slug taken is refused (`409`), a company skill by one who is no admin (`403`), a
     /// Markdown over the server's length (`422`). It answers the skill made, at version 1.
