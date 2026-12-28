@@ -172,7 +172,7 @@ actor GoldenDesk: Transport {
     static func threadTicket(_ request: HTTPRequest, at door: FakeRunnerDoor, in place: ThreadPlace = threadPlace) -> ThreadTerminalTicket {
         let asked = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
         let named = asked["session"] as? String
-        let free = place == threadPlace ? door.listing.live(for: "uday").first { $0.agent == nil && $0.attached == 0 }?.name : nil
+        let free = place == threadPlace ? door.liveSessions(of: "uday").first { $0.agent == nil && $0.attached == 0 }?.name : nil
         let session = asked["open"] as? Bool == true ? nil : named ?? free
         let name = session ?? Place.runnerSessions + UUID().uuidString.prefix(8).lowercased()
         let ticket = door.issue(for: session.map { .attach(session: $0) } ?? .open(project: place.project, workspace: place.workspace))
@@ -184,10 +184,7 @@ actor GoldenDesk: Transport {
     /// A thread's terminal sessions as the server lists them for its owner: the computer running, and every live session of theirs
     /// the door holds, newest first, a harness's own sign-in left out.
     static func threadSessions(at door: FakeRunnerDoor) -> ThreadSessions {
-        let live = door.listing.live(for: "uday").map {
-            ThreadSession(name: $0.name, opener: $0.opener, attached: $0.attached, createdAt: $0.createdAt, command: $0.command, agent: $0.agent)
-        }
-        return ThreadSessions(computer: .init(state: .known(.running)), sessions: live)
+        ThreadSessions(computer: .init(state: .known(.running)), sessions: door.liveSessions(of: "uday"))
     }
 
     /// `listing` as the API writes it: snake-case keys and instants with milliseconds.

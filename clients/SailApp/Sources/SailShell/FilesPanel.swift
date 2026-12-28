@@ -800,10 +800,6 @@ final class FilesPanel: NSView {
         func ticket(for _: TicketRequest) async throws(SailError) -> TerminalTicket {
             throw .signIn(.signedOut)
         }
-
-        func sessions(in _: String, workspace _: String) async throws(SailError) -> RunnerSessions {
-            throw .signIn(.signedOut)
-        }
     }
 }
 

@@ -90,8 +90,6 @@ public final class TerminalPane: NSView {
 
     private var start: Start
     private let door: Door
-    /// The runner's tickets, which also list a workspace's sessions; nil on this Mac.
-    private let tickets: (any TicketSource)?
     /// The person the pane's runner session is reached as, empty when no one is named.
     let person: String
     /// How its session waits between reconnects; a test or a drive holds it.
@@ -196,9 +194,8 @@ public final class TerminalPane: NSView {
         self.start = start
         self.host = host
         self.person = person
-        tickets = pane.place.onRunner ? runner : nil
         if pane.place.onRunner {
-            guard let runner else { throw .host("Sign in to open a terminal in a workspace.") }
+            guard let runner else { throw .host("Sign in to open this terminal.") }
             door = .runner(runner)
         } else {
             door = .local(host.address)
@@ -582,38 +579,12 @@ public final class TerminalPane: NSView {
         case let .ended(reason):
             banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.openAgain, handler: again)
         case let .ticketRefused(refusal) where refusal.code == .known(.notFound) && (start != .open || attachedOnce):
-            Task { await showReturn(refused: end) }
+            let close: () -> Void = { [weak self] in MainActor.assumeIsolated { self.map { $0.onClose($0) } } }
+            banner.show(end.said.joined(separator: " "), tone: .warning, button: TerminalsWords.close, handler: close)
         case .signIn:
             banner.show(end.said.joined(separator: " "), tone: .warning, button: UserMenuContent.Item.signIn.rawValue, handler: signIn)
         default:
             banner.show(end.said.joined(separator: " "), tone: .warning)
-        }
-    }
-
-    /// A runner session the runner would not attach, said from its workspace's listing
-    /// (``RunnerReturn``): ended in the host's words, or no longer on the runner, offering Open a
-    /// New One; its workspace not on this runner, offering Close alone; the terminal host not
-    /// answering, offering Try Again. A listing that cannot be had otherwise, or lists it live,
-    /// leaves the refusal's own words. Close is always there.
-    private func showReturn(refused end: SessionEnd) async {
-        guard case let .workspace(project, workspace) = place, let tickets else { return }
-        let listing: Result<RunnerSessions, SailError>
-        do {
-            listing = .success(try await tickets.sessions(in: project, workspace: workspace))
-        } catch {
-            listing = .failure(error)
-        }
-        let close: () -> Void = { [weak self] in MainActor.assumeIsolated { self.map { $0.onClose($0) } } }
-        guard let said = RunnerReturn.of(name, listing) else {
-            return banner.show(end.said.joined(separator: " "), tone: .warning, button: TerminalsWords.close, handler: close)
-        }
-        switch said.offer {
-        case .openANewOne:
-            banner.show(said.said, tone: .warning, button: RunnerLine.openANewOne, handler: { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }, second: TerminalsWords.close, secondHandler: close)
-        case .tryAgain:
-            banner.show(said.said, tone: .warning, button: Said.tryAgain, handler: { [weak self] in MainActor.assumeIsolated { self?.attachAgain() } }, second: TerminalsWords.close, secondHandler: close)
-        case .close:
-            banner.show(said.said, tone: .warning, button: TerminalsWords.close, handler: close)
         }
     }
 
@@ -632,7 +603,7 @@ public final class TerminalPane: NSView {
         keyboardWords.writerChanged(free: keyboard.free, yours: keyboard.yours)
         refusedSaid = false
         sayKeyboard()
-        if keyboard.needsOpener { Task { await learnOpener() } }
+        if keyboard.needsOpener { keyboard.openerNotLearned() }
     }
 
     /// A keyboard awaited after the pane was shown again that the host never settles (a host that gives back only its owner's):
@@ -659,19 +630,6 @@ public final class TerminalPane: NSView {
             keyboardShown = nil
             if banner.shown == shown { banner.hide() }
         }
-    }
-
-    /// Who opened this session, from its workspace's listing, so a keyboard no one holds is said to
-    /// anyone else, whose typing does not take it.
-    private func learnOpener() async {
-        guard case let .workspace(project, workspace) = place, let tickets else { return }
-        let listing = try? await tickets.sessions(in: project, workspace: workspace)
-        if let opener = listing?.sessions.first(where: { $0.name == name })?.opener {
-            keyboard.opener = opener
-        } else {
-            keyboard.openerNotLearned()
-        }
-        sayKeyboard()
     }
 
     /// Take Keyboard: asked of the host, or, with no connection attached, said why it cannot be yet.

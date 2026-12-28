@@ -24,7 +24,7 @@ import Synchronization
 /// Made for a `person`, it says who holds a session's keyboard as the real host does: the attach's
 /// own `WriterChanged` naming them when they took it, someone else's name when that person holds it,
 /// and a `WriterChanged` to everyone attached when ``takeKeyboard(_:by:)`` or a `TakeWrite` moves it.
-/// It lists what it holds and what it ended for that person, as the API does (``listing``).
+/// It lists the live sessions it holds for that person, as the server lists a thread's (``liveSessions(of:)``).
 ///
 /// Made `thisMac`, it plays this Mac's own host instead, as the real one admits its person: a
 /// blank token is welcomed, a connection does anything, a Kill ends the session it names or is
@@ -64,9 +64,8 @@ public final class FakeRunnerDoor: Sendable {
         var typed: [String: [UInt8]] = [:]
         var connections = 0
         var kills: [String] = []
-        /// Every session it made, oldest first, and the reasons of those it ended on its own.
+        /// Every session it made, oldest first.
         var made: [String] = []
-        var ended: [String: String] = [:]
         /// The connections attached to each session.
         var attached: [String: [Int32]] = [:]
         /// How many attaches to each session were accepted, and every size each was told, in order.
@@ -964,21 +963,26 @@ public final class FakeRunnerDoor: Sendable {
     /// The harnesses' names as the server's sessions listing gives them.
     static let displays = ["claude-code": "Claude Code", "codex": "Codex CLI"]
 
-    /// The sessions the API lists for its person, newest first: every one it holds, and every one it
-    /// ended on its own, in that end's words.
-    public var listing: RunnerSessions {
-        state.withLock { state in
-            let made = creates.withLock { $0.made }
-            let sessions = state.made.enumerated().reversed().compactMap { index, name -> RunnerSession? in
-                let live = state.live.contains(name)
-                guard live || state.ended[name] != nil else { return nil }
-                let agent = made[name].flatMap { $0.agent.isNone ? nil : RunnerAgent(harness: $0.agent.harness, display: Self.displays[$0.agent.harness] ?? $0.agent.harness, mode: $0.agent.mode, login: $0.agent.inside ? "inside" : "stored", signIn: $0.agent.signIn) }
-                return RunnerSession(
-                    name: name, live: live, attached: state.attached[name]?.count ?? 0, writer: "", opener: person ?? "",
-                    command: [], agent: agent, createdAt: Date(timeIntervalSince1970: Double(index)), endedReason: state.ended[name]
+    /// The live sessions `handle` opened, newest first, a harness's own sign-in left out, as the server lists a thread's for its
+    /// owner (`GET /v1/threads/{t}/terminal/sessions`): none for anyone but the door's person.
+    public func liveSessions(of handle: String) -> [ThreadSession] {
+        guard person ?? "" == handle else { return [] }
+        let opened = creates.withLock { $0.made }
+        return state.withLock { state in
+            state.made.enumerated().reversed().compactMap { index, name -> ThreadSession? in
+                guard state.live.contains(name) else { return nil }
+                let create = opened[name]
+                guard create?.agent.signIn != true else { return nil }
+                let agent = create.flatMap { made in
+                    made.agent.isNone ? nil : RunnerAgent(
+                        harness: made.agent.harness, display: Self.displays[made.agent.harness] ?? made.agent.harness, mode: made.agent.mode,
+                        login: made.agent.inside ? "inside" : "stored", signIn: made.agent.signIn
+                    )
+                }
+                return ThreadSession(
+                    name: name, opener: handle, attached: state.attached[name]?.count ?? 0, createdAt: Date(timeIntervalSince1970: Double(index)), command: [], agent: agent
                 )
             }
-            return RunnerSessions(sessions: sessions)
         }
     }
 
@@ -1018,23 +1022,12 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
-    /// The runner ends `session` saying `reason`, as a workspace's stop ends it: no longer live,
-    /// listed ended in those words.
-    public func end(_ session: String, saying reason: String) {
-        state.withLock { state in
-            state.live.removeAll { $0 == session }
-            state.writers[session] = nil
-            state.ended[session] = reason
-        }
-    }
-
     /// Session `session`'s program exits, as the host tells it: every connection attached hears it
-    /// ended in `reason`, and it is listed ended so.
+    /// ended in `reason`.
     public func exit(_ session: String, saying reason: String) {
         let connections = state.withLock { state in
             state.live.removeAll { $0 == session }
             state.writers[session] = nil
-            state.ended[session] = reason
             return state.attached[session] ?? []
         }
         connections.forEach { answer(.sessionEnded(reason: reason), on: $0) }

@@ -32,7 +32,6 @@ public struct NoContent: Decodable, Equatable, Sendable {
 package enum Route {
     package static let whoami = ["v1", "whoami"]
     package static let health = ["v1", "health"]
-    package static let projects = ["v1", "projects"]
     package static let terminalTickets = ["v1", "terminal", "tickets"]
     package static let logins = ["v1", "logins"]
     package static let passkeys = ["v1", "passkeys"]
@@ -42,14 +41,6 @@ package enum Route {
     package static let loginStart = ["v1", "auth", "login", "start"]
     package static let loginFinish = ["v1", "auth", "login", "finish"]
     package static let ticketHeader = "X-Enrollment-Ticket"
-
-    package static func workspaces(project: String) -> [String] {
-        projects + [project, "workspaces"]
-    }
-
-    package static func workspace(_ name: String, project: String) -> [String] {
-        workspaces(project: project) + [name]
-    }
 }
 
 /// The server's JSON, read and written one way: each key as its model spells it, and an instant as

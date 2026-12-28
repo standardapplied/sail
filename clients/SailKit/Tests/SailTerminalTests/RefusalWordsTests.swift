@@ -74,40 +74,6 @@ import Testing
     }
 }
 
-/// M6: a runner terminal asks its tickets of whoever is signed in at that moment.
-@Suite struct SignedInTicketsTests {
-    final class Desk: TicketSource {
-        let asked = Mutex(0)
-
-        func ticket(for _: TicketRequest) async throws(SailError) -> TerminalTicket {
-            asked.withLock { $0 += 1 }
-            return TerminalTicket(ticket: "tkt", address: "127.0.0.1:9", expiresAt: Date())
-        }
-    }
-
-    @MainActor final class Standing {
-        var current: (handle: String, tickets: any TicketSource)?
-    }
-
-    @MainActor @Test func aTerminalAsksAsWhoeverIsSignedInNowAndNeverAsAnother() async throws {
-        let standing = Standing()
-        let first = Desk(), again = Desk()
-        standing.current = ("uday", first)
-        let tickets = SignedInTickets(for: "uday") { standing.current }
-        _ = try await tickets.ticket(for: .attach(session: "app-a"))
-        standing.current = nil
-        await #expect(throws: SailError.signIn(.signedOut)) { try await tickets.ticket(for: .attach(session: "app-a")) }
-        standing.current = ("uday", again)
-        _ = try await tickets.ticket(for: .attach(session: "app-a"))
-        #expect(first.asked.withLock { $0 } == 1 && again.asked.withLock { $0 } == 1, "the sign-in of the moment, not the one at the open")
-        standing.current = ("ana", again)
-        await #expect(throws: SailError.signIn(.another(owner: "uday", signedIn: "ana"))) { try await tickets.ticket(for: .attach(session: "app-a")) }
-        #expect(again.asked.withLock { $0 } == 1, "another person never asks for it")
-        #expect(SignIn.another(owner: "uday", signedIn: "ana").lines == ["This terminal is uday's, and ana is signed in.", "Sign in as uday to reach it."])
-        #expect(SailError.signIn(.signedOut).route == nil, "the client's own condition, never a server's answer")
-    }
-}
-
 /// m1: the fake runner door the app's tests and the drive use refuses what the real door refuses,
 /// driven here by the real client.
 @Suite(.timeLimit(.minutes(1))) struct FakeRunnerDoorTests {
@@ -161,6 +127,20 @@ import Testing
         #expect(await late.end(within: .seconds(1)) == .unconfirmed(["This Mac's terminal service did not answer within 1 s."]))
         #expect(door.sessions == ["mac-b", "mac-c"])
         #expect(door.kills == ["mac-a", "mac-b"], "the held Kill is not yet counted")
+    }
+
+    /// Its person's live sessions, newest first, as the server lists a thread's for its owner; a session held from elsewhere among
+    /// them, one ended out of them, and none for anyone else.
+    @Test func itListsItsPersonsLiveSessionsNewestFirst() async throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        defer { door.stop() }
+        let first = try await Self.opened(door, "app-first")
+        door.hold("app-held")
+        #expect(door.liveSessions(of: "uday").map(\.name) == ["app-held", "app-first"])
+        #expect(door.liveSessions(of: "uday").map(\.opener) == ["uday", "uday"] && door.liveSessions(of: "ana").isEmpty)
+        door.exit("app-held", saying: "exited(0)")
+        #expect(door.liveSessions(of: "uday").map(\.name) == ["app-first"])
+        first.close()
     }
 
     @Test func itEndsASessionOnlyForItsWriterAndWelcomesATicketOnce() async throws {

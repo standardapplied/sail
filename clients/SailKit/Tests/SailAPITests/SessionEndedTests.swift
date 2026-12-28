@@ -6,7 +6,6 @@ import Testing
 
 /// Every call the app makes, by where a person makes it.
 let callSites: [(String, @Sendable (SailClient) async throws -> Void)] = [
-    ("a workspace's sessions", { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) }),
     ("Store a Key's keys", { _ = try await $0.send(.logins) }),
     ("Store a Key", { _ = try await $0.send(.storeLogin("sk-test", kind: "api_key", harness: "claude-code", name: "work")) }),
     ("a key made the one in use", { _ = try await $0.send(.useLogin(harness: "claude-code", name: "work")) }),
