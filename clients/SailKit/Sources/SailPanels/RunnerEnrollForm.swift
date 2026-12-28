@@ -100,6 +100,11 @@ public struct RunnerEnrollDraft: Equatable, Sendable {
         return RunnerEnroll(name: trimmed, kind: kind)
     }
 
+    /// The enrolment could not be sent (the session ended, or one is on its way): back to editing, nothing said.
+    public mutating func unsent() {
+        step = .editing
+    }
+
     /// The enrolment answered: the token to show once where it took (the form is empty again), the server's words where it did not.
     public mutating func enrolled(_ answer: Result<RunnerEnrolled, SailError>) -> RunnerTokenShown? {
         step = .editing

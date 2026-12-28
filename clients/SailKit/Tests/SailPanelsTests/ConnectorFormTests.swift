@@ -55,6 +55,9 @@ private func mcpConnector() throws -> Connector {
         #expect(write == .create(create, personal: false))
         let twice = draft.save()
         #expect(draft.step == .saving && !draft.saves && twice == nil, "one save at a time")
+        draft.unsent()
+        #expect(draft.step == .editing && draft.key == " rk_test_1 ", "a save that could not go keeps what was typed")
+        _ = draft.save()
         draft.saved()
         #expect(draft.step == .editing && draft.key.isEmpty, "the key is forgotten once sent")
     }
@@ -156,6 +159,11 @@ private func mcpConnector() throws -> Connector {
         #expect(set == OAuthAppChange(clientID: "sail-google-client-id", clientSecret: "new-secret", redirectBaseURL: "https://sail.example.com"))
         draft.saved(.failure(.refused(Refusal(code: .known(.invalidRequest), message: "No."))))
         #expect(draft.refusal == "No." && draft.step == .editing && draft.secret == "new-secret")
+        _ = draft.save()
+        draft.unsent()
+        #expect(draft.step == .editing && draft.secret == "new-secret")
+        draft.unsent()
+        #expect(draft.step == .editing)
         draft.secret = "newer"
         #expect(draft.refusal == nil)
         _ = draft.save()

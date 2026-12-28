@@ -246,6 +246,11 @@ public struct ConnectorDraft: Equatable, Sendable {
         return .change(editing.id, change, personal: editing.personal)
     }
 
+    /// The save could not be sent (the session ended, or another write of it is on its way): back to editing, nothing said.
+    public mutating func unsent() {
+        step = .editing
+    }
+
     /// The save took.
     public mutating func saved() {
         step = .editing

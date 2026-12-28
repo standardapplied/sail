@@ -108,6 +108,11 @@ public struct OAuthAppDraft: Equatable, Sendable {
         return true
     }
 
+    /// A save or a delete that could not be sent (the session ended, or another write of it is on its way): back to editing.
+    public mutating func unsent() {
+        if step == .saving || step == .deleting { step = .editing }
+    }
+
     /// A save or a delete answered.
     public mutating func saved(_ answer: Result<OAuthApp, SailError>) {
         switch answer {
