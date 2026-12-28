@@ -172,27 +172,38 @@ import Testing
     /// one was given, who and when; each diffed against the one before it, the oldest kept against none.
     @Test func theHistoryIsNewestFirstEachAgainstTheOneBefore() throws {
         let recorded = try recorded("knowledge-revisions", .knowledgeRevisions("knw"))
-        let history = KnowledgeHistory(recorded, agents: ["fde_00000000000000000000000000000002"], now: Self.now, timeZone: Self.utc)
+        let history = KnowledgeHistory(recorded, now: Self.now, timeZone: Self.utc)
         #expect(history.rows.map(\.id) == [2, 1] && history.rows.map(\.before) == [1, nil] && history.rows.map(\.newest) == [true, false])
         #expect(history.rows.map(\.summary) == ["Add SSO commitment", "Initial sales decisions"])
         #expect(history.rows.map(\.detail) == ["Bob · 2 h ago", "Ada Lovelace · 2 h ago"])
-        #expect(history.rows.map(\.mark) == [.agent("Bob"), .person("Ada Lovelace")] && !history.capped)
+        #expect(history.rows.map(\.mark) == [.person("Bob"), .person("Ada Lovelace")] && !history.capped)
+    }
+
+    /// An author's mark is what the server says they are (WIRE.md 4zy, AC2): an agent's square, a person's disc; a kind this app does not
+    /// know, or no name, draws no invented mark.
+    @Test func anAuthorsMarkIsTheKindTheServerSays() throws {
+        let recorded = try recorded("knowledge-revisions-with-agent", .knowledgeRevisions("knw"))
+        let history = KnowledgeHistory(recorded, now: Self.now, timeZone: Self.utc)
+        #expect(history.rows.map(\.mark) == [.agent("Ops Analyst"), .person("Ada Lovelace")])
+        let odd = KnowledgeRevisions.Revision(revision: 1, sizeBytes: 1, lineCount: 1, authorID: "bot_1", authorKind: .unknown("bot"), authorName: "Helper", createdAt: Self.now)
+        #expect(KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: [odd]), now: Self.now, timeZone: Self.utc).rows.map(\.mark) == [.none])
     }
 
     @Test func aVersionSaysOnlyThePartsThereAreAndTheCapOnlyWhenReached() {
         func version(_ number: Int, summary: String = "", by name: String? = nil) -> KnowledgeRevisions.Revision {
             KnowledgeRevisions.Revision(
-                revision: number, sizeBytes: 1, lineCount: 1, authorID: "fde_\(number)", authorName: name, summary: summary, createdAt: Self.now.addingTimeInterval(-86_400)
+                revision: number, sizeBytes: 1, lineCount: 1, authorID: "fde_\(number)", authorKind: .known(.person), authorName: name, summary: summary,
+                createdAt: Self.now.addingTimeInterval(-86_400)
             )
         }
-        let quiet = KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: [version(3, summary: "  "), version(2, by: "Mira")]), agents: [], now: Self.now, timeZone: Self.utc)
+        let quiet = KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: [version(3, summary: "  "), version(2, by: "Mira")]), now: Self.now, timeZone: Self.utc)
         #expect(quiet.rows.map(\.summary) == [nil, nil] && quiet.rows.map(\.detail) == ["Yesterday", "Mira · Yesterday"])
         #expect(quiet.rows.map(\.mark) == [.none, .person("Mira")], "no name draws no invented mark")
         #expect(quiet.newest == 3 && !quiet.stale(at: 3) && !quiet.stale(at: nil) && quiet.stale(at: 4), "a newer revision told since the read is stale")
         let kept = (1 ... KnowledgeRevisions.kept).reversed().map { version($0) }
-        #expect(KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: kept), agents: [], now: Self.now, timeZone: Self.utc).capped)
+        #expect(KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: kept), now: Self.now, timeZone: Self.utc).capped)
         let fewer = Array(kept.dropLast())
-        #expect(!KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: fewer), agents: [], now: Self.now, timeZone: Self.utc).capped)
+        #expect(!KnowledgeHistory(KnowledgeRevisions(fileID: "knw", revisions: fewer), now: Self.now, timeZone: Self.utc).capped)
     }
 
     @Test func aTablesQuotedFieldsHoldSeparatorsBreaksAndQuotes() {

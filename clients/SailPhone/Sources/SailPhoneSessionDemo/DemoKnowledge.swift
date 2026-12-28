@@ -3,7 +3,7 @@ import SailAPI
 
 /// The demo's knowledge (WIRE.md 4zu, 4zw), which the goldens record one file of: the company's, the first channel's and the person's
 /// own, answered in the recorded shapes (`knowledge-list` and `knowledge-list-depth1`, `knowledge-counts`, `knowledge-file-read` and
-/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions`, a write's `knowledge-file-created`, its
+/// `knowledge-file-read-raw`, `knowledge-grep`, `knowledge-diff`, `knowledge-revisions` (`knowledge-revisions-with-agent`), a write's `knowledge-file-created`, its
 /// `knowledge-file-conflict` and `refusal-knowledge-protected`, a restore's `knowledge-file-restored-revision` or its
 /// `refusal-knowledge-restore-conflict`, rows added as `knowledge-file-appended-rows-plain` or refused as
 /// `refusal-knowledge-append-bad-columns`, a rename's `knowledge-file-renamed`, a delete's `knowledge-file-deleted`). The files and their words are plainly made up and never change. How the lists answer
@@ -204,10 +204,12 @@ public struct DemoKnowledge: DemoScript {
         ]
     }
 
-    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no summary.
-    private static let authors: [(id: String, name: String, summary: String)] = [
-        (DemoThreads.chief, "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "Ada Lovelace", "Raised Team to $20"),
-        (DemoThreads.codex, "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "Mira Kim", "Discount rule"), (DemoThreads.bob, "Ada Lovelace", ""),
+    /// Who wrote the demo's versions, newest first, over and over: the company's Chief of Staff, Ada, Codex, Mira, then Ada with no
+    /// summary; each a person or an agent, as the server says.
+    private static let authors: [(id: String, kind: String, name: String, summary: String)] = [
+        (DemoThreads.chief, "agent", "Chief of Staff", "Added the annual Scale tier"), (DemoThreads.bob, "person", "Ada Lovelace", "Raised Team to $20"),
+        (DemoThreads.codex, "agent", "Codex", "Priced against Q3 actuals"), ("fde_demo_mira", "person", "Mira Kim", "Discount rule"),
+        (DemoThreads.bob, "person", "Ada Lovelace", ""),
     ]
 
     private func revisions(_ id: String) async -> HTTPResponse? {
@@ -224,7 +226,7 @@ public struct DemoKnowledge: DemoScript {
                 let author = Self.authors[(file.revision - number) % Self.authors.count]
                 let at = now().addingTimeInterval(-(file.hours + Double(file.revision - number) * 30) * 3600)
                 return [
-                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_name": author.name,
+                    "revision": number, "size_bytes": file.text.utf8.count, "line_count": 9, "author_id": author.id, "author_kind": author.kind, "author_name": author.name,
                     "summary": number == 1 ? "Created" : author.summary, "created_at": stamp(at),
                 ]
             }

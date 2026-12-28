@@ -76,7 +76,7 @@ public enum KnowledgePhone {
             case let .diff(file, path, from, to):
                 return AnyView(KnowledgeDiffScreen(hub: hub, file: file, path: path, from: from, to: to))
             case let .history(file):
-                return AnyView(KnowledgeHistoryScreen(session: context.session, hub: hub, file: file, reach: reach))
+                return AnyView(KnowledgeHistoryScreen(hub: hub, file: file, reach: reach))
             case let .version(file, version):
                 return AnyView(KnowledgeDiffScreen(hub: hub, file: file.id, path: file.path, from: version.from, to: version.to, version: (file, version), launch: launch))
             case let .edit(scope, file, path):

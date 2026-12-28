@@ -431,23 +431,33 @@ public struct KnowledgeDiff: Codable, Equatable, Sendable {
 }
 
 /// The versions a knowledge file keeps (WIRE.md 4zw, AA1), newest first, unpaged: up to the ``kept`` the server holds. Each says its
-/// revision, its size and lines, who wrote it (by their id, and their name where the server gives one), the summary they gave (`""` for
-/// none) and when.
+/// revision, its size and lines, who wrote it (by their id, whether a person or an agent (4zy, AC2), and their name where the server
+/// gives one), the summary they gave (`""` for none) and when.
 public struct KnowledgeRevisions: Codable, Equatable, Sendable {
     public struct Revision: Codable, Equatable, Sendable {
+        /// Who wrote a version: a person (a deleted one too), or an agent (a company agent's routine or a harness).
+        public enum AuthorKind: String, CaseIterable, Sendable {
+            case person, agent
+        }
+
         public let revision: Int
         public let sizeBytes: Int
         public let lineCount: Int
         public let authorID: String
+        public let authorKind: Open<AuthorKind>
         public let authorName: String?
         public let summary: String
         public let createdAt: Date
 
-        public init(revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorName: String? = nil, summary: String = "", createdAt: Date) {
+        public init(
+            revision: Int, sizeBytes: Int, lineCount: Int, authorID: String, authorKind: Open<AuthorKind>, authorName: String? = nil, summary: String = "",
+            createdAt: Date
+        ) {
             self.revision = revision
             self.sizeBytes = sizeBytes
             self.lineCount = lineCount
             self.authorID = authorID
+            self.authorKind = authorKind
             self.authorName = authorName
             self.summary = summary
             self.createdAt = createdAt
@@ -458,6 +468,7 @@ public struct KnowledgeRevisions: Codable, Equatable, Sendable {
             case sizeBytes = "size_bytes"
             case lineCount = "line_count"
             case authorID = "author_id"
+            case authorKind = "author_kind"
             case authorName = "author_name"
             case createdAt = "created_at"
         }

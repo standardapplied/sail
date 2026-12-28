@@ -250,6 +250,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "knowledge-grep": { try wrote(try await $0.send(.knowledgeLines(holding: "SSO", context: 1))) },
     "knowledge-diff": { try wrote(try await $0.send(.knowledgeDiff(knownFile, from: 1, to: 2))) },
     "knowledge-revisions": { try wrote(try await $0.send(.knowledgeRevisions(knownFile))) },
+    "knowledge-revisions-with-agent": { try wrote(try await $0.send(.knowledgeRevisions("knw_00000000-0000-7000-8000-000000000193"))) },
     "knowledge-file-restored-trash": { try wrote(try await $0.send(try .restoreKnowledgeFromTrash(knownFile))) },
     "knowledge-file-restored-revision": { try wrote(try await $0.send(try .restoreKnowledge(knownFile, revision: 1, expectedRevision: 4))) },
     "environment-template-terminal-ticket": { try wrote(try await $0.send(try .templateTerminalTicket(channel: environed))) },
@@ -284,7 +285,6 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "runners-draining": ("runners", ["owner_id", "capabilities_json", "created_by", "created_at"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
     "connectors-list": ("connectors", ["config", "credential_keys", "scopes", "tool_policies", "created_by", "created_at", "updated_by", "updated_at"]),
-    "knowledge-revisions": ("revisions", ["author_kind"]),
 ]
 
 /// What neither Configure nor the Agents page says of a routine.

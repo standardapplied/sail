@@ -98,6 +98,18 @@ import Testing
         let newest = try #require(versions.revisions.first)
         let made = try instant("2026-12-26T10:01:00.000Z")
         #expect(newest.authorName == "Bob" && newest.summary == "Add SSO commitment" && newest.createdAt == made && newest.lineCount == 4)
+        #expect(versions.revisions.map(\.authorKind) == [.known(.person), .known(.person)])
+    }
+
+    /// Each version says whether a person or an agent wrote it (WIRE.md 4zy, AC2); a kind this client does not know is kept by its word.
+    @Test func aVersionSaysWhetherAPersonOrAnAgentWroteIt() async throws {
+        let recorded = try Exchange("knowledge-revisions-with-agent", in: "wire")
+        let versions = try await SailClient(transport: RecordedServer([recorded]), token: "tok").send(.knowledgeRevisions("knw_00000000-0000-7000-8000-000000000193"))
+        #expect(versions.revisions.map(\.authorKind) == [.known(.agent), .known(.person)])
+        #expect(versions.revisions.map(\.authorName) == ["Ops Analyst", "Ada Lovelace"] && versions.revisions.map(\.authorID) == ["00000000-0000-7000-8000-000000000190", "fde_00000000000000000000000000000001"])
+        let newer = try recorded.altered(at: ["revisions", 0, "author_kind"], to: "bot")
+        let kept = try await SailClient(transport: RecordedServer([newer]), token: "tok").send(.knowledgeRevisions("knw_00000000-0000-7000-8000-000000000193"))
+        #expect(kept.revisions.first?.authorKind == .unknown("bot"))
     }
 
     /// Restoring a version (WIRE.md 4zw, AA2) writes it back as a new revision, and answers the file at it.

@@ -153,8 +153,9 @@ import Testing
     @Test func theDemosHistoryReadsNewestFirstAndARestoreIsTheNewestRevision() async throws {
         let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [DemoKnowledge()]), token: "demo")
         let versions = try await client.send(.knowledgeRevisions(DemoKnowledge.Known.pricing))
-        let history = KnowledgeHistory(versions, agents: KnowledgeHistoryScreen.agents([:]), now: Date())
+        let history = KnowledgeHistory(versions, now: Date())
         #expect(history.rows.map(\.id) == [4, 3, 2, 1] && history.rows.map(\.before) == [3, 2, 1, nil])
+        #expect(history.rows.map(\.mark) == [.agent("Chief of Staff"), .person("Ada Lovelace"), .agent("Codex"), .person("Mira Kim")], "marks as the server says")
         #expect(history.rows.map(\.summary).last == "Created")
         let restored = try await client.send(try .restoreKnowledge(DemoKnowledge.Known.pricing, revision: 2, expectedRevision: 4))
         #expect(restored.file.revision == 5)
@@ -183,19 +184,6 @@ import Testing
         #expect(await eventually { await asked(server, "/v1/knowledge/\(DemoKnowledge.Known.pricing)/revisions") == 2 }, "and its history")
         hub.outdated(DemoKnowledge.Known.pricing, at: 3)
         #expect(hub.seen.revision(DemoKnowledge.Known.pricing) == 5, "an older revision never takes a newer one's place")
-    }
-
-    /// The authors drawn as agents are those the channels held name agents, the person's own and the company's, and no one else.
-    @Test func theAgentsAreThoseTheHeldChannelsName() {
-        let at = Date(timeIntervalSince1970: 0)
-        let members = [
-            "c1": [
-                Member(channelID: "c1", kind: .known(.person), id: "fde_ada", name: "Ada", handle: "ada", left: false, lastActiveAt: at),
-                Member(channelID: "c1", kind: .known(.agent), id: "codex", name: "Codex", handle: "codex", left: false),
-            ],
-            "c2": [Member(channelID: "c2", kind: .known(.companyAgent), id: "chief", name: "Chief of Staff", handle: "chief-of-staff", left: false)],
-        ]
-        #expect(KnowledgeHistoryScreen.agents(members) == ["codex", "chief"])
     }
 
     /// The counts are read when the card comes up, again on a change while it is up, and never while it is down.
@@ -305,7 +293,7 @@ import Testing
         let read = hub.history(DemoKnowledge.Known.pricing)
         #expect(await eventually { read.versions != nil })
         let versions = try #require(read.versions)
-        let history = KnowledgeHistory(versions, agents: [], now: Date())
+        let history = KnowledgeHistory(versions, now: Date())
         let older = try #require(history.rows.last { $0.before != nil })
         #expect(KnowledgeHistoryScreen.restores(older, of: history, writes: true, seen: hub.seen.revision(DemoKnowledge.Known.pricing)))
         hub.told(KnowledgeTold(changes: [KnowledgeChange(id: DemoKnowledge.Known.pricing, scope: .known(.company), path: "pricing.md", revision: 5)]))
