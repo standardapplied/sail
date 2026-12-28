@@ -69,7 +69,11 @@ public struct DemoConnectors: DemoScript {
         case (.post, ["oauth:complete"]):
             if refusal == .stateExpired { return try goldens.exchange("refusal-connector-oauth-state-expired").response }
             if refusal == .providerRefused { return try goldens.exchange("refusal-connector-oauth-provider-refused").response }
-            return try goldens.exchange("connector-oauth-complete").response
+            let exchange = try goldens.exchange("connector-oauth-complete")
+            var signedIn = try exchange.object()
+            (signedIn["id"], signedIn["name"], signedIn["slug"]) = ("con_demo_1", "Google Workspace", "google")
+            signedIn["tool_policies"] = Self.googleTools.mapValues(\.rawValue)
+            return try exchange.with(body: signedIn).response
         case let (.put, route) where route.count == 1: return Self.changed(route[0], body)
         case let (.delete, route) where route.count == 1: return Self.nothing
         case let (.post, route) where route.count == 1 && route[0].hasSuffix(":test"): return try tested(String(route[0].dropLast(":test".count)), goldens: goldens)

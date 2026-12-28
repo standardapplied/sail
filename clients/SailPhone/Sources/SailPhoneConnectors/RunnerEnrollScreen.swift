@@ -87,6 +87,7 @@ struct RunnerEnrollScreen: View {
                 }
                 .buttonStyle(TouchCardPress())
                 .disabled(draft.step == .enrolling)
+                .tip(RunnerEnrollDraft.title(kind))
                 .accessibilityAddTraits(draft.kind == kind ? .isSelected : [])
                 .accessibilityIdentifier("enroll-kind-" + kind.rawValue)
             }
