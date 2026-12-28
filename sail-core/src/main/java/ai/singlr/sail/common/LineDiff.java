@@ -111,7 +111,7 @@ public final class LineDiff {
     return lines;
   }
 
-  private static List<DiffLine> editScript(List<String> oldLines, List<String> newLines) {
+  static List<DiffLine> editScript(List<String> oldLines, List<String> newLines) {
     var oldLen = oldLines.size();
     var newLen = newLines.size();
     var prefix = 0;

@@ -2083,6 +2083,258 @@ class KnowledgeApiAndAgentActionsTest {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void deleteCasOptInThreeWayMergeAndToctouHardeningWorkOverHttp() throws Exception {
+    var clock = new ManualClock(Instant.parse("2026-12-28T06:00:00Z"), Duration.ofMinutes(1));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
+      var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
+      var bob = fixture.addPerson("bob", "Bob Builder", "member");
+      var salesId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          ada.token(),
+                          Map.of("client_id", "ch-hardening", "name", "hardening"))
+                      .body())
+              .get("id")
+              .toString();
+      assertEquals(
+          201,
+          fixture
+              .send(
+                  "POST",
+                  "/v1/channels/" + salesId + "/members",
+                  ada.token(),
+                  Map.of("id", bob.id()))
+              .statusCode());
+
+      var baseContent = "header\nkeep-1\nmiddle\nkeep-2\nfooter\n";
+      var created =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  0,
+                  "content",
+                  baseContent));
+      assertEquals(201, created.statusCode(), created.body());
+      var createdBody = YamlUtil.parseMap(created.body());
+      assertFalse(createdBody.containsKey("merged"));
+      var fileId = ((Map<String, Object>) createdBody.get("file")).get("id").toString();
+
+      var adaEdit =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              ada.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  1,
+                  "merge",
+                  true,
+                  "content",
+                  "header-ada\nkeep-1\nmiddle\nkeep-2\nfooter\n"));
+      assertEquals(200, adaEdit.statusCode(), adaEdit.body());
+      assertFalse(YamlUtil.parseMap(adaEdit.body()).containsKey("merged"));
+
+      assertEquals(
+          422,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/knowledge/file",
+                  bob.token(),
+                  Map.of(
+                      "scope",
+                      "channel",
+                      "channel_id",
+                      salesId,
+                      "path",
+                      "collab.md",
+                      "expected_revision",
+                      1,
+                      "merge",
+                      "yes",
+                      "content",
+                      "bad\n"))
+              .statusCode());
+
+      var bobNoMerge =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  1,
+                  "merge",
+                  false,
+                  "content",
+                  "header\nkeep-1\nmiddle\nkeep-2\nfooter-bob\n"));
+      assertEquals(409, bobNoMerge.statusCode(), bobNoMerge.body());
+
+      var bobMerged =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  1,
+                  "merge",
+                  true,
+                  "content",
+                  "header\nkeep-1\nmiddle\nkeep-2\nfooter-bob\n"));
+      assertEquals(200, bobMerged.statusCode(), bobMerged.body());
+      var mergedBody = YamlUtil.parseMap(bobMerged.body());
+      assertEquals(Boolean.TRUE, mergedBody.get("merged"));
+      assertEquals(1, mergedBody.get("schema_version"));
+      assertEquals(3, ((Map<String, Object>) mergedBody.get("file")).get("revision"));
+      var rawAfterMerge =
+          fixture.send("GET", "/v1/knowledge/" + fileId + "?raw=true", bob.token(), null);
+      assertEquals(
+          "header-ada\nkeep-1\nmiddle\nkeep-2\nfooter-bob\n",
+          YamlUtil.parseMap(rawAfterMerge.body()).get("content"));
+
+      var bobOverlap =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  1,
+                  "merge",
+                  true,
+                  "content",
+                  "header-clash\nkeep-1\nmiddle\nkeep-2\nfooter\n"));
+      assertEquals(409, bobOverlap.statusCode(), bobOverlap.body());
+      assertEquals(3, YamlUtil.parseMap(bobOverlap.body()).get("current_revision"));
+
+      fixture
+          .db()
+          .execute("DELETE FROM knowledge_revisions WHERE file_id = ?1 AND revision = 1", fileId);
+      var prunedBase =
+          fixture.send(
+              "PUT",
+              "/v1/knowledge/file",
+              bob.token(),
+              Map.of(
+                  "scope",
+                  "channel",
+                  "channel_id",
+                  salesId,
+                  "path",
+                  "collab.md",
+                  "expected_revision",
+                  1,
+                  "merge",
+                  true,
+                  "content",
+                  "header\nkeep-1\nmiddle-pruned\nkeep-2\nfooter\n"));
+      assertEquals(409, prunedBase.statusCode(), prunedBase.body());
+
+      assertEquals(
+          422,
+          fixture
+              .send("DELETE", "/v1/knowledge/" + fileId + "?expected_revision=0", ada.token(), null)
+              .statusCode());
+      assertEquals(
+          422,
+          fixture
+              .send("DELETE", "/v1/knowledge/" + fileId + "?bogus=1", ada.token(), null)
+              .statusCode());
+
+      var staleDeleteQuery =
+          fixture.send(
+              "DELETE", "/v1/knowledge/" + fileId + "?expected_revision=2", ada.token(), null);
+      assertEquals(409, staleDeleteQuery.statusCode(), staleDeleteQuery.body());
+      assertEquals(3, YamlUtil.parseMap(staleDeleteQuery.body()).get("current_revision"));
+
+      try (var http = HttpClient.newHttpClient()) {
+        var baseUrl = "http://127.0.0.1:" + fixture.server().port() + "/v1/knowledge/" + fileId;
+        var disagree =
+            HttpRequest.newBuilder(URI.create(baseUrl + "?expected_revision=3"))
+                .header("Authorization", "Bearer " + ada.token())
+                .header("If-Match", "\"2\"")
+                .DELETE()
+                .build();
+        assertEquals(422, http.send(disagree, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        var staleIfMatch =
+            HttpRequest.newBuilder(URI.create(baseUrl))
+                .header("Authorization", "Bearer " + ada.token())
+                .header("If-Match", "2")
+                .DELETE()
+                .build();
+        assertEquals(
+            409, http.send(staleIfMatch, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        var matchBoth =
+            HttpRequest.newBuilder(URI.create(baseUrl + "?expected_revision=3"))
+                .header("Authorization", "Bearer " + ada.token())
+                .header("If-Match", "\"3\"")
+                .DELETE()
+                .build();
+        var deletedRes = http.send(matchBoth, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, deletedRes.statusCode(), deletedRes.body());
+      }
+
+      var restored =
+          fixture.send("POST", "/v1/knowledge/" + fileId + ":restore", ada.token(), Map.of());
+      assertEquals(200, restored.statusCode(), restored.body());
+      var deletedByQuery =
+          fixture.send(
+              "DELETE", "/v1/knowledge/" + fileId + "?expected_revision=3", ada.token(), null);
+      assertEquals(200, deletedByQuery.statusCode(), deletedByQuery.body());
+      assertEquals(
+          200,
+          fixture
+              .send("POST", "/v1/knowledge/" + fileId + ":restore", ada.token(), Map.of())
+              .statusCode());
+      var deletedPlain = fixture.send("DELETE", "/v1/knowledge/" + fileId, ada.token(), null);
+      assertEquals(200, deletedPlain.statusCode(), deletedPlain.body());
+    }
+  }
+
   private static String openTurn(
       MessagingServerFixture fixture,
       InstantSource clock,

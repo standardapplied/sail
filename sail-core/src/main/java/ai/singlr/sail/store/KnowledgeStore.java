@@ -111,8 +111,8 @@ public final class KnowledgeStore {
   }
 
   public KnowledgeTypes.WriteResult softDelete(
-      String id, String actorId, boolean mayModifyProtected) {
-    return mutations.softDelete(id, actorId, mayModifyProtected);
+      String id, Integer expectedRevision, String actorId, boolean mayModifyProtected) {
+    return mutations.softDelete(id, expectedRevision, actorId, mayModifyProtected);
   }
 
   public KnowledgeTypes.WriteResult restore(

@@ -146,30 +146,35 @@ final class KnowledgeSql {
 
   static void requireTxAccess(
       Sqlite db,
-      KnowledgeTypes.KnowledgeFile file,
+      KnowledgePath.Scope scope,
+      String channelId,
+      String ownerId,
       String actorId,
       boolean mayModifyProtected,
       boolean touchesProtected,
       String actionLabel) {
     var isPerson = actorId != null && actorId.startsWith("fde_");
-    if (isPerson) {
-      if (file.scope() == KnowledgePath.Scope.PERSON && !actorId.equals(file.ownerId())) {
+    if (scope == KnowledgePath.Scope.CHANNEL) {
+      var permitted =
+          isPerson
+              ? db.queryOne(
+                      "SELECT 1 FROM channel_members cm"
+                          + " JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL"
+                          + " WHERE cm.channel_id = ?1 AND cm.member_id = ?2 AND cm.left_at IS NULL",
+                      r -> r.integer(0),
+                      channelId,
+                      actorId)
+                  .isPresent()
+              : db.queryOne(
+                      "SELECT 1 FROM channels WHERE id = ?1 AND archived_at IS NULL",
+                      r -> r.integer(0),
+                      channelId)
+                  .isPresent();
+      if (!permitted) {
         throw MessagingNotFoundException.knowledgeFile();
       }
-      if (file.scope() == KnowledgePath.Scope.CHANNEL) {
-        var member =
-            db.queryOne(
-                    "SELECT 1 FROM channel_members cm"
-                        + " JOIN channels cc ON cc.id = cm.channel_id AND cc.archived_at IS NULL"
-                        + " WHERE cm.channel_id = ?1 AND cm.member_id = ?2 AND cm.left_at IS NULL",
-                    r -> r.integer(0),
-                    file.channelId(),
-                    actorId)
-                .isPresent();
-        if (!member) {
-          throw MessagingNotFoundException.knowledgeFile();
-        }
-      }
+    } else if (isPerson && scope == KnowledgePath.Scope.PERSON && !actorId.equals(ownerId)) {
+      throw MessagingNotFoundException.knowledgeFile();
     }
     if (touchesProtected) {
       var allowed =

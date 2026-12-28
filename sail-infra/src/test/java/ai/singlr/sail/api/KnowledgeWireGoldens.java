@@ -658,6 +658,7 @@ final class KnowledgeWireGoldens {
               "Add automated summary",
               null,
               routineId,
+              false,
               false));
       recorder.record(
           fixture::send,

@@ -217,7 +217,8 @@ final class CompanyKnowledgeActions {
                       summary,
                       null,
                       actorIdOf(scope),
-                      gate.mayModifyProtected()));
+                      gate.mayModifyProtected(),
+                      false));
       actions.markSideEffect();
       return Map.of("ok", true, "created", written.created(), "file", written.file().toWire());
     } catch (KnowledgeTypes.RevisionConflictException conflict) {

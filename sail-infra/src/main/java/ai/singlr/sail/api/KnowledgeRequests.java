@@ -116,6 +116,21 @@ final class KnowledgeRequests {
 
   static int resolveExpectedRevision(HttpExchange exchange, Map<String, Object> body) {
     var fieldRev = optionalIntField(body, "expected_revision");
+    var resolved = resolveOptionalExpectedRevision(exchange, fieldRev, 0);
+    if (resolved == null) {
+      throw new IllegalArgumentException("expected_revision (or If-Match header) is required.");
+    }
+    return resolved;
+  }
+
+  static Integer optionalExpectedRevision(HttpExchange exchange, Map<String, String> query) {
+    var raw = query.get("expected_revision");
+    var queryRev = Strings.isBlank(raw) ? null : parseIntWithMin(raw, "expected_revision", 1);
+    return resolveOptionalExpectedRevision(exchange, queryRev, 1);
+  }
+
+  private static Integer resolveOptionalExpectedRevision(
+      HttpExchange exchange, Integer explicitRev, int min) {
     var ifMatch = exchange.getRequestHeaders().getFirst("If-Match");
     if (!Strings.isBlank(ifMatch)) {
       var trimmed = ifMatch.trim();
@@ -123,16 +138,13 @@ final class KnowledgeRequests {
           trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")
               ? trimmed.substring(1, trimmed.length() - 1)
               : trimmed;
-      var headerRev = parseIntWithMin(cleaned, "If-Match", 0);
-      if (fieldRev != null && fieldRev != headerRev) {
+      var headerRev = parseIntWithMin(cleaned, "If-Match", min);
+      if (explicitRev != null && !explicitRev.equals(headerRev)) {
         throw new IllegalArgumentException("If-Match header disagrees with expected_revision.");
       }
       return headerRev;
     }
-    if (fieldRev == null) {
-      throw new IllegalArgumentException("expected_revision (or If-Match header) is required.");
-    }
-    return fieldRev;
+    return explicitRev;
   }
 
   static boolean isAdmin(MessagingRouter.Stores stores, String personId) {

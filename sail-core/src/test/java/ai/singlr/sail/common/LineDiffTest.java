@@ -148,4 +148,53 @@ class LineDiffTest {
     assertThrows(IllegalArgumentException.class, () -> PortalPorts.parseAndValidate("abc"));
     assertThrows(IllegalArgumentException.class, () -> PortalPorts.parseAndValidate("22"));
   }
+
+  @Test
+  void lineMergeCombinesStrictlyDisjointAndIdenticalEditsAndRefusesOverlapsOrAdjacency() {
+    var base = "line1\nline2\nline3\nline4\nline5\n";
+    var current = "line1-cur\nline2\nline3\nline4\nline5\n";
+    var incoming = "line1\nline2\nline3\nline4\nline5-inc\n";
+    assertEquals(
+        "line1-cur\nline2\nline3\nline4\nline5-inc\n",
+        LineMerge.merge(base, current, incoming).orElseThrow());
+    assertEquals(
+        "line1-cur\nline2\nline3\nline4\nline5-inc\n",
+        LineMerge.merge(base, incoming, current).orElseThrow());
+
+    assertEquals(current, LineMerge.merge(base, current, current).orElseThrow());
+    assertEquals(incoming, LineMerge.merge(base, base, incoming).orElseThrow());
+    assertEquals(current, LineMerge.merge(base, current, base).orElseThrow());
+
+    var bothSameTopPlusDisjoint = "line1-same\nline2\nline3\nline4\nline5-inc\n";
+    var curSameTop = "line1-same\nline2\nline3-cur\nline4\nline5\n";
+    assertEquals(
+        "line1-same\nline2\nline3-cur\nline4\nline5-inc\n",
+        LineMerge.merge(base, curSameTop, bothSameTopPlusDisjoint).orElseThrow());
+
+    var adjacent = "line1\nline2-inc\nline3\nline4\nline5\n";
+    assertTrue(LineMerge.merge(base, current, adjacent).isEmpty());
+
+    var overlapping = "line1-inc\nline2\nline3\nline4\nline5\n";
+    assertTrue(LineMerge.merge(base, current, overlapping).isEmpty());
+
+    var insertTop = "header\n" + base;
+    var insertBottom = base + "footer\n";
+    assertEquals(
+        "header\n" + base + "footer\n",
+        LineMerge.merge(base, insertTop, insertBottom).orElseThrow());
+    assertTrue(LineMerge.merge(base, base + "a\n", base + "b\n").isEmpty());
+    assertTrue(LineMerge.merge("", "a\n", "b\n").isEmpty());
+
+    var crlfBase = "a\r\nb\r\nc";
+    var crlfCur = "a1\r\nb\r\nc";
+    var crlfInc = "a\r\nb\r\nc1";
+    assertEquals("a1\r\nb\r\nc1", LineMerge.merge(crlfBase, crlfCur, crlfInc).orElseThrow());
+
+    var deleteLine1 = "line2\nline3\nline4\nline5\n";
+    var editLine3 = "line1\nline2\nline3-inc\nline4\nline5\n";
+    assertEquals(
+        "line2\nline3-inc\nline4\nline5\n",
+        LineMerge.merge(base, deleteLine1, editLine3).orElseThrow());
+    assertTrue(LineMerge.merge(base, deleteLine1, adjacent).isEmpty());
+  }
 }

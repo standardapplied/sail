@@ -48,6 +48,7 @@ final class KnowledgeService {
   private static final Set<String> ID_READ_QUERY =
       Set.of("start_line", "line_count", "include_deleted", "raw");
   private static final Set<String> DIFF_QUERY = Set.of("from", "to");
+  private static final Set<String> DELETE_QUERY = Set.of("expected_revision");
   private static final Set<String> WRITE_FIELDS =
       Set.of(
           "scope",
@@ -58,7 +59,8 @@ final class KnowledgeService {
           "old_text",
           "new_text",
           "summary",
-          "protected");
+          "protected",
+          "merge");
   private static final Set<String> APPEND_FIELDS =
       Set.of(
           "scope",
@@ -223,6 +225,7 @@ final class KnowledgeService {
     var path = KnowledgePath.validatePath(MessagingRequest.requireString(body, "path"));
     var expectedRev = KnowledgeRequests.resolveExpectedRevision(exchange, body);
     var protectedFlag = KnowledgeRequests.optionalBooleanField(body, "protected");
+    var merge = Boolean.TRUE.equals(KnowledgeRequests.optionalBooleanField(body, "merge"));
     KnowledgeRequests.requireWritableScope(stores, personId, scope, channelId);
     var isAdmin = KnowledgeRequests.isAdmin(stores, personId);
 
@@ -241,11 +244,14 @@ final class KnowledgeService {
                   MessagingRequest.optionalString(body, "summary"),
                   protectedFlag,
                   personId,
-                  isAdmin));
-      var response =
-          written.created()
-              ? ApiResponse.created(Map.of("file", written.file().toWire()))
-              : ApiResponse.ok(Map.of("file", written.file().toWire()));
+                  isAdmin,
+                  merge));
+      var payload = new LinkedHashMap<String, Object>();
+      payload.put("file", written.file().toWire());
+      if (written.merged()) {
+        payload.put("merged", true);
+      }
+      var response = written.created() ? ApiResponse.created(payload) : ApiResponse.ok(payload);
       return MessagingViews.at(response, written.seq());
     } catch (KnowledgeTypes.RevisionConflictException conflict) {
       return KnowledgeRequests.conflictResponse(conflict, stores.streamLog().position());
@@ -344,20 +350,26 @@ final class KnowledgeService {
   }
 
   ApiResponse deleteFile(String personId, HttpExchange exchange, Map<String, String> params) {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, DELETE_QUERY);
+    var expectedRev = KnowledgeRequests.optionalExpectedRevision(exchange, query);
     var cur =
         knowledge
             .findById(KnowledgeTypes.AccessContext.forPerson(personId), params.get("id"), false)
             .orElseThrow(MessagingNotFoundException::knowledgeFile);
     var isAdmin = KnowledgeRequests.isAdmin(stores, personId);
-    var deleted = knowledge.softDelete(cur.id(), personId, isAdmin);
-    return MessagingViews.positioned(
-        Map.of(
-            "id",
-            deleted.file().id(),
-            "deleted_at",
-            DateTimeUtils.format(deleted.file().deletedAt())),
-        deleted.seq());
+    try {
+      var deleted = knowledge.softDelete(cur.id(), expectedRev, personId, isAdmin);
+      return MessagingViews.positioned(
+          Map.of(
+              "id",
+              deleted.file().id(),
+              "deleted_at",
+              DateTimeUtils.format(deleted.file().deletedAt())),
+          deleted.seq());
+    } catch (KnowledgeTypes.RevisionConflictException conflict) {
+      return KnowledgeRequests.conflictResponse(conflict, stores.streamLog().position());
+    }
   }
 
   ApiResponse restoreFile(String personId, HttpExchange exchange, Map<String, String> params)

@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.LineMerge;
 import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -130,7 +131,15 @@ final class KnowledgeMutations {
               cur.effectiveProtected()
                   || KnowledgePath.isReservedProtected(targetPath)
                   || protectedFlag != null;
-          requireProtectedPermission(touchesProtected, mayModifyProtected, "modify");
+          KnowledgeSql.requireTxAccess(
+              db,
+              cur.scope(),
+              cur.channelId(),
+              cur.ownerId(),
+              actorId,
+              mayModifyProtected,
+              touchesProtected,
+              "modify");
           if (expectedRevision != null && cur.revision() != expectedRevision) {
             throw conflict(
                 "Knowledge file '" + cur.path() + "' is at revision " + cur.revision() + ".", cur);
@@ -166,11 +175,13 @@ final class KnowledgeMutations {
             syncFts(id, targetPath, blobs.text(cur.contentHash()));
           }
           var saved = loadById(id);
-          return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, false, now));
+          return new KnowledgeTypes.WriteResult(
+              saved, false, false, emitChanged(saved, false, now));
         });
   }
 
-  KnowledgeTypes.WriteResult softDelete(String id, String actorId, boolean mayModifyProtected) {
+  KnowledgeTypes.WriteResult softDelete(
+      String id, Integer expectedRevision, String actorId, boolean mayModifyProtected) {
     MessagingLimits.requirePersonId(actorId, "actor_id");
     return db.transaction(
         () -> {
@@ -179,7 +190,26 @@ final class KnowledgeMutations {
               findById(id)
                   .filter(f -> f.deletedAt() == null)
                   .orElseThrow(MessagingNotFoundException::knowledgeFile);
-          requireProtectedPermission(cur.effectiveProtected(), mayModifyProtected, "delete");
+          KnowledgeSql.requireTxAccess(
+              db,
+              cur.scope(),
+              cur.channelId(),
+              cur.ownerId(),
+              actorId,
+              mayModifyProtected,
+              cur.effectiveProtected(),
+              "delete");
+          if (expectedRevision != null && cur.revision() != expectedRevision) {
+            throw conflict(
+                "Knowledge file '"
+                    + cur.path()
+                    + "' is at revision "
+                    + cur.revision()
+                    + " (expected "
+                    + expectedRevision
+                    + ").",
+                cur);
+          }
           db.execute(
               "UPDATE knowledge_files SET deleted_at = ?2, updated_by = ?3, updated_at = ?2"
                   + " WHERE id = ?1",
@@ -188,7 +218,7 @@ final class KnowledgeMutations {
               actorId);
           deleteFts(id);
           var saved = loadById(id);
-          return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, true, now));
+          return new KnowledgeTypes.WriteResult(saved, false, false, emitChanged(saved, true, now));
         });
   }
 
@@ -230,7 +260,15 @@ final class KnowledgeMutations {
         KnowledgePath.isReservedProtected(path)
             || existingOpt.map(KnowledgeTypes.KnowledgeFile::effectiveProtected).orElse(false)
             || req.protectedFlag() != null;
-    requireProtectedPermission(touchesProtected, req.mayModifyProtected(), "modify");
+    KnowledgeSql.requireTxAccess(
+        db,
+        scope,
+        channelId,
+        ownerId,
+        req.actorId(),
+        req.mayModifyProtected(),
+        touchesProtected,
+        "modify");
 
     if (req.expectedRevision() == 0) {
       if (existingOpt.isPresent()) {
@@ -262,25 +300,33 @@ final class KnowledgeMutations {
           req.content(),
           now);
       var saved = loadById(id);
-      return new KnowledgeTypes.WriteResult(saved, true, emitChanged(saved, false, now));
+      return new KnowledgeTypes.WriteResult(saved, true, false, emitChanged(saved, false, now));
     }
     var cur = existingOpt.orElseThrow(MessagingNotFoundException::knowledgeFile);
+    var merged = false;
+    String nextContent;
     if (cur.revision() != req.expectedRevision()) {
-      throw conflict(
-          "Knowledge file '"
-              + path
-              + "' is at revision "
-              + cur.revision()
-              + " (expected "
-              + req.expectedRevision()
-              + ").",
-          cur);
+      var mergedOpt = tryMerge(req, cur, isSurgical);
+      if (mergedOpt.isEmpty()) {
+        throw conflict(
+            "Knowledge file '"
+                + path
+                + "' is at revision "
+                + cur.revision()
+                + " (expected "
+                + req.expectedRevision()
+                + ").",
+            cur);
+      }
+      nextContent = mergedOpt.get();
+      merged = true;
+    } else {
+      nextContent =
+          isSurgical
+              ? KnowledgeTextOps.applySurgicalEdit(
+                  blobs.text(cur.contentHash()), req.oldText(), req.newText())
+              : req.content();
     }
-    var nextContent =
-        isSurgical
-            ? KnowledgeTextOps.applySurgicalEdit(
-                blobs.text(cur.contentHash()), req.oldText(), req.newText())
-            : req.content();
     var bytes = KnowledgeTextOps.validateUtf8(nextContent);
     var hash = blobs.putText(nextContent);
     var nextProtected = req.protectedFlag() != null ? req.protectedFlag() : cur.isProtected();
@@ -297,7 +343,24 @@ final class KnowledgeMutations {
         nextContent,
         now);
     var saved = loadById(cur.id());
-    return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, false, now));
+    return new KnowledgeTypes.WriteResult(saved, false, merged, emitChanged(saved, false, now));
+  }
+
+  private Optional<String> tryMerge(
+      KnowledgeTypes.WriteRequest req, KnowledgeTypes.KnowledgeFile cur, boolean isSurgical) {
+    if (!req.merge() || isSurgical || req.expectedRevision() >= cur.revision()) {
+      return Optional.empty();
+    }
+    KnowledgeTextOps.validateUtf8(req.content());
+    var baseRev =
+        queries
+            .findRevision(cur.id(), req.expectedRevision())
+            .filter(rev -> blobs.has(rev.contentHash()));
+    if (baseRev.isEmpty()) {
+      return Optional.empty();
+    }
+    return LineMerge.merge(
+        blobs.text(baseRev.get().contentHash()), blobs.text(cur.contentHash()), req.content());
   }
 
   private KnowledgeTypes.AppendOutcome appendInTx(
@@ -313,23 +376,27 @@ final class KnowledgeMutations {
         byId
             ? findById(req.fileId().trim()).filter(f -> f.deletedAt() == null)
             : findActive(scope, channelId, ownerId, path);
-    if (existingOpt.isEmpty() && (byId || !req.createIfMissing())) {
+    if (byId && existingOpt.isEmpty()) {
       throw MessagingNotFoundException.knowledgeFile();
     }
+    var effectiveScope = byId ? existingOpt.get().scope() : scope;
+    var effectiveChannelId = byId ? existingOpt.get().channelId() : channelId;
+    var effectiveOwnerId = byId ? existingOpt.get().ownerId() : ownerId;
     var effectivePath = byId ? existingOpt.get().path() : path;
     var touchesProtected =
         KnowledgePath.isReservedProtected(effectivePath)
             || existingOpt.map(KnowledgeTypes.KnowledgeFile::effectiveProtected).orElse(false);
-    if (byId) {
-      KnowledgeSql.requireTxAccess(
-          db,
-          existingOpt.get(),
-          req.actorId(),
-          req.mayModifyProtected(),
-          touchesProtected,
-          "append to");
-    } else {
-      requireProtectedPermission(touchesProtected, req.mayModifyProtected(), "append to");
+    KnowledgeSql.requireTxAccess(
+        db,
+        effectiveScope,
+        effectiveChannelId,
+        effectiveOwnerId,
+        req.actorId(),
+        req.mayModifyProtected(),
+        touchesProtected,
+        "append to");
+    if (existingOpt.isEmpty() && !req.createIfMissing()) {
+      throw MessagingNotFoundException.knowledgeFile();
     }
 
     var currentText = existingOpt.map(f -> blobs.text(f.contentHash())).orElse("");
@@ -398,7 +465,14 @@ final class KnowledgeMutations {
     var now = clock.instant();
     var cur = findById(id).orElseThrow(MessagingNotFoundException::knowledgeFile);
     KnowledgeSql.requireTxAccess(
-        db, cur, actorId, mayModifyProtected, cur.effectiveProtected(), "restore");
+        db,
+        cur.scope(),
+        cur.channelId(),
+        cur.ownerId(),
+        actorId,
+        mayModifyProtected,
+        cur.effectiveProtected(),
+        "restore");
     if (targetRevision != null && cur.deletedAt() != null) {
       throw new MessagingConflictException(
           "Restore the deleted file from trash before reverting to an older revision.");
@@ -409,7 +483,7 @@ final class KnowledgeMutations {
     }
     if (targetRevision == null) {
       if (cur.deletedAt() == null) {
-        return new KnowledgeTypes.WriteResult(cur, false, streamLog.position());
+        return new KnowledgeTypes.WriteResult(cur, false, false, streamLog.position());
       }
       if (findActive(cur.scope(), cur.channelId(), cur.ownerId(), cur.path()).isPresent()) {
         throw new MessagingConflictException(
@@ -423,7 +497,7 @@ final class KnowledgeMutations {
           now);
       syncFts(id, cur.path(), blobs.text(cur.contentHash()));
       var saved = loadById(id);
-      return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, false, now));
+      return new KnowledgeTypes.WriteResult(saved, false, false, emitChanged(saved, false, now));
     }
     var rev =
         queries
@@ -443,15 +517,7 @@ final class KnowledgeMutations {
         content,
         now);
     var saved = loadById(id);
-    return new KnowledgeTypes.WriteResult(saved, false, emitChanged(saved, false, now));
-  }
-
-  private static void requireProtectedPermission(
-      boolean isProtected, boolean mayModifyProtected, String actionLabel) {
-    if (isProtected && !mayModifyProtected) {
-      throw new MessagingRefusedException(
-          "Only company admins may " + actionLabel + " protected knowledge files.");
-    }
+    return new KnowledgeTypes.WriteResult(saved, false, false, emitChanged(saved, false, now));
   }
 
   private static String metaChangeSummary(String oldPath, String newPath, Boolean protectedFlag) {

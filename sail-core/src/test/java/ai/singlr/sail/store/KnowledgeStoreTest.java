@@ -103,7 +103,8 @@ class KnowledgeStoreTest {
                 "Initial handbook",
                 null,
                 adaId,
-                true));
+                true,
+                false));
     assertTrue(created.created());
     assertEquals(1, created.file().revision());
     assertEquals("Ada Lovelace", created.file().createdByName());
@@ -129,6 +130,7 @@ class KnowledgeStoreTest {
                         "",
                         null,
                         bobId,
+                        false,
                         false)));
     assertEquals(1, dup.currentRevision());
 
@@ -148,6 +150,7 @@ class KnowledgeStoreTest {
                 "Update rule 1",
                 null,
                 bobId,
+                false,
                 false));
     assertFalse(edited.created());
     assertEquals(2, edited.file().revision());
@@ -171,7 +174,8 @@ class KnowledgeStoreTest {
                         "",
                         null,
                         adaId,
-                        true)));
+                        true,
+                        false)));
     assertEquals(2, stale.currentRevision());
     assertEquals(bobId, stale.updatedBy());
 
@@ -196,9 +200,11 @@ class KnowledgeStoreTest {
                     "",
                     null,
                     bobId,
+                    false,
                     false)));
     assertThrows(
-        MessagingRefusedException.class, () -> store.softDelete(created.file().id(), bobId, false));
+        MessagingRefusedException.class,
+        () -> store.softDelete(created.file().id(), null, bobId, false));
 
     // Revision history + blob GC retains ALL revision blobs!
     var revs = store.revisions(created.file().id());
@@ -298,7 +304,7 @@ class KnowledgeStoreTest {
     assertEquals(1, jsonlOk.appendedLines());
 
     // Soft-delete hides from active list & FTS, restore brings back
-    var deleted = store.softDelete(created.file().id(), adaId, true);
+    var deleted = store.softDelete(created.file().id(), null, adaId, true);
     assertNotNull(deleted.file().deletedAt());
     assertTrue(
         store
@@ -352,7 +358,8 @@ class KnowledgeStoreTest {
                 "",
                 null,
                 adaId,
-                true));
+                true,
+                false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.CHANNEL,
@@ -366,7 +373,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.CHANNEL,
@@ -380,7 +388,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.PERSON,
@@ -394,7 +403,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
 
     // Single-char and punctuation-only FTS queries return empty safely (no NPE).
     assertTrue(
@@ -490,7 +500,7 @@ class KnowledgeStoreTest {
 
     // VACUUM INTO safety (B2): delete an earlier row to force implicit rowid renumbering, then
     // VACUUM INTO a file DB and confirm FTS5 search still maps strictly to the right scope & file!
-    store.softDelete(f1.file().id(), adaId, true);
+    store.softDelete(f1.file().id(), null, adaId, true);
     db.execute("DELETE FROM knowledge_files WHERE id = ?1", f1.file().id());
     var copyPath = tempDir.resolve("vacuumed.db");
     db.execute("VACUUM INTO ?", copyPath.toString());
@@ -535,7 +545,8 @@ class KnowledgeStoreTest {
             "crlf",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -549,7 +560,8 @@ class KnowledgeStoreTest {
             "no-nl",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -563,7 +575,8 @@ class KnowledgeStoreTest {
             "empty",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -577,7 +590,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -591,7 +605,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -605,7 +620,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -619,7 +635,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -633,7 +650,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     var trashed =
         store.write(
             new KnowledgeTypes.WriteRequest(
@@ -648,8 +666,9 @@ class KnowledgeStoreTest {
                 "",
                 null,
                 adaId,
-                true));
-    store.softDelete(trashed.file().id(), adaId, true);
+                true,
+                false));
+    store.softDelete(trashed.file().id(), null, adaId, true);
 
     // Channel + secret channel + personal files for counts & visibility tests.
     store.write(
@@ -665,7 +684,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.CHANNEL,
@@ -679,7 +699,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.PERSON,
@@ -693,7 +714,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
 
     // Root level of company scope with limit=2: returns all 3 folders + first 2 immediate files.
     var page1 = tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "", 2, null);
@@ -886,7 +908,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -900,7 +923,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -914,7 +938,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -928,7 +953,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
 
     var emojiOne =
         tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "\uD83D\uDCC1", 20, null);
@@ -961,7 +987,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -975,7 +1002,8 @@ class KnowledgeStoreTest {
             "",
             null,
             adaId,
-            true));
+            true,
+            false));
     var docsProtected =
         tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "docs", 20, null);
     var sailSub =
@@ -1059,7 +1087,8 @@ class KnowledgeStoreTest {
                 "person init",
                 null,
                 adaId,
-                true));
+                true,
+                false));
     var fileId = created.file().id();
     store.write(
         new KnowledgeTypes.WriteRequest(
@@ -1074,7 +1103,8 @@ class KnowledgeStoreTest {
             "routine edit",
             null,
             "rtn_chief",
-            true));
+            true,
+            false));
     store.write(
         new KnowledgeTypes.WriteRequest(
             KnowledgePath.Scope.COMPANY,
@@ -1088,7 +1118,8 @@ class KnowledgeStoreTest {
             "claude edit",
             null,
             "claude-code",
-            true));
+            true,
+            false));
     var revs = store.revisions(fileId);
     assertEquals(3, revs.size());
     assertEquals("agent", revs.get(0).authorKind());
@@ -1113,7 +1144,7 @@ class KnowledgeStoreTest {
     assertEquals(4, restored.file().revision());
 
     // AC1: Trash restore also enforces expectedRevision.
-    store.softDelete(fileId, adaId, true);
+    store.softDelete(fileId, null, adaId, true);
     assertThrows(
         KnowledgeTypes.RevisionConflictException.class,
         () -> store.restore(fileId, null, 3, adaId, true));
@@ -1135,6 +1166,7 @@ class KnowledgeStoreTest {
                 "init",
                 null,
                 adaId,
+                false,
                 false));
     var csvId = csv.file().id();
     store.updateMeta(csvId, "tables/customers.csv", null, 1, adaId, false);
@@ -1152,6 +1184,7 @@ class KnowledgeStoreTest {
                 "decoy",
                 null,
                 adaId,
+                false,
                 false));
     var byIdOut =
         store.append(
@@ -1179,6 +1212,7 @@ class KnowledgeStoreTest {
               "",
               null,
               adaId,
+              false,
               false));
     }
     var treeP1 = tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 2, null);
@@ -1195,7 +1229,7 @@ class KnowledgeStoreTest {
     var flatCursor = flatP1.nextCursor().orElseThrow();
 
     // Soft-delete cur/b.md (the cursor file!) and verify both depth=1 and flat resume at cur/c.md.
-    store.softDelete(treeP1.files().get(1).id(), adaId, false);
+    store.softDelete(treeP1.files().get(1).id(), null, adaId, false);
     var treeP2AfterDelete =
         tree.listOneLevel(adaAccess, KnowledgePath.Scope.COMPANY, "", "cur/", 2, treeCursor);
     assertEquals(
@@ -1270,6 +1304,7 @@ class KnowledgeStoreTest {
                 "temp write",
                 null,
                 tempPerson.id(),
+                false,
                 false));
     store.write(
         new KnowledgeTypes.WriteRequest(
@@ -1284,6 +1319,7 @@ class KnowledgeStoreTest {
             "helios edit",
             null,
             "helios",
+            false,
             false));
     db.execute("DELETE FROM fdes WHERE id = ?1", tempPerson.id());
     var afterFdeDeleteRevs = store.revisions(tempCreated.file().id());
@@ -1291,5 +1327,519 @@ class KnowledgeStoreTest {
     assertEquals("Helios", afterFdeDeleteRevs.get(0).authorName());
     assertEquals("person", afterFdeDeleteRevs.get(1).authorKind());
     assertEquals(tempPerson.id(), afterFdeDeleteRevs.get(1).authorId());
+  }
+
+  @Test
+  void inTransactionToctouEnforcementBlocksNonMembersArchivedChannelsAndDemotedAdmins() {
+    var salesDoc =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.CHANNEL,
+                salesChannel,
+                "",
+                "team/plan.md",
+                0,
+                "v1\n",
+                null,
+                null,
+                "seed",
+                null,
+                adaId,
+                true,
+                false));
+    var secretDoc =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.CHANNEL,
+                secretChannel,
+                "",
+                "secret/plan.md",
+                0,
+                "top secret\n",
+                null,
+                null,
+                "seed",
+                null,
+                adaId,
+                true,
+                false));
+    var adaPrivate =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.PERSON,
+                "",
+                adaId,
+                "private.md",
+                0,
+                "mine\n",
+                null,
+                null,
+                "seed",
+                null,
+                adaId,
+                true,
+                false));
+    var policyDoc =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "policies/security.md",
+                0,
+                "strict\n",
+                null,
+                null,
+                "seed",
+                null,
+                adaId,
+                true,
+                false));
+
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    secretChannel,
+                    "",
+                    "secret/new.md",
+                    0,
+                    "leak\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    bobId,
+                    false,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.append(
+                new KnowledgeTypes.AppendRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    secretChannel,
+                    "",
+                    "secret/plan.md",
+                    "sneak\n",
+                    null,
+                    null,
+                    false,
+                    "",
+                    bobId,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.append(
+                KnowledgeTypes.AppendRequest.byId(
+                    secretDoc.file().id(), "sneak\n", null, null, "", bobId, false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.updateMeta(secretDoc.file().id(), "secret/renamed.md", null, 1, bobId, false));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.softDelete(secretDoc.file().id(), null, bobId, false));
+
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.PERSON,
+                    "",
+                    adaId,
+                    "private.md",
+                    1,
+                    "hijack\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    bobId,
+                    false,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.append(
+                new KnowledgeTypes.AppendRequest(
+                    KnowledgePath.Scope.PERSON,
+                    "",
+                    adaId,
+                    "private.md",
+                    "hijack\n",
+                    null,
+                    null,
+                    false,
+                    "",
+                    bobId,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.updateMeta(adaPrivate.file().id(), "stolen.md", null, 1, bobId, false));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.softDelete(adaPrivate.file().id(), null, bobId, false));
+
+    db.execute(
+        "UPDATE channel_members SET left_at = ?1 WHERE channel_id = ?2 AND member_id = ?3",
+        clock.get().toEpochMilli(),
+        salesChannel,
+        bobId);
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    salesChannel,
+                    "",
+                    "team/plan.md",
+                    1,
+                    "after-leave\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    bobId,
+                    false,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.append(
+                new KnowledgeTypes.AppendRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    salesChannel,
+                    "",
+                    "team/plan.md",
+                    "after-leave\n",
+                    null,
+                    null,
+                    false,
+                    "",
+                    bobId,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.updateMeta(salesDoc.file().id(), "team/plan2.md", null, 1, bobId, false));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.softDelete(salesDoc.file().id(), null, bobId, false));
+
+    db.execute(
+        "UPDATE channels SET archived_at = ?1 WHERE id = ?2",
+        clock.get().toEpochMilli(),
+        salesChannel);
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    salesChannel,
+                    "",
+                    "team/plan.md",
+                    1,
+                    "archived\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    adaId,
+                    true,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    salesChannel,
+                    "",
+                    "team/plan.md",
+                    1,
+                    "archived-agent\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    "claude-code",
+                    false,
+                    false)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () ->
+            store.append(
+                new KnowledgeTypes.AppendRequest(
+                    KnowledgePath.Scope.CHANNEL,
+                    salesChannel,
+                    "",
+                    "team/plan.md",
+                    "archived\n",
+                    null,
+                    null,
+                    false,
+                    "",
+                    adaId,
+                    true)));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.updateMeta(salesDoc.file().id(), "team/plan3.md", null, 1, adaId, true));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> store.softDelete(salesDoc.file().id(), null, adaId, true));
+
+    db.execute("UPDATE fdes SET role = 'member' WHERE id = ?1", adaId);
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "policies/security.md",
+                    1,
+                    "demoted\n",
+                    null,
+                    null,
+                    "",
+                    null,
+                    adaId,
+                    true,
+                    false)));
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            store.append(
+                new KnowledgeTypes.AppendRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "policies/security.md",
+                    "demoted\n",
+                    null,
+                    null,
+                    false,
+                    "",
+                    adaId,
+                    true)));
+    assertThrows(
+        MessagingRefusedException.class,
+        () ->
+            store.append(
+                KnowledgeTypes.AppendRequest.byId(
+                    policyDoc.file().id(), "demoted\n", null, null, "", adaId, true)));
+    assertThrows(
+        MessagingRefusedException.class,
+        () -> store.updateMeta(policyDoc.file().id(), null, false, 1, adaId, true));
+    assertThrows(
+        MessagingRefusedException.class,
+        () -> store.softDelete(policyDoc.file().id(), null, adaId, true));
+    assertThrows(
+        MessagingRefusedException.class,
+        () -> store.restore(policyDoc.file().id(), 1, 1, adaId, true));
+  }
+
+  @Test
+  void softDeleteExpectedRevisionCasAndOptInThreeWayMergeWorkSafely() {
+    var adaAccess = KnowledgeTypes.AccessContext.forPerson(adaId);
+    var base = "sec1\nkeep-a\nsec2\nkeep-b\nsec3\n";
+    var created =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "collab/notes.md",
+                0,
+                base,
+                null,
+                null,
+                "init",
+                null,
+                adaId,
+                true,
+                false));
+    var fileId = created.file().id();
+    assertFalse(created.merged());
+
+    var tipEdit =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "collab/notes.md",
+                1,
+                "sec1-ada\nkeep-a\nsec2\nkeep-b\nsec3\n",
+                null,
+                null,
+                "ada edits sec1",
+                null,
+                adaId,
+                true,
+                true));
+    assertFalse(tipEdit.merged());
+    assertEquals(2, tipEdit.file().revision());
+
+    var bobIncoming = "sec1\nkeep-a\nsec2\nkeep-b\nsec3-bob\n";
+    var defaultConflict =
+        assertThrows(
+            KnowledgeTypes.RevisionConflictException.class,
+            () ->
+                store.write(
+                    new KnowledgeTypes.WriteRequest(
+                        KnowledgePath.Scope.COMPANY,
+                        "",
+                        "",
+                        "collab/notes.md",
+                        1,
+                        bobIncoming,
+                        null,
+                        null,
+                        "no merge",
+                        null,
+                        bobId,
+                        false,
+                        false)));
+    assertEquals(2, defaultConflict.currentRevision());
+
+    assertThrows(
+        KnowledgeTypes.RevisionConflictException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "collab/notes.md",
+                    1,
+                    null,
+                    "sec3",
+                    "sec3-surgical",
+                    "surgical stale",
+                    null,
+                    bobId,
+                    false,
+                    true)));
+
+    assertThrows(
+        KnowledgeTypes.RevisionConflictException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "collab/notes.md",
+                    99,
+                    bobIncoming,
+                    null,
+                    null,
+                    "future rev",
+                    null,
+                    bobId,
+                    false,
+                    true)));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "collab/notes.md",
+                    1,
+                    "bad\0byte\n",
+                    null,
+                    null,
+                    "nul",
+                    null,
+                    bobId,
+                    false,
+                    true)));
+
+    var merged =
+        store.write(
+            new KnowledgeTypes.WriteRequest(
+                KnowledgePath.Scope.COMPANY,
+                "",
+                "",
+                "collab/notes.md",
+                1,
+                bobIncoming,
+                null,
+                null,
+                "bob merges sec3",
+                null,
+                bobId,
+                false,
+                true));
+    assertTrue(merged.merged());
+    assertFalse(merged.created());
+    assertEquals(3, merged.file().revision());
+    assertEquals(
+        "sec1-ada\nkeep-a\nsec2\nkeep-b\nsec3-bob\n",
+        store.readByIdRaw(adaAccess, fileId, false).orElseThrow().content());
+
+    var overlap =
+        assertThrows(
+            KnowledgeTypes.RevisionConflictException.class,
+            () ->
+                store.write(
+                    new KnowledgeTypes.WriteRequest(
+                        KnowledgePath.Scope.COMPANY,
+                        "",
+                        "",
+                        "collab/notes.md",
+                        1,
+                        "sec1-bob-clash\nkeep-a\nsec2\nkeep-b\nsec3\n",
+                        null,
+                        null,
+                        "overlap",
+                        null,
+                        bobId,
+                        false,
+                        true)));
+    assertEquals(3, overlap.currentRevision());
+
+    db.execute("DELETE FROM knowledge_revisions WHERE file_id = ?1 AND revision = 1", fileId);
+    assertThrows(
+        KnowledgeTypes.RevisionConflictException.class,
+        () ->
+            store.write(
+                new KnowledgeTypes.WriteRequest(
+                    KnowledgePath.Scope.COMPANY,
+                    "",
+                    "",
+                    "collab/notes.md",
+                    1,
+                    "sec1\nkeep-a\nsec2-pruned\nkeep-b\nsec3\n",
+                    null,
+                    null,
+                    "pruned base",
+                    null,
+                    bobId,
+                    false,
+                    true)));
+
+    var deleteConflict =
+        assertThrows(
+            KnowledgeTypes.RevisionConflictException.class,
+            () -> store.softDelete(fileId, 2, adaId, true));
+    assertEquals(3, deleteConflict.currentRevision());
+    assertEquals(bobId, deleteConflict.updatedBy());
+    assertTrue(store.findById(adaAccess, fileId, false).isPresent());
+
+    var deleted = store.softDelete(fileId, 3, adaId, true);
+    assertNotNull(deleted.file().deletedAt());
+    assertFalse(deleted.merged());
   }
 }

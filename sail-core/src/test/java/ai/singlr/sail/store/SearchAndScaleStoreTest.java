@@ -647,7 +647,8 @@ class SearchAndScaleStoreTest {
               "company",
               null,
               ada,
-              true));
+              true,
+              false));
       knowledge.write(
           new KnowledgeTypes.WriteRequest(
               KnowledgePath.Scope.CHANNEL,
@@ -661,6 +662,7 @@ class SearchAndScaleStoreTest {
               "sales",
               null,
               bob,
+              false,
               false));
       knowledge.write(
           new KnowledgeTypes.WriteRequest(
@@ -675,7 +677,8 @@ class SearchAndScaleStoreTest {
               "secret",
               null,
               ada,
-              true));
+              true,
+              false));
       knowledge.write(
           new KnowledgeTypes.WriteRequest(
               KnowledgePath.Scope.PERSON,
@@ -689,7 +692,8 @@ class SearchAndScaleStoreTest {
               "ada",
               null,
               ada,
-              true));
+              true,
+              false));
       var deleted =
           knowledge.write(
               new KnowledgeTypes.WriteRequest(
@@ -704,8 +708,9 @@ class SearchAndScaleStoreTest {
                   "del",
                   null,
                   ada,
-                  true));
-      knowledge.softDelete(deleted.file().id(), ada, true);
+                  true,
+                  false));
+      knowledge.softDelete(deleted.file().id(), null, ada, true);
 
       // Bob sees company + sales ONLY (never secret channel, Ada's person scope, or trashed).
       var bobAll =

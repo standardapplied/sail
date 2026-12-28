@@ -629,8 +629,9 @@ final class MainLoopLiveWiringTest {
                   "",
                   null,
                   world.adaId,
-                  true));
-      knowledge.softDelete(oldFile.file().id(), world.adaId, true);
+                  true,
+                  false));
+      knowledge.softDelete(oldFile.file().id(), null, world.adaId, true);
 
       // File 2 trashed 5 days before boot -> retained on boot, purged after clock advances 26 days.
       now.set(Instant.parse("2026-11-26T00:00:00Z"));
@@ -648,8 +649,9 @@ final class MainLoopLiveWiringTest {
                   "",
                   null,
                   world.adaId,
-                  true));
-      knowledge.softDelete(recentFile.file().id(), world.adaId, true);
+                  true,
+                  false));
+      knowledge.softDelete(recentFile.file().id(), null, world.adaId, true);
 
       // Boot at Dec 1 with a fast 25ms periodic interval for deterministic testing.
       now.set(Instant.parse("2026-12-01T00:00:00Z"));

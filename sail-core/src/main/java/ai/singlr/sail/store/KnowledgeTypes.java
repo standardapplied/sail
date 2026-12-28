@@ -265,10 +265,11 @@ public final class KnowledgeTypes {
       String summary,
       Boolean protectedFlag,
       String actorId,
-      boolean mayModifyProtected) {}
+      boolean mayModifyProtected,
+      boolean merge) {}
 
   /** Outcome of a create or update operation. */
-  public record WriteResult(KnowledgeFile file, boolean created, long seq) {}
+  public record WriteResult(KnowledgeFile file, boolean created, boolean merged, long seq) {}
 
   /** Input for atomic concurrent-safe append (by path or by immutable {@code fileId}). */
   public record AppendRequest(
