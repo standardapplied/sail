@@ -12,14 +12,15 @@ public struct Keyboard: Equatable, Sendable {
     public private(set) var free = false
     /// The keyboard is this client's.
     public private(set) var yours = false
-    /// The session's opener, once known: a free keyboard is said only to someone else, since the
-    /// opener's typing takes it.
-    public var opener: String?
+    /// Whether a keyboard no one holds is said: on a runner, where whoever watches may not be the session's opener (whose first
+    /// key takes it, and the words go); never of this Mac's own sessions, which are the person's alone.
+    private let saysFree: Bool
     /// The device this client runs on, which the words name.
     private let device: Device
 
-    public init(on device: Device) {
+    public init(on device: Device, saysFree: Bool = false) {
         self.device = device
+        self.saysFree = saysFree
     }
 
     /// The host said `writer` holds the keyboard, `yours` when it is this client; `me` is the person
@@ -31,23 +32,11 @@ public struct Keyboard: Equatable, Sendable {
         self.yours = yours
     }
 
-    /// Who opened the session could not be learned (its listing refused, or not naming it): a free
-    /// keyboard is said anyway, since silence is the worse answer, and if this client is the opener
-    /// after all its first key takes the keyboard and the words go.
-    public mutating func openerNotLearned() {
-        opener = ""
-    }
-
-    /// The keyboard is free and who opened the session is not known yet: ask it.
-    public var needsOpener: Bool {
-        free && opener == nil
-    }
-
     /// What the pane says while the keyboard is elsewhere: where it went when this person took it
     /// (the host tells only that it is them, not which window or device), and who has it when someone
     /// else did.
     public var said: String? {
-        guard let elsewhere else { return free && opener.map { $0 != me } == true ? "No one holds the keyboard." : nil }
+        guard let elsewhere else { return free && saysFree ? "No one holds the keyboard." : nil }
         guard elsewhere != me else { return "Typing here is paused: you took the keyboard \(device.elsewhere)." }
         return "Typing here is paused: the keyboard is with \(elsewhere) now."
     }

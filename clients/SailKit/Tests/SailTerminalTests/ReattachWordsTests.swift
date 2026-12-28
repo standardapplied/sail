@@ -55,30 +55,20 @@ import Testing
         #expect(Keyboard.take == "Take keyboard" && Keyboard.notConnected.hasPrefix("This terminal is not connected"))
     }
 
-    /// A keyboard no one holds is said only to someone other than the session's opener (an admin
-    /// watching), with Take Keyboard; the opener is told nothing, since typing takes it. Until the
-    /// opener is known, nothing is said and it is asked for.
-    @Test func aFreeKeyboardIsSaidOnlyToSomeoneOtherThanItsOpener() {
-        var admin = Keyboard(on: .mac)
-        admin.writerChanged(to: "uday", yours: false, me: "ana")
-        admin.writerChanged(to: "", yours: false, me: "ana")
-        #expect(admin.said == nil && admin.needsOpener, "the opener is not known yet")
-        admin.opener = "uday"
-        #expect(admin.said == "No one holds the keyboard." && !admin.needsOpener)
-        #expect(admin.stillRunning("harbor · dock") == nil)
-        admin.writerChanged(to: "ana", yours: true, me: "ana")
-        #expect(admin.said == nil, "taken")
+    /// A keyboard no one holds is said on a runner, from its first free, with Take Keyboard (whoever watches may not be its opener,
+    /// and if they are their first key takes it and the words go); never of this Mac's own sessions.
+    @Test func aFreeKeyboardIsSaidOnARunnerFromItsFirstFree() {
+        var runner = Keyboard(on: .mac, saysFree: true)
+        runner.writerChanged(to: "", yours: false, me: "ana")
+        #expect(runner.said == "No one holds the keyboard.", "the first free is said")
+        #expect(runner.stillRunning("harbor · dock") == nil)
+        runner.writerChanged(to: "ana", yours: true, me: "ana")
+        #expect(runner.said == nil, "taken")
+        runner.writerChanged(to: "", yours: false, me: "ana")
+        #expect(runner.said == "No one holds the keyboard.", "free again, said again")
 
-        var unknown = Keyboard(on: .mac)
-        unknown.writerChanged(to: "", yours: false, me: "uday")
-        unknown.openerNotLearned()
-        #expect(unknown.said == "No one holds the keyboard." && !unknown.needsOpener, "an opener that cannot be learned is never silence")
-        unknown.writerChanged(to: "uday", yours: true, me: "uday")
-        #expect(unknown.said == nil, "the opener's first key took it")
-
-        var opener = Keyboard(on: .mac)
-        opener.opener = "uday"
-        opener.writerChanged(to: "", yours: false, me: "uday")
-        #expect(opener.said == nil && !opener.needsOpener, "the opener's typing takes it")
+        var local = Keyboard(on: .mac)
+        local.writerChanged(to: "", yours: false, me: "uday")
+        #expect(local.said == nil && local.free, "this Mac's own session says nothing of a free keyboard")
     }
 }
