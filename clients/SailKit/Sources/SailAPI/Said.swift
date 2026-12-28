@@ -18,6 +18,7 @@ public enum Said {
         switch command.verb {
         case "git login": return "An admin stores it on the runner for now."
         case "fde update": return "An admin sets it on main for now."
+        case "project workspace delete" where command.args.contains("--force"): return "Ask an admin to delete it."
         default: return nil
         }
     }
