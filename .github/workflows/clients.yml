@@ -404,7 +404,7 @@ jobs:
     # On `host`'s success, said outright: a job that only needs another is skipped when any job
     # behind that one was, and `host-build` is skipped whenever the cache holds the binary.
     if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release && needs.host.result == 'success' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       actions: write
@@ -416,7 +416,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       # The runner's image, cores and memory beside the toolchain, so the log says what it ran on.
       - name: Swift
@@ -517,7 +517,7 @@ jobs:
     name: SailKit on iOS
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     defaults:
       run:
@@ -526,7 +526,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: The iPhone simulator
         run: |
@@ -575,7 +575,7 @@ jobs:
     name: SailPhone on iOS
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 45
     defaults:
       run:
@@ -584,7 +584,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: The iPhone and iPad simulators
         run: |
@@ -805,7 +805,7 @@ jobs:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       actions: write
@@ -824,7 +824,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: A Metal device
         run: |
@@ -921,7 +921,7 @@ jobs:
     name: SailApp drive (${{ matrix.part }})
     needs: [changes, host]
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.host.result == 'success' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       actions: write
@@ -939,7 +939,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       # A release ships only a signed, notarized app: without the secrets it fails here, before
       # anything is built, rather than publish an unsigned one.
@@ -1132,7 +1132,7 @@ jobs:
     # In a release the host job does not run (the release built its darwin sail), so the app runs
     # on its own condition rather than on the host's success.
     if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.run-shipped == 'true' && needs.host.result == 'success')) }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 45
     # actions: read, to download the app's zip from the artifact service by its id.
     permissions:
@@ -1155,7 +1155,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       # A release ships only a signed, notarized app: without the secrets it fails here, before
       # anything is built, rather than publish an unsigned one.
