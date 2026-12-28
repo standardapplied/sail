@@ -4,6 +4,7 @@ import SailPanels
 import SailPhoneAgents
 import SailPhoneChannels
 import SailPhoneConfigure
+import SailPhoneConnectors
 import SailPhoneComposition
 import SailPhoneComputer
 import SailPhoneComputerDemo
@@ -120,6 +121,26 @@ import SailTouchChat
 ///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none; with neither (or any
 ///                                 other word), the day's spend as the server recorded it
 ///     -configure-find TEXT        Skills opens with TEXT in its find field
+///     -place configure:connector:ID   a connector's page over Connectors (con_demo_1 Google Workspace whose sign-in ended,
+///                                 con_demo_2 Stripe, con_demo_5 Linear MCP, con_demo_mine_1 the person's GitHub, ``DemoConnectors``);
+///                                 configure:edit-connector:ID its form over it; configure:catalog the catalog over Connectors;
+///                                 configure:add:PLUGIN a new connector of a plugin over the catalog (google-workspace,
+///                                 microsoft-365 whose OAuth app is not set up, github, custom-mcp, custom-http-api);
+///                                 configure:oauth-app:PROVIDER an OAuth app's page; configure:runner:ID a machine's page over Compute
+///                                 (local, run_demo_1, run_demo_4 the person's Mac); configure:enroll Enroll over Compute
+///     -connector-pick TOOL        a connector's page opens its tool's pick (gmail.draft)
+///     -connector-test             a connector's page tests it as it shows
+///     -connector-delete           a connector's page asks to delete it as it shows
+///     -connector-sign-in          a connector's page, or a new OAuth connector's, starts its sign-in as it shows
+///     -connector-typed TEXT       a new connector's form opens with TEXT as its name (and an address or a host where it needs one)
+///     -enroll NAME                Enroll enrolls a Mac named NAME as it shows, for the token's sheet; -enroll-cloud a cloud server
+///     -runner-revoke              a machine's page asks to revoke it as it shows
+///     -fake-connectors-refuse not-configured|state-expired|provider-refused|not-admin   what the demo server refuses of a sign-in
+///                                 or an enrolment
+///     -fake-connector-test ok|failed   how a test of a connector answers (default ok)
+///     -fake-oauth-apps none       the server holds no OAuth app
+///     -fake-sign-in-end code|access_denied|cancel   how the demo's sign-in page ends: sends a code back (default), the provider
+///                                 refuses, or the person puts it away
 ///     -configure-pause-all        Configure holds every agent as it shows (with -fake-agents pause-fails, refused)
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
@@ -250,6 +271,12 @@ public struct DemoLaunch: Equatable, Sendable {
     public var spend = DemoFoundations.Spend.recorded
     /// `-fake-personal-skills none`: the person has no skills of their own.
     public var personalSkills = true
+    /// `-fake-connectors-refuse`, `-fake-connector-test`, `-fake-oauth-apps`, `-fake-sign-in-end`: what the demo server refuses of
+    /// connectors and machines, how a test answers, whether it holds an OAuth app, and how the demo's sign-in page ends.
+    public var connectorsRefuse: DemoConnectors.Refusal?
+    public var connectorTest = DemoConnectors.Test.ok
+    public var oauthApps = true
+    public var signInEnd = DemoSignInPresenter.End.code
     /// `-sandbox`, `-files`: the demo thread's sandbox and how its files answer.
     public var sandbox = DemoComputer.Mode.running
     public var files = DemoFilesDoor.Mode.ok
@@ -362,6 +389,18 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-personal-skills": personalSkills = arguments.next() != "none"
             case "-configure-find": app.configure.finding = arguments.next()
             case "-configure-pause-all": app.configure.pausesAll = true
+            case "-connector-pick": app.connectors.picking = arguments.next()
+            case "-connector-test": app.connectors.tests = true
+            case "-connector-delete": app.connectors.asksDelete = true
+            case "-connector-sign-in": app.connectors.signsIn = true
+            case "-connector-typed": app.connectors.typed = arguments.next()
+            case "-enroll": app.connectors.enrolls = arguments.next()
+            case "-enroll-cloud": app.connectors.enrollsCloud = true
+            case "-runner-revoke": app.connectors.asksRevoke = true
+            case "-fake-connectors-refuse": connectorsRefuse = arguments.next().flatMap(DemoConnectors.Refusal.init(rawValue:))
+            case "-fake-connector-test": connectorTest = arguments.next().flatMap(DemoConnectors.Test.init(rawValue:)) ?? .ok
+            case "-fake-oauth-apps": oauthApps = arguments.next() != "none"
+            case "-fake-sign-in-end": signInEnd = arguments.next().flatMap(DemoSignInPresenter.End.init(rawValue:)) ?? .code
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true
@@ -607,13 +646,35 @@ public struct DemoLaunch: Equatable, Sendable {
         return .agent(known[name] ?? name)
     }
 
-    /// `configure`, or `configure:PAGE` a page of it over Configure, or `configure:skill:ID` a skill's page over Skills.
+    /// `configure`, or `configure:PAGE` a page of it over Configure, or `configure:skill:ID` a skill's page over Skills, or a page of a
+    /// connector or a machine (``connectorPlace(_:)``).
     private static func configure(_ page: String) -> PhoneLaunch.Place? {
         let skill = ":skill:"
         if page.hasPrefix(skill) { return .over(.configure(.skills), .configure(.skill(String(page.dropFirst(skill.count))))) }
+        if let place = connectorPlace(page) { return place }
         let pages: [String: ConfigurePlace] = ["": .home, ":compute": .compute, ":skills": .skills, ":connectors": .connectors]
         guard let place = pages[page] else { return nil }
         return place == .home ? .destination(.configure(.home)) : .over(.configure(.home), .configure(place))
+    }
+
+    /// `configure:connector:ID`, `:edit-connector:ID`, `:catalog`, `:add:PLUGIN`, `:oauth-app:PROVIDER`, `:runner:ID`, `:enroll`: each over
+    /// the pages it is reached through.
+    private static func connectorPlace(_ page: String) -> PhoneLaunch.Place? {
+        let parts = page.split(separator: ":", maxSplits: 1).map(String.init)
+        let home = PhoneDestination.configure(.home)
+        let connectors = PhoneDestination.configure(.connectors)
+        let compute = PhoneDestination.configure(.compute)
+        let arg = parts.count > 1 ? parts[1] : ""
+        switch parts.first {
+        case "connector": return .pages(home, [connectors, .configure(.connector(arg))])
+        case "edit-connector": return .pages(home, [connectors, .configure(.connector(arg)), .configure(.editConnector(arg))])
+        case "catalog": return .pages(home, [connectors, .configure(.catalog)])
+        case "add": return .pages(home, [connectors, .configure(.catalog), .configure(.addConnector(arg))])
+        case "oauth-app": return .pages(home, [connectors, .configure(.catalog), .configure(.oauthApp(arg))])
+        case "runner": return .pages(home, [compute, .configure(.runner(arg))])
+        case "enroll": return .pages(home, [compute, .configure(.enroll)])
+        default: return nil
+        }
     }
 
     /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
@@ -645,6 +706,7 @@ public struct DemoLaunch: Equatable, Sendable {
             HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
+        scripts.append(DemoConnectors(mode: foundations, refusal: connectorsRefuse, test: connectorTest, oauthApps: oauthApps))
         scripts.append(DemoFoundations(mode: foundations, personal: personalSkills, environment: environments, spend: spend))
         scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
@@ -666,6 +728,10 @@ public struct DemoLaunch: Equatable, Sendable {
         guard fake else { return PhoneComposition(environment: environment(), launch: app) }
         let files = files
         let lost = terminalsLost
-        return PhoneComposition(environment: environment(), launch: app, terminalLinks: { _ in DemoTerminalLinks(lost: lost) }, filesDoor: { _ in DemoFilesDoor(mode: files) })
+        let end = signInEnd
+        return PhoneComposition(
+            environment: environment(), launch: app, terminalLinks: { _ in DemoTerminalLinks(lost: lost) }, filesDoor: { _ in DemoFilesDoor(mode: files) },
+            signInPresenter: { DemoSignInPresenter(end: end) }
+        )
     }
 }

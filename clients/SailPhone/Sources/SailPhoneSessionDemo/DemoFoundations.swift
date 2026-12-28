@@ -2,12 +2,11 @@ import Foundation
 import SailAPI
 
 /// The demo server's foundations, for frames of Configure, its pages and a channel's Environment (`-fake-foundations MODE`,
-/// `-fake-personal-skills none`, `-fake-environment MODE`): the company's machines (`GET /v1/runners`), skills (`GET /v1/skills`)
-/// and the person's own (`GET /v1/me/skills`) and connectors (`GET /v1/connectors`), the day's spend on the person's server, and
-/// every channel's Environment, in the shapes the server's goldens record (`runners`, `runners-draining`, `skills`, `me-skills`,
-/// `connectors-list`, `me-server-paused-and-spend`, `environment`,
+/// `-fake-personal-skills none`, `-fake-environment MODE`): the company's skills (`GET /v1/skills`) and the person's own
+/// (`GET /v1/me/skills`), the day's spend on the person's server, and every channel's Environment, in the shapes the server's goldens
+/// record (`skills`, `me-skills`, `me-server-paused-and-spend`, `environment`,
 /// `stream-environment-changed-building`, `stream-environment-changed-editing`, `environment-not-set-up`), its names and numbers
-/// plainly made up.
+/// plainly made up. The machines and the connectors are ``DemoConnectors``'.
 public struct DemoFoundations: DemoScript {
     /// What the lists hold: a company's worth; none; refused; never answered.
     public enum Mode: String, Sendable {
@@ -52,14 +51,10 @@ public struct DemoFoundations: DemoScript {
         switch parts {
         case ["v1", "me"] where spend != .recorded:
             return try? spending(goldens)
-        case ["v1", "runners"]:
-            return await list { Runners(runners: mode == .empty ? [] : Self.runners) }
         case ["v1", "skills"]:
             return await list { Skills(skills: mode == .empty ? [] : Self.skills) }
         case ["v1", "me", "skills"]:
             return await list { Skills(skills: mode == .empty || !personal ? [] : Self.personalSkills) }
-        case ["v1", "connectors"]:
-            return await list { Connectors(connectors: mode == .empty ? [] : Self.connectors) }
         case let route where route.count == 4 && route[1] == "channels" && route[3] == "environment":
             return await environment(of: route[2], goldens: goldens)
         default:
@@ -134,13 +129,6 @@ public struct DemoFoundations: DemoScript {
         return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": "1"], body: bytes)
     }
 
-    static let runners = [
-        CompanyRunner(id: "run_demo_1", name: "cloud-eu-1", kind: .known(.cloud), status: .known(.online), activeComputers: 6, maxComputers: 16, os: "linux", arch: "amd64"),
-        CompanyRunner(id: "run_demo_2", name: "cloud-us-2", kind: .known(.cloud), status: .known(.online), activeComputers: 2, maxComputers: 16, os: "linux", arch: "arm64"),
-        CompanyRunner(id: "run_demo_3", name: "cloud-us-3", kind: .known(.cloud), status: .known(.draining), activeComputers: 1, maxComputers: 8, os: "linux", arch: "amd64"),
-        CompanyRunner(id: "run_demo_4", name: "uday-macbook", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, os: "macos", arch: "arm64"),
-    ]
-
     static let skills = [
         Skill(id: "skill_demo_1", slug: "office-documents", name: "Office documents", description: "Word, Excel and PowerPoint files", autoAttach: true, content: """
         # Office documents
@@ -166,21 +154,7 @@ public struct DemoFoundations: DemoScript {
         Skill(id: "skill_demo_mine_2", slug: "standup-notes", name: "Standup notes", description: "Yesterday, today, blocked", autoAttach: false, content: "# Standup notes", version: 1),
     ]
 
-    /// The company's connectors and those of two of the person's channels, one waiting for a sign-in again.
-    static let connectors = [
-        Connector(id: "con_demo_1", slug: "google", name: "Google Workspace", provider: .known(.googleWorkspace), scope: .known(.company), status: .known(.connected)),
-        Connector(id: "con_demo_2", slug: "stripe", name: "Stripe", provider: .known(.httpAPI), scope: .known(.company), status: .known(.connected)),
-        Connector(
-            id: "con_demo_3", slug: "pricing", name: "Pricing API", provider: .known(.httpAPI), scope: .known(.channel), channelID: DemoCompany.recordedChannel,
-            status: .known(.connected)
-        ),
-        Connector(
-            id: "con_demo_4", slug: "sharepoint", name: "Ops SharePoint", provider: .known(.microsoft365), scope: .known(.channel), channelID: DemoCompany.id(0),
-            status: .known(.needsReauth)
-        ),
-    ]
-
-    private static func json(_ value: some Encodable) -> HTTPResponse {
+    static func json(_ value: some Encodable) -> HTTPResponse {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         encoder.dateEncodingStrategy = .custom { date, encoder in
@@ -191,7 +165,7 @@ public struct DemoFoundations: DemoScript {
         return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": "1"], body: body)
     }
 
-    private static func refused(_ status: Int, code: String, _ message: String) -> HTTPResponse {
+    static func refused(_ status: Int, code: String, _ message: String) -> HTTPResponse {
         let body = #"{"error":{"code":"\#(code)","field_errors":[],"message":"\#(message)"},"schema_version":1}"#
         return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: Data(body.utf8))
     }
