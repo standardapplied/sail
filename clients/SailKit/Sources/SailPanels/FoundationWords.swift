@@ -6,12 +6,13 @@ import SailAPI
 public enum FoundationWords {
     public static let configure = "Configure", company = "Company", agents = "Agents"
     public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment", environments = "Environments"
-    public static let cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
+    public static let server = "Server", cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
     public static let yours = "Yours", channels = "Channels"
     /// What a page lists, as its loader and its failure name them: "Reading the machines", "Sail can’t read the connectors."
     public static let machines = "machines"
     /// The lists a page draws two of, as its quiet line names one that could not be read.
     public static let companySkills = "the company’s skills", yourSkills = "your skills"
+    public static let companyConnectors = "the company’s connectors", yourConnectors = "your connectors"
     public static let auto = "Auto", everyChannel = "Every channel takes it"
     public static let overHTTP = "MCP, over HTTP"
     public static let httpAPI = "An API, over HTTP", googleWorkspace = "Google Workspace", microsoft365 = "Microsoft 365"

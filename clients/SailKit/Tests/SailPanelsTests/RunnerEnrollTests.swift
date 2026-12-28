@@ -1,0 +1,97 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+import SailPanels
+import SailSession
+import Testing
+
+private let admin = AgentsStanding(admin: true, writes: true)
+private let member = AgentsStanding(admin: false, writes: true)
+private let bob = "fde_00000000000000000000000000000002"
+
+/// Enrolling a machine (its token shown once, then held nowhere) and a machine's page with Revoke: never the server itself, never
+/// another person's Mac, a cloud server an admin's.
+@Suite struct RunnerEnrollTests {
+    private func enrolled(_ name: String) throws -> RunnerEnrolled {
+        try ConfigurePanelModelTests.read(try .enrollRunner(RunnerEnroll(name: "m", kind: .mac)), name)
+    }
+
+    private func runners() throws -> [CompanyRunner] {
+        let local = try ConfigurePanelModelTests.read(.runners, "runners-with-local").runners
+        let recorded = try ConfigurePanelModelTests.read(.runners, "runners").runners
+        return local + recorded
+    }
+
+    @Test func aMemberEnrollsAMacAndAnAdminACloudServerToo() {
+        #expect(RunnerEnrollDraft(standing: member).offered == [.mac])
+        #expect(RunnerEnrollDraft(standing: admin).offered == [.mac, .cloud])
+        #expect(RunnerEnrollDraft(standing: AgentsStanding(admin: true, writes: false)).offered.isEmpty)
+        var draft = RunnerEnrollDraft(standing: member)
+        draft.kind = .cloud
+        draft.name = "eu"
+        let sent = draft.enroll()
+        #expect(!draft.allowed && !draft.enrolls && sent == nil)
+        #expect(RunnerEnrollDraft.title(.cloud) == "A cloud server" && RunnerEnrollDraft.title(.mac) == "A Mac")
+        #expect(RunnerEnrollDraft.said(.mac) == ConnectorWords.enrollMacSaid && RunnerEnrollDraft.said(.cloud) == ConnectorWords.enrollCloudSaid)
+        #expect(RunnerEnrollDraft.said(.local) == "This server" && RunnerEnrollDraft.title(.local) == "This server")
+    }
+
+    @Test func anEnrolmentSendsItsNameAndKindAndHandsTheTokenToItsSheetAlone() throws {
+        var draft = RunnerEnrollDraft(standing: admin)
+        #expect(!draft.enrolls && !draft.holdsUnsaved)
+        draft.kind = .cloud
+        draft.name = "  hetzner-eu-2 "
+        #expect(draft.holdsUnsaved)
+        let sent = draft.enroll(), twice = draft.enroll()
+        #expect(sent == RunnerEnroll(name: "hetzner-eu-2", kind: .cloud))
+        #expect(draft.step == .enrolling && twice == nil, "one at a time")
+        let shown = try #require(draft.enrolled(.success(try enrolled("runner-enrolled-cloud"))))
+        #expect(shown.name == "hetzner-eu-2" && shown.token.hasPrefix("sail_run_") && shown.connectURL == "wss://sail.example.com/v1/runner/connect")
+        #expect(shown.use == ConnectorWords.tokenUse && draft.name.isEmpty && draft.step == .editing)
+        #expect(!String(reflecting: draft).contains(shown.token), "the form keeps no token")
+        #expect(!String(describing: shown).contains(shown.token) && !String(reflecting: shown).contains(shown.token))
+        var noAddress = try enrolled("runner-enrolled-mac")
+        noAddress = RunnerEnrolled(runner: noAddress.runner, runnerToken: noAddress.runnerToken, connectURL: "")
+        #expect(RunnerTokenShown(noAddress).connectURL == nil && RunnerTokenShown(noAddress).use == ConnectorWords.tokenUseNoAddress)
+    }
+
+    @Test func aRefusedEnrolmentIsTheServersWordsAndTheNameStays() {
+        var draft = RunnerEnrollDraft(standing: admin)
+        draft.kind = .cloud
+        draft.name = "unauthorized-cloud"
+        _ = draft.enroll()
+        let shown = draft.enrolled(.failure(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people."))))
+        #expect(shown == nil && draft.refusal == "Only an admin may manage people." && draft.name == "unauthorized-cloud")
+        draft.name = "other"
+        #expect(draft.refusal == nil, "typing lets the refusal go")
+    }
+
+    @Test func theServerItselfIsNeverRevokedNorAnotherPersonsMac() throws {
+        let list = try runners()
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let local = RunnerPageModel("local", read: .read(list), standing: admin, me: bob, now: now)
+        #expect(local.state == .shown && local.kind == "This server" && !local.revocable)
+        #expect(local.facts.map(\.title) == ["Status", "Sandboxes", "System"] && local.facts.map(\.value) == ["Online", "0 of 16 sandboxes running", "linux amd64"])
+        let cloud = RunnerPageModel("run_00000000000070008000000000000001", read: .read(list), standing: admin, me: bob, revoking: true, now: now)
+        #expect(cloud.kind == "Cloud server" && cloud.revocable && cloud.revoking && cloud.revokeAsk == "Revoke cloud-eu-1?")
+        #expect(!RunnerPageModel("run_00000000000070008000000000000001", read: .read(list), standing: member, me: bob, now: now).revocable, "a cloud server is an admin's")
+        let adasMac = "run_00000000000070008000000000000002"
+        #expect(RunnerPageModel(adasMac, read: .read(list), standing: admin, me: "fde_00000000000000000000000000000001", now: now).revocable)
+        let notMine = RunnerPageModel(adasMac, read: .read(list), standing: admin, me: bob, refusal: "No.", now: now)
+        #expect(notMine.kind == "Your Mac" && !notMine.revocable && notMine.refusal == nil, "another person's Mac, even to an admin")
+    }
+
+    @Test func itIsReadFailedOrGoneAndSaysWhenLastHeardFrom() throws {
+        #expect(RunnerPageModel("x", read: nil, standing: admin, me: nil, now: .now).state == .reading)
+        let failed = SailError.unreachable("down")
+        #expect(RunnerPageModel("x", read: .failed(failed), standing: admin, me: nil, now: .now).state == .failed(failed.description, mayTryAgain: failed.mayTryAgain))
+        #expect(RunnerPageModel("x", read: .read(try runners()), standing: admin, me: nil, now: .now).state == .gone)
+        let seen = Date(timeIntervalSince1970: 1_000_000)
+        let mac = CompanyRunner(id: "m", name: "m", kind: .known(.mac), status: .known(.offline), activeComputers: 0, maxComputers: 2, lastSeen: seen)
+        let page = RunnerPageModel("m", read: .read([mac]), standing: member, me: bob, revoking: true, refusal: "No.", now: seen.addingTimeInterval(7200), locale: Locale(identifier: "en_US"))
+        #expect(page.facts.last?.title == "Last heard from" && page.facts.last?.value == "2 hours ago")
+        #expect(page.revocable && page.revoking && page.refusal == "No.", "a Mac whose owner is not said is the person's own: the server lists no other")
+        let odd = CompanyRunner(id: "o", name: "o", kind: .unknown("gpu"), status: .known(.online), activeComputers: 0, maxComputers: 1)
+        #expect(!RunnerPageModel("o", read: .read([odd]), standing: admin, me: bob, now: .now).revocable)
+    }
+}

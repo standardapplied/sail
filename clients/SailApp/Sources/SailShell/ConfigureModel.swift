@@ -299,7 +299,7 @@ package final class ConfigurePages {
         let drawn: FoundationPage? = switch shown?.page {
         case .compute?: FoundationPage.compute(foundations.runners)
         case .skills?: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills)
-        case .connectors?: FoundationPage.connectors(foundations.connectors, channelNames: channelNames)
+        case .connectors?: FoundationPage.connectors(foundations.connectors, personal: foundations.personalConnectors, channelNames: channelNames)
         default: nil
         }
         if drawn != foundation { foundation = drawn }

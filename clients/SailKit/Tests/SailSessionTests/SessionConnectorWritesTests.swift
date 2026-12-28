@@ -55,7 +55,7 @@ import Testing
     @Test func aChangeSendsOnlyWhatChangedAndReplacesWhatWasHeld() async throws {
         let (bench, token) = try await listed()
         #expect(await bench.store.changeConnector(own, ConnectorChange(), personal: true) == nil, "nothing changed is nothing sent")
-        let change = ConnectorChange(name: "Bob Personal API", toolPolicies: ["request:read": .auto])
+        let change = ConnectorChange(name: "Bob Personal API", toolPolicies: ["request:read": .known(.auto)])
         let changed = Task { await bench.store.changeConnector(own, change, personal: true) }
         let asked = try await bench.asked("PUT /v1/me/connectors/\(own)")
         #expect(try object(asked.request.body).keys.sorted() == ["name", "tool_policies"])

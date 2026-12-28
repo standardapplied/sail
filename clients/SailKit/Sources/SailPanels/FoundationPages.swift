@@ -99,19 +99,26 @@ public struct FoundationPage: Equatable, Sendable {
         }
     }
 
-    /// Compute: the company's Cloud machines, then the person's own Macs, each by its name, with how many of its sandboxes run, its
-    /// system where it reported one, and whether it is reached.
-    public static func compute(_ read: PageRead<[CompanyRunner]>?) -> Self {
+    /// Compute: the server itself first, where it runs sandboxes (WIRE.md 4zza: under Server, its row named This server), then the
+    /// company's Cloud machines, then the person's own Macs, each by its name, with how many of its sandboxes run, its system where it
+    /// reported one, and whether it is reached; each opens its page where the app has one (`opens`).
+    public static func compute(_ read: PageRead<[CompanyRunner]>?, opens: Bool = false) -> Self {
         if let state = unlisted(read) { return Self(state: state) }
         let runners = (read?.value ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard !runners.isEmpty else { return Self(state: .empty(FoundationWords.noCompute)) }
-        let cloud = runners.filter { $0.kind != .known(.mac) }.map(machine)
-        let macs = runners.filter { $0.kind == .known(.mac) }.map(machine)
-        let sections = [Section(title: FoundationWords.cloud, rows: cloud, count: cloud.count), Section(title: FoundationWords.yourMacs, rows: macs, count: macs.count)]
+        let row = { (runner: CompanyRunner) -> Row in machine(runner, opens: opens) }
+        let local = runners.filter(\.isLocal).map(row)
+        let cloud = runners.filter { !$0.isLocal && $0.kind != .known(.mac) }.map(row)
+        let macs = runners.filter { !$0.isLocal && $0.kind == .known(.mac) }.map(row)
+        let sections = [
+            Section(title: FoundationWords.server, rows: local, count: local.count),
+            Section(title: FoundationWords.cloud, rows: cloud, count: cloud.count),
+            Section(title: FoundationWords.yourMacs, rows: macs, count: macs.count),
+        ]
         return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
     }
 
-    static func machine(_ runner: CompanyRunner) -> Row {
+    static func machine(_ runner: CompanyRunner, opens: Bool = false) -> Row {
         let system = [runner.os, runner.arch].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
         let running = FoundationWords.running(runner.activeComputers, of: runner.maxComputers)
         let detail = system.isEmpty ? running : running + FoundationWords.between + system
@@ -121,7 +128,7 @@ public struct FoundationPage: Equatable, Sendable {
         case .known(.draining): .paused
         case .unknown: .stopped
         }
-        return Row(id: runner.id, title: runner.name, detail: detail, note: FoundationWords.status(runner.status), glyph: glyph)
+        return Row(id: runner.id, title: runner.name, detail: detail, note: FoundationWords.status(runner.status), glyph: glyph, opens: opens)
     }
 
     /// Skills: the person's own under Yours, drawn only where they have any, then the company's, each by name with what it is for and
@@ -159,19 +166,25 @@ public struct FoundationPage: Equatable, Sendable {
         skill.name.localizedStandardContains(typed) || skill.description?.localizedStandardContains(typed) == true || skill.slug.localizedStandardContains(typed)
     }
 
-    /// Connectors: the company's under Company, then those of the person's channels under Channels, each by name with what it reaches
-    /// (and a channel's connector its channel, by `channelNames`), and its state where it is not connected.
-    public static func connectors(_ read: PageRead<[Connector]>?, channelNames: [String: String] = [:]) -> Self {
-        if let state = unlisted(read) { return Self(state: state) }
+    /// Connectors: the person's own under Yours (as Skills has them), then the company's under Company, then those of the person's
+    /// channels under Channels, each by name with what it reaches (and a channel's connector its channel, by `channelNames`), and its
+    /// state where it is not connected; each opens its page where the app has one (`opens`). It is read until both lists are; one that
+    /// could not be read is said quietly under the other.
+    public static func connectors(_ read: PageRead<[Connector]>?, personal: PageRead<[Connector]>?, channelNames: [String: String] = [:], opens: Bool = false) -> Self {
+        let partly = partly(read, personal, parts: (FoundationWords.companyConnectors, FoundationWords.yourConnectors))
+        if let state = partly.state { return Self(state: state) }
         let connected = read?.value ?? []
-        guard !connected.isEmpty else { return Self(state: .empty(FoundationWords.noConnectors)) }
-        let company = connected.filter { $0.scope != .known(.channel) }.map { connector($0, channel: nil) }
-        let channels = connected.filter { $0.scope == .known(.channel) }.map { connector($0, channel: $0.channelID.flatMap { channelNames[$0] }) }
+        let own = personal?.value ?? []
+        guard !connected.isEmpty || !own.isEmpty else { return Self(state: .empty(FoundationWords.noConnectors)) }
+        let yours = own.map { connector($0, channel: nil, opens: opens) }
+        let company = connected.filter { $0.scope != .known(.channel) }.map { connector($0, channel: nil, opens: opens) }
+        let channels = connected.filter { $0.scope == .known(.channel) }.map { connector($0, channel: $0.channelID.flatMap { channelNames[$0] }, opens: opens) }
         let sections = [
+            Section(title: FoundationWords.yours, rows: rowsByName(yours), count: yours.count),
             Section(title: FoundationWords.company, rows: rowsByName(company), count: company.count),
             Section(title: FoundationWords.channels, rows: rowsByName(channels), count: channels.count),
         ]
-        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty })
+        return Self(state: .listed, sections: sections.filter { !$0.rows.isEmpty }, unread: partly.unread)
     }
 
     private static func rowsByName(_ rows: [Row]) -> [Row] {
@@ -180,14 +193,14 @@ public struct FoundationPage: Equatable, Sendable {
 
     /// A connector's row: what it reaches, unless its name says just that ("Google Workspace"), then its channel's name where it is
     /// a channel's, then, where its grant lapsed, that its sign-in ended (the wire says not when).
-    static func connector(_ connector: Connector, channel: String?) -> Row {
+    static func connector(_ connector: Connector, channel: String?, opens: Bool = false) -> Row {
         let provider = FoundationWords.provider(connector.provider)
         let reached = provider.caseInsensitiveCompare(connector.name) == .orderedSame ? nil : provider
         let lapsed = connector.status == .known(.needsReauth)
         let parts = [reached, channel.map { "# " + $0 }, lapsed ? FoundationWords.signInEnded : nil].compactMap(\.self)
         let detail = parts.isEmpty ? nil : parts.joined(separator: FoundationWords.between)
         let note = FoundationWords.status(connector.status)
-        return Row(id: connector.id, title: connector.name, detail: detail, note: note, needsYou: lapsed)
+        return Row(id: connector.id, title: connector.name, detail: detail, note: note, opens: opens, needsYou: lapsed)
     }
 
     /// A text's first line, or nil where it says nothing.

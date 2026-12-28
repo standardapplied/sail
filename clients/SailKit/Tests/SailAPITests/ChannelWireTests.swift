@@ -279,7 +279,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "me-connectors": { try wrote(try await $0.send(.personalConnectors)) },
     "connector-company-created": {
         let config = ConnectorConfig(allowedHosts: ["api.stripe.com"], authHeader: "Authorization", authScheme: "Bearer")
-        let create = ConnectorCreate(slug: "stripe", name: "Company Stripe", provider: .httpAPI, config: config, credentials: try credentials("connector-company-created"), toolPolicies: ["request:write": .askInbox])
+        let create = ConnectorCreate(slug: "stripe", name: "Company Stripe", provider: .httpAPI, config: config, credentials: try credentials("connector-company-created"), toolPolicies: ["request:write": .known(.askInbox)])
         return try wrote(try await $0.send(try .createConnector(create, personal: false)))
     },
     "connector-channel-created": {
@@ -296,16 +296,16 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "connector-mcp-created": {
         let create = ConnectorCreate(
             slug: "linear-mcp", name: "Linear MCP", provider: .customMCP, config: ConnectorConfig(url: "https://mcp.linear.app/sse"), credentials: try credentials("connector-mcp-created"),
-            toolPolicies: ["create_*": .askInbox, "list_*": .auto]
+            toolPolicies: ["create_*": .known(.askInbox), "list_*": .known(.auto)]
         )
         return try wrote(try await $0.send(try .createConnector(create, personal: false)))
     },
     "connector-updated": {
-        let change = ConnectorChange(name: "Linear Issues MCP", toolPolicies: ["delete_*": .deny, "list_*": .auto])
+        let change = ConnectorChange(name: "Linear Issues MCP", toolPolicies: ["delete_*": .known(.deny), "list_*": .known(.auto)])
         return try wrote(try await $0.send(try .changeConnector(mcpConnector, change, personal: false)))
     },
     "me-connector-updated": {
-        let change = ConnectorChange(name: "Bob Personal API", toolPolicies: ["request:read": .auto])
+        let change = ConnectorChange(name: "Bob Personal API", toolPolicies: ["request:read": .known(.auto)])
         return try wrote(try await $0.send(try .changeConnector(ownConnector, change, personal: true)))
     },
     "connector-deleted": { try answeredNothing(try await $0.send(.deleteConnector(mcpConnector, personal: false))) },

@@ -335,11 +335,11 @@ public struct ConnectorCreate: Encodable, Equatable, Sendable, CustomStringConve
     public let provider: Connector.Provider
     public let config: ConnectorConfig?
     public let credentials: [String: String]?
-    public let toolPolicies: [String: ToolPolicy]?
+    public let toolPolicies: [String: Open<ToolPolicy>]?
 
     public init(
         channel: String? = nil, slug: String, name: String, provider: Connector.Provider, config: ConnectorConfig? = nil, credentials: [String: String]? = nil,
-        toolPolicies: [String: ToolPolicy]? = nil
+        toolPolicies: [String: Open<ToolPolicy>]? = nil
     ) {
         scope = channel == nil ? nil : .channel
         channelID = channel
@@ -385,9 +385,9 @@ public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConve
     public var name: String?
     public var config: ConnectorConfig?
     public var credentials: [String: String]?
-    public var toolPolicies: [String: ToolPolicy]?
+    public var toolPolicies: [String: Open<ToolPolicy>]?
 
-    public init(name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: ToolPolicy]? = nil) {
+    public init(name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: Open<ToolPolicy>]? = nil) {
         self.name = name
         self.config = config
         self.credentials = credentials
