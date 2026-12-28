@@ -469,6 +469,13 @@ public final class SailApiServer implements AutoCloseable {
               auth,
               rateLimits,
               mounted.apnsTopic());
+      var templatesRouter =
+          new TemplatesRouter(
+              mounted.environments().named(),
+              mounted.stores().fdes(),
+              network.terminal(),
+              auth,
+              rateLimits);
       this.messagingRouter = messagingRouter;
       serveMessaging(
           messagingRouter,
@@ -476,6 +483,7 @@ public final class SailApiServer implements AutoCloseable {
           artifactsRouter,
           knowledgeRouter,
           devicesRouter,
+          templatesRouter,
           new RunnerRouter(
               mounted.stores().runners(),
               mounted.stores().fdes(),
@@ -509,6 +517,7 @@ public final class SailApiServer implements AutoCloseable {
       ArtifactsRouter artifacts,
       KnowledgeRouter knowledge,
       DevicesRouter devices,
+      TemplatesRouter templates,
       RunnerRouter runners,
       RoutinesRouter routines,
       TracesRouter traces,
@@ -532,6 +541,7 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/artifacts", artifacts, UnaryOperator.identity());
     serve("/v1/knowledge", knowledge, UnaryOperator.identity());
     serve("/v1/inbox", messaging, UnaryOperator.identity());
+    serve("/v1/templates", templates, UnaryOperator.identity());
     serve("/v1/runners", runners, UnaryOperator.identity());
     serve("/v1/routines", routines, UnaryOperator.identity());
     serve("/v1/webhooks/routines", routines, UnaryOperator.identity());

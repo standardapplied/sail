@@ -6,7 +6,6 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.TemplateEdit;
-import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.TemplateEdits;
 import ai.singlr.sail.store.TemplateTypists;
 import java.time.Duration;
@@ -16,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 
 /**
  * Keeps the templates of open edits to who is at them (V5a2): one nobody was at a terminal in for
@@ -62,28 +60,26 @@ final class TemplateTending {
   }
 
   /**
-   * On the pass: each open edit of a channel of {@code linked} whose template runs is stopped when
-   * its editor no longer types in it, counts as attended now when someone is at a terminal in it,
-   * and is stopped once nobody was for {@link #LEFT_ALONE}. A template that cannot be read is left
-   * for the next pass.
+   * On the pass: each open template edit whose template runs is stopped when its editor no longer
+   * types in it, counts as attended now when someone is at a terminal in it, and is stopped once
+   * nobody was for {@link #LEFT_ALONE}. A template that cannot be read is left for the next pass.
    */
-  void tend(List<EnvironmentStore.Linked> linked) {
-    var projects = projects(linked);
+  void tend() {
     var now = clock.instant();
-    var open = open(projects);
-    attended.keySet().retainAll(open.stream().map(edit -> projects.get(edit.channelId())).toList());
+    var open = open();
+    attended.keySet().retainAll(open.stream().map(TemplateEdits.Edit::project).toList());
     for (var edit : open) {
-      var project = projects.get(edit.channelId());
+      var project = edit.project();
       if (!environments.running(project)) {
         continue;
       }
       try {
         if (unseated(project)) {
-          environments.settledIfFree(project, () -> strand(edit.channelId(), project));
+          environments.settledIfFree(project, () -> strand(project));
         } else if (box.attended(project)) {
           attended.put(project, now);
         } else if (!aloneSince(project, edit).plus(LEFT_ALONE).isAfter(now)) {
-          environments.settledIfFree(project, () -> rest(edit.channelId(), project));
+          environments.settledIfFree(project, () -> rest(project));
         }
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
@@ -95,31 +91,20 @@ final class TemplateTending {
   }
 
   /**
-   * Stops, now, the template of each open edit of a channel of {@code linked} whose editor no
-   * longer types in it: what a removal from a channel settles without waiting for the pass.
+   * Stops, now, the template of each open edit whose editor no longer types in it: what a removal
+   * from a channel settles without waiting for the pass.
    */
-  void unseat(List<EnvironmentStore.Linked> linked) {
-    var projects = projects(linked);
-    for (var edit : open(projects)) {
-      var project = projects.get(edit.channelId());
+  void unseat() {
+    for (var edit : open()) {
+      var project = edit.project();
       if (unseated(project)) {
-        environments.settled(project, () -> strand(edit.channelId(), project));
+        environments.settled(project, () -> strand(project));
       }
     }
   }
 
-  private List<TemplateEdits.Edit> open(Map<String, String> projects) {
-    return edits.all().stream()
-        .filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN)
-        .filter(edit -> projects.containsKey(edit.channelId()))
-        .toList();
-  }
-
-  /** The project each channel of {@code linked} has for its Environment, by channel. */
-  static Map<String, String> projects(List<EnvironmentStore.Linked> linked) {
-    return linked.stream()
-        .collect(
-            Collectors.toMap(EnvironmentStore.Linked::channelId, EnvironmentStore.Linked::project));
+  private List<TemplateEdits.Edit> open() {
+    return edits.all().stream().filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN).toList();
   }
 
   private boolean unseated(String project) {
@@ -134,20 +119,20 @@ final class TemplateTending {
   }
 
   /** Under the project's lock: stopped and said left, when it is open and nobody is at it still. */
-  private void rest(String channelId, String project) {
+  private void rest(String project) {
     stopped(
-        channelId,
+        project,
         mark -> {
           if (box.rest(project, mark, true)) {
-            edits.rested(channelId, clock.instant());
+            edits.rested(project, clock.instant());
           }
         });
   }
 
   /** Under the project's lock: stopped, when it is open and its editor no longer types in it. */
-  private void strand(String channelId, String project) {
+  private void strand(String project) {
     stopped(
-        channelId,
+        project,
         mark -> {
           if (unseated(project)) {
             box.rest(project, mark, false);
@@ -161,10 +146,10 @@ final class TemplateTending {
     void stop(TemplateEdit.Editing mark) throws Exception;
   }
 
-  /** Runs {@code stop} on channel {@code channelId}'s edit when no verb runs on it now. */
-  private void stopped(String channelId, Stop stop) {
+  /** Runs {@code stop} on template {@code project}'s edit when no verb runs on it now. */
+  private void stopped(String project, Stop stop) {
     try {
-      var idle = edits.find(channelId).filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN);
+      var idle = edits.find(project).filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN);
       if (idle.isPresent()) {
         stop.stop(TemplateJobs.markOf(idle.get()));
       }

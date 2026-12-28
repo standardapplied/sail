@@ -289,10 +289,6 @@ public final class EnvironmentStore {
       INSERT INTO channel_environments (channel_id, project) VALUES (?1, ?2)
       ON CONFLICT (channel_id) DO UPDATE SET project = excluded.project""";
 
-  /** Whether project {@code ?1} is the Environment of a channel other than {@code ?2}. */
-  private static final String LINKED_ELSEWHERE_SQL =
-      "SELECT 1 FROM channel_environments WHERE project = ?1 AND channel_id <> ?2";
-
   private static final String SHOWN_SQL =
       "UPDATE channel_environments SET shown = ?2, shown_seq = ?3 WHERE channel_id = ?1";
 
@@ -360,14 +356,21 @@ public final class EnvironmentStore {
         () -> {
           var seen = seen(personId, channelId);
           if (seen.definition() != null) {
-            requireConfigures(seen.row().name(), seen.row().createdBy());
+            if (!configures(seen.row().name(), seen.row().createdBy())) {
+              throw new MessagingRefusedException(NOT_YOURS);
+            }
           } else {
             var named = projects.findByName(seen.channelName());
             if (!configures(
                 seen.channelName(),
                 named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()))) {
               throw new MessagingRefusedException(
-                  named.isPresent() ? notYoursToLink(seen.channelName()) : NOT_YOURS);
+                  named.isPresent()
+                      ? "A project named "
+                          + seen.channelName()
+                          + " already exists, and only someone who may configure it links this"
+                          + " channel to it."
+                      : NOT_YOURS);
             }
           }
           if (!EnvironmentObjects.tagOf(seen.definition()).equals(change.tag())) {
@@ -405,7 +408,8 @@ public final class EnvironmentStore {
     }
     var after = seenAfter(seen);
     var environment = render(after, facts);
-    return new Changed(environment, false, tell(after, environment), seen.project(), resized);
+    var seq = tellAllInTx(after, environment, facts);
+    return new Changed(environment, false, seq, seen.project(), resized);
   }
 
   private Changed setUp(Seen seen, Change change, Facts facts) {
@@ -418,9 +422,6 @@ public final class EnvironmentStore {
     }
     var beforeAgents = ChannelAgents.offered(db, seen.channelId());
     if (projects.findByName(name).isPresent()) {
-      if (linkedElsewhere(name, seen.channelId())) {
-        throw new MessagingConflictException(heldElsewhere(name));
-      }
       db.execute(LINK_SQL, seen.channelId(), name);
       var linked = seenAfter(new Seen(seen.channelId(), name, name, null));
       var environment = render(linked, facts);
@@ -430,6 +431,11 @@ public final class EnvironmentStore {
           StreamLog.Audience.channel(seen.channelId()),
           beforeAgents,
           EnvironmentObjects.offeredBy(linked.definition()),
+          clock.instant());
+      streamLog.append(
+          StreamLog.Audience.company(),
+          StreamLog.EventType.FOUNDATIONS_CHANGED,
+          Map.of("kind", "template", "id", name),
           clock.instant());
       return new Changed(environment, true, streamLog.position(), name, false);
     }
@@ -459,6 +465,11 @@ public final class EnvironmentStore {
         beforeAgents,
         EnvironmentObjects.offeredBy(after.definition()),
         clock.instant());
+    streamLog.append(
+        StreamLog.Audience.company(),
+        StreamLog.EventType.FOUNDATIONS_CHANGED,
+        Map.of("kind", "template", "id", name),
+        clock.instant());
     return new Changed(environment, true, streamLog.position(), name, false);
   }
 
@@ -480,7 +491,28 @@ public final class EnvironmentStore {
    * the Environment, each computer it reaches told.
    */
   public boolean retell(String channelId, Facts facts, boolean again) {
-    if (!again && db.read(() -> told(channelId, facts)).orElse(true)) {
+    return retell(channelId, facts, again, true);
+  }
+
+  /**
+   * Re-tells channel {@code channelId}'s Environment, optionally deferring {@link
+   * TemplateCurrent#store} so multi-channel fan-outs emit all {@code environment.changed} events
+   * before {@code computer.changed}.
+   */
+  public boolean retell(String channelId, Facts facts, boolean again, boolean storeCurrent) {
+    if (!again
+        && db.read(
+                () ->
+                    held(channelId)
+                        .map(
+                            held -> {
+                              var environment = render(held.seen(), facts);
+                              return EnvironmentObjects.fingerprint(environment)
+                                      .equals(held.shown())
+                                  && (!storeCurrent
+                                      || TemplateCurrent.kept(environment, held.current()));
+                            }))
+            .orElse(true)) {
       return false;
     }
     return db.transaction(
@@ -491,26 +523,41 @@ public final class EnvironmentStore {
           }
           var environment = render(held.get().seen(), facts);
           if (!again && EnvironmentObjects.fingerprint(environment).equals(held.get().shown())) {
-            TemplateCurrent.store(db, streamLog, channelId, environment, clock.instant());
+            if (storeCurrent) {
+              TemplateCurrent.store(
+                  db, streamLog, held.get().seen().project(), environment, clock.instant());
+            }
             return false;
           }
-          tell(held.get().seen(), environment);
+          if (storeCurrent) {
+            tell(held.get().seen(), environment);
+          } else {
+            tellOnly(held.get().seen(), environment);
+          }
           return true;
         });
   }
 
-  /**
-   * Whether channel {@code channelId} was last told its Environment as it renders now, and stores
-   * the current version of its template that says; empty for one with no Environment.
-   */
-  private Optional<Boolean> told(String channelId, Facts facts) {
-    return held(channelId)
-        .map(
-            held -> {
-              var environment = render(held.seen(), facts);
-              return EnvironmentObjects.fingerprint(environment).equals(held.shown())
-                  && TemplateCurrent.kept(environment, held.current());
-            });
+  /** Emits {@code environment.changed} for an unlinked channel (e.g. after template detach). */
+  public void tellUnlinked(String channelId, Facts facts) {
+    db.transaction(
+        () -> {
+          var row =
+              db.queryOne(
+                  "SELECT c.name, e.project FROM channels c"
+                      + " LEFT JOIN channel_environments e ON e.channel_id = c.id WHERE c.id = ?1",
+                  r -> Map.entry(r.text(0), Optional.ofNullable(r.text(1))),
+                  channelId);
+          if (row.isEmpty() || row.get().getValue().isPresent()) {
+            return;
+          }
+          var unset = new Seen(channelId, row.get().getKey(), null, null);
+          streamLog.append(
+              StreamLog.Audience.channel(channelId),
+              StreamLog.EventType.ENVIRONMENT_CHANGED,
+              render(unset, facts),
+              clock.instant());
+        });
   }
 
   private Optional<Told> held(String channelId) {
@@ -542,7 +589,6 @@ public final class EnvironmentStore {
       var named = projects.findByName(seen.channelName());
       var setUp =
           NameValidator.isNewProjectName(seen.channelName())
-              && !(named.isPresent() && linkedElsewhere(seen.channelName(), seen.channelId()))
               && configures(
                   seen.channelName(),
                   named.map(ProjectStore.ProjectRow::createdBy).orElse(Actor.current().handle()));
@@ -607,8 +653,8 @@ public final class EnvironmentStore {
   }
 
   /**
-   * The name of the channel each project is the Environment of, by project, as {@code db} holds
-   * them: what {@code sail project list} shows beside each project.
+   * The comma-separated channel names each project is the Environment of, by project, as {@code db}
+   * holds them: what {@code sail project list} shows beside each project.
    */
   public static Map<String, String> channelNames(Sqlite db) {
     return db.read(
@@ -616,21 +662,29 @@ public final class EnvironmentStore {
           var named = new LinkedHashMap<String, String>();
           db.query(
                   "SELECT e.project, c.name FROM channel_environments e"
-                      + " JOIN channels c ON c.id = e.channel_id ORDER BY e.project",
+                      + " JOIN channels c ON c.id = e.channel_id ORDER BY e.project, c.name",
                   row -> Map.entry(row.text(0), row.text(1)))
-              .forEach(entry -> named.put(entry.getKey(), entry.getValue()));
+              .forEach(
+                  entry -> named.merge(entry.getKey(), entry.getValue(), (a, b) -> a + ", " + b));
           return Map.copyOf(named);
         });
   }
 
-  /** The channel whose Environment project {@code project} is, if any. */
-  public Optional<String> channelOf(String project) {
+  /** All channels whose Environment is template {@code project}, ordered by channel id. */
+  public List<String> channelsOf(String project) {
     return db.read(
         () ->
-            db.queryOne(
-                "SELECT channel_id FROM channel_environments WHERE project = ?1",
+            db.query(
+                "SELECT channel_id FROM channel_environments WHERE project = ?1"
+                    + " ORDER BY channel_id",
                 row -> row.text(0),
                 project));
+  }
+
+  /** First channel whose Environment project {@code project} is, if any. */
+  public Optional<String> channelOf(String project) {
+    var channels = channelsOf(project);
+    return channels.isEmpty() ? Optional.empty() : Optional.of(channels.getFirst());
   }
 
   /**
@@ -641,37 +695,9 @@ public final class EnvironmentStore {
     db.transaction(() -> db.execute(LINK_SQL, channelId, project));
   }
 
-  private void requireConfigures(String project, String createdBy) {
-    if (!configures(project, createdBy)) {
-      throw new MessagingRefusedException(NOT_YOURS);
-    }
-  }
-
   private static boolean configures(String project, String createdBy) {
     return Access.decide(Actor.current(), Action.CONFIGURE, Resources.project(project, createdBy))
         instanceof Decision.Allowed;
-  }
-
-  private static String notYoursToLink(String project) {
-    return "A project named "
-        + project
-        + " already exists, and only someone who may configure it links this channel to it.";
-  }
-
-  /**
-   * Why a channel named like project {@code project}, which another channel's Environment is, is
-   * not set up with it: a project is one channel's ({@code channel_environments.project}).
-   */
-  private static String heldElsewhere(String project) {
-    return "A project named "
-        + project
-        + " already exists and is another channel's Environment, so this channel cannot be set up"
-        + " with it.";
-  }
-
-  /** Whether project {@code project} is the Environment of a channel but {@code channelId}. */
-  private boolean linkedElsewhere(String project, String channelId) {
-    return db.queryOne(LINKED_ELSEWHERE_SQL, row -> row.integer(0), project, channelId).isPresent();
   }
 
   Seen seen(String personId, String channelId) {
@@ -698,20 +724,44 @@ public final class EnvironmentStore {
   }
 
   /**
-   * Appends {@code environment}'s event and records it as told, with the current version of its
-   * template when it says one, each computer of the channel's threads told when that moved ({@link
-   * TemplateCurrent#store}): answers the Environment's event's cursor.
+   * Emits {@code environment.changed} to {@code primary} (if non-null) and every sibling channel
+   * bound to {@code project}, THEN updates {@link TemplateCurrent} once so every {@code
+   * environment.changed} precedes {@code computer.changed}; returns the final stream cursor.
    */
-  long tell(Seen seen, Map<String, Object> environment) {
+  long tellAllInTx(Seen primary, Map<String, Object> primaryEnv, Facts facts) {
+    var project = primary.project();
     var at = clock.instant();
+    if (primary.channelId() != null) {
+      tellOnly(primary, primaryEnv);
+    }
+    var channels =
+        db.query(
+            "SELECT channel_id FROM channel_environments WHERE project = ?1 ORDER BY channel_id",
+            row -> row.text(0),
+            project);
+    for (var siblingId : channels) {
+      if (!siblingId.equals(primary.channelId())) {
+        held(siblingId).ifPresent(other -> tellOnly(other.seen(), render(other.seen(), facts)));
+      }
+    }
+    TemplateCurrent.store(db, streamLog, project, primaryEnv, at);
+    return streamLog.position();
+  }
+
+  private long tellOnly(Seen seen, Map<String, Object> environment) {
     var seq =
         streamLog.append(
             StreamLog.Audience.channel(seen.channelId()),
             StreamLog.EventType.ENVIRONMENT_CHANGED,
             environment,
-            at);
+            clock.instant());
     db.execute(SHOWN_SQL, seen.channelId(), EnvironmentObjects.fingerprint(environment), seq);
-    TemplateCurrent.store(db, streamLog, seen.channelId(), environment, at);
+    return seq;
+  }
+
+  long tell(Seen seen, Map<String, Object> environment) {
+    var seq = tellOnly(seen, environment);
+    TemplateCurrent.store(db, streamLog, seen.project(), environment, clock.instant());
     return seq;
   }
 
@@ -726,7 +776,7 @@ public final class EnvironmentStore {
         seen.row(),
         seen.definition(),
         facts,
-        seen.definition() == null ? Optional.empty() : TemplateEdits.find(db, seen.channelId()),
+        seen.definition() == null ? Optional.empty() : TemplateEdits.find(db, seen.project()),
         fallback,
         this::ids);
   }

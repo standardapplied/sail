@@ -84,7 +84,6 @@ public final class SailOperations implements HostOperations {
   private ChatHost chats;
   private ChatListing chatListing;
   private HostSchema schema;
-  private ProjectSkills projectSkills = ProjectSkills.none();
   private TemplateBuildService templateBuildService;
   private final TemplateMoves templateMoves = new TemplateMoves();
   private Predicate<String> asksForCredentials = new ShellExecutor(false)::asksForCredentials;
@@ -183,7 +182,6 @@ public final class SailOperations implements HostOperations {
                 Harnesses::of),
             chatTiming);
     this.chatListing = new ChatListing(new ChatStore(db), new FdeStore(db), chatTiming);
-    this.projectSkills = new ProjectSkills(this::projectFiles);
     return this;
   }
 
@@ -253,11 +251,6 @@ public final class SailOperations implements HostOperations {
   public ProjectFiles projectFiles(String project) {
     return new SharedProjectFiles(
         new FileStore(controlPlane), projectsDir, readable(project), FileLimits.load());
-  }
-
-  @Override
-  public SkillOperations skills() {
-    return new SkillOperations(projectSkills, shell, projects, projectCatalog());
   }
 
   @Override
@@ -437,8 +430,7 @@ public final class SailOperations implements HostOperations {
                           gitTokensOf(caller),
                           asksForCredentials,
                           Map.of());
-                  var provision =
-                      TemplateBuild.provision(shell, host, config, tokens, projectSkills);
+                  var provision = TemplateBuild.provision(shell, host, config, tokens);
                   return new TemplateResponse(
                       templateBuildService()
                           .start(

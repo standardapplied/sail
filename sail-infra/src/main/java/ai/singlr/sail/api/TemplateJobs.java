@@ -16,7 +16,6 @@ import ai.singlr.sail.store.EnvironmentStore;
 import ai.singlr.sail.store.TemplateEdits;
 import java.time.Instant;
 import java.time.InstantSource;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -57,15 +56,15 @@ final class TemplateJobs {
   private final InstantSource clock;
 
   /**
-   * How many hold each channel's verb now, by channel: a verb asked, from before its write until
-   * its job holds it, and each job queued, until it ends. A channel held is one {@link #recover}
-   * leaves.
+   * How many hold each template's verb now, by template slug: a verb asked, from before its write
+   * until its job holds it, and each job queued, until it ends. A template held is one {@link
+   * #recover} leaves.
    */
   private final Map<String, Integer> holding = new ConcurrentHashMap<>();
 
   /**
-   * How many verbs people asked of each channel's edit since this server started, by channel: what
-   * a job the pass queued compares with what it was when the pass read the edit.
+   * How many verbs people asked of each template's edit since this server started, by template
+   * slug: what a job the pass queued compares with what it was when the pass read the edit.
    */
   private final Map<String, Integer> verbsAsked = new ConcurrentHashMap<>();
 
@@ -74,7 +73,7 @@ final class TemplateJobs {
 
   private final Set<String> resuming = ConcurrentHashMap.newKeySet();
 
-  /** What the last read of each channel's template said that would close its idle edit. */
+  /** What the last read of each template said that would close its idle edit. */
   private final Map<String, Doubt> doubted = new ConcurrentHashMap<>();
 
   /**
@@ -125,67 +124,49 @@ final class TemplateJobs {
   }
 
   /**
-   * Asks {@code verb} of channel {@code channelId}'s edit, which writes it, and runs it when it
-   * began one: the channel is held from before the write until the verb's job holds it, so no pass
+   * Asks {@code verb} of template {@code project}'s edit, which writes it, and runs it when it
+   * began one: the template is held from before the write until the verb's job holds it, so no pass
    * finds the verb written and no job holding it ({@link #recover}), and none runs it twice; and it
    * is counted asked before it is written, so a job the pass queued from an earlier read runs
    * nothing of it.
    */
-  EnvironmentStore.Asked asking(String channelId, Supplier<EnvironmentStore.Asked> verb) {
-    hold(channelId);
+  EnvironmentStore.Asked asking(String project, Supplier<EnvironmentStore.Asked> verb) {
+    hold(project);
     try {
-      verbsAsked.merge(channelId, 1, Integer::sum);
+      verbsAsked.merge(project, 1, Integer::sum);
       var asked = verb.get();
       if (asked.began()) {
-        run(channelId, asked.project());
+        run(asked.project());
       }
       return asked;
     } finally {
-      release(channelId);
+      release(project);
     }
   }
 
-  /** Runs the verb channel {@code channelId}'s edit of {@code project}'s template waits on. */
-  void run(String channelId, String project) {
-    hold(channelId);
-    queue(channelId, project, ASKED);
+  /** Runs the verb template {@code project}'s edit waits on. */
+  void run(String project) {
+    hold(project);
+    queue(project, ASKED);
   }
 
   /**
-   * Runs again, as this box's machinery, every verb of a channel of {@code linked} that nothing of
-   * this server's holds: one a restart cut, and one that ended with nothing written of it. A
-   * channel is held for the job queued here in the one step that finds it free. What people had
-   * asked of each channel is read before the edits are, so a job queued here runs nothing once a
-   * person asked a verb since: what it read may be the verb before, and the person's own job runs
-   * theirs.
+   * Runs again, as this box's machinery, every template edit verb that nothing of this server's
+   * holds: one a restart cut, and one that ended with nothing written of it.
    */
-  void recover(List<EnvironmentStore.Linked> linked) {
-    var projects = TemplateTending.projects(linked);
+  void recover() {
     var askedBefore = Map.copyOf(verbsAsked);
     Actor.run(
         Actor.system(),
         () ->
             edits.all().stream()
                 .filter(edit -> edit.phase() != TemplateEdits.Phase.OPEN)
-                .filter(edit -> projects.containsKey(edit.channelId()))
-                .filter(edit -> holdIfFree(edit.channelId()))
+                .filter(edit -> holdIfFree(edit.project()))
                 .forEach(
-                    edit ->
-                        queue(
-                            edit.channelId(),
-                            projects.get(edit.channelId()),
-                            askedBefore.getOrDefault(edit.channelId(), 0))));
+                    edit -> queue(edit.project(), askedBefore.getOrDefault(edit.project(), 0))));
   }
 
-  /**
-   * Queues the verb channel {@code channelId}'s edit waits on, under the hold its caller took for
-   * it, which its job lets go as it ends: the edit read again when its turn comes, and nothing done
-   * when it waits on no verb then (another job settled it). {@code readAt} is {@link #ASKED} for a
-   * verb a person asked; for one the pass runs again, which this server did not see asked and whose
-   * end on the box it may have missed, how many verbs people had asked of the channel when the pass
-   * read it: the job runs nothing once that moved.
-   */
-  private void queue(String channelId, String project, int readAt) {
+  private void queue(String project, int readAt) {
     var again = readAt != ASKED;
     try {
       executor.execute(
@@ -196,41 +177,41 @@ final class TemplateJobs {
                       project,
                       () ->
                           edits
-                              .find(channelId)
+                              .find(project)
                               .filter(edit -> edit.phase() != TemplateEdits.Phase.OPEN)
                               .filter(
-                                  edit -> !again || readAt == verbsAsked.getOrDefault(channelId, 0))
+                                  edit -> !again || readAt == verbsAsked.getOrDefault(project, 0))
                               .ifPresent(edit -> run(edit, project, again)));
                 } finally {
-                  release(channelId);
+                  release(project);
                 }
               }));
     } catch (RuntimeException unqueued) {
-      release(channelId);
+      release(project);
       throw unqueued;
     }
   }
 
-  private void hold(String channelId) {
-    holding.merge(channelId, 1, Integer::sum);
+  private void hold(String project) {
+    holding.merge(project, 1, Integer::sum);
   }
 
-  /** Holds channel {@code channelId} when nothing holds it: whether it did. */
-  private boolean holdIfFree(String channelId) {
-    return holding.putIfAbsent(channelId, 1) == null;
+  /** Holds template {@code project} when nothing holds it: whether it did. */
+  private boolean holdIfFree(String project) {
+    return holding.putIfAbsent(project, 1) == null;
   }
 
-  private void release(String channelId) {
-    holding.computeIfPresent(channelId, (channel, held) -> held == 1 ? null : held - 1);
+  private void release(String project) {
+    holding.computeIfPresent(project, (key, held) -> held == 1 ? null : held - 1);
   }
 
   /**
    * Starts {@code project}'s edited template for the terminal of person {@code personId}, its
-   * editor in channel {@code channelId}, when it is not known to run: the terminal host starts it
-   * too, and this tells the channel sooner. One start of a project waits at a time, and it starts
-   * nothing once the edit is no longer theirs.
+   * editor, when it is not known to run: the terminal host starts it too, and this tells channels
+   * sooner. One start of a project waits at a time, and it starts nothing once the edit is no
+   * longer theirs.
    */
-  void resume(String channelId, String project, String personId) {
+  void resume(String project, String personId) {
     if (!resuming.add(project)) {
       return;
     }
@@ -242,7 +223,7 @@ final class TemplateJobs {
                     () -> {
                       resuming.remove(project);
                       edits
-                          .find(channelId)
+                          .find(project)
                           .filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN)
                           .filter(edit -> edit.by(personId))
                           .ifPresent(edit -> resume(edit, project));
@@ -270,7 +251,7 @@ final class TemplateJobs {
    * with none of its keys, which reads as either; so each is acted on only when two reads in a row
    * say the same, the second confirmed under the template's lock ({@link TemplateBox#held}).
    */
-  void reconcile(String channelId, String project, TemplateBuildService.Status status) {
+  void reconcile(String project, TemplateBuildService.Status status) {
     var current = status.current().isPresent();
     var seen =
         status.present()
@@ -282,21 +263,21 @@ final class TemplateJobs {
                             mark.by(), mark.since(), current, status.running()))
                 .orElseGet(() -> TemplateEdits.Seen.unmarked(current, status.running()))
             : TemplateEdits.Seen.gone();
-    var idle = edits.find(channelId).filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN);
+    var idle = edits.find(project).filter(edit -> edit.phase() == TemplateEdits.Phase.OPEN);
     var doubt = idle.flatMap(edit -> doubt(edit, seen));
     if (doubt.isEmpty()) {
-      doubted.remove(channelId);
-    } else if (!doubt.equals(Optional.ofNullable(doubted.put(channelId, doubt.get())))
+      doubted.remove(project);
+    } else if (!doubt.equals(Optional.ofNullable(doubted.put(project, doubt.get())))
         || !confirmed(idle.get(), project, doubt.get())) {
       return;
     }
-    doubted.remove(channelId);
+    doubted.remove(project);
     if (doubt.flatMap(Doubt::mark).isPresent()) {
-      edits.replaced(channelId, doubt.get().mark().get());
+      edits.replaced(project, doubt.get().mark().get());
       return;
     }
     edits
-        .reconcile(channelId, seen)
+        .reconcile(project, seen)
         .lost()
         .ifPresent(
             edit ->
@@ -359,7 +340,6 @@ final class TemplateJobs {
    * one that failed, when it was said so.
    */
   private void run(TemplateEdits.Edit edit, String project, boolean again) {
-    var channel = edit.channelId();
     try {
       switch (edit.phase()) {
         case OPENING -> open(edit, project);
@@ -367,19 +347,19 @@ final class TemplateJobs {
           if (!(again && finished(edit, project))) {
             box.save(project, handleOf(edit), edit.note(), markOf(edit));
           }
-          edits.closed(channel, TemplateEdits.Phase.SAVING);
+          edits.closed(project, TemplateEdits.Phase.SAVING);
         }
         case DISCARDING -> {
           if (!(again && finished(edit, project))
               && box.held(project, markOf(edit)) != TemplateEdit.Held.GONE) {
             box.discard(project, markOf(edit));
           }
-          edits.closed(channel, TemplateEdits.Phase.DISCARDING);
+          edits.closed(project, TemplateEdits.Phase.DISCARDING);
         }
         case TAKING_OVER -> {
           var mark = new TemplateEdits.Mark(handleOf(edit), edit.since());
           box.takeOver(project, mark.by(), mark.since(), markOf(edit));
-          edits.tookOver(channel, mark);
+          edits.tookOver(project, mark);
         }
       }
       if (again) {
@@ -418,9 +398,9 @@ final class TemplateJobs {
     var another = failed instanceof TemplateEdit.NotThatEdit;
     try {
       if (another) {
-        edits.closed(edit.channelId(), edit.phase());
+        edits.closed(project, edit.phase());
       } else {
-        undo(edit);
+        undo(edit, project);
       }
     } catch (RuntimeException unwritten) {
       ApiLog.unexpected("settling the edit of " + project + "'s template", unwritten);
@@ -465,17 +445,16 @@ final class TemplateJobs {
     if (opened.alreadyOpen() && !opened.editing().by().equals(handle)) {
       throw new IllegalArgumentException(OPENED_OUTSIDE);
     }
-    edits.opened(
-        edit.channelId(), new TemplateEdits.Mark(opened.editing().by(), opened.editing().since()));
+    edits.opened(project, new TemplateEdits.Mark(opened.editing().by(), opened.editing().since()));
     tending.entered(project);
   }
 
   /** Leaves {@code edit} as it was before the verb that failed. */
-  private void undo(TemplateEdits.Edit edit) {
+  private void undo(TemplateEdits.Edit edit, String project) {
     switch (edit.phase()) {
-      case OPENING -> edits.closed(edit.channelId(), TemplateEdits.Phase.OPENING);
-      case TAKING_OVER -> edits.handedBack(edit.channelId());
-      default -> edits.reopened(edit.channelId(), edit.phase());
+      case OPENING -> edits.closed(project, TemplateEdits.Phase.OPENING);
+      case TAKING_OVER -> edits.handedBack(project);
+      default -> edits.reopened(project, edit.phase());
     }
   }
 

@@ -291,8 +291,8 @@ class EnvironmentTemplateTest extends EnvironmentWorld {
           assertEquals(editing, editingOf(lastTold()));
           assertEquals(events + 1, ChannelStoreTest.eventCount(db));
           assertEquals(asked.seq(), lastEventSeq());
-          template.edits().closed(app, TemplateEdits.Phase.SAVING);
-          template.edits().closed(app, TemplateEdits.Phase.DISCARDING);
+          template.edits().closed("app", TemplateEdits.Phase.SAVING);
+          template.edits().closed("app", TemplateEdits.Phase.DISCARDING);
         });
     open(erin);
     clock.set(LATER);
@@ -343,7 +343,7 @@ class EnvironmentTemplateTest extends EnvironmentWorld {
     facts.template = FakeFacts.template(State.READY, "v4", false, false);
     assertEquals(editing(erin, AT, "stopped"), editingOf(read("ada")));
 
-    template.edits().rested(app, LATER);
+    template.edits().rested("app", LATER);
     var left = new LinkedHashMap<String, Object>(editing(erin, AT, "stopped"));
     left.put("left_at", "2026-12-12T10:05:00.000Z");
     assertEquals(left, editingOf(read("ada")));
@@ -364,7 +364,7 @@ class EnvironmentTemplateTest extends EnvironmentWorld {
 
   @Test
   void anEditOfSomeoneTheRosterLacksIsSailsAndSoIsWhomItIsTakenFrom() {
-    template.edits().reconcile(app, TemplateEdits.Seen.marked("ghost", SAVED, true, true));
+    template.edits().reconcile("app", TemplateEdits.Seen.marked("ghost", SAVED, true, true));
     assertEquals(editing("sail", SAVED, "open"), editingOf(read("ada")));
 
     Acting.by(admin("erin"), () -> template.edit(erin, app, new Ask.TakeOver("sail"), facts));
@@ -471,7 +471,7 @@ class EnvironmentTemplateTest extends EnvironmentWorld {
   private void open(String personId) {
     var handle = fdes.byId(personId).orElseThrow().handle();
     Acting.by(admin(handle), () -> template.edit(personId, app, new Ask.Open(), facts));
-    template.edits().opened(app, new TemplateEdits.Mark(handle, AT));
+    template.edits().opened("app", new TemplateEdits.Mark(handle, AT));
   }
 
   private String conflict(String handle, Supplier<Object> verb) {

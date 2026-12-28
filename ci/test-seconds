@@ -48,8 +48,6 @@
 7 ProjectProvisionerTest
 2 ProjectRenamerTest
 4 ProjectSkillInstallerTest
-2 ProjectSkillsCommandTest
-2 ProjectSkillsTest
 10 PtyAgentIT
 2 PtyChildCommandTest
 14 PtyContainerSessionIT

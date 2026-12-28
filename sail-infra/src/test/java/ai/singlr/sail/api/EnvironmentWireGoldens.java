@@ -183,22 +183,6 @@ final class EnvironmentWireGoldens {
                 ada,
                 bob));
       }
-      Acting.as(
-          "ada",
-          () -> {
-            var renamed = new ProjectStore(fixture.db());
-            renamed.rename(
-                "app", "web", renamed.findByName("app").orElseThrow().definition().withName("web"));
-          });
-      var webPath = "/v1/channels/" + web + "/environment";
-      recorder.record(
-          (method, at, token, body) ->
-              fixture.send(method, at, token, body, readTag(fixture, webPath, ada.token())),
-          "refusal-environment-set-up-held",
-          "PUT",
-          webPath,
-          ada.token(),
-          Map.of("repositories", List.of()));
     }
   }
 

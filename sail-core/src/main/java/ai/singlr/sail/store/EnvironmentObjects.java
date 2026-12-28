@@ -61,7 +61,9 @@ public final class EnvironmentObjects {
       Optional<DefaultCompanyTemplate.Fallback> fallback,
       Function<Set<String>, Map<String, String>> ids) {
     var map = new LinkedHashMap<String, Object>();
-    map.put("channel_id", channelId);
+    if (channelId != null) {
+      map.put("channel_id", channelId);
+    }
     map.put("set_up", definition != null);
     map.put("repositories", repositories(definition));
     if (definition == null) {
@@ -84,6 +86,50 @@ public final class EnvironmentObjects {
       map.put("changed", changed);
     }
     map.put("tag", tagOf(definition));
+    return map;
+  }
+
+  /**
+   * Renders a first-class named template ({@code /v1/templates*}) reusing the shared repository,
+   * computer, template, and personal-overlay structure.
+   */
+  static Map<String, Object> namedTemplate(
+      TemplateStore.Record rec,
+      EnvironmentStore.Facts facts,
+      Optional<TemplateEdits.Edit> edit,
+      boolean mayChange,
+      boolean mayTemplate,
+      List<EnvironmentStore.Unsized> mine,
+      Function<Set<String>, Map<String, String>> ids) {
+    var base =
+        environment(
+            null, rec.slug(), rec.project(), rec.definition(), facts, edit, Optional.empty(), ids);
+    var personal =
+        personal(base, new May(mayChange, false, mayTemplate), mine, facts.failure(rec.slug()));
+    var map = new LinkedHashMap<String, Object>();
+    map.put("slug", rec.slug());
+    map.put("name", rec.name());
+    map.put("description", rec.description());
+    map.put("is_default", rec.isDefault());
+    map.put("repositories", personal.get("repositories"));
+    if (personal.containsKey("computer")) {
+      map.put("computer", personal.get("computer"));
+    }
+    if (personal.containsKey("template")) {
+      map.put("template", personal.get("template"));
+    }
+    map.put("agents_found", personal.get("agents_found"));
+    map.put("channels", rec.channelIds());
+    if (personal.containsKey("changed")) {
+      map.put("changed", personal.get("changed"));
+    }
+    map.put("tag", personal.get("tag"));
+    map.put("created_at", DateTimeUtils.format(rec.createdAt()));
+    map.put("updated_at", DateTimeUtils.format(rec.updatedAt()));
+    var may = new LinkedHashMap<String, Object>();
+    may.put("change", mayChange);
+    may.put("template", mayTemplate);
+    map.put("may", may);
     return map;
   }
 

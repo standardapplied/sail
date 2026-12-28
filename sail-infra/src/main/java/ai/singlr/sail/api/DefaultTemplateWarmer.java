@@ -156,9 +156,13 @@ public final class DefaultTemplateWarmer implements AutoCloseable {
 
   private void reconcile(
       ProjectDefinition definition, TemplateBuildService.Status status, int attempt) {
+    if (customDefaultConfigured()) {
+      warming.set(false);
+      return;
+    }
     ensureCatalogued(definition);
     var currentVersion = status.current().map(WorkspaceTemplate.Template::version).orElse(null);
-    DefaultCompanyTemplate.register(db, DefaultCompanyTemplate.PROJECT, currentVersion);
+    DefaultCompanyTemplate.registerIfProject(db, DefaultCompanyTemplate.PROJECT, currentVersion);
     if (status.state() == TemplateBuildService.State.BUILDING) {
       retryOrStop(attempt);
       return;
@@ -166,8 +170,7 @@ public final class DefaultTemplateWarmer implements AutoCloseable {
     if (!needsBuild(definition, status)) {
       warming.set(false);
       if (currentVersion != null) {
-        DefaultCompanyTemplate.updateCurrent(db, streamLog, currentVersion, clock.instant());
-        DefaultCompanyTemplate.waitingThreads(db).forEach(wake);
+        publishBuilt(currentVersion);
       }
       return;
     }
@@ -180,8 +183,7 @@ public final class DefaultTemplateWarmer implements AutoCloseable {
               : after.current().map(WorkspaceTemplate.Template::version).orElse(null);
       if (builtVersion != null) {
         warming.set(false);
-        DefaultCompanyTemplate.updateCurrent(db, streamLog, builtVersion, clock.instant());
-        DefaultCompanyTemplate.waitingThreads(db).forEach(wake);
+        publishBuilt(builtVersion);
       } else {
         retryOrStop(attempt);
       }
@@ -192,6 +194,21 @@ public final class DefaultTemplateWarmer implements AutoCloseable {
       ApiLog.unexpected("warming the default company template", failed);
       retryOrStop(attempt);
     }
+  }
+
+  private boolean customDefaultConfigured() {
+    return DefaultCompanyTemplate.find(db)
+        .map(state -> !DefaultCompanyTemplate.PROJECT.equals(state.project()))
+        .orElse(false);
+  }
+
+  private void publishBuilt(String version) {
+    if (customDefaultConfigured()) {
+      return;
+    }
+    DefaultCompanyTemplate.updateCurrentForProject(
+        db, streamLog, DefaultCompanyTemplate.PROJECT, version, clock.instant());
+    DefaultCompanyTemplate.waitingThreads(db).forEach(wake);
   }
 
   private void retryOrStop(int attempt) {

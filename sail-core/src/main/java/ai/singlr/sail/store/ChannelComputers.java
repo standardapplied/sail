@@ -39,7 +39,7 @@ public final class ChannelComputers {
       LEFT JOIN default_template dt ON dt.id = 1
       JOIN fdes owner ON owner.id = t.owner_id
       WHERE h.project = ?1 AND h.workspace = ?2 AND owner.handle = ?3
-        AND (e.project = h.project OR dt.project = h.project)
+        AND (t.template = h.project OR e.project = h.project OR dt.project = h.project)
         AND h.shared = 0 AND h.state <> 'gone'
         AND (?4 IS NULL OR h.thread_id = ?4)"""
           + " AND "

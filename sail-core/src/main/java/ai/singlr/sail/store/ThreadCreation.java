@@ -19,13 +19,13 @@ public final class ThreadCreation {
   private static final String INSERT_THREAD_SQL =
       "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
           + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-          + " agent, direct, agent_handed, cross_channel_scope)"
-          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14)";
+          + " agent, direct, agent_handed, cross_channel_scope, template)"
+          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14, ?15)";
 
   private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
       """
       SELECT t.id, t.title, t.visibility, first.text, first.mentions, first.target_agents,
-             t.cross_channel_scope, first.refs_json
+             t.cross_channel_scope, first.refs_json, t.template
       FROM threads t
       JOIN messages first ON first.thread_id = t.id AND first.seq = 1
       WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
@@ -45,6 +45,34 @@ public final class ThreadCreation {
       boolean crossChannelScope,
       List<MessageRefs.Ref> refs) {
     return createThread(
+        threads,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        refs,
+        null);
+  }
+
+  public static Created<ThreadStore.Thread> createThread(
+      ThreadStore threads,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs,
+      String template) {
+    return createThread(
         threads.db,
         threads.streamLog,
         threads.access,
@@ -57,7 +85,8 @@ public final class ThreadCreation {
         mentions,
         agent,
         crossChannelScope,
-        refs);
+        refs,
+        template);
   }
 
   static Created<ThreadStore.Thread> createThread(
@@ -130,6 +159,38 @@ public final class ThreadCreation {
       String agent,
       boolean crossChannelScope,
       List<MessageRefs.Ref> refs) {
+    return createThread(
+        db,
+        streamLog,
+        access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        refs,
+        null);
+  }
+
+  static Created<ThreadStore.Thread> createThread(
+      Sqlite db,
+      StreamLog streamLog,
+      MessagingAccess access,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs,
+      String template) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireClientId(clientId);
@@ -141,6 +202,7 @@ public final class ThreadCreation {
       throw new MessagingConflictException(
           "Cross-channel agent access requires a restricted thread.");
     }
+    var cleanTemplate = template == null || template.isBlank() ? null : template.trim();
     var cleanMentions = Mentions.clean(mentions);
     var cleanRefs = MessageRefs.clean(refs);
     if (agent != null && !ChannelAgents.NONE.equals(agent)) {
@@ -149,6 +211,11 @@ public final class ThreadCreation {
     return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
+          if (cleanTemplate != null
+              && db.queryOne("SELECT 1 FROM projects WHERE name = ?1", row -> 1, cleanTemplate)
+                  .isEmpty()) {
+            throw MessagingNotFoundException.template(cleanTemplate);
+          }
           var expectedAgents =
               ChannelAgents.resolveInitialAgents(
                   db, personId, channelId, channelAccess.defaultAgent(), cleanMentions, agent);
@@ -163,7 +230,8 @@ public final class ThreadCreation {
                             && Mentions.decode(row.text(4)).equals(cleanMentions)
                             && Mentions.decode(row.text(5)).equals(expectedAgents)
                             && (row.integer(6) != 0) == crossChannelScope
-                            && MessageRefs.decode(row.text(7)).equals(cleanRefs);
+                            && MessageRefs.decode(row.text(7)).equals(cleanRefs)
+                            && java.util.Objects.equals(row.text(8), cleanTemplate);
                     return same ? row.text(0) : "";
                   },
                   channelId,
@@ -258,7 +326,8 @@ public final class ThreadCreation {
               now,
               activeAgent,
               ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
-              crossChannelScope ? 1 : 0);
+              crossChannelScope ? 1 : 0,
+              cleanTemplate);
           for (var i = 0; i < initialAgents.size(); i++) {
             ThreadAgents.insertAgent(
                 db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
@@ -365,7 +434,8 @@ public final class ThreadCreation {
         now,
         null,
         ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
-        0);
+        0,
+        null);
     db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, ownerId, added);
     ThreadMessages.insertFirstMessage(
         db,

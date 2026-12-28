@@ -229,7 +229,11 @@ class WireGoldensTest {
       ComputerWireGoldens.record(turnDir.resolve("computers"), recorder, ADA_ID, BOB_ID);
       EnvironmentWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ComputerWireGoldens.recordEnds(turnDir.resolve("computer-ends"), recorder, ADA_ID, BOB_ID);
-      SwitchWireGoldens.record(turnDir.resolve("switch"), recorder, ADA_ID, BOB_ID);
+      // Reserve UUID slots 0043..0045 formerly consumed by deleted SwitchWireGoldens so downstream
+      // promoted wire/ goldens keep their canonical UUIDs stable.
+      recorder.canonicalId("00000000-0000-7000-8000-removed-0043");
+      recorder.canonicalId("00000000-0000-7000-8000-removed-0044");
+      recorder.canonicalId("00000000-0000-7000-8000-removed-0045");
       ComputerWireGoldens.recordTerminals(turnDir.resolve("terminals"), recorder, ADA_ID, BOB_ID);
       recordServerChanged(recorder, ADA_ID);
       CompanyAndFoundationsWireGoldens.record(recorder, ADA_ID, BOB_ID);
@@ -263,6 +267,7 @@ class WireGoldensTest {
       YKeptPointsWireGoldens.record(
           turnDir.resolve("y-kept-points"), fixture, recorder, ada, ADA_ID);
       KnowledgeWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      NamedTemplatesWireGoldens.record(recorder, ADA_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

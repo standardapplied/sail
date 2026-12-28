@@ -45,7 +45,7 @@ final class MessagingRoutes {
         new GuidedSignInEndpoint(stores, turns, computer.computers(), guidedSignInManager);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
-    var environment = new EnvironmentEndpoints(environments);
+    var environment = new EnvironmentEndpoints(environments, environments.named().store());
     var template = new TemplateEndpoints(environments, terminal);
     var queue = new ThreadQueueEndpoints(stores, turns);
     var scale = new ScaleEndpoints(stores);
@@ -96,6 +96,7 @@ final class MessagingRoutes {
         route(GET, CHANNEL + "/board", membership, task::board),
         route(GET, CHANNEL + "/environment", membership, environment::read),
         route(PUT, CHANNEL + "/environment", writes, environment::change),
+        route(PUT, CHANNEL + "/template", writes, environment::assignTemplate),
         route(POST, ofTemplate + ":build", writes, template::build),
         route(POST, ofTemplate + ":edit", writes, template::edit),
         route(POST, ofTemplate + ":save", writes, template::save),

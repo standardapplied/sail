@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.engine;
 
-import ai.singlr.sail.api.ProjectSkills;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.HostYaml;
@@ -340,17 +339,12 @@ public final class TemplateBuild {
   }
 
   /**
-   * As {@link #provision(ShellExec, HostYaml, ProjectDefinition, CheckedTokens, ProjectSkills,
-   * OperatorCommand)} for a door that cannot see its reader, sail-api's: what the provisioner says
-   * in its own words reaches only the log, since the record keeps words written for a person alone.
+   * As {@link #provision(ShellExec, HostYaml, ProjectDefinition, CheckedTokens, OperatorCommand)}
+   * for a door that cannot see its reader, sail-api's.
    */
   public static Provision provision(
-      ShellExec shell,
-      HostYaml host,
-      ProjectDefinition config,
-      CheckedTokens tokens,
-      ProjectSkills skills) {
-    return provision(shell, host, config, tokens, skills, OperatorCommand.PLAIN);
+      ShellExec shell, HostYaml host, ProjectDefinition config, CheckedTokens tokens) {
+    return provision(shell, host, config, tokens, OperatorCommand.PLAIN);
   }
 
   /**
@@ -362,10 +356,9 @@ public final class TemplateBuild {
       HostYaml host,
       ProjectDefinition config,
       CheckedTokens tokens,
-      ProjectSkills skills,
       OperatorCommand operator) {
     return (into, tracker, listener) ->
-        new ProjectProvisioner(shell, tracker, listener, skills, Optional.empty(), operator)
+        new ProjectProvisioner(shell, tracker, listener, Optional.empty(), operator)
             .provision(into, config, host, tokens, null, SailPaths.projectFilesDir(config.name()));
   }
 
