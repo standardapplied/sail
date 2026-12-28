@@ -262,18 +262,18 @@ struct AgentTriggerSheet: View {
     @ViewBuilder private func nestedSheet(_ which: Nested) -> some View {
         switch which {
         case .zone:
-            AgentChooser(title: AgentFormWords.zone, choices: TimeZone.knownTimeZoneIdentifiers.map { AgentChoice(id: $0, title: $0) }, many: false, chosen: [draft.zone]) { id, _ in
+            ChoiceSheet(title: AgentFormWords.zone, options: TimeZone.knownTimeZoneIdentifiers.map { ChoiceOption(choice: $0, title: $0) }, chosen: [draft.zone], many: false) { id, _ in
                 draft.zone = id
                 nested = nil
             }
         case .channel:
-            AgentChooser(title: AgentFormWords.channel, choices: editor.channels.map { AgentChoice(id: $0.id, title: "# " + $0.name) }, many: false, chosen: Set(draft.channelID.map { [$0] } ?? [])) { id, _ in
+            ChoiceSheet(title: AgentFormWords.channel, options: editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }, chosen: Set(draft.channelID.map { [$0] } ?? []), many: false) { id, _ in
                 draft.channelID = id
                 nested = nil
             }
         case .stage:
-            let stages = [AgentChoice(id: "", title: AgentFormWords.anyStage)] + TaskStage.allCases.map { AgentChoice(id: $0.rawValue, title: $0.said) }
-            AgentChooser(title: AgentFormWords.stage, choices: stages, many: false, chosen: [draft.stage]) { id, _ in
+            let stages = [ChoiceOption(choice: "", title: AgentFormWords.anyStage)] + TaskStage.allCases.map { ChoiceOption(choice: $0.rawValue, title: $0.said) }
+            ChoiceSheet(title: AgentFormWords.stage, options: stages, chosen: [draft.stage], many: false) { id, _ in
                 draft.stage = id
                 nested = nil
             }

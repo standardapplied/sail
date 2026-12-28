@@ -21,27 +21,15 @@ struct AgentEditSheets: View {
     }
 }
 
-/// One choice of a pick sheet: what it is, a quiet line under it where it says more.
-struct AgentChoice: Identifiable, Equatable {
-    let id: String
-    let title: String
-    var detail: String?
-}
-
 /// A pick sheet: a channel for its home, the channels it may read the knowledge of or post in (several, each its own grant, chosen and
 /// let go here and saved with the page), what it asks before, where it runs, its engine. The person's channels only (WIRE.md 4zzd: a
 /// grant or a home needs an active member); a grant made by someone else in a channel the person is not in is listed to take off.
 struct AgentPickSheet: View {
     let editor: AgentEditor
     let pick: AgentPick
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        AgentChooser(title: title, choices: choices, many: many, chosen: chosen) { id, on in
-            choose(id, on)
-            if !many { dismiss() }
-        }
-        .accessibilityIdentifier("agent-pick-" + pick.rawValue)
+        ChoiceSheet(title: title, options: choices, chosen: chosen, many: many, id: "agent-pick-" + pick.rawValue) { id, on in choose(id, on) }
     }
 
     private var many: Bool {
@@ -63,20 +51,20 @@ struct AgentPickSheet: View {
         pick == .reads ? .knowledgeRead : .postMessage
     }
 
-    private var choices: [AgentChoice] {
+    private var choices: [ChoiceOption<String>] {
         switch pick {
-        case .home: return editor.channels.map { AgentChoice(id: $0.id, title: "# " + $0.name) }
+        case .home: return editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }
         case .reads, .posts:
-            let mine = editor.channels.map { AgentChoice(id: $0.id, title: "# " + $0.name) }
+            let mine = editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }
             let others = (editor.form?.granted(action) ?? []).filter { row in !mine.contains { $0.id == row.channelID } }
-            return mine + others.map { AgentChoice(id: $0.channelID, title: "# " + ($0.channelName ?? $0.channelID)) }
+            return mine + others.map { ChoiceOption(choice: $0.channelID, title: "# " + ($0.channelName ?? $0.channelID)) }
         case .asks:
-            return ApprovalPolicy.allCases.map { AgentChoice(id: $0.rawValue, title: AgentFormWords.asks(.known($0)), detail: AgentFormWords.asksSaid($0)) }
+            return ApprovalPolicy.allCases.map { ChoiceOption(choice: $0.rawValue, title: AgentFormWords.asks(.known($0)), detail: AgentFormWords.asksSaid($0)) }
         case .runsIn:
-            return [Routine.ThreadMode.newThread, .reuseThread].map { AgentChoice(id: $0.rawValue, title: AgentFormWords.threadMode(.known($0))) }
+            return [Routine.ThreadMode.newThread, .reuseThread].map { ChoiceOption(choice: $0.rawValue, title: AgentFormWords.threadMode(.known($0))) }
         case .engine:
-            let harnesses = editor.harnesses.map { AgentChoice(id: Self.harness + $0.id, title: $0.name) }
-            return harnesses + [AgentChoice(id: RuntimeKind.helios.rawValue, title: AgentFormWords.runtime(.helios, harness: nil))]
+            let harnesses = editor.harnesses.map { ChoiceOption(choice: Self.harness + $0.id, title: $0.name) }
+            return harnesses + [ChoiceOption(choice: RuntimeKind.helios.rawValue, title: AgentFormWords.runtime(.helios, harness: nil))]
         }
     }
 
@@ -109,87 +97,6 @@ struct AgentPickSheet: View {
                 editor.values.agent = String(id.dropFirst(Self.harness.count))
             }
         }
-    }
-}
-
-/// A sheet's list to choose from, as the app's pick lists are: no rules between rows, the chosen ones checked, a search field where
-/// there are more than a few; one choice puts the sheet away, several are each chosen or let go in place.
-struct AgentChooser: View {
-    let title: String
-    let choices: [AgentChoice]
-    let many: Bool
-    let chosen: Set<String>
-    let choose: (String, Bool) -> Void
-    @State private var query = ""
-    @Environment(\.look) private var look
-
-    static let searchFrom = 8
-
-    var body: some View {
-        let shown = query.isEmpty ? choices : choices.filter { $0.title.localizedCaseInsensitiveContains(query) }
-        VStack(alignment: .leading, spacing: 0) {
-            SheetTitle(title)
-                .padding(.horizontal, Look.Space.l)
-                .padding(.bottom, Look.Space.s)
-            if choices.count > Self.searchFrom {
-                AgentSearchLine(query: $query)
-                    .padding(.horizontal, Look.Space.l)
-                    .padding(.bottom, Look.Space.s)
-            }
-            List(shown) { choice in
-                let on = chosen.contains(choice.id)
-                Button { choose(choice.id, !on || !many) } label: {
-                    HStack(spacing: Look.Space.s) {
-                        VStack(alignment: .leading, spacing: TouchCard.between) {
-                            Text(choice.title).sailText(on ? .labelStrong : .label).foregroundStyle(Color(look.text)).lineLimit(1)
-                            if let detail = choice.detail {
-                                Text(detail).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: Symbol.check.rawValue)
-                            .sailSymbol(.m, weight: .semibold)
-                            .foregroundStyle(Color(look.text))
-                            .opacity(on ? 1 : 0)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.vertical, Look.Space.xs)
-                    .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .pickRow(on: look.surface)
-            }
-            .pickList(on: look.surface)
-        }
-        .background(Color(look.surface))
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
-    }
-}
-
-/// A sheet's search field: a glass, the words, a well behind them.
-struct AgentSearchLine: View {
-    @Binding var query: String
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.s) {
-            Image(systemName: Symbol.lens.rawValue)
-                .sailSymbol(.m)
-                .foregroundStyle(Color(look.textTertiary))
-                .accessibilityHidden(true)
-            TextField("Search", text: $query)
-                .sailText(.label)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-        }
-        .padding(.horizontal, Look.Space.m)
-        .padding(.vertical, Look.Space.s)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.panel))
     }
 }
 

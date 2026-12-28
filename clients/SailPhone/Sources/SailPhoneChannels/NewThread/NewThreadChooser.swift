@@ -29,7 +29,7 @@ struct NewThreadChooser<Item: Identifiable, Row: View>: View {
                 .padding(.horizontal, Look.Space.l)
                 .padding(.bottom, Look.Space.s)
             if items.count > Self.searchFrom {
-                SearchLine(prompt: prompt, query: $query)
+                SheetSearch(prompt: prompt, query: $query)
                     .padding(.horizontal, Look.Space.l)
                     .padding(.bottom, Look.Space.s)
             }
@@ -72,30 +72,6 @@ private struct ChooserLine<Content: View>: View {
         .padding(.horizontal, PickList.inset)
         .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// A sheet's search field: a glass, the words, a well behind them.
-private struct SearchLine: View {
-    let prompt: String
-    @Binding var query: String
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.s) {
-            Image(systemName: "magnifyingglass")
-                .sailSymbol(.m)
-                .foregroundStyle(Color(look.textTertiary))
-                .accessibilityHidden(true)
-            TextField(prompt, text: $query)
-                .sailText(.label)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-        }
-        .padding(.horizontal, Look.Space.m)
-        .padding(.vertical, Look.Space.s)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.panel))
     }
 }
 
