@@ -1,1 +1,1 @@
-- iPhone: every page stands on the design's paper, as the website's pages do; cards, tiles, the composer and sheets are the lifted paper.
+- **iPhone paper ground.** Every page stands on the design's paper, as the website's pages do; cards, tiles, the composer and sheets are the lifted paper.
