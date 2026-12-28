@@ -5,7 +5,8 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// One item of the Inbox: the design's needs-you glyph in flare where it needs the person (never a dot; else its state glyph), its title in bold while its thread holds
+/// One item of the Inbox: its state glyph where it has one, and where it needs the person "Needs you" in flare at the head of its
+/// line (words, never a dot or a glyph), its title in bold while its thread holds
 /// something unread, its time, one line under it; a row that settles what its item asks (the Inbox board) says the question, who
 /// asks and where, what is asked in up to three lines, and its actions inline, the primary in ink, the rest under its ⋯. Any other
 /// row offers the buttons its kind can be settled with; under a write that failed, what became of it.
@@ -36,9 +37,8 @@ struct InboxRow: View {
                         .foregroundStyle(Color(look.textSecondary))
                         .fixedSize()
                 }
-                Text(row.ask?.byline ?? row.detail)
+                line
                     .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
                     .lineLimit(typeSize.isAccessibilitySize ? 6 : 1)
                 if let ask = row.ask {
                     Text(ask.words)
@@ -69,9 +69,15 @@ struct InboxRow: View {
         .accessibilityLabel(row.voice)
     }
 
-    /// The needs-you glyph where the item needs the person; its state glyph where it does not.
+    /// Its line under the title: led by "Needs you" where it needs the person.
+    private var line: Text {
+        let words = row.ask?.byline ?? row.detail
+        return row.asks ? NeedsYouWords.leading(look, then: words) : Text(words).foregroundStyle(Color(look.textSecondary))
+    }
+
+    /// Its state glyph where it has one and does not need the person (whose line says so in words); the slot kept, empty, else.
     private var mark: some View {
-        let shown: StatusGlyph? = row.asks ? .needsYou : row.status?.glyph
+        let shown: StatusGlyph? = row.asks ? nil : row.status?.glyph
         return StatusMark(glyph: shown ?? .ready, strong: Color(look.accent), side: glyph)
             .opacity(shown == nil ? 0 : 1)
     }
