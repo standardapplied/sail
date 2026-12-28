@@ -269,8 +269,14 @@ class WireGoldensTest {
       KnowledgeWireGoldens.record(recorder, ADA_ID, BOB_ID);
       NamedTemplatesWireGoldens.record(recorder, ADA_ID);
 
-      var folders =
-          place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
+      var wireHolds = GoldenFiles.read(WIRE);
+      var folders = place(recorder.goldens, wireHolds, GoldenFiles.read(NEXT).keySet());
+      // Legacy integrations were deleted in Slice C (replaced by GET /v1/integrations empty shim,
+      // recorded in wire-next/integrations-shim.json). Keep wire/integrations.json pinned untouched
+      // until the Swift clients lane removes SailAPI.integrations in Wave 3.
+      if (wireHolds.containsKey("integrations.json")) {
+        folders.wire().putIfAbsent("integrations.json", wireHolds.get("integrations.json"));
+      }
       GoldenFiles.check(WIRE, folders.wire());
       GoldenFiles.check(NEXT, folders.next());
     }
