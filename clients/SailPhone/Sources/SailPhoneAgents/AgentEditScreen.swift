@@ -231,12 +231,12 @@ private struct AgentEditCards: View {
     /// Another person's change, and a refusal about no field, under the bar.
     @ViewBuilder private var told: some View {
         if let notice = form.notice {
-            AgentNotice(words: notice, tone: .quiet) { editor.letGoNotice() }
+            TouchNotice(notice, close: { editor.letGoNotice() })
                 .padding(.bottom, Look.Space.s)
                 .accessibilityIdentifier("agent-conflict")
         }
         if let refusal = form.refusal {
-            AgentNotice(words: refusal, tone: .refused, dismiss: nil)
+            TouchNotice(refusal, tone: .refused)
                 .padding(.bottom, Look.Space.s)
                 .accessibilityIdentifier("agent-save-refused")
         }

@@ -70,12 +70,7 @@ struct SkillTextScreen: View {
     @ViewBuilder private var told: some View {
         let words = [draft.form.refusal(on: .content), draft.form.invalid?.field == .content && draft.form.contentLength > 0 ? draft.form.invalid?.words : nil]
         if let notice = draft.form.notice {
-            Text(notice.words)
-                .sailText(.small.weighted(.medium))
-                .foregroundStyle(Color(look.text))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Look.Space.m)
-                .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
+            TouchNotice(notice.words)
                 .padding(.horizontal, Look.Space.l)
                 .padding(.top, Look.Space.xs)
                 .accessibilityIdentifier("skill-text-notice")

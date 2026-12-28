@@ -218,47 +218,32 @@ struct KnowledgeNameSheet: View {
     }
 }
 
-/// Someone else's write, told where a write of the person's was refused for its revision: what is said, where the file is now where
-/// `saysWhere` (a rename's, which goes from there), See their change where it changed the file's words (what they changed since the
-/// revision the person was shown), and any other way on beside it, on the quiet fill.
+/// Someone else's write, told where a write of the person's was refused for its revision, in the shared notice: what is said, where the
+/// file is now where `saysWhere` (a rename's, which goes from there), See their change where it changed the file's words (what they
+/// changed since the revision the person was shown), and any other way on beside it.
 struct KnowledgeNoticeView<Beside: View>: View {
     let notice: KnowledgeNotice
     var saysWhere = false
     let see: () -> Void
     let beside: (() -> Beside)?
-    @Environment(\.look) private var look
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(notice.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-            if saysWhere, let now = notice.now {
-                Text(KnowledgeWords.now(now))
-                    .sailText(.small.weighted(.medium))
-                    .foregroundStyle(Color(look.text))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("knowledge-conflict-where")
-            }
-            if notice.changesWords || beside != nil {
-                HStack(spacing: Look.Space.l) {
-                    if notice.changesWords {
-                        Button(KnowledgeWords.seeTheirChange, action: see)
-                            .sailText(.small.weighted(.semibold))
-                            .foregroundStyle(Color(look.text))
-                            .accessibilityIdentifier("knowledge-see-their-change")
-                    }
-                    beside?()
+        if notice.changesWords || beside != nil {
+            TouchNotice(notice.words, detail: detail) {
+                if notice.changesWords {
+                    NoticeAction(KnowledgeWords.seeTheirChange, action: see).accessibilityIdentifier("knowledge-see-their-change")
                 }
-                .buttonStyle(.plain)
-                .frame(minHeight: Look.Size.controlRegular)
+                beside?()
             }
+            .accessibilityIdentifier("knowledge-conflict")
+        } else {
+            TouchNotice(notice.words, detail: detail).accessibilityIdentifier("knowledge-conflict")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Look.Space.m)
-        .padding(.top, Look.Space.m)
-        .padding(.bottom, notice.changesWords || beside != nil ? Look.Space.xs : Look.Space.m)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("knowledge-conflict")
+    }
+
+    private var detail: String? {
+        guard saysWhere, let now = notice.now else { return nil }
+        return KnowledgeWords.now(now)
     }
 }
 

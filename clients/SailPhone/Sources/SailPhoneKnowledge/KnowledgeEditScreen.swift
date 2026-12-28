@@ -268,9 +268,7 @@ struct KnowledgeEditScreen: View {
             KnowledgeNoticeView(notice: notice) {
                 shell?.push(.knowledge(.diff(file: file, path: path, from: notice.from, to: notice.to)))
             } beside: {
-                Button(KnowledgeWords.useTheirs) { asksTheirs = true }
-                    .sailText(.small.weighted(.medium))
-                    .foregroundStyle(Color(look.textSecondary))
+                NoticeAction(KnowledgeWords.useTheirs, quiet: true) { asksTheirs = true }
                     .accessibilityIdentifier("knowledge-use-theirs")
             }
             .padding(.horizontal, Look.Space.l)

@@ -50,7 +50,12 @@ struct SkillCards: View {
             TouchCardLines([words]).accessibilityIdentifier("skill-delete-refused")
         }
         if let notice = form.notice {
-            SkillNoticeCard(notice: notice, see: see, useTheirs: useTheirs).padding(.top, Look.Space.s)
+            TouchNotice(notice.words) {
+                NoticeAction(SkillFormWords.seeTheirs, action: see).accessibilityIdentifier("skill-see-theirs")
+                NoticeAction(SkillFormWords.useTheirs, quiet: true, action: useTheirs).accessibilityIdentifier("skill-use-theirs")
+            }
+            .padding(.top, Look.Space.s)
+            .accessibilityIdentifier("skill-notice")
         }
         if let words = form.refusal(on: nil) {
             TouchCardLines([words]).accessibilityIdentifier("skill-refused")
@@ -265,36 +270,6 @@ private struct SkillGoneCard: View {
             .padding(.vertical, Look.Space.m)
             .background(Color(look.fillWell), in: TouchCard.shape)
             .accessibilityIdentifier("skill-gone")
-    }
-}
-
-/// Someone else's write of what the person changed, as its card says it: who changed the skill, See theirs and Use theirs.
-private struct SkillNoticeCard: View {
-    let notice: SkillNotice
-    let see: () -> Void
-    let useTheirs: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.s) {
-            Text(notice.words).sailText(.body.weighted(.medium)).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Look.Space.l) {
-                Button(SkillFormWords.seeTheirs, action: see)
-                    .sailText(.small.weighted(.medium))
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityIdentifier("skill-see-theirs")
-                Button(SkillFormWords.useTheirs, action: useTheirs)
-                    .sailText(.small.weighted(.medium))
-                    .foregroundStyle(Color(look.textSecondary))
-                    .accessibilityIdentifier("skill-use-theirs")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, TouchCard.lead)
-        .padding(.vertical, Look.Space.m)
-        .background(Color(look.fillWell), in: TouchCard.shape)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("skill-notice")
     }
 }
 

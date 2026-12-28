@@ -110,46 +110,6 @@ struct AgentRefusals: View {
     }
 }
 
-/// A line under the bar in a well: another person's change, quiet, with a close that lets it go; or the server's refusal of the
-/// agent's save, in the error ink.
-struct AgentNotice: View {
-    enum Tone {
-        case quiet, refused
-    }
-
-    let words: String
-    let tone: Tone
-    let dismiss: (() -> Void)?
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Look.Space.xs) {
-            Text(words)
-                .sailText(.small)
-                .foregroundStyle(tone == .quiet ? Color(look.textSecondary) : Color(look.error))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let dismiss {
-                Button(action: dismiss) {
-                    Image(systemName: Symbol.close.rawValue)
-                        .sailSymbol(.xs, weight: .semibold)
-                        .foregroundStyle(Color(look.textTertiary))
-                        .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .tip(AgentWords.dismiss)
-                .accessibilityLabel(AgentWords.dismiss)
-            }
-        }
-        .padding(.leading, Look.Space.m)
-        .padding(.vertical, dismiss == nil ? Look.Space.m : 0)
-        .padding(.trailing, dismiss == nil ? Look.Space.m : 0)
-        .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
-}
-
 /// The edit page's More, the thread's menu card's family: its name over its home channel, and Delete agent (asked first once the card
 /// is gone).
 struct AgentMoreMenu: View {

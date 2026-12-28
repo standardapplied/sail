@@ -161,7 +161,7 @@ struct ConnectorEditScreen: View {
         .onPage(top: draft.editing == nil ? Look.Space.xl : Look.Space.s)
         .disabled(draft.step == .saving)
         if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
-        if let notice = draft.notice { PageNote(words: notice, error: true).accessibilityIdentifier("connector-form-notice") }
+        if let notice = draft.notice { TouchNotice(notice).onPage().accessibilityIdentifier("connector-form-notice") }
         if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("connector-form-refused") }
     }
 
