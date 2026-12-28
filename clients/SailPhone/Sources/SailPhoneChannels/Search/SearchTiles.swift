@@ -65,9 +65,8 @@ struct SearchTileGrid: View {
     }
 }
 
-/// A kind's tile: a card of the surface on the grouped ground, its corner the phone card's, continuous, under a hairline and the
-/// faintest lift; the kind's name top-leading in the label's medium weight and its one glyph bottom-leading in the secondary ink.
-/// The whole tile is the target; pressed, it takes the pressed fill.
+/// A kind's tile, drawn as every tile is (``TouchTilePress``): the kind's name top-leading in the label's medium weight and its one
+/// glyph bottom-leading in the secondary ink. The whole tile is the target; pressed, it takes the pressed fill.
 private struct SearchTile: View {
     let kind: SearchModel.Scope
     let action: () -> Void
@@ -91,28 +90,12 @@ private struct SearchTile: View {
             }
             .padding(Look.Space.l)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
-            .contentShape(TouchCard.shape)
+            .contentShape(TouchTile.shape)
         }
-        .buttonStyle(SearchTilePress())
+        .buttonStyle(TouchTilePress())
         .accessibilityLabel(SearchWords.name(kind))
         .accessibilityHint(SearchWords.narrows(kind))
         .accessibilityIdentifier("search-tile-" + kind.rawValue)
-    }
-}
-
-/// A tile's ground and its press: the surface, the pressed fill over it while a finger is down, the hairline edge, and the raised
-/// depth's contact layer alone as its lift, the faintest the design has.
-private struct SearchTilePress: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        let lift = Look.Shadow.raised.layers(look).last
-        let blur = (lift?.blur ?? 0) / 2
-        configuration.label
-            .background(Color(look.surface), in: TouchCard.shape)
-            .overlay { if configuration.isPressed { TouchCard.shape.fill(Color(look.fillPressed)) } }
-            .overlay { TouchCard.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-            .shadow(color: lift.map { Color($0.color) } ?? .clear, radius: blur, x: 0, y: lift?.y ?? 0)
     }
 }
 

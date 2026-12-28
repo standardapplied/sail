@@ -37,7 +37,7 @@ struct HomeTileView: View {
     }
 
     private var face: some View {
-        let shape = RoundedRectangle(cornerRadius: Look.Corner.box)
+        let shape = TouchTile.shape
         let ground = lit ? Color(look.fillWell) : Color(look.surface)
         return VStack(alignment: .leading, spacing: 0) {
             mark
@@ -80,7 +80,7 @@ struct HomeTileView: View {
     /// A hairline round a tile that is not lit; a lit one stands on its well alone.
     @ViewBuilder
     private var edge: some View {
-        if !lit { RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+        if !lit { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
     }
 
     static func symbol(_ tile: HomeFacts.Tile) -> Symbol {
