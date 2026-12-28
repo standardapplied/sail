@@ -271,8 +271,7 @@ public final class RunnerWorker implements RunnerClient.RpcHandler, AutoCloseabl
         }
       }
     }
-    var mcpJson = params.get("mcp_json") instanceof String text ? text : null;
-    return computers.prepareTurn(project, workspace, threadId, harness, skills, mcpJson);
+    return computers.prepareTurn(project, workspace, threadId, harness, skills, null);
   }
 
   private Map<String, Object> handleSeedAuth(Map<String, Object> params) throws Exception {

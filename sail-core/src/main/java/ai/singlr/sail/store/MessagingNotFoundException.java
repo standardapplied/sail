@@ -70,10 +70,6 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("Skill not found.");
   }
 
-  public static MessagingNotFoundException integration() {
-    return new MessagingNotFoundException("Integration not found.");
-  }
-
   public static MessagingNotFoundException runner() {
     return new MessagingNotFoundException("Runner not found.");
   }

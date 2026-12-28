@@ -40,7 +40,7 @@ public interface RunnerComputerExecutor extends AutoCloseable {
 
   Map<String, Object> retire(String project, String workspace, String threadId) throws Exception;
 
-  /** Materializes channel skills and optional {@code mcp.json} for a remote turn. */
+  /** Materializes channel skills for a remote turn and removes any legacy {@code mcp.json}. */
   default Map<String, Object> prepareTurn(
       String project,
       String workspace,
@@ -62,11 +62,6 @@ public interface RunnerComputerExecutor extends AutoCloseable {
   default Map<String, Object> captureAuth(String project, String workspace, String threadId)
       throws Exception {
     return Map.of("files", Map.of());
-  }
-
-  /** Returns the materialized MCP config path inside the workspace/container, if any. */
-  default String mcpConfigPath(String project, String workspace) {
-    return null;
   }
 
   /** Lists all managed computers currently present on this worker (for control-plane lifecycle). */

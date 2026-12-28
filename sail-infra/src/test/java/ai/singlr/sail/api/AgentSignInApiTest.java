@@ -1105,13 +1105,7 @@ class AgentSignInApiTest {
                   ai.singlr.sail.store.ThreadStore.Visibility.CHANNEL,
                   List.of())
               .value();
-      var integrations =
-          new ai.singlr.sail.capability.IntegrationStore(
-              db,
-              ai.singlr.sail.capability.IntegrationSecrets.at(dir.resolve("s.key")),
-              ai.singlr.sail.capability.TransportValidator.strict(),
-              clock);
-      var policy = new ChannelTurnPolicy(db, routines, integrations, messages, clock);
+      var policy = new ChannelTurnPolicy(db, routines, messages, clock);
 
       // Null session branch.
       policy.onTurnClosed(th.id(), null, 0L, null, true);

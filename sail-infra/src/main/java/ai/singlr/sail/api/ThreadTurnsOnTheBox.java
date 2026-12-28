@@ -160,12 +160,8 @@ public final class ThreadTurnsOnTheBox {
         shell != null
             ? new CapabilityMaterializer(
                 automation.skills(),
-                automation.integrations(),
                 Map.of("sail-company", CompanySkill.SKILL_MD, "sail-office", OfficeSkill.SKILL_MD))
             : null;
-    if (materializer != null) {
-      chats.getLaunch().useMcpConfig(materializer::mcpConfigPath);
-    }
     if (companySocket != null) {
       chats.getLaunch().useCompanySocket(companySocket);
     }
@@ -173,7 +169,6 @@ public final class ThreadTurnsOnTheBox {
         new ChannelTurnPolicy(
             db,
             automation.routines(),
-            automation.integrations(),
             stores.messages(),
             stores.clock(),
             materializer,

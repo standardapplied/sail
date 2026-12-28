@@ -50,7 +50,6 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
   private final String storagePool;
   private final String defaultImage;
   private final Set<String> active = ConcurrentHashMap.newKeySet();
-  private final Set<String> containersWithMcp = ConcurrentHashMap.newKeySet();
 
   public CloudIncusComputerExecutor(ShellExec shell, String storagePool) {
     this(shell, storagePool, IncusRunnerCli.defaultLocksDir(), DEFAULT_IMAGE);
@@ -348,39 +347,12 @@ public final class CloudIncusComputerExecutor implements RunnerComputerExecutor 
         stageSkills,
         (skill, file) -> new ByteArrayInputStream(byName.get(skill.name())),
         ProjectSkillInstaller.COMPANY_STAMP);
-    if (Strings.isBlank(mcpJson)) {
-      containersWithMcp.remove(instance);
-      cli.shell()
-          .exec(
-              ContainerExec.asDevUser(
-                  instance, List.of("rm", "-f", CapabilityMaterializer.MCP_JSON_PATH)));
-    } else {
-      var targetDir = ContainerExec.DEV_HOME + "/.sail";
-      cli.runOrThrow(
-          ContainerExec.asDevUser(instance, List.of("mkdir", "-p", targetDir)),
-          "create " + targetDir + " in " + instance);
-      var staged = Files.createTempFile("sail-remote-mcp-", ".tmp");
-      try {
-        Files.writeString(staged, mcpJson, StandardCharsets.UTF_8);
-        ContainerFilePush.push(
-            cli.shell(),
-            instance,
-            CapabilityMaterializer.MCP_JSON_PATH,
-            staged,
-            List.of(
-                "--uid", ContainerExec.DEV_UID, "--gid", ContainerExec.DEV_GID, "--mode", "0600"));
-      } finally {
-        Files.deleteIfExists(staged);
-      }
-      containersWithMcp.add(instance);
-    }
+    // Connectors-only: always remove any legacy container mcp.json and never materialize one.
+    cli.shell()
+        .exec(
+            ContainerExec.asDevUser(
+                instance, List.of("rm", "-f", CapabilityMaterializer.MCP_JSON_PATH)));
     return Map.of("ok", true);
-  }
-
-  @Override
-  public String mcpConfigPath(String project, String workspace) {
-    var instance = IncusRunnerCli.instanceName(project, workspace);
-    return containersWithMcp.contains(instance) ? CapabilityMaterializer.MCP_JSON_PATH : null;
   }
 
   @Override

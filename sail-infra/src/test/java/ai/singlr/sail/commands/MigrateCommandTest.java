@@ -305,9 +305,7 @@ class MigrateCommandTest {
       before.execute("ALTER TABLE catalog DROP COLUMN logo_etag");
       before.execute("ALTER TABLE catalog DROP COLUMN logo");
       before.execute("DROP TABLE thread_checkpoints");
-      before.execute("DROP TABLE channel_integrations");
       before.execute("DROP TABLE channel_skills");
-      before.execute("DROP TABLE integrations");
       before.execute("DROP TABLE skills");
       before.execute("DROP TABLE company_seeds");
       before.execute("DROP TABLE routine_runs");

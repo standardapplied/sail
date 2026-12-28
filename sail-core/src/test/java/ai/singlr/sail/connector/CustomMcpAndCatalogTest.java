@@ -11,14 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.CapabilityTypes.CreateIntegration;
 import ai.singlr.sail.capability.CapabilityTypes.CreateSkill;
-import ai.singlr.sail.capability.CapabilityTypes.IntegrationKind;
 import ai.singlr.sail.capability.CapabilityTypes.SkillScope;
 import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
 import ai.singlr.sail.capability.CapabilityTypes.UpdateSkill;
 import ai.singlr.sail.capability.IntegrationSecrets;
-import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorProviderKind;
@@ -58,7 +55,6 @@ class CustomMcpAndCatalogTest {
   private InstantSource clock;
   private ConnectorStore connectors;
   private SkillRegistryStore skills;
-  private IntegrationStore integrations;
   private String ada;
   private String bob;
   private String channelId;
@@ -72,13 +68,6 @@ class CustomMcpAndCatalogTest {
     var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     connectors = new ConnectorStore(db, secrets, clock);
     skills = new SkillRegistryStore(db, clock);
-    integrations =
-        new IntegrationStore(
-            db,
-            secrets,
-            TransportValidator.strict(
-                host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")}),
-            clock);
     var fdes = new FdeStore(db);
     ada = fdes.add("ada", "Ada", "ada@example.com", "admin").id();
     bob = fdes.add("bob", "Bob", "bob@example.com", "member").id();
@@ -361,27 +350,5 @@ class CustomMcpAndCatalogTest {
     skills.detachFromChannel(ada, channelId, company.id());
     assertTrue(
         StreamLog.position(db) > beforeDetach, "detachFromChannel must emit foundations.changed");
-
-    // Integration attach/detach also emits foundations.changed
-    var integ =
-        integrations
-            .createPositioned(
-                ada,
-                new CreateIntegration(
-                    "docs-mcp",
-                    "Docs MCP",
-                    IntegrationKind.MCP_HTTP,
-                    true,
-                    Map.of("url", "https://docs.example.com/mcp"),
-                    Map.of(),
-                    Map.of(),
-                    false))
-            .value();
-    var beforeIntAttach = StreamLog.position(db);
-    integrations.attachToChannel(ada, channelId, integ.id(), Map.of(), true);
-    assertTrue(StreamLog.position(db) > beforeIntAttach);
-    var beforeIntDetach = StreamLog.position(db);
-    integrations.detachFromChannel(ada, channelId, integ.id(), true);
-    assertTrue(StreamLog.position(db) > beforeIntDetach);
   }
 }

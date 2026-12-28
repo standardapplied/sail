@@ -156,7 +156,6 @@ public final class RunnerConnectCommand implements Runnable {
       computers = new PersonalMacComputerExecutor(resolvedWorkRoot);
     }
     var chats = new LocalRunnerChatExecutor(resolvedKind, computers::workspaceDirectory);
-    chats.setMcpConfigProvider(computers::mcpConfigPath);
     var portalBridge = new ai.singlr.sail.runner.RemotePortalBridge(resolvedKind);
     var fileBridge =
         new ai.singlr.sail.runner.RemoteFileStreamBridge(resolvedKind, computers, shell);

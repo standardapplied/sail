@@ -344,36 +344,23 @@ final class CompanyAndFoundationsWireGoldens {
                   "auto_attach",
                   true));
       assertEquals(201, createdSkill.statusCode(), createdSkill.body());
+      var skillId = YamlUtil.parseMap(createdSkill.body()).get("id").toString();
       recorder.record(fixture::send, "skills", "GET", "/v1/skills", ada.token(), null);
 
-      // Populated integrations.
-      var createdIntegration =
-          fixture.send(
-              "POST",
-              "/v1/integrations",
-              ada.token(),
-              Map.of(
-                  "slug",
-                  "github",
-                  "name",
-                  "GitHub MCP",
-                  "kind",
-                  "mcp_stdio",
-                  "enabled",
-                  true,
-                  "transport",
+      // Legacy integrations removed in Slice C; reserve UUID slot 0058 and advance stream seq by 1
+      // via a skill metadata update so promoted wire/ goldens (runners.json, stream-*) stay
+      // byte-identical while wire-next/integrations.json records the empty-list compatibility shim.
+      recorder.canonicalId("00000000-0000-7000-8000-removed-0058");
+      assertEquals(
+          200,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/skills/" + skillId,
+                  ada.token(),
                   Map.of(
-                      "command",
-                      "npx",
-                      "args",
-                      List.of("-y", "@modelcontextprotocol/server-github")),
-                  "secrets",
-                  Map.of("GITHUB_TOKEN", "ghp_secret_never_returned"),
-                  "tool_policies",
-                  Map.of("list_issues", "auto", "create_issue", "ask_inbox"),
-                  "auto_attach",
-                  false));
-      assertEquals(201, createdIntegration.statusCode(), createdIntegration.body());
+                      "description", "Draft user-facing release notes from merged commits (v2)."))
+              .statusCode());
       recorder.record(fixture::send, "integrations", "GET", "/v1/integrations", ada.token(), null);
 
       // Populated runners (cloud + personal mac).
@@ -407,7 +394,6 @@ final class CompanyAndFoundationsWireGoldens {
 
       recorder.record(fixture::send, "runners", "GET", "/v1/runners", ada.token(), null);
 
-      var skillId = YamlUtil.parseMap(createdSkill.body()).get("id").toString();
       try (var live = fixture.openStream("/v1/stream", ada.token())) {
         live.live(WAIT);
 

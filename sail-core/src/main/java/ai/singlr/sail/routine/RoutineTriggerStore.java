@@ -5,8 +5,6 @@
 
 package ai.singlr.sail.routine;
 
-import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedTriggerRun;
 import ai.singlr.sail.routine.RoutineTypes.CreateTriggerSpec;
@@ -16,7 +14,6 @@ import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.TriggerRuleKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateTriggerSpec;
 import ai.singlr.sail.store.DatabaseCatalog;
-import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
@@ -50,13 +47,11 @@ public final class RoutineTriggerStore {
       "EXISTS (SELECT 1 FROM routine_runs rr WHERE rr.routine_id = r.id"
           + " AND rr.status IN ('queued', 'running', 'waiting_approval'))";
 
-  private final Sqlite db;
-  private final MessagingAccess access;
+  final Sqlite db;
   private final InstantSource clock;
 
   public RoutineTriggerStore(Sqlite db, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
-    this.access = new MessagingAccess(db);
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
@@ -125,62 +120,17 @@ public final class RoutineTriggerStore {
   /** Attaches a new trigger rule to a routine visible to {@code personId} (owner or admin only). */
   public Positioned<CreatedTrigger> create(
       String personId, String routineIdOrSlug, CreateTriggerSpec spec, boolean isAdmin) {
-    MessagingLimits.requirePersonId(personId, "Person id");
     Strings.requireNonBlank(routineIdOrSlug, "Routine id");
-    Objects.requireNonNull(spec, "spec");
-    var kind = Objects.requireNonNull(spec.kind(), "kind");
-    var zone = RoutineSupport.validateZone(spec.timezone());
-    var cron = validateRuleCron(kind, spec.scheduleCron(), zone);
-    var eventType = validateEventType(kind, spec.eventType());
-    var eventStage = optionalEventStage(kind, eventType, spec.eventStage());
-    var precheck =
-        RoutineSupport.optionalBoundedText(
-            spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS);
-    var promptOverride =
-        RoutineSupport.optionalBoundedText(
-            spec.promptOverride(), "prompt_override", RoutineSupport.MAX_PROMPT_CHARS);
-    var rawSecret = kind == TriggerRuleKind.WEBHOOK ? Secrets.mint("whsec") : null;
-    var secretHash = RoutineSupport.hashSecret(rawSecret);
+    var v = RoutineTriggerValidation.parseCreate(personId, spec);
     var now = clock.instant();
-    var nextRunAt = computeTriggerNextRun(spec.enabled(), kind, cron, zone, now);
-    var id = Ids.newId().toString();
-
     return db.transaction(
         () -> {
           var routine =
               RoutineSupport.findVisibleInTx(db, personId, routineIdOrSlug)
                   .orElseThrow(MessagingNotFoundException::routine);
           RoutineSupport.requireOwnerOrAdmin(personId, routine.ownerId(), isAdmin);
-          var eventChannelId =
-              resolveEventChannelInTx(kind, spec.eventChannelId(), routine, personId);
-          db.execute(
-              """
-              INSERT INTO routine_triggers (
-                  id, routine_id, kind, enabled, schedule_cron, timezone, next_run_at,
-                  event_type, event_channel_id, event_stage, webhook_secret_hash,
-                  precheck_command, prompt_override, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)""",
-              id,
-              routine.id(),
-              kind.wire(),
-              spec.enabled() ? 1 : 0,
-              cron,
-              zone.getId(),
-              nextRunAt,
-              eventType,
-              eventChannelId,
-              eventStage,
-              secretHash,
-              precheck,
-              promptOverride,
-              now);
-          var inserted = loadTriggerInTx(id).orElseThrow();
-          StreamLog.foundationChanged(
-              db, StreamLog.Audience.channel(routine.channelId()), "routine", routine.id(), now);
-          if (routine.threadId() != null) {
-            RoutineDeskThread.announceChangedInTx(db, routine.threadId(), now);
-          }
-          return new Positioned<>(new CreatedTrigger(inserted, rawSecret), StreamLog.position(db));
+          var created = RoutineTriggerValidation.insertInTx(db, personId, routine, v, now);
+          return new Positioned<>(created, StreamLog.position(db));
         });
   }
 
@@ -211,20 +161,25 @@ public final class RoutineTriggerStore {
                   spec.timezone() != null ? spec.timezone() : current.timezone());
           var cronInput =
               spec.scheduleCron() != null ? spec.scheduleCron() : current.scheduleCron();
-          var cron = validateRuleCron(current.kind(), cronInput, zone);
+          var cron = RoutineTriggerValidation.validateRuleCron(current.kind(), cronInput, zone);
           var eventType =
-              validateEventType(
+              RoutineTriggerValidation.validateEventType(
                   current.kind(),
                   spec.eventType() != null ? spec.eventType() : current.eventType());
           var eventStage =
-              optionalEventStage(
+              RoutineTriggerValidation.optionalEventStage(
                   current.kind(),
                   eventType,
                   spec.eventStage() != null ? spec.eventStage() : current.eventStage());
           var eventChannelId =
               spec.eventChannelId() != null
-                  ? resolveEventChannelInTx(
-                      current.kind(), spec.eventChannelId(), routine, personId)
+                  ? RoutineTriggerValidation.resolveEventChannelInTx(
+                      db,
+                      current.kind(),
+                      spec.eventChannelId(),
+                      routine.channelId(),
+                      routine.ownerId(),
+                      personId)
                   : current.eventChannelId();
           var precheck =
               spec.precheckCommand() != null
@@ -236,7 +191,9 @@ public final class RoutineTriggerStore {
                   ? RoutineSupport.optionalBoundedText(
                       spec.promptOverride(), "prompt_override", RoutineSupport.MAX_PROMPT_CHARS)
                   : current.promptOverride();
-          var nextRunAt = computeTriggerNextRun(enabled, current.kind(), cron, zone, now);
+          var nextRunAt =
+              RoutineTriggerValidation.computeTriggerNextRun(
+                  enabled, current.kind(), cron, zone, now);
           db.execute(
               """
               UPDATE routine_triggers
@@ -463,35 +420,6 @@ public final class RoutineTriggerStore {
         });
   }
 
-  private String resolveEventChannelInTx(
-      TriggerRuleKind kind, String rawChannelId, Routine routine, String personId) {
-    if (kind != TriggerRuleKind.EVENT) {
-      if (!Strings.isBlank(rawChannelId)) {
-        throw new IllegalArgumentException("event_channel_id is only valid for event triggers.");
-      }
-      return null;
-    }
-    var target = Strings.isBlank(rawChannelId) ? routine.channelId() : rawChannelId.trim();
-    MessagingLimits.requireChannelId(target);
-    access.checkChannelMember(personId, target);
-    var ownerInChannel =
-        db.queryOne(
-                """
-                SELECT 1 FROM channel_members m
-                JOIN fdes f ON f.id = m.member_id
-                WHERE m.channel_id = ?1 AND m.member_id = ?2
-                  AND m.left_at IS NULL AND f.status = 'active'""",
-                row -> 1,
-                target,
-                routine.ownerId())
-            .isPresent();
-    if (!ownerInChannel) {
-      throw new IllegalArgumentException(
-          "Routine owner must be an active member of event_channel_id.");
-    }
-    return target;
-  }
-
   private Optional<RoutineTrigger> loadTriggerInTx(String triggerId) {
     return db.queryOne(
         "SELECT " + TRIGGER_COLS + " FROM routine_triggers t WHERE t.id = ?1",
@@ -505,52 +433,6 @@ public final class RoutineTriggerStore {
         RoutineTriggerStore::mapTrigger,
         routineId,
         triggerId);
-  }
-
-  private static String validateEventType(TriggerRuleKind kind, String rawEventType) {
-    if (kind != TriggerRuleKind.EVENT) {
-      if (!Strings.isBlank(rawEventType)) {
-        throw new IllegalArgumentException("event_type is only valid for event triggers.");
-      }
-      return null;
-    }
-    var trimmed = Strings.requireNonBlank(rawEventType, "event_type").trim();
-    if (!"thread.added".equals(trimmed) && !"task.changed".equals(trimmed)) {
-      throw new IllegalArgumentException(
-          "event_type must be \"thread.added\" or \"task.changed\".");
-    }
-    return trimmed;
-  }
-
-  private static String optionalEventStage(
-      TriggerRuleKind kind, String eventType, String rawStage) {
-    if (Strings.isBlank(rawStage)) {
-      return null;
-    }
-    if (kind != TriggerRuleKind.EVENT || !"task.changed".equals(eventType)) {
-      throw new IllegalArgumentException(
-          "event_stage is only valid for event triggers on task.changed.");
-    }
-    return RoutineSupport.optionalBoundedText(
-        rawStage, "event_stage", RoutineSupport.MAX_STAGE_CHARS);
-  }
-
-  private static String validateRuleCron(TriggerRuleKind kind, String rawCron, ZoneId zone) {
-    if (kind != TriggerRuleKind.SCHEDULE) {
-      return Strings.isBlank(rawCron) ? null : CronSchedule.parse(rawCron, zone).expression();
-    }
-    if (Strings.isBlank(rawCron)) {
-      throw new IllegalArgumentException("schedule_cron is required for schedule triggers.");
-    }
-    return CronSchedule.parse(rawCron, zone).expression();
-  }
-
-  private static Instant computeTriggerNextRun(
-      boolean enabled, TriggerRuleKind kind, String cron, ZoneId zone, Instant now) {
-    if (!enabled || kind != TriggerRuleKind.SCHEDULE || cron == null) {
-      return null;
-    }
-    return CronSchedule.parse(cron, zone).nextAfter(now);
   }
 
   static RoutineTrigger mapTrigger(Sqlite.Row row) {

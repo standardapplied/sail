@@ -12,16 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.singlr.sail.capability.CapabilityTypes.CreateIntegration;
 import ai.singlr.sail.capability.CapabilityTypes.CreateSkill;
-import ai.singlr.sail.capability.CapabilityTypes.IntegrationKind;
 import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
-import ai.singlr.sail.capability.CapabilityTypes.UpdateIntegration;
 import ai.singlr.sail.capability.CapabilityTypes.UpdateSkill;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
-import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
@@ -42,7 +38,6 @@ class CapabilityStoreTest {
 
   private Sqlite db;
   private SkillRegistryStore skills;
-  private IntegrationStore integrations;
   private IntegrationSecrets secrets;
   private String adminId;
   private String memberId;
@@ -61,9 +56,6 @@ class CapabilityStoreTest {
     channels.addMember(adminId, channelId, memberId);
     secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     skills = new SkillRegistryStore(db, () -> fixed);
-    integrations =
-        new IntegrationStore(
-            db, secrets, TransportValidator.strict(CapabilityStoreTest::resolveHost), () -> fixed);
   }
 
   @AfterEach
@@ -124,12 +116,9 @@ class CapabilityStoreTest {
   @Test
   void transportValidatorGuardsAgainstSsrfAndControlChars() {
     var strict = TransportValidator.strict(CapabilityStoreTest::resolveHost);
-    strict.validate(
-        IntegrationKind.MCP_HTTP,
-        Map.of("url", "https://api.example.com/mcp", "headers", Map.of("X-A", "1")));
-    strict.validate(
-        IntegrationKind.MCP_STDIO,
-        Map.of("command", "npx", "args", List.of("-y", "server"), "env", Map.of("A_1", "B")));
+    strict.validateHttpUrl("https://api.example.com/mcp");
+    assertEquals(1, strict.resolveAndValidateHttpUrl("https://api.example.com/mcp").length);
+    assertThrows(IllegalArgumentException.class, () -> strict.validateHttpUrl(null));
 
     for (var url :
         List.of(
@@ -148,43 +137,10 @@ class CapabilityStoreTest {
             "https://sixtofour.test/mcp",
             "https://v4compat.test/mcp",
             "https://unknown.test/mcp",
-            "ftp://api.example.com/mcp")) {
+            "ftp://api.example.com/mcp",
+            "https://api.example.com/mcp\r\nX-Injected: 1")) {
       assertThrows(IllegalArgumentException.class, () -> strict.validateHttpUrl(url), url);
     }
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> strict.validate(IntegrationKind.MCP_STDIO, Map.of("command", "npx\nrm -rf")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            strict.validate(
-                IntegrationKind.MCP_STDIO, Map.of("command", "npx", "args", List.of("a\0b"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            strict.validate(
-                IntegrationKind.MCP_STDIO, Map.of("command", "npx", "env", Map.of("1BAD", "val"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            strict.validate(
-                IntegrationKind.MCP_HTTP,
-                Map.of(
-                    "url", "https://api.example.com/mcp", "headers", Map.of("Bad Header", "1"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            strict.validate(
-                IntegrationKind.MCP_HTTP,
-                Map.of(
-                    "url", "https://api.example.com/mcp", "headers", Map.of("X-A", "v1\r\nX-B"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> strict.validateSecrets(IntegrationKind.MCP_STDIO, Map.of("BAD-KEY", "secret")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> strict.validateSecrets(IntegrationKind.MCP_HTTP, Map.of("X-Auth", "tok\r\n")));
 
     var local = TransportValidator.forLocalTest(CapabilityStoreTest::resolveHost);
     local.validateHttpUrl("http://127.0.0.1:8080/mcp");
@@ -212,7 +168,7 @@ class CapabilityStoreTest {
   }
 
   @Test
-  void skillFrontmatterEscapesNewlinesRejectsMalformedAndEffectiveIntegrationsRedactSecrets() {
+  void skillFrontmatterEscapesNewlinesRejectsMalformedAndManagesChannelAttachments() {
     var escaped =
         skills.create(
             adminId,
@@ -252,61 +208,5 @@ class CapabilityStoreTest {
     skills.detachFromChannel(memberId, channelId, optSkill.id());
     assertEquals(1, skills.effectiveForChannel(channelId).size());
     skills.delete(escaped.id());
-
-    var created =
-        integrations.create(
-            adminId,
-            new CreateIntegration(
-                "github",
-                "GitHub",
-                IntegrationKind.MCP_HTTP,
-                true,
-                Map.of("url", "https://api.example.com/mcp"),
-                Map.of("X-Api-Key", "super-secret-value"),
-                Map.of("list_*", ToolPolicy.AUTO, "default", ToolPolicy.ASK_INBOX),
-                false));
-    assertEquals(List.of("X-Api-Key"), created.secretKeys());
-    assertThrows(
-        MessagingRefusedException.class,
-        () ->
-            integrations.attachToChannel(
-                memberId, channelId, created.id(), Map.of("delete_repo", ToolPolicy.AUTO), false));
-
-    integrations.attachToChannel(
-        memberId, channelId, created.id(), Map.of("list_private", ToolPolicy.DENY), false);
-    assertThrows(
-        MessagingRefusedException.class,
-        () -> integrations.attachToChannel(memberId, channelId, created.id(), Map.of(), false),
-        "non-admin cannot drop tightened override via empty map");
-    assertThrows(
-        MessagingRefusedException.class,
-        () -> integrations.detachFromChannel(memberId, channelId, created.id(), false),
-        "non-admin cannot detach tightened integration to bypass override");
-
-    assertEquals(1, integrations.channelIntegrations(memberId, channelId).size());
-    assertEquals(
-        ToolPolicy.DENY, integrations.evaluateToolPolicy(channelId, "mcp__github__list_private"));
-    assertEquals(
-        ToolPolicy.AUTO, integrations.evaluateToolPolicy(channelId, "mcp__github__list_issues"));
-    assertEquals(
-        ToolPolicy.ASK_INBOX, integrations.evaluateToolPolicy(channelId, "mcp__github__create_pr"));
-
-    var effective = integrations.effectiveForChannel(channelId);
-    assertEquals(1, effective.size());
-    assertEquals(
-        Map.of("X-Api-Key", "super-secret-value"), effective.getFirst().decryptedSecrets());
-    assertFalse(effective.getFirst().toString().contains("super-secret-value"));
-
-    integrations.update(
-        adminId,
-        created.id(),
-        new UpdateIntegration("GitHub v2", null, null, null, null, null, true));
-    assertThrows(
-        MessagingRefusedException.class,
-        () -> integrations.detachFromChannel(memberId, channelId, created.id(), false),
-        "non-admin cannot detach auto_attach integration");
-    integrations.detachFromChannel(adminId, channelId, created.id(), true);
-    integrations.delete(created.id());
-    assertEquals(List.of(), integrations.list());
   }
 }

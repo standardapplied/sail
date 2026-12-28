@@ -29,6 +29,7 @@ public final class CompanySkill {
       - `%s <path> --title <t> [--kind widget] [--artifact-id <id>] [--state-file <f>] [--reset-state] [--scope thread|channel|company|person]` — publish artifact/widget
       - `%s` — widget state
       - `%s <glob|grep|search|read|write|edit|append>` — shared company/channel/personal memory
+      - `%s --name <n> --prompt <p> [--slug <s>] [--channel <id>] [--schedule "<cron>" [--timezone <tz>]] [--event <thread.added|task.changed>] [--webhook] [--runtime <harness|helios>]` — propose company agent (Inbox approval)
       - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child (depth<=2)
       - `%s [--mention <id>...]` — post (cross-thread gates)
       - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
@@ -46,6 +47,7 @@ public final class CompanySkill {
               OperatorCommand.client("company artifact publish"),
               OperatorCommand.client("company widget state <artifact_id>"),
               OperatorCommand.client("company knowledge"),
+              OperatorCommand.client("company agent create"),
               OperatorCommand.client("company spawn"),
               OperatorCommand.client("company post <thread_id> <text>"),
               OperatorCommand.client("company task set <thread_id>"),

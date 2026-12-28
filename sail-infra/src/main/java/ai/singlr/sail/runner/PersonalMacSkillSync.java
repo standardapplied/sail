@@ -22,16 +22,15 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Synchronizes Sail-managed company/personal skills and {@code .sail/mcp.json} inside a {@code
- * personal_mac} local workspace directory, stamping managed skill folders with {@link
- * ProjectSkillInstaller#COMPANY_STAMP} so user-created skills are never pruned.
+ * Synchronizes Sail-managed company/personal skills inside a {@code personal_mac} local workspace
+ * directory and removes any legacy {@code .sail/mcp.json}, stamping managed skill folders with
+ * {@link ProjectSkillInstaller#COMPANY_STAMP} so user-created skills are never pruned.
  */
 final class PersonalMacSkillSync {
 
   private PersonalMacSkillSync() {}
 
-  static String sync(
-      Path realWs, Path root, String harness, Map<String, String> skills, String mcpJson)
+  static void sync(Path realWs, Path root, String harness, Map<String, String> skills)
       throws IOException {
     var sailDir = realWs.resolve(".sail");
     PersonalMacWorkspaceStore.ensurePrivateDirectory(sailDir, root);
@@ -61,14 +60,9 @@ final class PersonalMacSkillSync {
     }
     pruneStaleManagedSkills(skillsDir, desiredSlugs);
     var mcpFile = sailDir.resolve("mcp.json");
-    if (Strings.isBlank(mcpJson)) {
-      if (!Files.isSymbolicLink(mcpFile)) {
-        Files.deleteIfExists(mcpFile);
-      }
-      return null;
+    if (!Files.isSymbolicLink(mcpFile)) {
+      Files.deleteIfExists(mcpFile);
     }
-    writePrivateAtomic(mcpFile, mcpJson);
-    return mcpFile.toString();
   }
 
   private static Path ensureNestedPrivateDir(Path base, Path root, String relPath)

@@ -65,7 +65,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     }
     CompanySocketHub.sweepStaleSocketsQuietly(inputs.companySocketsDir());
     var traces = new ColdTraceStore(inputs.tracesDir(), inputs.clock());
-    var companyStores =
+    var baseStores =
         CompanyStores.open(
             inputs.db(),
             inputs.streamLog(),
@@ -73,6 +73,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
             inputs.oauthClient(),
             inputs.shell(),
             inputs.documents());
+    var companyStores = baseStores.withRoutines(inputs.routines(), baseStores.triggers());
     Actor.run(Actor.system(), () -> purgeExpiredKnowledgeTrash(companyStores.knowledge()));
     var sockets =
         new CompanySocketHub(
