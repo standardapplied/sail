@@ -69,8 +69,7 @@ public struct SkillValues: Equatable, Sendable {
 
     /// Whether `other` was written after this: by its time where both carry one, else by its version.
     func older(than other: SkillValues) -> Bool {
-        if let mine = updatedAt, let theirs = other.updatedAt { return theirs > mine }
-        return (other.version ?? 0) > (version ?? 0)
+        Skill.later(other.updatedAt, other.version, than: updatedAt, version)
     }
 }
 
@@ -80,10 +79,12 @@ public struct SkillValues: Equatable, Sendable {
 public struct SkillNotice: Equatable, Sendable {
     public let who: String?
     public let theirs: SkillValues
+    /// The write was the person's own, from another device.
+    public let mine: Bool
 
-    /// "Ada Lovelace changed this skill."
+    /// "Ada Lovelace changed this skill."; "You changed this skill on another device." for the person's own.
     public var words: String {
-        SkillFormWords.changed(by: who)
+        mine ? SkillFormWords.changedElsewhere : SkillFormWords.changed(by: who)
     }
 }
 
@@ -160,9 +161,12 @@ public struct SkillForm: Equatable, Sendable {
 
     private struct Sent: Equatable, Sendable {
         let edits: Int
-        /// It sent Markdown.
-        let content: Bool
     }
+
+    /// The person, by id: a write of theirs from another device is told as theirs.
+    public var me: String?
+    /// The skill was deleted on the server while the form was open: nothing may be saved, the words stay to be copied.
+    public private(set) var gone = false
 
     /// A new skill of `scope`.
     public init(new scope: SkillScope, may: SkillMay) {
@@ -229,7 +233,7 @@ public struct SkillForm: Equatable, Sendable {
     public var invalid: (field: Field, words: String)? {
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (.name, SkillFormWords.nameNeeded) }
         if id == nil, slug.isEmpty { return (.slug, SkillFormWords.slugNeeded) }
-        if id == nil, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (.content, SkillFormWords.textNeeded) }
+        if id == nil || touched, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (.content, SkillFormWords.textNeeded) }
         if contentLength > Self.contentLimit { return (.content, SkillFormWords.tooLong(contentLength)) }
         return nil
     }
@@ -242,7 +246,7 @@ public struct SkillForm: Equatable, Sendable {
 
     /// Whether the check may be pressed: the person may write it, something changed, it is valid, and no save is on its way.
     public var saves: Bool {
-        may.writes && step == .editing && changed && invalid == nil
+        may.writes && !gone && step == .editing && changed && invalid == nil
     }
 
     /// Whether a save writes over someone else's change, which the person is asked first.
@@ -257,14 +261,12 @@ public struct SkillForm: Equatable, Sendable {
         told = nil
         let values = current
         let write: Write
-        let sendsContent: Bool
         if id == nil {
             let made = SkillMade(
                 slug: slug, name: values.name, description: values.description.isEmpty ? nil : values.description, content: values.content,
                 autoAttach: scope == .company ? values.autoAttach : nil
             )
             write = .create(made)
-            sendsContent = true
         } else {
             let change = change(over: base)
             guard !change.isEmpty else {
@@ -272,10 +274,9 @@ public struct SkillForm: Equatable, Sendable {
                 return nil
             }
             write = .change(change)
-            sendsContent = change.content != nil
         }
         step = .saving
-        sent = Sent(edits: edits, content: sendsContent)
+        sent = Sent(edits: edits)
         return write
     }
 
@@ -317,21 +318,20 @@ public struct SkillForm: Equatable, Sendable {
     }
 
     /// The save was refused in `error`: the person's words stay, the server's under the part it is about (a field it names; a slug
-    /// taken for a new skill; the Markdown's length, the one invalid request the recorded skill refusals name, where Markdown was
-    /// sent), else under the bar.
+    /// taken for a new skill; an invalid request whose words name `content_md`, as the recorded refusal of its length does), else under
+    /// the bar.
     public mutating func refused(_ error: SailError) {
-        let sentContent = sent?.content ?? false
         step = .editing
         sent = nil
-        refused = Refused(field: Self.field(of: error, made: id == nil, sentContent: sentContent), words: SkillFormWords.refusal(error))
+        refused = Refused(field: Self.field(of: error, made: id == nil), words: SkillFormWords.refusal(error))
     }
 
-    static func field(of error: SailError, made: Bool, sentContent: Bool) -> Field? {
+    static func field(of error: SailError, made: Bool) -> Field? {
         guard case let .refused(refusal) = error else { return nil }
         if let named = refusal.fieldErrors.lazy.compactMap({ (field: FieldError) -> Field? in Self.field(named: field.field) }).first { return named }
         switch refusal.code {
         case .known(.conflict): return made ? .slug : nil
-        case .known(.invalidRequest): return sentContent ? .content : nil
+        case .known(.invalidRequest): return refusal.message.contains("content_md") ? .content : nil
         default: return nil
         }
     }
@@ -374,10 +374,45 @@ public struct SkillForm: Equatable, Sendable {
         } else if Self.clash(description, was.description, theirs.description) {
             clashes = true
         }
-        if autoAttach == was.autoAttach { autoAttach = theirs.autoAttach } else if theirs.autoAttach != was.autoAttach && autoAttach != theirs.autoAttach { clashes = true }
+        if autoAttach == was.autoAttach { autoAttach = theirs.autoAttach }
         if !touched { content = theirs.content } else if !Self.same(theirs.content, was.content) { clashes = true }
         base = theirs
-        if clashes || notice != nil { notice = SkillNotice(who: theirs.updatedByName, theirs: theirs) }
+        if clashes || notice != nil { notice = notice(theirs) }
+    }
+
+    private func notice(_ theirs: SkillValues) -> SkillNotice {
+        let mine = me != nil && theirs.updatedBy == me
+        return SkillNotice(who: theirs.updatedByName, theirs: theirs, mine: mine)
+    }
+
+    /// The person's own write of the skill from this device that the form did not send (a roll back from its history): it becomes the
+    /// form's base, every part the person did not change takes it, and nothing is told, for it is no one else's.
+    public mutating func rebased(_ skill: Skill) {
+        guard id == skill.id, step == .editing else { return }
+        let theirs = SkillValues(skill)
+        guard base.older(than: theirs) else { return }
+        if Self.same(name, base.name) { name = theirs.name }
+        if Self.same(description, base.description) { description = theirs.description }
+        if autoAttach == base.autoAttach { autoAttach = theirs.autoAttach }
+        if !touched { content = theirs.content }
+        base = theirs
+    }
+
+    /// A part changed from a sheet opened on `opened`: set where the person typed something else. Where the part moved meanwhile
+    /// (someone else's write was taken while the sheet was up), the person's words are set and the notice says who wrote, so a save asks
+    /// before it replaces theirs; nothing is overwritten unseen.
+    public mutating func set(_ field: Field, to typed: String, openedOn opened: String) {
+        guard !Self.same(typed, opened) else { return }
+        let now = field == .name ? name : description
+        if field == .name { name = typed } else if field == .description { description = typed }
+        if !Self.same(now, opened) { notice = notice(base) }
+    }
+
+    /// The skill was deleted on the server while the form was open.
+    public mutating func deleted() {
+        guard id != nil, step == .editing else { return }
+        gone = true
+        notice = nil
     }
 
     private static func same(_ one: String, _ other: String) -> Bool {

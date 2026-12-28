@@ -339,6 +339,67 @@ import Testing
         #expect(form.name == "B")
     }
 
+    @Test func aWriteOfThePersonsOwnFromAnotherDeviceIsToldAsTheirs() {
+        var form = Self.open()
+        form.me = "fde_ada"
+        form.name = "Mine"
+        form.heard(Self.skill(name: "Elsewhere", at: Self.then.addingTimeInterval(60)))
+        #expect(form.notice?.mine == true && form.notice?.words == "You changed this skill on another device.")
+    }
+
+    @Test func thePersonsOwnRollBackBecomesTheBaseAndIsToldToNoOne() {
+        var form = Self.open()
+        form.name = "Mine"
+        form.rebased(Self.skill(description: "Rolled", content: "rolled", version: 5, at: Self.then.addingTimeInterval(60)))
+        #expect(form.notice == nil && form.name == "Mine" && form.description == "Rolled" && form.content == "rolled" && form.base.version == 5)
+        form.rebased(Self.skill(content: "old", at: Self.then))
+        #expect(form.content == "rolled", "an earlier copy is ignored")
+        var saving = Self.open()
+        saving.name = "x"
+        _ = saving.save()
+        saving.rebased(Self.skill(content: "rolled", at: Self.then.addingTimeInterval(60)))
+        #expect(saving.content != "rolled", "nothing is rebased while a save is on its way")
+    }
+
+    @Test func aSheetSetsOnlyWhatWasTypedAndNoticesAPartThatMovedWhileItWasUp() {
+        var form = Self.open()
+        form.set(.name, to: "Renewal playbook", openedOn: "Renewal playbook")
+        #expect(!form.changed, "Done with nothing typed changes nothing")
+        form.set(.description, to: "Mine", openedOn: "When a customer is within 60 days")
+        #expect(form.description == "Mine" && form.notice == nil)
+        var moved = Self.open()
+        moved.heard(Self.skill(name: "Theirs", at: Self.then.addingTimeInterval(60)))
+        #expect(moved.name == "Theirs" && moved.notice == nil)
+        moved.set(.name, to: "Mine", openedOn: "Renewal playbook")
+        #expect(moved.name == "Mine" && moved.replaces && moved.notice?.theirs.name == "Theirs")
+    }
+
+    @Test func aSkillDeletedWhileOpenOffersNoSaveAndKeepsTheWords() {
+        var form = Self.open()
+        form.name = "Mine"
+        form.deleted()
+        #expect(form.gone && !form.saves && form.name == "Mine" && form.save() == nil)
+        var new = SkillForm(new: .company, may: SkillMay(.company, standing: Self.admin))
+        new.deleted()
+        #expect(!new.gone, "a skill not made yet is never deleted")
+    }
+
+    @Test func blankMarkdownTypedIntoAnOpenSkillIsNotSaved() {
+        var form = Self.open()
+        form.touch()
+        form.typed("  \n")
+        #expect(form.invalid?.field == .content && !form.saves)
+    }
+
+    @Test func anInvalidRequestThatDoesNotNameTheMarkdownIsSaidUnderTheBarEvenWhereMarkdownWasSent() {
+        var form = Self.open()
+        form.touch()
+        form.typed("new")
+        _ = form.save()
+        form.refused(.refused(Refusal(code: .known(.invalidRequest), message: "name exceeds maximum length.")))
+        #expect(form.refusal(on: nil) == "name exceeds maximum length." && form.refusal(on: .content) == nil)
+    }
+
     // MARK: Words
 
     @Test func theBarSaysWhoseSkillAndItsVersion() {
