@@ -54,6 +54,27 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
 
 Every component reads `\.kitShows`, the state the kit's sheet shows it in; the app never sets it.
 
+## Motion and loading
+
+The contract is `sail-plan/DESIGN-SYSTEM.md` sections 3.6 and 3.7. A screen names no curve and reads no Reduce Motion: it asks
+the kit, which reads the setting in one place (`Motion.shared.reduced`, observable, so SwiftUI follows it live as AppKit's
+controls do on `Motion.changed`).
+
+- `KitMotion` (SwiftUI): `enter(step)` and `leave(step)` are fades (mechanical in, linear out), the same with motion reduced;
+  `move(step)` is for what travels, turns or resizes and is nil with motion reduced; `leaving(on)` is a hover's or a press's
+  fill leaving; `turn` and `loop(step)` are a spinner's and a pulse's, nil with motion reduced. `Motion` (AppKit) has the same
+  curves for Core Animation (`mechanical`, `linear`, `breathe`, `draw`), `fade(_:to:over:)`, `redraw(_:leaving:)` for a
+  self-drawn control's fill leaving, and a pane's `Leg`.
+- One spinner: `Kit.Spinner` and `Kit.BusyMark` (SwiftUI), `Spinner` and a busy `SailButton` (AppKit) draw `SpinnerShape`.
+  Each shows nothing for 150 ms, and turns only while its window is seen.
+- A region's wait: `Kit.Loader` with `SkeletonRow`s; AppKit's `Skeleton` bars with a `SlowLine` under them. Content takes its
+  place with `.transition(Kit.arrival(shown))`, or `Motion.arrive(content, after: loader, shown:)` in AppKit.
+- A wait that owns a whole surface (a launch; a computer, sandbox or template starting): `Kit.MarkLoader(starting, waitsOn:,
+  identifier:)`, AppKit's `MarkLoader`. `Kit.Mark(.still / .drawing, said:)` is Sail's mark in SwiftUI. Never for a list, a
+  page or a button.
+- Rows that fold under a head or a row's chevron: `.transition(Kit.fold)` on the rows and `.folds(on: value)` on their stack.
+- `Scrolls(lazy: true)` makes a long list's rows as they scroll into view; its content is then a `ForEach` of rows.
+
 ## Seeing it
 
 - `swift run SailShots DIR` draws the shell and the kit's pages (`DIR/kit/<section>-<look>.png`) offscreen in seconds.
