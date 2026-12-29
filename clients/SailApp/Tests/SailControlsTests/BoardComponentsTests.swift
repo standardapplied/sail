@@ -177,6 +177,9 @@ import Testing
         let reading = try Self.board(.reading([Status(.ready), Status(.inProgress)]))
         #expect(reading.said == ["reading"] && reading.columns.count == 2 && reading.columns.allSatisfy { $0.skeletons.count == 2 * BoardMeasure.skeletonWords.count && $0.tiles.isEmpty })
         #expect(reading.columns.map { $0.head?.title } == ["Ready", "In progress"] && reading.columns.map { $0.head?.glyph } == [.ready, .inProgress] && reading.columns.allSatisfy { $0.head?.count == nil })
+        #expect(reading.columns.map { $0.slow?.waitsOn } == [BoardWords.waitingOn, nil], "the board is one region: its slow line stands once, under its first column")
+        reading.show(.columns([BoardColumnFacts(id: "Ready", title: "Ready", glyph: .ready, tiles: []), BoardColumnFacts(id: "In progress", title: "In progress", glyph: .inProgress, tiles: [])], failed: nil), chosen: nil)
+        #expect(reading.columns.count == 2 && reading.columns.allSatisfy { $0.skeletons.isEmpty && $0.slow == nil }, "a skeleton stayed beside the columns read")
         let empty = try Self.board(.empty)
         #expect(empty.columns.isEmpty && empty.state?.title == BoardWords.empty && empty.state?.body == BoardWords.emptyBody && empty.state?.action == nil)
         var tried = 0

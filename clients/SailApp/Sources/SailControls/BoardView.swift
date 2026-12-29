@@ -226,9 +226,9 @@ public final class BoardView: NSView {
     /// Each column of `facts` shown, one already shown kept where its id is the same, in their order.
     private func lay(_ facts: [BoardColumnFacts], reading: Bool) {
         let kept = Dictionary(columns.map { ($0.facts.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let next = facts.map { facts in
+        let next = facts.enumerated().map { index, facts in
             let column = kept[facts.id] ?? made()
-            column.show(facts, reading: reading)
+            column.show(facts, reading: reading, saysSlow: index == 0)
             column.choose(chosen)
             return column
         }
@@ -366,6 +366,7 @@ package final class BoardColumn: NSView {
             for skeleton in skeletons {
                 skeleton.look = look
             }
+            slow?.look = look
             for tile in tiles {
                 tile.look = look
             }
@@ -379,6 +380,8 @@ package final class BoardColumn: NSView {
     /// The cards drawn: the first ``drawn`` it holds.
     package private(set) var tiles: [BoardTile] = []
     package private(set) var skeletons: [Skeleton] = []
+    /// The one line a slow first read adds under its skeleton cards, in the board's first column alone: the board is one region.
+    package private(set) var slow: SlowLine?
     /// Show More, at its foot.
     package let more: SailButton
     /// Not loaded yet, at its foot, its words where a card's start; Show More's words stand there too.
@@ -423,9 +426,10 @@ package final class BoardColumn: NSView {
         Draw.text(BoardWords.notLoadedYet, .interface(.small), look.textTertiary)
     }
 
-    /// The column as `facts` say, skeleton cards in place of cards while `reading`: a card already drawn kept, and told only what
-    /// changed; laid out again only when something did.
-    func show(_ facts: BoardColumnFacts, reading: Bool) {
+    /// The column as `facts` say, skeleton cards in place of cards while `reading`, with the board's one slow line under them where
+    /// `saysSlow`: a card already drawn kept, and told only what changed; laid out again only when something did. Read, its
+    /// skeleton goes at once, its room with it, and its cards fade in where it showed (``Motion/arrive(_:after:shown:)``).
+    func show(_ facts: BoardColumnFacts, reading: Bool, saysSlow: Bool = false) {
         guard facts != self.facts || reading != self.reading || head == nil else { return }
         let count = facts.more || reading ? nil : facts.tiles.count
         if head == nil || facts.title != self.facts.title || facts.glyph != self.facts.glyph || facts.more != self.facts.more || facts.tiles.count != self.facts.tiles.count
@@ -439,7 +443,11 @@ package final class BoardColumn: NSView {
             setAccessibilityLabel(made.accessibilityLabel())
         }
         if reading != self.reading {
+            if !reading { Motion.arrive(stack, after: nil, shown: skeletons.contains(where: \.shown)) }
             skeletons.forEach { $0.removeFromSuperview() }
+            slow?.removeFromSuperview()
+            slow = reading && saysSlow ? SlowLine(BoardWords.waitingOn, look: look) : nil
+            slow.map(stack.addSubview)
             skeletons = reading ? BoardMeasure.skeletonWords.enumerated().flatMap { index, words in
                 [Skeleton(width: words.title, look: look), Skeleton(width: words.foot, height: BoardMeasure.footBar, look: look)].map { bar in
                     bar.row = index
@@ -535,6 +543,12 @@ package final class BoardColumn: NSView {
         for index in stride(from: 0, to: skeletons.count - 1, by: 2) {
             layBars(skeletons[index], skeletons[index + 1], top: y, width: width)
             y += BoardMeasure.oneLine + BoardMeasure.cardGap
+        }
+        if let slow {
+            let size = slow.intrinsicContentSize, wide = min(Double(size.width), max(width - 2 * BoardMeasure.headLeading, 0))
+            let x = userInterfaceLayoutDirection == .rightToLeft ? width - BoardMeasure.headLeading - wide : BoardMeasure.headLeading
+            slow.frame = NSRect(x: x, y: y, width: wide, height: Double(size.height))
+            y += Double(size.height) + BoardMeasure.cardGap
         }
         for foot in [more, notLoaded] as [NSView] where !foot.isHidden {
             let size = foot.intrinsicContentSize, quiet = foot === more ? ButtonSize.small.padding + Look.hairline : 0

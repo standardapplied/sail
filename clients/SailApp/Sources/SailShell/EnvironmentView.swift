@@ -3,6 +3,7 @@ import SailAPI
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 
 /// What a channel's Environment page shows: skeleton rows while it is first read; why its first read failed; a channel not set
 /// up, with Set Up for who may set it up; or its sections.
@@ -220,10 +221,14 @@ package final class EnvironmentView: NSView {
         true
     }
 
-    /// The page as `shows` says, made again only when that changes.
+    /// The page as `shows` says, made again only when that changes. What takes a skeleton's place fades in where the skeleton
+    /// showed (``Motion/arrive(_:after:shown:)``): the page after its first read, the Template section's blocks after its own.
     package func show(_ shows: EnvironmentShows) {
         guard shows != self.shows else { return }
+        let showed = column.map(EnvironmentParts.skeletonShowed) ?? false
+        let wasReading = self.shows == .reading, templateWasReading = templateReading
         self.shows = shows
+        templateBlocks = []
         column?.removeFromSuperview()
         state?.removeFromSuperview()
         (column, state, templateAction, defaultAgent) = (nil, nil, nil, nil)
@@ -240,9 +245,22 @@ package final class EnvironmentView: NSView {
         }
         if let column { document.addSubview(column) }
         if let state { addSubview(state) }
+        if wasReading, let arrived = column ?? state {
+            Motion.arrive(arrived, after: nil, shown: showed)
+        } else if templateWasReading, !templateReading {
+            templateBlocks.forEach { Motion.arrive($0, after: nil, shown: showed) }
+        }
         direct(self)
         needsLayout = true
     }
+
+    /// Whether the page shown reads its template: skeleton rows stand in its Template section.
+    private var templateReading: Bool {
+        if case let .shown(facts) = shows { facts.template.reading } else { false }
+    }
+
+    /// The Template section's blocks under its head, as last made.
+    private var templateBlocks: [NSView] = []
 
     /// Each section's head over skeleton rows.
     private func reading() -> [EnvironmentParts.Block] {
@@ -252,7 +270,7 @@ package final class EnvironmentView: NSView {
         ]
         return sections.enumerated().flatMap { at, section in
             [head(section.0, gap: at == 0 ? 0 : EnvironmentParts.sectionGap), EnvironmentParts.skeletons(section.1, look: look)]
-        }
+        } + [EnvironmentParts.slow(PanelWords.waitingForServer, look: look)]
     }
 
     /// Repositories, Computer, Template and Agents, each headed, Change where the person may change them; under the agents, the
@@ -311,7 +329,11 @@ package final class EnvironmentView: NSView {
             return made
         }
         var blocks = [head(EnvironmentWords.template, actions: [templateAction].compactMap(\.self))]
-        if template.reading { return blocks + [EnvironmentParts.skeletons([90, 140, 160, 280], look: look)] }
+        defer { templateBlocks = blocks.dropFirst().map(\.view) }
+        if template.reading {
+            blocks += [EnvironmentParts.skeletons([90, 140, 160, 280], look: look), EnvironmentParts.slow(PanelWords.waitingForServer, look: look)]
+            return blocks
+        }
         if let build = template.build {
             if buildCard.build != build { buildCard.show(build) }
             blocks.append(EnvironmentParts.card(buildCard, look: look) { [buildCard] in buildCard.height(width: $0) })

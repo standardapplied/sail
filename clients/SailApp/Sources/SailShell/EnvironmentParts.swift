@@ -62,6 +62,16 @@ package enum EnvironmentParts {
         return Block(view: frame, gap: gap) { _ in frame.height }
     }
 
+    /// The one line a slow wait adds under its skeleton rows (``SlowLine``), its room kept from the start.
+    static func slow(_ waitsOn: String, look: Look) -> Block {
+        fixed(SlowLine(waitsOn, look: look), SkeletonMeasure.slowLine)
+    }
+
+    /// Whether a skeleton bar in `view` showed: its wait ran long enough to draw one, so what takes its place fades in.
+    static func skeletonShowed(in view: NSView) -> Bool {
+        (view as? Skeleton)?.shown == true || view.subviews.contains(where: skeletonShowed)
+    }
+
     /// Words wrapping in the column: a quiet line under a frame.
     static func line(_ words: String, style: NSFont.InterfaceStyle = .small, ink: Tint, gap: Double = headGap) -> Block {
         let line = Line(words, style: style, ink: ink)

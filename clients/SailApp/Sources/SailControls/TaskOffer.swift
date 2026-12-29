@@ -60,8 +60,9 @@ extension TaskOffer {
 public enum BoardWords {
     /// The destination whose board is every channel's; a card's ⋯.
     public static let tasks = "Tasks", taskActions = "Task actions"
-    /// What VoiceOver hears of a board while its cards are first read, skeleton cards in their place.
-    public static let reading = "Reading tasks"
+    /// What VoiceOver hears of a board while its cards are first read, skeleton cards in their place; and the one line a slow
+    /// read adds under them.
+    public static let reading = "Reading tasks", waitingOn = "Waiting for the server"
 
     /// The board across channels' quiet line, once every card of it is read: "11 across 4 channels".
     public static func across(_ cards: Int, channels: Int) -> String {

@@ -101,6 +101,18 @@ import Testing
         #expect(page.defaultAgent == nil && page.said.last == "Agents")
     }
 
+    /// While it is read the page stands skeleton rows under its heads and the one line a slow read adds under them; read, neither
+    /// stays.
+    @Test func theReadingPageKeepsOneSlowLineAndReadKeepsNone() throws {
+        let page = EnvironmentView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        func slow(_ view: NSView) -> [SlowLine] { (view as? SlowLine).map { [$0] } ?? view.subviews.flatMap(slow) }
+        func bars(_ view: NSView) -> [Skeleton] { (view as? Skeleton).map { [$0] } ?? view.subviews.flatMap(bars) }
+        page.show(.reading)
+        #expect(slow(page).map(\.waitsOn) == ["Waiting for the server"] && !bars(page).isEmpty)
+        page.show(.shown(EnvironmentFacts(repositories: [], computer: [], template: .init(), agents: [], changes: false)))
+        #expect(slow(page).isEmpty && bars(page).isEmpty, "a skeleton stayed on the page read")
+    }
+
     /// Who the server says may not change it is told the same facts with no Change, and a channel not set up says who can set it
     /// up; who it says may set it up is offered Set Up. Their `whoami` decides neither.
     @Test func whoMayNotChangeItIsOfferedNothing() async throws {
