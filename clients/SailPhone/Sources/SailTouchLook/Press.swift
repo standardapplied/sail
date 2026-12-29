@@ -6,7 +6,7 @@ import SwiftUI
 /// `.plain` and `.borderless` are not used in a screen, which give no answer of ours:
 ///
 /// - `.row`, `.row(_:rest:id:)` (``RowPress``): a list's row, the fill under the whole row.
-/// - `.card(_:look:outlined:)` (``CardButtonStyle``): a card's or a sheet's button, filled or outlined, by its kind.
+/// - `.card(_:look:outlined:page:)` (``CardButtonStyle``): a card's or a sheet's button, filled or outlined, by its kind.
 /// - `.dim` (``DimPress``): what is drawn by its label alone: an icon in a bar or a row, a link's words, a fold's head, a tab, a
 ///   capsule or a card that is one target.
 /// - `.disc`, `.disc(side:ready:)` (``InkDiscPress``): the ink disc, a primary as a circle: the composer's Send and Stop, New thread.
@@ -45,9 +45,9 @@ public extension ButtonStyle where Self == TouchTilePress {
 }
 
 public extension ButtonStyle where Self == CardButtonStyle {
-    /// A card's button of `kind`, in `look`.
-    static func card(_ kind: ButtonKind, look: Look, outlined: Bool = false) -> CardButtonStyle {
-        CardButtonStyle(kind: kind, look: look, outlined: outlined)
+    /// A card's button of `kind`, in `look`; a `page`'s own (an empty or unread page's one action) has strong words and more room.
+    static func card(_ kind: ButtonKind, look: Look, outlined: Bool = false, page: Bool = false) -> CardButtonStyle {
+        CardButtonStyle(kind: kind, look: look, outlined: outlined, page: page)
     }
 }
 

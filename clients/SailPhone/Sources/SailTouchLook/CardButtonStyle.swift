@@ -6,27 +6,30 @@ import SwiftUI
 /// sign-in's Continue in browser, the welcome's). The primary is turned over to ink and pressed in `inverse-pressed`, never flare, a
 /// card's lead and a screen's alike (owner, 24 Dec). Each kind means here what it means on the Mac. What it holds is tinted its ink, so
 /// a ``BusyLabel``'s spinner turns in the words' own colour, on a fill or on a disabled primary's well alike. Its fill answers as the finger
-/// lands and lets go over `fast`. Inside a pressable row it answers its own touch and the row shows no press.
+/// lands and lets go over `fast`. Inside a pressable row it answers its own touch and the row shows no press. A `page`'s own button
+/// (what an empty or an unread page offers, alone under its words) has its words strong and more room beside them.
 public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
     var outlined = false
+    var page = false
     @Environment(\.isEnabled) private var isEnabled
 
-    public init(kind: ButtonKind, look: Look, outlined: Bool = false) {
+    public init(kind: ButtonKind, look: Look, outlined: Bool = false, page: Bool = false) {
         self.kind = kind
         self.look = look
         self.outlined = outlined
+        self.page = page
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         FingerPress(pressed: configuration.isPressed) { shows, release in
             let shape = RoundedRectangle(cornerRadius: Look.Corner.box)
             configuration.label
-                .sailText(.label)
+                .sailText(page ? .labelStrong : .label)
                 .foregroundStyle(Color(ink))
                 .tint(Color(ink))
-                .padding(.horizontal, Look.Space.m)
+                .padding(.horizontal, page ? Look.Space.l : Look.Space.m)
                 .frame(minHeight: Look.Size.bar)
                 .background { shape.fill(fill(pressed: shows).map { Color($0) } ?? .clear).animation(release, value: shows) }
                 .overlay {

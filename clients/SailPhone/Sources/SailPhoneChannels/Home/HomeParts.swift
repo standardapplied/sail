@@ -339,7 +339,7 @@ struct HomeMessage: View {
             Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
             if let action {
                 Button(action, action: perform)
-                    .buttonStyle(.card(.primary, look: look))
+                    .buttonStyle(.card(.primary, look: look, page: true))
             }
         }
         .padding(.horizontal, Look.Space.xxl)

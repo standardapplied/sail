@@ -180,7 +180,7 @@ private struct Quiet: View {
             if let words { Text(words).sailText(.body).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center) }
             if let action {
                 Button(action, action: perform)
-                    .buttonStyle(.card(.secondary, look: look, outlined: true))
+                    .buttonStyle(.card(.secondary, look: look, outlined: true, page: true))
                 .padding(.top, Look.Space.s)
                 .accessibilityIdentifier("inbox.tryAgain")
             }
