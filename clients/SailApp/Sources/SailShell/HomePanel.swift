@@ -45,7 +45,8 @@ struct ChannelsPanel: View {
 
 /// The lines under the Channels head, walked by the keys: ↑ and ↓ choose, → and ← open and close a channel, and show and put away
 /// a thread's sub-threads. A channel's threads being read stand as a skeleton of three thread rows (``Kit/Loader``), a thread's
-/// sub-threads as one of two a level further in; the rows that take its place fade in where it showed.
+/// sub-threads as one of two a level further in; the rows that take its place fade in where it showed. Rows already known fold
+/// in under their channel or their thread as it opens, and out as it closes (``Kit/fold``).
 private struct ChannelLines: View {
     let panel: ChannelsPanelModel
     /// The notes whose skeleton showed, so the lines that take their place fade in.
@@ -58,9 +59,9 @@ private struct ChannelLines: View {
                 case let .channel(id, row, open):
                     ChannelRowView(id: id, row: row, open: open, panel: panel)
                 case let .thread(facts, channel):
-                    ThreadRowView(facts: facts, level: 1, panel: panel).transition(Kit.arrival(arrived.contains(ChannelsPanelModel.noteID(channel))))
+                    ThreadRowView(facts: facts, level: 1, panel: panel).transition(coming(after: ChannelsPanelModel.noteID(channel)))
                 case let .child(facts, _, parent, level):
-                    ThreadRowView(facts: facts, level: level, panel: panel).transition(Kit.arrival(arrived.contains(ChannelsPanelModel.childrenID(parent))))
+                    ThreadRowView(facts: facts, level: level, panel: panel).transition(coming(after: ChannelsPanelModel.childrenID(parent)))
                 case let .note(note) where note.loading:
                     Kit.Loader(note.level.map(Self.subThreads) ?? Self.threads, waitsOn: PanelWords.waitingForServer, said: note.words, identifier: note.id) { arrived.insert(note.id) }
                         .onDisappear { DispatchQueue.main.async { arrived.remove(note.id) } }
@@ -70,12 +71,29 @@ private struct ChannelLines: View {
                 }
             }
         }
+        .folds(on: unfolded)
         .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave, editing: panel.renaming != nil) {
             panel.choose($0)
         }
         .foldKeys { panel.fold($0) }
         .onKey(Keys.chord(.rename)) { panel.renaming == nil && panel.keyedChannel.map { panel.beginRename($0) } != nil }
         .onKey(Keys.chord(.markAllRead)) { panel.renaming == nil && panel.keyedChannel.map { panel.act(.readAll, on: $0) } != nil }
+    }
+
+    /// How a thread's row comes: fading in where the skeleton `note` showed, else folding in under what was opened.
+    private func coming(after note: String) -> AnyTransition {
+        arrived.contains(note) ? Kit.arrival(true) : Kit.fold
+    }
+
+    /// The channels open and the threads whose sub-threads show: what the rows fold on.
+    private var unfolded: Set<String> {
+        Set(panel.lines.compactMap { line in
+            switch line {
+            case let .channel(id, _, open): open ? id : nil
+            case let .child(_, _, parent, _): parent
+            case .thread, .note: nil
+            }
+        })
     }
 
     /// A channel's threads being read: three thread rows, one level in.
