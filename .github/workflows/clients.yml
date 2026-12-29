@@ -48,8 +48,10 @@ env:
 # The Mac jobs that hold no secret (SailKit on macOS, SailPhone on iOS, the SailApp suites) run on the
 # runner the repository variable MAC_RUNNER names, GitHub's own xcode-27 without it: GitHub's has 3
 # cores and gives a run five at once; Blacksmith's macOS 27 runner (blacksmith-6vcpu-macos-27) has 6
-# and no such limit, at a price by the minute. The drive and the shipped app sign with the Developer
-# ID, so they stay on GitHub's runner whatever the variable says.
+# and no such limit, at a price by the minute. The drive stays on GitHub's runner whatever the
+# variable says: on Blacksmith's the app is never active, its window never visible and no app is in
+# front, so no click or key of the drive's reaches it (run 52457975368, 131 steps failed). So does
+# the shipped app, which is what a release publishes.
 concurrency:
   group: clients-${{ inputs.release && format('release-{0}', github.run_id) || inputs.full-drive && format('full-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
