@@ -5,8 +5,8 @@ import Foundation
 import Synchronization
 import SwiftUI
 
-/// What a test counts: how many times a line's body was evaluated, so that "the agent's words redraw one row" is a number. Nothing in a
-/// release build.
+/// What a test counts: how many times a line's body was evaluated, and a conversation's, so that "the agent's words redraw one row
+/// and nothing over it" is a number. Nothing in a release build.
 public enum ChatCounters {
     private static let lines = Atomic<Int>(0)
 
@@ -18,6 +18,19 @@ public enum ChatCounters {
     static func line() {
         #if DEBUG
         lines.add(1, ordering: .relaxed)
+        #endif
+    }
+
+    private static let conversations = Atomic<Int>(0)
+
+    /// How many times a conversation's content has been built since launch (always 0 in a release build).
+    public static var conversationBodies: Int {
+        conversations.load(ordering: .relaxed)
+    }
+
+    static func conversation() {
+        #if DEBUG
+        conversations.add(1, ordering: .relaxed)
         #endif
     }
 }

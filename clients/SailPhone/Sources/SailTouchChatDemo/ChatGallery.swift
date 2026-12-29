@@ -40,20 +40,34 @@ public struct ChatGalleryOptions: Equatable, Sendable {
     }
 }
 
+/// How far the message that keeps arriving has come, apart so that each word of it draws its row alone.
+@MainActor @Observable
+private final class Stream {
+    var streamed: Int
+
+    init(streamed: Int) {
+        self.streamed = streamed
+    }
+
+    func line() -> ThreadLine? {
+        ThreadLine(key: .speaking, facts: .message(.speaking(by: "Claude Code", text: String(FakeChat.streaming.prefix(streamed)), grouped: false)), names: FakeChat.names)
+    }
+}
+
 /// A rich thread from hand-made facts with its composer, as the live thread will be drawn: every block, an ask, sub-threads, a
 /// queued agent and a message that keeps arriving. Sending appends the message, so the pinning can be seen.
 public struct ChatGallery: View {
     private let options: ChatGalleryOptions
     @State private var lines: [ThreadLine]
     @State private var sent = 0
-    @State private var streamed: Int
+    @State private var stream: Stream
     @State private var older: Int
     @State private var draft: String?
     private let started = ContinuousClock.now
 
     public init(options: ChatGalleryOptions = ChatGalleryOptions(arguments: ProcessInfo.processInfo.arguments)) {
         self.options = options
-        _streamed = State(initialValue: options.stream ? 0 : 230)
+        _stream = State(initialValue: Stream(streamed: options.stream ? 0 : 230))
         _lines = State(initialValue: options.lines.map(FakeChat.long) ?? FakeChat.lines(streamed: nil))
         _older = State(initialValue: options.lines != nil ? 3 : options.older ? 1 : 0)
         _draft = State(initialValue: Self.draft(options.composer))
@@ -63,7 +77,7 @@ public struct ChatGallery: View {
         ChatThreadView(
             thread: FakeChat.thread,
             lines: lines,
-            speaking: options.lines == nil ? speaking : nil,
+            speaking: { [stream, options] in options.lines == nil ? stream.line() : nil },
             older: older > 0,
             activity: options.lines == nil ? FakeChat.activity : nil,
             composer: ComposerFacts(placeholder: "Message, or @ someone"),
@@ -85,15 +99,11 @@ public struct ChatGallery: View {
         }
         .task(id: options.stream) {
             guard options.stream else { return }
-            while streamed < FakeChat.streaming.count {
+            while stream.streamed < FakeChat.streaming.count {
                 try? await Task.sleep(for: .milliseconds(60))
-                streamed += 3
+                stream.streamed += 3
             }
         }
-    }
-
-    private var speaking: ThreadLine? {
-        ThreadLine(key: .speaking, facts: .message(.speaking(by: "Claude Code", text: String(FakeChat.streaming.prefix(streamed)), grouped: false)), names: FakeChat.names)
     }
 
     private var actions: ChatActions {

@@ -244,7 +244,8 @@ final class ThreadModel {
         let activity = screen.flatMap { self.activity(for: $0) }
         return ThreadChat(
             thread: id, lines: lines, quiet: screen?.quiet, speaking: { [session] in
-                session.watch(.spoken)
+                // All the line is made of, so the row that reads it is current whatever else is drawn again.
+                session.watch([.spoken, .thread, .messages, .threads, .me, .agents])
                 return session.store.speakingLine()
             }, working: working, older: screen?.older ?? false, olderFailed: Self.olderFailure(screen?.failed), activity: activity, composer: composerFacts(for: screen), mentions: mentions(),
             references: finder.source, drafts: ComposerDrafts(drafts), actions: actions,

@@ -15,7 +15,7 @@ import SwiftUI
 public struct ConversationView: View {
     private let lines: [ThreadLine]
     private let quiet: String?
-    private let speaking: ThreadLine?
+    private let speaking: @MainActor () -> ThreadLine?
     private let working: String?
     private let older: Bool
     private let olderFailed: String?
@@ -43,11 +43,13 @@ public struct ConversationView: View {
 
     /// `atEnd` is told whether the newest line is in sight: true once the conversation is open and at its end, false once the person scrolls up.
     /// `quiet` is a desk's quiet checks since its newest loud run, in words, said after the lines.
-    /// `speaking` is the agent's open turn so far, apart from `lines` because its words change every frame; `working` is the name of an
-    /// agent whose turn is open with nothing said yet; `older` says there are lines before the first, which `loadOlder` reads, and
+    /// `speaking` reads the agent's open turn so far, apart from `lines` because its words change every frame: it is called only by the
+    /// row that shows it and by what keeps it in view, never in this view's body, so a word draws that row and nothing over it. What it
+    /// reads must be observable (`@Observable`, `@State`), or the words are not drawn as they change. `working` is the name of an agent
+    /// whose turn is open with nothing said yet; `older` says there are lines before the first, which `loadOlder` reads, and
     /// `olderFailed` why the last of those reads did not come, said at the top with Try again.
     public init(
-        lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, loadOlder: @escaping () -> Void = {},
+        lines: [ThreadLine], quiet: String? = nil, speaking: @escaping @MainActor () -> ThreadLine? = { nil }, working: String? = nil, older: Bool = false, olderFailed: String? = nil, loadOlder: @escaping () -> Void = {},
         actions: ChatActions = ChatActions(), opening: Opening = .latest, atEnd: @escaping (Bool) -> Void = { _ in }
     ) {
         self.atEnd = atEnd
@@ -65,6 +67,7 @@ public struct ConversationView: View {
 
     public var body: some View {
         ScrollViewReader { proxy in
+            let _ = ChatCounters.conversation()
             list(proxy)
         }
     }
@@ -85,11 +88,7 @@ public struct ConversationView: View {
                     .rowStyle(top: ConversationMeasure.gap)
                     .id(Tail.quiet)
             }
-            if let speaking { row(speaking) }
-            if let working, speaking == nil {
-                WorkingRow(name: working)
-                    .rowStyle(top: ConversationMeasure.gap)
-            }
+            SpeakingRow(speaking: speaking, working: working, row: row)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -128,7 +127,8 @@ public struct ConversationView: View {
         // Whether the newest line is in sight (the conversation follows it): what marking the thread read waits on.
         .onChange(of: pin.following && opened, initial: true) { _, inSight in atEnd(inSight) }
         .onChange(of: lines.last?.key) { old, _ in follow(arrivedAfter: old, proxy) }
-        .onChange(of: speaking) { _, _ in follow(proxy) }
+        // Outside the list, whose rows off screen hear of nothing: the words are followed even before their row is drawn.
+        .background(SpeakingFollower(speaking: speaking) { follow(proxy) })
         .onChange(of: quiet) { _, _ in follow(proxy) }
         .onChange(of: lines.first?.key) { old, new in keepPlace(from: old, to: new, proxy) }
         .onChange(of: readyFold) { _, key in
@@ -230,7 +230,7 @@ public struct ConversationView: View {
     /// To the newest line's foot, or the quiet checks' under it: by its id, which a list finds however many rows are above it (an
     /// edge it only estimates).
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        if let key = speaking?.key {
+        if let key = speaking()?.key {
             proxy.scrollTo(key, anchor: .bottom)
         } else if quiet != nil {
             proxy.scrollTo(Tail.quiet, anchor: .bottom)
@@ -333,7 +333,7 @@ struct WorkingRow: View {
     }
 }
 
-private extension View {
+extension View {
     /// A conversation's row in a list: no separator, no ground, the conversation's own margins and the gap `top` over it.
     func rowStyle(top: Double) -> some View {
         listRowSeparator(.hidden)

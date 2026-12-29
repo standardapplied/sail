@@ -10,7 +10,7 @@ public struct ChatThreadView: View {
     private let thread: String
     private let lines: [ThreadLine]
     private let quiet: String?
-    private let speaking: ThreadLine?
+    private let speaking: @MainActor () -> ThreadLine?
     private let working: String?
     private let older: Bool
     private let olderFailed: String?
@@ -36,8 +36,9 @@ public struct ChatThreadView: View {
     /// What VoiceOver hears while it is.
     public static let reading = "Reading the thread"
 
+    /// `speaking` is read by the conversation's last row alone (``ConversationView``), so it is passed on unread.
     public init(
-        thread: String, lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
+        thread: String, lines: [ThreadLine], quiet: String? = nil, speaking: @escaping @MainActor () -> ThreadLine? = { nil }, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
         composer: ComposerFacts, mentions: MentionSource = .none, references: ReferenceSource = .none, drafts: ComposerDrafts = .none, actions: ChatActions = ChatActions(),
         opening: ConversationView.Opening = .latest, autofocus: Bool = false, loadOlder: @escaping () -> Void = {}, atEnd: @escaping (Bool) -> Void = { _ in },
         send: @escaping (ComposerMessage) -> Void, stop: @escaping () -> Void = {}, waiting: Bool = false

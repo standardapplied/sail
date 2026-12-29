@@ -16,8 +16,8 @@ struct ThreadChat {
     /// On a routine's desk, its quiet checks since its newest loud run, in words, said after the lines.
     let quiet: String?
     /// The agent's open turn so far, read apart because its words change every frame: reading it in a view's body is what redraws
-    /// that body for them.
-    let speaking: () -> ThreadLine?
+    /// that body for them, so only the conversation's last row does.
+    let speaking: @MainActor () -> ThreadLine?
     /// The name of an agent whose turn is open with nothing said yet.
     let working: String?
     let older: Bool
@@ -40,7 +40,7 @@ struct ThreadChat {
 }
 
 /// The kit's conversation and composer over a thread: the lines, the line that says what is happening, the composer with its `@`
-/// list. The agent's words are read in the inner view alone, so each frame of them redraws that view and the speaking line, not the
+/// list. The agent's words are passed down unread, so each frame of them redraws the speaking line, not the conversation or the
 /// screen that holds it.
 struct ThreadChatView: View {
     let chat: ThreadChat
@@ -48,17 +48,8 @@ struct ThreadChatView: View {
     var autofocus = false
 
     var body: some View {
-        Speaking(chat: chat, autofocus: autofocus)
-    }
-}
-
-private struct Speaking: View {
-    let chat: ThreadChat
-    let autofocus: Bool
-
-    var body: some View {
         ChatThreadView(
-            thread: chat.thread, lines: chat.lines, quiet: chat.quiet, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
+            thread: chat.thread, lines: chat.lines, quiet: chat.quiet, speaking: chat.speaking, working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
             composer: chat.composer, mentions: chat.mentions, references: chat.references, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop, waiting: chat.waiting
         )
