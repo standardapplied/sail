@@ -72,6 +72,12 @@ controls do on `Motion.changed`).
 - A wait that owns a whole surface (a launch; a computer, sandbox or template starting): `Kit.MarkLoader(starting, waitsOn:,
   identifier:)`, AppKit's `MarkLoader`. `Kit.Mark(.still / .drawing, said:)` is Sail's mark in SwiftUI. Never for a list, a
   page or a button.
+- A terminal waiting on its ticket, before its pane is made: `TerminalWait`, the pane's own cover (`TerminalCover`) standing
+  alone; the pane that comes goes on from what it said (`carryCover(on:)`). A files tree not yet listed, or a file not yet read:
+  `FilesSkeleton` (`.tree`, `.text`), which a panel made after its ticket's wait goes on from (`carry(on:)`).
+- An AppKit card or banner that comes or goes where it is seen: `Motion.come(view, over:)` fades it in; `Motion.go(view, over:)`
+  leaves a still of it fading in its place while the view itself goes at once, so nothing reads or lays out around a view that is
+  leaving. `Card` does both itself; a `Banner` made on a page that already stands is told `arrived()` and taken out by `leave()`.
 - Rows that fold under a head or a row's chevron: `.transition(Kit.fold)` on the rows and `.folds(on: value)` on their stack.
 - `Scrolls(lazy: true)` makes a long list's rows as they scroll into view; its content is then a `ForEach` of rows.
 
