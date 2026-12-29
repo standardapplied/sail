@@ -62,8 +62,9 @@ final class LoopbackWebSocketHost: Sendable {
         return (port, { listener.cancel() })
     }
 
-    /// A loopback TCP listener that takes connections and never answers; `accepted` counts them.
-    static func silent() async throws -> (port: UInt16, accepted: @Sendable () -> Int, stop: @Sendable () -> Void) {
+    /// A loopback TCP listener that takes connections and never answers; `accepted` counts them, and `from` is the port each came
+    /// from, in the order they were taken.
+    static func silent() async throws -> (port: UInt16, accepted: @Sendable () -> Int, from: @Sendable () -> [UInt16], stop: @Sendable () -> Void) {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         let listener = try NWListener(using: parameters, on: .any)
@@ -73,7 +74,10 @@ final class LoopbackWebSocketHost: Sendable {
             held.withLock { $0.append(connection) }
         }
         let port = try await listen(listener)
-        return (port, { held.withLock { $0.count } }, { listener.cancel(); held.withLock { $0.forEach { $0.cancel() } } })
+        let from: @Sendable () -> [UInt16] = {
+            held.withLock { $0.compactMap { if case let .hostPort(_, port) = $0.endpoint { port.rawValue } else { nil } } }
+        }
+        return (port, { held.withLock { $0.count } }, from, { listener.cancel(); held.withLock { $0.forEach { $0.cancel() } } })
     }
 
     /// A loopback TCP proxy to the host at `upstream` that keeps the head of the HTTP request the client opened with: what the

@@ -258,8 +258,27 @@ import Testing
             guard case let .unreachable(why) = error else { throw error }
             #expect(why.contains("301"), "the failure said \(why)")
         }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(elsewhere.accepted() == 0, "the redirect was followed to another host")
+        // A listener takes connections in the order they came, so once it has taken one made now, it has taken any made before.
+        let (marker, ours) = try Self.connectLoopback(to: elsewhere.port)
+        defer { close(marker) }
+        while !elsewhere.from().contains(ours) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(elsewhere.from() == [ours], "the redirect was followed to another host")
+    }
+
+    /// A TCP connection to `port` on this machine, and the port it left from.
+    private static func connectLoopback(to port: UInt16) throws -> (descriptor: Int32, from: UInt16) {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = port.bigEndian
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let connected = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(descriptor, $0, size) == 0 && getsockname(descriptor, $0, &size) == 0 }
+        }
+        try #require(connected, "no connection to port \(port): \(errno)")
+        return (descriptor, UInt16(bigEndian: address.sin_port))
     }
 
     // MARK: The stream itself
