@@ -4,10 +4,7 @@ import Foundation
 /// a test decodes is one the server produced; and in `transcripts`, chats a real server stored as
 /// pages of its items, every id, field and order as logged and only their words made neutral.
 public enum Goldens {
-    static let root = URL(filePath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appending(path: "Goldens")
+    static let root = TestsFolder.url.appending(path: "Goldens")
 
     /// The instant the server's golden writer pins its clock to, in milliseconds since 1970: one
     /// with a fraction, so an instant read to the second is not the instant written.

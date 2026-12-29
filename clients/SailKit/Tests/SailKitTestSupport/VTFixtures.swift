@@ -3,10 +3,7 @@ import Foundation
 /// The byte-stream fixtures in `Tests/Fixtures/vt`: each stream, the grid it is fed into, and the
 /// golden of the screen it leaves, which `regenerate` writes with SailVT's own dump.
 public enum VTFixtures {
-    static let root = URL(filePath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appending(path: "Fixtures/vt")
+    static let root = TestsFolder.url.appending(path: "Fixtures/vt")
 
     public struct Fixture: Sendable, CustomStringConvertible {
         public let name: String

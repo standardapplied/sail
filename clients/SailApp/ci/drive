@@ -77,6 +77,10 @@ done
 codesign --verify --deep --strict "$app" \
   || { echo "ci/drive: $app is not soundly signed (codesign --verify --deep --strict failed above); the drive runs no half-signed app" >&2; exit 1; }
 cd "$(dirname "$0")/.."
+# The drive build reads the goldens of this checkout, wherever it was built: CI builds it on one
+# runner and drives it on another.
+kit_tests=$(cd ../SailKit/Tests && pwd -P)
+readonly kit_tests
 readonly drive=$app/Contents/MacOS/SailDrive sail=$app/Contents/Helpers/sail
 [[ -x $drive ]] || { echo "ci/drive: $app holds no SailDrive" >&2; exit 1; }
 
@@ -336,7 +340,7 @@ open_drive() {
   watcher=$!
   disown
   perl -e 'alarm shift; exec @ARGV' "$limit" open -W -n -a "$app" --stdout "$out_dir/$run-output.txt" \
-    --stderr "$out_dir/$run-errors.txt" --env "SAIL_DRIVE_GOLDENS=$goldens" --env "SAIL_DRIVE_FRAMES=${SAIL_DRIVE_FRAMES:-}" --args "$@" || opened=$?
+    --stderr "$out_dir/$run-errors.txt" --env "SAIL_DRIVE_GOLDENS=$goldens" --env "SAIL_KIT_TESTS=$kit_tests" --env "SAIL_DRIVE_FRAMES=${SAIL_DRIVE_FRAMES:-}" --args "$@" || opened=$?
   kill "$watcher" 2> /dev/null || true
   cat "$out_dir/$run-output.txt"
   cat "$out_dir/$run-errors.txt" >&2
