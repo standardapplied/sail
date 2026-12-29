@@ -261,7 +261,7 @@ import Testing
         // A listener takes connections in the order they came, so once it has taken one made now, it has taken any made before.
         let (marker, ours) = try Self.connectLoopback(to: elsewhere.port)
         defer { close(marker) }
-        while !elsewhere.from().contains(ours) { try await Task.sleep(for: .milliseconds(5)) }
+        while !elsewhere.from().contains(ours) { await Turns.one() }
         #expect(elsewhere.from() == [ours], "the redirect was followed to another host")
     }
 
@@ -283,9 +283,12 @@ import Testing
 
     // MARK: The stream itself
 
-    private static func stream(_ host: LoopbackWebSocketHost, timeout: Int = Patience.answer, pingEvery: Duration = .seconds(3600)) async throws -> WebSocketStream {
+    private static func stream(
+        _ host: LoopbackWebSocketHost, timeout: Int = Patience.answer, pingEvery: Duration = .seconds(3600),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+    ) async throws -> WebSocketStream {
         let url = host.url
-        return try await offThread { () throws(TerminalError) in try WebSocketStream.connect(to: url, timeout: timeout, pingEvery: pingEvery) }
+        return try await offThread { () throws(TerminalError) in try WebSocketStream.connect(to: url, timeout: timeout, pingEvery: pingEvery, now: now) }
     }
 
     private static func read(_ stream: WebSocketStream) async -> Result<Int, TerminalError> {
@@ -301,7 +304,7 @@ import Testing
         _ = try await host.accept()
         stream.setReadTimeout(seconds: nil)
         let blocked = Task { await Self.read(stream) }
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await Turns.until { stream.isReading }, "no read ever waited")
         stream.shutdown()
         #expect(await blocked.awaited == .success(0))
     }
@@ -346,51 +349,44 @@ import Testing
         #expect(stream.cutCause != nil)
     }
 
+    /// The clock is the test's, and each tick the test's own: the stream's timer, an hour long, never fires here.
     @Test func trafficFromThePeerKeepsItAlive() async throws {
         let host = try await LoopbackWebSocketHost(answersPings: false)
-        let stream = try await Self.stream(host, pingEvery: .milliseconds(150))
+        let clock = Mutex(ContinuousClock.now), interval = Duration.seconds(3600)
+        let stream = try await Self.stream(host, pingEvery: interval, now: { clock.withLock { $0 } })
         let peer = try await host.accept()
         stream.setReadTimeout(seconds: nil)
         for _ in 0 ..< 12 {
+            clock.withLock { $0 += interval * 2 }
+            stream.tick()
             try await peer.send([1])
             #expect(await Self.read(stream) == .success(1))
-            try await Task.sleep(for: .milliseconds(100))
         }
-        #expect(stream.cutCause == nil, "twelve messages over more than three intervals, and the stream was cut")
+        clock.withLock { $0 += interval * 2 }
+        stream.tick()
+        #expect(stream.cutCause == nil, "twelve messages, never more than two intervals apart, and the stream was cut")
         stream.shutdown()
     }
 
+    /// One message far larger than the sockets between them hold, so its write waits until the peer reads; the clock is the test's,
+    /// moved many intervals past anything heard before the tick.
     @Test func aPeerThatIsSlowToReadWhileWeWriteIsNotTakenForDead() async throws {
         let host = try await LoopbackWebSocketHost(answersPings: false)
-        let stream = try await Self.stream(host, pingEvery: .milliseconds(100))
+        let clock = Mutex(ContinuousClock.now), interval = Duration.seconds(3600)
+        let stream = try await Self.stream(host, pingEvery: interval, now: { clock.withLock { $0 } })
         let peer = try await host.accept()
         stream.setReadTimeout(seconds: nil)
         try stream.setSendTimeout(seconds: nil)
-        let progress = Counter()
-        let stop = Mutex(false)
         let writer = Task {
             await offThreadResult { () throws(TerminalError) in
-                let chunk = [UInt8](repeating: 9, count: 1 << 20)
-                while !stop.withLock({ $0 }) {
-                    try stream.send(chunk)
-                    _ = progress.next()
-                }
+                try stream.send([UInt8](repeating: 9, count: WebSocketStream.largestMessage))
             }
         }
-        // The writes stop moving once the peer's buffers are full, and stay stopped for many times three intervals.
-        var last: Int64 = -1
-        var still = 0
-        while still < 10 {
-            try await Task.sleep(for: .milliseconds(100))
-            let now = progress.value
-            still = now == last ? still + 1 : 0
-            last = now
-        }
-        #expect(stream.cutCause == nil, "a write waiting on a peer that reads nothing was cut as silence")
-        stop.withLock { $0 = true }
-        // The peer reads at last, and the waiting write completes. It reads beside the write, not in turns with it: a read begun
-        // after the last message, before the write was known to be finished, waited on a client with nothing more to send, which
-        // rightly cut the silent peer three intervals later, and the read's failure failed the test (a loaded runner did so).
+        #expect(await Turns.until { stream.isWriting }, "no write ever waited")
+        clock.withLock { $0 += interval * 10 }
+        stream.tick()
+        #expect(stream.isWriting && stream.cutCause == nil, "a write waiting on a peer that reads nothing was cut as silence")
+        // The peer reads at last, and the waiting write completes.
         let reading = Task { while !Task.isCancelled { try await peer.skip() } }
         let written = await writer.awaited
         reading.cancel()

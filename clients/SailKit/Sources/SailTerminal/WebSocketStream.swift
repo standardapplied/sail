@@ -30,19 +30,26 @@ final class WebSocketStream: ByteStream {
         var lastHeard = ContinuousClock.now
         /// Writes now waiting for the system to take them: a peer that is slow to read cannot answer a ping behind them.
         var sending = 0
+        /// Whether a read now waits for the system to bring a message.
+        var reading = false
     }
 
     private let session: URLSession
     private let task: URLSessionWebSocketTask
     private let interval: Duration
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let state = Mutex(State())
     private let pings = DispatchQueue(label: "sh.standardapplied.sail.websocket.ping")
 
-    private init(session: URLSession, task: URLSessionWebSocketTask, readTimeout: Int, interval: Duration) {
+    private init(session: URLSession, task: URLSessionWebSocketTask, readTimeout: Int, interval: Duration, now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.session = session
         self.task = task
         self.interval = interval
-        state.withLock { $0.readTimeout = readTimeout }
+        self.now = now
+        state.withLock {
+            $0.readTimeout = readTimeout
+            $0.lastHeard = now()
+        }
     }
 
     deinit {
@@ -50,8 +57,11 @@ final class WebSocketStream: ByteStream {
     }
 
     /// A WebSocket to `url`, upgraded within `timeout` seconds. The ticket is never in the URL: it goes in the first binary message,
-    /// as it goes in the first bytes of a TCP door. `pingEvery` is how often a stream that reads without a timeout is pinged.
-    static func connect(to url: URL, timeout: Int, pingEvery: Duration = pingEvery) throws(TerminalError) -> WebSocketStream {
+    /// as it goes in the first bytes of a TCP door. `pingEvery` is how often a stream that reads without a timeout is pinged; `now`
+    /// is the clock its peer's silence is measured on.
+    static func connect(
+        to url: URL, timeout: Int, pingEvery: Duration = pingEvery, now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+    ) throws(TerminalError) -> WebSocketStream {
         let delegate = Opening()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -63,7 +73,7 @@ final class WebSocketStream: ByteStream {
         request.timeoutInterval = TimeInterval(timeout)
         let task = session.webSocketTask(with: request)
         task.maximumMessageSize = largestMessage
-        let stream = WebSocketStream(session: session, task: task, readTimeout: timeout, interval: pingEvery)
+        let stream = WebSocketStream(session: session, task: task, readTimeout: timeout, interval: pingEvery, now: now)
         task.resume()
         switch delegate.outcome(within: timeout) {
         case .open:
@@ -92,7 +102,7 @@ final class WebSocketStream: ByteStream {
             let failure = state.withLock { $0.cause } ?? .unreachable("a write failed: \(error.localizedDescription)")
             throw failure
         }
-        state.withLock { $0.lastHeard = ContinuousClock.now }
+        state.withLock { $0.lastHeard = now() }
     }
 
     func receive(into buffer: inout [UInt8]) throws(TerminalError) -> Int {
@@ -105,7 +115,12 @@ final class WebSocketStream: ByteStream {
             if ended { return 0 }
             let arrived = Slot<Result<URLSessionWebSocketTask.Message, any Error>>()
             task.receive { arrived.fulfil($0) }
-            guard let result = arrived.wait(seconds: state.withLock { $0.readTimeout }) else {
+            let timeout = state.withLock { state in
+                state.reading = true
+                return state.readTimeout
+            }
+            defer { state.withLock { $0.reading = false } }
+            guard let result = arrived.wait(seconds: timeout) else {
                 let error = TerminalError.timedOut("a read")
                 cut(error)
                 throw error
@@ -114,7 +129,7 @@ final class WebSocketStream: ByteStream {
             case let .success(.data(message)):
                 state.withLock { state in
                     state.unread = message
-                    state.lastHeard = ContinuousClock.now
+                    state.lastHeard = now()
                 }
             case .success(.string):
                 let error = TerminalError.protocolViolation("it sent a text message on the binary tunnel")
@@ -138,6 +153,16 @@ final class WebSocketStream: ByteStream {
     /// What ended the stream of its own accord (silence, a timeout, a protocol error): nil while nothing has.
     var cutCause: TerminalError? {
         state.withLock { $0.cause }
+    }
+
+    /// Whether a read waits for a message now.
+    var isReading: Bool {
+        state.withLock { $0.reading }
+    }
+
+    /// Whether a write waits for the system to take it now.
+    var isWriting: Bool {
+        state.withLock { $0.sending > 0 }
     }
 
     /// Whether its keepalive timer is running.
@@ -209,8 +234,8 @@ final class WebSocketStream: ByteStream {
         case stop, silent, wait, ping
     }
 
-    private func tick() {
-        let now = ContinuousClock.now
+    func tick() {
+        let now = now()
         let decision = state.withLock { state -> Tick in
             if state.shutDown { return .stop }
             if state.sending == 0, now - state.lastHeard >= interval * Self.silentIntervals { return .silent }
@@ -227,7 +252,7 @@ final class WebSocketStream: ByteStream {
                 if error != nil { return cut(.unreachable("the terminal host did not take a ping")) }
                 state.withLock { state in
                     state.pinging = false
-                    state.lastHeard = ContinuousClock.now
+                    state.lastHeard = self.now()
                 }
             }
         }
