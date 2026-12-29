@@ -188,10 +188,8 @@ final class LiveApp {
     func until(_ what: @autoclosure () -> String, within bound: Duration, _ condition: () -> Bool) async throws -> Bool {
         waits += 1
         let changes = changes, up = -waits
-        let timer = Task {
-            try await Task.sleep(for: bound)
-            changes.put(up)
-        }
+        let timer = DispatchWorkItem { changes.put(up) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + bound / .seconds(1), execute: timer)
         defer { timer.cancel() }
         while !condition() {
             guard let change = await changes.next() else { throw LiveStuck(description: "\(name) never got to: \(what())") }
