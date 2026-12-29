@@ -13,6 +13,26 @@ public enum Arrival {
     }
 }
 
+/// How a conversation first shows: the pure rule. A list does not open at its end by itself, so it stays unseen until it is laid
+/// out and, where it opens at its newest line, has been taken to it; each measure of its scroll until then says what is done next.
+/// Nothing waits on a clock: a conversation that fits its room, or one opened at its first line, shows as it is laid out, and a
+/// longer one as soon as the scroll that takes it to its end has been made.
+public enum FirstStand: Equatable, Sendable {
+    /// Not laid out yet: nothing to do.
+    case wait
+    /// Laid out, and not at its end: it is taken there, still unseen, and shown once that is done.
+    case toEnd
+    /// It stands where it opens: it shows.
+    case show
+
+    /// `room` is the view's height and `content` its rows' (`rows`, whether it has any to lay out); `distance` how far its foot
+    /// is above the content's end; `latest` whether it opens at its newest line.
+    public static func next(room: Double, content: Double, rows: Bool, distance: Double, latest: Bool) -> FirstStand {
+        guard room > 0, content > 0 || !rows else { return .wait }
+        return latest && distance > ScrollPin.slack ? .toEnd : .show
+    }
+}
+
 /// Whether older lines have been asked for, so that reaching the top asks once: the pure rule behind the spinner at the top. It asks
 /// once the conversation is open, not again while that ask is out, and again only when lines came in (it was answered) or the person
 /// pressed Try again after it failed.

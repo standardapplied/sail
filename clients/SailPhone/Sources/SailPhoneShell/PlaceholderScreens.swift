@@ -113,6 +113,7 @@ struct SignInPlaceholder: View {
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar + 4)
                     .background(action == nil ? Color(look.fillWellStrong) : Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
             }
+            .buttonStyle(.dim)
             .disabled(action == nil)
             .accessibilityIdentifier("sign-in")
         }

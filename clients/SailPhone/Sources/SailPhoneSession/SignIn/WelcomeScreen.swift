@@ -14,7 +14,6 @@ public struct WelcomeScreen: View {
     private let model: WelcomeModel
     private let version: String?
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var selection: TextSelection?
 
@@ -49,7 +48,8 @@ public struct WelcomeScreen: View {
         .onChange(of: model.claims) { claimKeys() }
         .onChange(of: model.address) { model.addressEdited() }
         .onChange(of: focused) { selectDefault() }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: welcome)
+        .easesSteps(on: welcome)
+        .haptic(.refused, trigger: welcome.said) { _, said in !said.isEmpty }
         .accessibilityIdentifier("welcome")
     }
 
@@ -196,7 +196,7 @@ public struct WelcomeScreen: View {
         Button { model.primary() } label: {
             BusyLabel(model.holdsPasskey ? Welcome.signInLink : welcome.primary, busy: model.isBusy, saying: welcome.busyWord).frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+        .buttonStyle(.card(.primary, look: look))
         .disabled(!model.canContinue && !model.isBusy)
         .allowsHitTesting(model.canContinue)
         .accessibilityIdentifier("welcome-primary")

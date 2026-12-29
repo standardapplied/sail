@@ -11,46 +11,21 @@ import SwiftUI
 /// server is asked again, and the quiet link Sign out. VoiceOver hears "Connecting".
 struct LaunchScreen: View {
     let app: PhoneApp
-    @State private var slow = false
     /// The person's read as it stood when Try again was pressed: Try again is busy until the store says anything new of it.
     @State private var triedAt: Int?
     @Environment(\.look) private var look
 
     static let connecting = "Connecting", waitsOn = "Waiting for the server", tryAgain = "Try again", signOut = "Sign out"
-    /// The drawing mark's side: 56 pt, larger than the welcome's still tile mark (``BrandGlyph/side``, 44), since here it stands
-    /// alone on the screen with no tile round it (owner, 24 Dec). The same in the wait and the failed wait, so the mark neither
-    /// moves nor changes size when the wait fails.
-    static let markSide = 56.0
-
     var body: some View {
         let failure = app.session.flatMap(failure(of:))
-        ZStack(alignment: Alignment(horizontal: .center, vertical: .mark)) {
-            Color(look.ground).ignoresSafeArea()
-            VStack(spacing: Look.Space.l) {
-                DrawingMark(side: Self.markSide, label: slow ? "\(Self.connecting), \(Self.waitsOn)" : Self.connecting, held: app.markHeld, still: failure != nil)
-                    .alignmentGuide(.mark) { $0[VerticalAlignment.center] }
-                    .accessibilityHidden(failure != nil)
-                if let session = app.session, let failure {
-                    words(failure)
-                    actions(session)
-                } else if slow {
-                    Text(Self.waitsOn)
-                        .sailText(.small)
-                        .foregroundStyle(Color(look.textTertiary))
-                        .transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
-                        .accessibilityHidden(true)
-                }
+        TouchMarkLoader(Self.connecting, line: false, waitsOn: Self.waitsOn, held: app.markHeld, failed: failure != nil) {
+            if let session = app.session, let failure {
+                words(failure)
+                actions(session)
             }
-            .padding(.horizontal, Look.Space.xxl)
-            .frame(maxWidth: Look.readableWidth)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
+        .background(Color(look.ground).ignoresSafeArea())
         .accessibilityIdentifier("launching")
-        .task {
-            try? await Task.sleep(for: .seconds(Look.Timing.slowSaid))
-            if !Task.isCancelled { slow = true }
-        }
     }
 
     /// Why the person could not be read, said, while the store is not asking any more or is asking again.
@@ -82,7 +57,7 @@ struct LaunchScreen: View {
             } label: {
                 BusyLabel(Self.tryAgain, busy: busy).frame(maxWidth: .infinity)
             }
-            .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+            .buttonStyle(.card(.primary, look: look))
             .allowsHitTesting(!busy)
             .accessibilityIdentifier("launch-retry")
             QuietLink(words: Self.signOut) { _ = app.signOut() }
@@ -90,15 +65,4 @@ struct LaunchScreen: View {
         }
         .padding(.top, Look.Space.m)
     }
-}
-
-private extension VerticalAlignment {
-    /// The middle of the launch's mark, which stands at the middle of the screen whatever is said under it.
-    enum Mark: AlignmentID {
-        static func defaultValue(in context: ViewDimensions) -> CGFloat {
-            context[VerticalAlignment.center]
-        }
-    }
-
-    static let mark = VerticalAlignment(Mark.self)
 }

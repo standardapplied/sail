@@ -73,7 +73,7 @@ struct AtList: View {
     private func fit(_ measured: Double) {
         guard tall != nil else { return tall = measured }
         guard abs((tall ?? 0) - measured) > 0.5 else { return }
-        withAnimation(TouchMotion.step(reduced: reduced)) { tall = measured }
+        TouchMotion.moved(reduced: reduced) { tall = measured }
     }
 
     private func memberRow(_ member: MentionCandidate) -> some View {
@@ -103,7 +103,7 @@ struct AtList: View {
         case let .rows(options):
             ForEach(options) { option in thingRow(option, oneLine: group.kind == .inThread) }
         case let .loading(rows):
-            ForEach(0 ..< rows, id: \.self) { index in AtListSkeletonRow(index: index, height: row) }
+            TouchSkeletonRows(rows: Array(repeating: .led, count: rows))
         case let .failed(words):
             quiet(words)
         case let .startSandbox(starting):
@@ -115,7 +115,7 @@ struct AtList: View {
                 Button(action: startSandbox) {
                     BusyLabel(ReferenceWords.start, busy: starting, saying: ReferenceWords.starting)
                 }
-                .buttonStyle(CardButtonStyle(kind: .secondary, look: look))
+                .buttonStyle(.card(.secondary, look: look))
                 .disabled(starting)
                 .accessibilityIdentifier("refs-start-sandbox")
             }
@@ -207,27 +207,6 @@ private struct AtListHead: View {
             .padding(.top, first ? Look.Space.m : Look.Space.s)
             .padding(.bottom, Look.Space.xs)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A row being read: the lead's square and a bar where the title will stand, at the row's own height, still (the list is brief).
-private struct AtListSkeletonRow: View {
-    let index: Int
-    let height: Double
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.m) {
-            RoundedRectangle(cornerRadius: Look.Corner.control)
-                .fill(Color(look.fillWellStrong))
-                .frame(width: AtListMeasure.lead, height: AtListMeasure.lead)
-            RoundedRectangle(cornerRadius: Look.Corner.control)
-                .fill(Color(look.fillWellStrong))
-                .frame(width: index.isMultiple(of: 2) ? 150 : 110, height: 10)
-            Spacer(minLength: 0)
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
     }
 }
 

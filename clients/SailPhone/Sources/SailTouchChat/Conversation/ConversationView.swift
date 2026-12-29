@@ -28,6 +28,8 @@ public struct ConversationView: View {
     @State private var phase = ScrollPhase.idle
     @State private var load = OlderLoad()
     @State private var opened = false
+    /// The conversation, laid out, was taken to its end and shows once that scroll is made.
+    @State private var taken = false
     /// Where the steps' rows and the view stand, for the scroll an opened fold asks (``StepsReveal``).
     @State private var places = StepsPlaces()
     @Environment(\.look) private var look
@@ -95,18 +97,16 @@ public struct ConversationView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .contentMargins(.bottom, Look.Space.m, for: .scrollContent)
         .opacity(opened ? 1 : 0)
-        .task {
-            // A list does not open at its end by itself: it is taken there once its rows are laid out, and shown after.
-            if opening == .latest {
-                try? await Task.sleep(for: .milliseconds(30))
-                scrollToEnd(proxy)
-                try? await Task.sleep(for: .milliseconds(30))
-            } else {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            opened = true
+        .fades(on: opened)
+        .onScrollGeometryChange(for: Standing.self) { geometry in
+            Standing(
+                room: geometry.containerSize.height, content: geometry.contentSize.height,
+                distance: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height
+            )
+        } action: { _, standing in
+            stand(standing, proxy)
         }
-                .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, new in
             phase = new
             if new == .interacting {
@@ -146,14 +146,30 @@ public struct ConversationView: View {
             if !pin.following {
                 JumpButton(behind: pin.behind) {
                     pin.jumped()
-                    withAnimation(.snappy) { scrollToEnd(proxy) }
+                    TouchMotion.settled(reduced: reduceMotion) { scrollToEnd(proxy) }
                 }
                 .padding(Look.Space.l)
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .arrives()
             }
         }
-        .animation(.snappy(duration: Look.Timing.fade), value: pin.following)
+        .fades(on: pin.following)
         .background(Color(look.ground))
+    }
+
+    /// A list does not open at its end by itself: unseen until it is laid out, it is taken to where it opens, once, and shown as
+    /// that scroll has been made (``FirstStand``). Each measure of its scroll until then asks what is next; nothing waits on a clock.
+    private func stand(_ standing: Standing, _ proxy: ScrollViewProxy) {
+        guard !opened, !taken else { return }
+        let rows = older || !lines.isEmpty || quiet != nil || working != nil || speaking() != nil
+        switch FirstStand.next(room: standing.room, content: standing.content, rows: rows, distance: standing.distance, latest: opening == .latest) {
+        case .wait: break
+        case .toEnd:
+            taken = true
+            var scroll = Transaction()
+            scroll.addAnimationCompletion { opened = true }
+            withTransaction(scroll) { scrollToEnd(proxy) }
+        case .show: opened = true
+        }
     }
 
     private func row(_ line: ThreadLine) -> some View {
@@ -210,7 +226,7 @@ public struct ConversationView: View {
             }
             places.ask.revealed()
             guard let fold = places.folds[key], let view = places.visible, let anchor = StepsReveal.anchor(fold: fold, visible: view) else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.panel)) { proxy.scrollTo(key, anchor: anchor) }
+            TouchMotion.moved(Look.Timing.panel, reduced: reduceMotion) { proxy.scrollTo(key, anchor: anchor) }
         }
     }
 
@@ -218,7 +234,7 @@ public struct ConversationView: View {
     private func follow(arrivedAfter old: ThreadLine.Key?, _ proxy: ScrollViewProxy) {
         pin.arrived(Arrival.count(afterLast: old, in: lines.map(\.key)))
         guard pin.following else { return }
-        withAnimation(.snappy) { scrollToEnd(proxy) }
+        TouchMotion.settled(reduced: reduceMotion) { scrollToEnd(proxy) }
     }
 
     /// The agent's words grew: they stay in view while the person is at the bottom.
@@ -256,6 +272,14 @@ public struct ConversationView: View {
         guard let old = OlderAnchor.keep(first: old, in: lines.map(\.key)) else { return }
         proxy.scrollTo(old, anchor: .top)
     }
+}
+
+/// Where the conversation's scroll stands while it is not yet shown: its room, its rows' height, and how far its foot is above
+/// their end.
+private struct Standing: Equatable {
+    let room: Double
+    let content: Double
+    let distance: Double
 }
 
 /// What the conversation's view shows of its scroll, for the reveal: its height and the insets at its top and its foot.
@@ -312,7 +336,7 @@ private struct JumpButton: View {
             .overlay(Capsule().stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
             .sailDepth(.raised)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .accessibilityLabel(behind > 0 ? "Jump to latest, \(behind) new" : "Jump to latest")
         .accessibilityIdentifier("jump-to-latest")
     }
@@ -361,6 +385,7 @@ private struct OlderRow: View {
                     .foregroundStyle(Color(look.error))
                     .multilineTextAlignment(.center)
                 Button("Try again", action: retry)
+                    .buttonStyle(.dim)
                     .sailText(.label.weighted(.semibold))
                     .foregroundStyle(Color(look.text))
                     .frame(minHeight: Look.Size.bar)

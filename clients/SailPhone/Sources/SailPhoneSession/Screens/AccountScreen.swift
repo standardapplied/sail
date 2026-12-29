@@ -13,8 +13,6 @@ final class AccountScreenModel {
     private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
     /// Why Sign in again was refused, said under the card; nothing while it was not asked or it worked.
     private(set) var signInAgainLines: [String] = []
-    /// When the passkeys began to be read, for their skeleton's pulse.
-    private(set) var passkeysAsked: Date?
 
     @ObservationIgnored let app: PhoneApp
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
@@ -58,7 +56,6 @@ final class AccountScreenModel {
     /// Reads the person's passkeys again; the last answer stays, dimmed, while a call fails. With no one to ask as, the read is answered
     /// at once: no passkeys where no one is signed in, the vault's words where it would not give the session up.
     func load() async {
-        if passkeysAsked == nil { passkeysAsked = now() }
         let held: SailClient?
         do throws(AccountRefusal) {
             held = try app.flow.signedInClient()
@@ -98,6 +95,8 @@ final class AccountScreenModel {
 /// Sign out is Settings'.
 struct AccountScreen: View {
     @State private var model: AccountScreenModel
+    /// Whether the passkeys' loader showed, so the rows that take its place fade in.
+    @State private var passkeysWaited = false
     @Environment(\.look) private var look
 
     init(app: PhoneApp) {
@@ -187,9 +186,9 @@ struct AccountScreen: View {
         let busy = model.isActing
         return Button { model.signInAgain() } label: {
             TouchCardRow(busy ? AccountWords.signingIn : AccountWords.signInAgain) {
-                if busy { ProgressView().controlSize(.small) } else { TouchCardGlyph(.key) }
+                TouchCardGlyph(.key).busy(busy)
             }
-            .animation(.linear(duration: Look.Timing.fade), value: busy)
+            .fades(on: busy)
         }
         .buttonStyle(.row(.card))
         .accessibilityElement(children: .ignore)
@@ -209,7 +208,7 @@ struct AccountScreen: View {
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .disabled(model.trying)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("account-try-again")
@@ -221,12 +220,10 @@ struct AccountScreen: View {
         let answered = model.passkeys
         if answered.waiting {
             TouchCardGroup {
-                ForEach(0 ..< AccountWords.skeletonRows, id: \.self) { index in
-                    TouchCardRowSkeleton(index: index, since: model.passkeysAsked)
-                }
+                TouchLoader(
+                    rows: Array(repeating: .card, count: AccountWords.skeletonRows), waitsOn: LaunchScreen.waitsOn, said: AccountWords.readingPasskeys
+                ) { passkeysWaited = true }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AccountWords.readingPasskeys)
         } else {
             VStack(spacing: 0) {
                 if !model.passkeyRows.isEmpty || answered.failure == nil {
@@ -241,6 +238,7 @@ struct AccountScreen: View {
                 }
                 TouchCardLines(answered.failure ?? [])
             }
+            .transition(TouchLoader.arrival(passkeysWaited))
         }
     }
 }

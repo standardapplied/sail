@@ -3,6 +3,7 @@ import SailDesign
 import SailRenderer
 import SailSurface
 import SailTerminal
+import SailTouchLook
 import SailVT
 import Synchronization
 import UIKit
@@ -68,7 +69,19 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             guard inert != oldValue else { return }
             if inert { _ = resignFirstResponder() }
             needFrame()
+            takeOwedKeys()
         }
+    }
+
+    /// The keyboard is owed (``TerminalHandle/showKeyboard()``): taken as soon as the view stands in a window with a session that
+    /// takes keys, once.
+    var takesKeysOnceAble = false {
+        didSet { takeOwedKeys() }
+    }
+
+    private func takeOwedKeys() {
+        guard takesKeysOnceAble, window != nil, canBecomeFirstResponder else { return }
+        if becomeFirstResponder() { takesKeysOnceAble = false }
     }
 
     /// Whether the keys go here: the view is the first responder.
@@ -270,6 +283,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             }
         })
         needFrame()
+        takeOwedKeys()
     }
 
     /// Stops drawing the session; the session itself is the caller's.
@@ -303,7 +317,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     private func handle(_ event: SessionEvent) {
         switch event {
         case let .screen(.clipboardWrite(text)): pasteboard.string = text
-        case .screen(.bell): UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .screen(.bell): Haptic.play(.bell)
         default: break
         }
         onEvent(event)
@@ -318,6 +332,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         pacer.start(makeClock(self))
         setNeedsLayout()
         shownChanged()
+        takeOwedKeys()
     }
 
     override public var isHidden: Bool {
@@ -410,7 +425,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         pinched = 1
         guard size != fontPoints else { return }
         setFontSize(size)
-        UISelectionFeedbackGenerator().selectionChanged()
+        Haptic.play(.step)
         onFontSize(size)
     }
 
@@ -576,7 +591,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         switch press.state {
         case .began:
             anchor = cell
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptic.play(.step)
             _ = link.screen.select(.word(at: cell))
         case .changed:
             _ = anchor.map { link.screen.select(.words(from: $0, to: cell)) }

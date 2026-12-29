@@ -14,24 +14,12 @@ struct TerminalHost: View {
     let hub: TerminalsHub
     let id: String
     var keyboardUp = false
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TerminalScreen(
             title: hub.title(of: id), place: hub.computer(of: id) ?? "the sandbox", link: hub.link(of: id), phase: hub.phase(of: id), retry: { hub.retry(id) }, firstShow: hub.firstShow(of: id),
-            onEvent: { event in
-                if case .screen(.bell) = event, scenePhase == .active { Haptics.bell() }
-            },
             keyboardUp: keyboardUp
         )
-    }
-}
-
-/// The one haptic the Terminals make: a session in view rang the bell.
-@MainActor
-enum Haptics {
-    static func bell() {
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 }
 

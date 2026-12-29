@@ -93,16 +93,12 @@ struct Tag: View {
 /// What an agent shows while it works with nothing yet said: a block cursor that breathes, still under Reduce Motion.
 struct WorkingCursor: View {
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: Look.Corner.stateMark)
             .fill(Color(look.textTertiary))
             .frame(width: 8, height: 16)
-            .opacity(reduceMotion || !dim ? 1 : Look.breath)
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.pulse / 1.5).repeatForever(autoreverses: true), value: dim)
-            .onAppear { dim = true }
+            .breathes()
             .accessibilityHidden(true)
     }
 }

@@ -118,7 +118,7 @@ private struct DrawerFoot: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .accessibilityLabel(me.person.name)
             .accessibilityHint(DrawerWords.opensSettings)
             .accessibilityIdentifier("side-account")
@@ -131,7 +131,7 @@ private struct DrawerFoot: View {
                     .frame(width: DrawerFootMeasure.disc, height: DrawerFootMeasure.disc)
                     .contentShape(Circle())
             }
-            .buttonStyle(InkDiscPress())
+            .buttonStyle(.disc)
             .tip(DrawerWords.newThread)
             .accessibilityLabel(DrawerWords.newThread)
             .accessibilityIdentifier("drawer-new-thread")

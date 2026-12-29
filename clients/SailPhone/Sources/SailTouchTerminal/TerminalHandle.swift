@@ -12,6 +12,8 @@ public final class TerminalHandle {
     /// Why there is no terminal view to draw in, in a sentence: the font could not be read, or the device cannot draw.
     public private(set) var failure: String?
     @ObservationIgnored public private(set) var view: TerminalView?
+    /// The keyboard was asked for before there was a view to take it: the view made is owed it.
+    @ObservationIgnored private var owesKeys = false
 
     public init() {}
 
@@ -23,6 +25,8 @@ public final class TerminalHandle {
             let view = try TerminalView(fonts: fonts.get(), points: points)
             view.row = KeyRow()
             view.onKeys = { [weak self] now in self?.holdsKeys = now }
+            view.takesKeysOnceAble = owesKeys
+            owesKeys = false
             self.view = view
             return view
         } catch {
@@ -37,7 +41,10 @@ public final class TerminalHandle {
         if view.holdsKeys { _ = view.resignFirstResponder() } else { _ = view.becomeFirstResponder() }
     }
 
+    /// Raises the phone's keyboard as soon as the terminal can take the keys: at once where it stands in a window with a session to
+    /// type into, else as it comes to (its view made, put in a window, its session live). Nothing waits on a clock.
     public func showKeyboard() {
-        _ = view?.becomeFirstResponder()
+        guard let view else { return owesKeys = true }
+        view.takesKeysOnceAble = true
     }
 }

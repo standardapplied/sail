@@ -19,6 +19,8 @@ public struct ComposerView<Accessory: View>: View {
     private let accessory: Accessory
 
     @State private var holder = ComposerHolder()
+    /// How many messages this composer sent: each is felt as it goes.
+    @State private var sent = 0
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var row = Look.Size.bar
 
@@ -52,7 +54,7 @@ public struct ComposerView<Accessory: View>: View {
                     pickThing: { controller.insertReference(ComposerReference($0)) }, startSandbox: references.startSandbox
                 )
                 .padding(.bottom, Look.Space.xs)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .arrives(.rise)
             } else {
                 accessory
             }
@@ -74,11 +76,10 @@ public struct ComposerView<Accessory: View>: View {
         // A list open as the composer goes is closed, so what it asked for (the thread's artifacts) is let go; and opened again with it.
         .onAppear { references.typing(controller.query?.typed) }
         .onDisappear { references.typing(nil) }
-        .task {
-            guard autofocus else { return }
-            try? await Task.sleep(for: .milliseconds(600))
-            controller.focus()
+        .onAppear {
+            if autofocus { controller.focusOnceShown() }
         }
+        .haptic(.sent, trigger: sent)
     }
 
     private var box: some View {
@@ -106,7 +107,7 @@ public struct ComposerView<Accessory: View>: View {
                     .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip("Mention or refer")
             .accessibilityIdentifier("composer-mention")
             action
@@ -123,12 +124,10 @@ public struct ComposerView<Accessory: View>: View {
                 Image(systemName: "stop.fill")
                     .sailSymbol(.s)
                     .foregroundStyle(Color(look.onInverse))
-                    .frame(width: TouchIcon.composerDisc, height: TouchIcon.composerDisc)
-                    .background(Color(look.inverse), in: Circle())
                     .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.disc(side: TouchIcon.composerDisc))
             .tip("Stop")
             .accessibilityIdentifier("composer-stop")
         } else {
@@ -137,14 +136,12 @@ public struct ComposerView<Accessory: View>: View {
                 Image(systemName: Symbol.send.rawValue)
                     .sailSymbol(TouchIcon.composer, weight: .semibold)
                     .foregroundStyle(ready ? Color(look.onInverse) : Color(look.textTertiary))
-                    .frame(width: TouchIcon.composerDisc, height: TouchIcon.composerDisc)
-                    .background(ready ? Color(look.inverse) : Color(look.fillWellStrong), in: Circle())
                     .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.disc(side: TouchIcon.composerDisc, ready: ready))
             .disabled(!ready)
-            .animation(.easeOut(duration: Look.Timing.fade), value: ready)
+            .fades(on: ready)
             .tip("Send")
             .accessibilityHint(ready ? "" : facts.unsendable ?? "")
             .accessibilityIdentifier("composer-send")
@@ -183,6 +180,7 @@ public struct ComposerView<Accessory: View>: View {
         let message = ComposerMessage(markdown: controller.markdown, refs: controller.references, draft: controller.draft)
         controller.clear()
         send(message)
+        sent += 1
     }
 }
 

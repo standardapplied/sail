@@ -65,13 +65,13 @@ public struct ActivityLineView: View {
         if line.steered {
             HStack(spacing: 0) {
                 Button(action: parent) { words.frame(maxWidth: .infinity, alignment: .leading) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.dim)
                     .accessibilityLabel(line.said)
                     .accessibilityHint(ActivityWords.parentHint)
                     .accessibilityIdentifier("thread-activity-parent")
                 if line.opens {
                     Button(action: open) { chevron.frame(width: Look.Size.bar, height: Look.Size.bar).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.dim)
                         .tip(ActivityWords.open)
                         .accessibilityHint(ActivityWords.hint)
                         .accessibilityIdentifier("thread-activity")
@@ -84,7 +84,7 @@ public struct ActivityLineView: View {
                     chevron
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .accessibilityLabel(line.said)
             .accessibilityHint(ActivityWords.hint)
             .accessibilityIdentifier("thread-activity")

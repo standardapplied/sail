@@ -79,6 +79,17 @@ struct ArrivalTests {
         #expect(Arrival.count(afterLast: nil, in: keys("a", "b")) == 2)
     }
 
+    @Test func aConversationShowsOnceItIsLaidOutAndStandsWhereItOpens() {
+        let far = ScrollPin.slack + 1
+        #expect(FirstStand.next(room: 0, content: 0, rows: true, distance: 0, latest: true) == .wait)
+        #expect(FirstStand.next(room: 700, content: 0, rows: true, distance: -700, latest: true) == .wait, "its rows are not laid out yet")
+        #expect(FirstStand.next(room: 700, content: 0, rows: false, distance: -700, latest: true) == .show, "it has no rows to wait for")
+        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: far, latest: true) == .toEnd)
+        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: ScrollPin.slack, latest: true) == .show)
+        #expect(FirstStand.next(room: 700, content: 300, rows: true, distance: -400, latest: true) == .show, "it fits its room")
+        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: far, latest: false) == .show, "at its first line it stands where it opens")
+    }
+
     @Test func olderLinesAreAskedForOnceUntilAnsweredOrTriedAgain() {
         var load = OlderLoad()
         let closed = load.ask(opened: false)

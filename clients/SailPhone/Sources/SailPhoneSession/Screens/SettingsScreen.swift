@@ -99,7 +99,7 @@ private struct SettingsPage: View {
         let row = TouchCardRow(
             SettingsWords.notifications, value: asking ? SettingsWords.asking : model.noticesSaid, opens: tap != .nothing
         ) {
-            if asking { ProgressView().controlSize(.small) } else { TouchCardGlyph(.bell) }
+            TouchCardGlyph(.bell).busy(asking)
         }
         if model.notices == .unavailable {
             row
@@ -108,7 +108,7 @@ private struct SettingsPage: View {
                 .accessibilityValue(model.noticesSaid ?? "")
                 .accessibilityIdentifier("settings-notifications")
         } else {
-            Button { pressNotifications(tap) } label: { row.animation(.linear(duration: Look.Timing.fade), value: asking) }
+            Button { pressNotifications(tap) } label: { row.fades(on: asking) }
                 .buttonStyle(.row(.card))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(SettingsWords.notifications)
@@ -161,13 +161,9 @@ private struct SettingsPage: View {
         let busy = model.leaving == .signOut
         return Button { model.ask(.signOut) } label: {
             TouchCardRow(busy ? SettingsWords.signingOut : UserMenuContent.Item.signOut.rawValue, tone: .destructive) {
-                if busy {
-                    ProgressView().controlSize(.small).tint(Color(look.error))
-                } else {
-                    TouchCardGlyph(.leave)
-                }
+                TouchCardGlyph(.leave).busy(busy, tinted: true).tint(Color(look.error))
             }
-            .animation(.linear(duration: Look.Timing.fade), value: busy)
+            .fades(on: busy)
         }
         .buttonStyle(.row(.card))
         .disabled(!model.canLeave && !busy)

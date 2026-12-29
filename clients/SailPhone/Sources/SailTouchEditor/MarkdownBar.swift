@@ -35,7 +35,7 @@ struct MarkdownBar: View {
         Button { editing.stylesShown.toggle() } label: {
             BarCell(on: editing.stylesShown) { Text(MarkdownWords.styleGlyph).sailText(.panelTitle.weighted(.medium)) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .tip(MarkdownWords.textStyle)
         .accessibilityLabel(MarkdownWords.textStyle)
         .accessibilityValue(state.style.map(MarkdownWords.style) ?? "")
@@ -72,7 +72,7 @@ struct MarkdownBar: View {
 
     private func button(_ act: MarkdownBarAct, symbol: BarSymbol, name: String, on: Bool, id: String) -> some View {
         Button { editing.perform(act) } label: { BarCell(on: on) { symbol.image } }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip(name)
             .accessibilityLabel(name)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -81,7 +81,7 @@ struct MarkdownBar: View {
 
     private func mark(_ act: MarkdownBarAct, _ glyph: String, name: String, id: String) -> some View {
         Button { editing.perform(act) } label: { BarCell(on: false) { Text(glyph).sailMono(.code.weighted(.semibold)) } }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip(name)
             .accessibilityLabel(name)
             .accessibilityIdentifier("markdown-bar-" + id)
@@ -100,7 +100,7 @@ struct MarkdownBarStack: View {
                     guard let style = MarkdownStyle.allCases.first(where: { MarkdownWords.style($0) == id }) else { return }
                     editing.perform(.style(style))
                 }
-                .transition(.opacity)
+                .arrives()
                 .accessibilityAction(.escape) { editing.stylesShown = false }
                 .accessibilityIdentifier("markdown-style-menu")
             }
@@ -136,8 +136,7 @@ private struct BarCell<Glyph: View>: View {
             .foregroundStyle(Color(look.text))
             .frame(width: cell, height: cell)
             .background(on ? Color(look.fillWellStrong) : Color.clear, in: Circle())
-            .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-            .contentShape(Rectangle())
+            .touchTarget()
     }
 }
 

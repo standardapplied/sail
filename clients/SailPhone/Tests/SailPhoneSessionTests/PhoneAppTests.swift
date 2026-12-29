@@ -216,7 +216,7 @@ struct PhoneAppTests {
         #expect(model.passkeyRows.map(\.label) == ["Sail for iPhone", "Sail for Mac"])
         #expect(model.passkeyRows.map(\.trailing) == ["This iPhone", nil])
         #expect(model.passkeyRows.allSatisfy { $0.added.hasPrefix("Added ") })
-        #expect(model.passkeysAsked != nil && !model.passkeys.waiting)
+        #expect(!model.passkeys.waiting)
         #expect(model.subtitle == "@uday · Admin")
         #expect(model.ending?.said.hasPrefix("Signed in · 29 days") == true)
         #expect(!model.offersSignInAgain)

@@ -1,5 +1,6 @@
 import SailAPI
 import SailPhoneShell
+import SailTouchLook
 import SwiftUI
 
 /// The screens the app target hands the shell: the sign-in, Settings and Account are this target's; Home, Inbox, Terminals, a channel and what they open are what
@@ -188,14 +189,19 @@ public struct LiveScreens: PhoneScreens {
     }
 }
 
-/// What the shell shows while nobody is read: the welcome, or the launch's wait.
+/// What the shell shows while nobody is read: the welcome, or the launch's wait, each fading into the other (DESIGN-SYSTEM.md
+/// section 3.7, launch). A sign-in that ends signed in is felt as done.
 private struct Entry: View {
     let app: PhoneApp
 
     var body: some View {
-        switch app.phase {
-        case .welcome: WelcomeScreen(model: app.welcome)
-        case .launching, .signedIn: LaunchScreen(app: app)
+        ZStack {
+            switch app.phase {
+            case .welcome: WelcomeScreen(model: app.welcome).arrives()
+            case .launching, .signedIn: LaunchScreen(app: app).arrives()
+            }
         }
+        .fades(on: app.phase == .welcome)
+        .haptic(.done, trigger: app.phase) { old, new in old == .welcome && new == .signedIn }
     }
 }

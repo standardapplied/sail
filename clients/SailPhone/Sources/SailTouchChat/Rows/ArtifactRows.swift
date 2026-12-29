@@ -131,7 +131,7 @@ struct ArtifactCard: View {
                 .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
                 .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
         }
-        .buttonStyle(DimPress())
+        .buttonStyle(.dim)
         .accessibilityHint("Opens the artifact")
         .accessibilityIdentifier("artifact-card")
     }
@@ -165,7 +165,7 @@ private struct RefChip: View {
         .contentShape(Rectangle())
         if opens {
             Button(action: open) { chip }
-                .buttonStyle(DimPress())
+                .buttonStyle(.dim)
                 .accessibilityHint("Opens the thread")
         } else {
             chip.accessibilityElement(children: .combine)

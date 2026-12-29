@@ -67,9 +67,7 @@ public struct ChoiceSheet<Choice: Hashable>: View {
                 .pickList(on: look.surface)
         }
         .background(Color(look.surface))
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.tall)
         .accessibilityIdentifier(id ?? "choice-sheet")
     }
 

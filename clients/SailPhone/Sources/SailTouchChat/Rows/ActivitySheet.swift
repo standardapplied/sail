@@ -321,7 +321,7 @@ private struct SheetButton: View {
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
     }
 }
 
@@ -339,7 +339,7 @@ private struct SheetTextButton: View {
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
     }
 }
 

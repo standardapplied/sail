@@ -3,7 +3,8 @@ import SailTouchLook
 import SwiftUI
 
 /// The app's root: signed out, the screens' sign-in; signed in, the tabs in a compact width and the side column beside its work in a
-/// regular one (an iPad, a folded-open phone). Settings and a new thread are sheets over either.
+/// regular one (an iPad, a folded-open phone). Settings and a new thread are sheets over either. The sign-in and the shell fade into
+/// one another (DESIGN-SYSTEM.md section 3.7, launch): neither cuts.
 ///
 /// The tab bar shows where the person browses and hides where they work: the three tabs' roots (Home, Inbox, Terminals) show it, and a
 /// thread, a sub-thread or a terminal, pushed over one, is full screen with the system's Back.
@@ -19,17 +20,21 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
     }
 
     public var body: some View {
-        Group {
+        ZStack {
             if let me = model.me {
-                if sizeClass == .compact {
-                    CompactShell(model: model, me: me, screens: screens)
-                } else {
-                    RegularShell(model: model, me: me, screens: screens)
+                Group {
+                    if sizeClass == .compact {
+                        CompactShell(model: model, me: me, screens: screens)
+                    } else {
+                        RegularShell(model: model, me: me, screens: screens)
+                    }
                 }
+                .arrives()
             } else {
-                screens.signIn(model: model)
+                screens.signIn(model: model).arrives()
             }
         }
+        .fades(on: model.me != nil)
         .environment(\.phoneShell, model)
         .toastStage(model.toasts)
         .sheet(item: Binding(get: { model.presented }, set: { if $0 == nil { model.dismissPresented() } })) { destination in

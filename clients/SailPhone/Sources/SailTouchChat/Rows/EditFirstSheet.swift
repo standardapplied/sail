@@ -48,7 +48,7 @@ public struct EditFirstSheet: View {
             .barTitle(question)
             .toolbar { SheetClose(ApprovalWords.cancel, id: "edit-first-cancel") { dismiss() } }
         }
-        .presentationDetents([.medium, .large])
+        .sailSheet(.tall)
         .accessibilityIdentifier("edit-first")
     }
 

@@ -63,6 +63,18 @@ import UIKit
         #expect(bench.view.grid == full && bench.view.drawableSizeSets == sets)
     }
 
+    @Test func aKeyboardAskedForEarlyIsTakenAsSoonAsTheViewStandsInAWindowWithASession() throws {
+        let bench = try TerminalBench()
+        bench.view.takesKeysOnceAble = true
+        bench.show(CGSize(width: 390, height: 600))
+        #expect(!bench.view.isFirstResponder, "it has no session to type into yet")
+        bench.view.attach(bench.link)
+        #expect(bench.view.isFirstResponder && !bench.view.takesKeysOnceAble)
+        _ = bench.view.resignFirstResponder()
+        bench.view.attach(bench.link)
+        #expect(!bench.view.isFirstResponder, "the keyboard is owed once")
+    }
+
     /// The system saying where the keyboard will end is what fits the grid: the view lays itself out for it, with the keys; and a
     /// keyboard up for another view (a composer elsewhere, while this terminal is kept) covers none of this one's cells.
     @Test func theKeyboardSayingWhereItEndsFitsTheGridOnlyWhileTheViewHasTheKeys() throws {

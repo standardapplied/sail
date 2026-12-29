@@ -31,7 +31,7 @@ public struct MarkdownLinkSheet: View {
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
-        .fittedSheet(first: 240)
+        .sailSheet(.fitted(first: 240))
         .onAppear { focused = ask.editable }
     }
 
@@ -44,7 +44,7 @@ public struct MarkdownLinkSheet: View {
             .accessibilityIdentifier("markdown-link-reference")
         Text(MarkdownWords.referenceNote).sailText(.small).foregroundStyle(Color(look.textSecondary))
         Button { answer(nil) } label: { Text(MarkdownWords.done).frame(maxWidth: .infinity) }
-            .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+            .buttonStyle(.card(.primary, look: look))
             .accessibilityIdentifier("markdown-link-done")
     }
 
@@ -67,12 +67,12 @@ public struct MarkdownLinkSheet: View {
             Text(ask.words).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(2)
         }
         Button(action: add) { Text(ask.address.isEmpty ? MarkdownWords.addLink : MarkdownWords.saveLink).frame(maxWidth: .infinity) }
-            .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+            .buttonStyle(.card(.primary, look: look))
             .disabled(trimmed.isEmpty)
             .accessibilityIdentifier("markdown-link-add")
         if !ask.address.isEmpty {
             Button { answer("") } label: { Text(MarkdownWords.removeLink).frame(maxWidth: .infinity, minHeight: Look.Size.bar) }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .sailText(.label)
                 .foregroundStyle(Color(look.textSecondary))
                 .accessibilityIdentifier("markdown-link-remove")

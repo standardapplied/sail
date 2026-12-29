@@ -118,6 +118,26 @@ extension LineDraws {
             window.isHidden = true
         }
 
+        @Test func aConversationShowsOnlyOnceItStandsAtItsEnd() async throws {
+            let words = Words()
+            words.text = ""
+            let window = shown(Host(lines: lines(300), words: words))
+            #expect(await Turns.until { words.open }, "the conversation never opened at its end")
+            let list = try #require(list(in: window))
+            #expect(atFoot(list), "\(below(list)) under the foot as it first showed")
+            window.isHidden = true
+        }
+
+        @Test func aConversationThatFitsItsRoomOrHasNoLinesShowsToo() async throws {
+            for count in [0, 2] {
+                let words = Words()
+                words.text = ""
+                let window = shown(Host(lines: count == 0 ? [] : lines(count), words: words))
+                #expect(await Turns.until { words.open }, "a conversation of \(count) lines never showed")
+                window.isHidden = true
+            }
+        }
+
         @Test func aConversationReadAboveDoesNotMoveAsAMessageGrows() async throws {
             let words = Words()
             let window = shown(Host(lines: lines(300), words: words, opening: .first))

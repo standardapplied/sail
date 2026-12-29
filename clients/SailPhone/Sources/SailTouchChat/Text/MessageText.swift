@@ -308,10 +308,9 @@ struct CodeBlock: View {
                         .labelStyle(.titleAndIcon)
                         .sailText(.small.weighted(.medium))
                         .foregroundStyle(Color(look.textSecondary))
-                        .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                        .contentShape(Rectangle())
+                        .touchTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .accessibilityIdentifier("code-copy")
             }
             .padding(.leading, ConversationMeasure.codeHead.title + 2)

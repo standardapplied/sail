@@ -66,14 +66,14 @@ struct GuidedSignInSheet: View {
         let busy = flow.map(Self.busy) ?? false
         VStack(alignment: .leading, spacing: GuidedSignInMeasure.gap) {
             SheetSectionHead(GuidedSignInWords.head(flow?.named ?? ""))
-            if let flow { stage(of: flow).transition(.opacity) }
+            if let flow { stage(of: flow).arrives() }
         }
         .easesSteps(on: flow.map(Self.step))
         .padding(.horizontal, GuidedSignInMeasure.side)
         .padding(.top, GuidedSignInMeasure.underGrabber)
         .padding(.bottom, GuidedSignInMeasure.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fittedSheet(first: GuidedSignInMeasure.first)
+        .sailSheet(.fitted(first: GuidedSignInMeasure.first))
         .background(Color(look.surface))
         .onChange(of: scenePhase, initial: true) { _, phase in model.front(phase == .active) }
         .task(id: model.polls) {
@@ -90,14 +90,28 @@ struct GuidedSignInSheet: View {
         }
         .onDisappear { model.disappeared(harness, from: host) }
         .interactiveDismissDisabled(busy)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .haptic(.refused, trigger: flow.flatMap(Self.refusal)) { _, words in words != nil }
         .accessibilityIdentifier("guided-sign-in-sheet")
     }
 
     /// Whether a code is on its way or being checked: the sheet is then not put away, by a swipe or by Cancel.
     private static func busy(_ flow: GuidedFlow) -> Bool {
         if case let .pasting(paste) = flow.stage { paste.busy } else { false }
+    }
+
+    /// What the sign-in was refused in, as its words stand on the sheet: a code the server would not take or could not confirm, a
+    /// sign-in that is over. Felt as they appear.
+    private static func refusal(_ flow: GuidedFlow) -> String? {
+        switch flow.stage {
+        case let .pasting(paste):
+            switch paste.said {
+            case let .refused(words)?: words
+            case .unconfirmed?: paste.unconfirmedWords
+            case .checking?, nil: nil
+            }
+        case let .ended(words): words
+        case .starting, .approving, .done: nil
+        }
     }
 
     /// Which step the sheet shows: what its easing follows, so typing a code or a code's sending eases nothing.
@@ -130,7 +144,7 @@ struct GuidedSignInSheet: View {
             footer {
                 cancel
                 Button(GuidedSignInWords.startAgain) { model.startAgain(harness) }
-                    .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                    .buttonStyle(.card(.primary, look: look))
                     .accessibilityIdentifier("guided-start-again")
             }
         case .done:
@@ -158,12 +172,10 @@ struct GuidedSignInSheet: View {
         }
         switch paste.said {
         case .checking?:
-            HStack(spacing: Look.Space.s) {
-                ProgressView().controlSize(.mini).tint(Color(look.textSecondary))
-                Text(GuidedSignInWords.checking).sailText(.small).foregroundStyle(Color(look.textSecondary))
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("guided-checking")
+            TouchBusyLine(GuidedSignInWords.checking)
+                .sailText(.small)
+                .foregroundStyle(Color(look.textSecondary))
+                .accessibilityIdentifier("guided-checking")
         case let .refused(words)?:
             said(words).accessibilityIdentifier("guided-refusal")
         case .unconfirmed?:
@@ -241,7 +253,7 @@ struct GuidedSignInSheet: View {
         } label: {
             BusyLabel(again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit, busy: paste.busy, saying: GuidedSignInWords.submitting)
         }
-        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+        .buttonStyle(.card(.primary, look: look))
         .disabled(!again && !model.sends(harness))
         .accessibilityIdentifier("guided-submit")
     }
@@ -270,12 +282,10 @@ struct GuidedSignInSheet: View {
         .background(Color(look.field), in: RoundedRectangle(cornerRadius: Look.Corner.control))
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.control).strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline))
         if flow.opened {
-            HStack(spacing: Look.Space.s) {
-                ProgressView().controlSize(.small).tint(Color(look.textSecondary))
-                Text(GuidedSignInWords.waiting).sailText(.body).foregroundStyle(Color(look.textSecondary))
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("guided-waiting")
+            TouchBusyLine(GuidedSignInWords.waiting)
+                .sailText(.body)
+                .foregroundStyle(Color(look.textSecondary))
+                .accessibilityIdentifier("guided-waiting")
             HStack(spacing: GuidedSignInMeasure.buttonGap) {
                 openAgain(flow)
                 Spacer(minLength: 0)
@@ -317,7 +327,7 @@ struct GuidedSignInSheet: View {
         Button { open(flow) } label: {
             BusyLabel(GuidedSignInWords.continueInBrowser, busy: busy).frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+        .buttonStyle(.card(.primary, look: look))
         .disabled(busy)
         .accessibilityIdentifier("guided-continue")
     }
@@ -327,13 +337,13 @@ struct GuidedSignInSheet: View {
         Button { model.leave(harness) } label: {
             Text(GuidedSignInWords.cancel).lineLimit(1).frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
+        .buttonStyle(.card(.quiet, look: look))
         .accessibilityIdentifier("guided-cancel")
     }
 
     private func openAgain(_ flow: GuidedFlow) -> some View {
         Button(GuidedSignInWords.openAgain) { open(flow) }
-            .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
+            .buttonStyle(.card(.quiet, look: look))
             .accessibilityIdentifier("guided-open-again")
     }
 
@@ -345,7 +355,7 @@ struct GuidedSignInSheet: View {
 
     private var cancel: some View {
         Button(GuidedSignInWords.cancel) { model.leave(harness) }
-            .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
+            .buttonStyle(.card(.quiet, look: look))
             .disabled(model.flow(of: harness).map(Self.busy) ?? false)
             .accessibilityIdentifier("guided-cancel")
     }

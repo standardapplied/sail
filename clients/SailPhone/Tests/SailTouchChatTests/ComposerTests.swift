@@ -297,6 +297,21 @@ struct ComposerTests {
         #expect(ComposerController.made == before + 1)
     }
 
+    @Test("a composer owed the keyboard takes it as it is put in a window, once")
+    func keysOnceShown() {
+        let controller = controller()
+        controller.focusOnceShown()
+        #expect(!controller.textView.isFirstResponder)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        window.addSubview(controller.textView)
+        #expect(controller.textView.isFirstResponder && !controller.textView.takesKeysOnceShown)
+        controller.unfocus()
+        controller.textView.removeFromSuperview()
+        window.addSubview(controller.textView)
+        #expect(!controller.textView.isFirstResponder)
+        controller.textView.removeFromSuperview()
+    }
+
     @Test("words an input method is composing beside a mention leave the mention alone")
     func markedTextBesideAMention() {
         let controller = controller()
