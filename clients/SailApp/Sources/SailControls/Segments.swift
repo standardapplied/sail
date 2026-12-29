@@ -9,6 +9,9 @@ import SailLook
 /// while the pointer stays on it, has its word one step brighter, as Mast's `.toggle-option:hover`,
 /// and nothing else. A click chooses while it is enabled; disabled, its words are in the tertiary
 /// ink and it answers the pointer not at all. VoiceOver hears a radio group of its choices, each pressed as a click chooses it.
+/// The thumb is a layer of its own under the words: chosen anew where it is seen, it slides to its segment over
+/// ``Look/Timing/slide`` on the mechanical curve (DESIGN-SYSTEM.md section 3.6, "Small interactions"), its words' ink changing
+/// at once; at once where motion is reduced, where there was no thumb before, and out of sight.
 @MainActor
 package final class Segments<Choice: Equatable>: NSView {
     package enum Style: Sendable {
@@ -20,26 +23,37 @@ package final class Segments<Choice: Equatable>: NSView {
     }
 
     package var look: Look {
-        didSet { needsDisplay = true }
+        didSet { redraw() }
     }
 
     package let choices: [Choice]
     package var chosen: Choice? {
         didSet {
             guard chosen != oldValue else { return }
-            needsDisplay = true
+            let from = oldValue.flatMap(choices.firstIndex(of:)).flatMap { rects.indices.contains($0) ? rects[$0] : nil }
+            placeThumb()
+            if let from, chosen != nil, let layer = thumbView.layer { Motion.play(Self.slide(from: from, to: thumbView.frame, seen: motion.sees(window), reduced: motion.reduced), on: layer, motion: motion) }
+            redraw()
             retell()
         }
     }
 
+    /// The thumb's slide from segment `from` to segment `to`: the distance between them, travelled to rest over
+    /// ``Look/Timing/slide``; none where it does not move, is not `seen`, or motion is `reduced`.
+    package static func slide(from: NSRect, to: NSRect, seen: Bool, reduced: Bool) -> Leg? {
+        let distance = Double(from.minX) - Double(to.minX)
+        guard seen, !reduced, distance != 0 else { return nil }
+        return Leg(duration: Look.Timing.slide, travel: Leg.Travel(from: distance, to: 0))
+    }
+
     package var onChoose: @MainActor (Choice) -> Void = { _ in }
     package var isEnabled = true {
-        didSet { if isEnabled != oldValue { needsDisplay = true } }
+        didSet { if isEnabled != oldValue { redraw() } }
     }
 
     /// The keys are on it, in a menu.
     package var highlighted = false {
-        didSet { if highlighted != oldValue { needsDisplay = true } }
+        didSet { if highlighted != oldValue { redraw() } }
     }
 
     /// Each choice as VoiceOver hears it, a radio button.
@@ -51,12 +65,20 @@ package final class Segments<Choice: Equatable>: NSView {
     /// The segment a press began on, while the press lasts.
     private var began: Int?
     package private(set) var pressing: Int? {
-        didSet { if pressing != oldValue { needsDisplay = true } }
+        didSet { if pressing != oldValue { redraw() } }
     }
+
+    /// The thumb under the chosen segment, and the words over it: each a view of its own, so the thumb moves as a layer.
+    private let thumbView = Drawn(), wordsView = Drawn()
+    private let motion: Motion
 
     /// `choices`, `chosen` among them or none, `height` tall, `voice` its
     /// name to VoiceOver.
-    package init(_ choices: [Choice], chosen: Choice?, height: Double, style: Style = .pane, voice: String? = nil, look: Look, said: @escaping (Choice) -> String) {
+    package init(
+        _ choices: [Choice], chosen: Choice?, height: Double, style: Style = .pane, voice: String? = nil, look: Look, motion: Motion = .shared,
+        said: @escaping (Choice) -> String
+    ) {
+        self.motion = motion
         self.choices = choices
         self.chosen = chosen
         self.height = height
@@ -64,6 +86,10 @@ package final class Segments<Choice: Equatable>: NSView {
         self.look = look
         self.said = said
         super.init(frame: .zero)
+        thumbView.draws = { [weak self] in self?.drawThumb() }
+        wordsView.draws = { [weak self] in self?.drawWords() }
+        addSubview(thumbView)
+        addSubview(wordsView)
         buttons = choices.map { choice in
             let segment = Segment()
             segment.setAccessibilityElement(true)
@@ -80,7 +106,7 @@ package final class Segments<Choice: Equatable>: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         if let voice { setAccessibilityLabel(voice) }
-        hover = Hover(over: self, moves: true) { [weak self] in self?.needsDisplay = true }
+        hover = Hover(over: self, moves: true) { [weak self] in self?.redraw() }
         retell()
     }
 
@@ -157,12 +183,34 @@ package final class Segments<Choice: Equatable>: NSView {
         for (segment, rect) in zip(buttons, rects) {
             segment.frame = rect
         }
+        if wordsView.frame != bounds { wordsView.frame = bounds }
+        placeThumb()
+    }
+
+    /// The thumb at the chosen segment, hidden while none is chosen.
+    private func placeThumb() {
+        let rect = chosen.flatMap(choices.firstIndex(of:)).flatMap { rects.indices.contains($0) ? rects[$0] : nil }
+        if thumbView.isHidden != (rect == nil) { thumbView.isHidden = rect == nil }
+        if let rect, thumbView.frame != rect { thumbView.frame = rect }
+    }
+
+    /// The track, the thumb and the words drawn again.
+    private func redraw() {
+        for view in [self, thumbView, wordsView] {
+            view.needsDisplay = true
+        }
     }
 
     package override func draw(_: NSRect) {
         Draw.box(bounds, radius: Look.Corner.control, fill: trackFill, edge: highlighted ? look.textSecondary : look.separatorStrong)
+    }
+
+    private func drawThumb() {
+        Draw.box(thumbView.bounds, radius: Look.Corner.control, fill: thumb.fill, edge: thumb.edge)
+    }
+
+    private func drawWords() {
         for (index, (choice, rect)) in zip(choices, rects).enumerated() {
-            if choice == chosen { Draw.box(rect, radius: Look.Corner.control, fill: thumb.fill, edge: thumb.edge) }
             let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(ink(index))])
             let measure = words.size()
             words.draw(at: NSPoint(x: Double(rect.midX) - Double(measure.width) / 2, y: Double(rect.midY) - Double(measure.height) / 2))
@@ -223,6 +271,35 @@ extension Segments: Marked {
         let track = look.marks(fill: trackFill, area: Double(bounds.width * bounds.height))
         guard let index = choices.firstIndex(where: { $0 == chosen }), rects.indices.contains(index) else { return track }
         return track + look.marks(fill: thumb.fill, area: Double(rects[index].width * rects[index].height))
+    }
+}
+
+/// A part of a ``Segments`` drawn in a layer of its own (its thumb, its words), as its control says: flipped as the control is,
+/// never hit, and nothing to VoiceOver.
+private final class Drawn: NSView {
+    var draws: @MainActor () -> Void = {}
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_: NSRect) {
+        draws()
     }
 }
 

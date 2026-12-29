@@ -122,12 +122,13 @@ package final class TemplateSession: NSView {
         Self.set(save, shows.save, flying: TemplateWords.saving)
         Self.set(discard, shows.discard, flying: TemplateWords.discarding)
         if before == nil || before?.notice != shows.notice || before?.starts != shows.starts {
-            banner?.removeFromSuperview()
+            banner?.leave()
             banner = shows.notice.map { notice in
                 let start = shows.starts ? SailButton(TemplateWords.start, kind: .secondary, size: .small, look: look, target: self, action: #selector(started(_:))) : nil
                 return Banner(notice.tone, title: notice.title, line: notice.line, bold: false, action: start, look: look)
             }
             banner.map { addSubview($0) }
+            if before != nil { banner?.arrived() }
         }
         if before == nil || before?.said != shows.said {
             state?.removeFromSuperview()

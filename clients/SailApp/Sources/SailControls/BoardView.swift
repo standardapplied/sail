@@ -277,12 +277,13 @@ public final class BoardView: NSView {
     private func warn(_ error: SailError?) {
         guard error != warned else { return }
         warned = error
-        banner?.removeFromSuperview()
+        banner?.leave()
         banner = error.map { error in
             let again = error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
             let made = Banner(.error, title: BoardWords.readFailed, line: error.description, action: again, look: look)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
+            made.arrived()
             return made
         }
     }

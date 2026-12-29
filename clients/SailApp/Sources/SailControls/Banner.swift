@@ -60,6 +60,19 @@ public final class Banner: NSView {
         true
     }
 
+    /// It was just put where a person sees it, in a page that already stood: it fades in over ``Look/Timing/slide``
+    /// (``Motion/come(_:over:motion:)``). A banner made with its page is not told so, and stands with it at once.
+    public func arrived() {
+        Motion.come(self, over: Look.Timing.slide)
+    }
+
+    /// It goes from its place, taken out of its superview at once; where it was seen, a still of it fades out over
+    /// ``Look/Timing/baseOut`` (``Motion/go(_:over:motion:)``).
+    public func leave() {
+        Motion.go(self, over: Look.Timing.baseOut)
+        removeFromSuperview()
+    }
+
     private var rightToLeft: Bool {
         userInterfaceLayoutDirection == .rightToLeft
     }

@@ -1708,12 +1708,13 @@ package final class ThreadPane: NSView {
     private func warn(_ error: SailError?) {
         guard error != warned else { return }
         warned = error
-        banner?.removeFromSuperview()
+        banner?.leave()
         banner = error.map { error in
             let again = error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain)) : nil
             let made = Banner(.error, title: ThreadWords.unread, line: error.description, action: again, look: look)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
+            made.arrived()
             return made
         }
         needsLayout = true
@@ -1747,7 +1748,7 @@ package final class ThreadPane: NSView {
     private func note(_ noted: Noted?) {
         guard noted != self.noted else { return }
         self.noted = noted
-        taskNote?.removeFromSuperview()
+        taskNote?.leave()
         taskNote = noted.map { noted in
             let made: Banner = switch noted.outcome {
             case let .refused(words):
@@ -1764,6 +1765,7 @@ package final class ThreadPane: NSView {
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             made.isHidden = expanded
             addSubview(made)
+            made.arrived()
             return made
         }
         needsLayout = true

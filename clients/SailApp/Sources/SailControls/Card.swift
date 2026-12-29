@@ -150,6 +150,8 @@ public final class Card: NSView {
         _ text: String, command: String? = nil, tone: BannerTone = .info, working: Bool = false, typing: Bool = false, button: String? = nil,
         returns: Bool = true, handler: @escaping () -> Void = {}, second: String? = nil, secondHandler: @escaping () -> Void = {}
     ) {
+        let arriving = isHidden
+        defer { if arriving { Motion.come(self, over: Look.Timing.slide, motion: motion) } }
         enter()
         mark.isHidden = working || typing
         self.typing = typing && !working
@@ -186,7 +188,10 @@ public final class Card: NSView {
         NSAttributedString(string: text, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(ink)])
     }
 
+    /// It goes at once; where it was seen, a still of it fades out in its place over ``Look/Timing/baseOut``
+    /// (``Motion/go(_:over:motion:)``).
     public func hide() {
+        if !isHidden { Motion.go(self, over: Look.Timing.baseOut, motion: motion) }
         if host != nil { removeFromSuperview() }
         spinner.removeFromSuperview()
         typing = false

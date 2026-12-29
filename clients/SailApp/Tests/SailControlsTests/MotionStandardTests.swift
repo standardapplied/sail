@@ -201,4 +201,83 @@ extension ControlsTests {
         button.isHighlighted = false
         #expect(layer.animation(forKey: Motion.leaveKey) is CATransition, "the pressed fill cuts out")
     }
+    /// A view that comes fades in on its own layer, and one that goes leaves a still of itself fading in its place while it is
+    /// gone at once; neither where its window is not seen, so nothing is left behind out of sight.
+    @Test func aCardComesAndGoesByAFadeWhereItIsSeen() throws {
+        let seen = Motion(reduced: false), unseen = Motion(reduced: false)
+        seen.sees = { _ in true }
+        unseen.sees = { _ in false }
+        for (motion, moves) in [(seen, true), (unseen, false)] {
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+            let (window, _) = Self.window(holding: host, on: .white)
+            defer { window.orderOut(nil) }
+            let card = Card(look: .light, motion: motion), anchor = NSView()
+            host.addSubview(anchor)
+            card.stand(in: host, .above, anchor, held: [card.centerXAnchor.constraint(equalTo: host.centerXAnchor), card.topAnchor.constraint(equalTo: host.topAnchor)])
+            card.show("Reconnecting to harbor")
+            let coming = try #require(card.layer).animation(forKey: Motion.fadeKey) as? CABasicAnimation
+            #expect((coming != nil) == moves, "a card \(moves ? "seen cuts in" : "out of sight fades in")")
+            if let coming { #expect(coming.keyPath == "opacity" && coming.duration == Look.Timing.slide && coming.timingFunction === Motion.mechanical) }
+            card.show("Still reconnecting to harbor", tone: .warning, button: "Reconnect now")
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            let before = host.subviews.count, stood = card.frame, standing = try #require(Motion.picture(of: host))
+            card.hide()
+            #expect(card.shown == nil && card.superview == nil, "the card itself waits on its fade")
+            let left = host.subviews.filter { $0 !== anchor }
+            #expect(left.count == (moves ? 1 : 0) && host.subviews.count == before - (moves ? 0 : 1), "\(left.count) views are left where the card stood")
+            if let ghost = left.first {
+                let layer = try #require(ghost.layer)
+                let going = try #require(layer.animation(forKey: Motion.fadeKey) as? CABasicAnimation)
+                #expect(going.duration == Look.Timing.baseOut && going.timingFunction === Motion.linear && ghost.hitTest(NSPoint(x: 1, y: 1)) == nil && !ghost.isAccessibilityElement())
+                window.displayIfNeeded()
+                CATransaction.flush()
+                let was = NSBitmapImageRep(cgImage: standing), now = NSBitmapImageRep(cgImage: try #require(Motion.picture(of: host)))
+                let scale = Double(was.pixelsWide) / Double(host.bounds.width)
+                let differ = (1 ..< 20).flatMap { column in (1 ..< 10).map { row in (Double(stood.minX) + Double(stood.width) * Double(column) / 20, Double(stood.minY) + Double(stood.height) * Double(row) / 10) } }
+                    .filter { x, y in
+                        guard let one = was.colorAt(x: Int(x * scale), y: Int(y * scale)), let other = now.colorAt(x: Int(x * scale), y: Int(y * scale)) else { return true }
+                        return abs(one.redComponent - other.redComponent) + abs(one.greenComponent - other.greenComponent) + abs(one.blueComponent - other.blueComponent) > 0.1
+                    }
+                #expect(ghost.frame == stood && differ.isEmpty, "the still differs from the card it stands for at \(differ.count) of 171 places: \(differ.prefix(4))")
+            }
+        }
+    }
+
+    /// The still a view leaves is upright whichever way its view counts its rows: its top is the picture's top.
+    @Test(arguments: [false, true]) func aViewsPictureIsUpright(_ flipped: Bool) throws {
+        let view: NSView = flipped ? FlippedBox() : NSView()
+        view.frame = NSRect(x: 20, y: 20, width: 40, height: 40)
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.blue.cgColor
+        let top = NSView(frame: NSRect(x: 0, y: flipped ? 0 : 30, width: 40, height: 10))
+        top.wantsLayer = true
+        top.layer?.backgroundColor = NSColor.red.cgColor
+        view.addSubview(top)
+        let (window, _) = Self.window(holding: view, on: .white)
+        defer { window.orderOut(nil) }
+        window.displayIfNeeded()
+        CATransaction.flush()
+        let picture = NSBitmapImageRep(cgImage: try #require(Motion.picture(of: view)))
+        let high = picture.pixelsHigh, first = try #require(picture.colorAt(x: picture.pixelsWide / 2, y: high / 16)), last = try #require(picture.colorAt(x: picture.pixelsWide / 2, y: high - 1 - high / 16))
+        #expect(first.redComponent > 0.9 && first.blueComponent < 0.1 && last.blueComponent > 0.9 && last.redComponent < 0.1, "flipped \(flipped): the top reads \(first), the foot \(last)")
+    }
+
+    /// A segmented control's thumb slides the distance between its segments over `base`; it stands at once where it does not
+    /// move, is not seen, or motion is reduced, and the control's choice never waits on it.
+    @Test func theSegmentedThumbSlidesOnlyWhereItIsSeenAndMotionIsNotReduced() {
+        let from = NSRect(x: 2, y: 2, width: 60, height: 18), to = NSRect(x: 62, y: 2, width: 60, height: 18)
+        #expect(Segments<String>.slide(from: from, to: to, seen: true, reduced: false) == Leg(duration: Look.Timing.slide, travel: Leg.Travel(from: -60, to: 0)))
+        #expect(Segments<String>.slide(from: to, to: from, seen: true, reduced: false)?.travel == Leg.Travel(from: 60, to: 0))
+        #expect(Segments<String>.slide(from: from, to: to, seen: true, reduced: true) == nil && Segments<String>.slide(from: from, to: to, seen: false, reduced: false) == nil)
+        #expect(Segments<String>.slide(from: from, to: from, seen: true, reduced: false) == nil)
+    }
+}
+
+/// A view that counts its rows from its top.
+private final class FlippedBox: NSView {
+    override var isFlipped: Bool {
+        true
+    }
 }

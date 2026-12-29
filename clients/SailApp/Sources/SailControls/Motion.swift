@@ -188,6 +188,81 @@ public final class Motion {
         return made
     }
 
+    // MARK: Coming and going
+
+    /// `view` just put where a person sees it (a card arriving, a banner said): it fades in over `seconds` on the mechanical
+    /// curve, its opacity alone, the compositor's work. At once where its window is not seen.
+    package static func come(_ view: NSView, over seconds: Double, motion: Motion = .shared) {
+        guard motion.sees(view.window) else { return }
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        play(Leg(duration: seconds, fade: Leg.Fade(from: 0, to: 1, curve: .mechanical)), on: layer, motion: motion)
+    }
+
+    /// `view` is about to go from where a person sees it (hidden, or taken out of its superview): a still picture of it as it
+    /// stands is left in its place, over its fellows, fading out over `seconds`, linear, and then gone. The view itself goes at
+    /// once as it always did, so nothing that reads it, presses it or lays out around it waits on the motion. Nothing where its
+    /// window is not seen. Returns the picture left, for a test.
+    @discardableResult
+    package static func go(_ view: NSView, over seconds: Double, motion: Motion = .shared) -> NSView? {
+        guard motion.sees(view.window), !view.isHiddenOrHasHiddenAncestor, let host = view.superview, let picture = picture(of: view) else { return nil }
+        let ghost = Ghost(picture)
+        ghost.frame = view.frame
+        host.addSubview(ghost, positioned: .above, relativeTo: view)
+        guard let layer = ghost.layer else {
+            ghost.removeFromSuperview()
+            return nil
+        }
+        play(Leg(duration: seconds, fade: Leg.Fade(from: 1, to: 0, curve: .linear)), on: layer, holding: true, motion: motion) { [weak ghost] in
+            ghost?.removeFromSuperview()
+        }
+        return ghost
+    }
+
+    /// `view` as it is drawn now, its layers rendered at its window's scale, upright (a layer whose rows count from the top, by
+    /// its own view or the views it stands in, renders upside down and is turned over); nil where it has no layer or no size.
+    package static func picture(of view: NSView) -> CGImage? {
+        let scale = Double(view.window?.backingScaleFactor ?? 1)
+        let wide = Int((Double(view.bounds.width) * scale).rounded(.up)), high = Int((Double(view.bounds.height) * scale).rounded(.up))
+        guard wide > 0, high > 0, let layer = view.layer, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        if layer.contentsAreFlipped() {
+            context.translateBy(x: 0, y: CGFloat(high))
+            context.scaleBy(x: 1, y: -1)
+        }
+        context.scaleBy(x: scale, y: scale)
+        layer.render(in: context)
+        return context.makeImage()
+    }
+
+    /// A still picture of a view that went, drawn in its place while it fades: never hit, and nothing to VoiceOver.
+    private final class Ghost: NSView {
+        private let picture: CGImage
+
+        init(_ picture: CGImage) {
+            self.picture = picture
+            super.init(frame: .zero)
+            wantsLayer = true
+            setAccessibilityElement(false)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        override func hitTest(_: NSPoint) -> NSView? {
+            nil
+        }
+
+        override func draw(_: NSRect) {
+            NSGraphicsContext.current?.cgContext.draw(picture, in: bounds)
+        }
+    }
+
     // MARK: Leaving
 
     /// The views leaving now, each by the turn of its leaving and its leg: one shown again in the meantime is no longer here.
