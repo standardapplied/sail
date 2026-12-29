@@ -586,6 +586,15 @@ jobs:
       - name: Xcode
         run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
+      # Hashed here, by the shell and before the simulator boots: hashFiles in the cache step's key ran while
+      # the simulator booted and gave up at its 120 seconds, failing the job before it built anything. The two
+      # manifests alone: no Package.resolved is kept in the tree, so the old key never held one either.
+      - name: What the packages' downloads are keyed by
+        id: packages
+        run: |
+          set -o pipefail
+          echo "key=$(cat ../SailKit/Package.swift Package.swift | shasum -a 256 | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
       - name: The iPhone simulator
         run: |
           echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
@@ -596,7 +605,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailKit/Package.resolved', 'clients/SailPhone/Package.swift', 'clients/SailPhone/Package.resolved') }}
+          key: swiftpm-ios-${{ runner.os }}-${{ steps.packages.outputs.key }}
 
       - name: Resolve the packages, in three tries at most
         uses: ./.github/actions/swift-packages
