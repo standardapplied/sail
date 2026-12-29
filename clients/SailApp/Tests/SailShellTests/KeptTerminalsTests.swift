@@ -170,12 +170,16 @@ import Testing
 
     /// The folder a Cloud host reads its shell to be in (SAILPT10 `Cwd`) is told as the shell's own word is, for the Files beside
     /// it to follow: the later of the two stands; the same folder again, as either says it, tells nothing (so a folder the person
-    /// opened by hand stays); a hidden session's is kept for when it shows.
+    /// opened by hand stays); a hidden session's is kept for when it shows. The host's frames reach the screen on the session's
+    /// reader thread and the terminal on the main actor after, so a screen that holds what was printed says nothing of the folder:
+    /// a program named after it, told the terminal in the order sent, is the mark that the folder was heard.
     @Test func theFolderTheHostReadsIsToldAsTheShellsOwn() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])
         try await Self.show("app-a", kept)
         var told = 0
         kept.terminal.onFolder = { told += 1 }
+        var programs: [String] = []
+        kept.terminal.onProgram = { _, argv0, _ in programs.append(argv0) }
         kept.door.cwd("app-a", "/home/dev/workspace/x")
         #expect(await Support.until { told == 1 && kept.terminal.shownFolder == "/home/dev/workspace/x" })
         let a = try #require(kept.terminal.pane)
@@ -184,15 +188,15 @@ import Testing
         kept.door.cwd("app-a", "/home/dev/workspace/y")
         kept.door.cwd("app-a", "/home/dev/workspace/y")
         a.onEvent(a, .screen(.workingDirectory("file://t-1/home/dev/workspace/y")))
-        kept.door.print("app-a", "after\r\n")
-        #expect(await Support.until { (try? a.session?.screen.text())?.contains("after") == true })
+        kept.door.program("app-a", "after")
+        #expect(await Support.until { programs.last == "after" })
         #expect(told == 2, "the same folder again was told")
         kept.door.cwd("app-a", "/home/dev/workspace")
         #expect(await Support.until { told == 3 && kept.terminal.shownFolder == "/home/dev/workspace" })
         try await Self.show("app-b", kept)
         kept.door.cwd("app-a", "/home/dev/workspace/z")
-        kept.door.print("app-a", "hidden\r\n")
-        #expect(await Support.until { (try? a.session?.screen.text())?.contains("hidden") == true })
+        kept.door.program("app-a", "hidden")
+        #expect(await Support.until { programs.last == "hidden" })
         #expect(kept.terminal.shownFolder == nil && told == 3, "a hidden session's folder was told")
         kept.terminal.attach("app-a")
         #expect(told == 4 && kept.terminal.shownFolder == "/home/dev/workspace/z")
