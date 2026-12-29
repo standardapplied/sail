@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
-# Selects the Xcode of VERSION on a Mac runner, wherever the image keeps it: GitHub's has it at
-# /Applications/Xcode_VERSION.app, another's (Blacksmith's) elsewhere under /Applications. With none
-# of that version it fails at once, naming the versions the image does hold, not minutes later in a
-# build that the wrong toolchain fails.
+# Selects an Xcode on a Mac runner by version, wherever the image keeps it: the first of the VERSIONs
+# the runner holds, in the order given. GitHub's macOS 27 image has 27.3, the one the app is built
+# and released with; Blacksmith's has up to 27.2, which builds the same sources for the jobs that
+# only test. With none of them it fails at once, naming the versions the image does hold, not
+# minutes later in a build the wrong toolchain fails.
 #
-#   ci/xcode VERSION        e.g. ci/xcode 27.3
+#   ci/xcode VERSION...        e.g. ci/xcode 27.3 27.2
 set -euo pipefail
 
-[[ $# -eq 1 ]] || { echo "usage: ci/xcode VERSION" >&2; exit 2; }
-readonly wanted=$1
+[[ $# -ge 1 ]] || { echo "usage: ci/xcode VERSION..." >&2; exit 2; }
 held=()
 for app in /Applications/Xcode*.app; do
   [[ -d $app && ! -L $app ]] || continue
   version=$(defaults read "$app/Contents/version" CFBundleShortVersionString 2> /dev/null) || continue
-  if [[ $version == "$wanted" ]]; then
-    sudo xcode-select --switch "$app"
-    echo "ci/xcode: $app, $(xcodebuild -version | paste -sd ' ' -)"
-    exit 0
-  fi
-  held+=("$version ($app)")
+  held+=("$version=$app")
 done
-echo "::error::This runner holds no Xcode $wanted. It holds: ${held[*]:-none under /Applications}."
+for wanted in "$@"; do
+  for entry in ${held[@]+"${held[@]}"}; do
+    [[ ${entry%%=*} == "$wanted" ]] || continue
+    sudo xcode-select --switch "${entry#*=}"
+    echo "ci/xcode: ${entry#*=}, $(xcodebuild -version | paste -sd ' ' -)"
+    exit 0
+  done
+done
+echo "::error::This runner holds no Xcode of $*. It holds: ${held[*]:-none under /Applications}."
 exit 1
