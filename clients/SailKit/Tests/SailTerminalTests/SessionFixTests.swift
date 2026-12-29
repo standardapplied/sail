@@ -688,8 +688,7 @@ import Testing
         try peer.send(.writerChanged(fde: "ada", yours: true))
         #expect(try await Self.nextResize(peer) == TerminalSize(columns: 120, rows: 30))
         peer.close()
-        for _ in 0 ..< 500 where !timeline.held.contains(TerminalSession.retryWaits[0]) { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(timeline.held.contains(TerminalSession.retryWaits[0]), "no reconnect waited: \(timeline.held)")
+        try await timeline.until(holding: TerminalSession.retryWaits[0])
         try session.resize(GridSize(columns: 130, rows: 30))
         #expect(try session.screen.frame().size == GridSize(columns: 120, rows: 30), "the view's size was taken with no connection to give it over")
         session.close()
@@ -984,7 +983,8 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func aTicketThatNeverComesIsInsideTheEndsDeadline() async {
         struct Silent: TicketSource {
             func ticket(for _: TicketRequest) async throws(SailError) -> TerminalTicket {
-                try? await Task.sleep(for: .seconds(3600))
+                let never = AsyncStream<Void> { _ in }
+                for await _ in never {}
                 throw .unreachable("no answer")
             }
         }

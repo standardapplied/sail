@@ -128,7 +128,7 @@ struct RealLocalHostTests {
             #expect(after.contains { $0.name == name && $0.live })
             let second = TerminalSession(
                 attach: name, write: true, door: .local(host.address), screen: try screen(columns: 100, rows: 30), timeout: Patience.answer,
-                stableAfter: .zero, sleep: { try await Task.sleep(for: $0) }
+                stableAfter: .zero, sleep: Door.wallClock
             )
             let again = Watch(second)
             second.start()
@@ -253,7 +253,7 @@ struct RealLocalHost {
     }
 
     func open(
-        command: [String] = [], sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        command: [String] = [], sleep: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) throws -> (TerminalSession, Watch) {
         let create = SessionCreate(
             session: "test-" + UUID().uuidString.prefix(8).lowercased(), command: command, workingDirectory: folder, project: "",

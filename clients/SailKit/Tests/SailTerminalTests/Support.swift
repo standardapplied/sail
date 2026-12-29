@@ -69,6 +69,11 @@ final class Timeline: Sendable {
         try await until("\(durations)") { held == durations }
     }
 
+    /// Waits until a wait of `duration` is among those held, for as long as the test runs.
+    func until(holding duration: Duration) async throws {
+        try await until("\(duration) among them") { held.contains(duration) }
+    }
+
     private func until(_ wanted: String, _ done: () -> Bool) async throws {
         while !done() {
             guard !Task.isCancelled else { throw HostError("the waits held are \(held), never \(wanted)") }
