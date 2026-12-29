@@ -349,17 +349,14 @@ import Testing
         try stream.setSendTimeout(seconds: nil)
         let progress = Counter()
         let stop = Mutex(false)
-        let finished = Mutex(false)
         let writer = Task {
-            let result = await offThreadResult { () throws(TerminalError) in
+            await offThreadResult { () throws(TerminalError) in
                 let chunk = [UInt8](repeating: 9, count: 1 << 20)
                 while !stop.withLock({ $0 }) {
                     try stream.send(chunk)
                     _ = progress.next()
                 }
             }
-            finished.withLock { $0 = true }
-            return result
         }
         // The writes stop moving once the peer's buffers are full, and stay stopped for many times three intervals.
         var last: Int64 = -1
@@ -372,9 +369,13 @@ import Testing
         }
         #expect(stream.cutCause == nil, "a write waiting on a peer that reads nothing was cut as silence")
         stop.withLock { $0 = true }
-        // The peer reads at last, and the waiting write completes.
-        while !finished.withLock({ $0 }) { try await peer.skip() }
-        guard case .success = await writer.awaited else {
+        // The peer reads at last, and the waiting write completes. It reads beside the write, not in turns with it: a read begun
+        // after the last message, before the write was known to be finished, waited on a client with nothing more to send, which
+        // rightly cut the silent peer three intervals later, and the read's failure failed the test (a loaded runner did so).
+        let reading = Task { while !Task.isCancelled { try await peer.skip() } }
+        let written = await writer.awaited
+        reading.cancel()
+        guard case .success = written else {
             Issue.record("the waiting write failed")
             return
         }
