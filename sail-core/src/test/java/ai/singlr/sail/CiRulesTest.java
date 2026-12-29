@@ -235,7 +235,7 @@ class CiRulesTest {
                   + " clients/SailApp/Sources/SailControls/; sail-plan/DESIGN-SYSTEM.md section"
                   + " 3.7): no .easeIn, .easeOut, .easeInOut, .linear, .snappy, .smooth, .bouncy,"
                   + " .spring, .interpolatingSpring, .interactiveSpring or .timingCurve, and no"
-                  + " CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters,"
+                  + " Spring(, CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters,"
                   + " UIView.animate( or UIViewPropertyAnimator(."),
           Map.entry(
               "waits",
@@ -628,6 +628,7 @@ class CiRulesTest {
             UIView.animate(withDuration: Look.Timing.fade) { view.alpha = 0 }
             let mover = UIViewPropertyAnimator(duration: Look.Timing.fade, timingParameters: UISpringTimingParameters(dampingRatio: 1))
             let slide = Animation.timingCurve(0.45, 0, 0.55, 1, duration: Look.Timing.pulse)
+            let rested = Spring(response: 0.3, dampingRatio: 1), other = SwiftUI.Spring.init(duration: 0.3)
             """,
             List.of(
                 "1: easeOut(",
@@ -646,7 +647,9 @@ class CiRulesTest {
                 "11: UIView.animate(",
                 "12: UIViewPropertyAnimator(",
                 "12: UISpringTimingParameters",
-                "13: Animation.timingCurve("),
+                "13: Animation.timingCurve(",
+                "14: Spring(",
+                "14: Spring.init("),
             """
             row.animation(TouchMotion.enter(Look.Timing.fade), value: open)
             withAnimation(TouchMotion.settle) { open.toggle() }
@@ -655,6 +658,7 @@ class CiRulesTest {
             let fill = LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
             chart.interpolationMethod(.linear); image.interpolation(.linear)
             let smooth = path.smoothed(), springs = settle.springs, outward = curve.easeOutward
+            let settle = DrawerSpring(from: progress), kind: Spring? = nil, mine = MySpring()
             let progress = 1 - (1 + omega * elapsed) * exp(-omega * elapsed)
             let said = ".easeOut(duration: 1) withAnimation(.snappy) UIView.animate("
             /// Never .spring() or .linear(duration:) in a screen.
@@ -1244,6 +1248,12 @@ class CiRulesTest {
             let bare = Button(action: go) { Text(name) }.buttonStyle(.plain)
             row.buttonStyle(.borderless).buttonStyle(PlainButtonStyle())
             let quiet = BorderlessButtonStyle(), plain: PlainButtonStyle = .plain
+            row.buttonStyle(
+                .plain
+            )
+            row.buttonStyle(
+
+                .borderless)
             """,
             List.of(
                 "1: ButtonStyle",
@@ -1269,7 +1279,9 @@ class CiRulesTest {
                 "37: buttonStyle(.borderless",
                 "37: PlainButtonStyle(",
                 "38: BorderlessButtonStyle(",
-                "38: PlainButtonStyle"),
+                "38: PlainButtonStyle",
+                "40: buttonStyle(.plain",
+                "44: buttonStyle(.borderless"),
             """
             let tile = Button(action: open) { Text(name) }.buttonStyle(TouchTilePress())
             let card = Button(action: open) { Text(name) }.buttonStyle(CardButtonStyle(kind: .primary, look: look))
@@ -1293,6 +1305,13 @@ class CiRulesTest {
             let shadow = NSMutableString(); shadow.append("x")
             let row = Button(action: open) { Text(name) }.buttonStyle(.row(.card)).buttonStyle(.plainRow)
             let held = MyPlainButtonStyleHolder(), words = text.plain, edge = field.borderless
+            row.buttonStyle(
+                .row(.card)
+            )
+            row.buttonStyle(
+                kind == .plain ? .dim : .row)
+            let next = text
+                .plain
             let said = "struct X: ButtonStyle {} .shadow(radius: 2) .buttonStyle(.plain)"
             /// A press style (ButtonStyle) and .shadow(radius: 2).
             """));
@@ -1555,18 +1574,22 @@ class CiRulesTest {
   }
 
   @Test
-  void aDurationIsReadInBothAppsAndNotInTheDesignSystemTheSharedKitOrTheTools() throws Exception {
+  void aDurationIsReadInBothAppsAndNotInTheDesignSystemTheSharedKitTheToolsOrThePhonesDemos()
+      throws Exception {
     var timed = "fade.duration = 0.18\n";
     write("clients/SailKit/Sources/SailDesign/Look.swift", timed);
     write("clients/SailApp/Sources/SailLook/LookUI.swift", timed);
     write("clients/SailApp/Sources/SailDrive/Steps.swift", timed);
     write(KIT, timed);
     write("clients/SailPhone/Tests/SailPhoneTests/MotionTests.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneSessionDemo/DemoServer.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneDemoLaunch/Launch.swift", timed);
 
     assertEquals(new Ran(0, "", "ci/rules: held: motion.\n"), sh("ci/rules", "run", "motion"));
 
     write("clients/SailApp/Sources/SailControls/Motion.swift", timed);
-    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneSession/Demo/Screen.swift", timed);
     write("clients/SailPhone/Sources/SailTouchLook/TouchMotion.swift", timed);
 
     var refused = sh("ci/rules", "run", "motion");
@@ -1575,7 +1598,7 @@ class CiRulesTest {
     assertEquals(
         Stream.of(
                 "SailApp/Sources/SailControls/Motion.swift",
-                "SailPhone/Sources/SailPhoneDemo/Demo.swift",
+                "SailPhone/Sources/SailPhoneSession/Demo/Screen.swift",
                 "SailPhone/Sources/SailTouchLook/TouchMotion.swift")
             .map(
                 file ->

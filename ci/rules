@@ -193,7 +193,7 @@ BEGIN {
   SAY["depth"] = "A shadow is Look.Shadow.raised or .floating, drawn by " CONTROLS "ShadowView.swift: no shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or hasShadow = true anywhere else."
   SAY["motion"] = "A duration is a step of Look.Timing (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a duration, a delay, an interval, a period, a count of seconds, an asyncAfter deadline or a sleep is given."
   TOUCH_LOOK = "clients/SailPhone/Sources/SailTouchLook/"
-  SAY["curves"] = "A screen names no curve and no spring: it asks its kit for a motion (TouchMotion in " TOUCH_LOOK ", KitMotion and Motion in " CONTROLS "; sail-plan/DESIGN-SYSTEM.md section 3.7): no .easeIn, .easeOut, .easeInOut, .linear, .snappy, .smooth, .bouncy, .spring, .interpolatingSpring, .interactiveSpring or .timingCurve, and no CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters, UIView.animate( or UIViewPropertyAnimator(."
+  SAY["curves"] = "A screen names no curve and no spring: it asks its kit for a motion (TouchMotion in " TOUCH_LOOK ", KitMotion and Motion in " CONTROLS "; sail-plan/DESIGN-SYSTEM.md section 3.7): no .easeIn, .easeOut, .easeInOut, .linear, .snappy, .smooth, .bouncy, .spring, .interpolatingSpring, .interactiveSpring or .timingCurve, and no Spring(, CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters, UIView.animate( or UIViewPropertyAnimator(."
   CURVES = "^" CONTROLS "(Motion|Kit/Kit)[.]swift$"
   SAY["waits"] = "A wait is shown by the kit's loader and spinner (TouchLoader and TouchBusyMark in " TOUCH_LOOK ", the loader and Spinner of " CONTROLS "; sail-plan/DESIGN-SYSTEM.md sections 3.6 and 3.7), never the system's: no ProgressView, UIActivityIndicatorView, NSProgressIndicator or .redacted( in a screen."
   SAY["haptics"] = "On the phone a screen asks the kit's Haptic (" TOUCH_LOOK "; sail-plan/DESIGN-SYSTEM.md section 3.7) by meaning, never a generator: no UIImpactFeedbackGenerator, UINotificationFeedbackGenerator, UISelectionFeedbackGenerator, UIFeedbackGenerator or .sensoryFeedback( outside it."
@@ -258,7 +258,7 @@ function start(path) {
   scope_tokens = on["tokens"] && views
   scope_colours = on["colours"] && views
   scope_depth = on["depth"] && views && path !~ SHADOWS
-  scope_motion = on["motion"] && views && path ~ /^clients\/(SailApp|SailPhone)\//
+  scope_motion = on["motion"] && views && path ~ /^clients\/(SailApp|SailPhone)\// && path !~ /^clients\/SailPhone\/Sources\/[A-Za-z]*Demo[A-Za-z]*\//
   scope_curves = on["curves"] && views && index(path, TOUCH_LOOK) != 1 && path !~ CURVES
   scope_waits = on["waits"] && views && index(path, CONTROLS) != 1 && index(path, TOUCH_LOOK) != 1
   outside = views && index(path, CONTROLS) != 1
@@ -281,7 +281,7 @@ function start(path) {
   wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch || scope_curves || scope_waits || scope_haptics
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
-  tipping = 0; swiftui = 0; tstate = 0; tnamed = 0; tangle = 0; tstack_sp = 0; tprev = ""
+  tipping = 0; swiftui = 0; tstate = 0; tnamed = 0; tangle = 0; tstack_sp = 0; tprev = ""; tstyle = 0
 }
 
 function finish() {
@@ -673,13 +673,13 @@ function motion(code,    rest, name, value) {
   }
 }
 
-# A curve or a spring named: SwiftUI's after a dot or Animation's own, a timing curve made, and Core
-# Animation's and UIKit's. .linear is one when it is called, when it is Animation's, or on a line
+# A curve or a spring named: SwiftUI's after a dot or Animation's own, a timing curve or a Spring
+# made, and Core Animation's and UIKit's. .linear is one when it is called, when it is Animation's, or on a line
 # that names an animation or a transition: a filter's, a gradient's and a kit curve's are none.
 function curves(code,    rest, at, called) {
   each(code, "(Animation)?[.](easeIn|easeOut|easeInOut|easeInEaseOut|snappy|smooth|bouncy|spring|interpolatingSpring|interactiveSpring)([^A-Za-z0-9_]|$)", "curves")
   each(code, "(Animation)?[.]timingCurve[ \t]*[(]", "curves")
-  each(code, "(^|[^A-Za-z0-9_])((CAMediaTimingFunction|UIViewPropertyAnimator)([.]init)?[ \t]*[(]|CASpringAnimation|UISpringTimingParameters|UIView[.]animate[A-Za-z]*[ \t]*[(])", "curves")
+  each(code, "(^|[^A-Za-z0-9_])((CAMediaTimingFunction|UIViewPropertyAnimator|Spring)([.]init)?[ \t]*[(]|CASpringAnimation|UISpringTimingParameters|UIView[.]animate[A-Za-z]*[ \t]*[(])", "curves")
   rest = code
   while (match(rest, /(Animation)?[.]linear/)) {
     at = substr(rest, RSTART, RLENGTH)
@@ -844,8 +844,17 @@ function touch_pop_brace() {
 
 # On the phone outside SailTouchLook: no type or extension conforming to ButtonStyle or
 # PrimitiveButtonStyle, no SwiftUI .shadow( modifier, and no system style given to a button:
-# .buttonStyle(.plain) or (.borderless), or PlainButtonStyle or BorderlessButtonStyle named.
+# .buttonStyle(.plain) or (.borderless), its argument on its line or opening the next line of code,
+# or PlainButtonStyle or BorderlessButtonStyle named.
 function touch(code,    j, L, c, k, w) {
+  if (tstyle && code ~ /[^ \t]/) {
+    if (match(code, /[.](plain|borderless)([^A-Za-z0-9_]|$)/) && substr(code, 1, RSTART - 1) ~ /^[ \t]*$/) {
+      w = substr(code, RSTART, RLENGTH); sub(/[^a-z]$/, "", w)
+      finding("touch", FNR, "buttonStyle(" w)
+    }
+    tstyle = 0
+  }
+  if (code ~ /[.]buttonStyle[ \t]*[(][ \t]*$/) tstyle = 1
   if (tstate != 0 || code ~ /[(){}]|[.][ \t]*$|(^|[^A-Za-z0-9_.`])(struct|class|enum|actor|protocol|extension)([^A-Za-z0-9_]|$)/) {
     L = length(code); j = 1
     while (j <= L) {
