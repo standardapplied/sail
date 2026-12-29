@@ -18,9 +18,14 @@ enum Support {
         let deadline = ContinuousClock.now + .seconds(seconds)
         while !condition() {
             guard ContinuousClock.now < deadline else { return false }
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { done.resume() } }
+            await turn()
         }
         return true
+    }
+
+    /// Returns once every block already on the main queue has run, main actor jobs among them.
+    static func turn() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { done.resume() } }
     }
 
     /// A wait no clock ends: only a ring, which cancels it, does.

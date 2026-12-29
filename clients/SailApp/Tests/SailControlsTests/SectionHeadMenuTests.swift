@@ -42,7 +42,7 @@ import Testing
         #expect(actions.map(\.name) == [KitWords.menu("New terminal")] && KitWords.menu("New terminal") == "New terminal menu")
         let open = try #require(actions.first)
         #expect(open.handler?() == true)
-        try #require(await waitUntil { MenuPresenter.shown?.isOpen == true }, "the head's action opened no menu")
+        try #require(await ControlsTests.until(5) { MenuPresenter.shown?.isOpen == true }, "the head's action opened no menu")
         let menu = try #require(MenuPresenter.shown)
         #expect(menu.items == items)
         let placed = try #require(menu.placed)
@@ -51,15 +51,6 @@ import Testing
         #expect(placed.minY < SectionMeasure.head, "the menu stands at \(placed), not level with the head")
         menu.pick("folder")
         #expect(chosen == ["folder"])
-        #expect(await waitUntil { MenuPresenter.shown == nil }, "the menu stayed after its choice")
-    }
-
-    private func waitUntil(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return true
+        #expect(await ControlsTests.until(5) { MenuPresenter.shown == nil }, "the menu stayed after its choice")
     }
 }

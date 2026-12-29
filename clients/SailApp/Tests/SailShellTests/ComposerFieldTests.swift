@@ -24,11 +24,8 @@ import Testing
     /// An event's end, as between two keys or two clicks: what was done since the last one is one undo step.
     static func turn(_ composer: ComposerView) async throws {
         let undo = try #require(composer.field.undoManager)
-        for _ in 0 ..< 5000 {
-            try await Task.sleep(for: .milliseconds(1))
-            if undo.groupingLevel == 0 { return }
-        }
-        Issue.record("the undo group of the event never closed")
+        await Support.turn()
+        if !(await Support.until(5) { undo.groupingLevel == 0 }) { Issue.record("the undo group of the event never closed") }
     }
 
     /// `text` typed a key at a time, as a keyboard types it, in place of the selection; a line break is Return.
