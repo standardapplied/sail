@@ -200,7 +200,8 @@ public final class Motion {
     }
 
     /// `view` is about to go from where a person sees it (hidden, or taken out of its superview): a still picture of it as it
-    /// stands is left in its place, over its fellows, fading out over `seconds`, linear, and then gone. The view itself goes at
+    /// stands is left in its place, over all its fellows (what takes its place shows under it at once, so the two cross-fade),
+    /// fading out over `seconds`, linear, and then gone. The view itself goes at
     /// once as it always did, so nothing that reads it, presses it or lays out around it waits on the motion. Nothing where its
     /// window is not seen. Returns the picture left, for a test.
     @discardableResult
@@ -208,7 +209,7 @@ public final class Motion {
         guard motion.sees(view.window), !view.isHiddenOrHasHiddenAncestor, let host = view.superview, let picture = picture(of: view) else { return nil }
         let ghost = Ghost(picture)
         ghost.frame = view.frame
-        host.addSubview(ghost, positioned: .above, relativeTo: view)
+        host.addSubview(ghost, positioned: .above, relativeTo: nil)
         guard let layer = ghost.layer else {
             ghost.removeFromSuperview()
             return nil

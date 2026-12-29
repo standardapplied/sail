@@ -763,7 +763,7 @@ public final class ChannelsView: NSView {
         tasksPane.isHidden = !tasksChosen
         configurePane.isHidden = !configureChosen
         terminals.isHidden = !terminalsChosen
-        welcome?.isHidden = !welcomes
+        standWelcome()
         needsLayout = true
         sayNoChannels()
         board.channel = onBoard ? chosen : nil
@@ -790,6 +790,20 @@ public final class ChannelsView: NSView {
         if onEnvironment { environment.show() }
         if inboxChosen { drawInbox() } else { sayInbox() }
         if tasksChosen { drawTasks() } else { sayTasks() }
+    }
+
+    /// The welcome shown or hidden as the window's state says, at once as ever; where it is seen, it and the shell cross-fade over
+    /// ``Look/Timing/fade`` (DESIGN-SYSTEM.md section 3.7, "launch"): coming, it fades in over what it covers; going, a still of
+    /// it fades out over the shell that already stands (``Motion/go(_:over:motion:)``).
+    private func standWelcome() {
+        guard let welcome, welcome.isHidden == welcomes else { return }
+        if welcomes {
+            welcome.isHidden = false
+            Motion.come(welcome, over: Look.Timing.fade)
+        } else {
+            Motion.go(welcome, over: Look.Timing.fade)
+            welcome.isHidden = true
+        }
     }
 
     /// Tasks' board drawn from the store, and what the main surface says in place of its columns.
