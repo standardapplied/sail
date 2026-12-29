@@ -2,16 +2,20 @@ import SailAPI
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// Tasks' main surface across the whole card (``TasksModel``): a header bar saying Tasks, a hairline under it, and the board of every
 /// channel, its columns side by side, each a share of the room between a column's least and most, scrolling sideways where they do
 /// not fit; each column its head (its glyph, its name and, once every card of it is read, its count) over its cards, which scroll.
-/// While it is first read, the heads alone; where a later read failed, why, with Try again, over the columns. Empty, or failed at
+/// While it is first read, the heads over a skeleton of their cards (DESIGN-SYSTEM.md section 3.6, "Every wait": Tasks), which
+/// VoiceOver hears as Reading tasks, the cards fading in where it showed; where a later read failed, why, with Try again, over the columns. Empty, or failed at
 /// first, the columns are not drawn: the main surface says so in their place (``ChannelsView``). The board holds the keys: ↑ and ↓
 /// walk a column, ← and → the columns, mirrored right to left, and Return opens the card they stand on.
 package struct TasksBoard: View {
     let model: TasksModel
+    /// Whether the first read's skeleton showed: its cards then fade in where it stood (``Kit/arrival(_:)``).
+    @State private var arrived = false
     @Environment(\.look) private var look
 
     package init(model: TasksModel) {
@@ -23,10 +27,10 @@ package struct TasksBoard: View {
             PageHead(BoardWords.tasks, detail: model.summary)
             switch model.shows {
             case let .reading(heads):
-                Columns(columns: heads.map(Self.head), model: model)
+                Columns(columns: heads.map(Self.head), model: model, reading: $arrived)
             case let .columns(columns, failed):
                 if let failed { ReadFailed(error: failed, model: model) }
-                Columns(columns: columns, model: model)
+                Columns(columns: columns, model: model).transition(Kit.arrival(arrived))
             case .empty, .failed:
                 Spacer(minLength: 0)
             }
@@ -100,16 +104,20 @@ struct TasksSurface: View {
 
 /// The columns side by side, each a share of the room inside the board's inset between a column's least and most; sideways they
 /// scroll where they take more than the room, and drawn offscreen, where no AppKit-backed scroller draws, they stand in a row.
+/// `reading`: the board is first read, each column a skeleton of its cards, told whether that skeleton showed.
 private struct Columns: View {
     let columns: [BoardColumnFacts]
     let model: TasksModel
+    var reading: Binding<Bool>?
     @Environment(\.drawsOffscreen) private var offscreen
 
     var body: some View {
         GeometryReader { room in
             let width = BoardMeasure.columnWidth(Double(room.size.width), count: columns.count)
             let row = HStack(alignment: .top, spacing: BoardMeasure.columnGap) {
-                ForEach(columns, id: \.id) { ColumnView(column: $0, model: model).frame(width: width) }
+                ForEach(Array(columns.enumerated()), id: \.element.id) { index, column in
+                    ColumnView(column: column, model: model, reading: reading.map { (first: index == 0, shown: $0) }).frame(width: width)
+                }
             }
             .padding(.horizontal, BoardMeasure.inset)
             .frame(minWidth: Double(room.size.width), maxHeight: .infinity, alignment: .topLeading)
@@ -124,10 +132,16 @@ private struct Columns: View {
 
 /// A column: its head (its name as an eyebrow and, once every card of it is read, its count) over its cards, which scroll, and at
 /// its foot Show more while the next page may hold more of it, read as it comes into sight, or Not loaded yet while the pages read
-/// reach none of it.
+/// reach none of it. While the board is first read, a skeleton of its cards under its head: the board is one region, so one
+/// loader, the first column's, keeps the wait (nothing for ``Look/Timing/skeletonDelay``, VoiceOver's Reading tasks, the one
+/// slow line) and the other columns' bars show with it.
 private struct ColumnView: View {
+    /// A card's shape, three to a column: its glyph, its title, and its claim's line under it.
+    static let skeleton = Array(repeating: SkeletonRow.twoLine, count: 3)
+
     let column: BoardColumnFacts
     let model: TasksModel
+    var reading: (first: Bool, shown: Binding<Bool>)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -138,23 +152,38 @@ private struct ColumnView: View {
             .frame(height: BoardMeasure.head)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Scrolls {
-                LazyVStack(alignment: .leading, spacing: BoardMeasure.cardGap) {
-                    ForEach(column.tiles, id: \.id) { TaskCard(tile: $0, model: model) }
-                    if column.asks {
-                        Kit.RowNote(BoardWords.showMore, level: 0, identifier: ShellIDs.tasksMore, press: model.more)
-                            .onScrollVisibilityChange { shown in
-                                if shown { model.more() }
-                            }
-                    } else if column.more, column.tiles.isEmpty {
-                        Kit.RowNote(BoardWords.notLoadedYet, level: 0, identifier: "")
-                    }
+            if let reading {
+                if reading.first {
+                    Kit.Loader(Self.skeleton, waitsOn: PanelWords.waitingForServer, said: BoardWords.reading, identifier: ShellIDs.tasksLoader) { reading.shown.wrappedValue = true }
+                        .onAppear { reading.shown.wrappedValue = false }
+                } else {
+                    Kit.SkeletonRows(Self.skeleton, pulses: reading.shown.wrappedValue)
+                        .opacity(reading.shown.wrappedValue ? 1 : 0)
+                        .animation(KitMotion.leave(Look.Timing.fade), value: reading.shown.wrappedValue)
                 }
-                .padding(.bottom, BoardMeasure.inset)
+            } else {
+                cards
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(column.title)
+    }
+
+    private var cards: some View {
+        Scrolls {
+            LazyVStack(alignment: .leading, spacing: BoardMeasure.cardGap) {
+                ForEach(column.tiles, id: \.id) { TaskCard(tile: $0, model: model) }
+                if column.asks {
+                    Kit.RowNote(BoardWords.showMore, level: 0, identifier: ShellIDs.tasksMore, press: model.more)
+                        .onScrollVisibilityChange { shown in
+                            if shown { model.more() }
+                        }
+                } else if column.more, column.tiles.isEmpty {
+                    Kit.RowNote(BoardWords.notLoadedYet, level: 0, identifier: "")
+                }
+            }
+            .padding(.bottom, BoardMeasure.inset)
+        }
     }
 }
 

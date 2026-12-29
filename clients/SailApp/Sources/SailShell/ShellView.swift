@@ -85,7 +85,7 @@ package enum ShellIDs {
     /// The Inbox's panel's quiet line in place of its rows or after them: Try again, Show more.
     package static let inboxNote = "panel.inbox.note"
     /// Tasks' board, its line saying a later read failed, and its Show more.
-    package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more"
+    package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more", tasksLoader = "tasks.loader"
     package static let newThread = "panel.newThread", nameCompany = "panel.nameCompany"
     /// The Account page, its Sign out, its control plane's row, Sign in again, the banner under it and its Try again, and Theme.
     package static let accountPage = "account.page", accountSignOut = "account.signOut", accountPlane = "account.plane"

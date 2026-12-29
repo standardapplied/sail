@@ -49,6 +49,25 @@ import Testing
         bench.view.tasks.columns.map { $0.tiles.map(\.id) }
     }
 
+    /// The board's first read stands its one loader, the first column's, which is gone once the board is read: the skeleton never
+    /// stays beside the cards.
+    @Test func theFirstReadStandsOneLoaderUntilTheBoardIsRead() async throws {
+        let bench = try Bench()
+        _ = try await bench.launch(channels: Self.channels)
+        try await bench.answerChannel()
+        bench.view.show(.tasks)
+        let asked = try await bench.asked(Self.first)
+        #expect(bench.view.tasks.said == [BoardWords.reading])
+        #expect(await Support.until(10) { LoaderLog.shared.standing[ShellIDs.tasksLoader] != nil }, "no loader stands while the board is first read")
+        let cards = [try Self.card(Self.fix, "Fix the build", "ready")]
+        asked.answer(try Wire.answer("tasks", seq: 5) { body in
+            body["cards"] = cards
+            body["next"] = nil
+        })
+        #expect(await Support.until(10) { LoaderLog.shared.standing[ShellIDs.tasksLoader] == nil }, "the loader stayed once the board was read")
+        #expect(bench.view.tasks.said != [BoardWords.reading])
+    }
+
     final class Opens {
         var asked: [String] = []
     }
