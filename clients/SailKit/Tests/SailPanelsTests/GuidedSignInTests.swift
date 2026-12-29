@@ -58,6 +58,7 @@ import Testing
         signIns.submit("claude-code")
         await signIns.settle()
         #expect(signIns.flow(of: "claude-code") == nil && signIns.shown == nil, "done: forgotten, and the sheet goes by itself")
+        #expect(signIns.finished == 1, "a sign-in done is counted, once")
         let sent = await server.sent
         #expect(sent == ["POST /v1/agents/claude-code/sign-in", "POST code", "POST code"])
         #expect(await server.codes.elementsEqual(["missing-hash", "validcode#validstate"]), "each code sent once, as typed")
@@ -142,6 +143,7 @@ import Testing
         await signIns.settle()
         signIns.leave("codex")
         #expect(signIns.flows.isEmpty && signIns.shown == nil)
+        #expect(signIns.finished == 0, "a sign-in left is not one done")
         await signIns.settle()
         #expect(await server.sent == ["POST /v1/agents/codex/sign-in", "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)"])
     }
@@ -491,6 +493,9 @@ import Testing
         await signIns.settle()
         signIns.signedIn(to: "codex")
         #expect(signIns.flows.isEmpty && signIns.shown == nil, "agent_auth.changed: done")
+        #expect(signIns.finished == 1)
+        signIns.signedIn(to: "codex")
+        #expect(signIns.finished == 1, "said again with no sign-in held, nothing is counted")
         signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
         await signIns.settle()
         signedIn.insert("claude-code")
@@ -498,6 +503,7 @@ import Testing
         signIns.front(true)
         await signIns.settle()
         #expect(signIns.flows.isEmpty && signIns.shown == nil, "gone while signed in: done, not ended")
+        #expect(signIns.finished == 2)
         #expect(await server.sent.allSatisfy { !$0.hasPrefix("DELETE") })
     }
 

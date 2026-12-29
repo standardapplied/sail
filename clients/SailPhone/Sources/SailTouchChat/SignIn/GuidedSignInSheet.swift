@@ -13,7 +13,8 @@ public extension View {
 }
 
 /// A host of sign-in sheets: the one asked from it shows while the model says so, in the look of the appearance in force (the app's
-/// root hosts it above where the look is set); put away by a swipe, it is left (``GuidedSignIns/leave(_:)``).
+/// root hosts it above where the look is set); put away by a swipe, it is left (``GuidedSignIns/leave(_:)``). A sign-in that ends
+/// done is felt (``GuidedSignIns/finished``), once: by the app's root, which outlives every sheet.
 private struct GuidedSignInHosting: ViewModifier {
     let host: SignInHost
     @Environment(\.agentSignIns) private var signIns
@@ -24,6 +25,7 @@ private struct GuidedSignInHosting: ViewModifier {
         content.sheet(item: Binding(get: { shown }, set: { put in if put == nil, let shown { guided?.leave(shown.harness) } })) { shown in
             if let guided { GuidedSignInSheet(model: guided, harness: shown.harness, host: host).sailLook() }
         }
+        .haptic(.done, trigger: host == .app ? guided?.finished : nil) { old, new in (new ?? 0) > (old ?? 0) }
     }
 }
 

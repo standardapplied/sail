@@ -77,6 +77,9 @@ public final class GuidedSignIns {
     public private(set) var shown: GuidedShown?
     /// Whether the app is in front: a flow is asked about only then.
     public private(set) var inFront = true
+    /// How many sign-ins held here ended done: the person signed in. One left, ended or forgotten at a sign-out is not counted, so
+    /// what follows it tells a sign-in made from a sheet put away.
+    public private(set) var finished = 0
 
     @ObservationIgnored private let client: @MainActor () -> SailClient?
     @ObservationIgnored private let signedIn: @MainActor (String) -> Bool
@@ -427,6 +430,7 @@ public final class GuidedSignIns {
 
     /// Done: the flow forgotten, its sheet gone by itself.
     private func finish(_ harness: String) {
+        if flows[harness] != nil { finished += 1 }
         flows[harness] = nil
         launches[harness] = nil
         if shown?.harness == harness { shown = nil }

@@ -87,7 +87,6 @@ public struct NewThreadView: View {
                     become(made)
                 }
                 .onChange(of: phase) { old, new in reload(from: old, to: new) }
-                .haptic(.sent, trigger: phase) { _, new in new == .sending }
                 .haptic(.refused, trigger: phase) { _, new in if case .failed = new { true } else { false } }
                 .onChange(of: model.membersRead, initial: true) { _, read in
                     guard read, let sends, !launched else { return }

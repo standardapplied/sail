@@ -246,10 +246,7 @@ struct ConnectorScreen: View {
             case let .failure(error)?:
                 policyWrite?.refusal = ConnectorWords.refusal(error)
                 Haptic.play(.refused)
-            case .success?:
-                policyWrite = nil
-                Haptic.play(.done)
-            case nil:
+            case .success?, nil:
                 policyWrite = nil
             }
         }
