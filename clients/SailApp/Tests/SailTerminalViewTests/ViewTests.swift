@@ -706,22 +706,23 @@ import Testing
         try #require(harness.clock.isPaused)
         let gate = DispatchSemaphore(value: 0)
         let onMain = Mutex<[Bool]>([])
+        let answered = Mutex(false)
         harness.view.nextDrawable = { layer in
             onMain.withLock { $0.append(Thread.isMainThread) }
-            _ = gate.wait(timeout: .now() + 2)
+            // Withheld until the test lets it go: the 30 s only ends a hang, and a main thread that waited for the ask finds it answered.
+            if !Thread.isMainThread { _ = gate.wait(timeout: .now() + 30) }
+            answered.withLock { $0 = true }
             return layer.nextDrawable()
         }
         let committed = Self.committed(harness.view)
-        let began = ContinuousClock.now
         harness.link.output("withheld")
         harness.view.drawNowIfIdle()
         harness.link.output(" and more")
         harness.view.drawNowIfIdle()
-        #expect(ContinuousClock.now - began < .milliseconds(50), "the main thread waited for the drawable")
+        #expect(!answered.withLock { $0 }, "the main thread waited for the drawable")
         #expect(await harness.until { !onMain.withLock { $0 }.isEmpty }, "the drawable was asked for, on the view's own thread")
-        let served = ContinuousClock.now
         await harness.drainMain()
-        #expect(ContinuousClock.now - served < .milliseconds(500), "the main queue was held while the drawable was withheld (2 s)")
+        #expect(!answered.withLock { $0 }, "the main queue was held until the withheld drawable was answered")
         #expect(Self.committed(harness.view) == committed, "nothing drew without a drawable")
         #expect(onMain.withLock { $0 } == [false], "one ask, off the main thread")
         harness.view.nextDrawable = { $0.nextDrawable() }
@@ -790,35 +791,32 @@ import Testing
         harness.view.isHidden = false
     }
 
-    /// m4: the layer resized on the main thread while an ask is under way (its drawables held, so
-    /// the ask may block in the layer): the main thread does not wait, and the frame owed is drawn
-    /// at the new size once a drawable of it comes. Whether the ask really blocked inside the layer
-    /// on this machine only a Mac with a starved window server can show. An ask with every drawable
-    /// held waits a second in the layer before it answers none, so a main thread that waited on it
-    /// takes that second, and one that did not takes the resize alone: half a second tells them
-    /// apart on a slow runner too (macOS 27's took 253 ms over the resize with no wait).
+    /// m4: the layer resized on the main thread while an ask is under way, the ask withheld until the test has resized: a main
+    /// thread that waited on it is let go only by the 30 s that ends a hang, and finds it answered. A main thread held inside the
+    /// layer itself, behind an ask blocked there, no test here can make happen: in a window never shown the layer hands out a
+    /// drawable at once with every one of them held.
     @Test func aResizeWhileAnAskIsUnderWayDoesNotHoldTheMainThread() async throws {
         let harness = try Harness()
         await harness.drainMain()
         await harness.tick()
         await harness.tick()
         try #require(harness.clock.isPaused)
-        let holding = Mutex(false)
+        let asking = Mutex(false), answered = Mutex(false)
+        let resized = DispatchSemaphore(value: 0)
         harness.view.nextDrawable = { layer in
-            let held = (0 ..< layer.maximumDrawableCount).compactMap { _ in layer.nextDrawable() }
-            holding.withLock { $0 = true }
-            let next = layer.nextDrawable()
-            withExtendedLifetime(held) {}
-            return next
+            asking.withLock { $0 = true }
+            if !Thread.isMainThread { _ = resized.wait(timeout: .now() + 30) }
+            answered.withLock { $0 = true }
+            return layer.nextDrawable()
         }
         harness.link.output("resized")
         harness.view.drawNowIfIdle()
-        #expect(await harness.until { holding.withLock { $0 } }, "the ask began")
-        let began = ContinuousClock.now
+        #expect(await harness.until { asking.withLock { $0 } }, "the ask began")
         harness.window.setContentSize(NSSize(width: 640, height: 400))
         harness.window.layoutIfNeeded()
-        #expect(ContinuousClock.now - began < .milliseconds(500), "the main thread waited on the layer while an ask was under way")
+        #expect(!answered.withLock { $0 }, "the main thread waited on the ask under way")
         harness.view.nextDrawable = { $0.nextDrawable() }
+        resized.signal()
         await harness.drawn()
         #expect(await harness.until { harness.view.visibleText.contains("resized") }, "the owed frame was drawn")
     }
