@@ -20,14 +20,14 @@ public extension Image {
 public extension Label where Title == Text, Icon == Image {
     /// A system menu's row: its words and one of the kit's symbols.
     init(_ title: some StringProtocol, symbol: Symbol) {
-        self.init(title, symbol: symbol)
+        self.init(title, systemImage: symbol.rawValue)
     }
 }
 
 public extension Button where Label == SwiftUI.Label<Text, Image> {
     /// A system menu's button: its words and one of the kit's symbols.
     init(_ title: some StringProtocol, symbol: Symbol, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
-        self.init(title, symbol: symbol, role: role, action: action)
+        self.init(title, systemImage: symbol.rawValue, role: role, action: action)
     }
 }
 
