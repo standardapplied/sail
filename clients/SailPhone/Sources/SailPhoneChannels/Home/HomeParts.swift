@@ -28,23 +28,12 @@ struct HomeTileView: View {
     @ScaledMetric(relativeTo: .body) private var glyphRow = HomeMeasure.tileGlyphRow
 
     var body: some View {
-        pressed
+        Button(action: open) { face }
+            .buttonStyle(.tile(lit: lit))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(HomeWords.title(of: tile) + ", " + (count ?? HomeWords.loading))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("home-tile-" + tile.rawValue)
-    }
-
-    /// The tile as every tile (the kit's ground, edge and pressed fill); a lit one stands on its well alone, with no edge, which the
-    /// kit's tile does not draw, so it dims as a card on its own well does.
-    @ViewBuilder private var pressed: some View {
-        if lit {
-            Button(action: open) { face.background(Color(look.fillWell), in: TouchTile.shape).contentShape(TouchTile.shape) }
-                .buttonStyle(.dim)
-        } else {
-            Button(action: open) { face }
-                .buttonStyle(.tile)
-        }
     }
 
     private var face: some View {

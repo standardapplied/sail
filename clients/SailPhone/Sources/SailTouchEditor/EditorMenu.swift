@@ -92,6 +92,29 @@ public struct EditorMenu: View {
     }
 }
 
+public extension View {
+    /// The editor's More over this page, under the bar's trailing end while `shown`: it comes and goes as a menu does
+    /// (``TouchPassage/menu``, from its top trailing corner, nearest the bar's More), and a tap anywhere else on the page puts it
+    /// away. `identifier` names the menu to a test.
+    func editorMenu(shown: Binding<Bool>, identifier: String, groups: [[EditorMenuRow]], pick: @escaping (String) -> Void) -> some View {
+        overlay(alignment: .topTrailing) {
+            ZStack(alignment: .topTrailing) {
+                if shown.wrappedValue {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { shown.wrappedValue = false }.accessibilityHidden(true)
+                }
+                Passing(shown.wrappedValue, by: .menu, from: .topTrailing) {
+                    EditorMenu(groups: groups, pick: pick)
+                        .padding(.trailing, Look.Space.l)
+                        .padding(.top, Look.Space.xs)
+                        .accessibilityAction(.escape) { shown.wrappedValue = false }
+                        .accessibilityIdentifier(identifier)
+                }
+            }
+        }
+    }
+}
+
+
 /// The small menu's measures: the drawing's card, 232 wide with rows 46 tall, a card's corner.
 enum EditorMenuMeasure {
     static let width = 232.0

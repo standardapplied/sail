@@ -176,7 +176,7 @@ private struct Note: View {
                 .sailText(.small)
                 .foregroundStyle(note == .unconfirmed ? Color(look.textSecondary) : Color(look.error))
             Button(action: resolve) {
-                Text(note.resolution).sailText(.label).foregroundStyle(Color(look.text)).frame(minHeight: Look.Size.bar, alignment: .leading).contentShape(Rectangle())
+                Text(note.resolution).sailText(.label).foregroundStyle(Color(look.text)).frame(minHeight: Look.Size.controlLarge, alignment: .leading).touchReach()
             }
             .buttonStyle(.dim)
             .accessibilityIdentifier("inbox.note.\(id).resolve")

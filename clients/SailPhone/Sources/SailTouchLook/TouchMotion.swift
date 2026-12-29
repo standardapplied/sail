@@ -30,8 +30,8 @@ public enum TouchMotion {
     /// Reduce Motion: a loop stands still at full strength.
     public static func loop(_ step: Double = Look.Timing.pulse, reduced: Bool) -> Animation? {
         guard !reduced else { return nil }
-        let curve = Look.Ease.breathe
-        return .timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: step / 2).repeatForever(autoreverses: true)
+        let curve = Look.Ease.breathe, there = step / 2
+        return .timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: there).repeatForever(autoreverses: true)
     }
 
     /// A spinner's turn: linear, once round in ``Look/Timing/turn``, again and again. Nothing under Reduce Motion: its arc stands still.
@@ -72,8 +72,9 @@ public enum TouchMotion {
     }
 }
 
-/// How a thing comes and goes where it is put in and taken out (``SwiftUI/View/arrives(_:)``): in on the mechanical curve, out by
-/// a linear fade about two thirds as long, and under Reduce Motion a fade both ways over the same times, nothing travelling.
+/// How a thing comes and goes where it is put in and taken out (``Passing``, ``SwiftUI/View/arrives(_:from:)``): in on the
+/// mechanical curve, out by a linear fade about two thirds as long, and under Reduce Motion a fade both ways over the same times,
+/// nothing travelling or growing.
 public enum TouchPassage: Equatable, Sendable, CaseIterable {
     /// A row put in or taken out, words said under a field, one content in another's place: a fade over `fast`.
     case fade
@@ -82,6 +83,9 @@ public enum TouchPassage: Equatable, Sendable, CaseIterable {
     /// What comes up from the foot (a toast, a strip over the composer): in over `base`, rising ``Look/Ease/toastRise``; out over
     /// `fast`, in place.
     case rise
+    /// A menu or a popover (DESIGN-SYSTEM.md section 3.6, Small interactions): in over `fast`, growing from ``Look/Ease/menuScale``
+    /// at the corner nearest what opened it; out over `fastOut`, a fade alone.
+    case menu
 
     /// How long it takes coming and going.
     public var timing: (enter: Double, exit: Double) {
@@ -89,7 +93,23 @@ public enum TouchPassage: Equatable, Sendable, CaseIterable {
         case .fade: (Look.Timing.fade, Look.Timing.fade)
         case .fold: (Look.Timing.fold, Look.Timing.fold)
         case .rise: (Look.Timing.toastIn, Look.Timing.toastOut)
+        case .menu: (Look.Timing.menuIn, Look.Timing.menuOut)
         }
+    }
+
+    /// How it changes as it comes: on the mechanical curve, and under Reduce Motion as a fade over the same time.
+    public func coming(reduced: Bool) -> Animation {
+        TouchMotion.enter(timing.enter, reduced: reduced) ?? TouchMotion.leave(timing.enter)
+    }
+
+    /// How it changes as it goes: a linear fade.
+    public var going: Animation {
+        TouchMotion.leave(timing.exit)
+    }
+
+    /// The size it grows from as it comes, as a share of its own: its whole size under Reduce Motion, and for all but a menu.
+    public func scale(reduced: Bool) -> Double {
+        reduced || self != .menu ? 1 : Look.Ease.menuScale
     }
 
     /// How far it travels up into place as it comes: nothing under Reduce Motion.
@@ -97,14 +117,42 @@ public enum TouchPassage: Equatable, Sendable, CaseIterable {
         reduced || self != .rise ? 0 : Look.Ease.toastRise
     }
 
-    /// The transition, carrying its own curves, so it runs whether or not what holds it is eased.
-    public func transition(reduced: Bool) -> AnyTransition {
-        let travel = travel(reduced: reduced)
-        let coming: AnyTransition = travel == 0 ? .opacity : .opacity.combined(with: .offset(y: travel))
-        return .asymmetric(
-            insertion: coming.animation(TouchMotion.enter(timing.enter, reduced: reduced) ?? TouchMotion.leave(timing.enter)),
-            removal: .opacity.animation(TouchMotion.leave(timing.exit))
-        )
+    /// The transition, what grows growing from `anchor`. It carries its own curves, so the view it is given to comes and goes by
+    /// them with no `withAnimation` and no `.animation` round it.
+    public func transition(reduced: Bool, from anchor: UnitPoint = .center) -> AnyTransition {
+        let travel = travel(reduced: reduced), scale = scale(reduced: reduced)
+        var coming = AnyTransition.opacity
+        if travel != 0 { coming = coming.combined(with: .offset(y: travel)) }
+        if scale != 1 { coming = coming.combined(with: .scale(scale: scale, anchor: anchor)) }
+        return .asymmetric(insertion: coming.animation(self.coming(reduced: reduced)), removal: .opacity.animation(going))
+    }
+}
+
+/// What stands in a place only while `shown`, coming and going by a passage (``TouchPassage``): a menu over a page, a line under a
+/// field. It holds the condition itself and gives the passage to the very view it puts in and takes out, which is where SwiftUI
+/// runs one, so a screen cannot lay the passage where it would do nothing. While it holds nothing it is no view: it takes no room and
+/// no gap in a stack. `gone` is told once what it held has left the screen, its way out over: for what keeps room for it until then.
+public struct Passing<Content: View>: View {
+    let shown: Bool
+    let passage: TouchPassage
+    let anchor: UnitPoint
+    let gone: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    public init(_ shown: Bool, by passage: TouchPassage = .fade, from anchor: UnitPoint = .center, gone: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.shown = shown
+        self.passage = passage
+        self.anchor = anchor
+        self.gone = gone
+        self.content = content
+    }
+
+    public var body: some View {
+        if shown {
+            content()
+                .onDisappear { gone?() }
+                .arrives(passage, from: anchor)
+        }
     }
 }
 
@@ -126,15 +174,25 @@ public extension View {
         modifier(Moved(value: value, curve: .leave(step)))
     }
 
+    /// Fades in what shows here as `value` changes, as content arriving in its place does (DESIGN-SYSTEM.md section 3.6, Loading,
+    /// rule 5): its opacity over `fast` on the mechanical curve, nothing moving. Kept under Reduce Motion, as every fade is.
+    func arrives(on value: some Equatable) -> some View {
+        modifier(Moved(value: value, curve: .arrive))
+    }
+
     /// Settles what changes here as `value` changes, as what a finger let go of (``TouchMotion/settle(velocity:reduced:)``): the
     /// side column pinned or brought out. Nothing under Reduce Motion.
     func settles(on value: some Equatable) -> some View {
         modifier(Moved(value: value, curve: .settle))
     }
 
-    /// How this comes and goes where it is put in and taken out (``TouchPassage``); Reduce Motion is read here.
-    func arrives(_ passage: TouchPassage = .fade) -> some View {
-        modifier(Arrives(passage: passage))
+    /// How this comes and goes (``TouchPassage``, what grows growing from `anchor`), for the view an `if`, a `switch` or a `ForEach`
+    /// itself puts in and takes out: a row of a list, the one view of a branch. The passage carries its own curves and runs with
+    /// nothing round it eased. SwiftUI runs the passage of the view put in, never of a view inside it: given to a view within a
+    /// stack that is what comes and goes, it does nothing. Where the condition is the screen's to write, ``Passing`` writes it and
+    /// cannot be laid wrong. Reduce Motion is read here.
+    func arrives(_ passage: TouchPassage = .fade, from anchor: UnitPoint = .center) -> some View {
+        modifier(Arrives(passage: passage, anchor: anchor))
     }
 
     /// Breathes this between full strength and `low` (a cursor at work), there and back in `step`, only while `on`, on screen and
@@ -146,13 +204,14 @@ public extension View {
 
 /// The curve a ``Moved`` takes, by name.
 private enum MovedCurve {
-    case enter(Double), leave(Double), settle
+    case enter(Double), leave(Double), settle, arrive
 
     func animation(reduced: Bool) -> Animation? {
         switch self {
         case let .enter(step): TouchMotion.enter(step, reduced: reduced)
         case let .leave(step): TouchMotion.leave(step)
         case .settle: TouchMotion.settle(reduced: reduced)
+        case .arrive: TouchMotion.mechanical(Look.Timing.fade)
         }
     }
 }
@@ -169,10 +228,11 @@ private struct Moved<Value: Equatable>: ViewModifier {
 
 private struct Arrives: ViewModifier {
     let passage: TouchPassage
+    let anchor: UnitPoint
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func body(content: Content) -> some View {
-        content.transition(passage.transition(reduced: reduced))
+        content.transition(passage.transition(reduced: reduced, from: anchor))
     }
 }
 
@@ -184,8 +244,8 @@ private struct Breathes: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(faint ? low : 1)
-            .loops(on, TouchMotion.loop(step, reduced: false)) { faint = $0 }
+            .animation(faint ? TouchMotion.loop(step, reduced: false) : nil) { $0.opacity(faint ? low : 1) }
+            .loops(on) { faint = $0 }
     }
 }
 
@@ -198,17 +258,17 @@ enum TouchLoop {
 }
 
 extension View {
-    /// Runs a loop here only while it may (``TouchLoop``, which reads Reduce Motion, so `motion` is the loop's animation with motion
-    /// not reduced): `run(true)` under `motion` as it starts, `run(false)` with no animation as it stops, so the looped value stands
-    /// at rest. The loop is one animation the system carries; no view is rebuilt as it turns.
-    func loops(_ on: Bool, _ motion: Animation?, _ run: @escaping (Bool) -> Void) -> some View {
-        modifier(Loops(on: on, motion: motion, run: run))
+    /// Says when a loop here may run (``TouchLoop``, which reads Reduce Motion): `run(true)` as it may, `run(false)` as it may no
+    /// longer. What loops gives its repeating animation to the one value that loops and nothing else (`animation(_:body:)`, the
+    /// loop's curve while running and none otherwise), so the looped value stands at rest once stopped and nothing laid out in the
+    /// same pass, a row just put in, takes the repeat. The loop is one animation the system carries; no view is rebuilt as it turns.
+    func loops(_ on: Bool, _ run: @escaping (Bool) -> Void) -> some View {
+        modifier(Loops(on: on, run: run))
     }
 }
 
 private struct Loops: ViewModifier {
     let on: Bool
-    let motion: Animation?
     let run: (Bool) -> Void
     @State private var seen = false
     @Environment(\.scenePhase) private var scene
@@ -219,13 +279,7 @@ private struct Loops: ViewModifier {
             .onAppear { seen = true }
             .onDisappear { seen = false }
             .onChange(of: TouchLoop.runs(on: on, seen: seen, active: scene == .active, reduced: reduced), initial: true) { _, runs in
-                if runs {
-                    withAnimation(motion) { run(true) }
-                } else {
-                    var still = Transaction()
-                    still.disablesAnimations = true
-                    withTransaction(still) { run(false) }
-                }
+                run(runs)
             }
     }
 }

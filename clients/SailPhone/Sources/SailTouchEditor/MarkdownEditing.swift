@@ -42,6 +42,8 @@ public final class MarkdownEditing {
     public var linkAsk: MarkdownLinkAsk?
     /// The formatting bar's text styles are open over it.
     public var stylesShown = false
+    /// The text styles' menu is on screen: from when it shows until it has faded out, a little after ``stylesShown`` falls.
+    var stylesStanding = false
     /// Styles turned on with the caret in no word: they wait for what is typed next, so no empty marks go in (``MarkdownEditor/typing(_:at:styled:)``).
     private(set) var waiting: [MarkdownInlineStyle] = []
     @ObservationIgnored let view = MarkdownTextView()

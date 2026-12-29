@@ -97,7 +97,7 @@ public struct ConversationView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .contentMargins(.bottom, Look.Space.m, for: .scrollContent)
         .opacity(opened ? 1 : 0)
-        .fades(on: opened)
+        .arrives(on: opened)
         .onScrollGeometryChange(for: Standing.self) { geometry in
             Standing(
                 room: geometry.containerSize.height, content: geometry.contentSize.height,

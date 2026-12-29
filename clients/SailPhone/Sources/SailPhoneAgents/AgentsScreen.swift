@@ -13,7 +13,7 @@ import SwiftUI
 /// own hold and ends when the agents' read that went after it lands; the floor bounds how often. Its first read draws skeleton rows
 /// after the design's delay, a failure the server's words with Try again, a company with no agents one short line. A row keeps its
 /// place as the stream moves it: rows are keyed by the agent, so a run that starts moves its row into Working where it lands, with the
-/// kit's row motion (a fade under Reduce Motion): only where a row stands moves it (``AgentsPlaces``), never what a row says changing.
+/// kit's row motion (a fade under Reduce Motion): only where a row stands moves it (``ListPlaces``), never what a row says changing.
 struct AgentsScreen: View {
     @State private var held: HeldAgentsFeed
     @State private var asksPauseAll = false
@@ -48,7 +48,7 @@ struct AgentsScreen: View {
                 }
             }
             .padding(.bottom, Look.Space.xxl)
-            .enters(on: AgentsPlaces(panel))
+            .enters(on: ListPlaces(panel))
         }
         .onChange(of: panel.pauseAll?.refusal != nil && panel.state == .listed) { _, refused in
             if refused { reader.scrollTo(Self.pauseAllAnchor, anchor: .bottom) }
@@ -147,16 +147,16 @@ struct AgentsScreen: View {
     }
 }
 
-/// Where each row of the Agents page stands: its groups in order, each with its rows by agent. What the list's motion follows, so a
-/// row arriving, leaving or changing group moves and a row's words, its time or a count changing moves nothing.
-struct AgentsPlaces: Equatable {
-    let groups: [AgentsPanelModel.Group]
-    let rows: [[String]]
-
+extension ListPlaces {
+    /// Where each row of the Agents page stands: its groups in order, each group's head and then its rows by agent, as one list.
+    /// What the page's motion follows, so a row arriving among others, leaving or changing group moves; a row's words, its time or
+    /// a count changing moves nothing, and neither does the first read taking its loader's place.
     init(_ panel: AgentsPanelModel) {
-        groups = panel.sections.map(\.group)
-        rows = panel.sections.map { $0.rows.map(\.id) }
+        self.init(rows: panel.sections.flatMap { section in [Self.head + section.group.rawValue] + section.rows.map(\.id) })
     }
+
+    /// What marks a group's head among the rows, which no agent's id begins with.
+    private static let head = "group:"
 }
 
 /// How a page's writes stand, for its haptics (DESIGN-SYSTEM.md section 3.7, Haptics): how many are on their way and how many the

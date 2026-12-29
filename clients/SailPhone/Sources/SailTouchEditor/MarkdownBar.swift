@@ -95,12 +95,12 @@ struct MarkdownBarStack: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MarkdownBarMeasure.above) {
             Spacer(minLength: 0)
-            if editing.stylesShown, editing.mode == .rich {
+            Passing(editing.stylesShown && editing.mode == .rich, by: .menu, from: .bottomLeading, gone: { editing.stylesStanding = false }) {
                 EditorMenu(groups: [Self.styles(editing.state.style)]) { id in
                     guard let style = MarkdownStyle.allCases.first(where: { MarkdownWords.style($0) == id }) else { return }
                     editing.perform(.style(style))
                 }
-                .arrives()
+                .onAppear { editing.stylesStanding = true }
                 .accessibilityAction(.escape) { editing.stylesShown = false }
                 .accessibilityIdentifier("markdown-style-menu")
             }
@@ -115,11 +115,12 @@ struct MarkdownBarStack: View {
         }
     }
 
-    /// How tall the stack stands at the type size of `traits`: the bar, and the menu over it while it is open.
+    /// How tall the stack stands at the type size of `traits`: the bar, and the menu over it while it is open and until it has
+    /// faded out, so its way out is not cut off by the room going first.
     @MainActor
     static func height(_ editing: MarkdownEditing, traits: UITraitCollection) -> Double {
         let bar = MarkdownBarMeasure.scaled(MarkdownBarMeasure.height, traits: traits)
-        guard editing.stylesShown, editing.mode == .rich else { return bar }
+        guard editing.stylesStanding || (editing.stylesShown && editing.mode == .rich) else { return bar }
         return bar + MarkdownBarMeasure.above + EditorMenuMeasure.height([styles(nil)], traits: traits)
     }
 }

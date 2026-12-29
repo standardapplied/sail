@@ -101,10 +101,17 @@ public struct ConfigureLoader: View {
     }
 
     public var body: some View {
-        TouchLoader(Array(repeating: .page(glyph: true), count: rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
-            .padding(.horizontal, ConfigureMeasure.inset)
-            .padding(.top, Look.Space.s)
+        TouchLoader(Self.rows(rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
+            .padding(Self.inset)
     }
+
+    /// A page's rows as its loader draws them, `count` of them.
+    static func rows(_ count: Int) -> [SkeletonRow] {
+        Array(repeating: .page(glyph: true), count: count)
+    }
+
+    /// Where the loader stands in a page: at its rows' inset, a little under what is over it.
+    static let inset = EdgeInsets(top: Look.Space.s, leading: ConfigureMeasure.inset, bottom: 0, trailing: ConfigureMeasure.inset)
 }
 
 /// How a write a page sent stands, for its haptics (DESIGN-SYSTEM.md section 3.7, Haptics): on its way, and whether the server's
@@ -139,24 +146,7 @@ public extension View {
     /// place; once read, this arrives by the design's cross-fade where the loader showed, and at once where the read was fast. What a
     /// page whose loader and content are one place asks, so none keeps a flag or names a transition.
     func configureLoader(reading: Bool, rows: Int, said: String) -> some View {
-        ConfigureLoaded(reading: reading, rows: rows, said: said) { self }
-    }
-}
-
-private struct ConfigureLoaded<Content: View>: View {
-    let reading: Bool
-    let rows: Int
-    let said: String
-    @ViewBuilder let content: () -> Content
-    @State private var arrived = false
-
-    var body: some View {
-        if reading {
-            ConfigureLoader(rows: rows, said: said) { arrived = true }
-                .onAppear { arrived = false }
-        } else {
-            content().transition(TouchLoader.arrival(arrived))
-        }
+        touchLoader(reading: reading, rows: ConfigureLoader.rows(rows), waitsOn: FoundationWords.waitingOn, said: said, inset: ConfigureLoader.inset)
     }
 }
 

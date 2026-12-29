@@ -5,16 +5,16 @@
 /// Two are the same, and nothing moves, where the folds are as they were and the rows are too, or one list only has rows the other
 /// has not at its foot: a first read arriving (it takes its loader's place by the loader's fade) and a page read as the foot shows
 /// are not moves. A row that comes in over others, leaves, or changes place is one, as is a fold opening or closing.
-struct ListPlaces: Equatable {
+public struct ListPlaces: Equatable, Sendable {
     let folds: [Bool]
     let rows: [String]
 
-    init(folds: [Bool] = [], rows: [String]) {
+    public init(folds: [Bool] = [], rows: [String]) {
         self.folds = folds
         self.rows = rows
     }
 
-    static func == (lhs: ListPlaces, rhs: ListPlaces) -> Bool {
+    public static func == (lhs: ListPlaces, rhs: ListPlaces) -> Bool {
         lhs.folds == rhs.folds && (lhs.rows.starts(with: rhs.rows) || rhs.rows.starts(with: lhs.rows))
     }
 }

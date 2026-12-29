@@ -275,10 +275,11 @@ private struct TouchMenuPresenter<Card: View>: ViewModifier {
     }
 }
 
-/// The cover's content: the scrim, pressed anywhere to close, and the card at the top. The card comes in over `fast` on the mechanical
-/// curve, growing from ``Look/Ease/menuScale`` at its top edge, the scrim fading with it; put away, both fade out over `fastOut`,
-/// nothing moving (then the cover goes, with no motion of its own). Under Reduce Motion it fades over the same times and nothing
-/// grows.
+/// The cover's content: the scrim, pressed anywhere to close, and the card at the top. The card comes and goes as a menu does
+/// (``TouchPassage/menu``): in on the mechanical curve, growing from its top edge, the scrim fading with it; put away, both fade
+/// out, nothing moving (then the cover goes, with no motion of its own). Under Reduce Motion it fades over the same times and
+/// nothing grows. It holds the passage's values in state of its own, where a transition would be the cover's to end: the cover
+/// must stand until the fade is over.
 private struct TouchMenuStage<Card: View>: View {
     @Binding var isPresented: Bool
     let card: () -> Card
@@ -299,17 +300,17 @@ private struct TouchMenuStage<Card: View>: View {
                 .padding(.horizontal, TouchMenu.margin)
                 .padding(.top, TouchMenu.top)
                 .opacity(shown ? 1 : 0)
-                .scaleEffect(rested || reduced ? 1 : Look.Ease.menuScale, anchor: .top)
+                .scaleEffect(rested ? 1 : TouchPassage.menu.scale(reduced: reduced), anchor: .top)
         }
         .onAppear {
-            withAnimation(TouchMotion.enter(Look.Timing.menuIn, reduced: reduced) ?? TouchMotion.leave(Look.Timing.menuIn)) {
+            withAnimation(TouchPassage.menu.coming(reduced: reduced)) {
                 shown = true
                 rested = true
             }
         }
         .onChange(of: isPresented) { _, up in
             guard !up else { return }
-            TouchMotion.faded(Look.Timing.menuOut) { shown = false } then: { leave() }
+            TouchMotion.faded(TouchPassage.menu.timing.exit) { shown = false } then: { leave() }
         }
     }
 

@@ -106,7 +106,7 @@ struct KnowledgeEditScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
-        .overlay(alignment: .topTrailing) { moreMenu }
+        .editorMenu(shown: $moreShown, identifier: "knowledge-edit-menu", groups: moreRows) { id in picked(id) }
         .confirmationDialog(MarkdownWords.discardAsk, isPresented: $asksDiscard, titleVisibility: .visible) {
             Button(MarkdownWords.discard, role: .destructive) { discardChanges() }
             Button("Cancel", role: .cancel) {}
@@ -162,20 +162,6 @@ struct KnowledgeEditScreen: View {
     }
 
     /// The editor's More: the other way to edit a Markdown file, and Discard changes (asked first).
-    @ViewBuilder private var moreMenu: some View {
-        if moreShown {
-            ZStack(alignment: .topTrailing) {
-                Color.clear.contentShape(Rectangle()).onTapGesture { moreShown = false }.accessibilityHidden(true)
-                EditorMenu(groups: moreRows) { id in picked(id) }
-                    .padding(.trailing, Look.Space.l)
-                    .padding(.top, Look.Space.xs)
-                    .arrives()
-                    .accessibilityAction(.escape) { moreShown = false }
-                    .accessibilityIdentifier("knowledge-edit-menu")
-            }
-        }
-    }
-
     private var moreRows: [[EditorMenuRow]] {
         var first: [EditorMenuRow] = []
         if let editing {

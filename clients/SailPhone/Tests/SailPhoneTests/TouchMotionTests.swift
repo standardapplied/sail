@@ -60,10 +60,28 @@ struct TouchMotionTests {
         #expect(TouchPassage.fade.travel(reduced: false) == 0 && TouchPassage.fold.travel(reduced: false) == 0)
     }
 
-    @Test func underReduceMotionNoPassageTravels() {
+    @Test func underReduceMotionNoPassageTravelsOrGrows() {
         for passage in TouchPassage.allCases {
             #expect(passage.travel(reduced: true) == 0, "\(passage) only fades")
+            #expect(passage.scale(reduced: true) == 1, "\(passage) only fades")
+            #expect(passage.coming(reduced: true) == .linear(duration: passage.timing.enter), "\(passage) keeps its time as a fade")
         }
+    }
+
+    @Test func aMenuComesInOverFastGrowingFromTheDesignsScaleAndFadesOutOverFastOut() {
+        #expect(TouchPassage.menu.timing == (Look.Timing.menuIn, Look.Timing.menuOut))
+        #expect(TouchPassage.menu.scale(reduced: false) == Look.Ease.menuScale && TouchPassage.menu.travel(reduced: false) == 0)
+        #expect(TouchPassage.menu.coming(reduced: false) == Self.mechanical(0.12))
+        #expect(TouchPassage.menu.going == .linear(duration: 0.08))
+        for passage in TouchPassage.allCases where passage != .menu {
+            #expect(passage.scale(reduced: false) == 1, "only a menu grows")
+        }
+    }
+
+    @Test func aTouchReachGrowsWhatIsSmallToAFingersRoomAboutItsMiddleAndLeavesWhatIsLargeAlone() {
+        #expect(TouchReach.reach(CGRect(x: 10, y: 20, width: 60, height: 36)) == CGRect(x: 10, y: 16, width: 60, height: 44))
+        #expect(TouchReach.reach(CGRect(x: 0, y: 0, width: 16, height: 16)) == CGRect(x: -14, y: -14, width: 44, height: 44))
+        #expect(TouchReach.reach(CGRect(x: 0, y: 0, width: 80, height: 50)) == CGRect(x: 0, y: 0, width: 80, height: 50))
     }
 
     @Test func aLoopRunsOnlyAskedForOnScreenInFrontAndWithMotionNotReduced() {

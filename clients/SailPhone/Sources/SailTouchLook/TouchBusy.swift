@@ -63,10 +63,10 @@ private struct BusyRing: View {
             Circle()
                 .trim(from: 0, to: 1 / 4)
                 .stroke(tinted ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(SpinnerInk.working(look).arc)), style: StrokeStyle(lineWidth: width, lineCap: .round))
-                .rotationEffect(.degrees(turned ? 360 : 0))
+                .animation(turned ? TouchMotion.turn(reduced: false) : nil) { $0.rotationEffect(.degrees(turned ? 360 : 0)) }
         }
         .frame(width: side, height: side)
-        .loops(true, TouchMotion.turn(reduced: false)) { turned = $0 }
+        .loops(true) { turned = $0 }
     }
 }
 

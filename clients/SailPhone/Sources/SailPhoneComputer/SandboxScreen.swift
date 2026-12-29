@@ -33,8 +33,6 @@ struct SandboxScreen: View {
     @State private var now = Date()
     /// The thread's kept points, taken from the hub once the page offers them (its owner's, a sandbox that keeps points).
     @State private var points: ThreadCheckpointsVisit?
-    /// The skeleton of the first read showed, so what takes its place fades in.
-    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
@@ -57,13 +55,11 @@ struct SandboxScreen: View {
         let offers = model.map { (shown: SandboxPageModel) -> Bool in Self.offersKept(shown, keepsPoints: keepsPoints) } ?? false
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let model {
-                    Group { shown(model, offersKept: offers) }.transition(TouchLoader.arrival(arrived))
-                } else {
-                    TouchLoader([.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s sandbox") { arrived = true }
-                        .padding(.horizontal, Look.Space.xl)
-                        .padding(.top, Look.Space.l)
-                }
+                Group { if let model { shown(model, offersKept: offers) } }
+                    .touchLoader(
+                        reading: model == nil, rows: [.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s sandbox",
+                        inset: EdgeInsets(top: Look.Space.l, leading: Look.Space.xl, bottom: 0, trailing: Look.Space.xl)
+                    )
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: model?.stand)

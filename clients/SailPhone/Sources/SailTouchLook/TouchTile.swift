@@ -12,18 +12,21 @@ public enum TouchTile {
 }
 
 /// A tile's ground and its press: the lifted paper, the pressed fill over it from the finger's landing, let go over `fast`, and the
-/// hairline edge.
+/// hairline edge. A `lit` tile (one that wants the person) stands on the quiet well alone, with no edge, and is pressed the same.
 public struct TouchTilePress: ButtonStyle {
+    let lit: Bool
     @Environment(\.look) private var look
 
-    public init() {}
+    public init(lit: Bool = false) {
+        self.lit = lit
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
         FingerPress(pressed: configuration.isPressed) { shows, release in
             configuration.label
-                .background(Color(look.surface), in: TouchTile.shape)
+                .background(lit ? Color(look.fillWell) : Color(look.surface), in: TouchTile.shape)
                 .overlay { TouchTile.shape.fill(shows ? Color(look.fillPressed) : .clear).animation(release, value: shows) }
-                .overlay { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+                .overlay { if !lit { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) } }
                 .contentShape(TouchTile.shape)
         }
     }

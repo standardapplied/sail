@@ -10,7 +10,7 @@ import SwiftUI
 /// - `.dim` (``DimPress``): what is drawn by its label alone: an icon in a bar or a row, a link's words, a fold's head, a tab, a
 ///   capsule or a card that is one target.
 /// - `.disc`, `.disc(side:ready:)` (``InkDiscPress``): the ink disc, a primary as a circle: the composer's Send and Stop, New thread.
-/// - `.tile` (``TouchTilePress``): a tile.
+/// - `.tile`, `.tile(lit:)` (``TouchTilePress``): a tile.
 ///
 /// A button at a row's end takes ``RowButtonStyle``.
 public extension ButtonStyle where Self == DimPress {
@@ -37,6 +37,11 @@ public extension ButtonStyle where Self == TouchTilePress {
     static var tile: TouchTilePress {
         TouchTilePress()
     }
+
+    /// A tile's ground and press; a `lit` one stands on the quiet well with no edge.
+    static func tile(lit: Bool) -> TouchTilePress {
+        TouchTilePress(lit: lit)
+    }
 }
 
 public extension ButtonStyle where Self == CardButtonStyle {
@@ -51,6 +56,24 @@ public extension View {
     /// whatever is drawn.
     func touchTarget() -> some View {
         frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar).contentShape(Rectangle())
+    }
+
+    /// The same room to the finger and none to the layout: what this draws keeps its own size and place, and is pressed anywhere
+    /// in a box at least a bar's height tall and wide (44 pt) centred on it. For what stands in a row or a bar whose height the
+    /// larger box would change.
+    func touchReach() -> some View {
+        contentShape(TouchReach())
+    }
+}
+
+/// What ``SwiftUI/View/touchReach()`` is pressed in: the view's own box, grown about its middle to at least a bar's height each way.
+struct TouchReach: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(Self.reach(rect))
+    }
+
+    static func reach(_ rect: CGRect) -> CGRect {
+        rect.insetBy(dx: min(0, (rect.width - Look.Size.bar) / 2), dy: min(0, (rect.height - Look.Size.bar) / 2))
     }
 }
 

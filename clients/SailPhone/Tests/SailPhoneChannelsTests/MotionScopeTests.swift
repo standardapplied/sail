@@ -1,4 +1,5 @@
 import SailSession
+import SailTouchLook
 import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSessionDemo

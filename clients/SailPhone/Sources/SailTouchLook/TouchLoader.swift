@@ -86,15 +86,15 @@ private struct SkeletonPulse: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(faint ? SkeletonMeasure.low : 1)
-            .loops(on, TouchMotion.loop(reduced: false)?.delay(SkeletonMeasure.delay(row))) { faint = $0 }
+            .animation(faint ? TouchMotion.loop(reduced: false)?.delay(SkeletonMeasure.delay(row)) : nil) { $0.opacity(faint ? SkeletonMeasure.low : 1) }
+            .loops(on) { faint = $0 }
     }
 }
 
 /// A region's wait as the Mac's loader makes it (DESIGN-SYSTEM.md sections 3.6 and 3.7, Loading; ``Loading``): nothing for
 /// ``Look/Timing/skeletonDelay``, its room kept; then skeleton rows in the shape of the rows that will take their place, fading in
 /// over `fast`; from ``Look/Timing/slowSaid`` one line under them saying what it waits on. Its pulse stands still at full strength
-/// under Reduce Motion. It leaves at once, the content taking its place fading in: ``SwiftUI/View/touchLoader(reading:rows:waitsOn:said:)``
+/// under Reduce Motion. It leaves at once, the content taking its place fading in: ``SwiftUI/View/touchLoader(reading:rows:waitsOn:said:inset:)``
 /// does both, and a screen whose loader and content stand apart tells them itself (`shown`, ``TouchLoader/arrival(_:)``). One loader
 /// a region; no screen draws a skeleton of its own. VoiceOver hears `said`.
 public struct TouchLoader: View {
@@ -157,16 +157,26 @@ public struct TouchLoader: View {
 }
 
 public extension View {
-    /// This content with its wait: while `reading`, the loader (``TouchLoader``) of `rows` stands in its place; once read, this
-    /// arrives by the design's cross-fade where the loader showed, and at once where the read was fast. The one call a region's
-    /// first read needs: no flag to keep, no transition to name.
-    func touchLoader(reading: Bool, rows: [TouchSkeletonRow], waitsOn: String, said: String) -> some View {
-        Loaded(reading: reading, rows: rows, waitsOn: waitsOn, said: said) { self }
+    /// This content with its wait: while `reading`, the loader (``TouchLoader``) of `rows` stands in its place, `inset` from its
+    /// room's edges; once read, this arrives by the design's cross-fade where the loader showed, and at once where the read was fast.
+    /// The one call a region's first read needs: no flag to keep, no transition to name. It puts nothing round either: in a lazy
+    /// stack this content's rows stay lazy, and what is laid on the result is laid on whichever of the two stands.
+    func touchLoader(reading: Bool, rows: [TouchSkeletonRow], waitsOn: String, said: String, inset: EdgeInsets = EdgeInsets()) -> some View {
+        Loaded(reading: reading, rows: rows, waitsOn: waitsOn, said: said, inset: inset) { self }
     }
 
     /// The same, over the design's rows.
-    func touchLoader(reading: Bool, rows: [SkeletonRow], waitsOn: String, said: String) -> some View {
-        touchLoader(reading: reading, rows: rows.map(TouchSkeletonRow.design), waitsOn: waitsOn, said: said)
+    func touchLoader(reading: Bool, rows: [SkeletonRow], waitsOn: String, said: String, inset: EdgeInsets = EdgeInsets()) -> some View {
+        touchLoader(reading: reading, rows: rows.map(TouchSkeletonRow.design), waitsOn: waitsOn, said: said, inset: inset)
+    }
+
+    /// These words while what they will say is `reading`: their own room held, so nothing beside them moves as they come, and in it
+    /// one line of a skeleton, no wider than they are. For words that stand in a room of their own on a page that is already read.
+    func wordsSkeleton(_ reading: Bool) -> some View {
+        opacity(reading ? 0 : 1)
+            .overlay(alignment: .leading) {
+                if reading { TouchSkeletonRows(rows: [.words], pulses: true).clipped() }
+            }
     }
 }
 
@@ -175,19 +185,17 @@ private struct Loaded<Content: View>: View {
     let rows: [TouchSkeletonRow]
     let waitsOn: String
     let said: String
+    let inset: EdgeInsets
     @ViewBuilder let content: () -> Content
     @State private var loaderShown = false
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if reading {
-                TouchLoader(rows: rows, waitsOn: waitsOn, said: said) { loaderShown = true }
-            } else {
-                content().transition(TouchLoader.arrival(loaderShown))
-            }
-        }
-        .onChange(of: reading) { _, again in
-            if again { loaderShown = false }
+        if reading {
+            TouchLoader(rows: rows, waitsOn: waitsOn, said: said) { loaderShown = true }
+                .padding(inset)
+                .onAppear { loaderShown = false }
+        } else {
+            content().transition(TouchLoader.arrival(loaderShown))
         }
     }
 }

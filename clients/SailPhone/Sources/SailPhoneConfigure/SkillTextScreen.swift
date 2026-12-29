@@ -45,7 +45,7 @@ struct SkillTextScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
-        .overlay(alignment: .topTrailing) { more }
+        .editorMenu(shown: moreMenu, identifier: "skill-text-menu", groups: moreRows) { _ in if let editing = draft.editing { switchMode(editing) } }
         .sheet(item: Binding(get: { draft.editing?.linkAsk }, set: { draft.editing?.linkAsk = $0 })) { ask in
             MarkdownLinkSheet(ask: ask) { address in draft.editing?.link(address, for: ask) }
         }
@@ -116,21 +116,15 @@ struct SkillTextScreen: View {
         .sharedBackgroundVisibility(.hidden)
     }
 
+    /// Whether the editor's More is open: only over an editor.
+    private var moreMenu: Binding<Bool> {
+        Binding { moreShown && draft.editing != nil } set: { moreShown = $0 }
+    }
+
     /// The editor's More: the other way to edit the text.
-    @ViewBuilder private var more: some View {
-        if moreShown, let editing = draft.editing {
-            let rich = editing.mode == .rich
-            let rows = [[EditorMenuRow(id: "mode", symbol: rich ? .code : .docText, title: rich ? MarkdownWords.editAsMarkdown : MarkdownWords.editAsRich)]]
-            ZStack(alignment: .topTrailing) {
-                Color.clear.contentShape(Rectangle()).onTapGesture { moreShown = false }.accessibilityHidden(true)
-                EditorMenu(groups: rows) { _ in switchMode(editing) }
-                    .padding(.trailing, Look.Space.l)
-                    .padding(.top, Look.Space.xs)
-                    .arrives()
-                    .accessibilityAction(.escape) { moreShown = false }
-                    .accessibilityIdentifier("skill-text-menu")
-            }
-        }
+    private var moreRows: [[EditorMenuRow]] {
+        let rich = draft.editing?.mode == .rich
+        return [[EditorMenuRow(id: "mode", symbol: rich ? .code : .docText, title: rich ? MarkdownWords.editAsMarkdown : MarkdownWords.editAsRich)]]
     }
 
     private func switchMode(_ editing: MarkdownEditing) {
