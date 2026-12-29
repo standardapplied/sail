@@ -147,6 +147,22 @@ import Testing
         ])
     }
 
+    /// A wide character is one thing to the cursor and the selection: the block cursor on it is two
+    /// cells wide with its glyph drawn again over it, and selecting it fills and inks both cells.
+    @Test func theCursorAndTheSelectionTakeAWideCharacterWhole() throws {
+        let screen = try screen(10, 2).fed("a漢b\u{1b}[1;2H")
+        var builder = try InstanceBuilder(metrics: metrics(points: 15))
+        let glyphs = Glyphs()
+        let under = builder.build(try screen.frame(), overlay: Overlay(), glyphs: glyphs)
+        #expect(under.decorations.map(\.rect) == [SIMD4(38, 16, 36, 40), SIMD4(38, 16, 36, 40)])
+        #expect(glyphs.asked.contains(.sprite(.cursor(.block), wide: true)))
+        #expect(screen.select(.range(from: CellPoint(x: 1, y: 0), to: CellPoint(x: 2, y: 0))))
+        #expect(screen.selectedText() == "漢")
+        let selected = builder.build(try screen.frame(), overlay: Overlay(cursorOn: false), glyphs: glyphs)
+        #expect(selected.backgrounds.map(\.rect) == [SIMD4(38, 16, 36, 40)])
+        #expect(selected.glyphs.map { $0.color == InstanceBuilder.color(Palette.dark.background) } == [false, true, false])
+    }
+
     /// Scenario 3: an emoji ZWJ family, a flag and a skin-toned emoji are each one cluster across
     /// two cells, from the colour atlas.
     @Test(arguments: ["👨\u{200D}👩\u{200D}👧", "🇯🇵", "👍🏽"])
