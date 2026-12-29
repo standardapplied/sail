@@ -80,18 +80,32 @@ package final class CompanyPageModel {
     /// says nothing.
     package func chose(_ picked: Result<URL, any Error>) {
         guard case let .success(url) = picked else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return logoRefused = LogoImage.Refusal.notAnImage.said }
-        setLogo(data)
+        make { LogoImage.squarePNG(at: url) }
     }
 
     /// `data` made the logo the server takes and sent, or why it cannot be one said and nothing sent.
     package func setLogo(_ data: Data) {
+        make { LogoImage.squarePNG(data) }
+    }
+
+    /// The logo made by `logo` off the main actor (a file read, an image decoded and drawn again as a PNG, which no view waits
+    /// on: DESIGN-SYSTEM.md section 3.7, "snappiness") and sent, the write standing as under way from the press; or why it cannot
+    /// be one said and nothing sent. Nothing while a write of the company is on its way.
+    private func make(_ logo: @escaping @Sendable () -> Result<Data, LogoImage.Refusal>) {
         guard logoWrite == nil, naming == nil else { return }
-        switch LogoImage.squarePNG(data) {
-        case let .failure(refusal): logoRefused = refusal.said
-        case let .success(png): write(.setServerLogo(png), as: .setting)
+        logoWrite = .setting
+        logoRefused = nil
+        logoSent = Task { [weak self, server] in
+            let refusal: String?
+            switch await Task.detached(priority: .userInitiated, operation: logo).value {
+            case let .failure(why): refusal = why.said
+            case let .success(png):
+                guard !Task.isCancelled else { return }
+                refusal = await Self.refusal { () throws(SailError) in try await server.write(.setServerLogo(png)) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            logoWrite = nil
+            logoRefused = refusal
         }
     }
 

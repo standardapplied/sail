@@ -4,7 +4,8 @@ import SailAPI
 /// A picked image made the logo the server takes (WIRE.md 4n, as the owner ruled: the app converts whatever the person picks): any
 /// image this Mac reads (PNG, JPEG, HEIC, WebP, AVIF, SVG, PDF) cut to the square at its middle and drawn as a PNG of at most
 /// ``largest`` pixels a side, smaller in halves until it is no more than the server's bytes, never under the server's least side.
-/// What cannot be made one is refused here, in the person's words, before anything is sent.
+/// What cannot be made one is refused here, in the person's words, before anything is sent. It reads, decodes and draws, so it
+/// is asked off the main actor.
 enum LogoImage {
     /// Why a picked file cannot be the logo.
     enum Refusal: Error, Equatable {
@@ -21,6 +22,15 @@ enum LogoImage {
 
     /// The side a logo is drawn at, at most: twice the largest the app shows it, well inside the server's most.
     static let largest = 512
+
+    /// The file at `url`, read inside the scope its picker gave it, as the logo the server takes; one that cannot be read is no
+    /// image.
+    static func squarePNG(at url: URL) -> Result<Data, Refusal> {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return .failure(.notAnImage) }
+        return squarePNG(data)
+    }
 
     /// `data` as the logo the server takes, or why it cannot be one.
     static func squarePNG(_ data: Data) -> Result<Data, Refusal> {

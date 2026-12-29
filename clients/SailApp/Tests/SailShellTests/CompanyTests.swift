@@ -260,7 +260,13 @@ import Testing
         let (shell, _, writes) = try await Self.writing()
         let page = shell.channels.configurePages.company
         page.setLogo(Data("not an image".utf8))
-        #expect(page.logoRefused == LogoImage.Refusal.notAnImage.said && page.logoWrite == nil && page.logoSent == nil)
+        #expect(page.logoWrite == .setting, "the logo is not under way from the press")
+        await page.logoSent?.value
+        #expect(page.logoRefused == LogoImage.Refusal.notAnImage.said && page.logoWrite == nil && writes.requests.withLock { $0.isEmpty })
+        let gone = FileManager.default.temporaryDirectory.appendingPathComponent("sail-no-logo-\(UUID().uuidString).png")
+        page.chose(.success(gone))
+        await page.logoSent?.value
+        #expect(page.logoRefused == LogoImage.Refusal.notAnImage.said && page.logoWrite == nil && writes.requests.withLock { $0.isEmpty }, "a file that cannot be read was sent")
         page.setLogo(try CompanyLogoTests.png(side: 64))
         let asked = try #require(await writes.asked.next())
         asked.answer(Self.refused(413, "payload_too_large", "A logo is at most 256 KiB."))
