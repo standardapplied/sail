@@ -421,7 +421,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3
 
       # The runner's image, cores and memory beside the toolchain, so the log says what it ran on.
       - name: Swift
@@ -541,7 +541,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3
 
       # Hashed here, by the shell and before the simulator boots: hashFiles in a later step's key ran while
       # the simulator booted and gave up at its 120 seconds, failing the job before it built anything. The two
@@ -789,7 +789,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3
 
       - name: A Metal device
         run: |
@@ -904,7 +904,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3
 
       # A release ships only a signed, notarized app: without the secrets it fails here, before
       # anything is built, rather than publish an unsigned one.
@@ -1120,7 +1120,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3
 
       # A release ships only a signed, notarized app: without the secrets it fails here, before
       # anything is built, rather than publish an unsigned one.
