@@ -48,10 +48,11 @@ env:
 # The Mac jobs that hold no secret (SailKit on macOS, SailPhone on iOS, the SailApp suites) run on the
 # runner the repository variable MAC_RUNNER names, GitHub's own xcode-27 without it: GitHub's has 3
 # cores and gives a run five at once; Blacksmith's macOS 27 runner (blacksmith-6vcpu-macos-27) has 6
-# and no such limit, at a price by the minute. The drive stays on GitHub's runner whatever the
-# variable says: on Blacksmith's the app is never active, its window never visible and no app is in
-# front, so no click or key of the drive's reaches it (run 52457975368, 131 steps failed). So does
-# the shipped app, which is what a release publishes.
+# and no such limit, at a price by the minute. The drive's build is made and signed there too
+# (`drive-build`), which the owner allowed (28 Dec 2026), but the drive itself stays on GitHub's
+# runner whatever the variable says: on Blacksmith's the app is never active, its window never
+# visible and no app is in front, so no click or key of the drive's reaches it (run 52457975368,
+# 131 steps failed). So does the shipped app, which is what a release publishes.
 concurrency:
   group: clients-${{ inputs.release && format('release-{0}', github.run_id) || inputs.full-drive && format('full-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
@@ -830,17 +831,138 @@ jobs:
   # The drive, one part on a Mac of its own. ci/drive takes the runs it is told (SAIL_DRIVE_RUNS) in
   # its own order, and starts each from none of the app's settings but the relaunched runs', which
   # stand on what the run before them left and so are in the same part; channels, kit and kit-rtl answer from
-  # the goldens. The part saves this account's settings and puts them back. It bundles this commit's
-  # darwin sail, so it waits for `host`; a release does not drive.
+  # the goldens. The part saves this account's settings and puts them back. A release does not drive.
+  # It is two jobs. `drive-build` makes the release build, bundles this commit's darwin sail in it
+  # (so it waits for `host`) and signs it, on the runner MAC_RUNNER names: the release build is seven
+  # minutes on GitHub's three cores and under three on six. `drive` takes that bundle and drives it on
+  # GitHub's own runner, the one that gives the app a desktop to be in front of.
   # On pushes to main, a smoke drive: this Mac's terminals, their relaunch, another copy's host held,
   # used and handed over, the previous release's host (ci/released-sail, pinned and checked) used
   # across the two releases' wire and after a relaunch, and the channels, its wall-clock budgets said, not gated. On nightly and
   # full-drive dispatches, the full drive: those runs and the kit sheet left to right and right to
   # left (kit, kit-rtl), its budgets gated.
-  drive:
-    name: SailApp drive (${{ matrix.part }})
+  drive-build:
+    name: SailApp drive build
     needs: [changes, host]
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.host.result == 'success' }}
+    runs-on: ${{ vars.MAC_RUNNER || 'xcode-27' }}
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
+    defaults:
+      run:
+        working-directory: clients/SailApp
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: $GITHUB_WORKSPACE/ci/xcode 27.3 27.2
+
+      # A release ships only a signed, notarized app: without the secrets it fails here, before
+      # anything is built, rather than publish an unsigned one.
+      - name: Signing on or off (all seven secrets, or none)
+        env:
+          RELEASE: ${{ inputs.release }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          mode=$(ci/signing)
+          if [[ $RELEASE == true && $mode != on ]]; then
+            echo "::error::A release ships only a signed, notarized app, and this run has none of the seven signing secrets."
+            exit 1
+          fi
+          echo "SIGNING=$mode" | tee -a "$GITHUB_ENV"
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailApp
+
+      - name: The darwin sail of this commit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sail-darwin-arm64
+          path: ${{ runner.temp }}/sail
+
+      - name: For the bundle and this machine's own host
+        run: |
+          chmod +x "$RUNNER_TEMP/sail/sail"
+          echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
+
+      # The release build is what the cache keeps here (the debug build is `tests`'), and only the
+      # smoke drive's on main keeps one: the full drive and a release build clean.
+      - name: Take the app's release build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailapp-release
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          exclude: |
+            !clients/SailApp/.build/**/debug/**
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
+      - name: Release build and the drive build
+        run: |
+          swift build -c release
+          ci/bundle SailDrive "$RUNNER_TEMP/drive/Sail.app" "$SAIL_BINARY"
+
+      - name: Sign the drive build as the shipped app is signed
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: ci/sign "$RUNNER_TEMP/drive/Sail.app"
+
+      - name: Keep the app's release build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailapp-release
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          exclude: |
+            !clients/SailApp/.build/**/debug/**
+          key: ${{ steps.cache.outputs.key }}
+
+      # The bundle as one archive, which keeps its links, modes and signature as an artifact's own zip
+      # does not; a day is as long as the drive of this run needs it.
+      - name: Pack the drive build
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-build.zip"
+
+      - name: Leave the drive build for the drive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailapp-drive-build-${{ github.sha }}
+          retention-days: 1
+          path: ${{ runner.temp }}/drive-build.zip
+
+  drive:
+    name: SailApp drive (${{ matrix.part }})
+    needs: [changes, host, drive-build]
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.host.result == 'success' && needs.drive-build.result == 'success' }}
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
@@ -898,59 +1020,17 @@ jobs:
       - name: No system alert comes in front of the app
         run: ci/system-alerts off
 
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
-
-      - name: Resolve the packages, in three tries at most
-        uses: ./.github/actions/swift-packages
-        with:
-          package: clients/SailApp
-
-      - name: The darwin sail of this commit
+      - name: The drive build of this commit
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sail-darwin-arm64
-          path: ${{ runner.temp }}/sail
+          name: sailapp-drive-build-${{ github.sha }}
+          path: ${{ runner.temp }}/drive-build
 
-      - name: For the bundle and this machine's own host
+      - name: Unpack it
         run: |
-          chmod +x "$RUNNER_TEMP/sail/sail"
-          echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
-
-      # The release build is what the cache keeps here (the debug build is `tests`'), and only the
-      # smoke drive's on main keeps one: the full drive and a release build clean.
-      - name: Take the app's release build from the cache
-        id: cache
-        uses: ./.github/actions/swift-build-cache
-        with:
-          mode: restore
-          family: sailapp-release
-          package: clients/SailApp
-          sources: |
-            clients/SailApp
-            clients/SailKit
-          exclude: |
-            !clients/SailApp/.build/**/debug/**
-          clean: ${{ inputs.full-drive && 'true' || 'false' }}
-
-      - name: Release build and the drive build
-        run: |
-          swift build -c release
-          ci/bundle SailDrive "$RUNNER_TEMP/drive/Sail.app" "$SAIL_BINARY"
-
-      - name: Sign the drive build as the shipped app is signed
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-        run: ci/sign "$RUNNER_TEMP/drive/Sail.app"
+          mkdir -p "$RUNNER_TEMP/drive"
+          ditto -x -k "$RUNNER_TEMP/drive-build/drive-build.zip" "$RUNNER_TEMP/drive"
+          codesign --verify --deep "$RUNNER_TEMP/drive/Sail.app"
 
       - name: The bundled sail runs under the hardened runtime from inside the bundle
         run: |
@@ -996,20 +1076,6 @@ jobs:
           again=0
           PATH="$stand_in:$PATH" ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-again" || again=$?
           [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
-
-      - name: Keep the app's release build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && matrix.part == 'smoke' && steps.cache.outputs.hit != 'true'
-        uses: ./.github/actions/swift-build-cache
-        with:
-          mode: save
-          family: sailapp-release
-          package: clients/SailApp
-          sources: |
-            clients/SailApp
-            clients/SailKit
-          exclude: |
-            !clients/SailApp/.build/**/debug/**
-          key: ${{ steps.cache.outputs.key }}
 
       - name: What asked the system for an alert, when a step failed
         if: ${{ failure() }}
@@ -1447,7 +1513,7 @@ jobs:
   # drive, and still the darwin sail and the shipped app). A skipped part's line says which reason.
   app:
     name: SailApp on macOS
-    needs: [changes, host, tests, drive, shipped, sailphone-ios]
+    needs: [changes, host, tests, drive-build, drive, shipped, sailphone-ios]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
