@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 # the kit are restyled slice by slice, and each slice takes its files off the list, which only
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps"
+readonly ON="ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps"
 readonly NOT_YET="comments tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
@@ -192,6 +192,11 @@ BEGIN {
   SAY["colours"] = "A view takes its colours from the design system (Look and the paints of clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): never a colour made from numbers, a system colour, .white or .black, nor an alpha or a blend factor written as a number (Look.dim, Look.scrim)."
   SAY["depth"] = "A shadow is Look.Shadow.raised or .floating, drawn by " CONTROLS "ShadowView.swift: no shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or hasShadow = true anywhere else."
   SAY["motion"] = "A duration is a step of Look.Timing (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a duration, a delay, an interval, a period, a count of seconds, an asyncAfter deadline or a sleep is given."
+  TOUCH_LOOK = "clients/SailPhone/Sources/SailTouchLook/"
+  SAY["curves"] = "A screen names no curve and no spring: it asks its kit for a motion (TouchMotion in " TOUCH_LOOK ", KitMotion and Motion in " CONTROLS "; sail-plan/DESIGN-SYSTEM.md section 3.7): no .easeIn, .easeOut, .easeInOut, .linear, .snappy, .smooth, .bouncy, .spring, .interpolatingSpring, .interactiveSpring or .timingCurve, and no CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters, UIView.animate( or UIViewPropertyAnimator(."
+  CURVES = "^" CONTROLS "(Motion|Kit/Kit)[.]swift$"
+  SAY["waits"] = "A wait is shown by the kit's loader and spinner (TouchLoader and TouchBusyMark in " TOUCH_LOOK ", the loader and Spinner of " CONTROLS "; sail-plan/DESIGN-SYSTEM.md sections 3.6 and 3.7), never the system's: no ProgressView, UIActivityIndicatorView, NSProgressIndicator or .redacted( in a screen."
+  SAY["haptics"] = "On the phone a screen asks the kit's Haptic (" TOUCH_LOOK "; sail-plan/DESIGN-SYSTEM.md section 3.7) by meaning, never a generator: no UIImpactFeedbackGenerator, UINotificationFeedbackGenerator, UISelectionFeedbackGenerator, UIFeedbackGenerator or .sensoryFeedback( outside it."
   SHADOWS = "^" CONTROLS "ShadowView[.]swift$"
   SYSTEMS = "(NSColor)?[.](unemphasizedSelected(Content|Text)BackgroundColor|disabledControlTextColor|selectedMenuItemTextColor)"
   DRAWN_BY_APPKIT = "^" CONTROLS "(SailList|SystemMenu|Drawing)[.]swift$"
@@ -223,8 +228,7 @@ BEGIN {
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
   SAY["file-lines"] = "A file is at most 800 code lines (lines that are not blank and not only a comment): split it."
-  TOUCH_LOOK = "clients/SailPhone/Sources/SailTouchLook/"
-  SAY["touch"] = "On the phone a row's or a tile's press and every shadow are SailTouchLook's (" TOUCH_LOOK "): a view outside it declares no ButtonStyle and calls no .shadow(."
+  SAY["touch"] = "On the phone a row's or a tile's press and every shadow are SailTouchLook's (" TOUCH_LOOK "): a view outside it declares no ButtonStyle, calls no .shadow( and gives a button no system style (.plain, .borderless, PlainButtonStyle, BorderlessButtonStyle)."
   if (sentence != "") { print SAY[sentence]; exit }
   split("func var let case init deinit subscript class struct enum protocol extension actor typealias associatedtype import static public private internal fileprivate open override mutating nonmutating final convenience required lazy weak unowned package", words, " ")
   for (k in words) ENDS_SIGNATURE[words[k]] = 1
@@ -254,7 +258,9 @@ function start(path) {
   scope_tokens = on["tokens"] && views
   scope_colours = on["colours"] && views
   scope_depth = on["depth"] && views && path !~ SHADOWS
-  scope_motion = on["motion"] && views && path ~ /^clients\/SailApp\//
+  scope_motion = on["motion"] && views && path ~ /^clients\/(SailApp|SailPhone)\//
+  scope_curves = on["curves"] && views && index(path, TOUCH_LOOK) != 1 && path !~ CURVES
+  scope_waits = on["waits"] && views && index(path, CONTROLS) != 1 && index(path, TOUCH_LOOK) != 1
   outside = views && index(path, CONTROLS) != 1
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
@@ -269,8 +275,10 @@ function start(path) {
   scope_heights = on["sizes"] && swift && path ~ SCREENS
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  scope_touch = on["touch"] && swift && path ~ /^clients\/SailPhone\/Sources\// && index(path, TOUCH_LOOK) != 1
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch
+  phone = swift && path ~ /^clients\/SailPhone\/Sources\// && index(path, TOUCH_LOOK) != 1
+  scope_touch = on["touch"] && phone
+  scope_haptics = on["haptics"] && phone
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch || scope_curves || scope_waits || scope_haptics
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
   tipping = 0; swiftui = 0; tstate = 0; tnamed = 0; tangle = 0; tstack_sp = 0; tprev = ""
@@ -665,6 +673,33 @@ function motion(code,    rest, name, value) {
   }
 }
 
+# A curve or a spring named: SwiftUI's after a dot or Animation's own, a timing curve made, and Core
+# Animation's and UIKit's. .linear is one when it is called, when it is Animation's, or on a line
+# that names an animation or a transition: a filter's, a gradient's and a kit curve's are none.
+function curves(code,    rest, at, called) {
+  each(code, "(Animation)?[.](easeIn|easeOut|easeInOut|easeInEaseOut|snappy|smooth|bouncy|spring|interpolatingSpring|interactiveSpring)([^A-Za-z0-9_]|$)", "curves")
+  each(code, "(Animation)?[.]timingCurve[ \t]*[(]", "curves")
+  each(code, "(^|[^A-Za-z0-9_])((CAMediaTimingFunction|UIViewPropertyAnimator)([.]init)?[ \t]*[(]|CASpringAnimation|UISpringTimingParameters|UIView[.]animate[A-Za-z]*[ \t]*[(])", "curves")
+  rest = code
+  while (match(rest, /(Animation)?[.]linear/)) {
+    at = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    if (rest ~ /^[A-Za-z0-9_]/) continue
+    called = rest ~ /^[ \t]*[(]/
+    if (called || at ~ /^A/ || code ~ /[aA]nimat|[tT]ransition/) finding("curves", FNR, (at ~ /^A/ ? at : "linear") (called ? "(" : ""))
+  }
+}
+
+# The system's own marks of a wait: its progress view and indicators, and a redacted placeholder.
+function waits(code) {
+  each(code, "(^|[^A-Za-z0-9_])(ProgressView|UIActivityIndicatorView|NSProgressIndicator)([^A-Za-z0-9_]|$)|[.]redacted[ \t]*[(]", "waits")
+}
+
+# A feedback generator named, or SwiftUI's .sensoryFeedback( modifier.
+function haptics(code) {
+  each(code, "(^|[^A-Za-z0-9_])UI(Impact|Notification|Selection)?FeedbackGenerator([^A-Za-z0-9_]|$)|[.]sensoryFeedback[ \t]*[(]", "haptics")
+}
+
 # The value given to each name that says corner, radius or rounding (a shadow's and a blur's are
 # not corners), to the end of its argument: a finding when it holds a number other than 0 and is
 # neither a step of Look.Corner nor a named radius, alone or with one offset added or taken; an
@@ -808,7 +843,8 @@ function touch_pop_brace() {
 }
 
 # On the phone outside SailTouchLook: no type or extension conforming to ButtonStyle or
-# PrimitiveButtonStyle, and no SwiftUI .shadow( modifier.
+# PrimitiveButtonStyle, no SwiftUI .shadow( modifier, and no system style given to a button:
+# .buttonStyle(.plain) or (.borderless), or PlainButtonStyle or BorderlessButtonStyle named.
 function touch(code,    j, L, c, k, w) {
   if (tstate != 0 || code ~ /[(){}]|[.][ \t]*$|(^|[^A-Za-z0-9_.`])(struct|class|enum|actor|protocol|extension)([^A-Za-z0-9_]|$)/) {
     L = length(code); j = 1
@@ -875,6 +911,7 @@ function touch(code,    j, L, c, k, w) {
     tprev = ""
   }
   each(code, "[.]shadow[ \t]*[(]", "touch")
+  each(code, "[.]buttonStyle[ \t]*[(][ \t]*[.](plain|borderless)([^A-Za-z0-9_]|$)|(^|[^A-Za-z0-9_])(Plain|Borderless)ButtonStyle([^A-Za-z0-9_]|$)", "touch")
 }
 
 function declared(word) {
@@ -976,6 +1013,8 @@ FNR == 1 {
   if (scope_colours) colours(code)
   if (scope_depth) shadows(code)
   if (scope_motion) motion(code)
+  if (scope_curves) curves(code)
+  if (scope_waits) waits(code)
   if (scope_type) type(code)
   if (scope_spacing) measured(code, SPACES, "spacing", 0)
   if (scope_heights) measured(code, HEIGHTS, "sizes", 1)
@@ -985,6 +1024,7 @@ FNR == 1 {
   if (scope_kit && code ~ /(^|[ \t])import[ \t]+SwiftUI([ \t;]|$)/) swiftui = 1
   if (scope_kit && swiftui) kit(code)
   if (scope_touch) touch(code)
+  if (scope_haptics) haptics(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }
 
