@@ -267,7 +267,7 @@ actor GoldenDesk: Transport {
 }
 
 /// The steps every run shares, on the desk and on the window: a route answered by a golden, held, let go or failed by a proxy; the
-/// window's size; a button clicked as a person clicks it; a sheet answered; the window or the screen shot in both looks. And how the
+/// window's size; a button pressed; a sheet answered; the window or the screen shot in both looks. And how the
 /// drive clicks, waits and shoots.
 extension Driver {
     func performDesk(_ step: Step) async -> (Bool, String)? {
@@ -339,8 +339,8 @@ extension Driver {
         return (reached, "the window is \(now.width) × \(now.height)" + short + (reached ? "" : "; the least each part asks: " + least + "; " + screen))
     }
 
-    /// Clicks, as a person does, the button titled `title` shown in the window's content; a sidebar head's `+`, shown only under
-    /// the pointer, with the pointer put over its row first.
+    /// Presses the button titled `title` shown in the window's content (``press(_:named:within:)``); a sidebar head's `+`, shown
+    /// only under the pointer, with the pointer put over its row first.
     private func clickButton(_ title: String) async -> (Bool, String) {
         guard let content = shell.window.contentView else { return (false, "the window has no content") }
         content.layoutSubtreeIfNeeded()
@@ -349,7 +349,7 @@ extension Driver {
         row.map { Hover.put(over: $0, true) }
         defer { row.map { Hover.put(over: $0, false) } }
         if let button = titled.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
-            return await click(button) ? (true, "clicked \(title)") : (false, "\(title) could not be clicked")
+            return await press(button, named: title)
         }
         return pressEmpty(title, in: content)
     }

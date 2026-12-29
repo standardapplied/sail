@@ -6,7 +6,7 @@ import SailLook
 import SailShell
 
 /// The drive's steps on a channel's Environment: what its page says, or the template's edit session standing in its place; the
-/// Change Environment sheet typed into and clicked as a person does and read as facts; and the template's actions, sheets and
+/// Change Environment sheet typed into as a person types, its buttons pressed and a size clicked, and read as facts; and the template's actions, sheets and
 /// terminal.
 extension Driver {
     func performEnvironment(_ step: Step) async -> (Bool, String)? {
@@ -25,6 +25,7 @@ extension Driver {
         }
         if let title = step.environmentSheetClick {
             guard let up = sheet(), let content = up.contentView, let found = Self.target(title, in: content, rows: up.rows) else { return (false, "Change Environment shows no \(title)") }
+            if let button = found.view as? NSButton { return await press(button, named: title) }
             guard await click(found.view, at: found.point) else { return (false, "\(title) could not be clicked") }
             return (true, "clicked \(title)")
         }
@@ -54,7 +55,7 @@ extension Driver {
     }
 }
 
-/// The template's steps: its actions clicked where they stand, its sheets read, typed into and clicked, and its terminal.
+/// The template's steps: its actions pressed where they stand, its sheets read, typed into and pressed, and its terminal.
 extension Driver {
     private func performTemplate(_ step: Step) async -> (Bool, String)? {
         let pane = shell.channels.environment, edit = pane.edit
@@ -67,8 +68,7 @@ extension Driver {
             guard let button = found() else { return pressEmpty(title, in: pane) }
             // As a person scrolls to what they press: the page may hold its build card's Build Again under its fold.
             button.scrollToVisible(button.bounds.insetBy(dx: -Look.Space.s, dy: -Look.Space.s))
-            let clicked = await clickWhenReached { (button, NSPoint(x: button.bounds.midX, y: button.bounds.midY)) }
-            return (clicked, clicked ? "clicked \(title)" : "\(title) could not be reached")
+            return await press(button, named: title)
         }
         if let wanted = step.defaultAgentMenu {
             pane.layoutSubtreeIfNeeded()
@@ -103,8 +103,8 @@ extension Driver {
             return (typed.0, typed.1 + "; " + Self.facts(of: up).joined(separator: ", "))
         }
         if let title = step.templateSheetClick {
-            guard let up = asking(), let button = [up.confirm, up.cancel].first(where: { $0.title == title }), await click(button) else { return (false, "no sheet of the template's shows \(title)") }
-            return (true, "clicked \(title)")
+            guard let up = asking(), let button = [up.confirm, up.cancel].first(where: { $0.title == title }) else { return (false, "no sheet of the template's shows \(title)") }
+            return await press(button, named: title)
         }
         let terminal = { edit.terminal?.pane }
         if let text = step.templateTerminalPrints {

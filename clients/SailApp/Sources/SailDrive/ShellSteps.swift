@@ -34,6 +34,7 @@ extension Driver {
             return await press(id, within: step.seconds ?? 5)
         }
         if let id = step.axClick {
+            if Self.pressedByAxClick(id) { return await pressButton(id, within: step.seconds ?? 5) }
             guard let (content, point) = await middle(of: id, within: step.seconds ?? 5, across: step.across ?? 0.5) else { return (false, "no control \(id) is shown") }
             let at = "\(Int(point.x)), \(Int(point.y)) of \(Int(content.bounds.width)) by \(Int(content.bounds.height))"
             return (await click(content, at: point), "clicked \(id) at \(at); the window shows \(placeSaid)")

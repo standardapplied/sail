@@ -75,7 +75,7 @@ struct Step: Decodable {
     var axPress: String?
     /// The control whose accessibility identifier this is clicked as a person clicks it, at the middle of its frame, once a window
     /// shown holds it within `seconds` (5 by default), the main one or a kit menu's box (a menu row by its id): the click goes where
-    /// that window's hit test sends it.
+    /// that window's hit test sends it. An ordinary button of the main window is pressed instead (``Driver/pressedByAxClick(_:)``).
     var axClick: String?
     /// The menu trigger whose accessibility identifier is `[0]` opened by a real click and put away `[1]` times over, each put away
     /// in turn by a click on the trigger and by Esc, the next click coming 0 to 150 ms after (spread over the times): every click
@@ -262,8 +262,8 @@ struct Step: Decodable {
     var window: [Double]?
     /// The window's frame made the least it takes (`ShellApp.least`), its top left kept.
     var leastWindow: Bool?
-    /// The button of this title shown in the window clicked with a real mouse-down and mouse-up
-    /// ("Create", "Cancel", "Continue").
+    /// The button of this title shown in the window pressed ("Create", "Cancel", "Continue"), as every step here that says a
+    /// button is pressed does it (``Driver/press(_:named:within:)``): one hidden, off, in flight or covered fails the step.
     var clickButton: String?
     /// Who holds the keys among the open thread's parts, within `seconds`: "tree", "file", "composer", "terminal" or "neither".
     var threadKeysIn: String?
@@ -369,9 +369,9 @@ struct Step: Decodable {
     /// The file open stands "beside" the tree (both shown, side by side, its title without Show Files) or "over" it (its title
     /// with Show Files), within `seconds` (5 by default); either way its title shows Close.
     var fileStands: String?
-    /// The file's Show Files clicked: the tree comes forward, the file kept behind it.
+    /// The file's Show Files pressed: the tree comes forward, the file kept behind it.
     var fileShowBehind: Bool?
-    /// The file's Close (×) clicked: it closes, within `seconds` (5 by default).
+    /// The file's Close (×) pressed: it closes, within `seconds` (5 by default).
     var fileCloseClick: Bool?
     /// A file of this Mac called so dropped on the terminal shown as AppKit hands a drop to it, not waited on to land.
     var terminalDropUnlanded: String?
@@ -394,7 +394,7 @@ struct Step: Decodable {
     var filesChosen: String?
     /// The tree's head names the folder it shows so, within `seconds` (10 by default).
     var filesHeadSays: String?
-    /// The tree's head's Up One Level clicked: the tree shows another folder within `seconds` (10 by default).
+    /// The tree's head's Up One Level pressed: the tree shows another folder within `seconds` (10 by default).
     var filesUpClick: Bool?
     /// The Window menu lists these terminals, within `seconds` (5 by default).
     var windowMenuTerminals: [String]?
@@ -579,7 +579,7 @@ struct Step: Decodable {
     var wireAnswers: WireAnswer?
     /// The open thread says these, line by line (``ThreadPane/said``), within `seconds`.
     var threadSays: [String]?
-    /// The newest button of this title in the thread pane clicked, or "steps" its folded work's line.
+    /// The newest button of this title in the thread pane pressed, or "steps" its folded work's line clicked.
     var threadClick: String?
     /// The thread pane's composer takes the keys.
     var threadFocus: Bool?
@@ -595,7 +595,7 @@ struct Step: Decodable {
     var threadWarns: Bool?
     /// New Channel's name field clicked and this typed into it, in place of what it held.
     var newChannelType: String?
-    /// The button of this title on New Channel clicked.
+    /// The button of this title on New Channel pressed.
     var newChannelClick: String?
     /// New Channel says each of these facts within `seconds`: "Create on" or "Create off", "Creating", "the name <name>", "the name
     /// off", "says <words>" for what is said under the name, "help <words>"; "closed" once it is not up.
@@ -604,7 +604,7 @@ struct Step: Decodable {
     var addPeopleOpen: Bool?
     /// Add People's filter clicked and this typed into it, in place of what it held.
     var addPeopleType: String?
-    /// The button of this title on Add People clicked: Add, Cancel, or Try Again in its list's place.
+    /// The button of this title on Add People pressed: Add, Cancel, or Try Again in its list's place.
     var addPeopleClick: String?
     /// Add People says each of these facts within `seconds`: "Add on" or "Add off", "Adding", "the filter <words>", "the filter
     /// off", "reading", "lists <names, in order>", "chosen <name>", "states <words>" for what its list's place says in place of
@@ -620,7 +620,7 @@ struct Step: Decodable {
     var threadOpens: String?
     /// The tab of the pane beside the conversation clicked: `terminal` or `files`.
     var threadTab: String?
-    /// The pane beside the conversation closed by a click on its header's `close`, or `back` where it took the conversation's place.
+    /// The pane beside the conversation closed by a press of its header's `close`, or `back` where it took the conversation's place.
     var threadSideClose: String?
     /// The pane beside the conversation is this within `seconds`: `closed`, or where it stands and what it holds (`beside
     /// terminal`, `in place files`).
@@ -686,13 +686,13 @@ struct Step: Decodable {
     /// Change Environment's field named as New Project's are (`url N`, `path N`, `cores`, `memory`, `disk`) clicked and the second
     /// typed into it, in place of what it held.
     var environmentSheetType: [String]?
-    /// The button, link or size of this title on Change Environment clicked.
+    /// The button or link of this title on Change Environment pressed, or the size of this name clicked.
     var environmentSheetClick: String?
     /// Change Environment says each of these facts within `seconds`: its title, "<primary> on" or "<primary> off", the size, `url N
     /// <address>`, `path N <folder>`, `path N refused <words>`, "warning <title>" or "refused <title>" over the foot, "Start Over
     /// offered", "Saving" or "Setting Up"; "closed" once it is not up.
     var environmentSheetIs: [String]?
-    /// The button of this title in the Environment clicked where it stands, scrolled into view first: the Template section's
+    /// The button of this title in the Environment pressed where it stands, scrolled into view first: the Template section's
     /// action, its build card's Build Again, the edit session's Save, Discard and Start, or what it offers in its terminal's place.
     var templateClick: String?
     /// The Environment's default agent's button clicked where it stands, scrolled into view first, opens its menu, whose rows say
@@ -707,7 +707,7 @@ struct Step: Decodable {
     var templateSheetIs: [String]?
     /// Save Template's note clicked and this typed into it, in place of what it held.
     var templateSheetType: String?
-    /// The button of this title on the template's sheet clicked; the sheet may stay.
+    /// The button of this title on the template's sheet pressed; the sheet may stay.
     var templateSheetClick: String?
     /// The template's terminal attached to its session on the runner, which then prints this: the terminal shows it.
     var templateTerminalPrints: String?
@@ -723,11 +723,11 @@ struct Step: Decodable {
     var cardOffers: [String]?
     /// The card of the first title has the item of the second chosen in its menu, as a click on it chooses it.
     var cardDoes: [String]?
-    /// The button of the second title under the card of the first clicked.
+    /// The button of the second title under the card of the first pressed.
     var cardNoteClick: [String]?
     /// The card of this title clicked.
     var chooseCard: String?
-    /// The Show More at the foot of the board's column of this name clicked.
+    /// The Show More at the foot of the board's column of this name pressed.
     var boardMore: String?
     /// The menu of the card of the first title opened as a person opens it, by the second (`ellipsis`: a click on its ⋯, the
     /// pointer over the card; `right-click`), and its item of the third chosen once AppKit tracks it.

@@ -6,7 +6,7 @@ import SailShell
 
 /// The drive's steps on a file standing beside the Files' tree, wherever the Files show (beside a terminal of this Mac, beside a
 /// Cloud terminal, beside a thread's conversation), each through the app's own event path: Show Files, Close and Up One Level
-/// clicked as a person clicks them, the file's divider dragged as the pointer drags it, a drag of this Mac's files let go at a
+/// pressed, the file's divider dragged as the pointer drags it, a drag of this Mac's files let go at a
 /// point of the column and handed to the view AppKit finds there; and what came of it read where a person sees it.
 extension Driver {
     func performFilesBeside(_ step: Step) async -> (Bool, String)? {
@@ -24,15 +24,17 @@ extension Driver {
         }
         if step.fileShowBehind == true {
             guard let button = standing()?.showBehind, !button.isHiddenOrHasHiddenAncestor else { return (false, "the file's title offers no Show Files") }
-            guard await click(button) else { return (false, "no click could be made on Show Files") }
+            let pressed = await press(button, named: "Show Files")
+            guard pressed.0 else { return pressed }
             let tree = await waitUntil(step.seconds ?? 5) { self.filesShown != nil && standing() == nil }
-            return (tree, tree ? "the tree came forward, the file kept behind it" : "the tree stayed behind the file")
+            return (tree, "\(pressed.1); " + (tree ? "the tree came forward, the file kept behind it" : "the tree stayed behind the file"))
         }
         if step.fileCloseClick == true {
             guard let close = standing()?.close, !close.isHiddenOrHasHiddenAncestor else { return (false, "the file shows no Close") }
-            guard await click(close) else { return (false, "no click could be made on Close") }
+            let pressed = await press(close, named: "Close")
+            guard pressed.0 else { return pressed }
             let gone = await waitUntil(step.seconds ?? 5) { self.filesHere?.filePaneShown == nil }
-            return (gone, gone ? "the file closed" : "the file stayed open")
+            return (gone, "\(pressed.1); " + (gone ? "the file closed" : "the file stayed open"))
         }
         if let wanted = step.filesToastsSay {
             let said = { self.filesHere?.toastsSaid ?? [] }
@@ -79,9 +81,10 @@ extension Driver {
         if step.filesUpClick == true {
             guard let up = filesShown?.head.up, up.isEnabled, !up.isHiddenOrHasHiddenAncestor else { return (false, "the tree's head offers no Up One Level") }
             let before = filesShown?.root
-            guard await click(up) else { return (false, "no click could be made on Up One Level") }
+            let pressed = await press(up, named: "Up One Level")
+            guard pressed.0 else { return pressed }
             let moved = await waitUntil(step.seconds ?? 10) { self.filesShown?.root != before }
-            return (moved, "the tree shows \(filesShown?.root ?? "nothing"), from \(before ?? "nothing")")
+            return (moved, "\(pressed.1); the tree shows \(filesShown?.root ?? "nothing"), from \(before ?? "nothing")")
         }
         return nil
     }

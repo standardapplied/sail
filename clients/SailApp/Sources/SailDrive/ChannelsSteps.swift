@@ -12,7 +12,7 @@ extension Driver {
     /// The channels run's steps: the channels' stream written with recorded frames, and ended, as
     /// ``GoldenDesk`` serves it, and other routes answered by other recorded examples; what the
     /// Channels section says of its channels, its threads, its connection and the open thread; a
-    /// thread chosen and a button of the thread clicked; and its columns at a size.
+    /// thread chosen and a button of the thread pressed; and its columns at a size.
     func performChannels(_ step: Step) async -> (Bool, String)? {
         let view = shell.channels
         if let frames = step.streamFrames {
@@ -113,7 +113,7 @@ extension Driver {
         return nil
     }
 
-    /// The thread pane's steps: a route answered by another recorded example, what the pane says, a button of it clicked, its composer
+    /// The thread pane's steps: a route answered by another recorded example, what the pane says, a button of it pressed, its composer
     /// given the keys, the banner over its rows; and the channels' session ended, after which nothing more of theirs is written.
     private func performThread(_ step: Step) async -> (Bool, String)? {
         let view = shell.channels
@@ -134,8 +134,8 @@ extension Driver {
             guard await waitUntil(step.seconds ?? 10, { view.pane.clickable(title) != nil }), let target = view.pane.clickable(title) else {
                 return (false, "the thread shows no \(title): \(view.pane.said)")
             }
-            let point = NSPoint(x: target.bounds.midX, y: target.bounds.midY)
-            return (await click(target, at: point), "clicked \(title) in the thread")
+            if let button = target as? NSButton { return await press(button, named: "\(title) in the thread") }
+            return (await click(target), "clicked \(title) in the thread")
         }
         if step.channelsSessionEnds == true {
             do {
@@ -172,7 +172,7 @@ extension Driver {
     }
 
     /// The board's steps: the channel's view chosen on its header's switch, what the board says, what a card's menu offers and an
-    /// item of it chosen as a click on it chooses it, a button under a card clicked, a card clicked, and the open thread's task chip.
+    /// item of it chosen as a click on it chooses it, a button under a card pressed, a card clicked, and the open thread's task chip.
     private func performBoard(_ step: Step) async -> (Bool, String)? {
         let view = shell.channels, board = view.board.board
         let tile = { (title: String) in board.columns.lazy.flatMap(\.tiles).first { $0.facts.card.title == title } }
@@ -200,7 +200,7 @@ extension Driver {
             view.layoutSubtreeIfNeeded()
             let button = { tile(title)?.note?.action.flatMap { $0.title == words ? $0 : nil } }
             guard await waitUntil(step.seconds ?? 10, { button() != nil }), let target = button() else { return (false, "no card \(title) says \(words) under it") }
-            return (await click(target), "clicked \(words) under \(title)")
+            return await press(target, named: "\(words) under \(title)")
         }
         if let title = step.chooseCard {
             view.layoutSubtreeIfNeeded()
@@ -211,7 +211,7 @@ extension Driver {
             view.layoutSubtreeIfNeeded()
             let more = { board.columns.first { $0.facts.title == name }.flatMap { $0.more.isHidden ? nil : $0.more } }
             guard await waitUntil(step.seconds ?? 10, { more() != nil }), let button = more() else { return (false, "the column \(name) shows no Show more: \(board.said)") }
-            return (await click(button), "clicked Show more in \(name)")
+            return await press(button, named: "Show more in \(name)")
         }
         if let asked = step.cardMenu, asked.count == 3 {
             return await openCardMenu(on: asked[0], by: asked[1], choosing: asked[2], within: step.seconds ?? 10)
@@ -389,7 +389,7 @@ extension Driver {
         return true
     }
 
-    /// New Channel's steps: its name typed as a person types it, a button of it clicked, and what it says read as facts.
+    /// New Channel's steps: its name typed as a person types it, a button of it pressed, and what it says read as facts.
     private func performNewChannel(_ step: Step) async -> (Bool, String)? {
         let asking = { self.shell.channels.newChannel.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
         if let name = step.newChannelType {
@@ -405,10 +405,10 @@ extension Driver {
             return (typed, "the name holds '\(field.stringValue)'; " + Self.facts(of: up).joined(separator: ", "))
         }
         if let title = step.newChannelClick {
-            guard let up = asking(), let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }), await click(button) else {
+            guard let up = asking(), let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }) else {
                 return (false, "New channel shows no \(title)")
             }
-            return (true, "clicked \(title)")
+            return await press(button, named: title)
         }
         if let wanted = step.newChannelIs {
             let facts = { asking().map(Self.facts) ?? ["closed"] }
@@ -429,7 +429,7 @@ extension Driver {
         return facts
     }
 
-    /// Add People's steps: opened from the members' list by clicks, its filter typed as a person types it, a button of it clicked,
+    /// Add People's steps: opened from the members' list by clicks, its filter typed as a person types it, a button of it pressed,
     /// what it says read as facts, and the members' count on their button.
     private func performAddPeople(_ step: Step) async -> (Bool, String)? {
         let view = shell.channels
@@ -460,10 +460,10 @@ extension Driver {
                 let pressed = ShellIDs.element(SailControls.Kit.EmptyAction.identifier, in: state)?.accessibilityPerformPress?() == true
                 return (pressed, pressed ? "pressed \(title)" : "\(title) could not be pressed")
             }
-            guard let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }), await click(button) else {
+            guard let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }) else {
                 return (false, "Add people shows no \(title)")
             }
-            return (true, "clicked \(title)")
+            return await press(button, named: title)
         }
         if let wanted = step.addPeopleIs {
             let facts = { asking().map(Self.facts) ?? ["closed"] }
@@ -631,7 +631,7 @@ extension Driver {
     }
 
     /// The steps on the open thread's Files and Terminal: a drawer opened or closed by a click on its button in the band
-    /// (`threadOpens`), or brought into sight by one where it does not show (`threadTab`), and closed by a click on its header's
+    /// (`threadOpens`), or brought into sight by one where it does not show (`threadTab`), and closed by a press of its header's
     /// Close or Back, and how the drawers stand then; the band's buttons as they stand; the window made wide enough for a drawer to
     /// stand beside the conversation; what the newest drawer says in its place, and the terminal attached to its session on the
     /// runner's door and what it shows.
@@ -660,9 +660,10 @@ extension Driver {
             }
             guard let button, !button.isHiddenOrHasHiddenAncestor else { return (false, "the newest drawer shows no \(way): the drawers are \(Self.side(pane))") }
             let was = Self.side(pane)
-            guard await click(button) else { return (false, "the drawer's \(way) could not be clicked") }
+            let pressed = await press(button, named: "the drawer's \(way)")
+            guard pressed.0 else { return pressed }
             let closed = await waitUntil(step.seconds ?? 5) { Self.side(pane) != was }
-            return (closed, "clicked \(way); the drawers are \(Self.side(pane))")
+            return (closed, "\(pressed.1); the drawers are \(Self.side(pane))")
         }
         if let wanted = step.threadSideIs {
             let says = await waitUntil(step.seconds ?? 5) { Self.side(pane) == wanted }
