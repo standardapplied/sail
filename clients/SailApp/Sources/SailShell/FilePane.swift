@@ -590,9 +590,13 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         numbers.at
     }
 
+    /// How many times ``caretLine`` walked the text, for the tests.
+    private(set) var caretLinesCounted = 0
+
     /// The 1-based line the caret is on, counted by the text's own line ranges: walking a large
     /// file's characters through Swift took seconds.
     var caretLine: Int {
+        caretLinesCounted += 1
         let text = editor.textStorage?.mutableString ?? NSMutableString(), at = min(editor.selectedRange().location, text.length)
         var line = 1, index = 0
         while index < text.length {

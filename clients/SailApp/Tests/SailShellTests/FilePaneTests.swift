@@ -704,19 +704,18 @@ import Testing
         try ThreadFilesTests.answer("Cancel", in: bench)
     }
 
-    /// What the drive reads of the pane while it times a load costs nothing in the file's size:
-    /// two thousand reads with a 4 MB file open and the caret at its end take far less than one
-    /// pass over the text would take each.
+    /// What the drive reads of the pane while it times a load does no work in the file's size: with
+    /// a 4 MB file open and the caret at its end, the text is bridged from the view's storage, not
+    /// copied, and the caret's line, a walk over every line before it, is counted only when asked.
     @Test func theDrivesViewOfThePaneCostsNothingInTheFilesSize() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Self.large)
         #expect(await Support.until(30) { pane.editor.isEditable })
         pane.editor.setSelectedRange(NSRange(location: (pane.editor.string as NSString).length, length: 0))
-        let clock = ContinuousClock(), began = clock.now
-        for _ in 0 ..< 2000 {
-            _ = try #require(bench.stage.paneShown)
-        }
-        let took = clock.now - began
-        #expect(took < .milliseconds(200), "2,000 reads took \(took): something in them walks the file")
+        let counted = pane.caretLinesCounted
+        let shown = try #require(bench.stage.paneShown)
+        #expect(pane.caretLinesCounted == counted, "reading the pane counted the caret's line")
+        #expect(!shown.text.isContiguousUTF8, "reading the pane copied the file's text")
+        #expect(shown.caretLine == 40_001 && pane.caretLinesCounted == counted + 1, "asked, the line is counted, once")
     }
 
     /// The terminal's card hides a told sentence by its telling, not by its words: the same sentence told again keeps its own ten
