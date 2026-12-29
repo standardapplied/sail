@@ -5,8 +5,9 @@ import SwiftUI
 
 /// A kit menu or popover floating over its window (DESIGN-SYSTEM.md section 5, Menu and Popover): the app's one floating box
 /// (``Popover``, `raised` under a `line-2` edge at a floating thing's corner with the floating shadow) holding a SwiftUI view, placed
-/// by ``MenuPlacement`` against its trigger, coming in over `Look.Timing.menuIn` on the mechanical curve as it grows from 0.97 at the
-/// corner nearest its trigger, and going over `Look.Timing.menuOut`, linear; where motion is reduced it only fades. While it shows
+/// by ``MenuPlacement`` against its trigger, coming in over `Look.Timing.menuIn` (a submenu over `Look.Timing.submenuIn`) on the
+/// mechanical curve as it grows from 0.97 at the corner nearest its trigger (``Popover/appear(from:over:)``), and going over
+/// `Look.Timing.menuOut`, linear; where motion is reduced it only fades. While it shows
 /// its keys view holds the window's keys, and its box takes none: a click in it acts at once; a click outside it closes it and goes
 /// no further.
 @MainActor
@@ -104,7 +105,7 @@ final class Floating {
         let placed = MenuPlacement(size: size, trigger: trigger, kind, window: CGRect(origin: .zero, size: content.bounds.size), rightToLeft: content.userInterfaceLayoutDirection == .rightToLeft)
         let inWindow = MenuPresenter.downward(placed.frame, in: content)
         popover.open(over: window, anchor: anchor, at: window.convertToScreen(content.convert(inWindow, to: nil)), withKeys: byKeys)
-        appear(from: placed.corner)
+        if case .submenu = kind { popover.appear(from: placed.corner, over: Look.Timing.submenuIn) } else { popover.appear(from: placed.corner) }
     }
 
     /// The box on screen, for a submenu placed beside it.
@@ -120,7 +121,7 @@ final class Floating {
         let duration = Look.Timing.menuOut
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            context.timingFunction = Motion.linear
             popover.panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated { self?.gone() }
@@ -140,31 +141,6 @@ final class Floating {
         popover.panel.alphaValue = 1
         closing = false
         onClose()
-    }
-
-    private func appear(from corner: MenuPlacement.Corner) {
-        guard let layer = popover.panel.contentView?.layer else { return }
-        let box = popover.box.frame
-        let point = CGPoint(
-            x: corner == .topLeft || corner == .bottomLeft ? box.minX : box.maxX, y: corner == .topLeft || corner == .topRight ? box.maxY : box.minY
-        )
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        let group = CAAnimationGroup()
-        group.animations = [fade]
-        if !Motion.shared.reduced {
-            let grow = CABasicAnimation(keyPath: "transform")
-            var from = CATransform3DMakeTranslation(point.x, point.y, 0)
-            from = CATransform3DScale(from, Look.Ease.menuScale, Look.Ease.menuScale, 1)
-            from = CATransform3DTranslate(from, -point.x, -point.y, 0)
-            grow.fromValue = from
-            grow.toValue = CATransform3DIdentity
-            group.animations?.append(grow)
-        }
-        group.duration = Look.Timing.menuIn
-        group.timingFunction = Motion.mechanical
-        layer.add(group, forKey: "appear")
     }
 }
 

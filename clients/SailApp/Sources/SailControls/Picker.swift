@@ -98,6 +98,7 @@ package final class Picker: NSObject {
         guard !isOpen else { return popover.place(box) }
         (anchor as? SailButton)?.held = true
         popover.open(over: window, anchor: anchor, at: box, withKeys: withKeys, takingKeys: takingKeys)
+        popover.appear(from: corner(of: box, by: anchor))
         keys.setAccessibilityElement(takingKeys)
         if takingKeys { NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuOpened")) }
     }
@@ -125,7 +126,7 @@ package final class Picker: NSObject {
 
     private func shut() {
         list.letGo()
-        popover.close()
+        popover.close(fading: true)
         if keys.isAccessibilityElement() {
             NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuClosed"))
             keys.setAccessibilityElement(false)
@@ -188,6 +189,14 @@ package final class Picker: NSObject {
         let leading = fromTheRight ? Double(opener.maxX) - width : Double(opener.minX)
         let y = hung == .over ? Double(opener.maxY) + Self.gap : Double(opener.minY) - Self.gap - height
         return NSRect(x: min(max(leading, Double(within.minX)), Double(within.maxX) - width), y: y, width: width, height: height)
+    }
+
+    /// The corner of `box` (on screen) nearest `anchor`, which it grows from as it opens: its top hung under the anchor, its
+    /// bottom over it, at the edge it shares with the anchor.
+    private func corner(of box: NSRect, by anchor: NSView) -> MenuPlacement.Corner {
+        let opener = anchor.window.map { $0.convertToScreen(anchor.convert(anchor.alignmentRect(forFrame: anchor.bounds), to: nil)) } ?? box
+        let fromTheRight = (anchor.userInterfaceLayoutDirection == .rightToLeft) != trailing, under = box.midY < opener.midY
+        return under ? (fromTheRight ? .topRight : .topLeft) : (fromTheRight ? .bottomRight : .bottomLeft)
     }
 
     /// A key while it holds the keys: Tab never takes them out of it, ← → step the control they

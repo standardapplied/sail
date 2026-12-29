@@ -349,15 +349,15 @@ public final class Tooltip: NSObject {
         show()
     }
 
-    /// Hides it. The pointer leaving it warms the next tooltip to show at once (`warming`); one put
-    /// away by a press, a key, a scroll or its row made over for another does not.
+    /// Hides it, its card fading out over ``Look/Timing/tooltipOut``. The pointer leaving it warms the next tooltip to show at
+    /// once (`warming`); one put away by a press, a key, a scroll or its row made over for another does not.
     public func hide(warming: Bool = true) {
         wake?.invalidate()
         wake = nil
         due = nil
         if isShown {
             if warming { Self.lastHidden = Self.clock() }
-            Self.putAwayPanel()
+            Self.putAwayPanel(fading: true)
         }
         if Self.active === self { Self.release() }
     }
@@ -393,6 +393,7 @@ public final class Tooltip: NSObject {
         )
         placed = place
         let panel = Self.panel ?? Self.madePanel()
+        Self.stay()
         panel.setFrame(place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room), display: true)
         if panel.parent !== window {
             panel.parent?.removeChildWindow(panel)
@@ -437,10 +438,42 @@ public final class Tooltip: NSObject {
         return made
     }
 
-    private static func putAwayPanel() {
+    /// The card's fade out, and which one is under way: a card shown again, or put away at once, ends it.
+    package static let leaveKey = "leave"
+    private static var going = 0
+
+    /// The panel taken away: at once, or `fading`, as its card's fade out ends (``Look/Timing/tooltipOut``, linear), unless the
+    /// card was shown again by then.
+    private static func putAwayPanel(fading: Bool = false) {
         guard let panel else { return }
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+        stay()
+        guard fading, panel.isVisible, let layer = card.layer else {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            return
+        }
+        let mine = going, fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.presentation()?.opacity ?? 1
+        fade.toValue = 0
+        fade.duration = Look.Timing.tooltipOut
+        fade.timingFunction = Motion.linear
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        CATransaction.begin()
+        CATransaction.setCompletionBlock {
+            MainActor.assumeIsolated {
+                if going == mine { putAwayPanel() }
+            }
+        }
+        layer.removeAnimation(forKey: appearKey)
+        layer.add(fade, forKey: leaveKey)
+        CATransaction.commit()
+    }
+
+    /// Any fade out of the card ended where it stands: the card is whole again, and that fade's end takes nothing away.
+    private static func stay() {
+        going += 1
+        card.layer?.removeAnimation(forKey: leaveKey)
     }
 
     /// A window of the app's own stands over `window`: a popover or a panel, as a click opened.
