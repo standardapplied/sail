@@ -111,7 +111,7 @@ public struct ActivityLineView: View {
         case .waiting: StatusGlyphView(glyph: .waiting)
         case .idle: StatusGlyphView(glyph: .ready)
         case .steered:
-            Image(systemName: "arrow.triangle.branch")
+            Image(Symbol.subThreads)
                 .sailSymbol(.s, weight: .medium)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: StatusGlyph.side, height: StatusGlyph.side)
@@ -120,7 +120,7 @@ public struct ActivityLineView: View {
     }
 
     private var chevron: some View {
-        Image(systemName: "chevron.down")
+        Image(Symbol.chevronDown)
             .sailSymbol(.xs, weight: .semibold)
             .foregroundStyle(Color(look.textTertiary))
             .padding(.trailing, Look.Space.s)

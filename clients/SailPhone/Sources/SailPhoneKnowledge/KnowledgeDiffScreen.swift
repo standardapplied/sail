@@ -146,7 +146,7 @@ struct KnowledgeDiffScreen: View {
         if restorable || restoring {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button(KnowledgeWords.restore, systemImage: Symbol.routine.rawValue) { asksRestore = true }
+                    Button(KnowledgeWords.restore, symbol: Symbol.routine) { asksRestore = true }
                         .accessibilityIdentifier("knowledge-restore")
                 } label: {
                     BarSymbol.more.image.busy(restoring, side: TouchBusyMark.bar)

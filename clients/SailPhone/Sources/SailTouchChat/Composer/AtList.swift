@@ -11,7 +11,7 @@ import SwiftUI
 /// words in each title marked as Search marks them. A group being read stands as skeleton rows of its rows' height; one not read says
 /// so in one quiet line and leaves the rest. No line between rows, no box inside the card.
 ///
-/// As tall as what it holds, to ``AtListMeasure/rows`` rows and a half (never past ``AtListMeasure/tallest``), past which it scrolls (the half row says there is more); its
+/// As tall as what it holds, to ``AtListMeasure/shown`` rows and a half (never past ``AtListMeasure/tallest``), past which it scrolls (the half row says there is more); its
 /// height eases as groups arrive or go, at once under Reduce Motion. VoiceOver hears each row as one element, its words then its kind.
 struct AtList: View {
     let people: [MentionCandidate]
@@ -28,7 +28,7 @@ struct AtList: View {
     static let agent = "Agent"
 
     var body: some View {
-        let most = min(row * AtListMeasure.rows, AtListMeasure.tallest)
+        let most = min(row * AtListMeasure.shown, AtListMeasure.tallest)
         ScrollView {
             content
                 .onGeometryChange(for: Double.self) { $0.size.height } action: { measured in fit(measured) }
@@ -128,7 +128,7 @@ struct AtList: View {
     private func thingRow(_ option: ReferenceOption, oneLine: Bool) -> some View {
         Button { pickThing(option) } label: {
             HStack(spacing: Look.Space.m) {
-                Image(systemName: glyph(option).rawValue)
+                Image(glyph(option))
                     .sailSymbol(.l)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: AtListMeasure.lead, height: AtListMeasure.lead)
@@ -189,7 +189,7 @@ enum AtListMeasure {
     static let lead = 28.0
     /// How many members the list shows, a few as of each kind of thing: past them, typing finds the rest.
     static let members = 3
-    static let rows = 7.5
+    static let shown = 7.5
     /// The most it stands at the largest text sizes, where its rows grow and the room over the keyboard does not.
     static let tallest = 340.0
 }

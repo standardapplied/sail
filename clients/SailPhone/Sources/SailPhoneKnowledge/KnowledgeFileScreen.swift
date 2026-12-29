@@ -184,9 +184,9 @@ struct KnowledgeFileScreen: View {
     /// More: what else the person may do to the file.
     private var more: some View {
         Menu {
-            Button(KnowledgeWords.rename, systemImage: Symbol.pencil.rawValue) { renaming = true }
+            Button(KnowledgeWords.rename, symbol: Symbol.pencil) { renaming = true }
                 .accessibilityIdentifier("knowledge-rename-open")
-            Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
+            Button(KnowledgeWords.delete, symbol: Symbol.trash, role: .destructive) { asksDelete = true }
                 .accessibilityIdentifier("knowledge-delete")
         } label: {
             BarSymbol.more.image.busy(deleting, side: TouchBusyMark.bar)

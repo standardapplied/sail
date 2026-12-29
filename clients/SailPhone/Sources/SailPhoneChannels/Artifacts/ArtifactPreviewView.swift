@@ -196,7 +196,7 @@ public struct ArtifactPreviewView: View {
     private func summary(_ preview: ArtifactPreview, kind: String? = nil, @ViewBuilder then: () -> some View) -> some View {
         VStack(spacing: Look.Space.m) {
             if let row = preview.row {
-                Image(systemName: ArtifactGlyph.symbol(row.kind).rawValue)
+                Image(ArtifactGlyph.symbol(row.kind))
                     .sailSymbol(ArtifactPreviewMeasure.glyph)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)
@@ -232,10 +232,10 @@ public struct ArtifactPreviewView: View {
             if let row = preview.row, page != .gone, row.link != nil || row.deletes {
                 Menu {
                     if let link = row.link {
-                        Button(ArtifactWords.copyLink, systemImage: Symbol.link.rawValue) { UIPasteboard.general.url = link }
+                        Button(ArtifactWords.copyLink, symbol: Symbol.link) { UIPasteboard.general.url = link }
                     }
                     if row.deletes {
-                        Button(ArtifactWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { deleting = true }
+                        Button(ArtifactWords.delete, symbol: Symbol.trash, role: .destructive) { deleting = true }
                             .disabled(row.deleting)
                     }
                 } label: { BarSymbol.more.image }

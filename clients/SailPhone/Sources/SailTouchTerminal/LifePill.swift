@@ -39,5 +39,5 @@ struct LifePill: View {
         .accessibilityIdentifier("terminal-line")
     }
 
-    static let height = 32.0
+    static let height = Look.Size.controlRegular
 }

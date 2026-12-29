@@ -90,7 +90,7 @@ struct ThreadListRow: View, Equatable {
         HStack(spacing: Look.Space.s) {
             if line.facts.children > 0 {
                 HStack(spacing: Look.Space.xs / 2) {
-                    Image(systemName: Symbol.subThreads.rawValue).sailSymbol(.xs)
+                    Image(Symbol.subThreads).sailSymbol(.xs)
                     Text("\(line.facts.children)").sailText(.micro)
                 }
             }

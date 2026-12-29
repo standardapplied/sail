@@ -134,7 +134,7 @@ struct TaskPicker: View {
                 if let mark { TaskMark(mark: mark) }
                 Text(title).sailText(.body).foregroundStyle(Color(look.text)).frame(maxWidth: .infinity, alignment: .leading)
                 if chosen {
-                    Image(systemName: Symbol.check.rawValue).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.text))
+                    Image(Symbol.check).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.text))
                 }
             }
             .padding(.horizontal, PickList.inset)

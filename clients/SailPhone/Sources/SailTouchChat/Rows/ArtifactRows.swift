@@ -53,7 +53,7 @@ public struct ArtifactRowContent: View, Equatable {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
-            Image(systemName: ArtifactGlyph.symbol(kind).rawValue)
+            Image(ArtifactGlyph.symbol(kind))
                 .sailSymbol(.l)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: slot)
@@ -154,7 +154,7 @@ private struct RefChip: View {
     var body: some View {
         let opens = ref.opens != .nothing
         let chip = HStack(spacing: Look.Space.xs) {
-            Image(systemName: ArtifactGlyph.symbol(ref.ref.kind).rawValue).sailSymbol(.xs)
+            Image(ArtifactGlyph.symbol(ref.ref.kind)).sailSymbol(.xs)
             Text(ref.words.text).sailText(.small).lineLimit(1).truncationMode(.middle)
         }
         .foregroundStyle(Color(opens ? look.text : look.textSecondary))

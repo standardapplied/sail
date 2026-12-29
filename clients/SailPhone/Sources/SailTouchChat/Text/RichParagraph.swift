@@ -16,7 +16,7 @@ enum RichInline {
         let base = words.ui()
         let ink = UIColor(quiet ? look.textSecondary : look.text)
         let lines = NSMutableParagraphStyle()
-        lines.lineSpacing = 3
+        lines.lineSpacing = TouchMeasure.lineLead
         let out = NSMutableAttributedString()
         func font(_ run: InlineText.Run) -> UIFont {
             run.code ? words.uiCode(strong: run.strong) : words.ui(strong: run.strong, mention: run.mention, emphasis: run.emphasis)

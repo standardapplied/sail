@@ -150,7 +150,7 @@ struct SearchKnowledgeRow: View, Equatable {
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: ChannelRowMeasure.between) {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
-                Image(systemName: line.symbol.rawValue)
+                Image(line.symbol)
                     .sailSymbol(.m)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: slot)
@@ -201,7 +201,7 @@ struct SearchRecentRow: View {
     var body: some View {
         Button(action: search) {
             HStack(spacing: Look.Space.m) {
-                Image(systemName: Symbol.clock.rawValue)
+                Image(Symbol.clock)
                     .sailSymbol(.s, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .frame(width: slot)
@@ -264,7 +264,7 @@ private struct SearchPlace: View {
 
     var body: some View {
         HStack(spacing: Look.Space.xs) {
-            if restricted { Image(systemName: Symbol.lock.rawValue).sailSymbol(.xs, weight: .medium) }
+            if restricted { Image(Symbol.lock).sailSymbol(.xs, weight: .medium) }
             Text(ChannelRow.sign + " " + channel).sailText(.micro).lineLimit(1)
         }
         .foregroundStyle(Color(look.textTertiary))

@@ -33,11 +33,11 @@ struct RunnerEnrollScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if draft.offered.count > 1 { kinds }
+                if offersKinds { kinds }
                 TouchCardGroup(ruleInset: TouchCard.lead) {
                     FormField(label: ConnectorWords.name, text: $draft.name, prompt: draft.kind == .cloud ? "cloud-eu-2" : "Studio MacBook", id: "enroll-name")
                 }
-                .onPage(top: draft.offered.count > 1 ? Look.Space.xl : Look.Space.s)
+                .onPage(top: offersKinds ? Look.Space.xl : Look.Space.s)
                 if draft.offered.count == 1 { PageNote(words: RunnerEnrollDraft.said(draft.kind)) }
                 PagePrimary(words: ConnectorWords.enroll, busy: draft.step == .enrolling, busyWords: ConnectorWords.enrolling, enabled: draft.enrolls, id: "enroll-enroll", action: enroll)
                     .onPage(top: Look.Space.xl)
@@ -71,6 +71,11 @@ struct RunnerEnrollScreen: View {
         .accessibilityIdentifier("enroll-page")
     }
 
+    /// More than one kind of runner may be enrolled here, so the page asks which.
+    private var offersKinds: Bool {
+        draft.offered.count > 1
+    }
+
     private var kinds: some View {
         TouchCardGroup(ruleInset: TouchCard.lead) {
             ForEach(draft.offered, id: \.self) { kind in
@@ -78,7 +83,7 @@ struct RunnerEnrollScreen: View {
                     HStack(spacing: Look.Space.m) {
                         TouchCardRow(RunnerEnrollDraft.title(kind), detail: RunnerEnrollDraft.said(kind))
                         if draft.kind == kind {
-                            Image(systemName: Symbol.check.rawValue)
+                            Image(Symbol.check)
                                 .sailSymbol(.m, weight: .semibold)
                                 .foregroundStyle(Color(look.text))
                                 .padding(.trailing, TouchCard.trail)

@@ -11,7 +11,7 @@ extension UIColor {
 
 /// Lays its children out in rows, wrapping to a new row where one does not fit: a card's buttons on a narrow phone.
 struct FlowLayout: Layout {
-    var spacing = 8.0
+    var spacing = Look.Space.s
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let rows = rows(in: proposal.width ?? .infinity, subviews)

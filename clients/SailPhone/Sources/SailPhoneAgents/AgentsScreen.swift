@@ -322,7 +322,7 @@ public struct RefusalLine: View {
             Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: dismiss) {
-                Image(systemName: Symbol.close.rawValue)
+                Image(Symbol.close)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .touchTarget()

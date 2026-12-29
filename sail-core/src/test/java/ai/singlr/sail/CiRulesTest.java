@@ -88,9 +88,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics symbols sleeps.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics symbols sleeps changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -250,7 +250,14 @@ class CiRulesTest {
                   + " (clients/SailPhone/Sources/SailTouchLook/; sail-plan/DESIGN-SYSTEM.md section"
                   + " 3.7) by meaning, never a generator: no UIImpactFeedbackGenerator,"
                   + " UINotificationFeedbackGenerator, UISelectionFeedbackGenerator,"
-                  + " UIFeedbackGenerator or .sensoryFeedback( outside it."));
+                  + " UIFeedbackGenerator or .sensoryFeedback( outside it."),
+          Map.entry(
+              "symbols",
+              "On the phone a symbol is one of the kit's list (Symbol in"
+                  + " clients/SailKit/Sources/SailDesign/Kit/KitIcon.swift, BarSymbol in"
+                  + " clients/SailPhone/Sources/SailTouchLook/), drawn by the kit's Image(_:),"
+                  + " Label(_:symbol:), Button(_:symbol:) and UIImage(symbol:): no systemName: and"
+                  + " no systemImage: outside it."));
 
   @TempDir Path repo;
 
@@ -1701,6 +1708,80 @@ class CiRulesTest {
   }
 
   @Test
+  void onlySailTouchLookNamesASystemSymbolOnThePhone() throws Exception {
+    var drawn =
+        "Image(systemName: Symbol.check.rawValue)\n"
+            + "Button(\"Discard\", systemImage: \"trash\", role: .destructive) { discard() }\n"
+            + "let image = UIImage(systemName: name, withConfiguration: configuration)\n"
+            + "Image(Symbol.check)\n"
+            + "Label(\"Close\", symbol: .close)\n"
+            + "let said = \"Image(systemName: x)\" // systemImage: y\n";
+    write("clients/SailPhone/Sources/SailTouchLook/TouchSymbol.swift", drawn);
+    write("clients/SailPhone/Tests/SailPhoneTests/SymbolTests.swift", drawn);
+    write(PANE, drawn);
+    write(KIT, drawn);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: symbols.\n"), sh("ci/rules", "run", "symbols"));
+
+    write(PHONE, drawn);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", drawn);
+
+    var refused = sh("ci/rules", "run", "symbols");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of("SailPhoneDemo/Demo.swift", "SailPhoneX/Pane.swift")
+            .flatMap(
+                file ->
+                    Stream.of(
+                            ":1: symbols: systemName:",
+                            ":2: symbols: systemImage:",
+                            ":3: symbols: systemName:")
+                        .map(
+                            found ->
+                                "clients/SailPhone/Sources/"
+                                    + file
+                                    + found
+                                    + ": "
+                                    + SAY.get("symbols")
+                                    + "\n"))
+            .collect(Collectors.joining()),
+        refused.out());
+  }
+
+  @Test
+  void aPhoneScreenTakesItsSizesAndGapsFromTheKit() throws Exception {
+    var measured =
+        "static let markHeight = 22.0\n"
+            + "VStack(alignment: .leading, spacing: 2) {\n"
+            + "static let rowHeight = Look.Size.bar\n"
+            + "HStack(spacing: Look.Space.s) {\n";
+    write("clients/SailPhone/Sources/SailTouchLook/TouchMeasure.swift", measured);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", measured);
+    write("clients/SailPhone/Tests/SailPhoneTests/MeasureTests.swift", measured);
+
+    assertEquals(
+        new Ran(0, "", "ci/rules: held: sizes spacing.\n"),
+        sh("ci/rules", "run", "sizes", "spacing"));
+
+    write(PHONE, measured);
+
+    var refused = sh("ci/rules", "run", "sizes", "spacing");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        PHONE
+            + ":1: sizes: markHeight 22.0: "
+            + SAY.get("sizes")
+            + "\n"
+            + PHONE
+            + ":2: spacing: spacing 2: "
+            + SAY.get("spacing")
+            + "\n",
+        refused.out());
+  }
+
+  @Test
   void onlySailTouchLookNamesAFeedbackGeneratorOnThePhone() throws Exception {
     var felt =
         "UIImpactFeedbackGenerator(style: .light).impactOccurred()\n"
@@ -2025,6 +2106,7 @@ class CiRulesTest {
                     "shortcuts (on)",
                     "touch (on)",
                     "haptics (on)",
+                    "symbols (on)",
                     "sleeps (on)",
                     "changes (on)",
                     "comments (not yet on)",

@@ -8,7 +8,7 @@ import SwiftUI
 enum HomeMeasure {
     static let tileWidth = 112.0
     static let tileGap = Look.Space.s
-    static let tileGlyphRow = 22.0
+    static let tileGlyphRow = TouchMeasure.firstLine
     static let headHeight = ThreadRowMeasure.sectionHead
     static let foldTarget = Look.Size.bar
     /// A mark in a one-line row's leading slot: an agent's square.
@@ -50,7 +50,7 @@ struct HomeTileView: View {
     /// The glyph, in ink where the tile wants the person (its ground filled says it too; no dot does, and its name keeps the regular weight).
     private var mark: some View {
         let ink = lit ? Color(look.text) : Color(look.textSecondary)
-        return Image(systemName: Self.symbol(tile).rawValue).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
+        return Image(Self.symbol(tile)).sailSymbol(.xl, weight: .medium).foregroundStyle(ink)
             .frame(height: glyphRow)
     }
 
@@ -101,14 +101,14 @@ struct HomeSectionHead: View {
         HStack(spacing: 0) {
             Button(action: open ?? fold) {
                 HStack(spacing: Look.Space.m) {
-                    Image(systemName: Self.symbol(section).rawValue)
+                    Image(Self.symbol(section))
                         .sailSymbol(.l, weight: .medium)
                         .foregroundStyle(Color(look.textSecondary))
                         .frame(width: slot)
                     HStack(spacing: Look.Space.xs) {
                         Text(HomeWords.title(of: section)).sailText(.labelStrong).foregroundStyle(Color(look.text))
                         if open != nil {
-                            Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                            Image(Symbol.chevronTrailing).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                         }
                     }
                     Spacer(minLength: 0)
@@ -123,7 +123,7 @@ struct HomeSectionHead: View {
             .accessibilityIdentifier("home-section-" + section.rawValue)
             if let add {
                 Button(action: add) {
-                    Image(systemName: Symbol.plus.rawValue)
+                    Image(Symbol.plus)
                         .sailSymbol(.s, weight: .semibold)
                         .foregroundStyle(Color(look.textSecondary))
                         .frame(width: HomeMeasure.foldTarget, height: HomeMeasure.foldTarget)
@@ -135,7 +135,7 @@ struct HomeSectionHead: View {
                 .accessibilityIdentifier("home-add-" + section.rawValue)
             }
             Button(action: fold) {
-                Image(systemName: Symbol.chevronDown.rawValue)
+                Image(Symbol.chevronDown)
                     .sailSymbol(.s, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .rotationEffect(.degrees(folded ? 0 : 180))
@@ -243,7 +243,7 @@ struct HomeArtifactRow: View, Equatable {
 
     var body: some View {
         HomeLine(name: line.title, said: line.title + ", " + line.kindName) {
-            Image(systemName: ArtifactGlyph.symbol(line.kind).rawValue).sailSymbol(.m, weight: .medium).foregroundStyle(Color(look.textSecondary))
+            Image(ArtifactGlyph.symbol(line.kind)).sailSymbol(.m, weight: .medium).foregroundStyle(Color(look.textSecondary))
         } trail: {
             Text(line.kindName).sailText(.small).foregroundStyle(Color(look.textTertiary))
         }
@@ -308,7 +308,7 @@ struct HomeShowAllRow: View {
         Button(action: action) {
             HStack(spacing: Look.Space.xs) {
                 Text(words).sailText(.small.weighted(.medium))
-                Image(systemName: Symbol.chevronDown.rawValue).sailSymbol(.xs, weight: .semibold)
+                Image(Symbol.chevronDown).sailSymbol(.xs, weight: .semibold)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Color(look.textSecondary))

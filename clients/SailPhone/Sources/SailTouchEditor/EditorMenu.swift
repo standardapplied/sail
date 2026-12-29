@@ -73,12 +73,12 @@ public struct EditorMenu: View {
         return Button { pick(row.id) } label: {
             HStack(spacing: Look.Space.m) {
                 if let symbol = row.symbol {
-                    Image(systemName: symbol.rawValue).sailSymbol(.xl).foregroundStyle(ink).frame(width: Look.Size.touchGlyphBox)
+                    Image(symbol).sailSymbol(.xl).foregroundStyle(ink).frame(width: Look.Size.touchGlyphBox)
                 }
                 words(row).foregroundStyle(ink).lineLimit(1)
                 Spacer(minLength: 0)
                 if row.ticked {
-                    Image(systemName: Symbol.check.rawValue).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.text))
+                    Image(Symbol.check).sailSymbol(.m, weight: .semibold).foregroundStyle(Color(look.text))
                 }
             }
             .padding(.horizontal, Look.Space.l)

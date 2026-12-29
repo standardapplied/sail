@@ -86,7 +86,7 @@ public struct WelcomeScreen: View {
     private var controls: some View {
         VStack(spacing: 0) {
             if let banner = welcome.banner {
-                Notice(words: banner, symbol: "info.circle").padding(.bottom, Look.Space.m)
+                Notice(words: banner, symbol: Symbol.info).padding(.bottom, Look.Space.m)
             }
             if welcome.screen != .back, welcome.field != nil, !model.holdsPasskey {
                 entry
@@ -106,7 +106,7 @@ public struct WelcomeScreen: View {
     /// target of its own. On one line where the host fits whole, else the host wrapped and Change under it: never cut short.
     private var serverLine: some View {
         let host = HStack(alignment: .firstTextBaseline, spacing: Look.Space.xs) {
-            Image(systemName: "globe")
+            Image(Symbol.globe)
                 .sailText(.small)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)
@@ -171,7 +171,7 @@ public struct WelcomeScreen: View {
         let said = welcome.said
         let quiet = welcome.cancelled ?? welcome.note?.words
         if !said.isEmpty || quiet != nil {
-            VStack(alignment: alignment, spacing: 2) {
+            VStack(alignment: alignment, spacing: Look.Size.touchLineGap) {
                 if said.isEmpty, let quiet {
                     Text(quiet).foregroundStyle(Color(look.textSecondary))
                 } else {
@@ -252,12 +252,12 @@ enum WelcomeMeasure {
 /// A line of words in a well, with a symbol: the welcome's banner.
 struct Notice: View {
     let words: String
-    let symbol: String
+    let symbol: Symbol
     @Environment(\.look) private var look
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-            Image(systemName: symbol).foregroundStyle(Color(look.textSecondary)).accessibilityHidden(true)
+            Image(symbol).foregroundStyle(Color(look.textSecondary)).accessibilityHidden(true)
             Text(words).sailText(.small).foregroundStyle(Color(look.text)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(Look.Space.m)

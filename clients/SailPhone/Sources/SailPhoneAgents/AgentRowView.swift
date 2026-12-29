@@ -63,7 +63,7 @@ struct AgentRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
             if row.opens, row.offer == nil {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)

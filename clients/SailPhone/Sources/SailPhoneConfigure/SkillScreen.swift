@@ -380,10 +380,10 @@ private struct SkillMore: View {
 
     var body: some View {
         Menu {
-            Button(SkillFormWords.history, systemImage: Symbol.clock.rawValue) { pick(.history) }
+            Button(SkillFormWords.history, symbol: Symbol.clock) { pick(.history) }
                 .accessibilityIdentifier("skill-history")
             if writes {
-                Button(SkillFormWords.deleteSkill, systemImage: Symbol.trash.rawValue, role: .destructive) { pick(.delete) }
+                Button(SkillFormWords.deleteSkill, symbol: Symbol.trash, role: .destructive) { pick(.delete) }
                     .disabled(blocked)
                     .accessibilityIdentifier("skill-delete")
             }

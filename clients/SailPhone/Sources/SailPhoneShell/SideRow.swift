@@ -65,10 +65,10 @@ struct SideRow<Leading: View, Trailing: View>: View {
 
 /// A symbol as a row draws it: the design's own SF Symbol at the rail's size and weight.
 struct RowSymbol: View {
-    let name: String
+    let symbol: Symbol
 
     var body: some View {
-        Image(systemName: name)
+        Image(symbol)
             .sailSymbol(TouchIcon.row, weight: .medium)
             .imageScale(.medium)
     }

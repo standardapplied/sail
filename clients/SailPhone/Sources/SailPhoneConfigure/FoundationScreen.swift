@@ -150,7 +150,7 @@ struct FindField: View {
 
     var body: some View {
         HStack(spacing: Look.Space.s) {
-            Image(systemName: Symbol.lens.rawValue)
+            Image(Symbol.lens)
                 .sailSymbol(.s, weight: .medium)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)
@@ -163,7 +163,7 @@ struct FindField: View {
                 .accessibilityIdentifier("configure-find")
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: Symbol.close.rawValue)
+                    Image(Symbol.close)
                         .font(TouchFont.symbol(points: FindFieldMeasure.cross, weight: .semibold))
                         .foregroundStyle(Color(look.surface))
                         .frame(width: FindFieldMeasure.disc, height: FindFieldMeasure.disc)

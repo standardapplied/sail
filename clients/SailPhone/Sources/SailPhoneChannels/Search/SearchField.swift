@@ -41,7 +41,7 @@ public struct SearchField: View {
         HStack(spacing: Look.Space.s) {
             field
             Button(action: close) {
-                Image(systemName: Symbol.close.rawValue)
+                Image(Symbol.close)
                     .sailSymbol(.xl, weight: .medium)
                     .foregroundStyle(Color(look.text))
                     .frame(width: height, height: height)
@@ -91,7 +91,7 @@ public struct SearchField: View {
     }
 
     private var glass: some View {
-        Image(systemName: Symbol.lens.rawValue)
+        Image(Symbol.lens)
             .sailSymbol(.s, weight: .medium)
             .foregroundStyle(Color(look.textTertiary))
     }
@@ -111,7 +111,7 @@ struct SearchChip: View {
         Button(action: action) {
             HStack(spacing: Look.Space.xs) {
                 Text(words).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(1)
-                Image(systemName: Symbol.close.rawValue).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                Image(Symbol.close).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
             }
             .padding(.horizontal, Look.Space.s)
             .padding(.vertical, Look.Space.xs / 2)
@@ -139,7 +139,7 @@ struct SearchClear: View {
             text = ""
             refocus()
         } label: {
-            Image(systemName: Symbol.close.rawValue)
+            Image(Symbol.close)
                 .font(TouchFont.symbol(points: SearchFieldMeasure.cross, weight: .semibold))
                 .foregroundStyle(Color(look.surface))
                 .frame(width: SearchFieldMeasure.disc, height: SearchFieldMeasure.disc)

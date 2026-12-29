@@ -66,7 +66,7 @@ struct TaskLineView: View {
                     Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(action: dismiss) {
-                        Image(systemName: Symbol.close.rawValue).sailSymbol(.s, weight: .semibold).foregroundStyle(Color(look.textSecondary))
+                        Image(Symbol.close).sailSymbol(.s, weight: .semibold).foregroundStyle(Color(look.textSecondary))
                             .frame(width: Look.Size.bar, height: TaskLineMeasure.height)
                             .contentShape(Rectangle())
                     }
@@ -91,7 +91,7 @@ struct TaskLineView: View {
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .padding(.vertical, typeSize.isAccessibilitySize ? Look.Space.xs : 0)
             Spacer(minLength: 0)
-            Image(systemName: Symbol.chevronTrailing.rawValue)
+            Image(Symbol.chevronTrailing)
                 .sailSymbol(.xs, weight: .semibold)
                 .foregroundStyle(Color(look.textTertiary))
         }

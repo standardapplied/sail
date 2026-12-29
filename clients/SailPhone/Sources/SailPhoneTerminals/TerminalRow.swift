@@ -19,9 +19,9 @@ struct TerminalRow: View {
             LineIconView(icon: row.program.icon, size: TouchIcon.programMark)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: slot, height: TerminalRowMeasure.markHeight)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
                 // At an accessibility size the age goes under the title, which may then take two lines, so neither is cut to nothing.
-                let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Look.Space.s))
+                let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Look.Size.touchLineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Look.Space.s))
                 layout {
                     Text(row.title)
                         .sailText(.label)
@@ -71,7 +71,7 @@ struct AttentionLine: View {
             .lineLimit(1)
             .truncationMode(.tail)
         } else {
-            HStack(spacing: Look.Space.xs + 2) {
+            HStack(spacing: TouchMeasure.markGap) {
                 mark
                 Text(wants.said).sailText(.small).foregroundStyle(ink)
             }
@@ -99,7 +99,7 @@ struct AttentionLine: View {
         case .done:
             LineIconView(icon: .check, size: 14).foregroundStyle(Color(look.textTertiary))
         case .bell:
-            Image(systemName: "bell").sailSymbol(.xs).foregroundStyle(Color(look.textTertiary)).accessibilityHidden(true)
+            Image(Symbol.bell).sailSymbol(.xs).foregroundStyle(Color(look.textTertiary)).accessibilityHidden(true)
         }
     }
 
@@ -149,5 +149,5 @@ struct SandboxHead: View {
 
 /// A terminal row's own measure: its program's mark stands in a box as tall as the title's first line.
 enum TerminalRowMeasure {
-    static let markHeight = 22.0
+    static let markHeight = TouchMeasure.firstLine
 }

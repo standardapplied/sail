@@ -163,7 +163,7 @@ struct AgentTriggerSheet: View {
             Button { nested = .zone } label: {
                 AgentValueRow(title: AgentFormWords.zone) {
                     Text(draft.zone).sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
-                    Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                    Image(Symbol.chevronTrailing).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                 }
             }
             .buttonStyle(.row(.inPlace))
@@ -195,7 +195,7 @@ struct AgentTriggerSheet: View {
             Button { nested = .channel } label: {
                 AgentValueRow(title: AgentFormWords.channel) {
                     Text(channelName).sailText(.body).foregroundStyle(Color(look.text)).lineLimit(1)
-                    Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                    Image(Symbol.chevronTrailing).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                 }
             }
             .buttonStyle(.row(.inPlace))
@@ -205,7 +205,7 @@ struct AgentTriggerSheet: View {
                 Button { nested = .stage } label: {
                     AgentValueRow(title: AgentFormWords.stage) {
                         Text(draft.stage.isEmpty ? AgentFormWords.anyStage : AgentFormWords.stageSaid(draft.stage)).sailText(.body).foregroundStyle(Color(look.text))
-                        Image(systemName: Symbol.chevronTrailing.rawValue).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                        Image(Symbol.chevronTrailing).sailSymbol(TouchCard.chevron, weight: .semibold).foregroundStyle(Color(look.textTertiary))
                     }
                 }
                 .buttonStyle(.row(.inPlace))
@@ -293,7 +293,7 @@ struct AgentCheckRow: View {
             HStack {
                 Text(title).sailText(on ? .labelStrong : .label).foregroundStyle(Color(look.text))
                 Spacer(minLength: 0)
-                Image(systemName: Symbol.check.rawValue)
+                Image(Symbol.check)
                     .sailSymbol(.m, weight: .semibold)
                     .foregroundStyle(Color(look.text))
                     .opacity(on ? 1 : 0)

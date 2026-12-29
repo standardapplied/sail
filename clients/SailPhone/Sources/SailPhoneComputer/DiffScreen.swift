@@ -150,7 +150,7 @@ struct DiffScreen: View {
         } label: {
             HStack(spacing: Look.Space.xs) {
                 Text(pointName(base) ?? DiffWords.lastCommit).sailText(.small.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(1)
-                Image(systemName: Symbol.chevronDown.rawValue).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
+                Image(Symbol.chevronDown).sailSymbol(.xs, weight: .semibold).foregroundStyle(Color(look.textTertiary))
             }
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())

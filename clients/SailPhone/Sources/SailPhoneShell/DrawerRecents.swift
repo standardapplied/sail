@@ -107,7 +107,7 @@ struct DrawerRecentRow: View {
         case .working?:
             StatusGlyphView(glyph: .working, side: DrawerMeasure.mark, seen: seen)
         case .terminal?:
-            Image(systemName: Symbol.terminals.rawValue)
+            Image(Symbol.terminals)
                 .sailSymbol(TouchIcon.row)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: DrawerMeasure.mark, height: DrawerMeasure.mark)

@@ -68,7 +68,7 @@ struct AgentAdvancedPage: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: Symbol.chevronTrailing.rawValue)
+            Image(Symbol.chevronTrailing)
                 .sailSymbol(TouchCard.chevron, weight: .semibold)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)

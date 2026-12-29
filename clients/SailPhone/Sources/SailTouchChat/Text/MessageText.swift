@@ -304,7 +304,7 @@ struct CodeBlock: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? "Copied" : "Copy", symbol: copied ? Symbol.check : Symbol.copy)
                         .labelStyle(.titleAndIcon)
                         .sailText(.small.weighted(.medium))
                         .foregroundStyle(Color(look.textSecondary))

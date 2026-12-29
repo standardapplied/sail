@@ -221,7 +221,7 @@ struct AccountScreen: View {
         if answered.waiting {
             TouchCardGroup {
                 TouchLoader(
-                    rows: Array(repeating: .card, count: AccountWords.skeletonRows), waitsOn: LaunchScreen.waitsOn, said: AccountWords.readingPasskeys
+                    rows: Array(repeating: .card, count: AccountWords.skeletonCount), waitsOn: LaunchScreen.waitsOn, said: AccountWords.readingPasskeys
                 ) { passkeysWaited = true }
             }
         } else {
@@ -248,5 +248,5 @@ enum AccountWords {
     static let email = "Email", signInAgain = "Sign in again", signingIn = "Signing in", tryAgain = "Try again"
     static let noPasskeys = "No passkeys", readingPasskeys = "Reading your passkeys"
     /// How many rows stand for the passkeys while they are read: most people hold one on each of two devices.
-    static let skeletonRows = 2
+    static let skeletonCount = 2
 }

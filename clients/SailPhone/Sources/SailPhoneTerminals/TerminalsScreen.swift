@@ -164,12 +164,12 @@ struct TerminalList: View {
                         .listRowSeparator(.hidden)
                         .opacity(hub.closing.contains(row.id) ? Look.dim : 1)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", symbol: Symbol.close) }
                                 .tint(Color(look.error))
                         }
                         .contextMenu {
-                            Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", systemImage: "pencil") }
-                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", systemImage: "xmark") }
+                            Button { draft = row.given ?? ""; renaming = row } label: { Label("Rename", symbol: Symbol.pencil) }
+                            Button(role: .destructive) { askToClose(row) } label: { Label("Close", symbol: Symbol.close) }
                         }
                 }
             }
@@ -209,7 +209,7 @@ struct NewSessionSheet: View {
         NavigationStack {
             List(computers) { group in
                 Button { choose(group.id) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
                         Text(group.title).sailText(.label).foregroundStyle(Color(look.text)).lineLimit(1)
                         if let channel = group.channelSaid {
                             Text(channel).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1)

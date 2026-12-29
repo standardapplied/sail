@@ -32,8 +32,8 @@ public final class KeyRow: UIInputView, UIInputViewAudioFeedback {
 
     public init() {
         keys = Dictionary(uniqueKeysWithValues: RowKey.allCases.map { ($0, KeyCap(Self.faces[$0] ?? .word("")) )})
-        hide = KeyCap(.symbol("keyboard.chevron.compact.down", "Hide the keyboard"))
-        paste = KeyCap(.symbol("doc.on.clipboard", "Paste"))
+        hide = KeyCap(.symbol(Symbol.hideKeyboard, "Hide the keyboard"))
+        paste = KeyCap(.symbol(Symbol.paste, "Paste"))
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .keyboard)
         let typed = UIStackView(arrangedSubviews: RowKey.allCases.compactMap { keys[$0] }), system = UIStackView(arrangedSubviews: [paste, hide])
         let line = UIStackView(arrangedSubviews: [typed, UIView(), system])
@@ -70,7 +70,7 @@ public final class KeyRow: UIInputView, UIInputViewAudioFeedback {
 
     private static let faces: [RowKey: KeyCap.Face] = [
         .escape: .word("esc"), .tab: .word("tab"), .control: .word("ctrl"),
-        .left: .symbol("arrow.left", "Left"), .down: .symbol("arrow.down", "Down"), .up: .symbol("arrow.up", "Up"), .right: .symbol("arrow.right", "Right"),
+        .left: .symbol(Symbol.left, "Left"), .down: .symbol(Symbol.down, "Down"), .up: .symbol(Symbol.send, "Up"), .right: .symbol(Symbol.right, "Right"),
     ]
 
     private func wire() {
@@ -96,11 +96,11 @@ public final class KeyCap: UIControl {
     /// What a key shows.
     enum Face {
         case word(String)
-        case symbol(String, String)
+        case symbol(Symbol, String)
     }
 
     /// The box's height, inside a row as tall as a finger needs.
-    static let height = Look.Size.controlLarge + 4
+    static let height = TouchMeasure.key
 
     /// Ctrl held for one key, or locked: nothing on any other key.
     public var held = StickyControl.Hold.off {
@@ -123,7 +123,7 @@ public final class KeyCap: UIControl {
             mark = label
             accessibilityLabel = word == "esc" ? "Escape" : word == "ctrl" ? "Control" : word.capitalized
         case let .symbol(name, label):
-            let image = UIImageView(image: UIImage(systemName: name, withConfiguration: TouchFont.symbolConfiguration(.l, weight: .medium)))
+            let image = UIImageView(image: UIImage(symbol: name, withConfiguration: TouchFont.symbolConfiguration(.l, weight: .medium)))
             image.tintColor = .look(\.text)
             mark = image
             accessibilityLabel = label

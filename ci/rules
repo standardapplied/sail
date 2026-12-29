@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 # the kit are restyled slice by slice, and each slice takes its files off the list, which only
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps"
+readonly ON="ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics symbols sleeps"
 readonly NOT_YET="comments tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
@@ -229,6 +229,7 @@ BEGIN {
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
   SAY["file-lines"] = "A file is at most 800 code lines (lines that are not blank and not only a comment): split it."
   SAY["touch"] = "On the phone a row's or a tile's press and every shadow are SailTouchLook's (" TOUCH_LOOK "): a view outside it declares no ButtonStyle, calls no .shadow( and gives a button no system style (.plain, .borderless, PlainButtonStyle, BorderlessButtonStyle)."
+  SAY["symbols"] = "On the phone a symbol is one of the kit's list (Symbol in clients/SailKit/Sources/SailDesign/Kit/KitIcon.swift, BarSymbol in " TOUCH_LOOK "), drawn by the kit's Image(_:), Label(_:symbol:), Button(_:symbol:) and UIImage(symbol:): no systemName: and no systemImage: outside it."
   if (sentence != "") { print SAY[sentence]; exit }
   split("func var let case init deinit subscript class struct enum protocol extension actor typealias associatedtype import static public private internal fileprivate open override mutating nonmutating final convenience required lazy weak unowned package", words, " ")
   for (k in words) ENDS_SIGNATURE[words[k]] = 1
@@ -271,14 +272,16 @@ function start(path) {
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_type = on["type"] && swift && sources && path !~ FACES
   makes_fonts = path ~ MAKERS
-  scope_spacing = on["spacing"] && views && path ~ /^clients\/SailApp\/Sources\//
-  scope_heights = on["sizes"] && swift && path ~ SCREENS
+  phone = swift && path ~ /^clients\/SailPhone\/Sources\// && index(path, TOUCH_LOOK) != 1
+  phone_screens = phone && path !~ /^clients\/SailPhone\/Sources\/[A-Za-z]*Demo[A-Za-z]*\//
+  scope_spacing = on["spacing"] && views && (path ~ /^clients\/SailApp\/Sources\// || phone_screens)
+  scope_heights = on["sizes"] && swift && (path ~ SCREENS || phone_screens)
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  phone = swift && path ~ /^clients\/SailPhone\/Sources\// && index(path, TOUCH_LOOK) != 1
   scope_touch = on["touch"] && phone
   scope_haptics = on["haptics"] && phone
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch || scope_curves || scope_waits || scope_haptics
+  scope_symbols = on["symbols"] && phone
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts || scope_touch || scope_curves || scope_waits || scope_haptics || scope_symbols
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
   tipping = 0; swiftui = 0; tstate = 0; tnamed = 0; tangle = 0; tstack_sp = 0; tprev = ""; tstyle = 0
@@ -696,6 +699,12 @@ function waits(code) {
 }
 
 # A feedback generator named, or SwiftUI's .sensoryFeedback( modifier.
+# On the phone outside SailTouchLook: a symbol named to the system, as an image's systemName: or a label's or a button's
+# systemImage:, whatever it is given.
+function symbols(code) {
+  each(code, "(^|[^A-Za-z0-9_])(systemName|systemImage)[ \t]*:", "symbols")
+}
+
 function haptics(code) {
   each(code, "(^|[^A-Za-z0-9_])UI(Impact|Notification|Selection)?FeedbackGenerator([^A-Za-z0-9_]|$)|[.]sensoryFeedback[ \t]*[(]", "haptics")
 }
@@ -1034,6 +1043,7 @@ FNR == 1 {
   if (scope_kit && swiftui) kit(code)
   if (scope_touch) touch(code)
   if (scope_haptics) haptics(code)
+  if (scope_symbols) symbols(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }
 

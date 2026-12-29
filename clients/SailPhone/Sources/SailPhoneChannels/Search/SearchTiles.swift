@@ -82,7 +82,7 @@ private struct SearchTile: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Image(systemName: SearchTiles.symbol(kind).rawValue)
+                Image(SearchTiles.symbol(kind))
                     .font(TouchFont.symbol(points: SearchTileMeasure.glyph))
                     .symbolInk(SearchTiles.symbol(kind), Color(look.textSecondary))
                     .padding(.leading, -SearchTileMeasure.bearing)
@@ -103,7 +103,7 @@ private struct SearchTile: View {
 /// drawing's 24 against the name's 17, a symbol not following Dynamic Type), and how many columns the tiles stand in.
 enum SearchTileMeasure {
     static let height = 112.0
-    static let gap = 14.0
+    static let gap = TouchMeasure.tileGap
     static let glyph = 24.0
     /// The room a symbol at ``glyph`` keeps before its ink (its side bearing): taken back, so its ink stands on the name's leading
     /// edge, as measured on the frames.

@@ -75,7 +75,7 @@ private struct ChannelLine: View {
                     .foregroundStyle(Color(look.text))
                     .lineLimit(type.titleLines)
                 if paused {
-                    Image(systemName: "pause.circle")
+                    Image(Symbol.paused)
                         .sailSymbol(.s)
                         .foregroundStyle(Color(look.textTertiary))
                         .accessibilityLabel("Agents paused")
@@ -96,9 +96,9 @@ private struct ChannelLine: View {
         .padding(.leading, Look.Space.xs)
         .rowPress(.inPlace, rest: selected ? .chosen : .bare, id: "side-channel-" + name, opens: !pending)
         .contextMenu {
-            Button("New thread", systemImage: "square.and.pencil") { panel.act(.newThread, on: id) }
-            Button(open ? PanelWords.hideThreads : PanelWords.showThreads, systemImage: open ? "chevron.up" : "chevron.down") { panel.setOpen(id, !open) }
-            Button(PanelWords.markAllRead, systemImage: "checkmark.circle") { panel.act(.readAll, on: id) }
+            Button("New thread", symbol: Symbol.compose) { panel.act(.newThread, on: id) }
+            Button(open ? PanelWords.hideThreads : PanelWords.showThreads, symbol: open ? Symbol.chevronUp : Symbol.chevronDown) { panel.setOpen(id, !open) }
+            Button(PanelWords.markAllRead, symbol: Symbol.done) { panel.act(.readAll, on: id) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -153,14 +153,14 @@ private struct ThreadLine: View {
         .contextMenu {
             if facts.offer == nil {
                 let item: ChannelsPanelModel.ThreadItem = facts.done ? .reopen : .markDone
-                Button(facts.done ? PanelWords.reopen : PanelWords.markDone, systemImage: facts.done ? "arrow.uturn.backward" : "checkmark") {
+                Button(facts.done ? PanelWords.reopen : PanelWords.markDone, symbol: facts.done ? Symbol.undo : Symbol.check) {
                     panel.act(item, on: facts)
                 }
             } else if facts.offer == .askAgain {
-                Button("Ask again", systemImage: "arrow.clockwise") { panel.act(.askAgain, on: facts) }
-                Button("Discard", systemImage: "trash", role: .destructive) { panel.act(.discard, on: facts) }
+                Button("Ask again", symbol: Symbol.again) { panel.act(.askAgain, on: facts) }
+                Button("Discard", symbol: Symbol.trash, role: .destructive) { panel.act(.discard, on: facts) }
             } else {
-                Button("Discard", systemImage: "trash", role: .destructive) { panel.act(.discard, on: facts) }
+                Button("Discard", symbol: Symbol.trash, role: .destructive) { panel.act(.discard, on: facts) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -177,7 +177,7 @@ private struct ThreadLine: View {
                     .sailText(needsYouBelow ? .small.weighted(.medium) : .small)
                     .monospacedDigit()
                     .foregroundStyle(needsYouBelow ? Color(look.accent) : Color(look.textTertiary))
-                Image(systemName: "chevron.down")
+                Image(Symbol.chevronDown)
                     .sailSymbol(.xs, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .rotationEffect(.degrees(expanded ? 180 : 0))

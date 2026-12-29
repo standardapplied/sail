@@ -46,7 +46,7 @@ struct EarlierRow: View, Equatable {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: Look.Space.m) {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.s, weight: .medium)
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .enters(on: open, over: Look.Timing.chevron)

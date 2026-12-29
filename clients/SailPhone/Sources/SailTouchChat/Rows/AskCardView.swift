@@ -195,8 +195,8 @@ public struct AskCardView: View {
 /// The card's own measures (the Agent-thread board): its words 14 in from its sides and 14 over its foot, the mark a group's gap
 /// before the question, which stands 10 over what is asked; a planned thread's row 44 tall, its open ring 18 and its agent's mark 22.
 enum AskCardLook {
-    static let side = 14.0, headGap = Look.Space.s, headBelow = 10.0
-    static let row = Look.Size.bar, ring = 18.0, mark = 22.0, rowGap = 10.0
+    static let side = 14.0, headGap = Look.Space.s, headBelow = TouchMeasure.cardGap
+    static let row = Look.Size.bar, ring = 18.0, mark = 22.0, rowGap = TouchMeasure.cardGap
 }
 
 /// What a card says, apart from how it is drawn: its question, its mark, and its one quiet line once closed.
@@ -341,10 +341,10 @@ private struct QuestionView: View {
     private func choiceRow(_ label: String, about: String?, chosen: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: Look.Space.m) {
-                Image(systemName: asked.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
+                Image(asked.multiSelect ? (chosen ? Symbol.boxTicked : Symbol.box) : (chosen ? Symbol.done : Symbol.ring))
                     .sailSymbol(.xxl)
                     .foregroundStyle(Color(chosen ? look.text : look.textTertiary))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
                     Text(label).sailText(.label).foregroundStyle(Color(look.text))
                     if let about {
                         Text(about).sailText(.small).foregroundStyle(Color(look.textSecondary))

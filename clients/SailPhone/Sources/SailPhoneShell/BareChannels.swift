@@ -35,7 +35,7 @@ public struct BareChannels: View {
         return SideRow(
             channel.name, isSelected: model.selection == .channel(channel.id), isUnread: unread, identifier: "side-channel-" + channel.name,
             action: { model.select(.channel(channel.id)) },
-            leading: { RowSymbol(name: Symbol.hash.rawValue) },
+            leading: { RowSymbol(symbol: Symbol.hash) },
             trailing: {
                 if channel.needsYou == true { NeedsYouWords() }
             }

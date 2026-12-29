@@ -198,7 +198,7 @@ struct SkillVersionScreen: View {
 
     private func more(busy: Bool, blocked: Bool) -> some View {
         Menu {
-            Button(SkillFormWords.rollBack, systemImage: Symbol.routine.rawValue) { asks = true }
+            Button(SkillFormWords.rollBack, symbol: Symbol.routine) { asks = true }
                 .disabled(blocked)
                 .accessibilityIdentifier("skill-roll-back")
         } label: {

@@ -427,9 +427,9 @@ private struct WaitingRow: View {
             }
             if waiting.offers.contains(.remove) {
                 Menu {
-                    Button(ActivitySheetWords.removeFromQueue, systemImage: "minus.circle", role: .destructive) { offer(.remove) }
+                    Button(ActivitySheetWords.removeFromQueue, symbol: Symbol.remove, role: .destructive) { offer(.remove) }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(Symbol.more)
                         .sailSymbol(.l, weight: .semibold)
                         .foregroundStyle(Color(look.textSecondary))
                         .frame(width: Look.Size.bar, height: Look.Size.bar)
@@ -462,7 +462,7 @@ private struct ChildRow: View {
                     Detail(words: child.detail(now: .now))
                 }
             } trail: {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
             }
@@ -484,14 +484,14 @@ private struct SandboxRow: View {
     var body: some View {
         Button(action: open) {
             SheetRow(title: sandbox.title) {
-                Image(systemName: Symbol.computer.rawValue)
+                Image(Symbol.computer)
                     .sailSymbol(.xl)
                     .symbolInk(.computer, Color(look.textSecondary))
                     .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
             } detail: {
                 Detail(words: sandbox.detail)
             } trail: {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
             }

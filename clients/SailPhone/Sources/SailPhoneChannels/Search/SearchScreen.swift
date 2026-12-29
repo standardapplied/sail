@@ -469,7 +469,7 @@ private struct SearchPage: View {
     private func person(_ line: SearchLines.Person) -> some View {
         SearchPersonRow(line: line).equatable()
             .contextMenu {
-                Button(SearchWords.copyHandle, systemImage: Symbol.person.rawValue) { UIPasteboard.general.string = line.handle.text }
+                Button(SearchWords.copyHandle, symbol: Symbol.person) { UIPasteboard.general.string = line.handle.text }
             }
             .accessibilityIdentifier("search-person-" + line.id)
     }

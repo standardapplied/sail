@@ -11,7 +11,7 @@ public struct EditGlyph: View {
     }
 
     public var body: some View {
-        Image(systemName: symbol.rawValue)
+        Image(symbol)
             .font(TouchFont.symbol(points: BarSymbolShape.square.points, weight: .medium))
             .imageScale(.large)
     }

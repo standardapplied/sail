@@ -309,8 +309,8 @@ public struct ChannelScreenView: View {
             ChannelRowView(line: line).equatable()
                 .opacity(Look.dim)
                 .contextMenu {
-                    if line.facts.offer == .askAgain { Button("Ask again", systemImage: "arrow.clockwise") { session.store.retry(client) } }
-                    Button("Discard", systemImage: "trash", role: .destructive) { session.store.discard(client) }
+                    if line.facts.offer == .askAgain { Button("Ask again", symbol: Symbol.again) { session.store.retry(client) } }
+                    Button("Discard", symbol: Symbol.trash, role: .destructive) { session.store.discard(client) }
                 }
         }
     }
@@ -352,7 +352,7 @@ private struct ChannelHead: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Look.Space.xs) {
                 BarTitle("# " + name)
-                Image(systemName: Symbol.chevronDown.rawValue)
+                Image(Symbol.chevronDown)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textSecondary))
             }

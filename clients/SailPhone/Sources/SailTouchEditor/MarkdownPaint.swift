@@ -102,7 +102,7 @@ public struct MarkdownDress: @unchecked Sendable {
         quiet = UIColor(look.textSecondary)
         faint = UIColor(look.textTertiary)
         underline = UIColor(look.separatorDashed)
-        lineSpacing = metrics.scaledValue(for: ConversationMeasure.itemLead + 1, compatibleWith: traits)
+        lineSpacing = metrics.scaledValue(for: TouchMeasure.lineLead, compatibleWith: traits)
         list = metrics.scaledValue(for: ConversationMeasure.listIndent * TouchScale.growth, compatibleWith: traits)
         quote = metrics.scaledValue(for: ConversationMeasure.quoteIndent * TouchScale.growth, compatibleWith: traits)
         codeInset = metrics.scaledValue(for: ConversationMeasure.codePadding.x, compatibleWith: traits)
@@ -163,21 +163,24 @@ enum MarkdownPaint {
         case let .heading(found):
             level = found
             font = found == 1 ? dress.title : dress.face(found).regular
-            lines.paragraphSpacingBefore = index == 0 ? 0 : found <= 2 ? dress.above.major : dress.above.minor
+            let over = found <= 2 ? dress.above.major : dress.above.minor
+            lines.paragraphSpacingBefore = index == 0 ? 0 : over
         case .item:
             let item = marks.item
             let depth = Double(min(6, (item?.indent ?? 0) / 2))
-            indent = dress.list * (depth + 1)
+            indent = dress.list * depth + dress.list
             lines.headIndent = indent
             lines.firstLineHeadIndent = item?.number == nil ? indent : dress.list * depth
             if item?.number == nil { decor = item?.box.map { _ in .box(ticked: item?.ticked == true) } ?? .bullet }
             if item?.ticked == true { ink = dress.quiet }
         case let .more(columns):
-            indent = dress.list * (Double(min(6, max(0, columns - 1) / 2)) + 1)
+            let depth = Double(min(6, max(0, columns - 1) / 2))
+            indent = dress.list * depth + dress.list
             lines.headIndent = indent
             lines.firstLineHeadIndent = indent
         case let .quote(depth):
-            indent = dress.quote * Double(min(6, depth))
+            let deep = Double(min(6, depth))
+            indent = dress.quote * deep
             lines.headIndent = indent
             lines.firstLineHeadIndent = indent
             decor = .quote(depth: depth)
@@ -191,8 +194,8 @@ enum MarkdownPaint {
             lines.tailIndent = -indent
             decor = .code
         case .underline:
-            lines.minimumLineHeight = 1
-            lines.maximumLineHeight = 1
+            lines.minimumLineHeight = Look.hairline
+            lines.maximumLineHeight = Look.hairline
             lines.lineSpacing = 0
         case .rule:
             lines.minimumLineHeight = dress.ruleHeight

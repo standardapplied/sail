@@ -152,7 +152,7 @@ public struct TouchCardRow<Leading: View>: View {
                 if let value { valueText(value).lineLimit(1) }
             }
             if opens {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(TouchCard.chevron, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)
@@ -217,7 +217,7 @@ public struct TouchCardGlyph: View {
     }
 
     public var body: some View {
-        Image(systemName: symbol.rawValue)
+        Image(symbol)
             .sailSymbol(TouchCard.glyph(symbol))
     }
 }

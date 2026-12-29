@@ -54,7 +54,7 @@ struct ConfigureRow<Lead: View>: View {
                 Text(note).sailText(.small).monospacedDigit().foregroundStyle(Color(look.textTertiary)).lineLimit(1).layoutPriority(1)
             }
             if opens {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)
@@ -79,7 +79,7 @@ struct ConfigureSymbol: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        Image(systemName: symbol.rawValue)
+        Image(symbol)
             .sailSymbol(.l)
             .symbolInk(symbol, Color(look.textSecondary))
             .accessibilityHidden(true)

@@ -507,7 +507,7 @@ private struct SeeChangesRow: View {
     var body: some View {
         Button(action: press) {
             HStack(spacing: Look.Space.m) {
-                Image(systemName: Symbol.document.rawValue)
+                Image(Symbol.document)
                     .sailSymbol(.m)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: PageMeasure.glyph)

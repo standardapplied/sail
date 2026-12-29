@@ -106,7 +106,7 @@ public struct ComposerView<Accessory: View>: View {
             }
             .padding(.leading, ComposerMetrics.textLead)
             Button { controller.typeAt() } label: {
-                Image(systemName: "at")
+                Image(Symbol.mention)
                     .sailSymbol(TouchIcon.composer, weight: .medium)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: Look.Size.bar, height: row)
@@ -126,7 +126,7 @@ public struct ComposerView<Accessory: View>: View {
     private var action: some View {
         if facts.canInterrupt, !controller.hasWords {
             Button(action: stop) {
-                Image(systemName: "stop.fill")
+                Image(Symbol.stop).symbolVariant(.fill)
                     .sailSymbol(.s)
                     .foregroundStyle(Color(look.onInverse))
                     .frame(width: Look.Size.bar, height: row)
@@ -138,7 +138,7 @@ public struct ComposerView<Accessory: View>: View {
         } else {
             let ready = facts.canSend(hasWords: controller.hasWords, tooLong: controller.tooLong != nil)
             Button(action: submit) {
-                Image(systemName: Symbol.send.rawValue)
+                Image(Symbol.send)
                     .sailSymbol(TouchIcon.composer, weight: .semibold)
                     .foregroundStyle(ready ? Color(look.onInverse) : Color(look.textTertiary))
                     .frame(width: Look.Size.bar, height: row)

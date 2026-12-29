@@ -360,7 +360,7 @@ private struct NowRow: View {
 
     var body: some View {
         HStack(spacing: Look.Space.m) {
-            Image(systemName: Symbol.hash.rawValue)
+            Image(Symbol.hash)
                 .sailSymbol(.s)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: StatusGlyph.side)
@@ -371,7 +371,7 @@ private struct NowRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if line.thread != nil {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)

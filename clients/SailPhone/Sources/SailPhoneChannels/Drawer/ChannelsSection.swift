@@ -27,7 +27,7 @@ public struct ChannelsSection: View {
 
     public var body: some View {
         let destination = shell.homeSelection
-        LazyVStack(alignment: .leading, spacing: 2) {
+        LazyVStack(alignment: .leading, spacing: TouchMeasure.rowGap) {
             if headed { head }
             if let feed {
                 ForEach(DrawerRow.rows(of: feed.panel.lines, needing: feed.panel.needing, expanded: feed.panel.isExpanded, at: destination)) { row in
@@ -57,7 +57,7 @@ public struct ChannelsSection: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Button { shell.select(.newThread(channel: nil)) } label: {
-                Image(systemName: "square.and.pencil")
+                Image(Symbol.compose)
                     .sailSymbol(TouchIcon.row)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: Look.Size.bar, height: Look.Size.bar)

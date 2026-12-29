@@ -50,7 +50,7 @@ public struct TouchNotice<Actions: View>: View {
             .padding(.bottom, acts ? Look.Space.xs : Look.Space.m)
             if let close {
                 Button(action: close) {
-                    Image(systemName: Symbol.close.rawValue)
+                    Image(Symbol.close)
                         .sailSymbol(.xs, weight: .semibold)
                         .foregroundStyle(Color(look.textTertiary))
                         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)

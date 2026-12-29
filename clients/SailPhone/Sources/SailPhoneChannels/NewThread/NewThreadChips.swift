@@ -79,7 +79,7 @@ private struct NewThreadChip<Lead: View>: View {
                     .sailText(.small.weighted(.medium))
                     .foregroundStyle(Color(look.text))
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
+                Image(Symbol.chevronDown)
                     .sailSymbol(.xs, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)

@@ -195,7 +195,7 @@ struct KnowledgeFolderScreen: View {
     private func trail(locked: Bool) -> some View {
         HStack(spacing: Look.Space.m) {
             if locked {
-                Image(systemName: Symbol.lock.rawValue)
+                Image(Symbol.lock)
                     .sailSymbol(.xs, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityLabel("Protected")
@@ -296,7 +296,7 @@ struct KnowledgeSearchView: View {
     private func lineRow(_ match: KnowledgeMatches.Match) -> some View {
         Button { open(match.fileID, scope: Self.scope(of: match)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
-                Image(systemName: KnowledgeKind.symbol(match.path).rawValue)
+                Image(KnowledgeKind.symbol(match.path))
                     .sailSymbol(.m)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: 20)

@@ -207,9 +207,9 @@ struct ConnectorScreen: View {
 
     private func more(_ page: ConnectorPageModel, writing: Bool) -> some View {
         Menu {
-            Button(ConnectorWords.edit, systemImage: Symbol.pencil.rawValue) { shell?.push(.configure(.editConnector(id))) }
+            Button(ConnectorWords.edit, symbol: Symbol.pencil) { shell?.push(.configure(.editConnector(id))) }
                 .accessibilityIdentifier("connector-edit")
-            Button(ConnectorWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
+            Button(ConnectorWords.delete, symbol: Symbol.trash, role: .destructive) { asksDelete = true }
                 .accessibilityIdentifier("connector-delete")
         } label: {
             BarSymbol.more.image.busy(writing && page.test != .testing && policyWrite == nil, side: TouchBusyMark.bar)

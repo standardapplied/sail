@@ -129,7 +129,7 @@ private struct Said: View {
 
     var body: some View {
         VStack(spacing: Look.Space.m) {
-            Image(systemName: Symbol.document.rawValue)
+            Image(Symbol.document)
                 .sailSymbol(.hero)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)

@@ -94,6 +94,27 @@ public enum Symbol: String, CaseIterable, Sendable {
     case byHand = "hand.tap"
     /// Copies words: a webhook's address and its secret.
     case copy = "doc.on.doc"
+    /// A write that failed, asked again.
+    case again = "arrow.clockwise"
+    case chevronUp = "chevron.up"
+    /// A thread whose agent is paused.
+    case paused = "pause.circle"
+    /// Nobody to choose from.
+    case nobody = "person.slash"
+    /// A mention, begun from the composer.
+    case mention = "at"
+    /// Down to the newest message; with ``left`` and ``right`` (and ``send``, the arrow up) a terminal's arrow keys.
+    case down = "arrow.down"
+    case left = "arrow.left"
+    case right = "arrow.right"
+    /// Takes one out of a list: a queued message.
+    case remove = "minus.circle"
+    case paste = "doc.on.clipboard"
+    case hideKeyboard = "keyboard.chevron.compact.down"
+    /// A choice among several, not taken and taken; one of many is ``done`` when taken.
+    case box = "square"
+    case boxTicked = "checkmark.square"
+    case ring = "circle"
 
     /// Drawn as one colour, it shades its face with a second, fainter layer (every screen SF Symbols draws does): where it is drawn
     /// that layer is cleared, so it is an outline as every other symbol is.

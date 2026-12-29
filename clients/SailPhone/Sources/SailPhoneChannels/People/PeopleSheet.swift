@@ -136,7 +136,7 @@ struct ViewAgentButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: Symbol.info.rawValue)
+            Image(Symbol.info)
                 .sailSymbol(.s)
                 .foregroundStyle(Color(look.textTertiary))
                 .touchTarget()
@@ -238,7 +238,7 @@ private struct PeopleSheetList: View {
     private func addRow(_ page: AddPeoplePage, first: Bool) -> some View {
         NavigationLink(value: page) {
             HStack(spacing: PeopleMeasure.faceGap) {
-                Image(systemName: "plus")
+                Image(Symbol.plus)
                     .sailSymbol(TouchIcon.row, weight: .regular)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: PeopleMeasure.face)

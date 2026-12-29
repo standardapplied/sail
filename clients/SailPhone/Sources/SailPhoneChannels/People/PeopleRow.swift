@@ -48,7 +48,7 @@ struct PeopleRow<Under: View, Offer: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             offer
             if leads {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .accessibilityHidden(true)

@@ -163,7 +163,7 @@ struct StepsRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: ConversationMeasure.markerGap) {
-                    Image(systemName: Symbol.chevronTrailing.rawValue)
+                    Image(Symbol.chevronTrailing)
                         .sailSymbol(.xs, weight: .medium)
                         .rotationEffect(.degrees(steps.open ? 90 : 0))
                         .enters(on: steps.open, over: Look.Timing.chevron)

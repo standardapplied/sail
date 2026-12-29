@@ -96,7 +96,7 @@ public struct PageRow<Trail: View>: View {
 
     public var body: some View {
         HStack(spacing: Look.Space.m) {
-            Image(systemName: symbol.rawValue)
+            Image(symbol)
                 .sailSymbol(.m)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: PageMeasure.glyph)
@@ -133,7 +133,7 @@ public struct Chevron: View {
     public init() {}
 
     public var body: some View {
-        Image(systemName: Symbol.chevronTrailing.rawValue)
+        Image(Symbol.chevronTrailing)
             .sailSymbol(.xs, weight: .semibold)
             .foregroundStyle(Color(look.textTertiary))
             .accessibilityHidden(true)

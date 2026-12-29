@@ -17,7 +17,7 @@ struct SideColumn<Channels: View>: View {
         VStack(spacing: 0) {
             CompanyHeader(me: me, address: model.serverAddress)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: TouchMeasure.rowGap) {
                     ForEach(PhoneDestination.listed, id: \.self) { destination in destinationRow(destination) }
                     channels
                 }
@@ -38,7 +38,7 @@ struct SideColumn<Channels: View>: View {
         SideRow(
             destination.title, isSelected: model.isListed(destination), identifier: "side-" + destination.title.lowercased(),
             action: { model.select(destination) },
-            leading: { RowSymbol(name: destination.symbol.rawValue) },
+            leading: { RowSymbol(symbol: destination.symbol) },
             trailing: {
                 if destination == .inbox {
                     InboxCount(open: me.inboxOpen, needsYou: me.inboxNeedsYou ?? 0)

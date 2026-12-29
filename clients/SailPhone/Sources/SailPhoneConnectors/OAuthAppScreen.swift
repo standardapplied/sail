@@ -96,7 +96,7 @@ struct OAuthAppScreen: View {
         if draft.deletes || draft.step == .deleting {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button(ConnectorWords.deleteApp, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
+                    Button(ConnectorWords.deleteApp, symbol: Symbol.trash, role: .destructive) { asksDelete = true }
                         .accessibilityIdentifier("oauth-app-delete")
                 } label: {
                     BarSymbol.more.image.busy(draft.step == .deleting, side: TouchBusyMark.bar)

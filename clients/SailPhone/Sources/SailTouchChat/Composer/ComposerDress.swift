@@ -35,7 +35,7 @@ struct ComposerDress {
         self.body = body
         code = words.uiCode()
         self.words = words
-        lineHeight = (body.pointSize * 1.4).rounded()
+        lineHeight = (body.pointSize * TouchMeasure.lineRatio).rounded()
         rise = ((lineHeight - body.lineHeight) / 2).rounded(.down)
         indents = (
             metrics.scaledValue(for: ConversationMeasure.listIndent * TouchScale.growth, compatibleWith: traits),
@@ -124,7 +124,7 @@ struct ComposerDress {
         storage.enumerateAttribute(.attachment, in: range) { value, at, _ in
             guard let glyph = value as? ReferenceGlyph else { return }
             let configuration = UIImage.SymbolConfiguration(pointSize: (body.pointSize * 0.8).rounded(), weight: .medium)
-            let image = UIImage(systemName: glyph.symbol.rawValue, withConfiguration: configuration)?.withTintColor(UIColor(look.textSecondary), renderingMode: .alwaysOriginal)
+            let image = UIImage(symbol: glyph.symbol, withConfiguration: configuration)?.withTintColor(UIColor(look.textSecondary), renderingMode: .alwaysOriginal)
             glyph.image = image
             let size = image?.size ?? .zero
             glyph.bounds = CGRect(x: 0, y: ((body.capHeight - size.height) / 2).rounded(), width: size.width, height: size.height)

@@ -86,7 +86,7 @@ public struct ChoiceSheet<Choice: Hashable>: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: Symbol.check.rawValue)
+                Image(Symbol.check)
                     .sailSymbol(.m, weight: .semibold)
                     .foregroundStyle(Color(look.text))
                     .opacity(on ? 1 : 0)
@@ -116,7 +116,7 @@ public struct SheetSearch: View {
 
     public var body: some View {
         HStack(spacing: Look.Space.s) {
-            Image(systemName: Symbol.lens.rawValue)
+            Image(Symbol.lens)
                 .sailSymbol(.m)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)

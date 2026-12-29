@@ -24,7 +24,7 @@ struct InboxRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.m) {
             mark
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                     Text(row.ask?.question ?? row.title)
                         .sailText(row.unread ? .labelStrong : .label)

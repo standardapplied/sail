@@ -326,7 +326,7 @@ private struct JumpButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Look.Space.xs) {
-                Image(systemName: "arrow.down")
+                Image(Symbol.down)
                     .sailSymbol(.m, weight: .semibold)
                 if behind > 0 {
                     Text("\(behind)")

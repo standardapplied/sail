@@ -95,11 +95,11 @@ struct InboxList: View {
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing, allowsFullSwipe: row.swipe.firm != nil) {
             if let firm = row.swipe.firm {
-                Button { run(firm, on: row.id) } label: { Label(firm.title, systemImage: firm == .reopen ? "arrow.uturn.backward" : "checkmark") }
+                Button { run(firm, on: row.id) } label: { Label(firm.title, symbol: firm == .reopen ? Symbol.undo : Symbol.check) }
                     .tint(Color(look.inverse))
             }
             if !row.swipe.snoozes.isEmpty {
-                Button { snoozing = row } label: { Label(InboxWords.snooze, systemImage: "clock") }
+                Button { snoozing = row } label: { Label(InboxWords.snooze, symbol: Symbol.clock) }
                     .tint(Color(look.textTertiary))
             }
         }

@@ -17,7 +17,7 @@ struct ThreadMarkView: View {
             case .idle, .needsYou:
                 Circle().stroke(Color(look.separatorStrong), lineWidth: 1.5).frame(width: 12 * scale, height: 12 * scale)
             case .pinned:
-                Image(systemName: Symbol.pin.rawValue).font(TouchFont.symbol(points: TouchFont.SymbolSize.m.rawValue * scale)).foregroundStyle(Color(look.textSecondary))
+                Image(Symbol.pin).font(TouchFont.symbol(points: TouchFont.SymbolSize.m.rawValue * scale)).foregroundStyle(Color(look.textSecondary))
             }
         }
         .frame(width: StatusGlyph.side * scale, height: StatusGlyph.side * scale)

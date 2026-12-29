@@ -59,8 +59,8 @@ final class MarkdownLayoutManager: WellLayoutManager, NSLayoutManagerDelegate {
             guard glyphs.length > 0 else { return }
             if decor.kind == .code {
                 let top = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-                let bottom = lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
-                let rect = CGRect(x: origin.x, y: origin.y + top.minY, width: container.size.width, height: bottom.maxY - top.minY)
+                let last = lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+                let rect = CGRect(x: origin.x, y: origin.y + top.minY, width: container.size.width, height: last.maxY - top.minY)
                 if let last = grounds.last, abs(last.maxY - rect.minY) < 1 { grounds[grounds.count - 1] = last.union(rect) } else { grounds.append(rect) }
                 return
             }

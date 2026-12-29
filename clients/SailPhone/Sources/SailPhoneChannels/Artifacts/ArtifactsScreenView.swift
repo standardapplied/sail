@@ -117,12 +117,12 @@ public struct ArtifactsScreenView: View {
 
     @ViewBuilder
     private func menu(_ row: ArtifactRow) -> some View {
-        Button(ArtifactWords.open, systemImage: ArtifactGlyph.symbol(row.kind).rawValue) { shell?.push(.artifact(row.id)) }
+        Button(ArtifactWords.open, symbol: ArtifactGlyph.symbol(row.kind)) { shell?.push(.artifact(row.id)) }
         if let link = row.link {
-            Button(ArtifactWords.copyLink, systemImage: Symbol.link.rawValue) { UIPasteboard.general.url = link }
+            Button(ArtifactWords.copyLink, symbol: Symbol.link) { UIPasteboard.general.url = link }
         }
         if row.deletes {
-            Button(ArtifactWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { deleting = row }
+            Button(ArtifactWords.delete, symbol: Symbol.trash, role: .destructive) { deleting = row }
         }
     }
 }

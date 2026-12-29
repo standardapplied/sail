@@ -296,7 +296,7 @@ private struct StateCard: View {
                     BusyLabel(press.words, busy: true, saying: press.busyWords)
                 } else {
                     HStack(spacing: Look.Space.s) {
-                        if let glyph = Self.glyph(press.act) { Image(systemName: glyph.rawValue).sailSymbol(.l, weight: .medium) }
+                        if let glyph = Self.glyph(press.act) { Image(glyph).sailSymbol(.l, weight: .medium) }
                         Text(press.words).lineLimit(1)
                     }
                 }
@@ -336,7 +336,7 @@ private struct DeleteMore: View {
 
     var body: some View {
         Menu {
-            Button(SandboxWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
+            Button(SandboxWords.delete, symbol: Symbol.trash, role: .destructive) { press() }
                 .accessibilityIdentifier("sandbox-delete")
         } label: {
             BarSymbol.more.image.busy(busy, side: TouchBusyMark.bar)

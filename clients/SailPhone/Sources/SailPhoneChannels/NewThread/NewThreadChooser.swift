@@ -61,7 +61,7 @@ private struct ChooserLine<Content: View>: View {
         HStack(spacing: Look.Space.s) {
             content
             Spacer(minLength: 0)
-            Image(systemName: "checkmark")
+            Image(Symbol.check)
                 .sailSymbol(.m, weight: .semibold)
                 .foregroundStyle(Color(look.text))
                 .opacity(chosen ? 1 : 0)
@@ -107,7 +107,7 @@ struct AgentChoiceRow: View {
             if let member = choice.member {
                 PeopleFaceView(face: member.face, side: Look.Size.tileM)
             } else {
-                Image(systemName: "person.slash")
+                Image(Symbol.nobody)
                     .sailSymbol(.m)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: Look.Size.tileM, height: Look.Size.tileM)

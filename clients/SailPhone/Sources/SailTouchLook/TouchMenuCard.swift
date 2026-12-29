@@ -116,7 +116,7 @@ public struct TouchMenuCard: View {
     private var head: some View {
         HStack(spacing: Look.Space.xs) {
             Button(action: close) {
-                Image(systemName: Symbol.close.rawValue)
+                Image(Symbol.close)
                     .sailSymbol(.l, weight: .medium)
                     .foregroundStyle(Color(look.text))
                     .frame(width: Look.Size.bar, height: Look.Size.bar)
@@ -175,7 +175,7 @@ public struct TouchMenuCard: View {
         ForEach(actions) { action in
             Button { act(action.id) } label: {
                 HStack(spacing: Look.Space.s) {
-                    Image(systemName: action.symbol.rawValue).sailSymbol(.l, weight: .medium)
+                    Image(action.symbol).sailSymbol(.l, weight: .medium)
                     Text(action.title).lineLimit(1)
                 }
                 .sailText(.labelStrong)
@@ -207,7 +207,7 @@ private struct TouchMenuRow: View {
 
     var body: some View {
         HStack(spacing: TouchMenu.gap) {
-            Image(systemName: item.symbol.rawValue)
+            Image(item.symbol)
                 .sailSymbol(TouchCard.glyph(item.symbol), weight: .regular)
                 .symbolInk(item.symbol, Color(item.isCurrent ? look.text : look.textSecondary))
                 .frame(width: TouchMenu.glyphBox, height: TouchMenu.glyphBox)
@@ -224,7 +224,7 @@ private struct TouchMenuRow: View {
                     .lineLimit(1)
             }
             if item.goes {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(TouchCard.chevron, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
             }

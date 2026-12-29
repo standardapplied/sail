@@ -43,7 +43,7 @@ private struct KnowledgeHeadWords: View {
             HStack(spacing: Look.Space.xs) {
                 BarTitle(title)
                 if opens {
-                    Image(systemName: Symbol.chevronDown.rawValue)
+                    Image(Symbol.chevronDown)
                         .sailSymbol(.xs, weight: .semibold)
                         .foregroundStyle(Color(look.textSecondary))
                 }

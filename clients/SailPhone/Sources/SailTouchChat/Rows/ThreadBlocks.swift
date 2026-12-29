@@ -43,7 +43,7 @@ public struct SpawnBlockView: View {
 /// A sub-thread's row's measures (the Thread board): 46 tall; its state's glyph 18 and its agent's mark 22, the row's gaps 10 apart;
 /// the head a hairline's gap over the rows.
 enum SpawnRowMeasure {
-    static let height = 46.0, glyph = 18.0, mark = 22.0, gap = 10.0, headGap = 2.0
+    static let height = TouchMeasure.cardRow, glyph = 18.0, mark = 22.0, gap = TouchMeasure.cardGap, headGap = Look.Size.touchLineGap
 }
 
 struct SpawnRow: View {
@@ -74,7 +74,7 @@ struct SpawnRow: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(.m, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
             }

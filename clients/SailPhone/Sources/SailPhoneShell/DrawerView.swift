@@ -124,7 +124,7 @@ private struct DrawerFoot: View {
             .accessibilityIdentifier("side-account")
             Spacer(minLength: 0)
             Button(action: newThread) {
-                Image(systemName: BarSymbol.newThread.rawValue)
+                Image(BarSymbol.newThread)
                     .font(TouchFont.symbol(points: BarSymbol.newThread.shape.points, weight: BarSymbol.newThread.shape.weight))
                     .imageScale(.large)
                     .foregroundStyle(Color(look.onInverse))

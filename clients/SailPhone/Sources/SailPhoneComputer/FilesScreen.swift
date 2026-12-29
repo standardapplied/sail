@@ -430,7 +430,7 @@ private struct FindField: View {
 
     var body: some View {
         HStack(spacing: Look.Space.s) {
-            Image(systemName: Symbol.lens.rawValue)
+            Image(Symbol.lens)
                 .sailSymbol(.s, weight: .medium)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)
@@ -444,8 +444,8 @@ private struct FindField: View {
                 .accessibilityIdentifier("files-find")
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .sailSymbol(.m)
+                    Image(Symbol.close)
+                        .sailSymbol(.xs, weight: .semibold)
                         .foregroundStyle(Color(look.textTertiary))
                         .frame(width: Look.Size.bar, height: Look.Size.bar)
                         .contentShape(Rectangle())

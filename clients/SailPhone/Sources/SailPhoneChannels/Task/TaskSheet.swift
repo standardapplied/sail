@@ -127,7 +127,7 @@ struct TaskSheet: View {
                 Button(item.title, role: item.confirms ? .destructive : nil) { choose(item) }
             }
         } label: {
-            Image(systemName: Symbol.more.rawValue)
+            Image(Symbol.more)
                 .sailSymbol(.l, weight: .medium)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: Look.Size.bar, height: Look.Size.bar)
@@ -210,7 +210,7 @@ private struct TaskFieldRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if row.editable {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
+                Image(Symbol.chevronTrailing)
                     .sailSymbol(TouchCard.chevron, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
             }

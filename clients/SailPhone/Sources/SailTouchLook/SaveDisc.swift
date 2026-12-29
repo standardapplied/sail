@@ -23,7 +23,7 @@ public struct SaveDisc: View {
 
     public var body: some View {
         Button(action: action) {
-            Image(systemName: Symbol.check.rawValue)
+            Image(Symbol.check)
                 .sailSymbol(.l, weight: .semibold)
                 .foregroundStyle(Color(look.onInverse))
                 .busy(busy, side: TouchBusyMark.bar, tinted: true)

@@ -14,7 +14,7 @@ public struct PlaceholderScreens: PhoneScreens {
     }
 
     public func screen(for destination: PhoneDestination, me: Me) -> some View {
-        PlaceholderPage(symbol: destination.symbol.rawValue, title: title(destination, me: me), about: about(destination))
+        PlaceholderPage(symbol: destination.symbol, title: title(destination, me: me), about: about(destination))
     }
 
     public func signIn(model: PhoneShellModel) -> some View {
@@ -61,14 +61,14 @@ public struct PlaceholderScreens: PhoneScreens {
 
 /// What an unbuilt screen shows: its symbol, its name in the serif and a line on what it will hold, centred.
 struct PlaceholderPage: View {
-    let symbol: String
+    let symbol: Symbol
     let title: String
     let about: String
     @Environment(\.look) private var look
 
     var body: some View {
         VStack(spacing: Look.Space.m) {
-            Image(systemName: symbol)
+            Image(symbol)
                 .sailSymbol(.hero)
                 .foregroundStyle(Color(look.textTertiary))
                 .accessibilityHidden(true)

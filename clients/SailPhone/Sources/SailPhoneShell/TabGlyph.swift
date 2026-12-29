@@ -12,7 +12,7 @@ enum TabGlyph {
     @MainActor
     static func image(_ symbol: Symbol, ink: UIColor, scale: CGFloat) -> UIImage {
         let configuration = UIImage.SymbolConfiguration(pointSize: size, weight: .medium)
-        guard let source = UIImage(systemName: symbol.rawValue, withConfiguration: configuration)?.withTintColor(ink, renderingMode: .alwaysOriginal) else {
+        guard let source = UIImage(symbol: symbol, withConfiguration: configuration)?.withTintColor(ink, renderingMode: .alwaysOriginal) else {
             return UIImage()
         }
         let format = UIGraphicsImageRendererFormat()

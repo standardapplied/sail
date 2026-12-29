@@ -113,7 +113,7 @@ public struct MoreAnswersLabel: View {
     }
 
     private var dots: some View {
-        Image(systemName: "ellipsis")
+        Image(Symbol.more)
             .sailSymbol(.l, weight: .semibold)
             .foregroundStyle(Color(edged ? look.text : look.textSecondary))
     }

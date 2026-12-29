@@ -76,14 +76,14 @@ struct SearchFootField: View {
     }
 
     private var glass: some View {
-        Image(systemName: Symbol.lens.rawValue)
+        Image(Symbol.lens)
             .sailSymbol(.xl, weight: .medium)
             .foregroundStyle(Color(look.text))
     }
 
     private var closeButton: some View {
         Button(action: close) {
-            Image(systemName: Symbol.close.rawValue)
+            Image(Symbol.close)
                 .sailSymbol(.xl, weight: .medium)
                 .foregroundStyle(Color(look.text))
                 .frame(width: height, height: height)
