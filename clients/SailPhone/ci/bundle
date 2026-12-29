@@ -44,7 +44,7 @@ fi
 
 [[ $demo == 1 ]] || ci/demo-free
 xcodebuild build -scheme "$product" -destination "$destination" -derivedDataPath "$derived" \
-  -jobs 6 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
+  -jobs 6 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -quiet
 [[ -x $products/$product ]] || { echo "ci/bundle: $products/$product is missing after the build" >&2; exit 1; }
 [[ $(lipo -archs "$products/$product") == arm64 ]] || { echo "ci/bundle: $product is not arm64 only" >&2; exit 1; }
 [[ $demo == 1 ]] || ci/demo-free "$products/$product"

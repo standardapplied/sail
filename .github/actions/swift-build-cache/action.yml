@@ -1,8 +1,8 @@
 name: Swift build cache
 description: >
-  Keeps a Swift package's `.build` between runs on main and gives a run the part of it that is
-  still true. `mode: restore` takes the newest build made by this runner OS and architecture, this
-  toolchain and these resolved packages (an exact hit when the sources are the same too), then runs
+  Keeps a Swift package's build folder (`.build`, or the derived data xcodebuild is given) between
+  runs on main and gives a run the part of it that is still true. `mode: restore` takes the newest
+  build made by this runner OS and architecture, this toolchain and these resolved packages (an exact hit when the sources are the same too), then runs
   ci/swift-build-cache prepare, which leaves a file at the fixed time only when its content is what
   that build was made from, so SwiftPM compiles again every file that changed or is new and what
   depends on it, and a compile error cannot be masked by a restored object. `mode: save` keeps the
@@ -17,8 +17,15 @@ inputs:
     description: The build's name in the cache key and the family it prunes, e.g. `sailkit-linux`.
     required: true
   package:
-    description: The package whose `.build` is kept, e.g. `clients/SailKit`.
+    description: The package whose build is kept, e.g. `clients/SailKit`.
     required: true
+  build:
+    description: >
+      The folder that is kept, when it is not the package's `.build`: an xcodebuild job's
+      `-derivedDataPath`. Every build step of a job that saves must build into it what the folder
+      holds, so that no object in it is older than the manifest beside it.
+    required: false
+    default: ''
   sources:
     description: >
       The folders the package is built from, one a line (SailApp's one dependency, SailKit, is by
@@ -32,8 +39,8 @@ inputs:
     default: ''
   exclude:
     description: >
-      Paths of `.build` the cache leaves out, one a line with their `!`, beyond the index store: the
-      products another job's configuration made, which this one does not need.
+      Paths of the build folder the cache leaves out, one a line with their `!`, beyond the index
+      store: the products another job's configuration made, which this one does not need.
     required: false
     default: ''
   clean:
@@ -89,9 +96,9 @@ runs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
-          ${{ inputs.package }}/.build
-          !${{ inputs.package }}/.build/**/index/**
-          !${{ inputs.package }}/.build/**/*.dSYM/**
+          ${{ inputs.build || format('{0}/.build', inputs.package) }}
+          !${{ inputs.build || format('{0}/.build', inputs.package) }}/**/index/**
+          !${{ inputs.build || format('{0}/.build', inputs.package) }}/**/*.dSYM/**
           ${{ inputs.exclude }}
         key: ${{ steps.name.outputs.key }}
         restore-keys: |
@@ -103,11 +110,11 @@ runs:
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
-        PACKAGE: ${{ inputs.package }}
+        BUILD: ${{ inputs.build || format('{0}/.build', inputs.package) }}
         SOURCES: ${{ inputs.sources }}
       run: |
         # shellcheck disable=SC2086
-        ci/swift-build-cache prepare "$PACKAGE/.build" $SOURCES
+        ci/swift-build-cache prepare "$BUILD" $SOURCES
 
     - name: Is the build small enough to keep
       id: size
@@ -115,9 +122,10 @@ runs:
       shell: bash
       env:
         PACKAGE: ${{ inputs.package }}
+        BUILD: ${{ inputs.build || format('{0}/.build', inputs.package) }}
         LIMIT: ${{ inputs.limit-mb }}
       run: |
-        megabytes=$(du -sm "$PACKAGE/.build" | cut -f1)
+        megabytes=$(du -sm "$BUILD" | cut -f1)
         if (( megabytes > LIMIT )); then
           echo "::warning::The build of $PACKAGE is $megabytes MB, over the $LIMIT MB a kept build may be, so it is not kept."
           echo "keep=false" >> "$GITHUB_OUTPUT"
@@ -131,9 +139,9 @@ runs:
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
-          ${{ inputs.package }}/.build
-          !${{ inputs.package }}/.build/**/index/**
-          !${{ inputs.package }}/.build/**/*.dSYM/**
+          ${{ inputs.build || format('{0}/.build', inputs.package) }}
+          !${{ inputs.build || format('{0}/.build', inputs.package) }}/**/index/**
+          !${{ inputs.build || format('{0}/.build', inputs.package) }}/**/*.dSYM/**
           ${{ inputs.exclude }}
         key: ${{ inputs.key }}
 

@@ -519,6 +519,10 @@ jobs:
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
     runs-on: xcode-27
     timeout-minutes: 30
+    # actions: write, to remove the family's older builds from the cache after a push to main saves one.
+    permissions:
+      actions: write
+      contents: read
     defaults:
       run:
         working-directory: clients/SailKit
@@ -540,6 +544,21 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailKit/Package.resolved') }}
 
+      # xcodebuild's derived data, which main kept of the nearest sources, so what changed is all that
+      # compiles. Before the resolve, which then finds the packages already in it. The manifest is in
+      # the key, so a changed one builds from nothing.
+      - name: Take SailKit's iOS build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailkit-ios
+          package: clients/SailKit
+          build: ${{ runner.temp }}/derived
+          sources: clients/SailKit
+          extra: ${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailKit/Package.resolved') }}
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Resolve the packages, in three tries at most
         uses: ./.github/actions/swift-packages
         with:
@@ -550,7 +569,20 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build-for-testing -scheme SailKit-Package -destination "id=$SIMULATOR" \
-            -derivedDataPath "$RUNNER_TEMP/derived" -jobs "$(sysctl -n hw.ncpu)" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/sailkit-ios.log"
+            -derivedDataPath "$RUNNER_TEMP/derived" -jobs "$(sysctl -n hw.ncpu)" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO | tee "$RUNNER_TEMP/sailkit-ios.log"
+
+      - name: Keep SailKit's iOS build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailkit-ios
+          package: clients/SailKit
+          build: ${{ runner.temp }}/derived
+          sources: clients/SailKit
+          key: ${{ steps.cache.outputs.key }}
+          limit-mb: '4000'
 
       - name: Leave the build log
         if: failure()
@@ -577,6 +609,10 @@ jobs:
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
     runs-on: xcode-27
     timeout-minutes: 45
+    # actions: write, to remove the family's older builds from the cache after a push to main saves one.
+    permissions:
+      actions: write
+      contents: read
     defaults:
       run:
         working-directory: clients/SailPhone
@@ -607,6 +643,21 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: swiftpm-ios-${{ runner.os }}-${{ steps.packages.outputs.key }}
 
+      # As SailKit on iOS takes its own. Both builds below, the tests' and the bundle's, build into it.
+      - name: Take the phone app's build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailphone-ios
+          package: clients/SailPhone
+          build: ${{ runner.temp }}/derived
+          sources: |
+            clients/SailPhone
+            clients/SailKit
+          extra: ${{ steps.packages.outputs.key }}
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Resolve the packages, in three tries at most
         uses: ./.github/actions/swift-packages
         with:
@@ -618,12 +669,27 @@ jobs:
           set -o pipefail
           xcodebuild test -scheme SailPhone-Package -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" \
             -resultBundlePath "$RUNNER_TEMP/sailphone.xcresult" -jobs "$(sysctl -n hw.ncpu)" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             | tee "$RUNNER_TEMP/sailphone-tests.log"
           grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? passed' "$RUNNER_TEMP/sailphone-tests.log" ||
             { echo "::error::xcodebuild said no test run passed"; exit 1; }
 
       - name: Bundle the app, which holds none of the demo
         run: BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhone.app"
+
+      - name: Keep the phone app's build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailphone-ios
+          package: clients/SailPhone
+          build: ${{ runner.temp }}/derived
+          sources: |
+            clients/SailPhone
+            clients/SailKit
+          key: ${{ steps.cache.outputs.key }}
+          limit-mb: '4000'
 
       - name: Leave the test results
         if: failure()

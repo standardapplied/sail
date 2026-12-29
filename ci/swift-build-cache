@@ -23,6 +23,10 @@ cd "$(dirname "$0")/.."
 # changes. The new manifest is written last, describing exactly the content this run builds.
 # A tool or a dependency that changed is the cache key's affair, not the sources': the key names the
 # OS, the architecture, the toolchain and Package.resolved.
+#
+# BUILD_DIR may be xcodebuild's derived data instead (the iOS jobs): measured with Xcode 27.3, a
+# restored one whose sources are at FIXED compiled nothing again though every file was new, and
+# without `prepare` it compiled all of it. Those jobs' key names their manifests too.
 
 readonly FIXED=202601010000
 readonly MANIFEST=source-manifest
