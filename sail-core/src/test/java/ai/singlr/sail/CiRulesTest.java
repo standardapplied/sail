@@ -88,9 +88,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -1654,6 +1654,7 @@ class CiRulesTest {
                     "sizes (on)",
                     "kit (on)",
                     "shortcuts (on)",
+                    "touch (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",
@@ -1662,8 +1663,7 @@ class CiRulesTest {
                     "function-lines (not yet on)",
                     "parameters (not yet on)",
                     "nesting (not yet on)",
-                    "file-lines (not yet on)",
-                    "touch (not yet on)")
+                    "file-lines (not yet on)")
                 .map(
                     rule ->
                         rule
@@ -1699,7 +1699,6 @@ class CiRulesTest {
 
   private void notYetRulesFindOneEach() throws IOException {
     write(TEST, "@Test func waits() async throws { try await Task.sleep(for: .seconds(1)) }\n");
-    write(PHONE, "private struct P: ButtonStyle {}\n");
     write(
         KIT,
         "// a note\nstack.spacing = 6\nlet alert = NSAlert()\n"

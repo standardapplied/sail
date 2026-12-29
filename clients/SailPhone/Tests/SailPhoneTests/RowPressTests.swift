@@ -141,7 +141,7 @@ struct RowPressTests {
             }
         }
         let allowed = [
-            "Rows/RowButton.swift", "SailTouchLook/CardButtonStyle.swift", "SailTouchLook/RowPress.swift", "SailTouchLook/TouchTile.swift",
+            "SailTouchLook/CardButtonStyle.swift", "SailTouchLook/RowButtonStyle.swift", "SailTouchLook/RowPress.swift", "SailTouchLook/TouchTile.swift",
             "SailTouchTerminal/KeyRow.swift",
         ]
         #expect(drawing.sorted() == allowed.sorted())

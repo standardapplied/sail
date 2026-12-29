@@ -147,13 +147,3 @@ private struct DrawerFoot: View {
 private enum DrawerFootMeasure {
     static let disc = Look.Size.bar + Look.Space.xs
 }
-
-/// The ink disc pressed: `inverse` at rest, `inverse-pressed` while a finger is down, as every primary.
-private struct InkDiscPress: ButtonStyle {
-    @Environment(\.look) private var look
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color(configuration.isPressed ? look.inversePressed : Tint(look.inverse)), in: Circle())
-    }
-}

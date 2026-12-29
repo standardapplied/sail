@@ -21,8 +21,8 @@ cd "$(dirname "$0")/.."
 # the kit are restyled slice by slice, and each slice takes its files off the list, which only
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts"
-readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines touch"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch"
+readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
 
