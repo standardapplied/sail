@@ -113,8 +113,9 @@ struct ToastPage: View {
 }
 
 /// S3.16: loading (DESIGN-SYSTEM.md section 3.6): a skeleton in the shape of each list it stands for, a page's rows under its
-/// title, a conversation's messages, the line a slow wait adds after 3 s, and a busy button's compact spinner. Drawn still: the
-/// sheet shows each stage, not the clock.
+/// title, a conversation's messages, the line a slow wait adds after 3 s, and a busy button's compact spinner; then the wait
+/// that owns a whole surface (section 3.7): Sail's mark drawing itself with its line, its slow line, the mark still and
+/// drawing, and the one spinner. Drawn still: the sheet shows each stage, not the clock.
 struct LoadingPage: View {
     static let threads = Array(repeating: SkeletonRow.list(level: 1, glyph: true), count: 3)
     static let cloud: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
@@ -155,7 +156,38 @@ struct LoadingPage: View {
                     }
                 }
             }
+            HStack(alignment: .top, spacing: Look.Space.l) {
+                Stage {
+                    Specimen("A surface starting · Sail's mark drawing itself, one line under it") { starting(.skeleton) }
+                }
+                Stage {
+                    Specimen("After 3 s · a second line says what it waits on") { starting(.slow) }
+                }
+            }
+            HStack(alignment: .top, spacing: Look.Space.l) {
+                Stage {
+                    Specimen("The mark · still on its tile, and drawing") {
+                        HStack(spacing: Look.Space.xl) {
+                            Kit.Mark(.still, said: "Sail")
+                            Kit.Mark(.drawing, said: "Starting")
+                        }
+                    }
+                }
+                Stage {
+                    Specimen("The spinner · one ring, in a control and on its own") {
+                        HStack(spacing: Look.Space.xl) {
+                            Kit.Spinner()
+                            Kit.Spinner(side: SpinnerRing.size)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func starting(_ stage: LoadingStage) -> some View {
+        Kit.MarkLoader("Starting this thread's computer", waitsOn: "Waiting for the server", identifier: "kit.markLoader", standing: stage)
+            .frame(width: LoadingMeasure.page, height: LoadingMeasure.surface)
     }
 
     private func loader(_ rows: [SkeletonRow], _ stage: LoadingStage) -> some View {
@@ -163,6 +195,6 @@ struct LoadingPage: View {
     }
 
     enum LoadingMeasure {
-        static let panel = 260.0, page = 420.0
+        static let panel = 260.0, page = 420.0, surface = 160.0
     }
 }
