@@ -39,6 +39,8 @@ public final class FakeRunnerDoor: Sendable {
     private let thisMac: Bool
     private let person: String?
     private let state = Mutex(State())
+    /// Woken as held attaches are released.
+    private let released = NSCondition()
     private let creates = Mutex(Creates())
     private let killing = Mutex(Killing())
     private let files = Mutex(Files())
@@ -78,12 +80,12 @@ public final class FakeRunnerDoor: Sendable {
         /// Whether each session's attachments said they are shown, in order: each attach's `shown`, then each `Presence`.
         var shown: [String: [Bool]] = [:]
         /// What each session's next attach replays, in its chunks and the seconds between them, and what its program draws once
-        /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:every:redraw:after:)``).
+        /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:redraw:pace:before:)``).
         var replays: [String: Replay] = [:]
         /// The sessions whose attaches are held unanswered until ``releaseAttaches(_:)`` names them.
         var attachesHeld: Set<String> = []
         /// The redraw each session's program draws at its writer's next size, and the seconds it takes to draw it.
-        var redraws: [String: (bytes: [UInt8], after: Double)] = [:]
+        var redraws: [String: (bytes: [UInt8], before: @Sendable () -> Void)] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
         /// Whether a ListSessions waits, unanswered, and those waiting.
@@ -986,20 +988,23 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
-    /// What an attach replays, as the host replays the raw bytes of a session's ring (WIRE.md 4n): its chunks, sent `every` seconds
-    /// apart between `ReplayBegin` and `ReplayEnd`.
+    /// What an attach replays, as the host replays the raw bytes of a session's ring (WIRE.md 4n): its chunks, `pace` run before
+    /// each, between `ReplayBegin` and `ReplayEnd`.
     struct Replay {
         let chunks: [[UInt8]]
-        let every: Double
+        let pace: @Sendable () -> Void
     }
 
-    /// `session`'s next attach replays `chunks`, `every` seconds apart, after its size and before who holds the keyboard, as the
+    /// `session`'s next attach replays `chunks`, running `pace` before each, after its size and before who holds the keyboard, as the
     /// host's attach does (I26); once the keyboard's holder then gives the pty its size, its program draws `redraw`, as a
-    /// full-screen program redraws on `SIGWINCH` (I27), `after` seconds later, as a program takes a moment to draw.
-    public func replayOnAttach(_ session: String, chunks: [[UInt8]], every: Double, redraw: [UInt8], after: Double = 0) {
+    /// full-screen program redraws on `SIGWINCH` (I27), once `before` returns. The door keeps no time of its own: a caller that
+    /// shows a slow host passes what takes the time.
+    public func replayOnAttach(
+        _ session: String, chunks: [[UInt8]], redraw: [UInt8], pace: @escaping @Sendable () -> Void = {}, before: @escaping @Sendable () -> Void = {}
+    ) {
         state.withLock { state in
-            state.replays[session] = Replay(chunks: chunks, every: every)
-            state.redraws[session] = (redraw, after)
+            state.replays[session] = Replay(chunks: chunks, pace: pace)
+            state.redraws[session] = (redraw, before)
         }
     }
 
@@ -1011,7 +1016,10 @@ public final class FakeRunnerDoor: Sendable {
 
     /// `session`'s held attaches are answered now, and its later ones at once.
     public func releaseAttaches(_ session: String) {
+        released.lock()
         state.withLock { _ = $0.attachesHeld.remove(session) }
+        released.broadcast()
+        released.unlock()
     }
 
     /// The runner holds `session` from now on, as one its person opened from another Mac.
@@ -1221,9 +1229,9 @@ public final class FakeRunnerDoor: Sendable {
                 answer(.accepted, on: connection)
             case let .attach(session, write, _, takes, shown, resumeFrom, _):
                 state.withLock { $0.shown[session, default: []].append(shown) }
-                while state.withLock({ $0.attachesHeld.contains(session) }) {
-                    Thread.sleep(forTimeInterval: 0.01)
-                }
+                released.lock()
+                while state.withLock({ $0.attachesHeld.contains(session) }) { released.wait() }
+                released.unlock()
                 if !attach(session, write: write, takes: takes, resumeFrom: resumeFrom, on: connection, number) {
                     answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }
@@ -1260,14 +1268,14 @@ public final class FakeRunnerDoor: Sendable {
                 }
             case let .resize(size):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
-                let redraw = state.withLock { state -> (bytes: [UInt8], after: Double)? in
+                let redraw = state.withLock { state -> (bytes: [UInt8], before: @Sendable () -> Void)? in
                     state.resizes[session, default: []].append(size)
                     guard state.writers[session] == number else { return nil }
                     state.sizes[session] = size
                     return state.redraws.removeValue(forKey: session)
                 }
                 if let redraw {
-                    if redraw.after > 0 { Thread.sleep(forTimeInterval: redraw.after) }
+                    redraw.before()
                     answer(.output(lastInputSequence: 0, bytes: redraw.bytes), on: connection)
                 }
             case let .presence(shown):
@@ -1302,7 +1310,7 @@ public final class FakeRunnerDoor: Sendable {
     /// keyboard reaches it after them, never between; false when the session is not live. Its two
     /// answers are written under the door's lock, which a new connection's empty buffer never holds.
     /// Every attach is given a replay, as the host gives one (WIRE.md 4n), naming its ring's offset: the chunks set to replay
-    /// (``replayOnAttach(_:chunks:every:redraw:after:)``) as a whole replay, else nothing since `resumeFrom`, a whole replay of
+    /// (``replayOnAttach(_:chunks:redraw:pace:before:)``) as a whole replay, else nothing since `resumeFrom`, a whole replay of
     /// nothing when it asks for the whole.
     private func attach(_ session: String, write: Bool, takes: Bool, resumeFrom: Int64, on connection: Int32, _ number: Int) -> Bool {
         state.withLock { state in
@@ -1314,7 +1322,7 @@ public final class FakeRunnerDoor: Sendable {
             if let replay = state.replays.removeValue(forKey: session) {
                 answer(.replayBegin(safe: true, resumed: false, offset: Int64(replay.chunks.joined().count)), on: connection)
                 for chunk in replay.chunks {
-                    Thread.sleep(forTimeInterval: replay.every)
+                    replay.pace()
                     answer(.output(lastInputSequence: 0, bytes: chunk), on: connection)
                 }
             } else {

@@ -60,7 +60,10 @@ extension Driver {
             let after = held.count > 4 ? Double(held[4]) ?? 0 : 0
             if !door.sessions.contains(held[0]) { door.hold(held[0]) }
             door.size(held[0], TerminalSize(columns: columns, rows: rows))
-            door.replayOnAttach(held[0], chunks: Self.oldFrame(columns: Int(columns), rows: Int(rows)), every: every, redraw: Self.redrawn, after: after)
+            door.replayOnAttach(
+                held[0], chunks: Self.oldFrame(columns: Int(columns), rows: Int(rows)), redraw: Self.redrawn,
+                pace: { Thread.sleep(forTimeInterval: every) }, before: { Thread.sleep(forTimeInterval: after) }
+            )
             return (true, "\(held[0]) held at \(columns)x\(rows), its next attach replaying an old full-screen frame in chunks \(every) s apart, its redraw \(after) s after its size")
         }
         if let parks = step.doorParksKeyboards {
@@ -85,7 +88,7 @@ extension Driver {
         }
         if let name = step.doorRedraws {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
-            door.replayOnAttach(name, chunks: [], every: 0, redraw: Self.redrawn)
+            door.replayOnAttach(name, chunks: [], redraw: Self.redrawn)
             return (true, "\(name)'s next attach replays nothing and redraws at once")
         }
         if let names = step.doorHolds {

@@ -299,7 +299,7 @@ import Testing
         heard.front = false
         let kept = try await KeptTerminalsTests.kept(holding: ["app-a"], alerts: heard.alerts)
         let history = Self.bell + Self.note + Self.status("state=blocked:kind=question:app=codex") + "history\r\n"
-        kept.door.replayOnAttach("app-a", chunks: [Array(history.utf8)], every: 0, redraw: Array("drawn\r\n".utf8))
+        kept.door.replayOnAttach("app-a", chunks: [Array(history.utf8)], redraw: Array("drawn\r\n".utf8))
         try await KeptTerminalsTests.show("app-a", kept)
         let screen = try #require(kept.terminal.pane?.session?.screen)
         try #require(await Support.until { (try? screen.text())?.contains("history") == true }, "the history never reached the screen")
