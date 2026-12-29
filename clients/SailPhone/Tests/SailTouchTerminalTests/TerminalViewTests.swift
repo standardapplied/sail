@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import SailDesign
 import SailRenderer
 import SailSurface
@@ -142,7 +143,7 @@ import UIKit
         bench.view.attach(bench.link)
         bench.link.output("hello")
         await bench.tick()
-        while !bench.view.renderer.isIdle { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await Turns.until { bench.view.renderer.isIdle }, "the renderer never finished")
         let layer = bench.view.layer
         #expect(layer.contentsGravity == .topLeft)
         for key in ["bounds", "position", "contents"] { #expect(bench.view.action(for: layer, forKey: key) is NSNull, "\(key) eases") }
@@ -164,7 +165,7 @@ import UIKit
         bench.view.attach(bench.link)
         bench.link.output("hello")
         await bench.tick()
-        while !bench.view.renderer.isIdle { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await Turns.until { bench.view.renderer.isIdle }, "the renderer never finished")
         let gate = DispatchSemaphore(value: 0)
         bench.view.nextDrawable = { layer in
             gate.wait()

@@ -1,6 +1,8 @@
+import SailKitTestSupport
 import SailSurface
 @testable import SailTouchTerminal
 import SailVT
+import Synchronization
 import Testing
 import UIKit
 
@@ -76,8 +78,7 @@ import UIKit
         let view = bench.view
         view.whileHidden.wait = { _ in }
         view.removeFromSuperview()
-        await bench.settle()
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await Turns.until { view.drawingLetGo }, "the drawing was never let go")
         #expect(view.drawingLetGo && !view.renderer.holdsAtlases && !view.isBlinking)
         bench.window.addSubview(view)
         view.layoutIfNeeded()
@@ -86,13 +87,22 @@ import UIKit
         #expect(view.renderer.holdsAtlases && view.visibleText.contains("prompt$"))
     }
 
+    /// The wait is the test's to end: ended after the view shows again, it finds itself cancelled, so what it held off never runs.
     @Test func aViewShownAgainBeforeTheWaitIsOverKeepsItsDrawing() async throws {
         let bench = try await focused()
-        let view = bench.view
-        view.whileHidden.wait = { (_: Duration) async throws in try await Task.sleep(for: .seconds(60)) }
+        let view = bench.view, waits = HeldWaits(), begun = Mutex(false), ended = Mutex<Bool?>(nil)
+        view.whileHidden.wait = { length in
+            begun.withLock { $0 = true }
+            await waits.sleep(length)
+            ended.withLock { $0 = Task.isCancelled }
+        }
         view.removeFromSuperview()
+        #expect(await Turns.until { begun.withLock { $0 } }, "hidden, it began no wait")
         bench.window.addSubview(view)
-        try await Task.sleep(for: .milliseconds(20))
+        await waits.end(KeptTerminals.drawingKept)
+        #expect(await Turns.until { ended.withLock { $0 } != nil })
+        await bench.settle()
+        #expect(ended.withLock { $0 } == true, "shown again, its wait was not cancelled")
         #expect(!view.drawingLetGo && view.renderer.holdsAtlases)
     }
 
@@ -103,8 +113,7 @@ import UIKit
         view.whileHidden.wait = { _ in }
         app.inFront = false
         bench.post(UIApplication.didEnterBackgroundNotification)
-        await bench.settle()
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await Turns.until { view.drawingLetGo }, "the drawing was never let go")
         #expect(view.drawingLetGo && bench.clock.isPaused && !view.isBlinking)
         bench.link.output("\r\nwhile away")
         app.inFront = true
