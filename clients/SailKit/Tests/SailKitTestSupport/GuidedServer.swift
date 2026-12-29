@@ -37,12 +37,7 @@ public actor GuidedServer: Transport {
 
     /// Whether what `condition` asks of the server holds within five seconds.
     public func until(_ condition: @Sendable (isolated GuidedServer) -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !condition(self) {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return true
+        await Turns.until(5) { condition(self) }
     }
 
     public func release() {
