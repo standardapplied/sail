@@ -140,7 +140,7 @@ import Testing
         #expect(rested.minX == 0 && Double(rested.width) == Sheet.width && Double(rested.height) == PeopleList.tall && PeopleList.tall == 5 * RowStyle.list.height)
         let under = Double(rested.minY) - Double(field.frame.maxY) + Look.controlRoom
         #expect(under == SheetMeasure.gap, "the list stands a gap under the filter's box, no room kept between them")
-        #expect(Double(sheet.confirm.frame.minY) > Double(rested.maxY) && !list.spinner.isHidden && list.state == nil && list.list.numberOfRows == 0)
+        #expect(Double(sheet.confirm.frame.minY) > Double(rested.maxY) && list.loader != nil && list.state == nil && list.list.numberOfRows == 0)
         #expect(note.stringValue.isEmpty && sheet.said == Sheet.Said())
         let long = String(repeating: "Channel members must not exceed 1000 active members. ", count: 4)
         let facts = [
@@ -166,7 +166,7 @@ import Testing
         _ = shown(AddPeopleFacts(people: people, chosen: "p1", stage: .adding))
         #expect(sheet.confirm.busyWord == "Adding" && !sheet.cancel.isEnabled && !field.isEnabled && sheet.said == Sheet.Said() && note.stringValue.isEmpty && note.tip == nil)
         _ = shown(AddPeopleFacts(people: people, chosen: "p1"))
-        #expect(list.list.numberOfRows == 9 && list.chosen == "p1" && sheet.confirm.isEnabled && sheet.cancel.isEnabled && list.spinner.isHidden)
+        #expect(list.list.numberOfRows == 9 && list.chosen == "p1" && sheet.confirm.isEnabled && sheet.cancel.isEnabled && list.loader == nil)
         #expect(Double(list.scroll.frame.minX) == SheetMeasure.padding - RowStyle.list.leading && Double(list.scroll.frame.maxX) == Sheet.width - SheetMeasure.padding + RowStyle.list.leading)
         list.move(1)
         list.move(1)

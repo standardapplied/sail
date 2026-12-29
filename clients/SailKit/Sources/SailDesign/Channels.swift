@@ -47,6 +47,8 @@ public enum ChannelWords {
     public static let earlierNotKnown = "Not known whether an earlier try added them."
     /// What Add People's list is called to VoiceOver.
     public static let addable = "People who can be added"
+    /// Add People's list while it is read, as VoiceOver hears its skeleton, and the one line a slow read adds under it.
+    public static let readingPeople = "Reading who can be added", waitingForPeople = "Waiting for the server"
 
     /// The name that keeps the rule, offered under what it breaks.
     public static func instead(_ name: String) -> String {

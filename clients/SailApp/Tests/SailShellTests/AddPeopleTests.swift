@@ -87,11 +87,11 @@ import Testing
     @Test func whoCanBeAddedIsReadOnceListedByNameAndAddedWithOneRequest() async throws {
         let (bench, asking, read, _) = try await Self.opened()
         let sheet = asking.sheet, field = try #require(sheet.field)
-        #expect(asking.facts.place == .reading && !asking.people.spinner.isHidden && !sheet.confirm.isEnabled && sheet.cancel.isEnabled && field.isEnabled)
+        #expect(asking.facts.place == .reading && asking.people.loader != nil && !sheet.confirm.isEnabled && sheet.cancel.isEnabled && field.isEnabled)
         try #require(bench.view.header).onAddPeople()
         read.answer(try Wire.answer("channel-candidates", seq: 1) { $0["candidates"] = Self.people })
         await bench.until { asking.facts.place == .rows }
-        #expect(Self.names(asking) == ["Amy", "Carol", "dave"] && asking.people.spinner.isHidden && asking.people.state == nil && !sheet.confirm.isEnabled)
+        #expect(Self.names(asking) == ["Amy", "Carol", "dave"] && asking.people.loader == nil && asking.people.state == nil && !sheet.confirm.isEnabled)
         #expect(bench.desk.asked.count == 0, "opened with one read")
         try Self.type("zz", in: asking)
         #expect(Self.names(asking).isEmpty && asking.people.state?.title == "No one matches." && !sheet.confirm.isEnabled)
@@ -227,7 +227,7 @@ import Testing
         await bench.until { asking.facts.place != .reading }
         let state = try #require(asking.people.state)
         #expect(state.title == "Sail can’t list who can be added" && state.body == "Sail could not reach the server: gone" && state.action?.title == "Try again")
-        #expect(!asking.sheet.confirm.isEnabled && asking.people.spinner.isHidden)
+        #expect(!asking.sheet.confirm.isEnabled && asking.people.loader == nil)
         try #require(state.action).press()
         #expect(asking.facts.place == .reading && asking.people.state == nil)
         try await bench.asked(Self.candidates).answer(try Wire.answer("channel-candidates", seq: 1) { $0["candidates"] = Self.people })

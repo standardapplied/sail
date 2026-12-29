@@ -1,9 +1,11 @@
 import AppKit
 import SailAPI
 import SailLook
+import SwiftUI
 
 /// The people Add People lists, in the room it keeps whatever it lists (``tall``): each a two-line row (``TwoLineRowCell``), their
-/// name over their handle, one chosen at a time, their words on the sheet's column. Being read, the working mark; none to list, why in
+/// name over their handle, one chosen at a time, their words on the sheet's column. Being read, skeleton rows with a disc each
+/// (``Kit/Loader``: nothing for ``Look/Timing/skeletonDelay``, the people fading in where it showed); none to list, why in
 /// words (everyone is here already, or no one matches the filter); a read that failed, why, with Try Again where asking again may
 /// mend it. Off, no row can be chosen. A hairline runs over its first row while rows are scrolled under it, as one runs over the
 /// footer. VoiceOver hears the list by its name and the chosen row by the person's; it takes the keys after the filter (Tab), and
@@ -24,7 +26,11 @@ public final class PeopleList: NSView {
 
     package let list: SailList
     package let scroll: QuietScrollView
-    package let spinner: Spinner
+    /// Its skeleton rows in the people's place, while they are read; and whether they showed.
+    package private(set) var loader: NSView?
+    private var loaderShown = false
+    /// The rows a read stands for: a person's disc, their name over their handle.
+    static let reading = Array(repeating: SkeletonRow.twoLine, count: 3)
     /// The hairline over the first row, shown while rows are scrolled under it.
     package let edge = NSView()
     /// What says why there are no rows, while it does.
@@ -41,18 +47,16 @@ public final class PeopleList: NSView {
         self.titleFont = titleFont
         list = SailList(rowStyle: .list, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
-        spinner = Spinner(look: look)
         super.init(frame: .zero)
         list.actionsOver = \.surfacePop
         scroll.documentView = list
-        spinner.isHidden = true
         edge.isHidden = true
         edge.wantsLayer = true
         edge.layer?.backgroundColor = NSColor(look.separator).cgColor
         list.setAccessibilityLabel(ChannelWords.addable)
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-        for view in [scroll, spinner, edge] as [NSView] {
+        for view in [scroll, edge] as [NSView] {
             addSubview(view)
         }
         list.onChoose = { [weak self] _ in
@@ -98,10 +102,32 @@ public final class PeopleList: NSView {
         }
         let chosen = rows.contains { $0.id == facts.chosen } ? facts.chosen : nil
         if list.chosen != chosen { list.select(chosen) }
-        spinner.isHidden = place != .reading
         if place != drawn?.place { say(place) }
+        awaitPeople(place)
         drawn = (rows, place)
     }
+
+    /// Skeleton rows in the people's place while they are read; the people, or what is said in their place, take it the moment
+    /// they come, fading in where it showed.
+    private func awaitPeople(_ place: AddPeopleFacts.Place) {
+        if place == .reading, loader == nil {
+            loaderShown = false
+            let rows = Kit.Loader(Self.reading, waitsOn: ChannelWords.waitingForPeople, said: ChannelWords.readingPeople, identifier: Self.loaderID) { [weak self] in
+                self?.loaderShown = true
+            }
+            let made = NSHostingView(rootView: rows.environment(\.look, look))
+            made.sizingOptions = []
+            addSubview(made)
+            loader = made
+            needsLayout = true
+        } else if place != .reading, let loader {
+            Motion.arrive(state ?? scroll, after: loader, shown: loaderShown)
+            self.loader = nil
+        }
+    }
+
+    /// Its loader's identifier, as the drive reads it.
+    package static let loaderID = "people.loader"
 
     /// The choice moved `by` rows from the one chosen, or onto the first or the last with none chosen, and kept in sight.
     public func move(_ by: Int) {
@@ -138,7 +164,11 @@ public final class PeopleList: NSView {
 
     private func relook() {
         scroll.look = look
-        spinner.look = look
+        if let loader, let place = drawn?.place {
+            loader.removeFromSuperview()
+            self.loader = nil
+            awaitPeople(place)
+        }
         state?.look = look
         edge.layer?.backgroundColor = NSColor(look.separator).cgColor
         list.recolour(entries(drawn?.rows ?? []), look: look)
@@ -152,12 +182,12 @@ public final class PeopleList: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let place = place, side = SpinnerRing.size
+        let place = place
         scroll.frame = place
+        loader?.frame = place
         let rows = list.numberOfRows > 0 ? Double(list.rect(ofRow: list.numberOfRows - 1).maxY) : 0
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: rows)
         edge.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Look.hairline)
-        spinner.frame = NSRect(x: ((Double(bounds.width) - side) / 2).rounded(.down), y: ((Double(bounds.height) - side) / 2).rounded(.down), width: side, height: side)
         state?.centre(in: place, widest: Double(place.width))
     }
 }
