@@ -88,9 +88,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion curves waits type menus spacing sizes kit shortcuts touch haptics sleeps changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -226,7 +226,31 @@ class CiRulesTest {
               "touch",
               "On the phone a row's or a tile's press and every shadow are SailTouchLook's"
                   + " (clients/SailPhone/Sources/SailTouchLook/): a view outside it declares no"
-                  + " ButtonStyle and calls no .shadow(."));
+                  + " ButtonStyle, calls no .shadow( and gives a button no system style (.plain,"
+                  + " .borderless, PlainButtonStyle, BorderlessButtonStyle)."),
+          Map.entry(
+              "curves",
+              "A screen names no curve and no spring: it asks its kit for a motion (TouchMotion in"
+                  + " clients/SailPhone/Sources/SailTouchLook/, KitMotion and Motion in"
+                  + " clients/SailApp/Sources/SailControls/; sail-plan/DESIGN-SYSTEM.md section"
+                  + " 3.7): no .easeIn, .easeOut, .easeInOut, .linear, .snappy, .smooth, .bouncy,"
+                  + " .spring, .interpolatingSpring, .interactiveSpring or .timingCurve, and no"
+                  + " Spring(, CAMediaTimingFunction(, CASpringAnimation, UISpringTimingParameters,"
+                  + " UIView.animate( or UIViewPropertyAnimator(."),
+          Map.entry(
+              "waits",
+              "A wait is shown by the kit's loader and spinner (TouchLoader and TouchBusyMark in"
+                  + " clients/SailPhone/Sources/SailTouchLook/, the loader and Spinner of"
+                  + " clients/SailApp/Sources/SailControls/; sail-plan/DESIGN-SYSTEM.md sections 3.6"
+                  + " and 3.7), never the system's: no ProgressView, UIActivityIndicatorView,"
+                  + " NSProgressIndicator or .redacted( in a screen."),
+          Map.entry(
+              "haptics",
+              "On the phone a screen asks the kit's Haptic"
+                  + " (clients/SailPhone/Sources/SailTouchLook/; sail-plan/DESIGN-SYSTEM.md section"
+                  + " 3.7) by meaning, never a generator: no UIImpactFeedbackGenerator,"
+                  + " UINotificationFeedbackGenerator, UISelectionFeedbackGenerator,"
+                  + " UIFeedbackGenerator or .sensoryFeedback( outside it."));
 
   @TempDir Path repo;
 
@@ -571,6 +595,154 @@ class CiRulesTest {
             let wait: Duration = .seconds(Look.Timing.told), until = sent.addingTimeInterval(60)
             static func turn(period: Double = Look.Timing.turn) {}
             let said = "duration = 2"
+            """),
+        Arguments.of(
+            "motion",
+            PHONE,
+            """
+            tabs.animation(.smooth(duration: 0.28), value: chosen)
+            try? await Task.sleep(for: .milliseconds(600))
+            static let blinkPeriod = 0.5
+            """,
+            List.of("1: duration 0.28", "2: sleep(for .milliseconds(600)", "3: blinkPeriod 0.5"),
+            """
+            tabs.animation(TouchMotion.enter(Look.Timing.slide), value: chosen)
+            try? await Task.sleep(for: .seconds(Look.Timing.said))
+            static let blinkPeriod = Look.Timing.pulse / 2
+            let said = "duration: 0.28"
+            """),
+        Arguments.of(
+            "curves",
+            PHONE,
+            """
+            row.animation(.easeOut(duration: Look.Timing.fade), value: open)
+            withAnimation(.snappy) { open.toggle() }
+            row.animation(reduced ? nil : .easeInOut(duration: Look.Timing.fold).repeatForever(autoreverses: true), value: dim)
+            row.transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
+            row.animation(reduced ? nil : .linear, value: busy)
+            let rest = Animation.spring(response: 0.3, dampingFraction: 1), fade: Animation = .smooth
+            let glide = Animation.linear, drop = SwiftUI.Animation.easeIn
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: Look.Timing.fade)) {}
+            row.animation(.bouncy, value: a).animation(.interpolatingSpring(stiffness: 170, damping: 26), value: b)
+            withAnimation(.interactiveSpring()) {}
+            UIView.animate(withDuration: Look.Timing.fade) { view.alpha = 0 }
+            let mover = UIViewPropertyAnimator(duration: Look.Timing.fade, timingParameters: UISpringTimingParameters(dampingRatio: 1))
+            let slide = Animation.timingCurve(0.45, 0, 0.55, 1, duration: Look.Timing.pulse)
+            let rested = Spring(response: 0.3, dampingRatio: 1), other = SwiftUI.Spring.init(duration: 0.3)
+            """,
+            List.of(
+                "1: easeOut(",
+                "2: snappy",
+                "3: easeInOut(",
+                "4: linear(",
+                "5: linear",
+                "6: Animation.spring(",
+                "6: smooth",
+                "7: Animation.easeIn",
+                "7: Animation.linear",
+                "8: timingCurve(",
+                "9: bouncy",
+                "9: interpolatingSpring(",
+                "10: interactiveSpring(",
+                "11: UIView.animate(",
+                "12: UIViewPropertyAnimator(",
+                "12: UISpringTimingParameters",
+                "13: Animation.timingCurve(",
+                "14: Spring(",
+                "14: Spring.init("),
+            """
+            row.animation(TouchMotion.enter(Look.Timing.fade), value: open)
+            withAnimation(TouchMotion.settle) { open.toggle() }
+            row.transition(.opacity.animation(TouchMotion.leave(Look.Timing.fade)))
+            row.animation(TouchMotion.loop(Look.Timing.pulse), value: dim).background(.linearGradient(stops, startPoint: .top, endPoint: .bottom))
+            let fill = LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+            chart.interpolationMethod(.linear); image.interpolation(.linear)
+            let smooth = path.smoothed(), springs = settle.springs, outward = curve.easeOutward
+            let settle = DrawerSpring(from: progress), kind: Spring? = nil, mine = MySpring()
+            let progress = 1 - (1 + omega * elapsed) * exp(-omega * elapsed)
+            let said = ".easeOut(duration: 1) withAnimation(.snappy) UIView.animate("
+            /// Never .spring() or .linear(duration:) in a screen.
+            """),
+        Arguments.of(
+            "curves",
+            PANE,
+            """
+            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.6, 0.3, 1)
+            pulse.timingFunction = .init(name: .easeInEaseOut)
+            let bounce = CASpringAnimation(keyPath: "position.y")
+            rows.animation(.linear(duration: Look.Timing.fade), value: sections)
+            let curve = fade.curve == .mechanical ? Motion.mechanical : CAMediaTimingFunction.init(name: .easeOut)
+            animation.timingFunction = CAMediaTimingFunction(name: .linear)
+            """,
+            List.of(
+                "1: CAMediaTimingFunction(",
+                "2: CAMediaTimingFunction(",
+                "3: easeInEaseOut",
+                "4: CASpringAnimation",
+                "5: linear(",
+                "6: easeOut",
+                "6: CAMediaTimingFunction.init(",
+                "7: CAMediaTimingFunction(",
+                "7: linear"),
+            """
+            context.timingFunction = Motion.mechanical
+            let fade = Fade(from: 1, to: 0, curve: .linear), leaving = fade.curve == .linear
+            sheet.layer?.magnificationFilter = zoom > 1 ? .nearest : .linear
+            func motion(_ path: String, curve: CAMediaTimingFunction) -> CABasicAnimation { CABasicAnimation(keyPath: path) }
+            rows.animation(KitMotion.leave(Look.Timing.fade), value: sections)
+            let said = "CAMediaTimingFunction(name: .linear)"
+            /// Never a CAMediaTimingFunction( of a screen's own.
+            """),
+        Arguments.of(
+            "waits",
+            PHONE,
+            """
+            if busy { ProgressView().controlSize(.small) } else { glyph }
+            let wheel = UIActivityIndicatorView(style: .medium)
+            let bar = NSProgressIndicator()
+            words.redacted(reason: reading ? .placeholder : [])
+            SwiftUI.ProgressView(value: done, total: all).tint(ink)
+            var spinner: UIActivityIndicatorView?
+            """,
+            List.of(
+                "1: ProgressView(",
+                "2: UIActivityIndicatorView(",
+                "3: NSProgressIndicator(",
+                "4: redacted(",
+                "5: ProgressView(",
+                "6: UIActivityIndicatorView"),
+            """
+            if busy { TouchBusyMark() } else { glyph }
+            TouchLoader(stage: stage, shape: .rows(3)) { list }
+            let progress = ProgressViewModel(), mine = TouchProgressView(), shown = words.unredacted()
+            let logged = secret.redactedForLogs, style: any ProgressViewStyle = mine
+            let said = "ProgressView() .redacted(reason: .placeholder)"
+            /// Never a ProgressView or .redacted( in a screen.
+            """),
+        Arguments.of(
+            "haptics",
+            PHONE,
+            """
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            let tick = UISelectionFeedbackGenerator(), any: UIFeedbackGenerator = tick
+            list.sensoryFeedback(.success, trigger: acted)
+            let weight = UIImpactFeedbackGenerator.FeedbackStyle.light
+            """,
+            List.of(
+                "1: UIImpactFeedbackGenerator(",
+                "2: UINotificationFeedbackGenerator(",
+                "3: UISelectionFeedbackGenerator(",
+                "3: UIFeedbackGenerator",
+                "4: sensoryFeedback(",
+                "5: UIImpactFeedbackGenerator"),
+            """
+            Haptic.sent.play()
+            list.haptic(.done, trigger: acted)
+            let generator = FeedbackGeneratorFake(), feedback = sensoryFeedback, mine = MyUIFeedbackGenerator()
+            let said = "UIImpactFeedbackGenerator() .sensoryFeedback(.success"
+            /// Never a UIFeedbackGenerator in a screen.
             """),
         Arguments.of(
             "spacing",
@@ -1073,6 +1245,15 @@ class CiRulesTest {
                 return /a(b/
             }
             struct AfterRegex: ButtonStyle {}
+            let bare = Button(action: go) { Text(name) }.buttonStyle(.plain)
+            row.buttonStyle(.borderless).buttonStyle(PlainButtonStyle())
+            let quiet = BorderlessButtonStyle(), plain: PlainButtonStyle = .plain
+            row.buttonStyle(
+                .plain
+            )
+            row.buttonStyle(
+
+                .borderless)
             """,
             List.of(
                 "1: ButtonStyle",
@@ -1093,7 +1274,14 @@ class CiRulesTest {
                 "26: PrimitiveButtonStyle",
                 "27: ButtonStyle",
                 "29: ButtonStyle",
-                "35: ButtonStyle"),
+                "35: ButtonStyle",
+                "36: buttonStyle(.plain",
+                "37: buttonStyle(.borderless",
+                "37: PlainButtonStyle(",
+                "38: BorderlessButtonStyle(",
+                "38: PlainButtonStyle",
+                "40: buttonStyle(.plain",
+                "44: buttonStyle(.borderless"),
             """
             let tile = Button(action: open) { Text(name) }.buttonStyle(TouchTilePress())
             let card = Button(action: open) { Text(name) }.buttonStyle(CardButtonStyle(kind: .primary, look: look))
@@ -1115,7 +1303,16 @@ class CiRulesTest {
             extension CardButtonStyle: Sendable {}
             extension ButtonStyle where Self == CardButtonStyle {}
             let shadow = NSMutableString(); shadow.append("x")
-            let said = "struct X: ButtonStyle {} .shadow(radius: 2)"
+            let row = Button(action: open) { Text(name) }.buttonStyle(.row(.card)).buttonStyle(.plainRow)
+            let held = MyPlainButtonStyleHolder(), words = text.plain, edge = field.borderless
+            row.buttonStyle(
+                .row(.card)
+            )
+            row.buttonStyle(
+                kind == .plain ? .dim : .row)
+            let next = text
+                .plain
+            let said = "struct X: ButtonStyle {} .shadow(radius: 2) .buttonStyle(.plain)"
             /// A press style (ButtonStyle) and .shadow(radius: 2).
             """));
   }
@@ -1336,20 +1533,24 @@ class CiRulesTest {
         "public struct CardButtonStyle: ButtonStyle {}\n");
     write(
         "clients/SailPhone/Sources/SailTouchLook/Depth.swift",
-        "let shaded = view.shadow(color: c, radius: 2)\n");
+        "let shaded = view.shadow(color: c, radius: 2)\nlet bare = row.buttonStyle(.plain)\n");
     write(
         "clients/SailPhone/Sources/SailTouchLook/Sub/Nested.swift",
         "struct NestedPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
     write(
         "clients/SailPhone/Tests/SailPhoneTests/PressTests.swift",
         "struct TestPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
-    write(PANE, "struct MacPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+    write(
+        PANE,
+        "struct MacPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n"
+            + "let bare = row.buttonStyle(.plain)\n");
 
     assertEquals(new Ran(0, "", "ci/rules: held: touch.\n"), sh("ci/rules", "run", "touch"));
 
     write(
         "clients/SailPhone/Sources/SailPhoneDemo/Demo.swift",
-        "private struct DemoPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n");
+        "private struct DemoPress: ButtonStyle {}\nlet shaded = view.shadow(radius: 2)\n"
+            + "let bare = row.buttonStyle(.borderless)\n");
     write(
         "clients/SailPhone/Sources/SailTouchLookExtra/Extra.swift",
         "struct Extra: ButtonStyle {}\n");
@@ -1364,9 +1565,175 @@ class CiRulesTest {
         Stream.of(
                 "SailPhoneDemo/Demo.swift:1: touch: ButtonStyle",
                 "SailPhoneDemo/Demo.swift:2: touch: shadow(",
+                "SailPhoneDemo/Demo.swift:3: touch: buttonStyle(.borderless",
                 "SailPhoneX/SailTouchLook/Impostor.swift:1: touch: ButtonStyle",
                 "SailTouchLookExtra/Extra.swift:1: touch: ButtonStyle")
             .map(line -> "clients/SailPhone/Sources/" + line + ": " + SAY.get("touch") + "\n")
+            .collect(Collectors.joining()),
+        refused.out());
+  }
+
+  @Test
+  void aDurationIsReadInBothAppsAndNotInTheDesignSystemTheSharedKitTheToolsOrThePhonesDemos()
+      throws Exception {
+    var timed = "fade.duration = 0.18\n";
+    write("clients/SailKit/Sources/SailDesign/Look.swift", timed);
+    write("clients/SailApp/Sources/SailLook/LookUI.swift", timed);
+    write("clients/SailApp/Sources/SailDrive/Steps.swift", timed);
+    write(KIT, timed);
+    write("clients/SailPhone/Tests/SailPhoneTests/MotionTests.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneSessionDemo/DemoServer.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneDemoLaunch/Launch.swift", timed);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: motion.\n"), sh("ci/rules", "run", "motion"));
+
+    write("clients/SailApp/Sources/SailControls/Motion.swift", timed);
+    write("clients/SailPhone/Sources/SailPhoneSession/Demo/Screen.swift", timed);
+    write("clients/SailPhone/Sources/SailTouchLook/TouchMotion.swift", timed);
+
+    var refused = sh("ci/rules", "run", "motion");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of(
+                "SailApp/Sources/SailControls/Motion.swift",
+                "SailPhone/Sources/SailPhoneSession/Demo/Screen.swift",
+                "SailPhone/Sources/SailTouchLook/TouchMotion.swift")
+            .map(
+                file ->
+                    "clients/" + file + ":1: motion: duration 0.18: " + SAY.get("motion") + "\n")
+            .collect(Collectors.joining()),
+        refused.out());
+  }
+
+  @Test
+  void theKitsThatDefineTheCurvesTheDesignSystemAndTheToolsMayNameThem() throws Exception {
+    var curved =
+        "let enter = Animation.timingCurve(0.16, 1, 0.3, 1, duration: step)\n"
+            + "let made = CAMediaTimingFunction(name: .linear)\n";
+    write("clients/SailPhone/Sources/SailTouchLook/TouchMotion.swift", curved);
+    write("clients/SailPhone/Sources/SailTouchLook/Sub/Settle.swift", curved);
+    write("clients/SailApp/Sources/SailControls/Motion.swift", curved);
+    write("clients/SailApp/Sources/SailControls/Kit/Kit.swift", curved);
+    write("clients/SailApp/Sources/SailLook/LookUI.swift", curved);
+    write("clients/SailKit/Sources/SailDesign/Look.swift", curved);
+    write("clients/SailApp/Sources/SailDrive/Steps.swift", curved);
+    write("clients/SailApp/Sources/SailTestPasskey/Key.swift", curved);
+    write("clients/SailPhone/Tests/SailPhoneTests/MotionTests.swift", curved);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: curves.\n"), sh("ci/rules", "run", "curves"));
+
+    write("clients/SailApp/Sources/SailControls/Kit/KitLoader.swift", curved);
+    write("clients/SailApp/Sources/SailControls/Sub/Motion.swift", curved);
+    write("clients/SailKit/Sources/SailChat/Rows.swift", curved);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", curved);
+
+    var refused = sh("ci/rules", "run", "curves");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of(
+                "SailApp/Sources/SailControls/Kit/KitLoader.swift",
+                "SailApp/Sources/SailControls/Sub/Motion.swift",
+                "SailKit/Sources/SailChat/Rows.swift",
+                "SailPhone/Sources/SailPhoneDemo/Demo.swift")
+            .flatMap(
+                file ->
+                    Stream.of(
+                            ":1: curves: Animation.timingCurve(",
+                            ":2: curves: CAMediaTimingFunction(")
+                        .map(found -> "clients/" + file + found + ": " + SAY.get("curves") + "\n"))
+            .collect(Collectors.joining()),
+        refused.out());
+  }
+
+  @Test
+  void theDrawersOwnSpringSteppedByArithmeticNamesNoCurve() throws Exception {
+    write(
+        "clients/SailPhone/Sources/SailPhoneShell/DrawerSlide.swift",
+        """
+        /// The drawer coming to rest: a critically damped spring from where it was let go, as `.smooth` of 0.28.
+        struct DrawerSettle {
+            static let response = Look.Timing.drawer
+            func at(_ elapsed: Double) -> (progress: Double, done: Bool) {
+                let omega = 2 * Double.pi / Self.response, decay = exp(-omega * elapsed)
+                let away = (from - to + (speed + omega * (from - to)) * elapsed) * decay
+                return (to + away, abs(away) < Self.rest)
+            }
+        }
+        let link = CADisplayLink(target: tick, selector: #selector(Tick.tick))
+        """);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: curves.\n"), sh("ci/rules", "run", "curves"));
+  }
+
+  @Test
+  void theKitsThatDrawTheLoaderAndTheSpinnerMayUseTheSystemsOwn() throws Exception {
+    var waited = "let wheel = ProgressView()\nlet veiled = words.redacted(reason: .placeholder)\n";
+    write("clients/SailPhone/Sources/SailTouchLook/TouchBusyMark.swift", waited);
+    write("clients/SailApp/Sources/SailControls/Spinner.swift", waited);
+    write("clients/SailApp/Sources/SailControls/Kit/KitLoader.swift", waited);
+    write("clients/SailApp/Sources/SailLook/LookUI.swift", waited);
+    write("clients/SailApp/Sources/SailDrive/Steps.swift", waited);
+    write("clients/SailPhone/Tests/SailPhoneTests/WaitTests.swift", waited);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: waits.\n"), sh("ci/rules", "run", "waits"));
+
+    write(PANE, waited);
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", waited);
+    write("clients/SailPhone/Sources/SailTouchLookExtra/Extra.swift", waited);
+
+    var refused = sh("ci/rules", "run", "waits");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of(
+                "SailApp/Sources/SailShell/Pane.swift",
+                "SailPhone/Sources/SailPhoneDemo/Demo.swift",
+                "SailPhone/Sources/SailTouchLookExtra/Extra.swift")
+            .flatMap(
+                file ->
+                    Stream.of(":1: waits: ProgressView(", ":2: waits: redacted(")
+                        .map(found -> "clients/" + file + found + ": " + SAY.get("waits") + "\n"))
+            .collect(Collectors.joining()),
+        refused.out());
+  }
+
+  @Test
+  void onlySailTouchLookNamesAFeedbackGeneratorOnThePhone() throws Exception {
+    var felt =
+        "UIImpactFeedbackGenerator(style: .light).impactOccurred()\n"
+            + "let fed = list.sensoryFeedback(.success, trigger: acted)\n";
+    write("clients/SailPhone/Sources/SailTouchLook/Haptic.swift", felt);
+    write("clients/SailPhone/Sources/SailTouchLook/Sub/Nested.swift", felt);
+    write("clients/SailPhone/Tests/SailPhoneTests/HapticTests.swift", felt);
+    write(PANE, felt);
+    write(KIT, felt);
+
+    assertEquals(new Ran(0, "", "ci/rules: held: haptics.\n"), sh("ci/rules", "run", "haptics"));
+
+    write("clients/SailPhone/Sources/SailPhoneDemo/Demo.swift", felt);
+    write("clients/SailPhone/Sources/SailTouchLookExtra/Extra.swift", felt);
+
+    var refused = sh("ci/rules", "run", "haptics");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        Stream.of("SailPhoneDemo/Demo.swift", "SailTouchLookExtra/Extra.swift")
+            .flatMap(
+                file ->
+                    Stream.of(
+                            ":1: haptics: UIImpactFeedbackGenerator(",
+                            ":2: haptics: sensoryFeedback(")
+                        .map(
+                            found ->
+                                "clients/SailPhone/Sources/"
+                                    + file
+                                    + found
+                                    + ": "
+                                    + SAY.get("haptics")
+                                    + "\n"))
             .collect(Collectors.joining()),
         refused.out());
   }
@@ -1648,6 +2015,8 @@ class CiRulesTest {
                     "colours (on)",
                     "depth (on)",
                     "motion (on)",
+                    "curves (on)",
+                    "waits (on)",
                     "type (on)",
                     "menus (on)",
                     "spacing (on)",
@@ -1655,6 +2024,7 @@ class CiRulesTest {
                     "kit (on)",
                     "shortcuts (on)",
                     "touch (on)",
+                    "haptics (on)",
                     "sleeps (on)",
                     "changes (on)",
                     "comments (not yet on)",
