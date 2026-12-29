@@ -126,7 +126,10 @@ final class AskedSource: FilesSource {
         let bench = try Self.bench(door)
         bench.toggleFiles(nil)
         let panel = try #require(Self.panel(bench))
+        let skeleton = try #require(panel.skeleton, "no skeleton stands for a tree not yet listed")
+        #expect(panel.shownLine == nil && skeleton.accessibilityLabel() == "Listing ~/workspace" && skeleton.slow?.waitsOn == "Still listing ~/workspace. The terminal still works.")
         #expect(await Support.until(10) { panel.list.numberOfRows == 2 }, "rows: \(panel.list.numberOfRows), line: \(panel.shownLine?.words ?? "none")")
+        #expect(panel.skeleton == nil, "the skeleton outlived the listing")
         #expect(panel.tree.rows.map(\.name) == ["src", "README.md"])
         let src = Self.root + "/src"
         panel.list.choose(src)
@@ -451,6 +454,29 @@ final class AskedSource: FilesSource {
             panel.refresh()
         }
         #expect(panel.rowSets == sets && panel.shownLine == line, "the rows were set \(panel.rowSets - sets) times for ticks")
+    }
+
+    /// Start is the kit's busy button while its workspace starts, its title and so its width held, and no other action is busy.
+    @Test func startIsBusyWhileItsWorkspaceStarts() {
+        let line = FilesLineView(look: .light), stopped = FilesLine(words: "dock is stopped.", mark: .none, action: .start, dims: true)
+        line.show(stopped, starting: false)
+        #expect(line.button.title == "Start" && line.button.busyWord == nil)
+        line.show(stopped, starting: true)
+        #expect(line.button.title == "Start" && line.button.busyWord == ThreadWords.startingWord && line.button.isEnabled)
+        line.show(FilesLine(words: "Can't reach dock's files.", mark: .bad, action: .tryAgain), starting: true)
+        #expect(line.button.title == "Try again" && line.button.busyWord == nil, "Try Again is busy for a start")
+        line.show(stopped, starting: false)
+        #expect(line.button.busyWord == nil, "Start stayed busy once the start ended")
+    }
+
+    /// A panel's skeleton goes on from one that showed in its place while its ticket was asked, standing at once; one that
+    /// follows none keeps its own quiet first.
+    @Test func aSkeletonGoesOnOnlyFromOneThatShowed() {
+        let fresh = FilesSkeleton(said: "Listing ~/workspace", waitsOn: "Still listing", look: .light)
+        let carried = FilesSkeleton(said: "Listing ~/workspace", waitsOn: "Still listing", look: .light)
+        fresh.carry(on: false)
+        carried.carry(on: true)
+        #expect(!fresh.shown && carried.shown && carried.bars.allSatisfy(\.shown) && carried.slow?.said == false)
     }
 
     /// Each state is one quiet line at the top, in the design's words, gone when it no longer applies.

@@ -2,8 +2,9 @@ import Foundation
 import SailAPI
 /// The files panel's one quiet line: said only when the tree is not the workspace's live truth, and
 /// gone once that no longer applies; "Reconnecting." only while the connection truly is; of two at once, the more severe (stopped, then can't reach, then
-/// not live, then listing). Nothing is said for the first 300 ms of a listing, so a fast one never
-/// flashes. A reason the workspace gave is said as given (a stop's own record), never one guessed.
+/// not live). A first listing awaited is no line: its panel draws a skeleton tree in the rows' place, by the loading rules every
+/// wait follows (``awaitsListing(tree:phase:)``, ``stillListing(_:)``).
+/// A reason the workspace gave is said as given (a stop's own record), never one guessed.
 public struct FilesLine: Equatable, Sendable {
     /// What the line offers beside its words.
     public enum Action: Equatable, Sendable {
@@ -17,15 +18,10 @@ public struct FilesLine: Equatable, Sendable {
 
     /// How the line draws besides its words: the words alone say every state.
     public enum Mark: Equatable, Sendable {
-        /// A spinner before the words: a listing under way.
-        case working
         /// The words in `error`.
         case bad
         case none
     }
-
-    public static let listingAfter = 0.3
-    public static let slowAfter = 6.0
 
     public let words: String
     public let mark: Mark
@@ -41,8 +37,7 @@ public struct FilesLine: Equatable, Sendable {
     }
 
     /// The next moment after `now` when time alone may change the line or the rows, nil for none:
-    /// a first listing's 300 ms and each second of its wait from 6 s, the tick's silence running
-    /// out, a cue's 10 s. A panel wakes then and at no beat of its own.
+    /// the tick's silence running out, a cue's 10 s. A panel wakes then and at no beat of its own.
     public static func nextChange(tree: FileTree, phase: FilesSession.Phase, at now: Double) -> Double? {
         var moments: [Double] = []
         if let cue = tree.nextCueEnd(after: now) { moments.append(cue) }
@@ -52,13 +47,29 @@ public struct FilesLine: Equatable, Sendable {
         case .connecting, .connected, .reconnecting:
             break
         }
-        if !tree.rootKnown {
-            let waited = now - tree.opened
-            moments.append(waited < listingAfter ? tree.opened + listingAfter : waited < slowAfter ? tree.opened + slowAfter : tree.opened + (waited + 1).rounded(.down))
-        } else if tree.isLive(at: now), let heard = tree.heard {
+        if tree.rootKnown, tree.isLive(at: now), let heard = tree.heard {
             moments.append(heard + FileTree.silence)
         }
         return moments.min()
+    }
+
+    /// Whether `tree`'s first listing is awaited with its connection at `phase`: its root not yet listed nor refused, while the
+    /// connection is being made, is up, or is tried again. What a panel shows its skeleton tree for.
+    public static func awaitsListing(tree: FileTree, phase: FilesSession.Phase) -> Bool {
+        switch phase {
+        case .stopped, .gone, .refused, .unreachable, .limited: false
+        case .connecting, .connected, .reconnecting: !tree.rootKnown && tree.refusals[tree.root] == nil
+        }
+    }
+
+    /// What a first listing awaited is, as VoiceOver hears its skeleton.
+    public static func listing(_ tree: FileTree) -> String {
+        "Listing \(tree.rootName)"
+    }
+
+    /// The one line a slow first listing adds under its skeleton.
+    public static func stillListing(_ tree: FileTree) -> String {
+        "Still listing \(tree.rootName). The terminal still works."
     }
 
     /// The files connection's state at `phase` in words a person reads, nil while it is being made
@@ -105,14 +116,7 @@ public struct FilesLine: Equatable, Sendable {
         if let refusal = tree.refusals[tree.root] {
             self.init(words: refusal.words, mark: .bad, action: tree.offersSettings(refusal) ? .openSettings : nil)
         } else if !shown {
-            let waited = now - tree.opened
-            guard waited >= Self.listingAfter else { return nil }
-            self.init(
-                words: waited < Self.slowAfter
-                    ? "Listing \(tree.rootName)"
-                    : "Still listing \(tree.rootName) (\(Int(waited)) s). The terminal still works.",
-                mark: .working
-            )
+            return nil
         } else if !tree.isLive(at: now) {
             let trying = phase == .connecting || { if case .reconnecting = phase { true } else { false } }()
             self.init(words: "Not live since \(time(tree.heard ?? tree.opened)).\(trying ? " Reconnecting." : "")", mark: .none, dims: true)

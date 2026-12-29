@@ -110,6 +110,10 @@ final class FilesPanel: NSView {
     private(set) var chosenPath: FileName?
     private var rebuilding = false
     package private(set) var shownLine: FilesLine?
+    /// Its tree's skeleton over its rows' place, while its first listing is awaited (``FilesLine/awaitsListing(tree:phase:)``).
+    package private(set) var skeleton: FilesSkeleton?
+    /// A skeleton already showed where this panel stands (its holder's, while its place was asked): its own goes on from it.
+    var carriesSkeleton = false
     private var startRefusal: [String]?
     private var starting = false
 
@@ -419,6 +423,7 @@ final class FilesPanel: NSView {
         if tree.root != shownRoot { return rooted() }
         let now = clock()
         sayLine(at: now)
+        awaitListing()
         schedule(after: now)
         let new = tree.newPaths(at: now), marked = new != shownNew || unsaved != shownUnsaved || naming != shownNaming
         let owed = !waiting.isEmpty && madeThisTurn < Self.madePerTurn
@@ -519,6 +524,25 @@ final class FilesPanel: NSView {
         nextTurn = nil
         madeThisTurn = 0
         if !waiting.isEmpty { refresh() }
+    }
+
+    /// Its skeleton tree in its rows' place while its first listing is awaited, saying it is still listing once the wait is slow;
+    /// the rows take its place the moment they come, fading in where it showed, and it goes at once where the connection says
+    /// why there are none.
+    private func awaitListing() {
+        let awaits = session != nil && FilesLine.awaitsListing(tree: tree, phase: phase)
+        if awaits, skeleton == nil {
+            let made = FilesSkeleton(said: FilesLine.listing(tree), waitsOn: FilesLine.stillListing(tree), look: look)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made, positioned: .above, relativeTo: scroll)
+            made.carry(on: carriesSkeleton)
+            carriesSkeleton = false
+            skeleton = made
+            needsLayout = true
+        } else if !awaits, let skeleton {
+            Motion.arrive(scroll, after: skeleton, shown: skeleton.shown && tree.rootKnown)
+            self.skeleton = nil
+        }
     }
 
     /// The line as the tree, the connection and what holds the keys say at `now`, drawn again only
@@ -708,6 +732,7 @@ final class FilesPanel: NSView {
             for view in [list, scroll, line] as [NSView] {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
+            skeleton?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             line.show(shownLine, starting: starting)
             drawRowsAgain(chosen: chosen)
         }
@@ -727,6 +752,7 @@ final class FilesPanel: NSView {
         scroll.look = look
         head.look = look
         line.look = look
+        skeleton?.look = look
         castShadow.look = look
         nameRow?.field.look = look
         question?.look = look
@@ -779,12 +805,22 @@ final class FilesPanel: NSView {
         let lineHeight = line.isHidden ? 0 : line.height(for: listWidth)
         let leading = userInterfaceLayoutDirection == .rightToLeft ? 0 : Look.hairline
         head.frame = NSRect(x: leading, y: 0, width: listWidth, height: FilesHead.height)
-        let top = FilesHead.height + FilesLineView.top
+        let top = Self.rowsTop
         line.frame = NSRect(x: leading, y: top, width: listWidth, height: lineHeight)
         let below = top + lineHeight
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
         scroll.frame = NSRect(x: leading, y: below, width: listWidth, height: max(Double(bounds.height) - below, 0))
+        skeleton?.frame = scroll.frame
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: max(rows, Double(scroll.contentSize.height)))
+    }
+
+    /// Where its line stands, and its rows while it says none: under its head.
+    static let rowsTop = FilesHead.height + FilesLineView.top
+
+    /// Where the rows of a panel filling `bounds` stand while its line says nothing: what a skeleton shown before the panel is
+    /// made stands in, so the panel's own takes its place without moving.
+    static func rows(in bounds: NSRect, rightToLeft: Bool) -> NSRect {
+        NSRect(x: rightToLeft ? 0 : Look.hairline, y: rowsTop, width: max(Double(bounds.width) - Look.hairline, 0), height: max(Double(bounds.height) - rowsTop, 0))
     }
 
     override func draw(_: NSRect) {
@@ -1078,9 +1114,9 @@ package final class FilesHead: NSView {
 }
 
 /// The panel's one quiet line, as the mockup's `.sline` draws it: 6 pt in from the panel's sides
-/// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; a spinner
-/// while a listing is under way, the words in 12 pt secondary ink (`error` for a bad one), wrapped,
-/// and its action at the trailing end: Try Again, or Start, the primary.
+/// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; the words in 12 pt secondary ink
+/// (`error` for a bad one), wrapped, and its action at the trailing end: Try Again, or Start, the primary, busy while the
+/// workspace starts (its spinner after ``Look/Timing/skeletonDelay``, its width held).
 @MainActor
 final class FilesLineView: NSView {
     static let top = RowStyle.tree.margin, margin = RowStyle.tree.margin, inset = Look.Space.s, above = Look.Space.xs, below = RowStyle.tree.margin, under = Look.Space.xs, gap = Look.Space.s, line = TextStyle.small.lineHeight
@@ -1092,18 +1128,15 @@ final class FilesLineView: NSView {
     var onAction: @MainActor (FilesLine.Action) -> Void = { _ in }
     private(set) var shown: FilesLine?
     private var starting = false
-    package let spinner: Spinner
     /// The library's own button: Start the one primary action in view, Try Again quiet.
     package let button: SailButton
 
     init(look: Look) {
         self.look = look
-        spinner = Spinner(look: look)
         button = SailButton(Said.tryAgain, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         button.target = self
         button.action = #selector(pressed(_:))
-        addSubview(spinner)
         addSubview(button)
         isHidden = true
         setAccessibilityElement(true)
@@ -1123,20 +1156,19 @@ final class FilesLineView: NSView {
         shown = line
         self.starting = starting
         isHidden = line == nil
-        spinner.isHidden = line?.mark != .working
-        spinner.look = look
         let title = switch line?.action {
         case .tryAgain: Said.tryAgain
-        case .start: starting ? "Starting" : "Start"
+        case .start: "Start"
         case .openSettings: LocalWords.openSettings
         case nil: ""
         }
         button.isHidden = line?.action == nil
-        button.isEnabled = !starting
         button.look = look
         let kind: ButtonKind = line?.action == .start ? .primary : .quiet
         if button.kind != kind { button.kind = kind }
         if button.title != title { button.title = title }
+        let flying = starting && line?.action == .start ? ThreadWords.startingWord : nil
+        if button.busyWord != flying { button.fly(flying) }
         setAccessibilityLabel(line?.words)
         needsLayout = true
         needsDisplay = true
@@ -1147,14 +1179,9 @@ final class FilesLineView: NSView {
         return TextSetting.interface(.small).said(shown?.words ?? "", ink, alignment: userInterfaceLayoutDirection == .rightToLeft ? .right : .left)
     }
 
-    private var markWidth: Double {
-        shown?.mark == .working ? Double(spinner.intrinsicContentSize.width) : 0
-    }
-
-    /// The room for the words and the action in a line `width` wide: after the spinner.
+    /// The room for the words and the action in a line `width` wide.
     private func room(_ width: Double) -> Double {
-        let mark = markWidth
-        return width - 2 * Self.margin - 2 * Self.inset - (mark > 0 ? mark + Self.gap : 0)
+        width - 2 * Self.margin - 2 * Self.inset
     }
 
     /// Whether the action takes a row under the words in a line `width` wide (``OneLine``).
@@ -1163,7 +1190,7 @@ final class FilesLineView: NSView {
         return OneLine.actionsUnder(words: Double(words.size().width), actions: Double(button.intrinsicContentSize.width) + Self.gap, room: room(width))
     }
 
-    /// Where the words go in a line `width` wide: after the spinner, before the action beside them.
+    /// Where the words go in a line `width` wide: before the action beside them.
     private func wordsWidth(_ width: Double) -> Double {
         let action = button.isHidden || actionUnder(width) ? 0 : Double(button.intrinsicContentSize.width) + Self.gap
         return max(room(width) - action, 40)
@@ -1197,8 +1224,6 @@ final class FilesLineView: NSView {
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
         let firstLine = Self.above + firstRow(width) / 2
         let start = Self.margin + Self.inset
-        let side = Double(spinner.intrinsicContentSize.width)
-        spinner.frame = NSRect(x: rightToLeft ? width - start - side : start, y: firstLine - side / 2, width: side, height: side)
         let size = button.intrinsicContentSize
         let y = actionUnder(width) ? Self.above + wordsHeight(width) + Self.gap : firstLine - Double(size.height) / 2
         button.frame = NSRect(x: rightToLeft ? start : width - start - Double(size.width), y: y, width: Double(size.width), height: Double(size.height))
@@ -1207,9 +1232,8 @@ final class FilesLineView: NSView {
     override func draw(_: NSRect) {
         guard shown != nil else { return }
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
-        let start = Self.margin + Self.inset, mark = markWidth
-        let lead = mark > 0 ? mark + Self.gap : 0, room = wordsWidth(width)
-        let x = rightToLeft ? width - start - lead - room : start + lead
+        let start = Self.margin + Self.inset, room = wordsWidth(width)
+        let x = rightToLeft ? width - start - room : start
         words.draw(with: NSRect(x: x, y: Self.above + wordsTop(width), width: room, height: Double(bounds.height)), options: [.usesLineFragmentOrigin])
         NSColor(look.separator).setFill()
         NSRect(x: Self.margin, y: Double(bounds.height) - Self.under - Look.hairline, width: width - 2 * Self.margin, height: Look.hairline).fill()

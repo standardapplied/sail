@@ -99,6 +99,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// When an image's bytes began to arrive: its read is said in words only once it has taken
     /// ``Look/Timing/dropQuiet``, so one that is quick never flashes them.
     private var readingSince: Double?
+    /// Skeleton lines in its text's place, while the file is read.
+    private(set) var skeleton: FilesSkeleton?
     /// Lines of the text that a reload changed, barred until their time is up.
     private(set) var barred: (lines: IndexSet, until: Double)?
     private(set) var updatedAt: Double?
@@ -999,12 +1001,30 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         if keyView !== keys, heldTheKeys { window?.makeFirstResponder(keyView) }
         if previewing { showPreview() }
         numbers.barred = barred.flatMap { clock() < $0.until ? $0.lines : nil } ?? IndexSet()
+        awaitText(taking: drawn ? image : sentenceWords != nil ? sentence : previewing ? preview : scroll)
         if let theirs = file.theirs { readTime(of: theirs) }
         if watched != shownWatch {
             shownWatch = watched
             onWatched(watched)
         }
         needsLayout = true
+    }
+
+    /// Skeleton lines where its text will stand, while the file is read (DESIGN-SYSTEM.md section 3.6, "Every wait": a file being
+    /// read): nothing for ``Look/Timing/skeletonDelay``, so a file read at once flashes none; how far the read is stays its
+    /// quiet line's to say. What it reads to, `content`, takes their place the moment it comes, fading in where they showed.
+    private func awaitText(taking content: NSView) {
+        let reading = file.state == .reading
+        if reading, skeleton == nil {
+            let start = Double(numbers.ruleThickness) + Double(editor.textContainerInset.width) + Double(editor.textContainer?.lineFragmentPadding ?? 0)
+            let made = FilesSkeleton(.text(start: start, top: Double(editor.textContainerInset.height)), said: "Reading \(file.name)", waitsOn: nil, look: look)
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            addSubview(made, positioned: .above, relativeTo: scroll)
+            skeleton = made
+        } else if !reading, let skeleton {
+            Motion.arrive(content, after: skeleton, shown: skeleton.shown)
+            self.skeleton = nil
+        }
     }
 
     /// The preview in the look now, showing the text as it is now, whole in the view: given the
@@ -1033,6 +1053,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.backgroundColor = NSColor(Tint(look.surface))
         scroll.look = look
         numbers.look = look
+        skeleton?.look = look
         note.font = .interface(.label)
     }
 
@@ -1076,6 +1097,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             for view in [note, compare, discard] as [NSView] { view.frame.origin.x = width - view.frame.maxX }
         }
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(height - top, 0))
+        skeleton?.frame = scroll.frame
         image.frame = scroll.frame
         preview.frame = scroll.frame
         let sentenceSize = sentence.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(width - 2 * pad, 0), height: .greatestFiniteMagnitude)) ?? .zero

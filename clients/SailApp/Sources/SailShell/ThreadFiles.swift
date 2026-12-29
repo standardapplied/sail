@@ -4,12 +4,13 @@ import SailChat
 import SailControls
 import SailFiles
 import SailLook
+import SailPanels
 import SailSession
 import SailTerminal
 import SailTerminalWire
 
 /// A thread's Files, in its sandbox, asked of the thread alone: one request (`files:ticket`) says where its sandbox is and opens
-/// its files connection, saying it connects meanwhile; one that fails opens nothing and says why with Try Again. Answered, it holds
+/// its files connection, its tree's skeleton standing meanwhile; one that fails opens nothing and says why with Try Again. Answered, it holds
 /// a ``FilesStage`` made for that place, its host the thread's pane: the tree fills it, and a file opened from it stands over the
 /// tree, as a file pane covers the terminals in a tab too narrow for both, with its own Preview | Raw and close; Show Files in the
 /// file's title puts the file behind the tree, its text kept, and choosing that file in the tree again, or opening another, brings
@@ -54,15 +55,18 @@ protocol ThreadFilesHolder: AnyObject {
 class FilesBeside: NSView {
     /// Its stage, once made for its place.
     private(set) var stage: FilesStage?
-    /// What it says in the stage's place: connecting, or why it has no files; and its title.
+    /// What it says in the stage's place: why it has no files; and its title.
     private(set) var said: EmptyState?
     private(set) var saidTitle: String?
+    /// Its tree's skeleton where the tree's rows will stand, while its place is asked (``wait(_:)``).
+    private(set) var waiting: FilesSkeleton?
     /// The toasts that say its drops and downloads, over its foot.
     let toasts: ToastStack
     var look: Look {
         didSet {
             stage?.look = look
             said?.look = look
+            waiting?.look = look
             toasts.look = look
             fileDivider.look = look
             dropEdge.ink = look.text
@@ -144,8 +148,10 @@ class FilesBeside: NSView {
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         made.stand(in: self)
         stage = made
+        let showed = waiting?.shown == true
         unsay()
         let panel = made.makePanel(place)
+        panel.carriesSkeleton = showed
         if let following { panel.follow(following) }
         following = nil
         panel.isHidden = false
@@ -230,10 +236,24 @@ class FilesBeside: NSView {
         needsLayout = true
     }
 
+    /// Its place is asked: the tree's skeleton where its rows will stand (DESIGN-SYSTEM.md section 3.6, "Every wait": Files),
+    /// nothing for ``Look/Timing/skeletonDelay``, and from ``Look/Timing/slowSaid`` one line saying it waits on the server.
+    /// VoiceOver hears `said`. The stage made, its panel's own skeleton goes on from it while the tree is listed.
+    func wait(_ said: String) {
+        unsay()
+        let made = FilesSkeleton(said: said, waitsOn: PanelWords.waitingForServer, look: look)
+        made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        addSubview(made)
+        waiting = made
+        needsLayout = true
+    }
+
     func unsay() {
         said?.removeFromSuperview()
         said = nil
         saidTitle = nil
+        waiting?.removeFromSuperview()
+        waiting = nil
     }
 
     /// Try Again, a person's press for the Files: the keys kept for them, given to no view, as the first ticket is asked again.
@@ -367,6 +387,7 @@ class FilesBeside: NSView {
         didSet {
             stage?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             said?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            waiting?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             needsLayout = true
         }
     }
@@ -379,6 +400,10 @@ class FilesBeside: NSView {
         LayoutPasses.ran(in: self)
         if toasts.frame != bounds { toasts.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
+        if let waiting {
+            let rows = FilesPanel.rows(in: bounds, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
+            if waiting.frame != rows { waiting.frame = rows }
+        }
         guard let stage, let panel = stage.panel else { return }
         if liftedForFile, !stage.closing {
             liftedForFile = false
@@ -531,7 +556,7 @@ final class ThreadFiles: FilesBeside {
     override func start() {
         guard !ended, asking == nil, stage == nil else { return }
         guard let reached = machine.signedIn() else { return say(ThreadWords.filesRefused, body: SignIn.signedOut.lines.joined(separator: " "), again: false) }
-        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
+        wait(RunnerLine.connecting(to: "this thread’s sandbox"))
         asking = Task { [weak self, thread] in
             let answer: Result<ThreadFilesTicket, SailError>
             do throws(SailError) {

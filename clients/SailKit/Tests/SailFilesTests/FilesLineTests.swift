@@ -43,15 +43,21 @@ import Testing
         #expect(Self.line(tree, .connected, at: 1) == nil)
     }
 
-    @Test func listingIsSaidAfter300MillisecondsAndSlowAfterFiveSeconds() {
+    /// A first listing awaited is its panel's skeleton tree, never a line: however long it takes, and until its root is listed,
+    /// refused, or its connection gives up.
+    @Test func aFirstListingAwaitedIsNoLineButASkeletonsWait() throws {
         var tree = FileTree(openedAt: 10)
-        #expect(Self.line(tree, .connecting, at: 10.29) == nil, "said before 300 ms")
-        #expect(Self.line(tree, .connecting, at: 10.3)?.words == "Listing ~/workspace", "a first connect is not said as listing")
+        for phase in [FilesSession.Phase.connecting, .connected, .reconnecting("down")] {
+            #expect(Self.line(tree, phase, at: 10) == nil && Self.line(tree, phase, at: 40) == nil, "\(phase) said a line of a listing")
+            #expect(FilesLine.awaitsListing(tree: tree, phase: phase), "\(phase) awaits no listing")
+        }
+        for phase in [FilesSession.Phase.stopped(""), .gone(""), .refused([]), .unreachable("refused"), .limited("")] {
+            #expect(!FilesLine.awaitsListing(tree: tree, phase: phase), "\(phase) still awaits a listing")
+        }
+        #expect(FilesLine.listing(tree) == "Listing ~/workspace" && FilesLine.stillListing(tree) == "Still listing ~/workspace. The terminal still works.")
         _ = tree.admitted()
-        #expect(Self.line(tree, .connected, at: 10.3) == FilesLine(words: "Listing ~/workspace", mark: .working))
-        #expect(Self.line(tree, .connected, at: 14.9)?.words == "Listing ~/workspace")
-        #expect(Self.line(tree, .connected, at: 15.9)?.words == "Listing ~/workspace", "slow before 6 s")
-        #expect(Self.line(tree, .connected, at: 16.2)?.words == "Still listing ~/workspace (6 s). The terminal still works.")
+        #expect(FilesLine.awaitsListing(tree: tree, phase: .connected))
+        #expect(!FilesLine.awaitsListing(tree: try Self.listed([]), phase: .connected), "a root listed is still awaited")
     }
 
     @Test func aTreeNotLiveSaysSinceWhenAndIsDimmed() throws {
@@ -89,13 +95,11 @@ import Testing
         #expect(Self.line(tree, .connected, at: 0) == FilesLine(words: "Following the 1,024 most recent folders live.", mark: .none))
     }
 
-    /// Calm: the panel wakes only when time alone changes what it shows: the first listing's 300 ms
-    /// and each second of its wait from 6 s, 2 s after the last tick, a cue's 10 s; never on a beat.
+    /// Calm: the panel wakes only when time alone changes what it shows: 2 s after the last tick, a cue's 10 s; never on a
+    /// beat, and never for a first listing awaited, whose skeleton keeps its own time.
     @Test func timeAloneChangesTheScreenOnlyAtTheseMoments() throws {
         var waiting = FileTree(openedAt: 10)
-        #expect(FilesLine.nextChange(tree: waiting, phase: .connecting, at: 10) == 10.3)
-        #expect(FilesLine.nextChange(tree: waiting, phase: .connecting, at: 10.3) == 16)
-        #expect(FilesLine.nextChange(tree: waiting, phase: .connecting, at: 16.2) == 17)
+        #expect(FilesLine.nextChange(tree: waiting, phase: .connecting, at: 10) == nil && FilesLine.nextChange(tree: waiting, phase: .connecting, at: 16.2) == nil)
         _ = waiting.admitted()
         #expect(FilesLine.nextChange(tree: waiting, phase: .stopped("dock is stopped."), at: 12) == nil, "a stopped workspace's line waits on nothing")
         var tree = try Self.listed([FileTreeTests.file("a.txt")], at: 100)

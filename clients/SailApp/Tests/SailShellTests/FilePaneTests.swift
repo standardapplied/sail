@@ -48,10 +48,14 @@ import Testing
         return (door, window, bench, panel, pane)
     }
 
-    /// A file opens over the tree, typed in only once, whole.
+    /// A file opens over the tree, typed in only once, whole; skeleton lines stand where its text will while it is read, and go
+    /// as its text comes.
     @Test func aFileOpensOverTheTreeTypedInOnlyOnceWhole() async throws {
         let (_, _, bench, panel, pane) = try await Self.opened(Array("one\ntwo\n".utf8))
+        let skeleton = try #require(pane.skeleton, "no skeleton stands for a file not yet read")
+        #expect(skeleton.accessibilityLabel() == "Reading tide.ts" && skeleton.slow == nil && pane.factsWords == nil)
         #expect(await Support.until(10) { pane.editor.string == "one\ntwo\n" && pane.editor.isEditable }, "shown: \(pane.editor.string)")
+        #expect(pane.skeleton == nil, "the skeleton outlived the read")
         bench.layoutSubtreeIfNeeded()
         #expect(pane.frame == bench.bounds && pane.covering && !pane.isHidden && panel.isHidden, "the pane at \(pane.frame) does not stand over the tree in \(bench.bounds)")
         #expect(!pane.unsaved)
