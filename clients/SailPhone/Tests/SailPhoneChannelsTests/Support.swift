@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import Foundation
 import SailAPI
 import SailPhoneSession
@@ -55,13 +56,7 @@ enum Support {
     }
 
     static func eventually(_ seconds: Double = 10, _ condition: @MainActor () -> Bool) async -> Bool {
-        // Counted in turns of 10 ms, not on the wall clock: a process held up (a simulator's font service has stalled a hosted run for
-        // minutes) spends none of the wait, so what is waited for still gets its turns once the process runs again.
-        for _ in 0 ..< Int(seconds * 100) {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
+        await Turns.until(seconds) { condition() }
     }
 
     static let ship = "00000000-0000-7000-8000-000000000701"

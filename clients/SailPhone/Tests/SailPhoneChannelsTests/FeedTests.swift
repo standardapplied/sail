@@ -1,8 +1,9 @@
+import SailKitTestSupport
 import Foundation
 import SailAPI
 import SailPanels
 import SailPhoneShell
-import SailSession
+@testable import SailSession
 import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
@@ -49,7 +50,7 @@ struct FeedTests {
         let feed = feed(session)
         feed.start()
         #expect(await Support.eventually { feed.panel.lines.contains { $0.id == Support.ship } })
-        await Support.settle { feed.shown }
+        await Support.settle(feed, session)
         let before = feed.shown
         // The store says threads changed, and nothing of what the panel shows did.
         session.store.onChange(.threads)
@@ -64,7 +65,7 @@ struct FeedTests {
         let feed = feed(session)
         feed.start()
         #expect(await Support.eventually { !feed.panel.lines.isEmpty })
-        await Support.settle { feed.shown }
+        await Support.settle(feed, session)
         let before = feed.shown
         session.store.onChange(.spoken)
         session.store.onChange([.spoken, .messages])
@@ -123,13 +124,12 @@ struct FeedTests {
         let feed = feed(session)
         feed.start()
         #expect(await Support.eventually { feed.panel.lines.contains { $0.id == Support.ship } })
-        await Support.settle { feed.drawn }
+        await Support.settle(feed, session)
         let before = feed.drawn
         // A thread event for each of a thousand agents working, all in this one turn of the main queue.
         for _ in 0 ..< 1_000 { session.store.onChange([.threads, .thread]) }
         #expect(feed.drawn == before)
-        await Task.yield()
-        await Support.settle { feed.drawn }
+        await Turns.one()
         #expect(feed.drawn == before + 1)
         session.stop()
     }
@@ -208,12 +208,14 @@ struct FeedTests {
 }
 
 extension Support {
-    /// Waits until `value` has not changed for a moment: the feed has drawn what the store held.
-    static func settle(_ value: @MainActor () -> Int) async {
-        var last = -1
-        while value() != last {
-            last = value()
-            try? await Task.sleep(for: .milliseconds(150))
+    /// Returns once the feed has drawn what the store reads for it: nothing being read, every channel's threads it shows listed,
+    /// and the draw a change asked for, queued on the main queue before this turn of it, made.
+    static func settle(_ feed: ChannelsFeed, _ session: PhoneSession) async {
+        let read = await eventually {
+            session.store.connection == .live && session.store.reading == 0
+                && feed.fed?.threads.values.allSatisfy { if case .rows = $0 { true } else { false } } == true
         }
+        #expect(read, "the feed's reads never ended")
+        await Turns.one()
     }
 }

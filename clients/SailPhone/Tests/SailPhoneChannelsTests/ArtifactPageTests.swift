@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import Foundation
 import SailAPI
 @testable import SailPhoneChannels
@@ -87,9 +88,7 @@ import Testing
         try Data(#"<html><head><title>safe</title></head><body><img src="https://tracker.example.com/x.png"><script>document.title = "ran"</script></body></html>"#.utf8).write(to: file)
         let guarding = SafePage.Guard(file: file)
         let page = SafePage.page(guarded: guarding)
-        for _ in 0 ..< 200 where page.title != "safe" || page.isLoading {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        _ = await Turns.until(10) { page.title == "safe" && !page.isLoading }
         #expect(page.title != "ran", "its script never runs")
         // A hosted simulator's web process can stop answering before the page loads; the load is then not this app's to prove.
         withKnownIssue("the simulator's web process did not load the page", isIntermittent: true) {

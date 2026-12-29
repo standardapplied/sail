@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import Foundation
 import SailAPI
 import SailPanels
@@ -126,13 +127,9 @@ import Testing
         #expect(AgentsStanding(nil) == AgentsStanding(admin: false, writes: false))
     }
 
-    /// Waits, yielding, until `condition` holds: counted in turns of 10 ms, not on the wall clock, as the other suites' waits are.
+    /// Waits until `condition` holds, for `seconds` of turns at most (``Turns``).
     static func eventually(_ seconds: Double = 10, _ condition: @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< Int(seconds * 100) {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
+        await Turns.until(seconds) { condition() }
     }
 
     /// Waits, with no clock, until `holds` after a change the session tells; the suite's time limit bounds it.
