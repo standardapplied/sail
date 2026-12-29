@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# The phone builder's inner loop on the host: an incremental build for the simulator, then only the
+# test targets of what changed, on a simulator left booted between runs. The whole package on a
+# cold simulator is CI's to run; this is the minute a builder waits between edits.
+#
+#   ci/fast                  the test targets of what differs from origin/main, committed or not
+#   ci/fast TARGET...        those test targets (SailTouchChatTests, ...)
+#   ci/fast --all            every test target
+#   ci/fast --list           which targets it would run, nothing built
+#
+#   SIM_DEVICE=NAME          the simulator (default "iPhone 17"); it is booted if it is not, and left booted
+#
+# What changed is read from the paths: a file under Sources/NAME or Tests/NAMETests runs NAMETests
+# where the package has that test target; a file of a target with no test target of its own, of the
+# package's manifest or of SailKit runs every target, since any of them may read it. Nothing changed
+# runs nothing and says so. The build goes where ci/bundle's does (.build/xcode), so the two share it.
+# xcodebuild is capped at six jobs. A heavy build on a shared machine is the caller's to schedule.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+readonly derived=.build/xcode device=${SIM_DEVICE:-iPhone 17}
+
+all_targets() {
+  local dir
+  for dir in Tests/*Tests; do
+    [[ -d $dir ]] && basename "$dir"
+  done
+}
+
+changed_targets() {
+  local base path name every=0 found=()
+  base=$(git merge-base HEAD origin/main)
+  while IFS= read -r path; do
+    case $path in
+      clients/SailPhone/Sources/*/* | clients/SailPhone/Tests/*/*)
+        name=${path#clients/SailPhone/*/}
+        name=${name%%/*}
+        name=${name%Tests}Tests
+        if [[ -d Tests/$name ]]; then found+=("$name"); else every=1; fi
+        ;;
+      clients/SailPhone/Package.swift | clients/SailKit/*) every=1 ;;
+    esac
+  done < <({ git diff --name-only "$base"; git ls-files --others --exclude-standard --full-name; } | sort -u)
+  if [[ $every == 1 ]]; then all_targets; else printf '%s\n' ${found[@]+"${found[@]}"} | sort -u; fi
+}
+
+list=0 targets=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --all) while IFS= read -r name; do targets+=("$name"); done < <(all_targets) ;;
+    --list) list=1 ;;
+    -*) echo "usage: ci/fast [--all] [--list] [TARGET...]" >&2; exit 2 ;;
+    *) [[ -d Tests/$1 ]] || { echo "ci/fast: no test target $1 (Tests/ holds: $(all_targets | tr '\n' ' '))" >&2; exit 2; }; targets+=("$1") ;;
+  esac
+  shift
+done
+if [[ ${#targets[@]} == 0 ]]; then
+  while IFS= read -r name; do [[ -n $name ]] && targets+=("$name"); done < <(changed_targets)
+fi
+[[ ${#targets[@]} -gt 0 ]] || { echo "ci/fast: nothing of the phone's differs from origin/main; name a target, or --all"; exit 0; }
+echo "ci/fast: ${targets[*]}"
+[[ $list == 0 ]] || exit 0
+
+udid=$(ci/hosted-simulator "$device" 2> /dev/null) || { echo "ci/fast: no available simulator named '$device' on an iOS 26 or later runtime" >&2; exit 1; }
+xcrun simctl bootstatus "$udid" -b > /dev/null
+
+only=()
+for name in "${targets[@]}"; do only+=("-only-testing:$name"); done
+began=$SECONDS
+xcodebuild build-for-testing -scheme SailPhone-Package -destination "id=$udid" -derivedDataPath "$derived" \
+  -jobs 6 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO "${only[@]}" -quiet ||
+  { echo "ci/fast: the build failed" >&2; exit 1; }
+built=$((SECONDS - began))
+log=$derived/fast.log
+set +e
+xcodebuild test-without-building -scheme SailPhone-Package -destination "id=$udid" -derivedDataPath "$derived" \
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "${only[@]}" > "$log" 2>&1
+status=$?
+set -e
+grep -E '✘|recorded an issue|error:' "$log" || true
+grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? (passed|failed) after [0-9.]+ seconds' "$log" || true
+echo "ci/fast: built in $built s, tested in $((SECONDS - began - built)) s; the log is $log"
+exit $status
