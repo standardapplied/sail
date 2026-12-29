@@ -80,12 +80,15 @@ struct TouchReach: Shape {
 /// What a kit press is built on: whether its answer shows, told from the moment the finger lands (``TouchDown``; a scroll view's
 /// wait to tell a tap from a scroll or not) until it lifts or travels, and how the answer changes (``TouchMotion/release(pressed:reduced:)``:
 /// at once as it comes, over `fast` as it goes). `label` draws the control with both. A press that `claims` its touch is its own
-/// inside a pressable row, which then shows no fill; a row's own press claims nothing.
+/// inside a pressable row, which then shows no fill; a row's own press claims nothing. Under a button the landing only `bridges`
+/// the wait until the button says it is pressed, and is let go after ``RowPressLook/bridge``; under what is no button (a row that
+/// taps through `onTapGesture`) nothing takes over from it, so it holds until the finger lifts or travels.
 struct FingerPress<Label: View>: View {
     let pressed: Bool
     var claims = true
     var held = false
     var opens = true
+    var bridges = true
     @ViewBuilder let label: (_ shows: Bool, _ release: Animation?) -> Label
     @State private var down = false
     @Environment(\.isEnabled) private var isEnabled
@@ -100,7 +103,7 @@ struct FingerPress<Label: View>: View {
             }
             .onDisappear { down = false }
             .task(id: down) {
-                guard down else { return }
+                guard down, bridges else { return }
                 try? await Task.sleep(for: .seconds(RowPressLook.bridge))
                 if !Task.isCancelled { down = false }
             }

@@ -80,14 +80,23 @@ struct ArrivalTests {
     }
 
     @Test func aConversationShowsOnceItIsLaidOutAndStandsWhereItOpens() {
-        let far = ScrollPin.slack + 1
-        #expect(FirstStand.next(room: 0, content: 0, rows: true, distance: 0, latest: true) == .wait)
-        #expect(FirstStand.next(room: 700, content: 0, rows: true, distance: -700, latest: true) == .wait, "its rows are not laid out yet")
-        #expect(FirstStand.next(room: 700, content: 0, rows: false, distance: -700, latest: true) == .show, "it has no rows to wait for")
-        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: far, latest: true) == .toEnd)
-        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: ScrollPin.slack, latest: true) == .show)
-        #expect(FirstStand.next(room: 700, content: 300, rows: true, distance: -400, latest: true) == .show, "it fits its room")
-        #expect(FirstStand.next(room: 700, content: 9000, rows: true, distance: far, latest: false) == .show, "at its first line it stands where it opens")
+        #expect(FirstStand.next(room: 0, content: 0, rows: true, latest: true) == .wait)
+        #expect(FirstStand.next(room: 700, content: 0, rows: true, latest: true) == .wait, "its rows are not laid out yet")
+        #expect(FirstStand.next(room: 700, content: 0, rows: false, latest: true) == .show, "it has no rows to wait for")
+        #expect(FirstStand.next(room: 700, content: 9000, rows: true, latest: true) == .toEnd)
+        #expect(FirstStand.next(room: 700, content: 300, rows: true, latest: true) == .toEnd, "rows guessed to fit their room may not: it is taken to its end all the same")
+        #expect(FirstStand.next(room: 700, content: 9000, rows: true, latest: false) == .show, "at its first line it stands where it opens")
+    }
+
+    @Test func aConversationOpenedAtItsEndIsTakenThereAgainUntilThePersonActs() {
+        var opening = OpeningPin()
+        let short = ScrollPin.slack + 1
+        #expect(opening.repins(following: true, distance: short, idle: true), "its rows took their heights and it landed short")
+        #expect(!opening.repins(following: true, distance: ScrollPin.slack, idle: true), "at its end")
+        #expect(!opening.repins(following: true, distance: short, idle: false), "a scroll under way is left to end")
+        #expect(!opening.repins(following: false, distance: short, idle: true), "the person scrolled up: it follows nothing")
+        opening.personActed()
+        #expect(!opening.repins(following: true, distance: short, idle: true), "a fold opened or a scroll made: where it stands is theirs")
     }
 
     @Test func olderLinesAreAskedForOnceUntilAnsweredOrTriedAgain() {

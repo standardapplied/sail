@@ -46,6 +46,13 @@ final class TouchDownRecognizer: UIGestureRecognizer {
         TouchWatch.dress(self)
     }
 
+    /// Taken away with a finger still followed (its row remade under it) and never reset: its claim is given back all the same,
+    /// so no touch after it finds one left standing, and its row is told the finger is gone.
+    isolated deinit {
+        drop()
+        tell(false)
+    }
+
     override func canPrevent(_: UIGestureRecognizer) -> Bool {
         false
     }
@@ -126,6 +133,11 @@ final class TouchClaimRecognizer: UIGestureRecognizer {
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
         TouchWatch.dress(self)
+    }
+
+    /// Taken away with a finger still followed and never reset: its claim is given back all the same.
+    isolated deinit {
+        if let key = following.drop() { TouchClaims.release(key) }
     }
 
     override func canPrevent(_: UIGestureRecognizer) -> Bool {

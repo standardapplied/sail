@@ -24,14 +24,36 @@ struct MotionScopeTests {
     }
 
     @Test func anActIsDoneAsTheServerTakesItAndRefusedAsItsWordsAppear() {
-        let resting = WritesStanding([nil, .made("x")])
-        let sent = WritesStanding([.underWay, nil])
-        let refused = WritesStanding([.refused("No."), nil])
+        let resting = WritesStanding([("a", nil), ("b", .made("x"))])
+        let sent = WritesStanding([("a", .underWay), ("b", nil)])
+        let refused = WritesStanding([("a", .refused("No.")), ("b", nil)])
         #expect(!WritesStanding.took(resting, sent) && !WritesStanding.refused(resting, sent), "sending is neither")
         #expect(WritesStanding.took(sent, resting) && !WritesStanding.refused(sent, resting))
+        #expect(WritesStanding.took(sent, WritesStanding([("b", nil)])), "the store lets go of a write it took")
         #expect(!WritesStanding.took(sent, refused) && WritesStanding.refused(sent, refused))
-        #expect(WritesStanding.refused(sent, WritesStanding([.unconfirmed("No answer.")])), "an answer that never came is said too")
+        #expect(WritesStanding.refused(sent, WritesStanding([("a", .unconfirmed("No answer."))])), "an answer that never came is said too")
         #expect(!WritesStanding.took(refused, resting) && !WritesStanding.refused(refused, resting), "a refusal let go is neither")
+    }
+
+    @Test func writesAreFollowedByIdNeverCounted() {
+        let standing = WritesStanding(busy: ["b"], refused: ["a"])
+        let both = WritesStanding(busy: [], refused: ["a", "b"])
+        #expect(WritesStanding.refused(standing, both) && !WritesStanding.took(standing, both), "refused while another's refusal stands: a refusal, not an act done")
+        let swapped = WritesStanding(busy: [], refused: ["b"])
+        #expect(WritesStanding.refused(standing, swapped) && !WritesStanding.took(standing, swapped), "one refusal let go as another came: as many, not the same")
+        let again = WritesStanding(busy: ["a"], refused: ["a"])
+        #expect(again.refused.isEmpty, "sent again, it is on its way: its old refusal no longer stands")
+        #expect(WritesStanding.refused(again, WritesStanding(busy: [], refused: ["a"])), "and refused again it is felt again")
+    }
+
+    @Test func aWriteThatLeftWithItsRowOrItsPageIsNotOneTaken() {
+        let busy = WritesStanding(busy: ["a"], refused: [], present: ["a", "b"])
+        #expect(WritesStanding.took(busy, WritesStanding(busy: [], refused: [], present: ["a", "b"])), "its row stands, at rest")
+        #expect(!WritesStanding.took(busy, WritesStanding(busy: [], refused: [], present: ["b"])), "its row left the list")
+        #expect(!WritesStanding.took(busy, WritesStanding(busy: [], refused: [], present: [])), "the list was read again and holds nothing yet")
+        #expect(!WritesStanding.took(busy, WritesStanding(busy: [], refused: [], held: false)), "the page lost what it showed")
+        let deleting = WritesStanding(busy: ["a"], refused: [])
+        #expect(WritesStanding.took(deleting, WritesStanding(busy: [], refused: [])), "where a write taken leaves by itself, leaving is done")
     }
 }
 

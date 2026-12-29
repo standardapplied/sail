@@ -68,6 +68,7 @@ struct PhoneAppTests {
         await app.launchApp()
         #expect(await Support.eventually { app.shell.me != nil })
         #expect(app.phase == .signedIn)
+        #expect(app.signIns == 0, "a session found held is no sign-in a person just made: it is not felt")
         #expect(app.shell.me?.server.name == "Harbor Works")
         #expect(app.shell.channel?.name == "infra")
         #expect(app.shell.isDrawerOpen)
@@ -158,6 +159,7 @@ struct PhoneAppTests {
         #expect(await Support.eventually { app.phase == .signedIn })
         #expect(await Support.eventually { app.shell.me != nil })
         #expect(passkeys.asked == 1)
+        #expect(app.signIns == 1, "a sign-in the person made is felt, once")
         #expect(app.flow.standing?.controlPlane.named == "sail.harbor.example")
     }
 

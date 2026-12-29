@@ -15,21 +15,43 @@ public enum Arrival {
 
 /// How a conversation first shows: the pure rule. A list does not open at its end by itself, so it stays unseen until it is laid
 /// out and, where it opens at its newest line, has been taken to it; each measure of its scroll until then says what is done next.
-/// Nothing waits on a clock: a conversation that fits its room, or one opened at its first line, shows as it is laid out, and a
-/// longer one as soon as the scroll that takes it to its end has been made.
+/// Nothing waits on a clock: one with no rows, or one opened at its first line, shows as it is laid out, and any other as soon as
+/// the scroll that takes it to its end has been made. What a list first measures of its rows is a guess (a few tall messages are
+/// guessed to fit a room they do not), so how far it says it is from its end decides nothing: with rows it is always taken there.
 public enum FirstStand: Equatable, Sendable {
     /// Not laid out yet: nothing to do.
     case wait
-    /// Laid out, and not at its end: it is taken there, still unseen, and shown once that is done.
+    /// Laid out: it is taken to its end, still unseen, and shown once that is done.
     case toEnd
     /// It stands where it opens: it shows.
     case show
 
-    /// `room` is the view's height and `content` its rows' (`rows`, whether it has any to lay out); `distance` how far its foot
-    /// is above the content's end; `latest` whether it opens at its newest line.
-    public static func next(room: Double, content: Double, rows: Bool, distance: Double, latest: Bool) -> FirstStand {
+    /// `room` is the view's height and `content` its rows' (`rows`, whether it has any to lay out); `latest` whether it opens at
+    /// its newest line.
+    public static func next(room: Double, content: Double, rows: Bool, latest: Bool) -> FirstStand {
         guard room > 0, content > 0 || !rows else { return .wait }
-        return latest && distance > ScrollPin.slack ? .toEnd : .show
+        return latest && rows ? .toEnd : .show
+    }
+}
+
+/// Whether a conversation opened at its end is taken there again: the pure rule. Its first scroll is made against heights a list
+/// guessed, and lands short once its rows take their own; so while it follows its end and stands still, each measure that finds it
+/// further than the slack from its end takes it there again, seen or not yet. It holds until the person acts on the conversation
+/// (a scroll, a fold opened), after which where it stands is theirs: a fold opened under a finger is never pulled to its foot.
+public struct OpeningPin: Equatable, Sendable {
+    public private(set) var holds = true
+
+    public init() {}
+
+    /// The person scrolled the conversation or opened a fold in it.
+    public mutating func personActed() {
+        holds = false
+    }
+
+    /// Whether to scroll to the end now: `following` whether it follows its end, `distance` how far its foot is above it, `idle`
+    /// whether nothing is scrolling it (a finger, a fling, a scroll of the code's under way).
+    public func repins(following: Bool, distance: Double, idle: Bool) -> Bool {
+        holds && following && idle && distance > ScrollPin.slack
     }
 }
 

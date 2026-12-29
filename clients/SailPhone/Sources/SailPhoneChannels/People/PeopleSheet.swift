@@ -201,8 +201,8 @@ private struct PeopleSheetList: View {
             .padding(.bottom, PeopleMeasure.side)
         }
         .background(Color(look.surface))
-        .haptic(.done, trigger: WritesStanding(resumes.values.map(\.self)), when: WritesStanding.took)
-        .haptic(.refused, trigger: WritesStanding(resumes.values.map(\.self)), when: WritesStanding.refused)
+        .haptic(.done, trigger: WritesStanding(resumes.map { ($0.key, $0.value) }), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(resumes.map { ($0.key, $0.value) }), when: WritesStanding.refused)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PeopleWords.title)
     }

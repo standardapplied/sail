@@ -110,6 +110,7 @@ public struct ConversationView: View {
         .onScrollPhaseChange { _, new in
             phase = new
             if new == .interacting {
+                places.opening.personActed()
                 places.ask.scrolledByPerson()
                 places.settling?.cancel()
             }
@@ -117,6 +118,8 @@ public struct ConversationView: View {
         .onScrollGeometryChange(for: Double.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height
         } action: { _, distance in
+            // Taken to its end against guessed heights, it is taken there again as its rows take their own, before it shows too.
+            if opened || taken, places.opening.repins(following: pin.following, distance: distance, idle: phase == .idle) { scrollToEnd(proxy) }
             // Before it has been taken to where it opens, what it measures is a guess.
             guard opened else { return }
             pin.moved(distance: distance, byPerson: phase == .interacting || phase == .decelerating || phase == .tracking)
@@ -156,12 +159,13 @@ public struct ConversationView: View {
         .background(Color(look.ground))
     }
 
-    /// A list does not open at its end by itself: unseen until it is laid out, it is taken to where it opens, once, and shown as
-    /// that scroll has been made (``FirstStand``). Each measure of its scroll until then asks what is next; nothing waits on a clock.
+    /// A list does not open at its end by itself: unseen until it is laid out, it is taken to where it opens and shown as that
+    /// scroll has been made (``FirstStand``); a landing short of its end is put right as its rows take their heights
+    /// (``OpeningPin``). Each measure of its scroll until then asks what is next; nothing waits on a clock.
     private func stand(_ standing: Standing, _ proxy: ScrollViewProxy) {
         guard !opened, !taken else { return }
         let rows = older || !lines.isEmpty || quiet != nil || working != nil || speaking() != nil
-        switch FirstStand.next(room: standing.room, content: standing.content, rows: rows, distance: standing.distance, latest: opening == .latest) {
+        switch FirstStand.next(room: standing.room, content: standing.content, rows: rows, latest: opening == .latest) {
         case .wait: break
         case .toEnd:
             taken = true
@@ -197,6 +201,7 @@ public struct ConversationView: View {
         let open: Bool = if case let .message(.steps(steps)) = line.facts { steps.open } else { false }
         let places = places, toggle = actions.toggleSteps
         asking.toggleSteps = { key in
+            places.opening.personActed()
             places.ask.tapped(key, wasOpen: open)
             if open { places.settling?.cancel() }
             toggle(key)

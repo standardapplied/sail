@@ -105,8 +105,8 @@ struct ThreadRenameSheet: View {
             .sailSheet(.fitted(first: first))
             .onChange(of: model.renameTitle) { _, title in field.follow(title) }
             .onChange(of: model.renameSettled(awaiting: awaiting)) { _, settled in if settled { dismiss() } }
-            .haptic(.done, trigger: WritesStanding([outcome]), when: WritesStanding.took)
-            .haptic(.refused, trigger: WritesStanding([outcome]), when: WritesStanding.refused)
+            .haptic(.done, trigger: WritesStanding([("rename", outcome)]), when: WritesStanding.took)
+            .haptic(.refused, trigger: WritesStanding([("rename", outcome)]), when: WritesStanding.refused)
         }
         .background(Color(look.surface))
         .onAppear {

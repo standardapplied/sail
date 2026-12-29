@@ -26,7 +26,7 @@ struct AddPeopleView: View {
 
     var body: some View {
         Watching(session, [.threads, .connection]) { store in
-            let writes = WritesStanding(adding.values.map { store.outcome(of: $0) })
+            let writes = WritesStanding(adding.map { ($0.key, store.outcome(of: $0.value)) })
             PeoplePage {
                 SheetSectionHead(PeopleWords.people)
                 switch store.addable(to: channel) {

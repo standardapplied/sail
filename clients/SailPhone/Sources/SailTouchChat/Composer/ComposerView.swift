@@ -21,6 +21,9 @@ public struct ComposerView<Accessory: View>: View {
     @State private var holder = ComposerHolder()
     /// How many messages this composer sent: each is felt as it goes.
     @State private var sent = 0
+    /// The keyboard was asked for as the composer first showed: once a presentation, not each time it shows again (back from a
+    /// page pushed over it, a sheet put away), where the person may have put the keyboard down.
+    @State private var focused = false
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var row = Look.Size.bar
 
@@ -77,7 +80,9 @@ public struct ComposerView<Accessory: View>: View {
         .onAppear { references.typing(controller.query?.typed) }
         .onDisappear { references.typing(nil) }
         .onAppear {
-            if autofocus { controller.focusOnceShown() }
+            guard autofocus, !focused else { return }
+            focused = true
+            controller.focusOnceShown()
         }
         .haptic(.sent, trigger: sent)
     }

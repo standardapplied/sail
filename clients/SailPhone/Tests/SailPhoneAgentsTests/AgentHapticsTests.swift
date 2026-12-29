@@ -1,16 +1,24 @@
 import SailPanels
+import SailTouchLook
 import Testing
 @testable import SailPhoneAgents
 
 /// What the agents' pages tell the kit's haptics and motion (DESIGN-SYSTEM.md section 3.7): an act is done as the server takes it,
 /// refused as its words appear; a save is done with nothing left to save; and a line keeps its name as others come and go.
 struct AgentHapticsTests {
-    @Test func aWriteIsDoneAsItIsTakenAndRefusedAsItsWordsAppear() {
-        let resting = AgentWrites(busy: 0, refused: 0), sent = AgentWrites(busy: 1, refused: 0), refused = AgentWrites(busy: 0, refused: 1)
-        #expect(!AgentWrites.took(resting, sent) && !AgentWrites.refused(resting, sent))
-        #expect(AgentWrites.took(sent, resting) && !AgentWrites.refused(sent, resting))
-        #expect(!AgentWrites.took(sent, refused) && AgentWrites.refused(sent, refused))
-        #expect(!AgentWrites.took(refused, resting), "a refusal let go is not an act done")
+    @Test func aRowsWriteIsDoneWhileItsRowStandsAndRefusedAsItsOwnWordsAppear() {
+        let rows: Set<String> = ["deal", "ops"]
+        let resting = WritesStanding(busy: [], refused: [], present: rows), sent = WritesStanding(busy: ["deal"], refused: [], present: rows)
+        let refused = WritesStanding(busy: [], refused: ["deal"], present: rows)
+        #expect(!WritesStanding.took(resting, sent) && !WritesStanding.refused(resting, sent))
+        #expect(WritesStanding.took(sent, resting) && !WritesStanding.refused(sent, resting))
+        #expect(!WritesStanding.took(sent, refused) && WritesStanding.refused(sent, refused))
+        #expect(!WritesStanding.took(refused, resting), "a refusal let go is not an act done")
+        #expect(!WritesStanding.took(sent, WritesStanding(busy: [], refused: [], present: ["ops"])), "its row left the list: nothing says the server took it")
+        #expect(!WritesStanding.took(sent, WritesStanding(busy: [], refused: [], held: false)), "an agent's page that is gone says nothing of its write")
+        let both = WritesStanding(busy: ["deal"], refused: ["ops"], present: rows)
+        let bothRefused = WritesStanding(busy: [], refused: ["ops", "deal"], present: rows)
+        #expect(WritesStanding.refused(both, bothRefused) && !WritesStanding.took(both, bothRefused), "refused while another row's refusal stands")
     }
 
     @Test func aSaveIsDoneWithNothingLeftToSaveAndRefusedWithSomething() {

@@ -50,7 +50,7 @@ struct AddAgentsView: View {
     var body: some View {
         Watching(session, [.threads, .thread, .connection]) { store in
             let choices = AgentChoices(members: store.members[channel] ?? [], thread: store.held(thread: thread))
-            let writes = WritesStanding(choices.choices.map { store.outcome(ofAdding: $0.id, to: thread) })
+            let writes = WritesStanding(choices.choices.map { ($0.id, store.outcome(ofAdding: $0.id, to: thread)) })
             PeoplePage {
                 SheetSectionHead(PeopleWords.agents)
                 if choices.choices.isEmpty {

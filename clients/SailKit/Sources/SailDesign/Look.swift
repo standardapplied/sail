@@ -477,6 +477,8 @@ public struct Look: Equatable, Sendable {
         public static let typingPause = 0.25
         /// How often what is said in minutes is said again: "5m ago" in a list that stands open.
         public static let minute = 60.0
+        /// The least time between two of a terminal's bells that are felt: a program ringing over and over is felt once in it.
+        public static let bellRest = 1.0
     }
 
     /// A pane's way in and its way out (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then move"): how long each takes, and how

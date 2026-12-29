@@ -190,7 +190,8 @@ public struct LiveScreens: PhoneScreens {
 }
 
 /// What the shell shows while nobody is read: the welcome, or the launch's wait, each fading into the other (DESIGN-SYSTEM.md
-/// section 3.7, launch). A sign-in that ends signed in is felt as done.
+/// section 3.7, launch). A sign-in a person just made that ends signed in is felt as done (``PhoneApp/signIns``); a session found
+/// held as the welcome shows is not.
 private struct Entry: View {
     let app: PhoneApp
 
@@ -202,6 +203,6 @@ private struct Entry: View {
             }
         }
         .fades(on: app.phase == .welcome)
-        .haptic(.done, trigger: app.phase) { old, new in old == .welcome && new == .signedIn }
+        .haptic(.done, trigger: app.signIns) { old, new in new > old }
     }
 }

@@ -36,7 +36,9 @@ public struct ArtifactsScreenView: View {
     public var body: some View {
         Watching(session, [.artifacts, .connection]) { store in
             let screen = store.artifactsScreen(thread: key)
-            let deletes = WritesStanding(busy: screen.rows?.count { $0.deleting } ?? 0, refused: screen.refused == nil ? 0 : 1)
+            let deletes = WritesStanding(
+                busy: Set(screen.rows?.filter(\.deleting).map(\.id) ?? []), refused: Set([screen.refused?.artifact].compactMap(\.self)), held: screen.rows != nil
+            )
             content(screen)
                 .haptic(.done, trigger: deletes, when: WritesStanding.took)
                 .haptic(.refused, trigger: deletes, when: WritesStanding.refused)

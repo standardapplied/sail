@@ -71,7 +71,7 @@ public extension View {
     /// The row press on a row that is not itself a button: the fill from the finger's landing to its lifting or travelling. A row
     /// that opens nothing just now (`opens` false) shows none.
     func rowPress(_ fit: RowFit = .list, rest: RowRest = .bare, id: String? = nil, opens: Bool = true) -> some View {
-        RowPressed(fit: fit, rest: rest, id: id, pressed: false, opens: opens) { self }
+        RowPressed(fit: fit, rest: rest, id: id, pressed: false, opens: opens, button: false) { self }
     }
 }
 
@@ -97,7 +97,8 @@ enum RowPressLook {
 
     /// How long the finger's landing alone holds the fill. The landing only bridges the scroll view's wait before a button shows
     /// itself pressed; after it the button's own pressed state holds the fill, so a landing whose lifting was never heard (a row
-    /// remade or covered under the finger) can never leave a row filled.
+    /// remade or covered under the finger) can never leave a row filled. A row that is no button has nothing to take over, and
+    /// keeps its fill while the finger is down: its watcher tells the lifting however the touch ends, and as it is taken away.
     static let bridge = 0.4
 
     /// Whether the row named `id` is the one a frame holds pressed.
@@ -114,12 +115,14 @@ struct RowPressed<Label: View>: View {
     let id: String?
     let pressed: Bool
     var opens = true
+    /// Whether a button holds the press once it has heard of it; a row that is none is filled by the finger's landing alone.
+    var button = true
     @ViewBuilder let label: () -> Label
     @Environment(\.look) private var look
     @Environment(\.heldRow) private var held
 
     var body: some View {
-        FingerPress(pressed: pressed, claims: false, held: RowPressLook.isHeld(id, by: held), opens: opens) { shows, release in
+        FingerPress(pressed: pressed, claims: false, held: RowPressLook.isHeld(id, by: held), opens: opens, bridges: button) { shows, release in
             let tint = RowPressLook.fill(shows: shows, rest: rest, in: look)
             label()
                 .background {

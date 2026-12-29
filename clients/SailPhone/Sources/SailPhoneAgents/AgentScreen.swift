@@ -53,8 +53,8 @@ struct AgentScreen: View {
         .toolbar(removing: .title)
         .toolbar { edit(page) }
         .refreshable { await feed.refresh() }
-        .haptic(.done, trigger: AgentWrites(page), when: AgentWrites.took)
-        .haptic(.refused, trigger: AgentWrites(page), when: AgentWrites.refused)
+        .haptic(.done, trigger: WritesStanding(page), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(page), when: WritesStanding.refused)
         .onChange(of: page?.acts.contains(.runNow) == true) { _, offered in
             if !offered { asksRunNow = false }
         }

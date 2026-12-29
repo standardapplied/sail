@@ -58,8 +58,8 @@ struct AgentsScreen: View {
         .barTitle(AgentWords.title)
         .toolbar { newAgent(panel) }
         .refreshable { await feed.refresh() }
-        .haptic(.done, trigger: AgentWrites(panel), when: AgentWrites.took)
-        .haptic(.refused, trigger: AgentWrites(panel), when: AgentWrites.refused)
+        .haptic(.done, trigger: WritesStanding(panel), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(panel), when: WritesStanding.refused)
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
             Button("Cancel", role: .cancel) {}
@@ -159,40 +159,26 @@ extension ListPlaces {
     private static let head = "group:"
 }
 
-/// How a page's writes stand, for its haptics (DESIGN-SYSTEM.md section 3.7, Haptics): how many are on their way and how many the
-/// server refused, in words on the page.
-struct AgentWrites: Equatable {
-    let busy: Int
-    let refused: Int
-
-    init(busy: Int, refused: Int) {
-        self.busy = busy
-        self.refused = refused
-    }
-
-    /// The Agents page's: each row's resume, Resume all and Pause all agents.
+extension WritesStanding {
+    /// The Agents page's: each row's resume by its agent, Resume all and Pause all agents under names of their own. A row that left
+    /// the list (its group read again, the list failed) takes its write with it, untold.
     init(_ panel: AgentsPanelModel) {
         let rows = panel.sections.flatMap(\.rows)
-        let all = [(panel.banner?.busy, panel.banner?.refusal), (panel.pauseAll?.busy, panel.pauseAll?.refusal)]
-        busy = rows.count { $0.busy } + all.count { $0.0 == true }
-        refused = rows.count { $0.refusal != nil } + all.count { $0.1 != nil }
+        let all = [(Self.banner, panel.banner?.busy, panel.banner?.refusal), (Self.pauseAll, panel.pauseAll?.busy, panel.pauseAll?.refusal)]
+        self.init(
+            busy: Set(rows.filter(\.busy).map(\.id) + all.filter { $0.1 == true }.map(\.0)),
+            refused: Set(rows.filter { $0.refusal != nil }.map(\.id) + all.filter { $0.2 != nil }.map(\.0)),
+            present: Set(rows.map(\.id) + all.filter { $0.1 != nil }.map(\.0))
+        )
     }
 
-    /// An agent's page's: its one write (resume, pause, run now).
+    /// An agent's page's: its one write (resume, pause, run now); a page that is gone says nothing of it.
     init(_ page: AgentPageModel?) {
-        busy = page?.busy == nil ? 0 : 1
-        refused = page?.refusal == nil ? 0 : 1
+        self.init(busy: page?.busy == nil ? [] : [Self.page], refused: page?.refusal == nil ? [] : [Self.page], held: page != nil)
     }
 
-    /// The server took a write: one fewer is on its way and none more is refused.
-    static func took(_ old: AgentWrites, _ new: AgentWrites) -> Bool {
-        new.busy < old.busy && new.refused <= old.refused
-    }
-
-    /// The server refused a write: its words are on the page now.
-    static func refused(_ old: AgentWrites, _ new: AgentWrites) -> Bool {
-        new.refused > old.refused
-    }
+    /// The names of the writes that are no row's, which no agent's id is.
+    private static let banner = "write:resume-all", pauseAll = "write:pause-all", page = "write:page"
 }
 
 /// Holds the screen's feed so it is made once, when first read: a screen's `init` runs on every pass of its parent's body.

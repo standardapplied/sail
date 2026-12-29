@@ -28,6 +28,9 @@ public final class PhoneApp: PushHost {
     public private(set) var phase = Phase.launching
     /// The signed-in person's feed, nil while no one is.
     public private(set) var session: PhoneSession?
+    /// How many sign-ins a person made here ended signed in: one the app found held at launch, or took up again, is none, so a
+    /// screen feels only a sign-in just made.
+    public private(set) var signIns = 0
     /// Goes up each time the account flow changes (a check, a person's action under way or ended), for a screen that draws it.
     public private(set) var flowRevision = 0
 
@@ -197,9 +200,10 @@ public final class PhoneApp: PushHost {
 
     // MARK: What the flow says
 
-    private func standing(_ signedIn: SignedIn?, byAPerson _: Bool) {
+    private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
         holdSessions(of: signedIn)
         if signedIn != nil {
+            if byAPerson { signIns += 1 }
             phase = .signedIn
         } else {
             showWelcome()
