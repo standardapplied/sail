@@ -400,7 +400,9 @@ for run in $every_run; do
     end_hosts
     other="$HOME/Library/Application Support/Sail/Host/other-build"
     socket=$HOME/.sail/local/pty.sock
-    mkdir -p "$other" && cp "$sail" "$other/sail"
+    # The copy is a new file each time: one written over a binary that has just run keeps that file's signature as macOS
+    # cached it, and every start of it is then killed (Killed: 9) until the run's 30 s are out.
+    mkdir -p "$other" && rm -f "$other/sail" && cp "$sail" "$other/sail"
     ("$other/sail" _pty-host --local > "$out/other-host.log" 2>&1 &)
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
     asked=${socket%/*}/new.sock
@@ -416,7 +418,7 @@ for run in $every_run; do
     other="$HOME/Library/Application Support/Sail/Host/other-build"
     socket=$HOME/.sail/local/pty.sock
     released_copy=$other
-    mkdir -p "$other" && ci/released-sail "$other/sail"
+    mkdir -p "$other" && rm -f "$other/sail" && ci/released-sail "$other/sail"
     ("$other/sail" _pty-host --local > "$out/released-host.log" 2>&1 &)
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
     rm -f "${socket%/*}/new.sock"
