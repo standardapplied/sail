@@ -115,6 +115,15 @@ import Testing
         holds.disappear()
     }
 
+    @Test func aWriteIsFeltDoneOnlyAsItEndsTakenAndRefusedOnlyAsItEndsRefused() {
+        let idle = ConfigureWrite(underWay: false, refused: false), sent = ConfigureWrite(underWay: true, refused: false)
+        let refused = ConfigureWrite(underWay: false, refused: true)
+        #expect(ConfigureWrite.took(sent, idle) && !ConfigureWrite.refused(sent, idle))
+        #expect(ConfigureWrite.refused(sent, refused) && !ConfigureWrite.took(sent, refused))
+        #expect(!ConfigureWrite.took(idle, sent) && !ConfigureWrite.refused(idle, sent), "a write going is not felt")
+        #expect(!ConfigureWrite.took(refused, idle) && !ConfigureWrite.refused(idle, refused), "words let go or said with no write are not felt")
+    }
+
     @Test func anEnvironmentIsReadForItsChannelAndNamesWhoBuildsIt() async {
         let session = await started(DemoFoundations(environment: .building))
         let channel = DemoCompany.recordedChannel

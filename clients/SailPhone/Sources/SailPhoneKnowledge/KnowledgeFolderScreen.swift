@@ -217,6 +217,8 @@ struct KnowledgeSearchView: View {
     @State private var text: String
     @State private var found: Found?
     @State private var reading = false
+    /// The skeleton of the first find showed, so what it found fades in.
+    @State private var arrived = false
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -271,10 +273,12 @@ struct KnowledgeSearchView: View {
                 .padding(.bottom, Look.Space.xxl)
             }
             .scrollDismissesKeyboard(.immediately)
+            .transition(TouchLoader.arrival(arrived))
         } else if reading {
-            TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: "Waiting for the server", said: KnowledgeWords.reading)
+            TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: "Waiting for the server", said: KnowledgeWords.reading) { arrived = true }
                 .padding(.horizontal, Look.Space.xl)
                 .padding(.top, Look.Space.s)
+                .onAppear { arrived = false }
         }
     }
 

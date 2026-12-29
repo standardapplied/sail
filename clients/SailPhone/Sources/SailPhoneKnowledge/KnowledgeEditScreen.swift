@@ -42,6 +42,8 @@ struct KnowledgeEditScreen: View {
     @State private var canRedo = false
     @State private var launched = false
     @State private var watcher = EditWatcher()
+    /// The skeleton of the read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -72,18 +74,21 @@ struct KnowledgeEditScreen: View {
                     MarkdownEditorView(editing: editing)
                         .ignoresSafeArea(.keyboard)
                         .opacity(editing.opened ? 1 : 0)
+                        .fades(on: editing.opened)
                         .accessibilityLabel(name)
                 } else {
-                    raw
+                    raw.transition(TouchLoader.arrival(arrived))
                 }
             } else if let closed {
                 PageLine(words: closed).padding(.top, Look.Space.l).accessibilityIdentifier("knowledge-edit-closed")
+                    .transition(TouchLoader.arrival(arrived))
                 Spacer()
             } else if let failure {
                 KnowledgeLack(title: KnowledgeWords.fileUnread, words: failure, action: Said.tryAgain) { Task { await load() } }
+                    .transition(TouchLoader.arrival(arrived))
                 Spacer()
             } else {
-                TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 10), waitsOn: "Waiting for the server", said: KnowledgeWords.readingFile)
+                TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 10), waitsOn: "Waiting for the server", said: KnowledgeWords.readingFile) { arrived = true }
                     .padding(.horizontal, Look.Space.xl)
                     .padding(.top, Look.Space.l)
                 Spacer()
@@ -164,7 +169,7 @@ struct KnowledgeEditScreen: View {
                 EditorMenu(groups: moreRows) { id in picked(id) }
                     .padding(.trailing, Look.Space.l)
                     .padding(.top, Look.Space.xs)
-                    .transition(.opacity)
+                    .arrives()
                     .accessibilityAction(.escape) { moreShown = false }
                     .accessibilityIdentifier("knowledge-edit-menu")
             }
@@ -403,11 +408,14 @@ struct KnowledgeEditScreen: View {
                 case let .saved(file):
                     draft?.saved(file)
                     hub.saved(file)
+                    Haptic.play(.done)
                 case let .conflict(conflict):
                     await conflicted(conflict, client: client)
+                    Haptic.play(.refused)
                 }
             } catch {
                 draft?.refused(KnowledgeSaid.words(error))
+                Haptic.play(.refused)
             }
         }
     }

@@ -136,7 +136,7 @@ struct SkillCards: View {
                 } else {
                     Button(action: attach) {
                         TouchCardRow(SkillFormWords.attach, height: TouchCard.line) {
-                            if Self.attaching(write) { ProgressView().controlSize(.small) } else { TouchCardGlyph(.plus) }
+                            TouchCardGlyph(.plus).busy(Self.attaching(write))
                         }
                     }
                     .buttonStyle(.row(.card))
@@ -182,7 +182,7 @@ struct SkillCards: View {
                 Button(action: open) {
                     SkillDocument(content: form.content, edits: form.may.writes)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .disabled(!form.may.writes)
                 .accessibilityIdentifier("skill-text")
             }

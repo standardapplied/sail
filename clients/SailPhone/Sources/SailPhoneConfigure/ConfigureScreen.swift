@@ -101,6 +101,7 @@ struct ConfigureScreen: View {
             }
             .padding(.bottom, Look.Space.xxl)
         }
+        .feels(ConfigureWrite(underWay: panel.running?.hold.busy == true, refused: panel.running?.hold.refusal != nil))
     }
 
     /// Every agent held, or let go: the one hold of the Agents page, what failed of the last let go first.

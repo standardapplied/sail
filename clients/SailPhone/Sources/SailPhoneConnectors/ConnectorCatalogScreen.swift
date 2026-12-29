@@ -23,13 +23,14 @@ struct ConnectorCatalogScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let catalog = hub.catalog {
-                    listed(ConnectorCatalogModel(catalog, standing: standing()))
-                } else if let failure {
-                    ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: ConnectorWords.refusal(failure), retry: failure.mayTryAgain ? { Task { await read() } } : nil)
-                } else {
-                    ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.connectors))
+                Group {
+                    if let catalog = hub.catalog {
+                        listed(ConnectorCatalogModel(catalog, standing: standing()))
+                    } else if let failure {
+                        ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: ConnectorWords.refusal(failure), retry: failure.mayTryAgain ? { Task { await read() } } : nil)
+                    }
                 }
+                .configureLoader(reading: hub.catalog == nil && failure == nil, rows: 6, said: FoundationWords.reading(FoundationWords.connectors))
             }
             .padding(.bottom, Look.Space.xxl)
         }
@@ -80,6 +81,8 @@ struct ConnectorAddScreen: View {
     @State private var choosing: ConnectorEditScreen.Choosing?
     @State private var failure: SailError?
     @State private var launched = false
+    /// The skeleton of the catalog's read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -98,17 +101,21 @@ struct ConnectorAddScreen: View {
     var body: some View {
         Group {
             if let found = hub.catalog?.plugins.first(where: { $0.id == plugin }) {
-                if found.oauth {
-                    signInPage(found)
-                } else if case let .known(provider) = found.provider {
-                    ConnectorEditScreen(session: session, mode: .new(provider, preset: plugin), standing: standing, launch: launch, preset: found)
+                Group {
+                    if found.oauth {
+                        signInPage(found)
+                    } else if case let .known(provider) = found.provider {
+                        ConnectorEditScreen(session: session, mode: .new(provider, preset: plugin), standing: standing, launch: launch, preset: found)
+                    }
                 }
+                .transition(TouchLoader.arrival(arrived))
             } else {
                 ScrollView {
                     if let failure {
                         ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: ConnectorWords.refusal(failure), retry: { Task { await read() } })
+                            .transition(TouchLoader.arrival(arrived))
                     } else {
-                        ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.connectors))
+                        ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.connectors)) { arrived = true }
                     }
                 }
                 .background(Color(look.ground).ignoresSafeArea())
@@ -145,6 +152,7 @@ struct ConnectorAddScreen: View {
         .onChange(of: signIn.stage) { _, stage in
             if case let .done(connector) = stage { shell?.replace(.configure(.addConnector(self.plugin)), with: .configure(.connector(connector.id))) }
         }
+        .feels(signIn.stage)
         .onChange(of: setup?.starts == true, initial: true) { _, starts in
             guard starts, launch.signsIn, !launched else { return }
             launched = true

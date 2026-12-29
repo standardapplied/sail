@@ -43,6 +43,15 @@ extension View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { PageHead(title: title, thread: thread) }
     }
+
+    /// These words while what they will say is `reading`: their own room held, so nothing beside them moves as they come, and in it
+    /// the kit's one line of a skeleton, no wider than they are.
+    func wordsSkeleton(_ reading: Bool) -> some View {
+        opacity(reading ? 0 : 1)
+            .overlay(alignment: .leading) {
+                if reading { TouchSkeletonRows(rows: [.words], pulses: true).clipped() }
+            }
+    }
 }
 
 /// A section's head on a page: small and strong in the secondary ink, a count after it where one is said (as a number, or in words

@@ -99,7 +99,9 @@ struct RunnerEnrollScreen: View {
     private func enroll() {
         guard let enroll = draft.enroll() else { return }
         Task {
-            if let answer = await session.store.enrollRunner(enroll) { shown = draft.enrolled(answer) } else { draft.unsent() }
+            guard let answer = await session.store.enrollRunner(enroll) else { return draft.unsent() }
+            shown = draft.enrolled(answer)
+            Haptic.play(shown == nil ? .refused : .done)
         }
     }
 
@@ -164,10 +166,8 @@ struct RunnerTokenSheet: View {
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fittedSheet(first: Look.Size.bar * 9)
-        .presentationDragIndicator(.hidden)
+        .sailSheet(.fitted(first: Look.Size.bar * 9), grabber: false)
         .interactiveDismissDisabled()
-        .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("enroll-token-sheet")
     }
 

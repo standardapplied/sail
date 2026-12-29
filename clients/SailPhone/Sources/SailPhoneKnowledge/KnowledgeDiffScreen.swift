@@ -33,6 +33,8 @@ struct KnowledgeDiffScreen: View {
     @State private var asksRestore = false
     @State private var restore: KnowledgeRestore?
     @State private var launched = false
+    /// The skeleton of the read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -59,26 +61,32 @@ struct KnowledgeDiffScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let facts {
-                    if let summary = KnowledgeWords.change(facts, from: from, to: to) {
-                        Text(summary)
-                            .sailText(.small)
-                            .foregroundStyle(Color(look.textSecondary))
-                            .padding(.horizontal, Look.Space.xl)
-                            .accessibilityIdentifier("knowledge-diff-summary")
+                    Group {
+                        if let summary = KnowledgeWords.change(facts, from: from, to: to) {
+                            Text(summary)
+                                .sailText(.small)
+                                .foregroundStyle(Color(look.textSecondary))
+                                .padding(.horizontal, Look.Space.xl)
+                                .accessibilityIdentifier("knowledge-diff-summary")
+                        }
+                        switch facts.body {
+                        case let .hunks(hunks): ForEach(hunks) { HunkView(hunk: $0) }
+                        case let .none(words), let .tooLarge(words): PageLine(words: words)
+                        }
                     }
-                    switch facts.body {
-                    case let .hunks(hunks): ForEach(hunks) { HunkView(hunk: $0) }
-                    case let .none(words), let .tooLarge(words): PageLine(words: words)
-                    }
+                    .transition(TouchLoader.arrival(arrived))
                 } else if let failure {
-                    PageLine(words: failure, error: true)
-                    Button(Said.tryAgain) { Task { await load() } }
-                        .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
-                        .fixedSize()
-                        .padding(.horizontal, Look.Space.xl)
-                        .padding(.top, Look.Space.m)
+                    Group {
+                        PageLine(words: failure, error: true)
+                        Button(Said.tryAgain) { Task { await load() } }
+                            .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+                            .fixedSize()
+                            .padding(.horizontal, Look.Space.xl)
+                            .padding(.top, Look.Space.m)
+                    }
+                    .transition(TouchLoader.arrival(arrived))
                 } else {
-                    TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 8), waitsOn: "Waiting for the server", said: KnowledgeWords.readingDiff)
+                    TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 8), waitsOn: "Waiting for the server", said: KnowledgeWords.readingDiff) { arrived = true }
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.m)
                 }
@@ -141,7 +149,7 @@ struct KnowledgeDiffScreen: View {
                     Button(KnowledgeWords.restore, systemImage: Symbol.routine.rawValue) { asksRestore = true }
                         .accessibilityIdentifier("knowledge-restore")
                 } label: {
-                    if restoring { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+                    BarSymbol.more.image.busy(restoring, side: TouchBusyMark.bar)
                 }
                 .disabled(restoring)
                 .tip(KnowledgeWords.more)
@@ -178,16 +186,19 @@ struct KnowledgeDiffScreen: View {
                 case let .saved(restored):
                     restore?.restored()
                     hub.saved(restored)
+                    Haptic.play(.done)
                     if Self.onTop(page, in: shell), !Self.backToFile(named, in: shell) { dismiss() }
                     toasts?.show(KnowledgeToastWords.restored)
                 case let .conflict(conflict):
                     let now = await hub.reread(named.id, from: sent.over, to: conflict.currentRevision)
                     restore?.conflicted(conflict, path: hub.seen.path(file) ?? path, now: now.file, changed: now.changed)
                     hub.outdated(named.id, at: conflict.currentRevision)
+                    Haptic.play(.refused)
                     if !Self.onTop(page, in: shell) { notRestored(KnowledgeWords.changedIt(conflict.updatedByName)) }
                 }
             } catch {
                 restore?.refused(KnowledgeSaid.words(error))
+                Haptic.play(.refused)
                 if !Self.onTop(page, in: shell) { notRestored(KnowledgeSaid.words(error)) }
             }
         }

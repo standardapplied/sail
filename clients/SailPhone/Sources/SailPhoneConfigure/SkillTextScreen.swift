@@ -35,6 +35,7 @@ struct SkillTextScreen: View {
                 MarkdownEditorView(editing: editing)
                     .ignoresSafeArea(.keyboard)
                     .opacity(editing.opened ? 1 : 0)
+                    .fades(on: editing.opened)
                     .accessibilityLabel(draft.form.name)
             }
         }
@@ -125,7 +126,7 @@ struct SkillTextScreen: View {
                 EditorMenu(groups: rows) { _ in switchMode(editing) }
                     .padding(.trailing, Look.Space.l)
                     .padding(.top, Look.Space.xs)
-                    .transition(.opacity)
+                    .arrives()
                     .accessibilityAction(.escape) { moreShown = false }
                     .accessibilityIdentifier("skill-text-menu")
             }

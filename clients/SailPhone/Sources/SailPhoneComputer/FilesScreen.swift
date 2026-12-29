@@ -16,8 +16,8 @@ import SwiftUI
 /// the first shows, closed as the last goes.
 ///
 /// Offered only while the sandbox runs: while it does not, the page says its state, with Start; nothing is asked of a sandbox that
-/// does not run. Skeleton rows of the list's shape while it connects; one quiet line, with Try again, for a connection lost; a
-/// refusal in the host's or the server's words.
+/// does not run, and while it starts Sail's mark draws alone over the one line saying so. Skeleton rows of the list's shape while it
+/// connects; one quiet line, with Try again, for a connection lost; a refusal in the host's or the server's words.
 struct FilesScreen: View {
     private static let kinds: SessionStore.Changed = [.thread, .threads, .children, .computers, .me, .connection]
     /// How many changed files show before Show all.
@@ -54,22 +54,30 @@ struct FilesScreen: View {
         let held = store.held(thread: thread)
         let computer = held?.computer
         let runs = computer?.state == .known(.running) && held?.owner == store.me?.person.id
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let held, held.owner != store.me?.person.id {
-                    PageLine(words: FilesWords.notOwner)
-                } else if let held, !runs {
-                    NotRunning(session: session, thread: thread, computer: held.computer)
-                } else if let visit {
-                    shown(visit)
-                } else {
-                    loading
+        let starts = held.map { $0.owner == store.me?.person.id && NotRunning.starts($0.computer, facts: store.computerFacts(of: thread)) } ?? false
+        ZStack {
+            if starts {
+                TouchMarkLoader(ThreadWords.startingSandbox, waitsOn: FilesWords.waitingOn)
+                    .accessibilityIdentifier("files-starting")
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let held, held.owner != store.me?.person.id {
+                            PageLine(words: FilesWords.notOwner)
+                        } else if let held, !runs {
+                            NotRunning(session: session, thread: thread, computer: held.computer)
+                        } else if let visit {
+                            shown(visit)
+                        } else {
+                            loading
+                        }
+                    }
+                    .padding(.bottom, Look.Space.xxl)
                 }
+                .scrollDismissesKeyboard(.immediately)
+                .refreshable { visit?.refreshChanges() }
             }
-            .padding(.bottom, Look.Space.xxl)
         }
-        .scrollDismissesKeyboard(.immediately)
-        .refreshable { visit?.refreshChanges() }
         .background(Color(look.ground).ignoresSafeArea())
         .pageHead(title, thread: subtitle(held))
         .onChange(of: runs, initial: true) { _, runs in
@@ -130,7 +138,7 @@ struct FilesScreen: View {
         ConnectionLine(connection: visit.connection) { visit.tryAgain() }
         if Self.refused(visit.connection) {
             EmptyView()
-        } else if let found, !typed.isEmpty {
+        } else if Self.finds(typed) {
             FoundRows(found: found) { open($0, folder: false) }
         } else {
             Group {
@@ -139,6 +147,11 @@ struct FilesScreen: View {
             }
             .opacity(Self.dims(visit.connection) ? Look.dim : 1)
         }
+    }
+
+    /// Whether the typed words ask a find: any but spaces. Its answer, or its wait, then stands in the folder's place.
+    static func finds(_ typed: String) -> Bool {
+        !typed.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     private static func refused(_ connection: ThreadFilesVisit.Connection) -> Bool {
@@ -223,7 +236,7 @@ struct FilesScreen: View {
     /// Finds what the typed words name, a moment after the last key (a new key cancels the wait and the find under way): the server's
     /// files, or its refusal in its words.
     private func find(_ words: String, in visit: ThreadFilesVisit) async {
-        guard !words.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard Self.finds(words) else {
             found = nil
             return
         }
@@ -318,12 +331,24 @@ private struct EntryRow: View, Equatable {
 }
 
 /// What Find found: each file's name over the folder holding it, and a line where more matched than the server lists; that nothing
-/// was; or the server's refusal in its words.
+/// was; or the server's refusal in its words. Skeleton rows of their shape while the first find is on its way, its answer fading in
+/// where they showed; a later find keeps the last answer until its own comes.
 private struct FoundRows: View {
-    let found: Found
+    let found: Found?
     let open: (FileName) -> Void
+    @State private var arrived = false
 
     var body: some View {
+        if let found {
+            Group { rows(found) }.transition(TouchLoader.arrival(arrived))
+        } else {
+            TouchLoader([.twoLine, .twoLine, .twoLine], waitsOn: FilesWords.waitingOn, said: FilesWords.finding) { arrived = true }
+                .padding(.horizontal, Look.Space.xl)
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ found: Found) -> some View {
         switch found {
         case let .refused(words):
             PageLine(words: words, error: true).accessibilityIdentifier("files-find-refused")
@@ -380,11 +405,14 @@ private struct ConnectionLine: View {
             HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                 Text(why).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(Said.tryAgain, action: again)
-                    .sailText(.small.weighted(.semibold))
-                    .foregroundStyle(Color(look.text))
-                    .frame(minHeight: Look.Size.bar)
-                    .accessibilityIdentifier("files-try-again")
+                Button(action: again) {
+                    Text(Said.tryAgain)
+                        .sailText(.small.weighted(.semibold))
+                        .foregroundStyle(Color(look.text))
+                        .touchTarget()
+                }
+                .buttonStyle(.dim)
+                .accessibilityIdentifier("files-try-again")
             }
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.s)
@@ -422,7 +450,7 @@ private struct FindField: View {
                         .frame(width: Look.Size.bar, height: Look.Size.bar)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .tip(FilesWords.clear)
                 .accessibilityLabel(FilesWords.clear)
             }
@@ -438,6 +466,7 @@ private struct FindField: View {
 
 /// A thread's Files while its sandbox does not run: its state in the words its Terminal and Files say it (``ThreadWords``), with
 /// Start, busy while the start is on its way; its failure's reason, with Try again. Nothing is asked of a sandbox that does not run.
+/// While it starts and nothing was refused the page shows none of this: the mark is its loader (``starts(_:facts:)``).
 struct NotRunning: View {
     let session: PhoneSession
     let thread: String
@@ -471,6 +500,11 @@ struct NotRunning: View {
         .accessibilityIdentifier("files-not-running")
     }
 
+    /// Whether the sandbox is starting with nothing to say but that: the whole page then waits on it, under Sail's mark.
+    static func starts(_ computer: ChannelThread.Computer, facts: ThreadComputerFacts?) -> Bool {
+        (facts?.start == .underWay || computer.state == .known(.starting)) && refused(facts?.start) == nil
+    }
+
     private static func words(_ state: Open<ChannelThread.Computer.State>, facts: ThreadComputerFacts?) -> (title: String, body: String, verb: String) {
         switch state {
         case .known(.starting): return (ThreadWords.startingSandbox, ThreadWords.startingSandboxBody, ThreadWords.startSandbox)
@@ -496,7 +530,7 @@ struct NotRunning: View {
 enum FilesWords {
     static let title = "Files", changed = "Changed", all = "All files", found = "Found"
     static let find = "Find a file", clear = "Clear", nothingFound = "No file of that name found."
-    static let reading = "Reading this thread’s files", waitingOn = "Waiting for this thread’s sandbox"
+    static let reading = "Reading this thread’s files", finding = "Finding files", waitingOn = "Waiting for this thread’s sandbox"
     static let reconnecting = "Reconnecting to this thread’s sandbox"
     static let empty = "This folder is empty."
     static let changedCut = "More changed than Sail lists."

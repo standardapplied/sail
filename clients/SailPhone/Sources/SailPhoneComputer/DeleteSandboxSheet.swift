@@ -71,9 +71,7 @@ struct DeleteSandboxSheet: View {
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fittedSheet(first: DeleteMeasure.stopFirst)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: DeleteMeasure.stopFirst))
         .onChange(of: store.held(thread: thread)?.computer.state) { _, now in
             if now == .known(.stopped), store.computerLook?.thread != thread { store.lookAtComputer(thread: thread) }
         }
@@ -124,9 +122,8 @@ struct DeleteSandboxSheet: View {
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .easesSteps(on: model)
-        .fittedSheet(first: DeleteMeasure.first)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: DeleteMeasure.first))
+        .haptic(.refused, trigger: Self.refusal(outcome)) { _, words in words != nil }
         .interactiveDismissDisabled(model.deleting)
         .onAppear {
             if store.computerLook?.thread != thread, store.held(thread: thread)?.computer.state == .known(.stopped) { store.lookAtComputer(thread: thread) }
@@ -165,13 +162,17 @@ struct DeleteSandboxSheet: View {
 private struct LossList: View {
     let stage: DeleteSandboxModel.Stage
     let again: () -> Void
+    /// The skeleton of the look showed, so what it found fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
 
     var body: some View {
         switch stage {
         case .looking:
-            TouchLoader([.subHead, .list(level: 0, glyph: false), .list(level: 0, glyph: false)], waitsOn: "Waiting for the server", said: SandboxWords.looking)
-                .accessibilityIdentifier("delete-sandbox-looking")
+            TouchLoader([.subHead, .list(level: 0, glyph: false), .list(level: 0, glyph: false)], waitsOn: "Waiting for the server", said: SandboxWords.looking) {
+                arrived = true
+            }
+            .accessibilityIdentifier("delete-sandbox-looking")
         case let .failed(words):
             VStack(alignment: .leading, spacing: Look.Space.s) {
                 Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
@@ -179,6 +180,7 @@ private struct LossList: View {
                     .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
                     .fixedSize()
             }
+            .transition(TouchLoader.arrival(arrived))
         case let .looked(lines):
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -195,6 +197,7 @@ private struct LossList: View {
             .accessibilityLabel(SandboxWords.loses)
             .accessibilityValue(lines.map(\.said).joined(separator: ", "))
             .accessibilityIdentifier("delete-sandbox-loses")
+            .transition(TouchLoader.arrival(arrived))
         }
     }
 }

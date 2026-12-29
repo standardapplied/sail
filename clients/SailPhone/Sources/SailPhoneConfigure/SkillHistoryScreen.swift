@@ -57,19 +57,22 @@ struct SkillHistoryScreen: View {
     private func list(_ history: SkillHistory, key: SkillKey?) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                switch history.state {
-                case .reading: ConfigureLoader(rows: 4, said: SkillFormWords.readingHistory)
-                case let .failed(words, again):
-                    ConfigureLack(title: SkillFormWords.historyUnread, words: words, retry: again ? { if let key { session.store.readSkillVersions(key) } } : nil)
-                case .listed:
-                    ForEach(history.rows) { row in
-                        Button { shell?.push(.configure(.skillVersion(skill, version: row.id))) } label: { SkillVersionRow(row: row) }
-                            .buttonStyle(.row(id: "skill-version-\(row.id)"))
-                            .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityIdentifier("skill-version-\(row.id)")
+                Group {
+                    switch history.state {
+                    case .reading: EmptyView()
+                    case let .failed(words, again):
+                        ConfigureLack(title: SkillFormWords.historyUnread, words: words, retry: again ? { if let key { session.store.readSkillVersions(key) } } : nil)
+                    case .listed:
+                        ForEach(history.rows) { row in
+                            Button { shell?.push(.configure(.skillVersion(skill, version: row.id))) } label: { SkillVersionRow(row: row) }
+                                .buttonStyle(.row(id: "skill-version-\(row.id)"))
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityIdentifier("skill-version-\(row.id)")
+                        }
                     }
                 }
+                .configureLoader(reading: history.state == .reading, rows: 4, said: SkillFormWords.readingHistory)
             }
             .padding(.top, Look.Space.xs)
             .padding(.bottom, Look.Space.xxl)
@@ -163,6 +166,7 @@ struct SkillVersionScreen: View {
                     if offered, launch.rollsBack, !launched { (launched, asks) = (true, true) }
                 }
                 .onChange(of: write) { _, write in landed(write) }
+                .haptic(.refused, trigger: Self.refused(write)) { _, refused in refused }
         }
         .background(Color(look.ground).ignoresSafeArea())
         .onAppear { holds.appear() }
@@ -171,6 +175,12 @@ struct SkillVersionScreen: View {
             letGoFailedRollBack()
         }
         .accessibilityIdentifier("skill-version-page")
+    }
+
+    /// Whether the roll back was refused: its words stand on the page.
+    private static func refused(_ write: SkillWrite?) -> Bool {
+        guard case .rollBack = write?.kind, case .failed = write?.outcome else { return false }
+        return true
     }
 
     private static func rolling(_ write: SkillWrite?) -> Bool {
@@ -192,7 +202,7 @@ struct SkillVersionScreen: View {
                 .disabled(blocked)
                 .accessibilityIdentifier("skill-roll-back")
         } label: {
-            if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            BarSymbol.more.image.busy(busy, side: TouchBusyMark.bar)
         }
         .disabled(busy)
         .tip(SkillFormWords.more)
@@ -206,17 +216,18 @@ struct SkillVersionScreen: View {
                 if case let .failed(error)? = write?.outcome, case .rollBack = write?.kind {
                     PageLine(words: SkillFormWords.refusal(error), error: true).accessibilityIdentifier("skill-roll-back-refused")
                 }
-                if let page {
-                    Text(page.name).sailTitle(.heading).foregroundStyle(Color(look.text))
-                    if let description = page.description {
-                        Text(description).sailText(.body).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if let page {
+                        Text(page.name).sailTitle(.heading).foregroundStyle(Color(look.text))
+                        if let description = page.description {
+                            Text(description).sailText(.body).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(SkillFormWords.textAlone).sailText(.small).foregroundStyle(Color(look.textTertiary))
+                        let blocks = MessageBlocks.split(page.text)
+                        ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in DocumentBlockView(block, first: index == 0).equatable() }
                     }
-                    Text(SkillFormWords.textAlone).sailText(.small).foregroundStyle(Color(look.textTertiary))
-                    let blocks = MessageBlocks.split(page.text)
-                    ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in DocumentBlockView(block, first: index == 0).equatable() }
-                } else {
-                    ConfigureLoader(rows: 4, said: SkillFormWords.readingHistory)
                 }
+                .configureLoader(reading: page == nil, rows: 4, said: SkillFormWords.readingHistory)
             }
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.s)
@@ -230,6 +241,7 @@ struct SkillVersionScreen: View {
     private func landed(_ write: SkillWrite?) {
         guard let write, case .rollBack = write.kind, case .done = write.outcome else { return }
         session.store.letGo(skillWrite: write.key)
+        Haptic.play(.done)
         toasts?.show(SkillFormWords.rolledBack)
         dismiss()
     }

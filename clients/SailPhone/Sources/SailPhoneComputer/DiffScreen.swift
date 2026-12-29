@@ -29,6 +29,8 @@ struct DiffScreen: View {
     @State private var base: String?
     @State private var diffs: DocumentDiffRead?
     @State private var points: ThreadCheckpointsVisit?
+    /// The skeleton of the read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
@@ -52,11 +54,11 @@ struct DiffScreen: View {
                 Meta(summary: held?.facts?.summary, reading: drawn == nil, menu: menu)
                 switch drawn {
                 case let .hunks(hunks)?:
-                    ForEach(hunks) { HunkView(hunk: $0) }
+                    ForEach(hunks) { HunkView(hunk: $0) }.transition(TouchLoader.arrival(arrived))
                 case let .none(words)?:
-                    PageLine(words: words).accessibilityIdentifier("diff-said")
+                    PageLine(words: words).accessibilityIdentifier("diff-said").transition(TouchLoader.arrival(arrived))
                 case let .tooLarge(words)?:
-                    PageLine(words: words).accessibilityIdentifier("diff-too-large")
+                    PageLine(words: words).accessibilityIdentifier("diff-too-large").transition(TouchLoader.arrival(arrived))
                 case nil:
                     failedOrReading(held)
                 }
@@ -110,14 +112,17 @@ struct DiffScreen: View {
     @ViewBuilder
     private func failedOrReading(_ held: DocumentDiffRead.Held?) -> some View {
         if case let .failed(words)? = held?.state {
-            PageLine(words: words, error: true).accessibilityIdentifier("diff-failed")
-            Button(Said.tryAgain) { diffs?.readAgain(path) }
-                .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
-                .fixedSize()
-                .padding(.horizontal, Look.Space.xl)
-                .padding(.top, Look.Space.m)
+            Group {
+                PageLine(words: words, error: true).accessibilityIdentifier("diff-failed")
+                Button(Said.tryAgain) { diffs?.readAgain(path) }
+                    .buttonStyle(CardButtonStyle(kind: .secondary, look: look, outlined: true))
+                    .fixedSize()
+                    .padding(.horizontal, Look.Space.xl)
+                    .padding(.top, Look.Space.m)
+            }
+            .transition(TouchLoader.arrival(arrived))
         } else {
-            TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 8), waitsOn: "Waiting for the server", said: DiffWords.reading)
+            TouchLoader(Array(repeating: .list(level: 0, glyph: false), count: 8), waitsOn: "Waiting for the server", said: DiffWords.reading) { arrived = true }
                 .padding(.horizontal, Look.Space.xl)
                 .padding(.top, Look.Space.m)
         }
@@ -169,7 +174,7 @@ private struct Meta<Menu: View>: View {
                 .sailText(.small)
                 .foregroundStyle(Color(look.textSecondary))
                 .lineLimit(2)
-                .redacted(reason: reading ? .placeholder : [])
+                .wordsSkeleton(reading)
                 .accessibilityIdentifier("diff-summary")
             menu
         }
