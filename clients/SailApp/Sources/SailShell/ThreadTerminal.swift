@@ -160,13 +160,17 @@ final class ThreadTerminal: NSView, PaneBorrower {
     var shownFolder: String? {
         pane.flatMap { reported[$0.name] }
     }
-    /// What it says in the pane's place: connecting, or why there is no terminal; and its title.
+    /// What it says in the pane's place: why there is no terminal; and its title, or what it waits on.
     private(set) var said: EmptyState?
     private(set) var saidTitle: String?
+    /// What stands in the pane's place while it waits (``wait(attaching:)``): the terminal's loader, or Sail's mark.
+    private(set) var waiting: NSView?
     var look: Look {
         didSet {
             panes.values.forEach { $0.look = look }
             said?.look = look
+            (waiting as? TerminalWait)?.look = look
+            (waiting as? MarkLoader)?.look = look
             picker.look = look
         }
     }
@@ -270,7 +274,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         (person, choosing) = (reached.handle, false)
         asks += 1
         asking?.cancel()
-        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
+        wait(attaching: watch.running)
         let ask = asks
         asking = Task { [weak self] in await self?.reach(want, as: reached, ask: ask) }
     }
@@ -401,6 +405,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
             machine.alerts?.follow(pane, as: CloudSession.id(thread: thread, session: answer.session))
             machine.panes.keep(pane, as: key(answer.session), by: self)
             take(pane)
+            let earlier = (waiting as? TerminalWait)?.cover.loader
             unsay()
             pane.isHidden = false
             self.pane = pane
@@ -409,6 +414,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
             unlisted = new ? pane : nil
             onSessions()
             pane.begin()
+            earlier.map(pane.carryCover)
             arrived()
         } catch {
             say(error.description)
@@ -639,10 +645,31 @@ final class ThreadTerminal: NSView, PaneBorrower {
         needsLayout = true
     }
 
+    /// It waits, in the pane's place, by the standard (DESIGN-SYSTEM.md sections 3.3, 3.6 and 3.7): `attaching`, its ticket asked
+    /// of a sandbox that runs, the terminal's own loader (``TerminalWait``), which the pane that comes goes on from; else its
+    /// sandbox starting, Sail's mark with one line saying so (``MarkLoader``), which the terminal's loader takes over from once
+    /// it attaches. Never words alone, and nothing at all for ``Look/Timing/skeletonDelay``.
+    private func wait(attaching: Bool) {
+        unsay()
+        let made: NSView = attaching
+            ? TerminalWait(to: Self.sandbox, fonts: machine.fonts, look: look)
+            : MarkLoader(starting: ThreadWords.startingSandbox, waitsOn: ThreadWords.startingSandboxBody, look: look)
+        made.frame = bounds
+        addSubview(made)
+        waiting = made
+        saidTitle = attaching ? RunnerLine.connecting(to: Self.sandbox) : ThreadWords.startingSandbox
+        needsLayout = true
+    }
+
+    /// What its terminal connects to, before the server says which sandbox that is.
+    private static let sandbox = "this thread’s sandbox"
+
     private func unsay() {
         said?.removeFromSuperview()
         said = nil
         saidTitle = nil
+        waiting?.removeFromSuperview()
+        waiting = nil
     }
 
     /// The pane shown hidden and kept, its session left attached.
@@ -752,7 +779,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         guard !ended, pane == nil, asking == nil else { return }
         guard !watch.running else { return go(.opening) }
         opensOnceRunning = true
-        say(RunnerLine.connecting(to: "this thread’s sandbox"), body: "", again: false)
+        wait(attaching: false)
     }
 
     /// The store tells the thread's sandbox as it holds it now: a reconnect waiting for it to run asks once it does, at once, once,
@@ -838,6 +865,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         for kept in panes.values where kept.frame != bounds {
             kept.frame = bounds
         }
+        if let waiting, waiting.frame != bounds { waiting.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
     }
 }

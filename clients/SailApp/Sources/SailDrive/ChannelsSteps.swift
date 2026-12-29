@@ -711,7 +711,7 @@ extension Driver {
             return (once, "the live menu bar holds \(parts.map(\.title)) for the thread's parts, \(chords.map(\.title)) more on ⌥⌘T or ⌥⌘F, and \(toolbar.map(\.title)) for the toolbar")
         }
         if let words = step.threadStated {
-            let stated = { pane.stated ?? pane.front.flatMap { pane.said(in: $0)?.title } }
+            let stated = { pane.stated ?? pane.front.flatMap { pane.stated(in: $0) } }
             let says = await waitUntil(step.seconds ?? 10) { (stated() ?? "") == words }
             return (says, "the thread says \(stated().map { "“\($0)”" } ?? "nothing") in place of its newest drawer")
         }

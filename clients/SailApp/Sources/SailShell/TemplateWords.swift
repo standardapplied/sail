@@ -85,6 +85,8 @@ package enum TemplateWords {
     package static let noLongerYours = "You can no longer edit this template"
     package static let endedElsewhere = "This edit has ended"
     package static let connecting = "Connecting to the template", cantOpen = "Sail can’t open the template’s terminal"
+    /// What the template's terminal connects to, as its loader types it.
+    package static let theTemplate = "the template"
     package static let anotherSignedIn = "Someone else signed in while it was asked."
     package static let readingAgain = "Sail is reading this channel’s Environment again before it asks for the template’s terminal."
 

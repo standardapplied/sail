@@ -468,12 +468,25 @@ import Testing
         #expect(edit.session == nil && !bench.view.environment.page.isHidden)
     }
 
+    /// A template opening is Sail's mark in the terminal's place with one line saying so, never words and a title alone; what the
+    /// session says of an edit that ended is words with what to do, and the mark is gone.
+    @Test func aTemplateOpeningIsTheMarkAndWhatItSaysIsWords() throws {
+        let session = TemplateSession(look: .light, titleFont: try TitleFont(directory: LookTests.fonts))
+        session.show(TemplateSessionShows(since: "", save: .off, discard: .off, said: .init(TemplateWords.openingTitle, starting: true)))
+        #expect(session.starting?.starting == "Opening the template" && session.state == nil && session.said.contains("Opening the template"))
+        session.show(TemplateSessionShows(since: "", save: .off, discard: .off, said: .init(TemplateWords.endedElsewhere, action: TemplateWords.showEnvironment)))
+        #expect(session.starting == nil && session.state?.title == TemplateWords.endedElsewhere)
+        session.show(TemplateSessionShows(since: ""))
+        #expect(session.starting == nil && session.state == nil)
+    }
+
     /// The keys stay where the person gave them while the terminal they asked for was on its way.
     @Test func aTerminalThatComesLateTakesNoKeysGivenElsewhere() async throws {
         let (bench, door, _) = try await Self.opened { $0["editing"] = Self.editing() }
         try Self.press(bench, "Continue editing")
         let asked = try await bench.asked(Self.ticket)
-        #expect(bench.view.environment.edit.terminal?.saidTitle == "Connecting to the template")
+        #expect(bench.view.environment.edit.terminal?.saidTitle == "Connecting to the template" && bench.view.environment.edit.terminal?.said == nil)
+        #expect(bench.view.environment.edit.terminal?.waiting?.accessibilityLabel() == "connecting to the template", "the template's ticket is not asked under the terminal's loader")
         let elsewhere = NSTextField()
         bench.window.contentView?.addSubview(elsewhere)
         #expect(bench.window.makeFirstResponder(elsewhere))

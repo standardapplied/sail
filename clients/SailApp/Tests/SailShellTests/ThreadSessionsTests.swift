@@ -310,7 +310,7 @@ import Testing
         stream.write(try Computer.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         try #require(terminal.said?.action).press()
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil)
+        #expect(terminal.saidTitle == ThreadWords.startingSandbox && terminal.waiting is MarkLoader && terminal.asking == nil)
         terminal.chose(0)
         let new = try await bench.asked(Computer.ticket)
         #expect(Self.body(new) == #"{"open":true}"#)

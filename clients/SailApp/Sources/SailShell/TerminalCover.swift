@@ -75,6 +75,18 @@ final class TerminalCover: NSView {
         retype()
     }
 
+    /// It goes on from `earlier`, a loader that stood in this terminal's place until now (its ticket's wait, ``TerminalWait``):
+    /// the lines that one said stand at once, with no second quiet and no second fade in, so a wait said once is not unsaid.
+    func carry(on earlier: AttachLoader) {
+        guard covers, !hushed else { return }
+        while loader.stage < earlier.stage, loader.stage < .slow {
+            loader.waited()
+        }
+        first.alphaValue = loader.stage >= .connecting ? 1 : 0
+        second.alphaValue = loader.stage == .slow ? 1 : 0
+        retype()
+    }
+
     /// A wait it asked for ended with the screen still covered: the next line fades in, over ``Look/Timing/fade``, linear.
     func waited() {
         guard covers, !hushed else { return }
@@ -193,6 +205,87 @@ final class TerminalCover: NSView {
         context.setFillColor(ink)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
+    }
+}
+
+/// A terminal's loader in the terminal's place before the terminal is made, while its ticket is asked (DESIGN-SYSTEM.md section
+/// 3.3, first attach; section 3.6, "Every wait": a terminal, a template's terminal): the terminal's ground, nothing more for
+/// ``Look/Timing/skeletonDelay``, then `connecting to <place>` with its typed dots, and from ``Look/Timing/slowSaid`` what it
+/// waits on, drawn by the same ``TerminalCover`` in the terminal's font at its standard size. The pane that takes its place
+/// goes on from what it said (``TerminalPane/carryCover(on:)``). Drawn, never hit; VoiceOver hears what it connects to.
+@MainActor
+final class TerminalWait: NSView {
+    let cover = TerminalCover()
+    private let fonts: TerminalFonts
+    private var waits: Task<Void, Never>?
+    var look: Look {
+        didSet { paint() }
+    }
+
+    /// `wait`: how its stages wait, a test's clock.
+    init(to place: String, fonts: TerminalFonts, look: Look, wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.fonts = fonts
+        self.look = look
+        super.init(frame: .zero)
+        addSubview(cover)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.progressIndicator)
+        setAccessibilityLabel(AttachLoader(to: place).connecting)
+        paint()
+        cover.cover(place)
+        waits = Task { [weak self] in
+            while let seconds = self?.cover.loader.nextWait {
+                await wait(.seconds(seconds))
+                guard let self, !Task.isCancelled, cover.covers else { return }
+                cover.waited()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    isolated deinit {
+        waits?.cancel()
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
+
+    /// The lines it says now.
+    var lines: [String] {
+        cover.loader.lines
+    }
+
+    /// The cover drawn in the terminal's font at its standard size, at the scale of the window it stands in.
+    private func paint() {
+        let scale = Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        guard let faces = try? fonts.faces(points: FontLadder.standard, scale: scale) else { return }
+        cover.drawing = (fonts, FontLadder.standard, faces.metrics, look.palette)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        paint()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        paint()
+    }
+
+    override func layout() {
+        super.layout()
+        if cover.frame != bounds { cover.frame = bounds }
+    }
+
+    /// Taken out of its place: its wait ends with it.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if superview == nil { waits?.cancel() }
     }
 }
 

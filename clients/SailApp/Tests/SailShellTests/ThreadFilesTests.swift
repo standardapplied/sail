@@ -146,6 +146,7 @@ import Testing
         try await bench.asked(Self.start).answer(try Wire.answer("thread-computer-start", seq: 24))
         await bench.until { ThreadComputerTests.stated(bench) == ThreadWords.startingSandbox }
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
+        #expect(bench.view.pane.loader(in: .files) is FilesSkeleton, "Files in a sandbox starting are not the tree's skeleton: the mark is Terminal's alone")
         stream.write(try ThreadComputerTests.changed("running", id: 25))
         Self.answer(try await bench.asked(Self.turnTicket), at: door)
         let files = try #require(bench.view.pane.files)

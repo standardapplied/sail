@@ -463,6 +463,11 @@ public final class TerminalPane: NSView {
         losses += 1
         cover.drawing = drawing
         cover.cover(place.label(titled: nil))
+        awaitLoader()
+    }
+
+    /// The cover's loader followed from the stage it stands at: each wait it asks for, then its next line, while it covers.
+    private func awaitLoader() {
         loaderWaits?.cancel()
         let wait = showWait
         loaderWaits = Task { [weak self] in
@@ -472,6 +477,14 @@ public final class TerminalPane: NSView {
                 cover.waited()
             }
         }
+    }
+
+    /// A loader stood in this pane's place while its ticket was asked (``TerminalWait``): its cover goes on from what that one
+    /// said, the lines standing at once (``TerminalCover/carry(on:)``), and waits on from there.
+    func carryCover(on earlier: AttachLoader) {
+        guard cover.covers, earlier.stage > cover.loader.stage else { return }
+        cover.carry(on: earlier)
+        awaitLoader()
     }
 
     /// What the cover draws with: the terminal's font at its size, its cell, and the look's palette.

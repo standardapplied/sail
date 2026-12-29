@@ -9,7 +9,7 @@ import SailTerminalView
 
 /// The terminal into a channel's template, its editor's alone, asked of the channel: the server says which session it attaches to
 /// or opens, and where. It asks a ticket only when its owner tells it to (``start()``), which its owner does for a person's press
-/// alone on a template that stopped; one request opens it, saying it connects meanwhile, and one that fails opens nothing and says
+/// alone on a template that stopped; one request opens it, the terminal's loader standing meanwhile, and one that fails opens nothing and says
 /// why in the server's words with Try Again. Its reconnects wait on its ``TemplateWatch``, which its owner tells the channel's
 /// Environment (``tell(_:me:)``): a ticket is asked only once that word is current and says the edit is this person's and running,
 /// or stopped and pressed for (``pressed()``). A session that ends offers what a runner tab's does, and Close and Open Again start
@@ -19,13 +19,16 @@ import SailTerminalView
 package final class TemplateTerminal: NSView {
     let channel: String
     package private(set) var pane: TerminalPane?
-    /// What it says in the pane's place: connecting, or why there is no terminal; and its title.
+    /// What it says in the pane's place: why there is no terminal; and its title, or what it connects to.
     package private(set) var said: EmptyState?
     package private(set) var saidTitle: String?
+    /// The terminal's loader in the pane's place, while its ticket is asked (``TerminalWait``).
+    private(set) var waiting: TerminalWait?
     var look: Look {
         didSet {
             pane?.look = look
             said?.look = look
+            waiting?.look = look
         }
     }
 
@@ -63,7 +66,7 @@ package final class TemplateTerminal: NSView {
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
         guard let reached = machine.signedIn() else { return say(TemplateWords.cantOpen, body: ShellError.host("Sign in to open this terminal.").description, again: false) }
-        say(TemplateWords.connecting, body: "", again: false)
+        wait()
         asking = Task { [weak self, channel] in
             let answer: Result<ThreadTerminalTicket, SailError>
             do throws(SailError) {
@@ -95,10 +98,12 @@ package final class TemplateTerminal: NSView {
                 onDrop: { [weak pane] _ in _ = pane?.tell(TemplateWords.noDrops) }, onRefused: nil, menu: { TerminalPane.menu(closing: nil) }, openPath: nil
             ))
             pane.frame = bounds
+            let earlier = waiting?.cover.loader
             unsay()
             addSubview(pane)
             self.pane = pane
             pane.begin()
+            earlier.map(pane.carryCover)
             arrived()
         } catch {
             say(TemplateWords.cantOpen, body: error.description, again: false)
@@ -117,10 +122,25 @@ package final class TemplateTerminal: NSView {
         needsLayout = true
     }
 
+    /// Its ticket is asked: the terminal's own loader in the pane's place (DESIGN-SYSTEM.md section 3.6, "Every wait": Template
+    /// terminal), nothing for ``Look/Timing/skeletonDelay``, then `connecting to the template` typed; the pane that comes goes on
+    /// from it.
+    private func wait() {
+        unsay()
+        let made = TerminalWait(to: TemplateWords.theTemplate, fonts: machine.fonts, look: look)
+        made.frame = bounds
+        addSubview(made)
+        waiting = made
+        saidTitle = TemplateWords.connecting
+        needsLayout = true
+    }
+
     private func unsay() {
         said?.removeFromSuperview()
         said = nil
         saidTitle = nil
+        waiting?.removeFromSuperview()
+        waiting = nil
     }
 
     /// Try Again, a person's press for the terminal: the keys are kept for it as it is asked again.
@@ -194,6 +214,7 @@ package final class TemplateTerminal: NSView {
     override package func layout() {
         super.layout()
         if let pane, pane.frame != bounds { pane.frame = bounds }
+        if let waiting, waiting.frame != bounds { waiting.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
     }
 }

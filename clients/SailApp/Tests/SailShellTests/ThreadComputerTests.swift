@@ -81,8 +81,9 @@ import Testing
         bench.view.pane.front.flatMap { bench.view.pane.said(in: $0) }
     }
 
+    /// What stands in the place of the drawer in front, in words: what it says, or what its loader waits on.
     static func stated(_ bench: Bench) -> String? {
-        said(bench)?.title
+        bench.view.pane.front.flatMap { bench.view.pane.stated(in: $0) }
     }
 
     /// The drawer in front stands in the conversation's place.
@@ -191,7 +192,8 @@ import Testing
         try Self.press(bench, .terminal)
         let asked = try await Self.opening(bench)
         let terminal = try #require(bench.view.pane.computer?.terminal)
-        #expect(terminal.saidTitle == "Connecting to this thread’s sandbox on the runner" && terminal.pane == nil)
+        #expect(terminal.saidTitle == "Connecting to this thread’s sandbox on the runner" && terminal.pane == nil && terminal.said == nil)
+        #expect((terminal.waiting as? TerminalWait)?.accessibilityLabel() == "connecting to this thread’s sandbox", "a ticket asked of a running sandbox is not the terminal's loader")
         #expect(String(decoding: asked.request.body ?? Data(), as: UTF8.self) == "{}")
         Self.answer(asked, at: door)
         #expect(await Support.until { door.sessions.count == 1 && terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
@@ -272,7 +274,7 @@ import Testing
         #expect(try Self.offered(bench).busy == ThreadWords.startingWord)
         asked.answer(try Wire.answer("thread-computer-start", seq: 24))
         await bench.until { Self.stated(bench) == ThreadWords.startingSandbox }
-        #expect(try bench.view.pane.computer?.terminal == nil && Self.offered(bench).busy == ThreadWords.startingWord)
+        #expect(bench.view.pane.computer?.terminal == nil && Self.said(bench) == nil && bench.view.pane.loader(in: .terminal) is MarkLoader, "a starting sandbox is not Sail's mark in Terminal")
         stream.write(try Self.changed("running", id: 25))
         Self.answer(try await Self.opening(bench, of: ThreadPaneTests.turn), at: door)
         let terminal = try #require(bench.view.pane.computer?.terminal)
@@ -1138,7 +1140,7 @@ import Testing
             body["thread_id"] = ThreadPaneTests.asking
             body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T12:00:00.000Z"]
         })
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil)
+        #expect(terminal.saidTitle == ThreadWords.startingSandbox && terminal.waiting is MarkLoader && terminal.asking == nil)
         stream.write(try Self.told("running", since: "2026-11-27T12:01:00.000Z", id: 26))
         Self.answer(try await Self.opening(bench), at: door)
         #expect(await Support.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
@@ -1157,7 +1159,7 @@ import Testing
         await bench.until { bench.store.thread?.computer.state == .known(.starting) }
         let before = Self.requests(bench)
         try #require(terminal.said?.action).press()
-        #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s sandbox") && terminal.asking == nil && Self.requests(bench) == before)
+        #expect(terminal.saidTitle == ThreadWords.startingSandbox && terminal.waiting is MarkLoader && terminal.asking == nil && Self.requests(bench) == before)
         stream.write(try Self.told("running", since: "2026-11-27T11:01:00.000Z", id: 25))
         Self.answer(try await Self.opening(bench), at: door)
         #expect(await Support.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")

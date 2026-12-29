@@ -191,7 +191,7 @@ package final class ThreadPane: NSView {
     package let drawerHeaders: [ThreadPart: DrawerHeader]
     package let dividers: [ThreadPart: PaneDivider]
     /// What each open drawer says in its place, and its title.
-    private var drawerSaid: [ThreadPart: (said: DrawerSaid, view: EmptyState)] = [:]
+    private var drawerSaid: [ThreadPart: (said: DrawerSaid, view: NSView)] = [:]
     /// The thread's controls in its header row.
     package let actions: ThreadActions
     package private(set) var draws = Draws()
@@ -1186,9 +1186,35 @@ package final class ThreadPane: NSView {
         says(part) != nil
     }
 
-    /// What `part`'s drawer says in its place, while it says something.
+    /// What `part`'s drawer says in its place, while it says something in words with what to do.
     package func said(in part: ThreadPart) -> EmptyState? {
-        drawerSaid[part]?.view
+        drawerSaid[part]?.view as? EmptyState
+    }
+
+    /// What `part`'s drawer stands for in its place, in words, while something stands there: what it says, or what its loader
+    /// waits on while the thread's sandbox starts.
+    package func stated(in part: ThreadPart) -> String? {
+        switch drawerSaid[part]?.view {
+        case let said as EmptyState: said.title
+        case let mark as MarkLoader: mark.starting
+        case let tree as FilesSkeleton: tree.accessibilityLabel()
+        default: nil
+        }
+    }
+
+    /// The loader standing in `part`'s drawer, while one does: Sail's mark, or the tree's skeleton.
+    package func loader(in part: ThreadPart) -> NSView? {
+        drawerSaid[part].flatMap { $0.view is EmptyState ? nil : $0.view }
+    }
+
+    /// What stands in `part`'s drawer while the thread's sandbox starts, the wait's loader by the standard (DESIGN-SYSTEM.md
+    /// sections 3.6 and 3.7): Sail's mark with one line saying what is starting in Terminal, which has no shape to draw before its
+    /// terminal attaches; the tree's skeleton in Files, whose shape is known. So one mark at most stands on screen, whichever
+    /// drawers show.
+    private func starting(in part: ThreadPart) -> NSView {
+        part == .files
+            ? FilesSkeleton(said: ThreadWords.startingSandbox, waitsOn: ThreadWords.startingSandbox, look: look)
+            : MarkLoader(starting: ThreadWords.startingSandbox, waitsOn: ThreadWords.startingSandboxBody, look: look)
     }
 
     /// The drawer in front: the one the person opened last that shows.
@@ -1210,9 +1236,10 @@ package final class ThreadPane: NSView {
             guard now != drawerSaid[part]?.said else { continue }
             drawerSaid[part]?.view.removeFromSuperview()
             drawerSaid[part] = now.map { now in
-                let made: EmptyState = switch now {
+                let made: NSView = switch now {
                 case .noComputer: EmptyState(title: ThreadWords.noSandbox, body: ThreadWords.noSandboxBody, look: look, titleFont: titleFont)
                 case let .notConnected(word): EmptyState(title: ThreadWords.notConnected(part, word), body: "", look: look, titleFont: titleFont)
+                case .computer(.starting): starting(in: part)
                 case let .computer(said):
                     said.state(in: part, look: look, titleFont: titleFont) { [weak self] in part == .files ? self?.startFromFiles() : self?.startFromTerminal() }
                 }
@@ -1808,7 +1835,9 @@ package final class ThreadPane: NSView {
         for part in ThreadDrawers.order {
             drawerHeaders[part]?.look = look
             dividers[part]?.look = look
-            drawerSaid[part]?.view.look = look
+            (drawerSaid[part]?.view as? EmptyState)?.look = look
+            (drawerSaid[part]?.view as? MarkLoader)?.look = look
+            (drawerSaid[part]?.view as? FilesSkeleton)?.look = look
         }
         state?.look = look
         banner?.look = look
@@ -1884,7 +1913,15 @@ package final class ThreadPane: NSView {
                 dividers[part]?.frame = PaneDivider.strip(at: x(tree), height: height)
                 if part == .files { files?.place(fileDivider: beside.map { _ in x(edge) }, in: self, top: 0, height: height) }
             }
-            if let said = drawerSaid[part]?.view, let inside = self.body(of: part) { ChannelsView.centre(said, in: inside) }
+            if let said = drawerSaid[part]?.view, let inside = self.body(of: part) {
+                switch said {
+                case let said as EmptyState: ChannelsView.centre(said, in: inside)
+                case is FilesSkeleton:
+                    let rows = FilesPanel.rows(in: inside, rightToLeft: userInterfaceLayoutDirection == .rightToLeft).offsetBy(dx: inside.minX, dy: inside.minY)
+                    if said.frame != rows { said.frame = rows }
+                default: if said.frame != inside { said.frame = inside }
+                }
+            }
         }
         if let terminal = computer?.terminal, let inside = self.body(of: .terminal), terminal.frame != inside { terminal.frame = inside }
         if let files, let inside = keptShows ? bounds : self.body(of: .files), files.frame != inside { files.frame = inside }

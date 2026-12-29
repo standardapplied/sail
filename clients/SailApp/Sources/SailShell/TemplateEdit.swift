@@ -424,7 +424,7 @@ package final class TemplateEdit: NSObject, NSTextFieldDelegate {
             shows.said = .init(TemplateWords.running, action: store?.asks == true ? TemplateWords.openTerminal : nil)
         case .known(.saving): (shows.save, shows.discard, shows.said) = (.flying, .off, .init(TemplateWords.savingYours, body: TemplateWords.terminalEndsWith))
         case .known(.discarding): (shows.save, shows.discard, shows.said) = (.off, .flying, .init(TemplateWords.discardingYours))
-        case .known(.opening), .known(.takingOver): (shows.save, shows.discard, shows.said) = (.off, .off, .init(TemplateWords.openingTitle))
+        case .known(.opening), .known(.takingOver): (shows.save, shows.discard, shows.said) = (.off, .off, .init(TemplateWords.openingTitle, starting: true))
         case .known(.open), .known(.stopped), .unknown: break
         }
         if case .save = asking { (shows.save, shows.discard) = (.flying, .off) }

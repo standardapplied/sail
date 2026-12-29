@@ -2,6 +2,7 @@ import AppKit
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 
 /// What the template's edit session shows: since when it is edited, Save and Discard each on, off or in flight, a banner under its
 /// bar (a save refused or failed in the server's words; a template that stopped, with Start), and what it says in the terminal's
@@ -11,16 +12,19 @@ package struct TemplateSessionShows: Equatable {
         case on, off, flying
     }
 
-    /// Words in the terminal's place, and the action under them.
+    /// Words in the terminal's place, and the action under them; or, `starting`, the template opening, which Sail's mark says
+    /// with `title` as its one line (``MarkLoader``).
     package struct Said: Equatable {
         package let title: String
         package let body: String
         package let action: String?
+        package let starting: Bool
 
-        package init(_ title: String, body: String = "", action: String? = nil) {
+        package init(_ title: String, body: String = "", action: String? = nil, starting: Bool = false) {
             self.title = title
             self.body = body
             self.action = action
+            self.starting = starting
         }
     }
 
@@ -72,6 +76,8 @@ package final class TemplateSession: NSView {
     package let discard: SailButton
     package private(set) var banner: Banner?
     package private(set) var state: EmptyState?
+    /// Sail's mark in the terminal's place, while the template opens.
+    package private(set) var starting: MarkLoader?
     /// The template's terminal, under the bar and the banner; hidden while words stand in its place.
     package var terminal: NSView? {
         didSet {
@@ -132,11 +138,15 @@ package final class TemplateSession: NSView {
         }
         if before == nil || before?.said != shows.said {
             state?.removeFromSuperview()
-            state = shows.said.map { said in
+            starting?.removeFromSuperview()
+            state = shows.said.flatMap { said in
+                guard !said.starting else { return nil }
                 let action = said.action.map { Kit.EmptyAction($0) { [weak self] in self?.acted(nil) } }
                 return EmptyState(title: said.title, body: said.body, action: action, look: look, titleFont: titleFont)
             }
+            starting = shows.said.flatMap { $0.starting ? MarkLoader(starting: $0.title, waitsOn: PanelWords.waitingForServer, look: look) : nil }
             state.map { addSubview($0) }
+            starting.map { addSubview($0) }
         }
         terminal?.isHidden = shows.said != nil
         direct()
@@ -239,6 +249,7 @@ package final class TemplateSession: NSView {
         let under = NSRect(x: 0, y: top, width: width, height: max(Double(bounds.height) - top, 0))
         if let terminal, terminal.frame != under { terminal.frame = under }
         state?.centre(in: under, widest: max(width - 2 * Look.Space.x3l, 0))
+        if let starting, starting.frame != under { starting.frame = under }
     }
 
     override package func draw(_: NSRect) {

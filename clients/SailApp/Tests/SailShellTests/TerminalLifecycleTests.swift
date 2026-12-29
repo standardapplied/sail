@@ -11,6 +11,32 @@ import Testing
 
 /// A terminal's life in its pane, as decisions with no view: whether it says who holds its keyboard as it is parked and shown again.
 @MainActor @Suite struct TerminalLifecycleTests {
+    /// A pane's cover goes on from the loader that stood in its place while its ticket was asked: what that one said stands at
+    /// once, never unsaid for a second quiet; one that said nothing leaves the cover at its ground, and a cover that lifted or was
+    /// hushed takes nothing up.
+    @Test func aCoverGoesOnFromTheLoaderBeforeIt() {
+        var quiet = AttachLoader(to: "this thread’s sandbox"), said = quiet, slow = quiet
+        said.waited()
+        slow.waited()
+        slow.waited()
+        for (earlier, lines) in [(quiet, []), (said, ["connecting to harbor"]), (slow, ["connecting to harbor", "still waiting for harbor to answer"])] {
+            let cover = TerminalCover()
+            cover.cover("harbor")
+            cover.carry(on: earlier)
+            #expect(cover.loader.lines == lines && cover.loader.stage == earlier.stage && cover.covers, "from \(earlier.stage) the cover says \(cover.loader.lines)")
+        }
+        let hushed = TerminalCover(), lifted = TerminalCover()
+        hushed.cover("harbor")
+        hushed.hush()
+        hushed.carry(on: slow)
+        lifted.cover("harbor")
+        lifted.lift()
+        lifted.carry(on: slow)
+        #expect(hushed.loader.lines.isEmpty && lifted.loader.stage == .gone)
+        quiet.waited()
+        #expect(quiet == said)
+    }
+
     /// Out of sight nothing is said of the keyboard; seen again, a keyboard it held and let go of by parking is said only once the
     /// host says who holds it, so its own unpark says nothing; one it did not hold, or one the host already gave elsewhere, is said.
     @Test func theKeyboardIsSaidOnlyOnceSeenAndSettled() {
