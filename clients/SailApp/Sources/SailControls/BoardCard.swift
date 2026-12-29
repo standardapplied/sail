@@ -55,10 +55,16 @@ public final class BoardCard: PointerButton {
         BoardCardPaint(drawnState, look: look)
     }
 
+    /// Its hover and pressed fills come at once and leave over ``Look/Timing/fade`` (``Motion/redraw(_:leaving:)``).
     override public func pointerChanged() {
+        let now = (hovered, isHighlighted)
         glyph.alphaValue = paint.opacity
-        needsDisplay = true
+        Motion.redraw(self, leaving: lit.hovered && !now.0 || lit.pressed && !now.1)
+        lit = now
     }
+
+    /// Whether it stood under the pointer and pressed when it was last drawn.
+    private var lit = (hovered: false, pressed: false)
 
     private func repaint() {
         glyph.look = look

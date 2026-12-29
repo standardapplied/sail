@@ -160,7 +160,8 @@ extension Kit {
         }
     }
 
-    /// What a press on an avatar or the company's tile does: it is then a button, its tooltip `tip` beside it on the rail.
+    /// What a press on an avatar or the company's tile does: it is then a button, its tooltip `tip` beside it on the rail, and
+    /// it answers the press as ``PressStyle`` does.
     public struct Pressed<Face: View>: View {
         let face: Face
         let tip: String
@@ -176,7 +177,7 @@ extension Kit {
 
         public var body: some View {
             SwiftUI.Button(action: press) { face }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
                 .tip(tip, beside: beside)
                 .accessibilityLabel(tip)
         }

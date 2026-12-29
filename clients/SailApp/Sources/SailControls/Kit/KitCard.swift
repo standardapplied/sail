@@ -81,8 +81,11 @@ extension Kit {
             }
             .padding(Look.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(box.fill(Color(Tint(look.surface).over(pressed || shows.pressed ? look.fillHover : nil))))
-            .overlay(box.strokeBorder(Color(hovered || lifted ? look.separatorDashed : look.separator), lineWidth: Look.hairline))
+            .background(box.fill(Color(Tint(look.surface).over(pressed || shows.pressed ? look.fillHover : nil))).animation(KitMotion.leaving(pressed), value: pressed))
+            .overlay(
+                box.strokeBorder(Color(hovered || lifted ? look.separatorDashed : look.separator), lineWidth: Look.hairline)
+                    .animation(KitMotion.leaving(hovered || lifted), value: hovered || lifted)
+            )
             .overlay(alignment: .topTrailing) {
                 if let more, !off, hovered || focused || menuOpen {
                     Kit.IconButton(more.icon, tip: more.tip, size: .row, on: menuOpen) { menuOpen.toggle() }

@@ -58,7 +58,7 @@ extension Kit {
                     entry
                     if focused, !text.isEmpty, !readOnly {
                         SwiftUI.Button { text = "" } label: { Kit.Icon(.symbol(.close), side: FieldSize.mark) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressStyle())
                             .foregroundStyle(Color(look.textTertiary))
                             .accessibilityLabel(KitWords.clear)
                     }

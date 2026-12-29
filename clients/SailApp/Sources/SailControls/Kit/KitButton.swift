@@ -72,7 +72,7 @@ extension Kit {
 
 /// The one button's paint as SwiftUI draws it, the style ``Kit/Button`` wears and a screen's plain `Button` may: `kind`'s paint in
 /// each state (``ButtonPaint``), `size`'s height, padding and label, at a control's corner; the focus ring for the keys; a hover's
-/// fill leaving over `Look.Timing.fade`.
+/// fill and edge leaving over `Look.Timing.fade`, its label's ink changing at once.
 public struct SailButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let size: ButtonSize
@@ -113,9 +113,11 @@ public struct SailButtonStyle: ButtonStyle {
                 .lineLimit(1)
                 .padding(.horizontal, size.padding)
                 .frame(height: size.height)
-                .background(box.fill(paint.fill.map { Color($0) } ?? .clear))
-                .overlay(box.strokeBorder(paint.edge.map { Color($0) } ?? .clear, lineWidth: Look.hairline))
-                .animation(KitMotion.leaving(hovering || pressed), value: paint)
+                .background(box.fill(paint.fill.map { Color($0) } ?? .clear).animation(KitMotion.leaving(hovering || pressed), value: hovering || pressed))
+                .overlay(
+                    box.strokeBorder(paint.edge.map { Color($0) } ?? .clear, lineWidth: Look.hairline)
+                        .animation(KitMotion.leaving(hovering || pressed), value: hovering || pressed)
+                )
                 .contentShape(box)
                 .opacity(paint.opacity)
                 .focusRing(paint.halo != nil, radius: size.radius)

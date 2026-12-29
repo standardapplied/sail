@@ -5,7 +5,8 @@ import SailLook
 /// The app's button, in six kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
 /// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.controlRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
-/// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight, focus
+/// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight (each fill there at once and leaving
+/// over ``Look/Timing/fade``, ``Motion/redraw(_:leaving:)``), focus
 /// from being first responder, which a button only becomes with keyboard navigation on, as on
 /// macOS. In flight it shows a spinner and its "-ing" word, keeps at least its width, and ignores
 /// presses. Return answers it only when it is `isDefault`.
@@ -94,7 +95,10 @@ public final class SailButton: NSButton {
         clipsToBounds = false
         layer?.addSublayer(spinner.layer)
         spinner.place(at: .zero, hidden: true)
-        hover = Hover(over: self, area: { [weak self] in self?.box ?? .zero }) { [weak self] in self?.needsDisplay = true }
+        hover = Hover(over: self, area: { [weak self] in self?.box ?? .zero }) { [weak self] in
+            guard let self else { return }
+            Motion.redraw(self, leaving: !hovered)
+        }
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
@@ -394,7 +398,10 @@ public final class SailButton: NSButton {
     }
 
     override public var isHighlighted: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            guard isHighlighted != oldValue else { return needsDisplay = true }
+            Motion.redraw(self, leaving: !isHighlighted)
+        }
     }
 
     /// In flight, a press does nothing: a click, Space, Return or VoiceOver's press.
