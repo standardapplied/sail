@@ -240,7 +240,7 @@ struct FilesScreen: View {
             found = nil
             return
         }
-        try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
+        try? await Task.sleep(for: .seconds(Look.Timing.typingPause))
         guard !Task.isCancelled else { return }
         let answer: Found
         do throws(SailError) {

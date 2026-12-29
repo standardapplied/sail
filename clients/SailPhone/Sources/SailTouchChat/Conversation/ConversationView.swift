@@ -218,7 +218,7 @@ public struct ConversationView: View {
         places.settling = Task { @MainActor [places, reduceMotion] in
             var last: ClosedRange<Double>?
             for _ in 0 ..< 60 {
-                try? await Task.sleep(for: .milliseconds(16))
+                try? await Task.sleep(for: .seconds(Look.Timing.frame))
                 guard !Task.isCancelled, places.ask.pending == key else { return }
                 let now = places.folds[key]
                 if let now, now == last { break }

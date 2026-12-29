@@ -79,9 +79,9 @@ public final class ChannelsFeed {
         wire()
         subscription = session.subscribe(to: Self.kinds) { [weak self] _ in self?.scheduleDraw() }
         ticker = Task { [weak self] in
-            // The rows say how long ago a thread spoke: said again as a stale list's ages are, while the section lives.
+            // The rows say how long ago a thread spoke: said again each minute while the section lives.
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Look.Timing.ages))
+                try? await Task.sleep(for: .seconds(Look.Timing.minute))
                 self?.draw(force: true)
             }
         }

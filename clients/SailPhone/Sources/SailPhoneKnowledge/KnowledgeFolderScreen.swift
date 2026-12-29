@@ -232,7 +232,7 @@ struct KnowledgeSearchView: View {
     }
 
     /// The pause in typing before a query is read.
-    static let pause = Duration.milliseconds(250)
+    static let pause = Duration.seconds(Look.Timing.typingPause)
 
     init(session: PhoneSession, hub: KnowledgeHub, scope: KnowledgeScope, typed: String, close: @escaping () -> Void) {
         self.session = session

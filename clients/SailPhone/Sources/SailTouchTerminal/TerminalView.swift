@@ -167,7 +167,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     /// How long after the history moved a tap is still the finger stopping it, and opens no link.
     static let settle = 0.3
     /// Half a blink: the system's insertion point blinks a half second each way.
-    static let blinkPeriod = 0.5
+    static let blinkPeriod = Look.Timing.blink
     /// The period in use: a test holds the timer off with a long one and toggles by hand.
     var blinkPeriod = TerminalView.blinkPeriod
     /// How many drawables came back at a size the layer no longer had, and were asked for again.

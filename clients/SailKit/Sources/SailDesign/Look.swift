@@ -469,6 +469,14 @@ public struct Look: Equatable, Sendable {
         /// How long a drop runs before a toast says so, so a quick one never flashes it, and how
         /// long a toast says a result: two lines to read, longer than a word `said`.
         public static let dropQuiet = 0.3, toastStays = 4.0
+        /// One frame of a 60 Hz display: how often a layout still settling is read again.
+        public static let frame = 1.0 / 60
+        /// Half a blink of an insertion point, as the system's: shown this long, hidden this long.
+        public static let blink = 0.5
+        /// How long typing rests before what was typed is sent to be found, so a word is asked for once.
+        public static let typingPause = 0.25
+        /// How often what is said in minutes is said again: "5m ago" in a list that stands open.
+        public static let minute = 60.0
     }
 
     /// A pane's way in and its way out (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then move"): how long each takes, and how
