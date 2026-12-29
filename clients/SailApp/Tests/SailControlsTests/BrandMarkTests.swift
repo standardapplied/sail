@@ -29,7 +29,7 @@ extension ControlsTests {
                 return point
             }
         }
-        let ease = points(CAMediaTimingFunction(name: .easeInEaseOut))
+        let ease = [BrandCycle.ease.x1, BrandCycle.ease.y1, BrandCycle.ease.x2, BrandCycle.ease.y2].map { Float($0) }
         let functions = keyframes.timingFunctions ?? []
         return [Frames(
             path: keyframes.keyPath ?? "", values: (keyframes.values ?? []).compactMap { ($0 as? NSNumber)?.doubleValue },
@@ -197,8 +197,8 @@ extension ControlsTests {
         }
     }
 
-    /// The mark at 44 pt: the 34/150 tile in `inverse` under the sigma and the line in `onInverse`, or
-    /// no tile and the sigma in `textSecondary` under the line in `text`; round caps and joins (its numbers are
+    /// The mark at 44 pt: the 34/150 tile in `inverse` under the sigma in `onInverse`, or no tile and the sigma in
+    /// `textSecondary`; its short line in flare at its full strength either way, as the iPhone draws it; round caps and joins (its numbers are
     /// Mast's, ``theMarkIsMastsNumberForNumber(_:)``); drawing, the line above the sigma as drawn, not
     /// under it.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
@@ -212,13 +212,13 @@ extension ControlsTests {
             let tile = try #require(mark.tile.path), lineY = still ? 33 * 44.0 / 150 : 8 * 44.0 / 100
             #expect(mark.tile.fillColor == NSColor(Tint(look.inverse)).cgColor && near(tile.boundingBox, CGRect(x: 0, y: 0, width: 44, height: 44)))
             #expect(mark.sigma.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor), "\(name) \(presentation): the sigma's ink")
-            #expect(mark.line.strokeColor == (still ? NSColor(Tint(look.accent)).cgColor : NSColor(look.text).cgColor), "\(name) \(presentation): the line's ink")
+            #expect(mark.line.strokeColor == NSColor(Tint(Look.flare)).cgColor, "\(name) \(presentation): the line's ink")
             for shape in [mark.sigma, mark.line] {
                 #expect(shape.lineCap == .round && shape.lineJoin == .round && shape.fillColor == nil)
             }
             window.orderOut(nil)
             guard !still else { continue }
-            let canvas = NSColor(Tint(look.surface)), accent = Self.channels(look.text)
+            let canvas = NSColor(Tint(look.surface)), accent = Self.channels(Tint(Look.flare))
             let top = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: lineY), scale: 2), bottom = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: 44 - lineY), scale: 2)
             #expect(top.near(accent) && !bottom.near(accent), "\(name) \(presentation): the line is drawn at \(top) above and \(bottom) below (flipped \(mark.stage.contentsAreFlipped()), stage \(mark.stage.frame), glyph \(mark.glyph.frame))")
         }

@@ -17,9 +17,7 @@ extension Kit {
         let standing: LoadingStage?
         let shown: (() -> Void)?
         @State private var stage = LoadingStage.quiet
-        @State private var showedAt: Date?
         @State private var seen = true
-        @Environment(\.accessibilityReduceMotion) private var reduced
         @Environment(\.drawsOffscreen) private var offscreen
         @Environment(\.look) private var look
 
@@ -39,81 +37,67 @@ extension Kit {
 
         public var body: some View {
             VStack(alignment: .leading, spacing: 0) {
-                SkeletonRows(rows, since: showedAt, pulses: standing == nil && seen && Loading.pulses(shown: showing != .quiet, reduced: reduced))
+                SkeletonRows(rows, pulses: standing == nil && seen && Loading.pulses(shown: showing != .quiet, reduced: KitMotion.reduced))
                     .opacity(showing == .quiet ? 0 : 1)
-                    .animation(standing == nil ? .linear(duration: Look.Timing.fade) : nil, value: showing == .quiet)
-                if showing == .slow {
-                    Text(waitsOn)
-                        .font(.interface(.small))
-                        .foregroundStyle(Color(look.textTertiary))
-                        .padding(.leading, wordsInset)
-                        .frame(height: SkeletonMeasure.slowLine)
-                        .transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
-                }
+                    .animation(standing == nil ? KitMotion.leave(Look.Timing.fade) : nil, value: showing == .quiet)
+                if showing == .slow { SlowWords(waitsOn).padding(.leading, wordsInset) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { if !offscreen { WindowSeen { seen = $0 } } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(showing == .slow ? "\(said), \(waitsOn)" : said)
             .accessibilityIdentifier(identifier)
-            .onAppear { LoaderLog.shared.stands(identifier, at: showing) }
-            .onDisappear { LoaderLog.shared.left(identifier) }
-            .task { if standing == nil { await follow() } }
+            .waits(identifier, standing: standing, stage: $stage, waitsOn: waitsOn, shown: shown)
         }
 
         /// Where its words start: where the first row's words do, a page's or a side panel's.
         private var wordsInset: Double {
             rows.first.flatMap { SkeletonMeasure.bars($0, index: 0).first { $0.shape == .bar }?.x } ?? 0
         }
+    }
 
-        /// Its stages on the clock from when it appeared, until it leaves: its content coming ends the view, and the task with it.
-        private func follow() async {
-            let began = Date()
-            while let next = Loading.next(waited: Date().timeIntervalSince(began)) {
-                try? await Task.sleep(for: .seconds(next + Look.Timing.past))
-                guard !Task.isCancelled else { return }
-                let now = Loading.stage(waited: Date().timeIntervalSince(began))
-                if now != .quiet, stage == .quiet {
-                    showedAt = Date()
-                    shown?()
-                }
-                if now == .slow, stage != .slow {
-                    NSAccessibility.post(
-                        element: NSApplication.shared, notification: .announcementRequested,
-                        userInfo: [.announcement: waitsOn, .priority: NSAccessibilityPriorityLevel.medium.rawValue]
-                    )
-                }
-                stage = now
-                LoaderLog.shared.stands(identifier, at: now)
-            }
+    /// The one line a slow wait adds (DESIGN-SYSTEM.md section 3.6, Loading, rule 4): what it waits on in `small` `ink-3`, in the
+    /// room ``SkeletonMeasure/slowLine`` keeps, fading in over `fast`.
+    struct SlowWords: View {
+        let waitsOn: String
+        @Environment(\.look) private var look
+
+        init(_ waitsOn: String) {
+            self.waitsOn = waitsOn
+        }
+
+        var body: some View {
+            Text(waitsOn)
+                .font(.interface(.small))
+                .foregroundStyle(Color(look.textTertiary))
+                .lineLimit(1)
+                .frame(height: SkeletonMeasure.slowLine)
+                .transition(.opacity.animation(KitMotion.leave(Look.Timing.fade)))
         }
     }
 
-    /// Skeleton rows on their rows' grid (``SkeletonMeasure``): bars, squares and discs in `well-2`, each row pulsing a stagger after
-    /// the one above from `since`, or standing still at full strength while `pulses` is false.
+    /// Skeleton rows on their rows' grid (``SkeletonMeasure``): bars, squares and discs in `well-2`, each row pulsing down to
+    /// ``SkeletonMeasure/low`` and back on the breathe curve (``KitMotion/loop(_:)``), a stagger after the one above, or standing
+    /// still at full strength while `pulses` is false. The rows are laid out once; the pulse is each row's opacity alone,
+    /// animated and never drawn again frame by frame.
     public struct SkeletonRows: View {
         let rows: [SkeletonRow]
-        let since: Date?
         let pulses: Bool
         @Environment(\.look) private var look
 
-        public init(_ rows: [SkeletonRow], since: Date? = nil, pulses: Bool = false) {
+        public init(_ rows: [SkeletonRow], pulses: Bool = false) {
             self.rows = SkeletonMeasure.rows(rows)
-            self.since = since
             self.pulses = pulses
         }
 
         public var body: some View {
-            TimelineView(.animation(paused: !pulses || since == nil)) { context in
-                let elapsed = since.map { context.date.timeIntervalSince($0) }
-                GeometryReader { room in
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                            if index > 0, case .page = row { Hairline(.across) }
-                            self.row(row, index: index, width: Double(room.size.width))
-                                .opacity(pulses ? elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1 : 1)
-                                .padding(.top, index == 0 || row.isPage ? 0 : SkeletonMeasure.gap(row))
-                        }
+            GeometryReader { room in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        if index > 0, case .page = row { Hairline(.across) }
+                        self.row(row, index: index, width: Double(room.size.width))
+                            .modifier(Pulse(on: pulses, row: index))
+                            .padding(.top, index == 0 || row.isPage ? 0 : SkeletonMeasure.gap(row))
                     }
                 }
             }
@@ -137,21 +121,35 @@ extension Kit {
         }
     }
 
+    /// A skeleton row's pulse while `on`: its opacity down to ``SkeletonMeasure/low`` and back each ``Look/Timing/pulse``, begun
+    /// ``SkeletonMeasure/delay(_:)`` after the first row's; off, or with motion reduced, at full strength at once.
+    private struct Pulse: ViewModifier {
+        let on: Bool
+        let row: Int
+        @State private var low = false
+
+        func body(content: Content) -> some View {
+            let pulses = on && !KitMotion.reduced
+            content
+                .opacity(low ? SkeletonMeasure.low : 1)
+                .animation(low ? KitMotion.loop(Look.Timing.pulse)?.delay(SkeletonMeasure.delay(row)) : nil, value: low)
+                .onChange(of: pulses, initial: true) { _, pulses in low = pulses }
+        }
+    }
+
     /// How content takes a loader's place (``Loading/arrival(loaderShown:)``): fading in over `fast` on the mechanical curve where
     /// the loader showed, as the loader fades out, in the same place; at once where it never did.
+    @MainActor
     public static func arrival(_ loaderShown: Bool) -> AnyTransition {
         guard let fade = Loading.arrival(loaderShown: loaderShown) else { return .identity }
-        return .asymmetric(insertion: .opacity.animation(KitMotion.mechanical(fade)), removal: .identity)
+        return .asymmetric(insertion: .opacity.animation(KitMotion.enter(fade)), removal: .identity)
     }
 
     /// The compact spinner of a control at work (DESIGN-SYSTEM.md section 3.6, rule 3): what stood in its place (`instead`, a
-    /// button's icon, or nothing) for ``Look/Timing/skeletonDelay``, then the spinner, so a fast act shows none. Drawn offscreen (a
-    /// sheet's still frame), the spinner.
+    /// button's icon, or nothing) for ``Look/Timing/skeletonDelay``, then the spinner (``Kit/Spinner``), so a fast act shows none.
     public struct BusyMark: View {
         let instead: KitIcon?
         let side: Double
-        @State private var late = false
-        @Environment(\.drawsOffscreen) private var offscreen
 
         public init(instead: KitIcon? = nil, side: Double = ButtonSize.mark) {
             self.instead = instead
@@ -159,19 +157,32 @@ extension Kit {
         }
 
         public var body: some View {
-            ZStack {
-                if late || offscreen {
-                    Kit.Spinner(side: side)
-                } else if let instead {
-                    Kit.Icon(instead, side: side)
+            Kit.Spinner(side: side, instead: instead)
+        }
+    }
+}
+
+extension View {
+    /// A loader's wait followed on the clock from when it appears until it leaves (``Loading``), its content coming ending the
+    /// view and the wait with it: `stage` set as it changes, `shown` told once as it first shows past quiet, `waitsOn` said to
+    /// VoiceOver once as it turns slow, and ``LoaderLog`` told where loader `identifier` stands. `standing` (a kit sheet's still
+    /// stage) follows no clock.
+    func waits(_ identifier: String, standing: LoadingStage?, stage: Binding<LoadingStage>, waitsOn: String, shown: (() -> Void)?) -> some View {
+        onAppear { LoaderLog.shared.stands(identifier, at: standing ?? stage.wrappedValue) }
+            .onDisappear { LoaderLog.shared.left(identifier) }
+            .task {
+                guard standing == nil else { return }
+                let began = Date()
+                while let next = Loading.next(waited: Date().timeIntervalSince(began)) {
+                    try? await Task.sleep(for: .seconds(next + Look.Timing.past))
+                    guard !Task.isCancelled else { return }
+                    let now = Loading.stage(waited: Date().timeIntervalSince(began))
+                    if now != .quiet, stage.wrappedValue == .quiet { shown?() }
+                    if now == .slow, stage.wrappedValue != .slow { WaitClock.announce(waitsOn) }
+                    stage.wrappedValue = now
+                    LoaderLog.shared.stands(identifier, at: now)
                 }
             }
-            .frame(width: side, height: side)
-            .task {
-                try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
-                if !Task.isCancelled { late = true }
-            }
-        }
     }
 }
 

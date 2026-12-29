@@ -801,9 +801,9 @@ import Testing
         #expect(row.menu(for: try Self.key(0, "")) == nil)
     }
 
-    /// The actions show on hover or choice and are gone at rest; the first is loud only on the
-    /// chosen row; ⋯ carries the menu-only ones.
-    @Test func actionsShowOnHoverOrChoice() throws {
+    /// The actions show at once on hover or choice and are gone at rest, fading out as the pointer leaves, with motion
+    /// reduced too (a fade moves nothing); the first is loud only on the chosen row; ⋯ carries the menu-only ones.
+    @Test func actionsShowOnHoverOrChoice() async throws {
         let motion = Motion.shared, was = motion.reduced
         defer { motion.reduced = was }
         motion.reduced = true
@@ -818,7 +818,14 @@ import Testing
         let titles = cell.actions.views.compactMap { $0 as? SailButton }.filter { !$0.isHidden }.map { "\($0.kind) \($0.title)" }
         #expect(titles == ["secondary Open", "quiet More"], "the hovered row's actions are \(titles)")
         row.hovered = false
-        #expect(cell.actions.alphaValue == 0 && cell.actions.isHidden)
+        #expect(cell.actions.alphaValue == 0, "the actions do not leave")
+        #expect(await ControlsTests.until(2) { cell.actions.isHidden }, "the actions faded out stay where a click reaches them")
+        row.hovered = true
+        row.hovered = false
+        row.hovered = true
+        #expect(cell.actions.alphaValue == 1 && !cell.actions.isHidden, "shown again mid-fade, the actions are not there at once")
+        row.hovered = false
+        #expect(await ControlsTests.until(2) { cell.actions.isHidden })
         list.choose("pier")
         #expect(cell.actions.alphaValue == 1)
         let chosen = cell.actions.views.compactMap { $0 as? SailButton }.filter { !$0.isHidden }.map { "\($0.kind) \($0.title)" }
@@ -1059,7 +1066,7 @@ import Testing
 
     /// A tree row's actions are its ⋯ alone, 20 pt in the 24 pt row: gone at rest, there on the row
     /// under the pointer and on the chosen one.
-    @Test func aTreeRowsActionsAreItsMoreButtonOnHoverOrChoice() throws {
+    @Test func aTreeRowsActionsAreItsMoreButtonOnHoverOrChoice() async throws {
         let motion = Motion.shared, was = motion.reduced
         defer { motion.reduced = was }
         motion.reduced = true
@@ -1072,7 +1079,7 @@ import Testing
         let buttons = cell.actions.views.compactMap { $0 as? SailButton }
         #expect(!cell.actions.isHidden && buttons.map(\.title) == ["More"] && buttons.allSatisfy { $0.size == .row }, "\(buttons.map(\.title))")
         row.hovered = false
-        #expect(cell.actions.isHidden)
+        #expect(await ControlsTests.until(2) { cell.actions.isHidden })
         tree.list.choose("README.md")
         #expect(!cell.actions.isHidden, "the chosen row has no ⋯")
     }

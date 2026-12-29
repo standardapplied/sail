@@ -116,6 +116,7 @@ public final class StatusGlyphView: NSView {
         turn.toValue = -2 * Double.pi
         turn.duration = StatusGlyph.turn
         turn.repeatCount = .infinity
+        turn.timingFunction = Motion.linear
         turn.timeOffset = Self.phase(at: CACurrentMediaTime())
         arc.add(turn, forKey: Self.turnKey)
     }

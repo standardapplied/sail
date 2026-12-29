@@ -70,7 +70,7 @@ final class ThreadLoader: NSView {
         conversation.layer?.add(arrives, forKey: Self.arrivalKey)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = fade
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            context.timingFunction = Motion.linear
             leaving?.animator().alphaValue = 0
         } completionHandler: {
             MainActor.assumeIsolated { leaving?.removeFromSuperview() }

@@ -24,7 +24,6 @@ extension Kit {
         @FocusState private var focusedHead: Bool
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
-        @Environment(\.accessibilityReduceMotion) private var reduced
 
         private var hovered: Bool {
             hovering || shows.hovered
@@ -52,11 +51,11 @@ extension Kit {
             VStack(spacing: 0) {
                 head
                 if !folded {
-                    VStack(spacing: 0) { rows }.transition(.opacity)
+                    VStack(spacing: 0) { rows }.transition(Kit.fold)
                 }
             }
             .clipped()
-            .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.fold), value: folded)
+            .folds(on: folded)
             .onHover { hovering = $0 }
         }
 
@@ -66,7 +65,7 @@ extension Kit {
                     Text(title).font(.interface(TextStyle.small.weighted(.medium)))
                     Kit.Icon(.symbol(.chevronTrailing), side: SectionMeasure.chevron)
                         .rotationEffect(.degrees(folded ? 0 : 90))
-                        .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.chevron), value: folded)
+                        .animation(KitMotion.move(Look.Timing.chevron), value: folded)
                         .opacity(folded || hovered || focused ? 1 : 0)
                 }
                 .foregroundStyle(Color(hovered ? look.textSecondary : look.textTertiary))
@@ -122,6 +121,13 @@ extension Kit {
         private func act(_ action: RowAction) {
             if action.menu != nil { menuOpen.toggle() } else { action.press("") }
         }
+    }
+
+    /// How rows come and go under what folds (DESIGN-SYSTEM.md section 3.6, "Disclosure chevron, section fold"): fading in on the
+    /// mechanical curve and out linear over ``Look/Timing/fold``, while the rows after them glide to their new place
+    /// (``SwiftUICore/View/folds(on:)``); where motion is reduced, the fade alone.
+    @MainActor public static var fold: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(KitMotion.enter(Look.Timing.fold)), removal: .opacity.animation(KitMotion.leave(Look.Timing.fold)))
     }
 
     /// A group inside a section (DESIGN-SYSTEM.md section 6, Sub-head): a label over its rows, not a row; it cannot be chosen. Its
@@ -242,5 +248,14 @@ public extension KitWords {
     /// What VoiceOver calls an action that opens a menu: "New terminal menu".
     static func menu(_ action: String) -> String {
         "\(action) menu"
+    }
+}
+
+public extension View {
+    /// The rows here fold as `value` changes (a section folded, a channel opened): those that come or go take ``Kit/fold``, and the
+    /// rows after them glide to their place over ``Look/Timing/fold`` on the mechanical curve; they stand there at once where
+    /// motion is reduced.
+    func folds(on value: some Equatable) -> some View {
+        animation(KitMotion.move(Look.Timing.fold), value: value)
     }
 }

@@ -221,20 +221,21 @@ public final class ToastStack: NSView {
 
     // MARK: Motion
 
+    /// Whether a toast travels: not where motion is reduced, where it only fades, nor shown at once.
     private var moves: Bool {
         !motion.reduced && !still
     }
 
-    /// `toast` fading in as it rises, or there at once while motion is reduced.
+    /// `toast` fading in as it rises, fading in where it stands while motion is reduced.
     private func arrive(_ toast: Toast) {
-        guard moves, let layer = toast.layer else { return }
+        guard !still, let layer = toast.layer else { return }
         let fade = CABasicAnimation(keyPath: "opacity"), rise = CABasicAnimation(keyPath: "transform.translation.y")
         fade.fromValue = 0
         fade.toValue = 1
         rise.fromValue = -ToastMeasure.rise
         rise.toValue = 0
         let arrive = CAAnimationGroup()
-        arrive.animations = [fade, rise]
+        arrive.animations = moves ? [fade, rise] : [fade]
         arrive.duration = Look.Timing.toastIn
         arrive.timingFunction = Motion.mechanical
         layer.add(arrive, forKey: Self.arriveKey)
@@ -252,16 +253,15 @@ public final class ToastStack: NSView {
         layer.add(slide, forKey: Self.slideKey)
     }
 
-    /// `toast` fading out where it stands and gone at the fade's end, or gone at once while motion
-    /// is reduced.
+    /// `toast` fading out where it stands and gone at the fade's end, with motion reduced too.
     private func leave(_ toast: Toast) {
-        guard moves, let layer = toast.layer else { return toast.removeFromSuperview() }
+        guard !still, let layer = toast.layer else { return toast.removeFromSuperview() }
         leaving.append(toast)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = layer.presentation()?.opacity ?? 1
         fade.toValue = 0
         fade.duration = Look.Timing.toastOut
-        fade.timingFunction = CAMediaTimingFunction(name: .linear)
+        fade.timingFunction = Motion.linear
         toast.alphaValue = 0
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak toast] in

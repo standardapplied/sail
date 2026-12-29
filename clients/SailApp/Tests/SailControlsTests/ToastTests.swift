@@ -342,6 +342,7 @@ import Testing
         stage.show([Self.done])
         #expect(stage.stack.toasts == [toast] && toast.says == Self.done && toast.superview === stage.stack)
         stage.show([Self.done], from: 2)
+        stage.stack.settle()
         #expect(stage.stack.toasts.map(\.says) == [Self.done] && stage.stack.toasts != [toast] && toast.superview == nil, "another piece of work speaks in the last one's toast")
     }
 
@@ -475,14 +476,22 @@ import Testing
         #expect(stage.told.isEmpty, "a button of a toast fading out told \(stage.told)")
     }
 
-    @Test func withMotionReducedNothingMoves() {
+    /// With motion reduced a toast only fades, in and out over the same times, and nothing travels: no rise as it comes, no
+    /// slide as the one under it goes.
+    @Test func withMotionReducedAToastOnlyFades() throws {
         let stage = Stage(reduced: true)
         stage.show([Self.failed])
         stage.show([Self.failed, Self.done])
         let toasts = stage.stack.toasts
-        #expect(toasts.allSatisfy { $0.layer != nil && $0.layer?.animationKeys() == nil }, "a toast moves: \(toasts.map { $0.layer?.animationKeys() ?? [] })")
+        for toast in toasts {
+            let arrive = try #require(toast.layer?.animation(forKey: ToastStack.arriveKey) as? CAAnimationGroup, "a toast comes at once")
+            #expect(arrive.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath } == ["opacity"] && arrive.duration == Look.Timing.toastIn, "a toast travels as it comes")
+        }
         stage.show([Self.failed])
-        #expect(toasts[1].superview == nil && toasts[0].layer?.animationKeys() == nil && near(toasts[0].frame.minY, 16), "it did not go at once")
+        let leave = try #require(toasts[1].layer?.animation(forKey: ToastStack.leaveKey) as? CABasicAnimation, "a toast goes at once")
+        #expect(leave.keyPath == "opacity" && leave.duration == Look.Timing.toastOut && toasts[1].superview != nil)
+        stage.stack.settle()
+        #expect(toasts[1].superview == nil && toasts[0].layer?.animation(forKey: ToastStack.slideKey) == nil && near(toasts[0].frame.minY, 16), "the toast left slid")
     }
 
     // MARK: Clicks and keys

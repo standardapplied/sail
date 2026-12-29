@@ -83,7 +83,7 @@ final class TerminalCover: NSView {
         retype()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Look.Timing.fade
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            context.timingFunction = Motion.linear
             line.animator().alphaValue = 1
         }
     }
@@ -100,7 +100,7 @@ final class TerminalCover: NSView {
         case let .fade(seconds):
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = seconds
-                context.timingFunction = CAMediaTimingFunction(name: .linear)
+                context.timingFunction = Motion.linear
                 animator().alphaValue = 0
             } completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
@@ -242,7 +242,7 @@ final class GroundWash: NSView {
         if shows { isHidden = false }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Look.Timing.fade
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            context.timingFunction = Motion.linear
             animator().alphaValue = shows ? 1 : 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {

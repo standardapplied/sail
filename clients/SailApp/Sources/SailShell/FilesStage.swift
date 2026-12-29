@@ -507,8 +507,7 @@ final class FileSlide {
             mask.add(motion("transform.translation.x", from: -travel.from, to: -travel.to, leg: leg, curve: Motion.mechanical), forKey: Self.key)
         }
         if let fade = leg.fade {
-            let curve = fade.curve == .mechanical ? Motion.mechanical : CAMediaTimingFunction(name: .linear)
-            layer.add(motion("opacity", from: fade.from, to: fade.to, leg: leg, curve: curve), forKey: Self.fadeKey)
+            layer.add(motion("opacity", from: fade.from, to: fade.to, leg: leg, curve: Motion.timing(fade.curve)), forKey: Self.fadeKey)
         }
         CATransaction.commit()
     }

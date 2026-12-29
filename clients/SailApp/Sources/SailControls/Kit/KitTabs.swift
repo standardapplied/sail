@@ -31,7 +31,6 @@ extension Kit {
         @Namespace private var underline
         @FocusState private var focused: Bool
         @Environment(\.layoutDirection) private var direction
-        @Environment(\.accessibilityReduceMotion) private var reduced
 
         /// `height`: `TabsMeasure.panel` in a side panel, `TabsMeasure.header` in a header, where the underline lies on its hairline.
         /// `stepKeys`: the keys of the window's previous and next sibling views, where they step these tabs: the tab each reaches
@@ -51,7 +50,7 @@ extension Kit {
             }
             .padding(.horizontal, -TabsMeasure.margin)
             .frame(height: height, alignment: .bottom)
-            .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: chosen)
+            .animation(KitMotion.move(Look.Timing.slide), value: chosen)
             .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focused)
@@ -141,7 +140,6 @@ extension Kit {
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var reduced
         @Environment(\.layoutDirection) private var direction
 
         /// `fills`: as wide as it is given (a menu's width), its segments sharing it equally; else as wide as its widest value
@@ -168,7 +166,7 @@ extension Kit {
                 .frame(maxWidth: fills ? .infinity : nil)
                 .background(track.fill(Color(look.fillWell)))
                 .overlay(track.strokeBorder(Color(look.separator), lineWidth: Look.hairline))
-                .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: index)
+                .animation(KitMotion.move(Look.Timing.slide), value: index)
                 .opacity(enabled ? 1 : Look.dim)
                 .focusable(interactions: .activate)
                 .focusEffectDisabled()

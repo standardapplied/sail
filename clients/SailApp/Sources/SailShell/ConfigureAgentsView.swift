@@ -61,7 +61,7 @@ struct AgentsPageView: View {
                 }
             }
         }
-        .animation(.linear(duration: Look.Timing.fade), value: panel.sections)
+        .animation(KitMotion.leave(Look.Timing.fade), value: panel.sections)
         .modifier(PageKeys(ids: Self.keyed(panel), asked: configure.pageKeysAsked, open: open, leave: configure.giveListKeys, keyed: $keyed))
     }
 

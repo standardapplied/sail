@@ -98,11 +98,50 @@ public extension EnvironmentValues {
     }
 }
 
-/// The curve and the fades every kit control moves by (DESIGN-SYSTEM.md section 3.6), each off where motion is reduced: what moves
-/// into place takes the mechanical curve, what leaves a short linear fade.
+/// The curves every kit control and every screen moves by (DESIGN-SYSTEM.md sections 3.6 and 3.7, Curves): a view never names a
+/// curve, it asks for one of these, and each already answers for Reduce Motion, which it reads where AppKit's controls do
+/// (``Motion/reduced``), so a view that asks is drawn again as the setting changes. What only fades (``enter(_:)``,
+/// ``leave(_:)``, ``leaving(_:)``) plays the same with motion reduced; what moves something with no fade (``move(_:)``) and what
+/// loops (``turn``, ``loop(_:)``) answer nil there, so the thing stands at its new place, or still, at once.
+@MainActor
 public enum KitMotion {
-    public static func mechanical(_ duration: Double) -> Animation {
-        .timingCurve(Look.Ease.mechanical.x1, Look.Ease.mechanical.y1, Look.Ease.mechanical.x2, Look.Ease.mechanical.y2, duration: duration)
+    /// Whether the person asked for less motion.
+    public static var reduced: Bool {
+        Motion.shared.reduced
+    }
+
+    /// The mechanical curve over `step`, for the opacity of anything arriving: a row, a card, content taking a loader's place.
+    public static func enter(_ step: Double) -> Animation {
+        .timingCurve(Look.Ease.mechanical.x1, Look.Ease.mechanical.y1, Look.Ease.mechanical.x2, Look.Ease.mechanical.y2, duration: step)
+    }
+
+    /// The mechanical curve over `step`, for what travels, turns or resizes to come to rest: a tab's underline, a thumb, a
+    /// chevron, a fold's height. Nil where motion is reduced.
+    public static func move(_ step: Double) -> Animation? {
+        reduced ? nil : enter(step)
+    }
+
+    /// Linear over `step`: the opacity of anything leaving.
+    public static func leave(_ step: Double) -> Animation {
+        .linear(duration: step)
+    }
+
+    /// A hover's fill and a press: there at once, gone over `Look.Timing.fade`.
+    public static func leaving(_ on: Bool) -> Animation? {
+        on ? nil : leave(Look.Timing.fade)
+    }
+
+    /// A spinner's turn: linear, once every `Look.Timing.turn`, again and again. Nil where motion is reduced.
+    public static var turn: Animation? {
+        reduced ? nil : .linear(duration: Look.Timing.turn).repeatForever(autoreverses: false)
+    }
+
+    /// A loop there and back over `step` on the breathe curve (``Look/Ease/breathe``): a skeleton's pulse. Nil where motion is
+    /// reduced.
+    public static func loop(_ step: Double) -> Animation? {
+        guard !reduced else { return nil }
+        let breathe = Look.Ease.breathe, there = step / 2
+        return .timingCurve(breathe.x1, breathe.y1, breathe.x2, breathe.y2, duration: there).repeatForever(autoreverses: true)
     }
 
     /// The mechanical curve as a keyframe's (``Look/Ease/mechanical``).
@@ -112,16 +151,10 @@ public enum KitMotion {
 
     /// `leg` as a SwiftUI animation: its time on the mechanical curve where it travels or fades in, linear where it only fades
     /// out; none where there is no leg.
-    @MainActor
     package static func of(_ leg: Leg?) -> Animation? {
         guard let leg else { return nil }
         let duration = leg.duration * Motion.shared.pace
-        return leg.travel == nil && leg.fade?.curve == .linear ? .linear(duration: duration) : mechanical(duration)
-    }
-
-    /// A hover's fill and a press: there at once, gone over `Look.Timing.fade`.
-    public static func leaving(_ on: Bool) -> Animation? {
-        on ? nil : .linear(duration: Look.Timing.fade)
+        return leg.travel == nil && leg.fade?.curve == .linear ? leave(duration) : enter(duration)
     }
 }
 
@@ -168,25 +201,61 @@ private struct Depth: ViewModifier {
 }
 
 extension Kit {
-    /// Work under way, 14 pt: a ring arc turning once in `Look.Timing.turn` in the foreground's ink, still where motion is reduced.
+    /// Work under way, 14 pt: the one spinner (``SpinnerShape``, the ring AppKit's ``Spinner`` draws), its arc turning once in
+    /// `Look.Timing.turn` in the foreground's ink. It draws nothing for ``Look/Timing/skeletonDelay`` after it appears (what
+    /// stood in its place, `instead`, until then), so work that ends sooner shows no spinner (DESIGN-SYSTEM.md section 3.6,
+    /// Loading, rule 3); it turns only while its window can be seen, and stands still where motion is reduced, following the
+    /// setting live. Drawn offscreen (a sheet's still frame), it shows at once.
     public struct Spinner: View {
         let side: Double
-        @State private var turned = false
-        @Environment(\.accessibilityReduceMotion) private var reduced
+        let instead: KitIcon?
+        @State private var late = false
+        @State private var seen = true
+        @Environment(\.drawsOffscreen) private var offscreen
 
         public init(side: Double = ButtonSize.mark) {
+            self.init(side: side, instead: nil)
+        }
+
+        init(side: Double, instead: KitIcon?) {
             self.side = side
+            self.instead = instead
         }
 
         public var body: some View {
-            Circle()
-                .trim(from: 0, to: 2 / 3)
-                .stroke(style: StrokeStyle(lineWidth: LineIcon.width * side / LineIcon.side, lineCap: .round))
-                .frame(width: side, height: side)
+            let turns = late && seen && !offscreen && !KitMotion.reduced
+            ZStack {
+                if late || offscreen {
+                    Circle()
+                        .trim(from: 0, to: SpinnerShape.arc)
+                        .stroke(style: StrokeStyle(lineWidth: SpinnerShape.width, lineCap: .round))
+                        .frame(width: 2 * SpinnerShape.radius(side: side), height: 2 * SpinnerShape.radius(side: side))
+                        .modifier(Turns(on: turns))
+                } else if let instead {
+                    Kit.Icon(instead, side: side)
+                }
+            }
+            .frame(width: side, height: side)
+            .background { if !offscreen { WindowSeen { seen = $0 } } }
+            .task {
+                try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
+                if !Task.isCancelled { late = true }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// A spinner's turn while `on`: from where it stands still, round and round (``KitMotion/turn``); off, it stands still again
+    /// at once.
+    private struct Turns: ViewModifier {
+        let on: Bool
+        @State private var turned = false
+
+        func body(content: Content) -> some View {
+            content
                 .rotationEffect(.degrees(turned ? 360 : 0))
-                .animation(reduced ? nil : .linear(duration: Look.Timing.turn).repeatForever(autoreverses: false), value: turned)
-                .onAppear { turned = !reduced }
-                .accessibilityHidden(true)
+                .animation(turned ? KitMotion.turn : nil, value: turned)
+                .onChange(of: on, initial: true) { _, on in turned = on }
         }
     }
 }

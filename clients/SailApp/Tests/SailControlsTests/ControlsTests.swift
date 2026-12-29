@@ -671,13 +671,12 @@ import Testing
         #expect(button.washes.last == look.fillHover && button.wash(look) == look.fillHover, "dragged off, the press stayed: \(button.washes)")
     }
 
-    /// A spinner on its own turns in the working ink, the ink on the strong hairline, in each look
-    /// and when the look changes.
+    /// A spinner on its own turns in the working ink, in each look and when the look changes.
     @Test func aSpinnerTurnsInTheInk() {
         let spinner = Spinner(look: .light)
         for look in [Look.light, .dark] {
             spinner.look = look
-            #expect(spinner.ring.arc.strokeColor == NSColor(look.text).cgColor && spinner.ring.track.strokeColor == NSColor(look.separatorStrong).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
+            #expect(spinner.ring.arc.strokeColor == NSColor(look.text).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
         }
     }
 
@@ -1263,7 +1262,7 @@ import Testing
         holder.addSubview(busy)
         holder.addSubview(spinner)
         busy.fly("Opening")
-        #expect(spinner.ring.waiting && spinner.ring.arc.isHidden && busy.spinner.waiting && busy.spinner.track.isHidden)
+        #expect(spinner.ring.waiting && spinner.ring.arc.isHidden && busy.spinner.waiting && busy.spinner.arc.isHidden)
         let shown = await Self.until(2) { !spinner.ring.waiting && !busy.spinner.waiting }
         #expect(shown && !spinner.ring.arc.isHidden && !busy.spinner.arc.isHidden)
         busy.fly(nil)

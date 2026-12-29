@@ -3,13 +3,13 @@ import SailLook
 
 /// Sail's mark, Mast's number for number and where Mast draws it (`icons.tsx` `Logo`,
 /// `Loading.tsx`): in a 100-unit box the sigma at 15 with round caps and joins, and the short line
-/// over it at 7, in flare on the tile (as the app's icon has it) and in full ink without it. Still, that box stands
-/// 25 units in on its 150-unit tile (34-unit corners) turned over to ink, as the welcome draws it. Drawing, the box is the mark's side, as
-/// Mast's loader's is; it has no tile and stands for a wait that owns a view or a card: the sigma
-/// in secondary ink draws itself and leaves while the line flares, Mast's loading mark
-/// (`Look.Timing.draw`), with an optional label under it in the eyebrow face that is also what
-/// VoiceOver says. A button keeps its spinner; a row, `Spinner`. Under Reduce Motion the drawing
-/// mark holds still, whole, following `Motion` live.
+/// over it at 7, in flare at its full strength (``Look/flare``) still or drawing, the mark's own (DESIGN-SYSTEM.md section 3.2).
+/// Still, that box stands 25 units in on its 150-unit tile (34-unit corners) turned over to ink, as the welcome draws it.
+/// Drawing, the box is the mark's side, as Mast's loader's is; it has no tile and stands for a wait that owns a view or a card:
+/// the sigma in secondary ink draws itself and leaves while the line flares, Mast's loading mark (`Look.Timing.draw`,
+/// ``BrandCycle``), as the iPhone's `DrawingMark` draws it, with an optional label under it in the eyebrow face that is also
+/// what VoiceOver says. A button keeps its spinner; a row, `Spinner`. It draws only while it can be seen
+/// (``LoopWatch``); under Reduce Motion the drawing mark holds still, whole, following `Motion` live.
 @MainActor
 public final class BrandMark: NSView {
     public enum Presentation: Equatable, Sendable {
@@ -35,14 +35,22 @@ public final class BrandMark: NSView {
         didSet { move() }
     }
 
-    private let mono: LabelFont
+    private let mono: LabelFont?
     let glyph = NSView()
     let stage = CALayer()
     let tile = CAShapeLayer()
     let sigma = CAShapeLayer()
     let line = CAShapeLayer()
+    private(set) lazy var watch = LoopWatch { [weak self] in self?.move() }
 
-    public init(_ presentation: Presentation, side: Double = BrandMark.side, look: Look, mono: LabelFont) {
+    /// The still mark's tile's corner, the mark `side` points square.
+    static func tileCorner(side: Double) -> CGSize {
+        let corner = tileRadius * side / tileBox
+        return CGSize(width: corner, height: corner)
+    }
+
+    /// `mono`: the face of its label; with none it draws no label.
+    public init(_ presentation: Presentation, side: Double = BrandMark.side, look: Look, mono: LabelFont? = nil) {
         self.presentation = presentation
         markSide = side
         self.look = look
@@ -52,8 +60,8 @@ public final class BrandMark: NSView {
         addSubview(glyph)
         glyph.layer?.addSublayer(stage)
         let unit = side / (presentation == .still ? Self.tileBox : Self.box), inset = presentation == .still ? (Self.tileBox - Self.box) / 2 : 0
-        let scale = CGAffineTransform(scaleX: unit, y: unit).translatedBy(x: inset, y: inset), corner = Self.tileRadius * unit
-        tile.path = CGPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerWidth: corner, cornerHeight: corner, transform: nil)
+        let scale = CGAffineTransform(scaleX: unit, y: unit).translatedBy(x: inset, y: inset), corner = Self.tileCorner(side: side)
+        tile.path = CGPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerWidth: corner.width, cornerHeight: corner.height, transform: nil)
         let sigmaPath = CGMutablePath(), linePath = CGMutablePath()
         sigmaPath.addLines(between: Self.sigmaPoints, transform: scale)
         linePath.addLines(between: Self.linePoints, transform: scale)
@@ -79,7 +87,6 @@ public final class BrandMark: NSView {
             setAccessibilityRole(.progressIndicator)
             setAccessibilityLabel(label ?? "Busy")
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
         repaint()
     }
 
@@ -94,7 +101,7 @@ public final class BrandMark: NSView {
 
     /// What the label says, as drawn: the eyebrow's capitals.
     var labelText: NSAttributedString? {
-        guard case let .drawing(label?) = presentation else { return nil }
+        guard case let .drawing(label?) = presentation, let mono else { return nil }
         return Draw.eyebrow(label, mono: mono, ink: look.textTertiary)
     }
 
@@ -134,7 +141,7 @@ public final class BrandMark: NSView {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        move()
+        watch.watch(window)
     }
 
     override public func viewDidHide() {
@@ -152,14 +159,10 @@ public final class BrandMark: NSView {
         [sigma, line].contains { $0.animation(forKey: Self.drawKey).map { $0.speed != 0 } ?? false }
     }
 
-    @objc private func motionChanged() {
-        move()
-    }
-
-    /// The mark draws itself only where it can be seen: in a window, not hidden nor under a hidden
+    /// The mark draws itself only where it can be seen: in a window not covered whole, not hidden nor under a hidden
     /// view, motion not reduced (or held, for the kit's shots).
     private func move() {
-        guard presentation != .still, window != nil, !isHiddenOrHasHiddenAncestor, held != nil || !Motion.shared.reduced else {
+        guard presentation != .still, watch.shows(self), held != nil || !Motion.shared.reduced else {
             sigma.removeAnimation(forKey: Self.drawKey)
             line.removeAnimation(forKey: Self.drawKey)
             return
@@ -171,7 +174,7 @@ public final class BrandMark: NSView {
     }
 
     /// One cycle of the mark, repeating, the design's numbers (``BrandCycle``), which the iPhone draws too:
-    /// each step eases in and out, as Mast's keyframes do. Held at a fraction, it runs at speed 0
+    /// each step eases in and out (``BrandCycle/ease``), as Mast's keyframes do. Held at a fraction, it runs at speed 0
     /// from that point.
     static func cycle(heldAt fraction: Double?) -> (draw: CAAnimationGroup, flare: CAKeyframeAnimation) {
         let draw = CAAnimationGroup(), times = BrandCycle.sigmaTimes
@@ -195,7 +198,7 @@ public final class BrandMark: NSView {
         let animation = CAKeyframeAnimation(keyPath: path)
         animation.values = values
         animation.keyTimes = times.map { NSNumber(value: $0) }
-        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: values.count - 1)
+        animation.timingFunctions = Array(repeating: Motion.draw, count: values.count - 1)
         animation.duration = Look.Timing.draw
         return animation
     }
@@ -204,7 +207,7 @@ public final class BrandMark: NSView {
         still {
             tile.fillColor = NSColor(Tint(look.inverse)).cgColor
             sigma.strokeColor = presentation == .still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor
-            line.strokeColor = presentation == .still ? NSColor(Tint(look.accent)).cgColor : NSColor(look.text).cgColor
+            line.strokeColor = NSColor(Tint(Look.flare)).cgColor
         }
         invalidateIntrinsicContentSize()
         needsDisplay = true

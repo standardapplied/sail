@@ -1,9 +1,13 @@
 import AppKit
+import Observation
 import SailLook
 
 /// Whether the person asked for less motion (Accessibility ▸ Display ▸ Reduce motion), followed
-/// live: spinners and pulses hold still and show their end state while it is on.
+/// live: spinners and pulses hold still and show their end state while it is on. The one place either kit reads it
+/// (DESIGN-SYSTEM.md section 3.7, "snappiness"): an AppKit control hears ``changed``, and a SwiftUI view that reads ``reduced``
+/// (through ``KitMotion``) is drawn again as it changes.
 @MainActor
+@Observable
 public final class Motion {
     public static let shared = Motion()
     /// Posted when `reduced` changes; an animated control starts or stops on it.
@@ -57,9 +61,53 @@ public final class Motion {
     )
 
     /// The one curve everything that moves into place takes (``Look/Ease/mechanical``).
-    package static let mechanical = CAMediaTimingFunction(
-        controlPoints: Float(Look.Ease.mechanical.x1), Float(Look.Ease.mechanical.y1), Float(Look.Ease.mechanical.x2), Float(Look.Ease.mechanical.y2)
-    )
+    package static let mechanical = curve(Look.Ease.mechanical)
+
+    /// The curve of an opacity leaving, and of a spinner's turn.
+    package static let linear = CAMediaTimingFunction(name: .linear)
+
+    /// The curve of each step of the mark drawing itself (``BrandCycle/ease``).
+    package static let draw = curve(BrandCycle.ease)
+
+    private static func curve(_ ease: (x1: Double, y1: Double, x2: Double, y2: Double)) -> CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: Float(ease.x1), Float(ease.y1), Float(ease.x2), Float(ease.y2))
+    }
+
+    /// A leg's curve as Core Animation takes it.
+    package static func timing(_ curve: Leg.Curve) -> CAMediaTimingFunction {
+        curve == .mechanical ? mechanical : linear
+    }
+
+    /// `view` fading to `strength` over `seconds`, linear as what leaves is unless `curve` says it comes (mechanical); `then` as
+    /// the fade ends. A fade moves nothing, so it plays the same with motion reduced.
+    package static func fade(_ view: NSView, to strength: Double, over seconds: Double, curve: Leg.Curve = .linear, then: (@MainActor () -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = seconds
+            context.timingFunction = timing(curve)
+            view.animator().alphaValue = strength
+        } completionHandler: {
+            MainActor.assumeIsolated { then?() }
+        }
+    }
+
+    /// `view`, which draws itself, drawn again as its pointer state changed: at once where the fill came (`leaving` false: a
+    /// hover in, a press), and over ``Look/Timing/fade``, linear, where it left (a hover out, a press let go), from what it
+    /// showed to what it draws now, the compositor's work; a fill that comes mid-fade takes the fade off.
+    package static func redraw(_ view: NSView, leaving: Bool) {
+        if leaving, view.window != nil, let layer = view.layer {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Look.Timing.fade
+            fade.timingFunction = linear
+            layer.add(fade, forKey: leaveKey)
+        } else {
+            view.layer?.removeAnimation(forKey: leaveKey)
+        }
+        view.needsDisplay = true
+    }
+
+    /// The key of a view's fill leaving: a layer keeps a transition under Core Animation's own key, whatever it is added under.
+    package static let leaveKey = kCATransition
 
     /// `layers` sliding into their places as a drawer does (``Look/Pane/drawer``), from its trailing side, `distance` along the
     /// line (positive from the trailing side, left to right): 16 pt and a fade in over `Look.Timing.drawer` on the mechanical curve;
@@ -74,9 +122,9 @@ public final class Motion {
     package static let slideKey = "slide", fadeKey = "fade"
 
     /// How much slower than its tokens every motion plays: 1, except where the drive slows them to take frames across one.
-    package var pace = 1.0
+    @ObservationIgnored package var pace = 1.0
     /// Whether a person sees `window`, where a pane moves rather than snapping: on screen and not covered. A test gives its own.
-    package var sees: @MainActor (NSWindow?) -> Bool = { $0.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
+    @ObservationIgnored package var sees: @MainActor (NSWindow?) -> Bool = { $0.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
 
     /// `leg` on `layer`, from where it stands now: a motion already under way on it (a second press mid-motion) is taken off and
     /// the new one starts from the place and the strength it had reached, a glide beside a pane adding where it stood to its own
@@ -132,7 +180,7 @@ public final class Motion {
         made.fromValue = from
         made.toValue = to
         made.duration = leg.duration * motion.pace
-        made.timingFunction = curve == .mechanical ? mechanical : CAMediaTimingFunction(name: .linear)
+        made.timingFunction = timing(curve)
         if holding {
             made.fillMode = .forwards
             made.isRemovedOnCompletion = false
@@ -207,6 +255,51 @@ public final class Motion {
 
     /// How far over its neighbours a leaving pane is drawn.
     package static let lifted: CGFloat = 10
+}
+
+/// What a loop's view watches to run only while it can be seen and motion is not reduced (DESIGN-SYSTEM.md section 3.6,
+/// Performance): told as its window is covered whole or uncovered and as ``Motion/reduced`` changes; its view tells it each
+/// window it moves to. A window is taken as seen until it says it is covered.
+@MainActor
+package final class LoopWatch {
+    private let changed: @MainActor () -> Void
+    /// Its window said it is covered whole.
+    package private(set) var covered = false
+    private var occlusion: (any NSObjectProtocol)?
+    private var motion: (any NSObjectProtocol)?
+
+    package init(_ changed: @escaping @MainActor () -> Void) {
+        self.changed = changed
+        motion = NotificationCenter.default.addObserver(forName: Motion.changed, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.changed() }
+        }
+    }
+
+    isolated deinit {
+        [occlusion, motion].compactMap(\.self).forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// The view moved to `window`, or out of one.
+    package func watch(_ window: NSWindow?) {
+        occlusion.map(NotificationCenter.default.removeObserver)
+        occlusion = window.map { window in
+            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: nil) { [weak self, weak window] _ in
+                MainActor.assumeIsolated { self?.occluded(window?.occlusionState.contains(.visible) == false) }
+            }
+        }
+        occluded(false)
+    }
+
+    /// Its window is `covered` whole now, or seen again: what the window's own notice says.
+    package func occluded(_ covered: Bool) {
+        self.covered = covered
+        changed()
+    }
+
+    /// Whether a loop in `view` runs: in a window not covered whole, neither it nor what holds it hidden.
+    package func shows(_ view: NSView) -> Bool {
+        view.window != nil && !view.isHiddenOrHasHiddenAncestor && !covered
+    }
 }
 
 /// One block's part in a pane's motion (DESIGN-SYSTEM.md section 3.6), decided before it plays: how long, how far it travels on the

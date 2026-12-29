@@ -126,7 +126,6 @@ extension Kit {
         @Environment(\.look) private var look
         @Environment(\.controlActiveState) private var active
         @Environment(\.kitShows) private var shows
-        @Environment(\.accessibilityReduceMotion) private var reduced
 
         /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted. `mark`: a state's glyph right
         /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place. `context`: its
@@ -243,10 +242,13 @@ extension Kit {
             context?.items ?? actions.last { $0.menu != nil }?.menu ?? []
         }
 
+        /// Its tile: the hover and pressed fills there at once and leaving over `fast`; the chosen fill comes and goes at once,
+        /// whatever else is moving (DESIGN-SYSTEM.md section 3.6: selection between rows never animates).
         private func tile(_ paint: RowLook) -> some View {
             UnevenRoundedRectangle(cornerRadii: block.radii(main ? 0 : Look.Corner.control))
                 .fill(paint.fill.map { Color($0) } ?? .clear)
-                .animation(KitMotion.leaving(hovering || pressed), value: paint.fill)
+                .animation(nil, value: [selected, active != .inactive])
+                .animation(KitMotion.leaving(hovering || pressed), value: hovering || pressed)
         }
 
         @ViewBuilder private func glyphView(_ paint: RowLook) -> some View {
@@ -282,7 +284,7 @@ extension Kit {
         private func chevron(_ disclosure: Disclosure, shown: Bool) -> some View {
             Kit.Icon(.symbol(.chevronTrailing), side: SectionMeasure.chevron)
                 .rotationEffect(.degrees(disclosure.open ? 90 : 0))
-                .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.chevron), value: disclosure.open)
+                .animation(KitMotion.move(Look.Timing.chevron), value: disclosure.open)
                 .foregroundStyle(shown ? Color(look.textTertiary) : .clear)
                 .frame(width: SectionMeasure.chevron, height: ListRowMeasure.glyph)
                 .contentShape(Rectangle())
@@ -296,18 +298,20 @@ extension Kit {
 
         @ViewBuilder private func trailing(_ paint: RowLook) -> some View {
             if rename == nil {
+                let acts = (paint.actions || menuOpen) && !actions.isEmpty
                 let held = ZStack(alignment: .trailing) {
                     accessoryView(paint).opacity(paint.actions && !actions.isEmpty ? 0 : 1)
-                    if (paint.actions || menuOpen) && !actions.isEmpty {
+                    if acts {
                         HStack(spacing: ListRowMeasure.actionGap) {
                             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in actionButton(action) }
                         }
                         .fixedSize()
                         .environment(\.kitShows, KitShows())
                         .environment(\.kitInRow, true)
-                        .transition(.opacity.animation(.linear(duration: Look.Timing.actionsOut)))
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }
                 }
+                .animation(acts ? nil : KitMotion.leave(Look.Timing.actionsOut), value: acts)
                 if yields {
                     held.frame(maxWidth: .infinity, alignment: .trailing)
                 } else {

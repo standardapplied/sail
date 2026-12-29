@@ -1495,7 +1495,8 @@ final class RowCell: NSView {
         }
     }
 
-    /// The actions shown (over 120 ms, at once while motion is reduced) or gone; the primary loud
+    /// The actions shown, at once, or gone, fading out over ``Look/Timing/actionsOut`` (a fade, so the same with motion
+    /// reduced); the primary loud
     /// while the row is chosen and the one primary is not elsewhere (`quiet`), and Return its key
     /// only while the list is its window's first responder (`keys`), named (⏎) only while that
     /// window is key too; laid out again whenever its Open's width changes, as the key's room comes
@@ -1527,21 +1528,14 @@ final class RowCell: NSView {
         guard shown != self.shown else { return }
         self.shown = shown
         if over != nil { needsLayout = true }
-        if shown, actions.isHidden { actions.isHidden = false }
-        let alpha: CGFloat = shown ? 1 : 0
-        guard !Motion.shared.reduced, window != nil else {
-            actions.alphaValue = alpha
-            if !shown { actions.isHidden = true }
+        guard !shown, window != nil else {
+            actions.isHidden = !shown
+            Motion.fade(actions, to: shown ? 1 : 0, over: 0)
             return
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Look.Timing.fade
-            self.actions.animator().alphaValue = alpha
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, !self.shown else { return }
-                self.actions.isHidden = true
-            }
+        Motion.fade(actions, to: 0, over: Look.Timing.actionsOut) { [weak self] in
+            guard let self, !self.shown else { return }
+            self.actions.isHidden = true
         }
     }
 }
@@ -1699,8 +1693,8 @@ extension NSResponder {
     }
 }
 
-/// A 2 pt line in the working ink along a row's foot growing to 94 % of it over 3 s, again and again, eased as
-/// the design's `prog` is (cubic-bezier .2 .6 .3 1): a create under way, the server's median long.
+/// A 2 pt line in the working ink along a row's foot growing to 94 % of it over 3 s, again and again, on the mechanical
+/// curve (``Motion/mechanical``): a create under way, the server's median long.
 /// Held at 94 % while motion is reduced. Work whose share done is known (``fraction``) stands at
 /// that share instead, still.
 @MainActor
@@ -1794,7 +1788,7 @@ final class ProgressLine: NSView, Marked {
         grow.toValue = Double(bounds.width) * Self.reach
         grow.duration = Look.Timing.progress
         grow.repeatCount = .infinity
-        grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.6, 0.3, 1)
+        grow.timingFunction = Motion.mechanical
         bar.add(grow, forKey: "grow")
     }
 }
