@@ -56,11 +56,11 @@ private struct BarTitleStack: View {
                     .sailText(.small)
                     .foregroundStyle(Color(look.textSecondary))
                     .lineLimit(1)
-                    .transition(.opacity)
+                    .arrives()
                     .accessibilityIdentifier("bar-detail")
             }
         }
-        .animation(.linear(duration: Look.Timing.fade), value: detail)
+        .fades(on: detail)
     }
 }
 

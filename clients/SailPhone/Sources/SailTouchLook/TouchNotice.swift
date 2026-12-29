@@ -41,7 +41,7 @@ public struct TouchNotice<Actions: View>: View {
                 }
                 if acts {
                     HStack(spacing: Look.Space.l) { actions }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.dim)
                         .frame(minHeight: Look.Size.controlRegular)
                 }
             }
@@ -56,7 +56,7 @@ public struct TouchNotice<Actions: View>: View {
                         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .tip(Self.dismiss)
                 .accessibilityLabel(Self.dismiss)
             }

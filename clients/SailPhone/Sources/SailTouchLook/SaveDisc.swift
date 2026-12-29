@@ -23,21 +23,16 @@ public struct SaveDisc: View {
 
     public var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle().fill(Color(look.inverse))
-                if busy {
-                    ProgressView().controlSize(.small).tint(Color(look.onInverse))
-                } else {
-                    Image(systemName: Symbol.check.rawValue)
-                        .sailSymbol(.l, weight: .semibold)
-                        .foregroundStyle(Color(look.onInverse))
-                }
-            }
-            .frame(width: Look.Size.bar, height: Look.Size.bar)
-            .opacity(ready || busy ? 1 : Look.dim)
-            .contentShape(Circle())
+            Image(systemName: Symbol.check.rawValue)
+                .sailSymbol(.l, weight: .semibold)
+                .foregroundStyle(Color(look.onInverse))
+                .busy(busy, side: TouchBusyMark.bar, tinted: true)
+                .tint(Color(look.onInverse))
+                .frame(width: Look.Size.bar, height: Look.Size.bar)
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.disc)
+        .opacity(ready || busy ? 1 : Look.dim)
         .allowsHitTesting(ready && !busy)
         .tip(Self.save)
         .accessibilityAddTraits(ready && !busy ? [] : .isStaticText)
