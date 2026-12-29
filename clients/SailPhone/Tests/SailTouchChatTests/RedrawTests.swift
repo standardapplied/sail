@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import Foundation
 import Observation
 import SailAPI
@@ -13,6 +14,8 @@ import SailTouchLook
 @MainActor @Observable
 private final class Words {
     var text = "Running"
+    /// The conversation said it is open at its end.
+    @ObservationIgnored var open = false
 }
 
 private struct Host: View {
@@ -22,7 +25,7 @@ private struct Host: View {
     var body: some View {
         // The speaking line is read here, as the screen's inner view reads it, and nowhere else.
         let speaking = ThreadLine(key: .speaking, facts: .message(.speaking(by: "Claude Code", text: words.text, grouped: false)))
-        ConversationView(lines: lines, speaking: speaking)
+        ConversationView(lines: lines, speaking: speaking, atEnd: { if $0 { words.open = true } })
             .sailLook()
     }
 }
@@ -36,8 +39,13 @@ extension LineDraws {
             }
         }
 
-        private func settle(_ seconds: Double = 0.6) async {
-            try? await Task.sleep(for: .seconds(seconds))
+        /// Sets the words and returns once a line's body was evaluated for them: the speaking row draws every change of them, in the
+        /// same pass as any other row the change would draw.
+        private func say(_ text: String, on words: Words) async {
+            let before = ChatCounters.lineBodies
+            words.text = text
+            #expect(await Turns.until { ChatCounters.lineBodies > before }, "the words were never drawn")
+            await Turns.one()
         }
 
         @Test func aStreamingMessageDrawsItsOwnRowAndNoOtherInADebugBuild() async throws {
@@ -47,14 +55,14 @@ extension LineDraws {
             let controller = UIHostingController(rootView: Host(lines: lines(300), words: words))
             window.rootViewController = controller
             window.makeKeyAndVisible()
-            await settle(1.2)
+            #expect(await Turns.until { words.open && ChatCounters.lineBodies > 0 }, "the conversation never opened at its end")
+            // What the first showing still had to draw is drawn with the first words, before anything is counted.
+            await say(words.text + " first", on: words)
+            await say(words.text + " second", on: words)
             let drawn = ChatCounters.lineBodies
-            #expect(drawn > 0)
             for index in 1 ... 20 {
-                words.text += " word\(index)"
-                await settle(0.05)
+                await say(words.text + " word\(index)", on: words)
             }
-            await settle(0.5)
             let after = ChatCounters.lineBodies - drawn
             // Twenty frames of words: the speaking row each time; a row of the lines above is never drawn again for them.
             #expect(after >= 1)

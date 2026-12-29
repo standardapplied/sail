@@ -195,14 +195,14 @@ let package = Package(
         ),
         .testTarget(
             name: "SailTouchChatTests",
-            dependencies: ["SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
+            dependencies: ["SailTouchChat", "SailTouchLook", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .testTarget(
             name: "SailPhoneChannelsTests",
             dependencies: [
                 "SailPhoneChannels", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailTouchLook", "SailTouchChat", kit("SailAPI"), kit("SailChat"),
-                kit("SailDesign"), kit("SailPanels"), kit("SailSession"),
+                kit("SailDesign"), kit("SailKitTestSupport"), kit("SailPanels"), kit("SailSession"),
             ],
             swiftSettings: strict
         ),
