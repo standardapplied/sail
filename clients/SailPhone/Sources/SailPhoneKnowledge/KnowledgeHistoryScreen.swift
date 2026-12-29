@@ -18,7 +18,6 @@ struct KnowledgeHistoryScreen: View {
     let file: KnowledgeFileName
     let reach: KnowledgeReach
     @State private var read: KnowledgeHistoryRead?
-    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -29,21 +28,20 @@ struct KnowledgeHistoryScreen: View {
         }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if let history {
-                    Group {
+                Group {
+                    if let history {
                         ForEach(history.rows) { row in versionRow(row, of: history) }
                         if history.capped {
                             PageLine(words: KnowledgeWords.kept).accessibilityIdentifier("knowledge-history-kept")
                         }
+                    } else if let failure = read?.failure {
+                        KnowledgeLack(title: KnowledgeWords.historyUnread, words: failure, action: Said.tryAgain) { read?.refresh() }
                     }
-                    .transition(TouchLoader.arrival(arrived))
-                } else if let failure = read?.failure {
-                    KnowledgeLack(title: KnowledgeWords.historyUnread, words: failure, action: Said.tryAgain) { read?.refresh() }
-                } else {
-                    TouchLoader(Array(repeating: .page(glyph: true), count: 6), waitsOn: "Waiting for the server", said: KnowledgeWords.readingHistory) { arrived = true }
-                        .padding(.horizontal, Look.Space.xl)
-                        .padding(.top, Look.Space.s)
                 }
+                .touchLoader(
+                    reading: history == nil && read?.failure == nil, rows: Array(repeating: .page(glyph: true), count: 6), waitsOn: "Waiting for the server",
+                    said: KnowledgeWords.readingHistory, inset: EdgeInsets(top: Look.Space.s, leading: Look.Space.xl, bottom: 0, trailing: Look.Space.xl)
+                )
             }
             .padding(.top, Look.Space.xs)
             .padding(.bottom, Look.Space.xxl)

@@ -13,7 +13,7 @@ import SwiftUI
 /// own hold and ends when the agents' read that went after it lands; the floor bounds how often. Its first read draws skeleton rows
 /// after the design's delay, a failure the server's words with Try again, a company with no agents one short line. A row keeps its
 /// place as the stream moves it: rows are keyed by the agent, so a run that starts moves its row into Working where it lands, with the
-/// design's row motion (a fade under Reduce Motion), and nothing else on the page moves.
+/// kit's row motion (a fade under Reduce Motion): only where a row stands moves it (``ListPlaces``), never what a row says changing.
 struct AgentsScreen: View {
     @State private var held: HeldAgentsFeed
     @State private var asksPauseAll = false
@@ -22,7 +22,6 @@ struct AgentsScreen: View {
     @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     /// The launch holds every agent once the page shows.
     @State private var pausesAll: Bool
@@ -49,7 +48,7 @@ struct AgentsScreen: View {
                 }
             }
             .padding(.bottom, Look.Space.xxl)
-            .animation(Self.rowMotion(reduced: reduced), value: panel.sections)
+            .enters(on: ListPlaces(panel))
         }
         .onChange(of: panel.pauseAll?.refusal != nil && panel.state == .listed) { _, refused in
             if refused { reader.scrollTo(Self.pauseAllAnchor, anchor: .bottom) }
@@ -59,6 +58,8 @@ struct AgentsScreen: View {
         .barTitle(AgentWords.title)
         .toolbar { newAgent(panel) }
         .refreshable { await feed.refresh() }
+        .haptic(.done, trigger: WritesStanding(panel), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(panel), when: WritesStanding.refused)
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { feed.holdAll(true) }
             Button("Cancel", role: .cancel) {}
@@ -104,7 +105,7 @@ struct AgentsScreen: View {
                 AgentRowView(row: row, still: still, act: act, dismiss: { feed.letGoRefusal(row.id) }) {
                     if row.opens { shell?.push(.agent(row.id)) }
                 }
-                .transition(.opacity)
+                .arrives()
             }
             if section.capped {
                 ShowAllRow(count: section.count) { feed.showWhole(section.group) }
@@ -140,17 +141,44 @@ struct AgentsScreen: View {
     /// Where Pause all agents stands, which the page scrolls to when it did not take, so its words are seen.
     static let pauseAllAnchor = "agents-pause-all"
 
-    /// A row inserted or removed (a run that starts moves its agent into Working): a fade over `fast` on the mechanical curve,
-    /// linear where motion is reduced; nothing slides.
-    static func rowMotion(reduced: Bool) -> Animation {
-        let curve = Look.Ease.mechanical
-        return reduced ? .linear(duration: Look.Timing.fade) : .timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: Look.Timing.fade)
-    }
-
     private func act(_ row: AgentsPanelModel.Row) {
         guard case let .resume(channel)? = row.offer else { return }
         feed.resume(row.id, in: channel)
     }
+}
+
+extension ListPlaces {
+    /// Where each row of the Agents page stands: its groups in order, each group's head and then its rows by agent, as one list.
+    /// What the page's motion follows, so a row arriving among others, leaving or changing group moves; a row's words, its time or
+    /// a count changing moves nothing, and neither does the first read taking its loader's place.
+    init(_ panel: AgentsPanelModel) {
+        self.init(rows: panel.sections.flatMap { section in [Self.head + section.group.rawValue] + section.rows.map(\.id) })
+    }
+
+    /// What marks a group's head among the rows, which no agent's id begins with.
+    private static let head = "group:"
+}
+
+extension WritesStanding {
+    /// The Agents page's: each row's resume by its agent, Resume all and Pause all agents under names of their own. A row that left
+    /// the list (its group read again, the list failed) takes its write with it, untold.
+    init(_ panel: AgentsPanelModel) {
+        let rows = panel.sections.flatMap(\.rows)
+        let all = [(Self.banner, panel.banner?.busy, panel.banner?.refusal), (Self.pauseAll, panel.pauseAll?.busy, panel.pauseAll?.refusal)]
+        self.init(
+            busy: Set(rows.filter(\.busy).map(\.id) + all.filter { $0.1 == true }.map(\.0)),
+            refused: Set(rows.filter { $0.refusal != nil }.map(\.id) + all.filter { $0.2 != nil }.map(\.0)),
+            present: Set(rows.map(\.id) + all.filter { $0.1 != nil }.map(\.0))
+        )
+    }
+
+    /// An agent's page's: its one write (resume, pause, run now); a page that is gone says nothing of it.
+    init(_ page: AgentPageModel?) {
+        self.init(busy: page?.busy == nil ? [] : [Self.page], refused: page?.refusal == nil ? [] : [Self.page], held: page != nil)
+    }
+
+    /// The names of the writes that are no row's, which no agent's id is.
+    private static let banner = "write:resume-all", pauseAll = "write:pause-all", page = "write:page"
 }
 
 /// Holds the screen's feed so it is made once, when first read: a screen's `init` runs on every pass of its parent's body.
@@ -297,10 +325,9 @@ public struct RefusalLine: View {
                 Image(systemName: Symbol.close.rawValue)
                     .sailSymbol(.xs, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
-                    .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                    .contentShape(Rectangle())
+                    .touchTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip(AgentWords.dismiss)
             .accessibilityLabel(AgentWords.dismiss)
         }

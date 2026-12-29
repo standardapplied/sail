@@ -122,7 +122,7 @@ public struct TouchMenuCard: View {
                     .frame(width: Look.Size.bar, height: Look.Size.bar)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip("Close")
             .accessibilityIdentifier("menu-card-close")
             VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
@@ -236,7 +236,8 @@ private struct TouchMenuRow: View {
 }
 
 public extension View {
-    /// Presents the card under the top bar over a scrim; tap outside or X closes; eases in, no motion under Reduce Motion.
+    /// Presents the card under the top bar over a scrim; tap outside or X closes; it comes and goes as a menu does, by a fade alone
+    /// under Reduce Motion.
     func touchMenuCard<Card: View>(isPresented: Binding<Bool>, @ViewBuilder card: @escaping () -> Card) -> some View {
         touchMenuCard(isPresented: isPresented, onDismiss: nil, card: card)
     }
@@ -249,8 +250,7 @@ public extension View {
 }
 
 /// Puts a menu card over everything, the bar too: a cover with no ground of its own, shown with no motion of the system's, over which
-/// the scrim fades and the card eases down from under the status bar; put away the same way back before the cover goes. Under Reduce
-/// Motion it shows and goes at once.
+/// the scrim fades and the card comes in as a menu does; both fade out before the cover goes.
 private struct TouchMenuPresenter<Card: View>: ViewModifier {
     @Binding var isPresented: Bool
     let onDismiss: (() -> Void)?
@@ -275,12 +275,16 @@ private struct TouchMenuPresenter<Card: View>: ViewModifier {
     }
 }
 
-/// The cover's content: the scrim, pressed anywhere to close, and the card at the top, each easing in as it shows and out as the card is
-/// put away (then the cover goes, with no motion of its own).
+/// The cover's content: the scrim, pressed anywhere to close, and the card at the top. The card comes and goes as a menu does
+/// (``TouchPassage/menu``): in on the mechanical curve, growing from its top edge, the scrim fading with it; put away, both fade
+/// out, nothing moving (then the cover goes, with no motion of its own). Under Reduce Motion it fades over the same times and
+/// nothing grows. It holds the passage's values in state of its own, where a transition would be the cover's to end: the cover
+/// must stand until the fade is over.
 private struct TouchMenuStage<Card: View>: View {
     @Binding var isPresented: Bool
     let card: () -> Card
     @State private var shown = false
+    @State private var rested = false
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
@@ -296,21 +300,18 @@ private struct TouchMenuStage<Card: View>: View {
                 .padding(.horizontal, TouchMenu.margin)
                 .padding(.top, TouchMenu.top)
                 .opacity(shown ? 1 : 0)
-                .scaleEffect(shown || reduced ? 1 : 0.96, anchor: .top)
-                .offset(y: shown || reduced ? 0 : -Look.Space.s)
+                .scaleEffect(rested ? 1 : TouchPassage.menu.scale(reduced: reduced), anchor: .top)
         }
         .onAppear {
-            withAnimation(reduced ? nil : .snappy(duration: Look.Timing.menuIn * 2)) { shown = true }
+            withAnimation(TouchPassage.menu.coming(reduced: reduced)) {
+                shown = true
+                rested = true
+            }
         }
         .onChange(of: isPresented) { _, up in
             guard !up else { return }
-            putAway()
+            TouchMotion.faded(TouchPassage.menu.timing.exit) { shown = false } then: { leave() }
         }
-    }
-
-    private func putAway() {
-        guard !reduced else { return leave() }
-        withAnimation(.easeOut(duration: Look.Timing.menuOut * 2)) { shown = false } completion: { leave() }
     }
 
     private func leave() {

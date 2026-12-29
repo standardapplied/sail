@@ -189,7 +189,7 @@ struct KnowledgeFileScreen: View {
             Button(KnowledgeWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
                 .accessibilityIdentifier("knowledge-delete")
         } label: {
-            if deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            BarSymbol.more.image.busy(deleting, side: TouchBusyMark.bar)
         }
         .disabled(deleting)
         .tip(KnowledgeWords.more)
@@ -210,8 +210,10 @@ struct KnowledgeFileScreen: View {
             shown.transition(TouchLoader.arrival(arrived))
         case let .failed(words)?:
             ScrollView { KnowledgeLack(title: KnowledgeWords.fileUnread, words: words, action: Said.tryAgain) { read?.refresh() } }
+                .transition(TouchLoader.arrival(arrived))
         case .gone?:
             ScrollView { KnowledgeLack(title: KnowledgeWords.gone, words: KnowledgeWords.goneNote).accessibilityIdentifier("knowledge-file-gone") }
+                .transition(TouchLoader.arrival(arrived))
         case .reading?, nil:
             reading
         }
@@ -276,12 +278,14 @@ struct KnowledgeFileScreen: View {
         Task {
             do throws(SailError) {
                 _ = try await client.send(.deleteKnowledge(file.id))
+                Haptic.play(.done)
                 dismiss()
                 hub.deleted(file)
                 let name = DiffFacts.split(file.path).name
                 toasts?.show(KnowledgeToastWords.deleted(name), action: KnowledgeToastWords.undo) { [hub, toasts] in Self.untrash(file, hub: hub, toasts: toasts) }
             } catch {
                 refusal = KnowledgeSaid.words(error)
+                Haptic.play(.refused)
             }
             deleting = false
         }

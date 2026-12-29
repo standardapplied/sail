@@ -136,6 +136,7 @@ private struct Refusal: View {
                 .sailText(MessageRowMeasure.line)
                 .foregroundStyle(Color(look.error))
             Button(ThreadWords.askAgain, action: tryAgain)
+                .buttonStyle(.dim)
                 .sailText(MessageRowMeasure.line.weighted(.semibold))
                 .foregroundStyle(Color(look.text))
                 .frame(minHeight: Look.Size.bar)
@@ -156,7 +157,6 @@ struct StepsRow: View {
     let steps: MessageFacts.Steps
     let toggle: () -> Void
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var indent = MessageRowMeasure.avatar + MessageRowMeasure.avatarGap
 
     var body: some View {
@@ -166,6 +166,7 @@ struct StepsRow: View {
                     Image(systemName: Symbol.chevronTrailing.rawValue)
                         .sailSymbol(.xs, weight: .medium)
                         .rotationEffect(.degrees(steps.open ? 90 : 0))
+                        .enters(on: steps.open, over: Look.Timing.chevron)
                     Text(ThreadWords.folded(steps: steps.count, seconds: steps.worked))
                         .sailText(MessageRowMeasure.line)
                         .lineLimit(1)
@@ -175,7 +176,7 @@ struct StepsRow: View {
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .accessibilityLabel(ThreadWords.folded(steps: steps.count, seconds: steps.worked))
             .accessibilityValue(steps.open ? "Open" : "Folded")
             .accessibilityHint(steps.open ? "Folds its steps" : "Shows its steps")
@@ -197,12 +198,12 @@ struct StepsRow: View {
                     Rectangle().fill(Color(look.separator)).frame(width: Self.rule).accessibilityHidden(true)
                 }
                 .padding(.bottom, Look.Space.s)
-                .transition(.opacity)
+                .arrives(.fold)
             }
         }
         .padding(.leading, indent)
-        .animation(reduceMotion ? .easeInOut(duration: Look.Timing.fold) : .snappy(duration: Look.Timing.fold), value: steps.open)
-        .animation(reduceMotion ? nil : .snappy(duration: Look.Timing.fold), value: steps.lines.count)
+        .easesSteps(on: steps.open)
+        .easesSteps(on: steps.lines.count)
     }
 
     /// How many steps a fold lays out: none folded, at most ``shown`` open.

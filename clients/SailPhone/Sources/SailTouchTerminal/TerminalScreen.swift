@@ -106,17 +106,17 @@ public struct TerminalScreen: View {
             }
             if let card, !card.typing {
                 if card.offer == .reconnectNow {
-                    LifePill(card: card, act: retry).transition(.opacity)
+                    LifePill(card: card, act: retry).arrives()
                 } else {
                     LifeCard(card: card, act: retry)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, Look.Space.x3l)
-                        .transition(.opacity)
+                        .arrives()
                 }
             }
         }
-        .animation(.linear(duration: Look.Timing.fade), value: lostSaid)
-        .animation(.linear(duration: Look.Timing.fade), value: card)
+        .fades(on: lostSaid)
+        .fades(on: card)
         .task(id: shown.washes) {
             lostSaid = false
             guard shown.washes else { return }
@@ -143,9 +143,7 @@ public struct TerminalScreen: View {
         .onChange(of: link == nil) { told = nil }
         .task(id: link.map(ObjectIdentifier.init)) {
             gate.outputs = { [weak link] in link?.outputs ?? 0 }
-            guard keyboardUp, link != nil else { return }
-            try? await Task.sleep(for: .milliseconds(600))
-            handle.showKeyboard()
+            if keyboardUp, link != nil { handle.showKeyboard() }
         }
     }
 }

@@ -29,7 +29,7 @@ struct LifePill: View {
             .frame(minHeight: Self.height)
             .glassEffect(.regular.tint(Color(look.surface)), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .disabled(act == nil)
         .padding(.horizontal, Look.Space.l)
         .padding(.top, Look.Space.s)

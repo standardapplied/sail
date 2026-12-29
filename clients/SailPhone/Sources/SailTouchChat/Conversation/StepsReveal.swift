@@ -57,6 +57,8 @@ final class StepsPlaces {
     var folds: [ThreadLine.Key: ClosedRange<Double>] = [:]
     /// The fold the person asked to see (``StepsRevealAsk``), and the wait for its height to settle.
     var ask = StepsRevealAsk()
+    /// Whether the conversation, opened at its end, is still taken there as its rows take their heights (``OpeningPin``).
+    var opening = OpeningPin()
     var settling: Task<Void, Never>?
     /// The view's top on screen, its height, and the insets of its scroll at its top and its foot (the bar's, the composer's).
     var top: Double?

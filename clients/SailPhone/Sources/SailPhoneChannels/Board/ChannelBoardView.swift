@@ -83,7 +83,6 @@ struct ChannelBoardView: View {
     @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
 
     var body: some View {
@@ -133,9 +132,9 @@ struct ChannelBoardView: View {
                 }
             }
             .padding(.bottom, Look.Space.xl)
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: page.list.items)
+            .easesSteps(on: ListPlaces(folds: [doneOpen], rows: page.list.items.map(\.id)))
         }
-        .refreshable { session.store.readBoardAgain() }
+        .refreshable { await session.store.refreshBoard() }
     }
 
     @ViewBuilder

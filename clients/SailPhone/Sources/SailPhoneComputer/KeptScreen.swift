@@ -250,9 +250,9 @@ struct KeepSheet: View {
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .easesSteps(on: outcome)
-        .fittedSheet(first: KeptMeasure.keep)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: KeptMeasure.keep))
+        .haptic(.done, trigger: outcome == .done) { _, done in done }
+        .haptic(.refused, trigger: KeptWords.refusal(outcome)) { _, words in words != nil }
         .interactiveDismissDisabled(busy)
         .onChange(of: outcome) { _, now in
             if now == .done {
@@ -311,9 +311,9 @@ struct PointSheet: View {
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .easesSteps(on: PointShape(step: step, offersChanges: since.offersChanges))
-        .fittedSheet(first: KeptMeasure.point)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: KeptMeasure.point))
+        .haptic(.done, trigger: restore == .done || delete == .done) { _, done in done }
+        .haptic(.refused, trigger: KeptWords.refusal(restore) ?? KeptWords.refusal(delete)) { _, words in words != nil }
         .interactiveDismissDisabled(restore == .underWay || delete == .underWay)
         .onChange(of: restore == .done || delete == .done) { _, done in
             if done { dismiss() }
@@ -347,7 +347,7 @@ struct PointSheet: View {
             KeptLine(when: CheckpointWords.kept(row.when), since: since)
         }
         if since.offersChanges {
-            SeeChangesRow(press: seeChanges).transition(.opacity)
+            SeeChangesRow(press: seeChanges).arrives()
         }
         Text(CheckpointWords.restoreNote)
             .sailText(.body)
@@ -481,12 +481,12 @@ private struct KeptLine: View {
                 part(when)
                 if let words = since.words {
                     part(" · ")
-                    part(words).redacted(reason: since.reading ? .placeholder : [])
+                    part(words).wordsSkeleton(since.reading)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
                 part(when)
-                if let words = since.words { part(words).redacted(reason: since.reading ? .placeholder : []) }
+                if let words = since.words { part(words).wordsSkeleton(since.reading) }
             }
         }
         .accessibilityElement(children: .ignore)

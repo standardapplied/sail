@@ -60,7 +60,7 @@ struct SkillFieldSheet: View {
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
-        .fittedSheet(first: 220)
+        .sailSheet(.fitted(first: 220))
         .onAppear { focused = true }
         .accessibilityIdentifier("skill-field-sheet")
     }
@@ -74,12 +74,17 @@ struct SkillFieldSheet: View {
 /// Attach to a channel: the person's channels by name, as a pick list on the sheet's ground; one picked is attached by the page, which
 /// says so with a toast and Undo. A person in no channel is told so.
 struct SkillAttachSheet: View {
-    let channels: [Channel]
+    /// The channels by name, put in order once as the sheet is made.
+    let sorted: [Channel]
     let pick: (Channel) -> Void
     @Environment(\.look) private var look
 
+    init(channels: [Channel], pick: @escaping (Channel) -> Void) {
+        sorted = channels.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        self.pick = pick
+    }
+
     var body: some View {
-        let sorted = channels.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         NavigationStack {
             List {
                 if sorted.isEmpty {
@@ -102,8 +107,7 @@ struct SkillAttachSheet: View {
             .navigationTitle(SkillFormWords.chooseChannel)
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.tall)
         .accessibilityIdentifier("skill-attach-sheet")
     }
 }

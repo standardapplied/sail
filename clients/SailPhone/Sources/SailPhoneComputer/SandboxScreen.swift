@@ -55,13 +55,11 @@ struct SandboxScreen: View {
         let offers = model.map { (shown: SandboxPageModel) -> Bool in Self.offersKept(shown, keepsPoints: keepsPoints) } ?? false
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let model {
-                    shown(model, offersKept: offers)
-                } else {
-                    TouchLoader([.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s sandbox")
-                        .padding(.horizontal, Look.Space.xl)
-                        .padding(.top, Look.Space.l)
-                }
+                Group { if let model { shown(model, offersKept: offers) } }
+                    .touchLoader(
+                        reading: model == nil, rows: [.page(glyph: false), .page(glyph: true)], waitsOn: "Waiting for the server", said: "Reading this thread’s sandbox",
+                        inset: EdgeInsets(top: Look.Space.l, leading: Look.Space.xl, bottom: 0, trailing: Look.Space.xl)
+                    )
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: model?.stand)
@@ -77,6 +75,8 @@ struct SandboxScreen: View {
         .sheet(isPresented: $deleting) {
             DeleteSandboxSheet(session: session, thread: thread) { asked = true }
         }
+        .haptic(.done, trigger: deleted) { _, gone in gone }
+        .haptic(.refused, trigger: model?.refusal) { _, words in words != nil }
         .onChange(of: held?.computer.state) { _, state in
             if asked, state == .known(.none) { deleted = true }
             if state != .known(.none), state != .known(.stopped) { asked = false }
@@ -195,8 +195,9 @@ struct SandboxScreen: View {
 }
 
 /// Restore points: one row of the sandbox's card opening the thread's restore points, saying under it that one is saved before each
-/// agent turn and how long ago the newest was; the age's shape held while they are read. Drawn only where the points are read or being
-/// read: where the server keeps none of this sandbox its words stand under the card, and nothing where the read failed.
+/// agent turn and how long ago the newest was; a card row's skeleton in its place while they are read, the row fading in where it
+/// showed. Drawn only where the points are read or being read: where the server keeps none of this sandbox its words stand under the
+/// card, and nothing where the read failed.
 private struct KeptRow: View {
     let visit: ThreadCheckpointsVisit
     let open: () -> Void
@@ -210,24 +211,21 @@ private struct KeptRow: View {
     }
 
     var body: some View {
-        switch visit.list {
-        case .reading:
-            row(detail: CheckpointWords.savedBefore + " · " + Ago.said(40 * 60), reading: true)
-        case let .listed(points):
-            let newest = points.max { $0.createdAt < $1.createdAt }.map { (point: Checkpoint) -> CheckpointRow in CheckpointRow(point, now: Date(), timeZone: .current) }
-            row(detail: newest.map { CheckpointWords.savedBefore + " · " + $0.when } ?? CheckpointWords.empty, reading: false)
-        case .failed, .unkept:
-            EmptyView()
+        if Self.drawn(visit) {
+            Button(action: open) {
+                TouchCardRow(CheckpointWords.row, detail: detail, opens: true) { TouchCardGlyph(.routine) }
+                    .touchLoader(reading: visit.list == .reading, rows: [.card], waitsOn: "Waiting for the server", said: KeptWords.reading)
+            }
+            .buttonStyle(.row(.card))
+            .accessibilityIdentifier("sandbox-kept")
         }
     }
 
-    private func row(detail: String, reading: Bool) -> some View {
-        Button(action: open) {
-            TouchCardRow(CheckpointWords.row, detail: detail, opens: true) { TouchCardGlyph(.routine) }
-                .redacted(reason: reading ? .placeholder : [])
-        }
-        .buttonStyle(.row(.card))
-        .accessibilityIdentifier("sandbox-kept")
+    /// Under the row's words: that a point is saved before each agent turn, and how long ago the newest was; that there are none.
+    private var detail: String {
+        guard case let .listed(points) = visit.list else { return CheckpointWords.savedBefore }
+        let newest = points.max { $0.createdAt < $1.createdAt }.map { (point: Checkpoint) -> CheckpointRow in CheckpointRow(point, now: Date(), timeZone: .current) }
+        return newest.map { CheckpointWords.savedBefore + " · " + $0.when } ?? CheckpointWords.empty
     }
 }
 
@@ -341,7 +339,7 @@ private struct DeleteMore: View {
             Button(SandboxWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive, action: press)
                 .accessibilityIdentifier("sandbox-delete")
         } label: {
-            if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            BarSymbol.more.image.busy(busy, side: TouchBusyMark.bar)
         }
         .disabled(busy)
         .tip(ThreadWords.more)

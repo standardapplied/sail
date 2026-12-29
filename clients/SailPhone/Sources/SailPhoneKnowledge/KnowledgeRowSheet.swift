@@ -53,7 +53,7 @@ struct KnowledgeRowSheet: View {
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
         .easesSteps(on: draft.refusal)
-        .fittedSheet(first: 320)
+        .sailSheet(.fitted(first: 320))
         .onAppear {
             if draft.values.allSatisfy(\.isEmpty) { focused = 0 }
             if pressesAdd { add() }
@@ -97,10 +97,12 @@ struct KnowledgeRowSheet: View {
                 let added = try await client.send(endpoint)
                 draft.added()
                 hub.saved(added.file)
+                Haptic.play(.done)
                 done()
                 toasts?.show(KnowledgeToastWords.rowAdded)
             } catch {
                 draft.refused(KnowledgeSaid.words(error))
+                Haptic.play(.refused)
             }
         }
     }

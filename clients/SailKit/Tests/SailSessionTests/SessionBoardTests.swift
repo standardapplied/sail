@@ -110,6 +110,46 @@ func ids(_ bench: Bench) -> [String] {
         #expect(bench.store.board?.nextPage == nil && bench.desk.asked.count == 0, "asked once")
     }
 
+    /// A pull reads the board's first page with its cards standing at their cursor, and returns as the page lands in their place or
+    /// fails; with no board open it asks nothing.
+    @Test func aPullOfTheBoardEndsAsItsPageLandsOrFails() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        await bench.store.refreshBoard()
+        #expect(bench.desk.asked.count == 0, "no board open: nothing asked, nothing waited for")
+        try await openBoard(bench, cards: [try card(shipping)], next: "page-2")
+        let landing = Task { await bench.store.refreshBoard() }
+        let asked = try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50")
+        #expect(ids(bench) == [shipping] && bench.store.board?.at == Cursor(9), "the cards stand at their cursor while the page is read")
+        asked.answer(try boardPage([try card(testing)], seq: 12))
+        await landing.value
+        #expect(ids(bench) == [testing] && bench.store.board?.at == Cursor(12) && bench.store.board?.nextPage == nil)
+        let failing = Task { await bench.store.refreshBoard() }
+        try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").reply(.failure(.unreachable("gone")))
+        await failing.value
+        #expect(ids(bench) == [testing] && bench.store.failed[.board(.channel(boardChannel))] == nil, "a board held stays, its pull's failure unsaid")
+    }
+
+    /// The connection breaks while a pull's page is on its way: the pull returns as everything is read again, the board with it,
+    /// and the page's late answer is held by nothing.
+    @Test func aPullOfTheBoardEndsWhenTheConnectionBreaksUnderIt() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await openBoard(bench, cards: [try card(shipping)])
+        let pull = Task { await bench.store.refreshBoard() }
+        let unanswered = try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50")
+        stream.writer.finish()
+        await bench.until { bench.store.connection == .reconnecting }
+        bench.store.reconnectNow()
+        let me = try await bench.asked("GET /v1/me")
+        await pull.value
+        unanswered.answer(try boardPage([try card(testing)], seq: 3))
+        me.answer(try Wire.answer("me", seq: 20))
+        try await bench.asked("GET /v1/channels/\(boardChannel)/board?limit=50").answer(try boardPage([try card(shipping), try card(testing)], seq: 20))
+        await bench.until { bench.store.board?.at == Cursor(20) }
+        #expect(Set(ids(bench)) == [shipping, testing] && bench.store.pulls.isEmpty, "the read after the break holds the board, the pull's page nothing")
+    }
+
     @Test func aBoardReadThatFailedIsSaidAndAskedAgain() async throws {
         let bench = Bench()
         _ = try await bench.launch()

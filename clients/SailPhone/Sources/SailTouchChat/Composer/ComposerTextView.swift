@@ -18,6 +18,11 @@ final class ComposerTextView: UITextView {
     var onBackspaceAtStart: (() -> Bool)?
     /// Called when the width changes, which wraps the lines anew and so changes the height.
     var onWidth: ((Double) -> Void)?
+    /// The field is owed the keyboard: it takes it now where it stands in a window, else as it is put in one, once. It stays owed
+    /// where the field was refused the keys, and is asked again as it next comes to a window.
+    var takesKeysOnceShown = false {
+        didSet { takeOwedKeys() }
+    }
     private var width = 0.0
     /// Its own undo, which what was written in one thread is never undone in another through: the edits the text view makes and the
     /// ones ``ComposerController`` makes are steps of this one.
@@ -51,6 +56,16 @@ final class ComposerTextView: UITextView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        takeOwedKeys()
+    }
+
+    private func takeOwedKeys() {
+        guard takesKeysOnceShown, window != nil else { return }
+        if becomeFirstResponder() { takesKeysOnceShown = false }
     }
 
     override func layoutSubviews() {

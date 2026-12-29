@@ -89,7 +89,7 @@ struct SearchFootField: View {
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .glassEffect(.regular.interactive(), in: .circle)
         .tip(SearchWords.close)
         .accessibilityLabel(SearchWords.close)

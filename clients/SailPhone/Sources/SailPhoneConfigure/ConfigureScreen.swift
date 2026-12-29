@@ -40,7 +40,7 @@ struct ConfigureScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(FoundationWords.configure)
-        .refreshable { session.store.readFoundationsAgain() }
+        .refreshable { await session.store.refreshFoundations() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { hold(true) }
             Button("Cancel", role: .cancel) {}
@@ -101,6 +101,7 @@ struct ConfigureScreen: View {
             }
             .padding(.bottom, Look.Space.xxl)
         }
+        .feels(ConfigureWrite(underWay: panel.running?.hold.busy == true, refused: panel.running?.hold.refusal != nil))
     }
 
     /// Every agent held, or let go: the one hold of the Agents page, what failed of the last let go first.

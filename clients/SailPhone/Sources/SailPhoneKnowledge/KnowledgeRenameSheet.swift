@@ -67,7 +67,7 @@ struct KnowledgeRenameSheet: View {
         .padding(.bottom, Look.Space.l)
         .easesSteps(on: draft.note)
         .easesSteps(on: draft.notice)
-        .fittedSheet(first: 220)
+        .sailSheet(.fitted(first: 220))
         .onAppear {
             focused = !pressesRename
             if pressesRename { rename() }
@@ -107,14 +107,17 @@ struct KnowledgeRenameSheet: View {
                 switch try await client.writeKnowledge(endpoint) {
                 case let .saved(renamed):
                     hub.moved(from: shown, to: renamed)
+                    Haptic.play(.done)
                     done()
                 case let .conflict(conflict):
                     let now = await hub.reread(shown.id, from: ask.over, to: conflict.currentRevision)
                     draft.conflicted(conflict, now: now.file, changed: now.changed)
                     hub.outdated(shown.id, at: conflict.currentRevision)
+                    Haptic.play(.refused)
                 }
             } catch {
                 draft.refused(KnowledgeSaid.words(error))
+                Haptic.play(.refused)
             }
         }
     }

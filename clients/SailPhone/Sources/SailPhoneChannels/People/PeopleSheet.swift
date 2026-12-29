@@ -90,9 +90,7 @@ struct PeopleSheet: View {
             session.store.closeCompanyAgents()
             if let watch { session.store.unwatchMembers(watch) }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(detent: $detent)
         .accessibilityIdentifier("members-sheet")
     }
 
@@ -141,11 +139,9 @@ struct ViewAgentButton: View {
             Image(systemName: Symbol.info.rawValue)
                 .sailSymbol(.s)
                 .foregroundStyle(Color(look.textTertiary))
-                .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                .contentShape(Rectangle())
+                .touchTarget()
         }
-        .buttonStyle(.plain)
-        .claimsTouch()
+        .buttonStyle(.dim)
         .tip(PeopleWords.viewAgent)
         .accessibilityLabel(PeopleWords.viewAgent)
         .accessibilityIdentifier("members-view-agent")
@@ -190,19 +186,14 @@ private struct PeopleSheetList: View {
     /// Whether the sheet still shows, and how it is let go: a sign-in's terminal is opened in its place.
     let still: StillShown
     let letGo: @MainActor () -> Void
-    /// The skeleton of the first read showed, so the roster that takes its place fades in.
-    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.agentSignIns) private var signIns
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if let roster {
-                    Group { listed(roster) }.transition(TouchLoader.arrival(arrived))
-                } else {
-                    TouchLoader(PeopleWords.skeleton, waitsOn: PeopleWords.waitingOn, said: PeopleWords.reading) { arrived = true }
-                }
+                Group { if let roster { listed(roster) } }
+                    .touchLoader(reading: roster == nil, rows: PeopleWords.skeleton, waitsOn: PeopleWords.waitingOn, said: PeopleWords.reading)
                 ForEach(Array(adds.enumerated()), id: \.element) { index, page in addRow(page, first: index == 0) }
             }
             .padding(.horizontal, PeopleMeasure.side)
@@ -210,6 +201,8 @@ private struct PeopleSheetList: View {
             .padding(.bottom, PeopleMeasure.side)
         }
         .background(Color(look.surface))
+        .haptic(.done, trigger: WritesStanding(resumes.map { ($0.key, $0.value) }), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(resumes.map { ($0.key, $0.value) }), when: WritesStanding.refused)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PeopleWords.title)
     }

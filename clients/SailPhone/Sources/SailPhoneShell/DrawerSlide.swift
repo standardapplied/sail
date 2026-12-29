@@ -56,15 +56,15 @@ struct DrawerSlide: Equatable {
     }
 }
 
-/// The drawer coming to rest: a critically damped spring from where it was let go, carrying the finger's speed, as `.smooth` of 0.28
-/// seconds moves. It never bounces: where the speed would carry it past its end, it stops at the end.
+/// The drawer coming to rest: a critically damped spring from where it was let go, carrying the finger's speed, its response the
+/// design's ``Look/Timing/drawer``, as the kit's settle. It never bounces: where the speed would carry it past its end, it stops at the end.
 struct DrawerSettle: Equatable {
     let from: Double
     /// Drawer widths a second, toward opening.
     let speed: Double
     let to: Double
 
-    static let response = 0.28
+    static let response = Look.Timing.drawer
     /// Close enough to the end to be there: under half a pixel of a 340 point drawer at 3x.
     static let near = 0.0005
 

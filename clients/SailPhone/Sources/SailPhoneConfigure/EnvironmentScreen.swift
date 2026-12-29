@@ -40,7 +40,7 @@ struct EnvironmentScreen: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .refreshable { session.store.open(environment: channel) }
+        .refreshable { await session.store.refresh(environment: channel) }
         .onAppear { session.store.open(environment: channel) }
         .onDisappear {
             if session.store.environment?.channel == channel { session.store.closeEnvironment() }

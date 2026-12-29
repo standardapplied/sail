@@ -70,15 +70,13 @@ struct SkillTextPage: View {
 
     var body: some View {
         Watching(session, .skills) { _ in
-            if let draft = drafts.keptOrMade(page, session: session, standing: standing()) {
-                SkillTextScreen(draft: draft, person: person)
-            } else {
-                VStack(spacing: 0) {
-                    ConfigureLoader(rows: 6, said: FoundationWords.reading(FoundationWords.skills))
-                    Spacer()
-                }
-                .background(Color(look.ground).ignoresSafeArea())
+            let draft = drafts.keptOrMade(page, session: session, standing: standing())
+            Group {
+                if let draft { SkillTextScreen(draft: draft, person: person) }
             }
+            .configureLoader(reading: draft == nil, rows: 6, said: FoundationWords.reading(FoundationWords.skills))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color(look.ground).ignoresSafeArea())
         }
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }

@@ -17,7 +17,6 @@ struct RegularShell<Screens: PhoneScreens>: View {
     /// The person brought the side column out over a page that had none beside it; it stays until a place is chosen.
     @State private var broughtOut = false
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -37,8 +36,8 @@ struct RegularShell<Screens: PhoneScreens>: View {
                     .allowsHitTesting(visible)
                     .accessibilityHidden(!visible)
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: pinned)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: broughtOut)
+            .settles(on: pinned)
+            .settles(on: broughtOut)
         }
         .onAppear {
             // The drawer a compact width had out is the side column's to bring out here, and is not out again on the way back.

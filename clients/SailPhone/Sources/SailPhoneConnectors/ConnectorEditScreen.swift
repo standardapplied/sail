@@ -87,11 +87,10 @@ struct ConnectorEditScreen: View {
     @ViewBuilder private func page(_ store: SessionStore) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let draft {
-                    form(draft, channels: store.me?.channels ?? [])
-                } else {
-                    ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.connectors))
+                Group {
+                    if let draft { form(draft, channels: store.me?.channels ?? []) }
                 }
+                .configureLoader(reading: draft == nil, rows: 3, said: FoundationWords.reading(FoundationWords.connectors))
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: draft?.refusal)
@@ -254,8 +253,11 @@ struct ConnectorEditScreen: View {
         switch answer {
         case let .success(connector)?:
             draft?.saved()
+            Haptic.play(.done)
             then(connector)
-        case let .failure(error)?: draft?.refused(error)
+        case let .failure(error)?:
+            draft?.refused(error)
+            Haptic.play(.refused)
         case nil: draft?.unsent()
         }
     }

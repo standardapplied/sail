@@ -395,6 +395,7 @@ import Testing
         #expect([Look.Timing.actionsOut, Look.Timing.tooltipIn, Look.Timing.tooltipOut, Look.Timing.menuIn, Look.Timing.menuOut, Look.Timing.submenuDelay, Look.Timing.submenuIn] == [0.08, 0.1, 0.06, 0.12, 0.08, 0.15, 0.1])
         #expect([Look.Timing.fold, Look.Timing.chevron, Look.Timing.panel, Look.Timing.drawer, Look.Timing.toastIn, Look.Timing.toastOut, Look.Timing.typeAhead] == [0.16, 0.12, 0.2, 0.22, 0.18, 0.12, 1])
         #expect(Look.Timing.slowSaid == 3 && Look.Ease.breathe == (0.45, 0, 0.55, 1))
+        #expect([Look.Timing.frame, Look.Timing.blink, Look.Timing.typingPause, Look.Timing.minute, Look.Timing.bellRest] == [1.0 / 60, 0.5, 0.25, 60, 1])
         #expect(Look.Ease.mechanical == (0.16, 1, 0.3, 1) && Look.Ease.menuScale == 0.97 && Look.Ease.tooltipTravel == 2 && Look.Ease.toastRise == 8)
     }
 

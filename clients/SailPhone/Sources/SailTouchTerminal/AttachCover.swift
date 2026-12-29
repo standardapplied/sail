@@ -25,7 +25,6 @@ struct AttachCover: View {
     @State private var gone: Bool
     @State private var opacity: Double
     @State private var began = Date()
-    @State private var breathing = false
 
     init(place: String, fonts: Result<TerminalFonts, any Error>, points: Double, ready: Bool, hushed: Bool = false) {
         self.place = place
@@ -60,7 +59,7 @@ struct AttachCover: View {
             first(grid).opacity(said.isEmpty ? 0 : 1)
             word(loader.waiting, grid).opacity(said.count > 1 ? 1 : 0)
         }
-        .animation(.linear(duration: Look.Timing.fade), value: said.count)
+        .fades(on: said.count)
         .padding(.leading, grid.left)
         .padding(.top, grid.top)
     }
@@ -78,7 +77,7 @@ struct AttachCover: View {
                 Rectangle().fill(ink)
                     .frame(width: grid.cell, height: grid.row)
                     .offset(x: Double(loader.connecting.count + typed) * grid.cell)
-                    .opacity(breathing ? Look.breath : 1)
+                    .breathes()
             }
         }
         .frame(height: grid.row)
@@ -107,10 +106,6 @@ struct AttachCover: View {
         gone = false
         opacity = 1
         began = Date()
-        breathing = false
-        if !reduceMotion {
-            withAnimation(.timingCurve(Look.Ease.breathe.x1, Look.Ease.breathe.y1, Look.Ease.breathe.x2, Look.Ease.breathe.y2, duration: Look.Timing.pulse / 2).repeatForever(autoreverses: true)) { breathing = true }
-        }
         while let seconds = loader.nextWait {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
@@ -125,7 +120,7 @@ struct AttachCover: View {
             gone = true
             opacity = 0
         case let .fade(seconds):
-            withAnimation(.linear(duration: seconds)) { opacity = 0 } completion: { gone = true }
+            TouchMotion.faded(seconds) { opacity = 0 } then: { gone = true }
         }
     }
 

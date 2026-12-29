@@ -35,6 +35,26 @@ private func retag(_ frame: inout [String: Any], _ tag: String) {
         bench.store.environment?.environment
     }
 
+    /// Held at a cursor, opening it again reads nothing: a pull reads it whatever is held, and returns as the read lands in place
+    /// of it, as it fails with what is held kept, and as the screen goes with the read unanswered, which is then held by nothing.
+    @Test func aPullReadsItAgainAndEndsAsItsReadLandsFailsOrItsScreenGoes() async throws {
+        let (bench, _) = try await opened()
+        let landing = Task { await bench.store.refresh(environment: environed) }
+        try await bench.asked("GET \(path)").answer(try Wire.answer("environment", seq: 20) { $0["tag"] = "pulled" })
+        await landing.value
+        #expect(held(bench)?.tag == "pulled" && bench.store.environment?.at == Cursor(20))
+        let failing = Task { await bench.store.refresh(environment: environed) }
+        try await bench.asked("GET \(path)").reply(.failure(.unreachable("gone")))
+        await failing.value
+        #expect(held(bench)?.tag == "pulled" && bench.store.failed[.environment(environed)] == nil, "held as it was, the pull's failure unsaid")
+        let left = Task { await bench.store.refresh(environment: environed) }
+        let unanswered = try await bench.asked("GET \(path)")
+        bench.store.closeEnvironment()
+        unanswered.answer(try Wire.answer("environment", seq: 30))
+        await left.value
+        #expect(bench.store.environment == nil && bench.store.pulls.isEmpty)
+    }
+
     @Test func itIsReadWhileItShowsKeptTrueByItsEventsOnceAndLetGo() async throws {
         let (bench, stream) = try await opened()
         #expect(held(bench)?.tag == "9774e4831b84" && bench.store.environment?.at == Cursor(12))

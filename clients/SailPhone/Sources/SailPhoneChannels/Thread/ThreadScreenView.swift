@@ -232,7 +232,7 @@ public struct ThreadScreenView: View {
                 boardWrite = nil
                 store.discard(task: thread)
             })
-            .transition(.opacity)
+            .arrives()
         }
     }
 
@@ -293,7 +293,7 @@ public struct ThreadScreenView: View {
             let head = ThreadHead(title: screen?.head?.title, subtitle: model.headSubtitle)
             if model.renames {
                 Button { renaming = true } label: { head }
-                    .buttonStyle(DimPress())
+                    .buttonStyle(.dim)
                     .accessibilityLabel(RenameWords.label(screen?.head?.title ?? ""))
                     .accessibilityValue(model.headSubtitle ?? "")
                     .accessibilityHint(RenameWords.hint)
@@ -437,7 +437,9 @@ private struct ThreadLack: View {
             if let again {
                 Button(Said.tryAgain, action: again)
                     .sailText(.labelStrong)
+                    .foregroundStyle(Color(look.text))
                     .frame(minHeight: Look.Size.bar)
+                    .buttonStyle(.dim)
             }
         }
         .padding(Look.Space.xxl)

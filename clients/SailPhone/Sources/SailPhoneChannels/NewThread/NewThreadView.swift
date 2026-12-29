@@ -87,6 +87,7 @@ public struct NewThreadView: View {
                     become(made)
                 }
                 .onChange(of: phase) { old, new in reload(from: old, to: new) }
+                .haptic(.refused, trigger: phase) { _, new in if case .failed = new { true } else { false } }
                 .onChange(of: model.membersRead, initial: true) { _, read in
                     guard read, let sends, !launched else { return }
                     launched = true
@@ -239,18 +240,16 @@ private struct NewThreadStatus: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        Group { said }.transition(.opacity)
+        Group { said }.arrives()
     }
 
     @ViewBuilder private var said: some View {
         switch phase {
         case .sending, .made:
-            HStack(spacing: Look.Space.s) {
-                ProgressView().controlSize(.mini).tint(Color(look.textSecondary))
-                Text(NewThreadWords.starting).sailText(.small).foregroundStyle(Color(look.textSecondary))
-            }
-            .frame(minHeight: Look.Size.bar)
-            .accessibilityElement(children: .combine)
+            TouchBusyLine(NewThreadWords.starting)
+                .sailText(.small)
+                .foregroundStyle(Color(look.textSecondary))
+                .frame(minHeight: Look.Size.bar)
         case let .failed(words, maybeTaken):
             VStack(spacing: Look.Space.xs) {
                 Text(words).sailText(.small).foregroundStyle(Color(look.error))
@@ -265,6 +264,7 @@ private struct NewThreadStatus: View {
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.text))
                     .frame(minHeight: Look.Size.bar)
+                    .buttonStyle(.dim)
                 }
             }
             .multilineTextAlignment(.center)

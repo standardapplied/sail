@@ -72,10 +72,10 @@ public struct ChatThreadView: View {
                     // Inside the composer's inset, so the conversation's bottom follows the line as it does the composer.
                     if let activity {
                         ActivityLineView(activity, open: actions.activity, parent: actions.parent)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            .arrives(.rise)
                     }
                 }
-                .animation(.easeOut(duration: Look.Timing.panel), value: activity == nil)
+                .enters(on: activity == nil, over: Look.Timing.panel)
                 .background(Color(look.ground))
                 .toastFloor()
             }

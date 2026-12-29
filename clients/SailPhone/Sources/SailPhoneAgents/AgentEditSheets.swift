@@ -140,9 +140,7 @@ struct AgentFieldSheet: View {
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
-        .fittedSheet(first: Look.Size.bar * 5)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: Look.Size.bar * 5))
         .onAppear {
             typed = launched ?? Self.shown(field, editor.values, locale: locale)
             focused = true

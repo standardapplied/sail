@@ -3,6 +3,7 @@ import SailDesign
 import SailRenderer
 import SailSurface
 import SailTerminal
+import SailTouchLook
 import SailVT
 import Synchronization
 import UIKit
@@ -68,7 +69,20 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             guard inert != oldValue else { return }
             if inert { _ = resignFirstResponder() }
             needFrame()
+            takeOwedKeys()
         }
+    }
+
+    /// The keyboard is owed (``TerminalHandle/showKeyboard()``): taken as soon as the view stands in a window with a session that
+    /// takes keys, once. However the keys come here (a tap of the person's too), nothing is owed any more: a keyboard they then put
+    /// down is not raised again uninvited.
+    var takesKeysOnceAble = false {
+        didSet { takeOwedKeys() }
+    }
+
+    private func takeOwedKeys() {
+        guard takesKeysOnceAble, window != nil, canBecomeFirstResponder else { return }
+        _ = becomeFirstResponder()
     }
 
     /// Whether the keys go here: the view is the first responder.
@@ -151,10 +165,12 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     private(set) var blinkWakeups = 0
     /// When the history last moved under a finger or its momentum.
     private var scrolledAt = -Double.infinity
+    /// Which of the program's bells are felt.
+    private var bell = BellRule()
     /// How long after the history moved a tap is still the finger stopping it, and opens no link.
     static let settle = 0.3
     /// Half a blink: the system's insertion point blinks a half second each way.
-    static let blinkPeriod = 0.5
+    static let blinkPeriod = Look.Timing.blink
     /// The period in use: a test holds the timer off with a long one and toggles by hand.
     var blinkPeriod = TerminalView.blinkPeriod
     /// How many drawables came back at a size the layer no longer had, and were asked for again.
@@ -270,6 +286,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             }
         })
         needFrame()
+        takeOwedKeys()
     }
 
     /// Stops drawing the session; the session itself is the caller's.
@@ -303,7 +320,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     private func handle(_ event: SessionEvent) {
         switch event {
         case let .screen(.clipboardWrite(text)): pasteboard.string = text
-        case .screen(.bell): UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .screen(.bell): if bell.rings(at: now(), shown: isShown) { Haptic.play(.bell) }
         default: break
         }
         onEvent(event)
@@ -318,6 +335,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         pacer.start(makeClock(self))
         setNeedsLayout()
         shownChanged()
+        takeOwedKeys()
     }
 
     override public var isHidden: Bool {
@@ -410,7 +428,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         pinched = 1
         guard size != fontPoints else { return }
         setFontSize(size)
-        UISelectionFeedbackGenerator().selectionChanged()
+        Haptic.play(.step)
         onFontSize(size)
     }
 
@@ -523,6 +541,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
 
     override public func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
+        takesKeysOnceAble = false
         focus(true)
         setNeedsLayout()
         return true
@@ -576,7 +595,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         switch press.state {
         case .began:
             anchor = cell
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptic.play(.step)
             _ = link.screen.select(.word(at: cell))
         case .changed:
             _ = anchor.map { link.screen.select(.words(from: $0, to: cell)) }

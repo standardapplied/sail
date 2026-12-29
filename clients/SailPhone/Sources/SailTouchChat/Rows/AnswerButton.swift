@@ -81,7 +81,7 @@ public struct AnswerButton: View {
             BusyLabel(title, busy: sending, saying: busy)
                 .frame(maxWidth: fills ? .infinity : nil)
         }
-        .buttonStyle(CardButtonStyle(kind: primary ? .primary : .quiet, look: look, outlined: !primary))
+        .buttonStyle(.card(primary ? .primary : .quiet, look: look, outlined: !primary))
     }
 }
 

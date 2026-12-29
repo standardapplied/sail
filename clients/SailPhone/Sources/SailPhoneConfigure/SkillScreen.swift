@@ -33,6 +33,8 @@ struct SkillScreen: View {
     @State private var leaving = false
     /// Their change as it stood when Replace was asked: confirmed against a newer one, it is asked again.
     @State private var askedOver: SkillValues?
+    /// The skeleton of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -66,6 +68,7 @@ struct SkillScreen: View {
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
         .easesSteps(on: draft?.form.notice)
+        .feels(ConfigureWrite(underWay: draft?.form.step == .saving, refused: draft?.form.refusal != nil))
         .onChange(of: draft?.form.notice != nil) { _, told in if told, launch.replaces { save() } }
         .onChange(of: draft?.form.step) { _, step in if step == .editing, leaving { landedLeaving() } }
         .modifier(SkillAsks(asked: $asked, draft: draft, act: act))
@@ -99,6 +102,7 @@ struct SkillScreen: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let draft {
                     SkillCards(draft: draft, store: store, open: openText, pick: pick, attach: { picking = true }, see: seeTheirs, useTheirs: { asked = .useTheirs })
+                        .transition(TouchLoader.arrival(arrived))
                 } else {
                     unread(store)
                 }
@@ -114,10 +118,11 @@ struct SkillScreen: View {
         if case let .open(id) = page {
             let model = SkillPageModel(id, read: store.foundations.skills, personal: store.foundations.personalSkills, now: Date())
             switch model.state {
-            case .reading, .shown: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.skills))
+            case .reading, .shown: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.skills)) { arrived = true }
             case let .failed(words, again):
                 ConfigureLack(title: FoundationWords.unread(FoundationWords.skills), words: words, retry: again ? { store.readFoundationsAgain() } : nil)
-            case .gone: ConfigureLack(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
+                    .transition(TouchLoader.arrival(arrived))
+            case .gone: ConfigureLack(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid).transition(TouchLoader.arrival(arrived))
             }
         }
     }
@@ -125,7 +130,7 @@ struct SkillScreen: View {
     @ToolbarContentBuilder private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(action: leave) {
-                if leaving { ProgressView().controlSize(.small) } else { BarSymbol.back.image }
+                BarSymbol.back.image.busy(leaving, side: TouchBusyMark.bar)
             }
             .disabled(leaving)
             .tip("Back")
@@ -217,7 +222,8 @@ struct SkillScreen: View {
         session.store.write(.attach(channel: channel.id), skill: draft.key)
     }
 
-    /// A write of this skill that landed: a delete takes the page away; an attach is said by a toast with Undo; a detach is let go.
+    /// A write of this skill that landed: a delete takes the page away; an attach is said by a toast with Undo; a detach is let go; one
+    /// of them refused is felt as its words appear.
     private func landed(_ write: SkillWrite?) {
         guard let write, !write.underWay, let draft else { return }
         switch (write.kind, write.outcome) {
@@ -225,11 +231,13 @@ struct SkillScreen: View {
             session.store.letGo(skillWrite: write.key)
             drafts.release(page)
             shell?.releaseUnsaved(watcher)
+            Haptic.play(.done)
             toasts?.show(SkillFormWords.deleted + " " + draft.form.base.name)
             dismiss()
         case let (.attach(channel), .done):
             session.store.letGo(skillWrite: write.key)
             let name = session.store.me?.channels.first { $0.id == channel }?.name ?? ""
+            Haptic.play(.done)
             toasts?.show(SkillFormWords.attached(name), action: SkillToastWords.undo) { [store = session.store, toasts] in
                 guard store.skillWrites[write.key]?.underWay != true else {
                     toasts?.show(SkillFormWords.cannotUndo)
@@ -243,6 +251,8 @@ struct SkillScreen: View {
             toasts?.show(SkillFormWords.alreadyAttachedPrefix + name)
         case (.detach, .done):
             session.store.letGo(skillWrite: write.key)
+        case (.delete, .failed), (.attach, .failed), (.detach, .failed):
+            Haptic.play(.refused)
         default:
             break
         }
@@ -378,7 +388,7 @@ private struct SkillMore: View {
                     .accessibilityIdentifier("skill-delete")
             }
         } label: {
-            if busy { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            BarSymbol.more.image.busy(busy, side: TouchBusyMark.bar)
         }
         .disabled(busy)
         .tip(SkillFormWords.more)

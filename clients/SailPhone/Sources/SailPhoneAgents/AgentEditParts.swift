@@ -18,7 +18,7 @@ enum AgentFieldAsk: String, Equatable, Sendable {
 }
 
 /// A row of a card of the edit page: its title, its value at its end in the quiet ink (cut before the title ever is), a chevron, the
-/// whole row the target; busy, a small spinner where the chevron stands.
+/// whole row the target; busy, the spinner where the chevron stands.
 struct AgentRow: View {
     let title: String
     let value: String?
@@ -36,9 +36,7 @@ struct AgentRow: View {
         Button(action: action) {
             ZStack(alignment: .trailing) {
                 TouchCardRow(title, value: value, opens: !busy, height: TouchCard.line)
-                if busy {
-                    ProgressView().controlSize(.mini).padding(.trailing, TouchCard.trail)
-                }
+                if busy { TouchBusyMark().padding(.trailing, TouchCard.trail) }
             }
         }
         .buttonStyle(.row(.card))
@@ -65,7 +63,7 @@ struct AgentTriggerRowView: View {
         Button(action: action) {
             ZStack(alignment: .trailing) {
                 TouchCardRow(line.title, detail: line.detail, opens: !row.busy) { TouchCardGlyph(Self.glyph(row.draft.kind)) }
-                if row.busy { ProgressView().controlSize(.mini).padding(.trailing, TouchCard.trail) }
+                if row.busy { TouchBusyMark().padding(.trailing, TouchCard.trail) }
             }
         }
         .buttonStyle(.row(.card))

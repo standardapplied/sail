@@ -66,32 +66,32 @@ private struct ChannelLine: View {
                     .frame(width: Look.Size.bar - Look.Space.m, height: Look.Size.bar)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .claimsTouch()
+            .buttonStyle(.dim)
             .accessibilityLabel(open ? PanelWords.hideThreads : PanelWords.showThreads)
             .accessibilityHint(name)
-            Button { panel.choose(id) } label: {
-                HStack(spacing: Look.Space.s) {
-                    Text(name)
-                        .sailText(needsYou || (unread && !open) ? .labelStrong : .label)
-                        .foregroundStyle(Color(look.text))
-                        .lineLimit(type.titleLines)
-                    if paused {
-                        Image(systemName: "pause.circle")
-                            .sailSymbol(.s)
-                            .foregroundStyle(Color(look.textTertiary))
-                            .accessibilityLabel("Agents paused")
-                    }
-                    Spacer(minLength: Look.Space.s)
-                    if needsYou { NeedsYouWords() }
+            HStack(spacing: Look.Space.s) {
+                Text(name)
+                    .sailText(needsYou || (unread && !open) ? .labelStrong : .label)
+                    .foregroundStyle(Color(look.text))
+                    .lineLimit(type.titleLines)
+                if paused {
+                    Image(systemName: "pause.circle")
+                        .sailSymbol(.s)
+                        .foregroundStyle(Color(look.textTertiary))
+                        .accessibilityLabel("Agents paused")
                 }
-                .padding(.trailing, Look.Space.m)
-                .frame(minHeight: Look.Size.bar)
-                .contentShape(Rectangle())
+                Spacer(minLength: Look.Space.s)
+                if needsYou { NeedsYouWords() }
             }
-            .buttonStyle(.plain)
+            .padding(.trailing, Look.Space.m)
+            .frame(minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
+            .opacity(pending ? Look.dim : 1)
+            .onTapGesture { choose() }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { choose() }
             .accessibilityValue(unread && !open && !needsYou ? NeedsYouWords.unread : "")
-            .disabled(pending)
         }
         .padding(.leading, Look.Space.xs)
         .rowPress(.inPlace, rest: selected ? .chosen : .bare, id: "side-channel-" + name, opens: !pending)
@@ -103,6 +103,11 @@ private struct ChannelLine: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("side-channel-" + name)
+    }
+
+    /// The row pressed: its channel chosen, unless it is still being made.
+    private func choose() {
+        if !pending { panel.choose(id) }
     }
 }
 
@@ -120,27 +125,28 @@ private struct ThreadLine: View {
         let mark = ThreadMark(facts)
         let strong = facts.row.new || mark == .needsYou
         HStack(spacing: 0) {
-            Button { panel.choose(facts.id) } label: {
-                HStack(alignment: .top, spacing: Look.Space.m) {
-                    ThreadMarkView(mark: mark).padding(.top, 14)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(facts.row.title)
-                            .sailText(strong ? .labelStrong : .label)
-                            .foregroundStyle(Color(strong ? look.text : look.textSecondary))
-                            .lineLimit(type.titleLines)
-                            .frame(minHeight: Look.Size.bar, alignment: .leading)
-                        if mark == .needsYou, type.isAccessibilitySize { NeedsYouWords().padding(.bottom, Look.Space.s) }
-                    }
-                    Spacer(minLength: Look.Space.s)
-                    if mark == .needsYou, !type.isAccessibilitySize { NeedsYouWords().frame(minHeight: Look.Size.bar) }
-                    if let letters = AgentTag.letters(facts.agent) { AgentTagView(letters: letters).frame(minHeight: Look.Size.bar) }
+            HStack(alignment: .top, spacing: Look.Space.m) {
+                ThreadMarkView(mark: mark).padding(.top, 14)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(facts.row.title)
+                        .sailText(strong ? .labelStrong : .label)
+                        .foregroundStyle(Color(strong ? look.text : look.textSecondary))
+                        .lineLimit(type.titleLines)
+                        .frame(minHeight: Look.Size.bar, alignment: .leading)
+                    if mark == .needsYou, type.isAccessibilitySize { NeedsYouWords().padding(.bottom, Look.Space.s) }
                 }
-                .padding(.leading, Measure.leading(level) - Look.Space.xs)
-                .padding(.trailing, facts.children > 0 ? 0 : Look.Space.m)
-                .frame(minHeight: Look.Size.bar)
-                .contentShape(Rectangle())
+                Spacer(minLength: Look.Space.s)
+                if mark == .needsYou, !type.isAccessibilitySize { NeedsYouWords().frame(minHeight: Look.Size.bar) }
+                if let letters = AgentTag.letters(facts.agent) { AgentTagView(letters: letters).frame(minHeight: Look.Size.bar) }
             }
-            .buttonStyle(.plain)
+            .padding(.leading, Measure.leading(level) - Look.Space.xs)
+            .padding(.trailing, facts.children > 0 ? 0 : Look.Space.m)
+            .frame(minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
+            .onTapGesture { panel.choose(facts.id) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { panel.choose(facts.id) }
             if facts.children > 0, level < ChannelsPanelModel.deepest { fold }
         }
         .rowPress(.inPlace, rest: selected ? .chosen : .bare, id: "side-thread-" + facts.row.title)
@@ -175,13 +181,12 @@ private struct ThreadLine: View {
                     .sailSymbol(.xs, weight: .medium)
                     .foregroundStyle(Color(look.textTertiary))
                     .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .enters(on: expanded, over: Look.Timing.chevron)
             }
             .padding(.horizontal, Look.Space.m)
-            .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-            .contentShape(Rectangle())
+            .touchTarget()
         }
-        .buttonStyle(.plain)
-        .claimsTouch()
+        .buttonStyle(.dim)
         .accessibilityLabel(expanded ? PanelWords.collapse : PanelWords.expand)
         .accessibilityValue(needsYouBelow ? "\(facts.children) sub-threads, \(NeedsYouWords.said)" : "\(facts.children) sub-threads")
     }
@@ -196,7 +201,9 @@ private struct NoteLine: View {
         let level = note.level ?? (note.id == ChannelsPanelModel.noticeID ? 0 : 1)
         Group {
             if note.loading {
-                Skeleton().accessibilityLabel(note.words)
+                TouchSkeletonRows(rows: [.words, .words, .words], pulses: true)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(note.words)
             } else if note.press != nil {
                 Button { panel.press(note) } label: { words }
                     .buttonStyle(.row(.inPlace))
@@ -224,23 +231,5 @@ private struct NoteLine: View {
         .frame(minHeight: Look.Size.bar)
         .contentShape(Rectangle())
         .accessibilityAddTraits(note.press == nil ? [] : .isButton)
-    }
-}
-
-/// What stands for a channel's threads while they are read: three bars, as quiet as the rows' own ink, and no words drawn.
-private struct Skeleton: View {
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Look.Space.m) {
-            ForEach([0.7, 0.5, 0.62], id: \.self) { share in
-                RoundedRectangle(cornerRadius: Look.Corner.mark)
-                    .fill(Color(look.fillWell))
-                    .frame(height: 10)
-                    .containerRelativeFrame(.horizontal) { width, _ in width * share * 0.6 }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.vertical, Look.Space.m)
     }
 }

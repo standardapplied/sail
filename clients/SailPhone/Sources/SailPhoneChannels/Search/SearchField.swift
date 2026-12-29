@@ -47,7 +47,7 @@ public struct SearchField: View {
                     .frame(width: height, height: height)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .glassEffect(.regular.interactive(), in: .circle)
             .tip(SearchWords.close)
             .accessibilityLabel(SearchWords.close)
@@ -119,7 +119,7 @@ struct SearchChip: View {
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .fixedSize()
         .accessibilityLabel(said)
         .accessibilityIdentifier(id)
@@ -147,7 +147,7 @@ struct SearchClear: View {
                 .frame(width: Look.Size.bar, height: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .tip(SearchWords.clearField)
         .accessibilityLabel(SearchWords.clearField)
         .accessibilityIdentifier("search-clear")
@@ -197,7 +197,7 @@ struct SearchScopes: View {
                 .frame(minHeight: Look.Size.bar)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("search-scope-" + scope.rawValue)
     }

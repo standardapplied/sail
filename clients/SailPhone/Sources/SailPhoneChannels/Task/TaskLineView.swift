@@ -70,7 +70,7 @@ struct TaskLineView: View {
                             .frame(width: Look.Size.bar, height: TaskLineMeasure.height)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.dim)
                     .tip("Dismiss")
                 }
                 .padding(.leading, Look.Space.m)

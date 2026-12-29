@@ -10,16 +10,22 @@ import UIKit.UIGestureRecognizerSubclass
 /// It only watches. Its recognizer never recognizes: it stays undecided while it follows the finger and fails once it lets go, so it
 /// never holds a touch from anything (the row's own tap, a scroll, a swipe action, a context menu, a drag, the drawer's edge pan), and
 /// nothing that might wait on it waits past the moment the finger leaves or travels.
+///
+/// One that `claims` is a control's own press (a button inside a row): the touch it follows is claimed (``TouchClaims``) from its
+/// landing to its letting go, so the row round it shows no press, and it is told down whatever is claimed.
 struct TouchDown: UIGestureRecognizerRepresentable {
+    var claims = false
     let touched: @MainActor (Bool) -> Void
 
     func makeUIGestureRecognizer(context _: Context) -> TouchDownRecognizer {
         let recognizer = TouchDownRecognizer()
+        recognizer.claims = claims
         recognizer.touched = touched
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: TouchDownRecognizer, context _: Context) {
+        recognizer.claims = claims
         recognizer.touched = touched
     }
 }
@@ -30,6 +36,7 @@ struct TouchDown: UIGestureRecognizerRepresentable {
 /// it, and the row is then not pressed.
 final class TouchDownRecognizer: UIGestureRecognizer {
     var touched: @MainActor (Bool) -> Void = { _ in }
+    var claims = false
     private var following = Following()
     /// Whether the row was last told the finger is down: it is told up exactly once for each down, however the touch ends.
     private var told = false
@@ -37,6 +44,13 @@ final class TouchDownRecognizer: UIGestureRecognizer {
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
         TouchWatch.dress(self)
+    }
+
+    /// Taken away with a finger still followed (its row remade under it) and never reset: its claim is given back all the same,
+    /// so no touch after it finds one left standing, and its row is told the finger is gone.
+    isolated deinit {
+        drop()
+        tell(false)
     }
 
     override func canPrevent(_: UIGestureRecognizer) -> Bool {
@@ -54,8 +68,9 @@ final class TouchDownRecognizer: UIGestureRecognizer {
         guard following.land(key, at: touch.location(in: nil), fingers: fingers, listMoving: TouchWatch.listMoving(under: touch)) else {
             return letGo()
         }
+        if claims { TouchClaims.claim(key) }
         DispatchQueue.main.async { [weak self] in
-            guard let self, following.followed == key, !TouchClaims.holds(key) else { return }
+            guard let self, following.followed == key, claims || !TouchClaims.holds(key) else { return }
             tell(true)
         }
     }
@@ -76,15 +91,20 @@ final class TouchDownRecognizer: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
-        _ = following.drop()
+        drop()
         tell(false)
     }
 
     /// Tells the row the finger is gone, once, and gives the touch up: whatever was followed or not, a row told down is told up.
     private func letGo() {
-        _ = following.drop()
+        drop()
         tell(false)
         state = .failed
+    }
+
+    /// Lets go of the touch followed, and gives back its claim where it made one.
+    private func drop() {
+        if let key = following.drop(), claims { TouchClaims.release(key) }
     }
 
     /// Tells the row where the finger stands, only when that changed.
@@ -113,6 +133,11 @@ final class TouchClaimRecognizer: UIGestureRecognizer {
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
         TouchWatch.dress(self)
+    }
+
+    /// Taken away with a finger still followed and never reset: its claim is given back all the same.
+    isolated deinit {
+        if let key = following.drop() { TouchClaims.release(key) }
     }
 
     override func canPrevent(_: UIGestureRecognizer) -> Bool {
@@ -204,7 +229,8 @@ enum TouchClaims {
 
 public extension View {
     /// Marks this as answering the finger itself inside a pressable row (``RowPress``): a touch that lands here presses this alone, and
-    /// the row shows no fill. The card's and the row's buttons claim their touches already.
+    /// the row shows no fill. Every kit press but a row's own claims its touch already (``FingerPress``); this is for what is no button
+    /// of the kit's: a menu's label, a field.
     func claimsTouch() -> some View {
         gesture(TouchClaim())
     }

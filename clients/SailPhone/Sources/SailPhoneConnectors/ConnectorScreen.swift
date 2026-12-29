@@ -73,13 +73,16 @@ struct ConnectorScreen: View {
     @ViewBuilder private func content(_ page: ConnectorPageModel, writing: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                switch page.state {
-                case .reading: ConfigureLoader(rows: 4, said: FoundationWords.reading(FoundationWords.connectors))
-                case let .failed(words, again):
-                    ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
-                case .gone: ConfigureLack(title: ConnectorWords.gone, words: ConnectorWords.goneSaid)
-                case .shown: shown(page, writing: writing)
+                Group {
+                    switch page.state {
+                    case .reading: EmptyView()
+                    case let .failed(words, again):
+                        ConfigureLack(title: FoundationWords.unread(FoundationWords.connectors), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
+                    case .gone: ConfigureLack(title: ConnectorWords.gone, words: ConnectorWords.goneSaid)
+                    case .shown: shown(page, writing: writing)
+                    }
                 }
+                .configureLoader(reading: page.state == .reading, rows: 4, said: FoundationWords.reading(FoundationWords.connectors))
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: page)
@@ -109,6 +112,7 @@ struct ConnectorScreen: View {
             Text(ConnectorWords.deleteSaid)
         }
         .onChange(of: page.state == .shown, initial: true) { _, shown in if shown { launched(page) } }
+        .feels(signIn.stage)
     }
 
     @ViewBuilder private func shown(_ page: ConnectorPageModel, writing: Bool) -> some View {
@@ -164,7 +168,7 @@ struct ConnectorScreen: View {
                 picking = row
             } label: {
                 label.overlay(alignment: .trailing) {
-                    if row.busy { ProgressView().controlSize(.small).padding(.trailing, TouchCard.trail + Look.Space.l) }
+                    if row.busy { TouchBusyMark().padding(.trailing, TouchCard.trail + Look.Space.l) }
                 }
             }
             .buttonStyle(.row(.card))
@@ -208,7 +212,7 @@ struct ConnectorScreen: View {
             Button(ConnectorWords.delete, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
                 .accessibilityIdentifier("connector-delete")
         } label: {
-            if writing, page.test != .testing, policyWrite == nil { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+            BarSymbol.more.image.busy(writing && page.test != .testing && policyWrite == nil, side: TouchBusyMark.bar)
         }
         .disabled(writing)
         .tip(ConnectorWords.more)
@@ -238,9 +242,11 @@ struct ConnectorScreen: View {
         policyWrite = ToolPolicyWrite(tool: tool, policy: policy)
         Task {
             let answer = await session.store.changeConnector(id, change, personal: connector.personal)
-            if case let .failure(error)? = answer {
+            switch answer {
+            case let .failure(error)?:
                 policyWrite?.refusal = ConnectorWords.refusal(error)
-            } else {
+                Haptic.play(.refused)
+            case .success?, nil:
                 policyWrite = nil
             }
         }
@@ -252,6 +258,11 @@ struct ConnectorScreen: View {
         Task {
             let answer = await session.store.testConnector(id, personal: connector.personal)
             test = answer.map(ConnectorTestState.landed) ?? .idle
+            switch test {
+            case .worked: Haptic.play(.done)
+            case .failed: Haptic.play(.refused)
+            case .idle, .testing: break
+            }
         }
     }
 
@@ -266,9 +277,12 @@ struct ConnectorScreen: View {
         Task {
             switch await session.store.deleteConnector(id, personal: connector.personal) {
             case .success?:
+                Haptic.play(.done)
                 toasts?.show("Deleted \(connector.name)")
                 dismiss()
-            case let .failure(error)?: deleteRefusal = ConnectorWords.refusal(error)
+            case let .failure(error)?:
+                deleteRefusal = ConnectorWords.refusal(error)
+                Haptic.play(.refused)
             case nil: break
             }
         }

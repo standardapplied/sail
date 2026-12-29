@@ -103,7 +103,7 @@ public struct ArtifactPreviewView: View {
             content(page, preview)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(page.step)
-                .transition(.opacity)
+                .arrives()
         }
         .easesSteps(on: page.step)
         .overlay(alignment: .top) {
@@ -127,6 +127,8 @@ public struct ArtifactPreviewView: View {
         }
         .onChange(of: session.store.artifactDeleted(artifact)) { _, deleted in if deleted { dismiss() } }
         .refusal(preview.refused) { id in session.store.letGoDelete(of: id) }
+        .haptic(.done, trigger: session.store.artifactDeleted(artifact)) { _, deleted in deleted }
+        .haptic(.refused, trigger: preview.refused) { _, refused in refused != nil }
         .confirmationDialog(ArtifactWords.deleteTitle, isPresented: $deleting, titleVisibility: .visible) {
             Button(ArtifactWords.delete, role: .destructive) { session.store.delete(artifact: artifact) }
         } message: {
@@ -360,8 +362,7 @@ struct ShareConfirmation: View {
         }
         .padding(Look.Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fittedSheet(first: ArtifactPreviewMeasure.confirmation)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: ArtifactPreviewMeasure.confirmation), grabber: false)
         .accessibilityIdentifier("artifact-share-confirmation")
     }
 }

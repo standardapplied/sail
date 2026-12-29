@@ -54,7 +54,7 @@ struct FoundationScreen: View {
                 }
             }
         }
-        .refreshable { session.store.readFoundationsAgain() }
+        .refreshable { await session.store.refreshFoundations() }
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }
         .accessibilityIdentifier("configure-page-" + page.rawValue)
@@ -171,7 +171,7 @@ struct FindField: View {
                         .frame(width: Look.Size.bar, height: Look.Size.bar)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .tip(FindFieldMeasure.clear)
                 .accessibilityLabel(FindFieldMeasure.clear)
                 .accessibilityIdentifier("configure-find-clear")

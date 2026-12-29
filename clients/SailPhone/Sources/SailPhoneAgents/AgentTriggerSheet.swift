@@ -57,6 +57,7 @@ struct AgentTriggerSheet: View {
                     .sailText(.label)
                     .foregroundStyle(Color(look.error))
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+                    .buttonStyle(.dim)
                     .accessibilityIdentifier("agent-trigger-delete")
             }
         }
@@ -64,9 +65,7 @@ struct AgentTriggerSheet: View {
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
         .easesSteps(on: draft)
-        .fittedSheet(first: Look.Size.bar * 9)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: Look.Size.bar * 9))
         .sheet(item: $nested) { which in nestedSheet(which) }
         .confirmationDialog(AgentFormWords.deleteTriggerAsk, isPresented: $asksDelete, titleVisibility: .visible) {
             Button(AgentFormWords.removeTrigger, role: .destructive) {
@@ -94,7 +93,7 @@ struct AgentTriggerSheet: View {
                         .background(on ? Color(look.surface) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

@@ -121,6 +121,8 @@ public final class ThreadFilesVisit {
     /// The changes ask under way and what of its answer has come.
     @ObservationIgnored private var changesAsked: Int32?
     @ObservationIgnored private var changesHeard: [FileChangeList] = []
+    /// The pulls waiting for the changes ask under way to end (``changesRefreshed()``).
+    @ObservationIgnored private var changesPulls: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var nextChanges: Int32 = ThreadFilesVisit.changesIDs
     /// The reads under way, by their ids, and the next id a read takes.
     @ObservationIgnored private var reads: [Int32: FileRead] = [:]
@@ -279,6 +281,7 @@ public final class ThreadFilesVisit {
         tree.disconnected()
         changesAsked = nil
         changesHeard = []
+        changesSettled()
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
         unsent = []
@@ -316,6 +319,7 @@ public final class ThreadFilesVisit {
         tree.disconnected()
         changesAsked = nil
         changesHeard = []
+        changesSettled()
         for read in reads.values { read.ended(FileReadWords.lost) }
         reads = [:]
         unsent = []
@@ -336,6 +340,7 @@ public final class ThreadFilesVisit {
             if id == changesAsked {
                 changesAsked = nil
                 changes = .failed(message)
+                changesSettled()
             } else if let read = reads.removeValue(forKey: id) {
                 read.refused(message)
             } else {
@@ -372,6 +377,23 @@ public final class ThreadFilesVisit {
         changesAsked = nil
         changes = ChangedFile.listed(changesHeard, under: tree.root, home: tree.home)
         changesHeard = []
+        changesSettled()
+    }
+
+    /// Pull to refresh on what changed: asks the host again (``refreshChanges()``) and returns once the ask under way has ended:
+    /// its list heard whole, refused, or let go as the connection dropped, was ended or the visit closed. At once where nothing
+    /// is asked (the connection is not admitted).
+    public func changesRefreshed() async {
+        askChanges()
+        guard changesAsked != nil else { return }
+        await withCheckedContinuation { changesPulls.append($0) }
+    }
+
+    /// No changes ask is under way any more: every pull that waited for it returns, once.
+    private func changesSettled() {
+        let waiting = changesPulls
+        changesPulls = []
+        for pull in waiting { pull.resume() }
     }
 
     // MARK: Folders

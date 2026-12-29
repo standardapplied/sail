@@ -43,8 +43,6 @@ struct ThreadActivitySheet: View {
             }
             .onChange(of: facts == nil) { _, gone in if gone { dismiss() } }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(detent: $detent)
     }
 }

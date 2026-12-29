@@ -296,4 +296,16 @@ import Testing
         #expect(added.status == .known(.added) && added.additions == 5)
         #expect(throws: SailError.self) { _ = try Endpoint<DocumentDiff>.documentDiff(thread: DemoComputer.thread, path: "x").decode(DemoDiffs.answer(path + "app/src/billing/quote.ts")) }
     }
+
+    @Test func filesWaitUnderTheMarkOnlyWhileTheSandboxStartsWithNothingRefusedAndFindOnlyOnWords() {
+        func computer(_ state: ChannelThread.Computer.State) -> ChannelThread.Computer {
+            ChannelThread.Computer(kind: .known(.workspace), state: .known(state), since: nil)
+        }
+        #expect(NotRunning.starts(computer(.starting), facts: nil))
+        #expect(NotRunning.starts(computer(.stopped), facts: ThreadComputerFacts(state: .stopped, start: .underWay)))
+        #expect(!NotRunning.starts(computer(.stopped), facts: ThreadComputerFacts(state: .stopped)))
+        #expect(!NotRunning.starts(computer(.starting), facts: ThreadComputerFacts(state: .starting, start: .refused("No machine has room."))), "its words stay on the page")
+        #expect(!NotRunning.starts(computer(.starting), facts: ThreadComputerFacts(state: .starting, start: .unconfirmed("Not known."))))
+        #expect(FilesScreen.finds("Look") && FilesScreen.finds(" a ") && !FilesScreen.finds("") && !FilesScreen.finds("   "))
+    }
 }

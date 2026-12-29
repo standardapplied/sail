@@ -45,15 +45,18 @@ struct RunnerScreen: View {
     @ViewBuilder private func content(_ page: RunnerPageModel) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                switch page.state {
-                case .reading: ConfigureLoader(rows: 3, said: FoundationWords.reading(FoundationWords.machines))
-                case let .failed(words, again):
-                    ConfigureLack(title: FoundationWords.unread(FoundationWords.machines), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
-                case .gone:
-                    ConfigureLack(title: ConnectorWords.machineGone, words: ConnectorWords.machineGoneSaid)
-                    if let refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("runner-revoke-refused") }
-                case .shown: shown(page)
+                Group {
+                    switch page.state {
+                    case .reading: EmptyView()
+                    case let .failed(words, again):
+                        ConfigureLack(title: FoundationWords.unread(FoundationWords.machines), words: words, retry: again ? { session.store.readFoundationsAgain() } : nil)
+                    case .gone:
+                        ConfigureLack(title: ConnectorWords.machineGone, words: ConnectorWords.machineGoneSaid)
+                        if let refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("runner-revoke-refused") }
+                    case .shown: shown(page)
+                    }
                 }
+                .configureLoader(reading: page.state == .reading, rows: 3, said: FoundationWords.reading(FoundationWords.machines))
             }
             .padding(.bottom, Look.Space.xxl)
         }
@@ -84,7 +87,7 @@ struct RunnerScreen: View {
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 Button { asksRevoke = true } label: {
                     TouchCardRow(page.revoking ? ConnectorWords.revoking : ConnectorWords.revoke, tone: .destructive)
-                        .overlay(alignment: .trailing) { if page.revoking { ProgressView().controlSize(.small).padding(.trailing, TouchCard.trail) } }
+                        .overlay(alignment: .trailing) { if page.revoking { TouchBusyMark().padding(.trailing, TouchCard.trail) } }
                 }
                 .buttonStyle(.row(.card))
                 .disabled(page.revoking)
@@ -102,9 +105,12 @@ struct RunnerScreen: View {
         Task {
             switch await session.store.revokeRunner(id) {
             case .success?:
+                Haptic.play(.done)
                 toasts?.show("Revoked \(name)")
                 dismiss()
-            case let .failure(error)?: refusal = ConnectorWords.refusal(error)
+            case let .failure(error)?:
+                refusal = ConnectorWords.refusal(error)
+                Haptic.play(.refused)
             case nil: break
             }
         }

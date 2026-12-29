@@ -35,13 +35,14 @@ struct OAuthAppScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let unread = draft.unread {
-                    ConfigureLack(title: ConnectorWords.oauthApp, words: unread, retry: { Task { await read() } })
-                } else if draft.step == .reading {
-                    ConfigureLoader(rows: 3, said: FoundationWords.reading(ConnectorWords.oauthApp))
-                } else {
-                    form
+                Group {
+                    if let unread = draft.unread {
+                        ConfigureLack(title: ConnectorWords.oauthApp, words: unread, retry: { Task { await read() } })
+                    } else {
+                        form
+                    }
                 }
+                .configureLoader(reading: draft.unread == nil && draft.step == .reading, rows: 3, said: FoundationWords.reading(ConnectorWords.oauthApp))
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: draft.refusal)
@@ -98,7 +99,7 @@ struct OAuthAppScreen: View {
                     Button(ConnectorWords.deleteApp, systemImage: Symbol.trash.rawValue, role: .destructive) { asksDelete = true }
                         .accessibilityIdentifier("oauth-app-delete")
                 } label: {
-                    if draft.step == .deleting { ProgressView().controlSize(.small) } else { BarSymbol.more.image }
+                    BarSymbol.more.image.busy(draft.step == .deleting, side: TouchBusyMark.bar)
                 }
                 .disabled(draft.step != .editing)
                 .tip(ConnectorWords.more)
@@ -122,14 +123,26 @@ struct OAuthAppScreen: View {
     private func save() {
         guard let change = draft.save() else { return }
         Task {
-            if let answer = await session.store.setOAuthApp(provider, change) { draft.saved(answer) } else { draft.unsent() }
+            guard let answer = await session.store.setOAuthApp(provider, change) else { return draft.unsent() }
+            draft.saved(answer)
+            Haptic.play(Self.feel(answer))
         }
     }
 
     private func delete() {
         guard draft.delete() else { return }
         Task {
-            if let answer = await session.store.deleteOAuthApp(provider) { draft.deleted(answer) } else { draft.unsent() }
+            guard let answer = await session.store.deleteOAuthApp(provider) else { return draft.unsent() }
+            draft.deleted(answer)
+            Haptic.play(Self.feel(answer))
+        }
+    }
+
+    /// How an answered write is felt: done where the server took it, refused as its words appear.
+    private static func feel(_ answer: Result<some Sendable, SailError>) -> Haptic {
+        switch answer {
+        case .success: .done
+        case .failure: .refused
         }
     }
 

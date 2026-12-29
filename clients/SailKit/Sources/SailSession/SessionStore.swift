@@ -419,6 +419,9 @@ public final class SessionStore {
     public internal(set) var runnerWrites: Set<String> = []
     /// The pulls to refresh waiting for an agents' read that goes after them, by how many had gone when each asked.
     var agentsRefreshes: [(after: Int, done: CheckedContinuation<Void, Never>)] = []
+    /// The pulls to refresh waiting for the read each asked, by the number each was given (``pulled(until:_:)``), and how many were.
+    var pulls: [Int: Pull] = [:]
+    var pullsMade = 0
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
@@ -761,11 +764,12 @@ public final class SessionStore {
     /// `still` no longer holds; then applies to it the events heard while it was asked. A read of a `scope` (and of the page after
     /// `page`) already being asked is not asked twice; its hold is let go exactly once, as its answer or its failure comes and before
     /// either is told, so a read of the same scope that the telling starts holds it in turn. Its failure is kept for the screen to
-    /// say, or given to `failure`, which leaves the scope's as it was.
+    /// say, or given to `failure`, which leaves the scope's as it was. `ended` is told once a read that was asked is over, however
+    /// it ended: placed, failed, or let go unheld (the store moved on, `still` no longer holds, the error ended the store).
     func fetch<Answer>(
         _ scope: Scope?, page: String? = nil, failure: (@MainActor (SailError) -> Void)? = nil,
         _ read: @escaping @MainActor () async throws(SailError) -> (Answer, Cursor),
-        still: @escaping @MainActor () -> Bool, _ place: @escaping @MainActor (Answer, Cursor) -> Void
+        still: @escaping @MainActor () -> Bool, ended: (@MainActor () -> Void)? = nil, _ place: @escaping @MainActor (Answer, Cursor) -> Void
     ) {
         guard asks else { return }
         let asked = generation
@@ -779,6 +783,7 @@ public final class SessionStore {
             defer {
                 reading -= 1
                 if reading == 0 { kept = [] }
+                ended?()
             }
             let result: Result<(Answer, Cursor), SailError>
             do throws(SailError) {
@@ -809,6 +814,7 @@ public final class SessionStore {
     /// place of another starts its cursors again lower); and why the open thread's sandbox failed, unless that was read.
     func moveOn() {
         generation += 1
+        letGoPulls()
         inboxOpenAt = nil
         runningAt = nil
         board?.joinedAt = nil

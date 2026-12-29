@@ -18,6 +18,8 @@ public struct ArtifactsScreenView: View {
     @State private var deleting: ArtifactRow?
     /// The page's hold of the thread's list, taken while it shows (``PairedHold``).
     @State private var hold: PairedHold<String>?
+    /// The loader of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -33,7 +35,13 @@ public struct ArtifactsScreenView: View {
 
     public var body: some View {
         Watching(session, [.artifacts, .connection]) { store in
-            content(store.artifactsScreen(thread: key))
+            let screen = store.artifactsScreen(thread: key)
+            let deletes = WritesStanding(
+                busy: Set(screen.rows?.filter(\.deleting).map(\.id) ?? []), refused: Set([screen.refused?.artifact].compactMap(\.self)), held: screen.rows != nil
+            )
+            content(screen)
+                .haptic(.done, trigger: deletes, when: WritesStanding.took)
+                .haptic(.refused, trigger: deletes, when: WritesStanding.refused)
         }
         .background(Color(look.ground))
         .barTitle(ArtifactWords.title)
@@ -61,16 +69,19 @@ public struct ArtifactsScreenView: View {
         switch (screen.rows, screen.failed) {
         case (nil, let error?):
             ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { session.store.retry(.artifacts(key)) } : nil)
+                .transition(TouchLoader.arrival(arrived))
         case (nil, nil):
-            TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: "Waiting for the server", said: "Loading artifacts")
+            TouchLoader(Array(repeating: .page(glyph: true), count: 5), waitsOn: "Waiting for the server", said: "Loading artifacts") { arrived = true }
                 .padding(.horizontal, Look.Space.xl)
                 .padding(.top, Look.Space.s)
                 .frame(maxHeight: .infinity, alignment: .top)
         case let (rows?, _) where rows.isEmpty && !screen.more:
             ArtifactLack(title: ArtifactWords.none, words: ArtifactWords.noneWords, again: nil)
+                .transition(TouchLoader.arrival(arrived))
         case let (rows?, failed):
             list(rows, more: screen.more, next: screen.next, failed: failed)
                 .refusal(screen.refused) { id in session.store.letGoDelete(of: id) }
+                .transition(TouchLoader.arrival(arrived))
         }
     }
 
@@ -101,7 +112,7 @@ public struct ArtifactsScreenView: View {
             }
             .padding(.vertical, Look.Space.s)
         }
-        .refreshable { session.store.retry(.artifacts(key)) }
+        .refreshable { await session.store.refreshArtifacts(of: key) }
     }
 
     @ViewBuilder

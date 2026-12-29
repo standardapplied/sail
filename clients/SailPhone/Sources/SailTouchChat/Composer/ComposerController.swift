@@ -131,6 +131,12 @@ final class ComposerController: NSObject, UITextViewDelegate {
         textView.becomeFirstResponder()
     }
 
+    /// Takes the keyboard as soon as the field can: at once where it stands in a window, else as it is put in one (a sheet, a page
+    /// still on its way to the screen). Nothing waits on a clock.
+    func focusOnceShown() {
+        textView.takesKeysOnceShown = true
+    }
+
     func unfocus() {
         textView.resignFirstResponder()
     }
@@ -436,8 +442,8 @@ final class ComposerController: NSObject, UITextViewDelegate {
         let fitted = metrics.fit(used)
         textView.isScrollEnabled = fitted.scrolls
         guard abs(fitted.height - height) > 0.5 else { return }
-        if animated, !UIAccessibility.isReduceMotionEnabled {
-            withAnimation(.smooth(duration: 0.25)) { height = fitted.height }
+        if animated {
+            TouchMotion.moved(Look.Timing.panel, reduced: UIAccessibility.isReduceMotionEnabled) { height = fitted.height }
         } else {
             height = fitted.height
         }

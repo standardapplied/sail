@@ -226,7 +226,7 @@ struct NewSessionSheet: View {
             .barTitle("New terminal on")
             .toolbar { SheetClose("Cancel") { dismiss() } }
         }
-        .presentationDetents([.medium, .large])
+        .sailSheet(.tall)
         .sailLook()
     }
 }

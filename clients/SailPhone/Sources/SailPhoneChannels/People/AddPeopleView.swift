@@ -26,6 +26,7 @@ struct AddPeopleView: View {
 
     var body: some View {
         Watching(session, [.threads, .connection]) { store in
+            let writes = WritesStanding(adding.map { ($0.key, store.outcome(of: $0.value)) })
             PeoplePage {
                 SheetSectionHead(PeopleWords.people)
                 switch store.addable(to: channel) {
@@ -44,6 +45,8 @@ struct AddPeopleView: View {
                     TouchLoader(Array(PeopleWords.skeleton.dropFirst()), waitsOn: PeopleWords.waitingOn, said: PeopleWords.reading) { arrived = true }
                 }
             }
+            .haptic(.done, trigger: writes, when: WritesStanding.took)
+            .haptic(.refused, trigger: writes, when: WritesStanding.refused)
         }
         .task(id: channel) { store.readCandidates(of: channel) }
         .onDisappear { store.closeCandidates() }

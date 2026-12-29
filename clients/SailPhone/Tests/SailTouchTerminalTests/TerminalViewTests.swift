@@ -63,6 +63,26 @@ import UIKit
         #expect(bench.view.grid == full && bench.view.drawableSizeSets == sets)
     }
 
+    @Test func aKeyboardAskedForEarlyIsTakenAsSoonAsTheViewStandsInAWindowWithASession() throws {
+        let bench = try TerminalBench()
+        bench.view.takesKeysOnceAble = true
+        bench.show(CGSize(width: 390, height: 600))
+        #expect(!bench.view.isFirstResponder, "it has no session to type into yet")
+        bench.view.attach(bench.link)
+        #expect(bench.view.isFirstResponder && !bench.view.takesKeysOnceAble)
+        _ = bench.view.resignFirstResponder()
+        bench.view.attach(bench.link)
+        #expect(!bench.view.isFirstResponder, "the keyboard is owed once")
+    }
+
+    @Test func aBellIsFeltOnlyOnScreenAndNoCloserThanItsRestToTheLastFelt() {
+        var bell = BellRule()
+        let rest = Look.Timing.bellRest
+        let felt = [(10.0, false), (10, true), (10.4, true), (10 + rest - 0.01, true), (10 + rest, true), (11.5, false), (12, true)].map { bell.rings(at: $0.0, shown: $0.1) }
+        #expect(felt == [false, true, false, false, true, false, true], "none behind another page; one on screen; a program ringing over and over, once in a rest")
+        #expect(bell.felt == 12, "one not felt does not push the next away")
+    }
+
     /// The system saying where the keyboard will end is what fits the grid: the view lays itself out for it, with the keys; and a
     /// keyboard up for another view (a composer elsewhere, while this terminal is kept) covers none of this one's cells.
     @Test func theKeyboardSayingWhereItEndsFitsTheGridOnlyWhileTheViewHasTheKeys() throws {

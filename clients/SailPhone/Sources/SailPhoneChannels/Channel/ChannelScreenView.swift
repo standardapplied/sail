@@ -87,7 +87,6 @@ public struct ChannelScreenView: View {
     @State private var day = DayTurn.today()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
@@ -174,7 +173,7 @@ public struct ChannelScreenView: View {
     private var bar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Button { menu = true } label: { ChannelHead(name: channel.name, view: shown == .board ? TaskWords.board : ChannelPageWords.threads) }
-                .buttonStyle(DimPress())
+                .buttonStyle(.dim)
                 .accessibilityLabel("# " + channel.name)
                 .accessibilityValue(shown == .board ? TaskWords.board : ChannelPageWords.threads)
                 .accessibilityHint("Shows the channel’s menu")
@@ -284,10 +283,10 @@ public struct ChannelScreenView: View {
             }
             .padding(.bottom, Look.Space.xl)
             .scrollTargetLayout()
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: items)
+            .easesSteps(on: ListPlaces(folds: [earlierOpen], rows: items.map(\.id)))
         }
         .scrollPosition(id: $anchor, anchor: .top)
-        .refreshable { session.store.retry(.channel(channel.id)) }
+        .refreshable { await session.store.refresh(channel: channel.id) }
     }
 
     @ViewBuilder
@@ -333,15 +332,8 @@ public struct ChannelScreenView: View {
             Text(title).sailTitle(.heading).foregroundStyle(Color(look.text))
             Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
             if let action {
-                Button(action: perform) {
-                    Text(action)
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.onInverse))
-                        .padding(.horizontal, Look.Space.l)
-                        .frame(minHeight: Look.Size.bar)
-                        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-                }
-                .buttonStyle(.plain)
+                Button(action, action: perform)
+                    .buttonStyle(.card(.primary, look: look, page: true))
             }
         }
         .padding(Look.Space.xxl)

@@ -235,7 +235,7 @@ struct SearchRecentHead: View {
                     .frame(minHeight: Look.Size.bar, alignment: .bottom)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .accessibilityLabel(SearchWords.clearSaid)
             .accessibilityIdentifier("search-recents-clear")
         }

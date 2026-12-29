@@ -124,9 +124,7 @@ struct TaskPicker: View {
         }
         .onChange(of: outcome) { _, now in if sent, now == nil { dismiss() } }
         .onChange(of: allowed.contains(edit)) { _, still in if !still { dismiss() } }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.tall)
         .accessibilityIdentifier("task-picker")
     }
 

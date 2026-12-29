@@ -87,7 +87,8 @@ struct ConfigureSymbol: View {
 }
 
 /// The first read's wait: skeleton rows of the page's shape after the design's delay, the words of what it waits on after three
-/// seconds.
+/// seconds. A page takes it with its content (``SwiftUI/View/configureLoader(reading:rows:said:)``), which fades in where it showed;
+/// one whose wait holds more than the loader tells the content itself (`shown`, ``TouchLoader/arrival(_:)``).
 public struct ConfigureLoader: View {
     let rows: Int
     let said: String
@@ -100,9 +101,52 @@ public struct ConfigureLoader: View {
     }
 
     public var body: some View {
-        TouchLoader(Array(repeating: .page(glyph: true), count: rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
-            .padding(.horizontal, ConfigureMeasure.inset)
-            .padding(.top, Look.Space.s)
+        TouchLoader(Self.rows(rows), waitsOn: FoundationWords.waitingOn, said: said, shown: shown)
+            .padding(Self.inset)
+    }
+
+    /// A page's rows as its loader draws them, `count` of them.
+    static func rows(_ count: Int) -> [SkeletonRow] {
+        Array(repeating: .page(glyph: true), count: count)
+    }
+
+    /// Where the loader stands in a page: at its rows' inset, a little under what is over it.
+    static let inset = EdgeInsets(top: Look.Space.s, leading: ConfigureMeasure.inset, bottom: 0, trailing: ConfigureMeasure.inset)
+}
+
+/// How a write a page sent stands, for its haptics (DESIGN-SYSTEM.md section 3.7, Haptics): on its way, and whether the server's
+/// refusal of the last one is on the page.
+public struct ConfigureWrite: Equatable, Sendable {
+    let underWay: Bool
+    let refused: Bool
+
+    public init(underWay: Bool, refused: Bool) {
+        self.underWay = underWay
+        self.refused = refused
+    }
+
+    /// A write ended and the server took it.
+    static func took(_ old: ConfigureWrite, _ new: ConfigureWrite) -> Bool {
+        old.underWay && !new.underWay && !new.refused
+    }
+
+    /// A write ended refused: its words are on the page now.
+    static func refused(_ old: ConfigureWrite, _ new: ConfigureWrite) -> Bool {
+        old.underWay && !new.underWay && new.refused
+    }
+}
+
+public extension View {
+    /// A page's write as it is felt: done as the server takes it, refused as its words appear.
+    func feels(_ write: ConfigureWrite) -> some View {
+        haptic(.done, trigger: write, when: ConfigureWrite.took).haptic(.refused, trigger: write, when: ConfigureWrite.refused)
+    }
+
+    /// This content with its first read's wait: while `reading`, the page's loader (``ConfigureLoader``) of `rows` rows stands in its
+    /// place; once read, this arrives by the design's cross-fade where the loader showed, and at once where the read was fast. What a
+    /// page whose loader and content are one place asks, so none keeps a flag or names a transition.
+    func configureLoader(reading: Bool, rows: Int, said: String) -> some View {
+        touchLoader(reading: reading, rows: ConfigureLoader.rows(rows), waitsOn: FoundationWords.waitingOn, said: said, inset: ConfigureLoader.inset)
     }
 }
 

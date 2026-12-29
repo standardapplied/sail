@@ -19,7 +19,7 @@ struct QuietLink: View {
                 .frame(minWidth: WelcomeMeasure.target, minHeight: WelcomeMeasure.target)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .fixedSize()
         .disabled(disabled)
     }

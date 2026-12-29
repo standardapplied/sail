@@ -92,7 +92,7 @@ private struct SearchTile: View {
             .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
             .contentShape(TouchTile.shape)
         }
-        .buttonStyle(TouchTilePress())
+        .buttonStyle(.tile)
         .accessibilityLabel(SearchWords.name(kind))
         .accessibilityHint(SearchWords.narrows(kind))
         .accessibilityIdentifier("search-tile-" + kind.rawValue)

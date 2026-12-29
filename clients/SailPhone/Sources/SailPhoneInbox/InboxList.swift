@@ -4,7 +4,7 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// The list of the Inbox: its tabs, then what the chosen list shows: skeleton rows while it is read, its rows under their heads, one
+/// The list of the Inbox: its tabs, then what the chosen list shows: the kit's loader while it is read, its rows under their heads, one
 /// line and a button where it is empty or could not be read.
 struct InboxList: View {
     let feed: InboxFeed
@@ -18,18 +18,27 @@ struct InboxList: View {
             InboxTabs(chosen: panel.tab) { feed.choose($0) }
             content
         }
-        .sensoryFeedback(.success, trigger: feed.acted)
-        .sensoryFeedback(.error, trigger: refused) { old, new in new > old }
+        .haptic(.done, trigger: feed.done)
+        .haptic(.refused, trigger: refused) { old, new in new > old }
     }
 
     private var refused: Int {
         panel.rows.filter { if case .refused? = $0.outcome { true } else { false } }.count
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        read
+            .touchLoader(reading: panel.shows == .reading, rows: Self.skeleton, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The rows the list's first read stands as: four of its own.
+    private static let skeleton = [TouchSkeletonRow](repeating: .inbox, count: 4)
+
+    @ViewBuilder private var read: some View {
         switch panel.shows {
         case .reading:
-            SkeletonRows()
+            EmptyView()
         case .empty:
             Quiet(title: panel.tab.empty.title, words: panel.tab.empty.body)
         case let .failed(error):
@@ -41,7 +50,7 @@ struct InboxList: View {
 
     private func rows(more: Bool, failed: SailError?) -> some View {
         List {
-            ForEach(Array(panel.sections.enumerated()), id: \.offset) { _, section in
+            ForEach(panel.sections, id: \.head) { section in
                 let look = InboxSectionLook(section, more: more)
                 Section {
                     ForEach(look.rows, id: \.id) { row in line(row) }
@@ -146,8 +155,8 @@ private struct Foot: View {
         VStack(spacing: Look.Space.xs) {
             if let words { Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
             if let action {
-                Button(action: perform) { Text(action).sailText(.label).frame(minHeight: 44) }
-                    .buttonStyle(.borderless)
+                Button(action: perform) { Text(action).sailText(.label).foregroundStyle(Color(look.text)).frame(minHeight: 44) }
+                    .buttonStyle(.dim)
                     .accessibilityIdentifier("inbox.foot")
             }
         }
@@ -170,11 +179,8 @@ private struct Quiet: View {
             Text(title).sailTitle(.title).foregroundStyle(Color(look.text)).multilineTextAlignment(.center)
             if let words { Text(words).sailText(.body).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center) }
             if let action {
-                Button(action: perform) {
-                    Text(action).sailText(.labelStrong).padding(.horizontal, Look.Space.l).frame(minHeight: 44)
-                }
-                .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-                .buttonStyle(.plain)
+                Button(action, action: perform)
+                    .buttonStyle(.card(.secondary, look: look, outlined: true, page: true))
                 .padding(.top, Look.Space.s)
                 .accessibilityIdentifier("inbox.tryAgain")
             }
@@ -183,37 +189,5 @@ private struct Quiet: View {
         .frame(maxWidth: Look.readableWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
-    }
-}
-
-/// What stands in the rows' place while the list is read: four rows' shapes, breathing, still under Reduce Motion.
-private struct SkeletonRows: View {
-    @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(0 ..< 4, id: \.self) { index in
-                HStack(alignment: .top, spacing: Look.Space.m) {
-                    Circle().frame(width: 20, height: 20)
-                    VStack(alignment: .leading, spacing: Look.Space.s) {
-                        Capsule().frame(width: 120 + Double(index % 2) * 60, height: 12)
-                        Capsule().frame(maxWidth: 220 - Double(index) * 16, minHeight: 10, maxHeight: 10)
-                    }
-                    Spacer()
-                    Capsule().frame(width: 34, height: 10)
-                }
-                .foregroundStyle(Color(look.fillWellStrong))
-                .padding(.horizontal, Look.Space.l)
-                .padding(.vertical, Look.Space.l)
-            }
-            Spacer(minLength: 0)
-        }
-        .opacity(dim ? Look.dim : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(PanelWords.loading)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: dim)
-        .onAppear { dim = true }
     }
 }

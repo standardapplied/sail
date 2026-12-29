@@ -41,7 +41,6 @@ struct EarlierRow: View, Equatable {
     let open: Bool
     let toggle: () -> Void
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
 
     var body: some View {
@@ -50,7 +49,7 @@ struct EarlierRow: View, Equatable {
                 Image(systemName: Symbol.chevronTrailing.rawValue)
                     .sailSymbol(.s, weight: .medium)
                     .rotationEffect(.degrees(open ? 90 : 0))
-                    .animation(reduceMotion ? nil : .easeOut(duration: Look.Timing.chevron), value: open)
+                    .enters(on: open, over: Look.Timing.chevron)
                     .frame(width: slot)
                 HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
                     Text("Earlier").sailText(.body)

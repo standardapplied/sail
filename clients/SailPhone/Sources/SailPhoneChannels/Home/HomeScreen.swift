@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailDesign
+import SailPanels
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
@@ -26,6 +27,8 @@ struct HomeScreen: View {
     /// New channel is up, with what it opens with: the launch's, the one time Home first shows, else nothing typed.
     @State private var newChannel: NewChannelAsk?
     @State private var launched = false
+    /// The sections whose loader shows now, past its quiet: what takes its place fades in.
+    @State private var arrived: Set<HomeFacts.Section> = []
     @Environment(\.look) private var look
 
     var body: some View {
@@ -96,24 +99,32 @@ struct HomeScreen: View {
     @ViewBuilder
     private func content(_ facts: HomeFacts, folds: HomeFolds) -> some View {
         switch facts.phase {
-        case .loading:
-            tiles(facts)
-            ForEach(HomeFacts.Section.allCases, id: \.self) { section in
-                HomeSectionHead(section: section, folded: false, open: nil) {}
-                    .disabled(true)
-                HomeSkeletonRows(rows: section == .channels ? 3 : 2)
-            }
         case let .failed(why, again):
             HomeMessage(title: HomeWords.cannotLoad, words: why, action: again ? Said.tryAgain : nil) { feed?.retry(.me) }
         case .noChannels:
             tiles(facts)
             HomeMessage(title: HomeWords.noChannels, words: HomeWords.noChannelsBody, action: ChannelWords.createAChannel) { newChannel = NewChannelAsk() }
-        case .ready:
+        case .loading, .ready:
+            let reading = facts.phase == .loading
             tiles(facts)
-            channels(facts, folded: folds.holds(.channels))
-            agents(facts.agents, folded: folds.holds(.agents))
-            artifacts(facts.artifacts, folded: folds.holds(.artifacts))
+            channels(facts, folded: !reading && folds.holds(.channels), reading: reading)
+            agents(reading ? .init(state: .reading, rows: []) : facts.agents, folded: !reading && folds.holds(.agents), reading: reading)
+            artifacts(reading ? .init(state: .reading, rows: []) : facts.artifacts, folded: !reading && folds.holds(.artifacts), reading: reading)
         }
+    }
+
+    /// A section's wait, under its head: the kit's loader in the shape of its rows.
+    private func loader(_ section: HomeFacts.Section) -> some View {
+        TouchLoader(rows: Array(repeating: .line, count: section == .channels ? 3 : 2), waitsOn: PanelWords.waitingForServer, said: HomeWords.loading) {
+            arrived.insert(section)
+        }
+        .onDisappear { arrived.remove(section) }
+    }
+
+    /// How a section's rows come and go: by the loader's fade as they take the place of one that showed; after that, and where
+    /// the read was fast, with the section's fold as the list eases it (``HomeFacts/Shape``), and at once where nothing eases.
+    private func arrival(_ section: HomeFacts.Section) -> AnyTransition {
+        arrived.contains(section) ? TouchLoader.arrival(true) : .opacity
     }
 
     /// The tiles, one row that scrolls sideways; their counts quiet bars until the person is read.
@@ -145,24 +156,31 @@ struct HomeScreen: View {
     }
 
     @ViewBuilder
-    private func channels(_ facts: HomeFacts, folded: Bool) -> some View {
-        HomeSectionHead(section: .channels, folded: folded, open: nil, add: { newChannel = NewChannelAsk() }) { feed?.toggle(.channels) }
-        if !folded {
+    private func channels(_ facts: HomeFacts, folded: Bool, reading: Bool) -> some View {
+        HomeSectionHead(section: .channels, folded: folded, open: nil, add: reading ? nil : { newChannel = NewChannelAsk() }) { feed?.toggle(.channels) }
+            .disabled(reading)
+        if reading {
+            loader(.channels)
+        } else if !folded {
             let shown = facts.shownChannels(every: feed?.everyChannel == true)
             ForEach(shown.lines) { channel in
                 Button { shell.push(.channel(channel.id)) } label: { HomeChannelRow(line: channel).equatable() }
                     .buttonStyle(.row(id: "home-channel-" + channel.name))
                     .accessibilityIdentifier("home-channel-" + channel.name)
+                    .transition(arrival(.channels))
             }
-            if shown.more { HomeShowAllRow(words: HomeWords.showAll(facts.channels.count)) { feed?.showEveryChannel() } }
+            if shown.more {
+                HomeShowAllRow(words: HomeWords.showAll(facts.channels.count)) { feed?.showEveryChannel() }.transition(arrival(.channels))
+            }
         }
     }
 
     @ViewBuilder
-    private func agents(_ listing: HomeFacts.Listing<HomeFacts.AgentLine>, folded: Bool) -> some View {
-        HomeSectionHead(section: .agents, folded: folded, open: { shell.push(.agents) }) { feed?.toggle(.agents) }
+    private func agents(_ listing: HomeFacts.Listing<HomeFacts.AgentLine>, folded: Bool, reading: Bool) -> some View {
+        HomeSectionHead(section: .agents, folded: folded, open: reading ? nil : { shell.push(.agents) }) { feed?.toggle(.agents) }
+            .disabled(reading)
         if !folded {
-            section(listing, empty: HomeWords.noAgents, retry: { feed?.retryAgents() }) { line in
+            section(.agents, listing, empty: HomeWords.noAgents, retry: { feed?.retryAgents() }) { line in
                 Button { shell.push(.agent(line.id)) } label: { HomeAgentRow(line: line).equatable() }
                     .buttonStyle(.row)
             }
@@ -170,27 +188,29 @@ struct HomeScreen: View {
     }
 
     @ViewBuilder
-    private func artifacts(_ listing: HomeFacts.Listing<HomeFacts.ArtifactLine>, folded: Bool) -> some View {
-        HomeSectionHead(section: .artifacts, folded: folded, open: { shell.push(.artifacts(thread: nil)) }) { feed?.toggle(.artifacts) }
+    private func artifacts(_ listing: HomeFacts.Listing<HomeFacts.ArtifactLine>, folded: Bool, reading: Bool) -> some View {
+        HomeSectionHead(section: .artifacts, folded: folded, open: reading ? nil : { shell.push(.artifacts(thread: nil)) }) { feed?.toggle(.artifacts) }
+            .disabled(reading)
         if !folded {
-            section(listing, empty: HomeWords.noArtifacts, retry: { feed?.retry(.artifacts(SessionStore.everyArtifact)) }) { line in
+            section(.artifacts, listing, empty: HomeWords.noArtifacts, retry: { feed?.retry(.artifacts(SessionStore.everyArtifact)) }) { line in
                 Button { shell.push(.artifact(line.id)) } label: { HomeArtifactRow(line: line).equatable() }
                     .buttonStyle(.row)
             }
         }
     }
 
-    /// A section read apart from the person, under its head: skeleton rows while it is read; why it could not be read and Try again;
-    /// its rows; or the one quiet line that says it holds nothing. What happens in one section leaves the others as they are.
+    /// A section read apart from the person, under its head: the kit's loader while it is read (and while the person is); why it
+    /// could not be read and Try again; its rows; or the one quiet line that says it holds nothing, each taking the loader's place by
+    /// its fade. What happens in one section leaves the others as they are.
     @ViewBuilder
     private func section<Row: Equatable & Identifiable & Sendable, Drawn: View>(
-        _ listing: HomeFacts.Listing<Row>, empty: String, retry: @escaping () -> Void, @ViewBuilder row: @escaping (Row) -> Drawn
+        _ section: HomeFacts.Section, _ listing: HomeFacts.Listing<Row>, empty: String, retry: @escaping () -> Void, @ViewBuilder row: @escaping (Row) -> Drawn
     ) -> some View {
         switch listing.state {
-        case .reading: HomeSkeletonRows(rows: 2)
-        case let .failed(why, again): HomeFailedRow(words: why, action: again ? Said.tryAgain : nil, retry: retry)
-        case .read where listing.rows.isEmpty: HomeQuietLine(words: empty)
-        case .read: ForEach(listing.rows) { row($0) }
+        case .reading: loader(section)
+        case let .failed(why, again): HomeFailedRow(words: why, action: again ? Said.tryAgain : nil, retry: retry).transition(arrival(section))
+        case .read where listing.rows.isEmpty: HomeQuietLine(words: empty).transition(arrival(section))
+        case .read: ForEach(listing.rows) { row($0).transition(arrival(section)) }
         }
     }
 }
@@ -202,24 +222,18 @@ private struct NewChannelAsk: Identifiable {
 }
 
 extension HomeFacts {
-    /// What Home eases on: where the page and each section stand, which are folded, and the rows in the order drawn, by id. A section
-    /// folding or opening, its skeleton giving way to its rows, or a row that comes and goes moves what is under it calmly; a row
-    /// that changes in place does not animate at all.
+    /// What Home eases on: which sections are folded, whether every channel shows, and each section's rows in the order drawn, by
+    /// id (``ListPlaces``). A section folding or opening, or a row that comes in over others, leaves or changes place moves what
+    /// is under it calmly; a section's rows taking its loader's place arrive by the loader's fade, and a row that changes in
+    /// place does not animate at all.
     struct Shape: Equatable {
-        let phase: Phase
-        let agents: Listing<AgentLine>.State
-        let artifacts: Listing<ArtifactLine>.State
         let folded: Set<Section>
         let everyChannel: Bool
-        let order: [String]
+        let sections: [ListPlaces]
     }
 
     func shape(folds: HomeFolds, everyChannel: Bool) -> Shape {
-        var order: [String] = channels.map(\.id)
-        order.append("|")
-        order.append(contentsOf: agents.rows.map(\.id))
-        order.append("|")
-        order.append(contentsOf: artifacts.rows.map(\.id))
-        return Shape(phase: phase, agents: agents.state, artifacts: artifacts.state, folded: folds.folded, everyChannel: everyChannel, order: order)
+        let sections = [channels.map(\.id), agents.rows.map(\.id), artifacts.rows.map(\.id)].map { ListPlaces(rows: $0) }
+        return Shape(folded: folds.folded, everyChannel: everyChannel, sections: sections)
     }
 }

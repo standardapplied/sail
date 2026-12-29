@@ -97,6 +97,35 @@ import Testing
         #expect(count(bench, runnersLine) == 2, "gone, nothing is read for it")
     }
 
+    /// A pull reads every kind shown again and returns once none is being read: as each lands, as one fails (what is held kept), and
+    /// as the page goes with its read unanswered. With no page showing it asks nothing.
+    @Test func aPullEndsOnceNoKindShownIsBeingRead() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        await bench.store.refreshFoundations()
+        #expect(bench.desk.asked.count == 0, "no page shows any: nothing asked, nothing waited for")
+        let token = bench.store.showFoundations([.runners])
+        try await bench.asked(runnersLine).answer(try Wire.answer("runners", seq: 1))
+        await bench.until { bench.store.foundations.runners?.value != nil && bench.store.running == 1 }
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let landing = Task { await bench.store.refreshFoundations() }
+        try await bench.asked(runnersLine).answer(try Wire.answer("runners-empty", seq: 2))
+        await landing.value
+        #expect(bench.store.foundations.runners?.value?.isEmpty == true)
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let failing = Task { await bench.store.refreshFoundations() }
+        try await bench.asked(runnersLine).answer(try Wire.answer("refusal-template-not-admin", seq: 0))
+        await failing.value
+        #expect(bench.store.foundations.runners?.value?.isEmpty == true, "a list held stays as it was read")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let left = Task { await bench.store.refreshFoundations() }
+        let unanswered = try await bench.asked(runnersLine)
+        bench.store.hideFoundations(token)
+        await left.value
+        unanswered.answer(try Wire.answer("runners", seq: 3))
+        #expect(bench.store.pulls.isEmpty && count(bench, runnersLine) == 4)
+    }
+
     @Test func aFailureIsSaidOnlyWhereNothingIsHeldAndTryAgainReadsItOnce() async throws {
         let bench = Bench()
         _ = try await bench.launch()

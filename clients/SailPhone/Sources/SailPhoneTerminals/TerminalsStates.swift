@@ -36,6 +36,7 @@ struct EmptyList: View {
                 .multilineTextAlignment(.center)
             if canStart {
                 Button("New terminal", action: start)
+                    .buttonStyle(.dim)
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.onInverse))
                     .padding(.horizontal, Look.Space.xl)
@@ -74,6 +75,7 @@ struct FailedList: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .multilineTextAlignment(.center)
             Button("Try again", action: again)
+                .buttonStyle(.dim)
                 .sailText(.labelStrong)
                 .foregroundStyle(Color(look.text))
                 .padding(.horizontal, Look.Space.xl)

@@ -92,7 +92,7 @@ struct ThreadRenameSheet: View {
                         .sailText(.small)
                         .foregroundStyle(Color(look.error))
                         .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity)
+                        .arrives()
                         .accessibilityIdentifier("rename-refusal")
                 }
                 buttons(busy: outcome == .underWay)
@@ -102,9 +102,11 @@ struct ThreadRenameSheet: View {
             .padding(.top, RenameMeasure.underGrabber)
             .padding(.bottom, RenameMeasure.bottom)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .fittedSheet(first: first)
+            .sailSheet(.fitted(first: first))
             .onChange(of: model.renameTitle) { _, title in field.follow(title) }
             .onChange(of: model.renameSettled(awaiting: awaiting)) { _, settled in if settled { dismiss() } }
+            .haptic(.done, trigger: WritesStanding([("rename", outcome)]), when: WritesStanding.took)
+            .haptic(.refused, trigger: WritesStanding([("rename", outcome)]), when: WritesStanding.refused)
         }
         .background(Color(look.surface))
         .onAppear {
@@ -117,8 +119,6 @@ struct ThreadRenameSheet: View {
             }
         }
         .onDisappear { model.letGoRename() }
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("rename-sheet")
     }
 

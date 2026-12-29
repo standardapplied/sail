@@ -16,7 +16,7 @@ struct KnowledgeHead: ToolbarContent {
         ToolbarItem(placement: .principal) {
             if let menu {
                 Button(action: menu) { KnowledgeHeadWords(title: title, detail: detail, opens: true) }
-                    .buttonStyle(DimPress())
+                    .buttonStyle(.dim)
                     .accessibilityLabel(title)
                     .accessibilityValue(detail ?? "")
                     .accessibilityHint("Shows whose knowledge to show")
@@ -192,7 +192,7 @@ struct KnowledgeNameSheet: View {
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
         .easesSteps(on: checked)
-        .fittedSheet(first: 240)
+        .sailSheet(.fitted(first: 240))
         .onAppear {
             focused = true
             if pressesCreate { press(checked) }
@@ -308,16 +308,14 @@ struct KnowledgeMoreFoot: View {
                     .accessibilityIdentifier("knowledge-more-failed")
             }
             Button(action: more) {
-                HStack(spacing: BusyLabel.spinnerGap) {
-                    if reaching { ProgressView().controlSize(.mini) }
-                    Text(reaching ? KnowledgeWords.reading : failure == nil ? KnowledgeWords.showMore : Said.tryAgain)
+                Group {
+                    if reaching { TouchBusyLine(KnowledgeWords.reading) } else { Text(failure == nil ? KnowledgeWords.showMore : Said.tryAgain) }
                 }
-                    .sailText(.label)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .frame(minHeight: Look.Size.bar)
-                    .contentShape(Rectangle())
+                .sailText(.label)
+                .foregroundStyle(Color(look.textSecondary))
+                .touchTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .disabled(reaching)
             .accessibilityIdentifier("knowledge-more")
         }

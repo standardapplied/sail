@@ -5,7 +5,7 @@ import UIKit
 /// The phone's one toast (DESIGN-SYSTEM.md, Toast, on the phone): an ink capsule above the composer or the tab bar, saying what was
 /// done in a few words, with at most one action in strong words (no icon), Undo the usual one. One at a time: a new one replaces the
 /// one shown. It stays about ``lasts`` and goes by itself, but not while VoiceOver's focus is on it; VoiceOver hears it as it comes.
-/// It eases in, rising a little, and fades out; under Reduce Motion it only fades.
+/// It comes in rising a little and fades out (``TouchPassage/rise``); under Reduce Motion it only fades.
 ///
 /// The rule for using it: only for an action whose result is off screen (a file deleted from a page that then goes, a thread marked
 /// done whose page shows nothing else) or that can be undone. Never for an error: a refusal is said in place, in the server's words,
@@ -161,7 +161,6 @@ enum ToastMeasure {
 /// easing in and out as it comes and goes.
 struct ToastStage: View {
     let toasts: Toasts
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         GeometryReader { room in
@@ -174,14 +173,11 @@ struct ToastStage: View {
                         .id(toast.id)
                         .padding(.horizontal, ToastMeasure.side)
                         .padding(.bottom, max(Double(room.size.height) - floor, 0) + ToastMeasure.above)
-                        .transition(reduced ? .opacity : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: Look.Ease.toastRise)).animation(.easeOut(duration: Look.Timing.toastIn)),
-                            removal: .opacity.animation(.linear(duration: Look.Timing.toastOut))
-                        ))
+                        .arrives(.rise)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduced ? .linear(duration: Look.Timing.toastOut) : .easeOut(duration: Look.Timing.toastIn), value: toasts.shown?.id)
+            .fades(on: toasts.shown?.id, over: TouchPassage.rise.timing.exit)
         }
         .allowsHitTesting(toasts.shown != nil)
     }
@@ -209,7 +205,7 @@ struct ToastView: View {
                         .frame(minHeight: ToastMeasure.height)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .accessibilityIdentifier("toast-action")
             }
         }

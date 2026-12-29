@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailDesign
 import SailPanels
 import SailPhoneSession
 import SailPhoneShell
@@ -80,7 +81,7 @@ public final class ChannelsFeed {
         ticker = Task { [weak self] in
             // The rows say how long ago a thread spoke: said again each minute while the section lives.
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: .seconds(Look.Timing.minute))
                 self?.draw(force: true)
             }
         }

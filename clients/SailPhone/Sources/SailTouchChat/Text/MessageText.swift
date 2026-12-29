@@ -148,8 +148,8 @@ struct CursorClock<Content: View>: View {
         if reduceMotion {
             content(0.8)
         } else {
-            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-                content(Int(timeline.date.timeIntervalSinceReferenceDate * 2) % 2 == 0 ? 0.9 : 0.25)
+            TimelineView(.periodic(from: .now, by: Look.Timing.blink)) { timeline in
+                content(Int(timeline.date.timeIntervalSinceReferenceDate / Look.Timing.blink) % 2 == 0 ? 0.9 : 0.25)
             }
         }
     }
@@ -308,10 +308,9 @@ struct CodeBlock: View {
                         .labelStyle(.titleAndIcon)
                         .sailText(.small.weighted(.medium))
                         .foregroundStyle(Color(look.textSecondary))
-                        .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                        .contentShape(Rectangle())
+                        .touchTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .accessibilityIdentifier("code-copy")
             }
             .padding(.leading, ConversationMeasure.codeHead.title + 2)
