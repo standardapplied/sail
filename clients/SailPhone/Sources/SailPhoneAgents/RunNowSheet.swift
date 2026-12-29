@@ -42,9 +42,7 @@ struct RunNowSheet: View {
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fittedSheet(first: Look.Size.bar * 5)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: Look.Size.bar * 5))
         .accessibilityIdentifier("run-now-sheet")
     }
 }

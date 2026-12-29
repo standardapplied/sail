@@ -87,7 +87,6 @@ public struct ChannelScreenView: View {
     @State private var day = DayTurn.today()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
@@ -174,7 +173,7 @@ public struct ChannelScreenView: View {
     private var bar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Button { menu = true } label: { ChannelHead(name: channel.name, view: shown == .board ? TaskWords.board : ChannelPageWords.threads) }
-                .buttonStyle(DimPress())
+                .buttonStyle(.dim)
                 .accessibilityLabel("# " + channel.name)
                 .accessibilityValue(shown == .board ? TaskWords.board : ChannelPageWords.threads)
                 .accessibilityHint("Shows the channel’s menu")
@@ -284,10 +283,21 @@ public struct ChannelScreenView: View {
             }
             .padding(.bottom, Look.Space.xl)
             .scrollTargetLayout()
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: items)
+            .easesSteps(on: ListPlaces(folds: [earlierOpen], rows: items.map(\.id)))
         }
         .scrollPosition(id: $anchor, anchor: .top)
-        .refreshable { session.store.retry(.channel(channel.id)) }
+        .refreshable { await readAgain() }
+    }
+
+    /// Pulled: the page of threads that failed is asked again, and the pull waits for its answer. The stream keeps the threads
+    /// held true, so with nothing failed there is nothing to read.
+    private func readAgain() async {
+        let store = session.store, id = channel.id
+        let before = store.channelScreen(id, now: Date())
+        await PulledRead.wait(on: session, for: [.threads, .connection], ask: { store.retry(.channel(id)) }, answered: {
+            let now = store.channelScreen(id, now: Date())
+            return PulledRead.pageAnswered(failedBefore: before?.failed != nil, nextBefore: before?.next, failed: now?.failed != nil, next: now?.next)
+        })
     }
 
     @ViewBuilder
@@ -333,15 +343,8 @@ public struct ChannelScreenView: View {
             Text(title).sailTitle(.heading).foregroundStyle(Color(look.text))
             Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
             if let action {
-                Button(action: perform) {
-                    Text(action)
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.onInverse))
-                        .padding(.horizontal, Look.Space.l)
-                        .frame(minHeight: Look.Size.bar)
-                        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-                }
-                .buttonStyle(.plain)
+                Button(action, action: perform)
+                    .buttonStyle(.card(.primary, look: look))
             }
         }
         .padding(Look.Space.xxl)

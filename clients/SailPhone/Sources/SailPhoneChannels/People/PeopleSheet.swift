@@ -90,9 +90,7 @@ struct PeopleSheet: View {
             session.store.closeCompanyAgents()
             if let watch { session.store.unwatchMembers(watch) }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(detent: $detent)
         .accessibilityIdentifier("members-sheet")
     }
 
@@ -141,11 +139,9 @@ struct ViewAgentButton: View {
             Image(systemName: Symbol.info.rawValue)
                 .sailSymbol(.s)
                 .foregroundStyle(Color(look.textTertiary))
-                .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-                .contentShape(Rectangle())
+                .touchTarget()
         }
-        .buttonStyle(.plain)
-        .claimsTouch()
+        .buttonStyle(.dim)
         .tip(PeopleWords.viewAgent)
         .accessibilityLabel(PeopleWords.viewAgent)
         .accessibilityIdentifier("members-view-agent")
@@ -210,6 +206,8 @@ private struct PeopleSheetList: View {
             .padding(.bottom, PeopleMeasure.side)
         }
         .background(Color(look.surface))
+        .haptic(.done, trigger: WritesStanding(resumes.values.map(\.self)), when: WritesStanding.took)
+        .haptic(.refused, trigger: WritesStanding(resumes.values.map(\.self)), when: WritesStanding.refused)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PeopleWords.title)
     }

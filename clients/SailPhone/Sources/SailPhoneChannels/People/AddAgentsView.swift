@@ -50,6 +50,7 @@ struct AddAgentsView: View {
     var body: some View {
         Watching(session, [.threads, .thread, .connection]) { store in
             let choices = AgentChoices(members: store.members[channel] ?? [], thread: store.held(thread: thread))
+            let writes = WritesStanding(choices.choices.map { store.outcome(ofAdding: $0.id, to: thread) })
             PeoplePage {
                 SheetSectionHead(PeopleWords.agents)
                 if choices.choices.isEmpty {
@@ -59,6 +60,8 @@ struct AddAgentsView: View {
                 }
                 ForEach(choices.choices) { choice in row(choice, store: store) }
             }
+            .haptic(.done, trigger: writes, when: WritesStanding.took)
+            .haptic(.refused, trigger: writes, when: WritesStanding.refused)
         }
         .onAppear { session.store.showAgentAdds(to: thread) }
         .onDisappear { session.store.letGoAgentAdds(to: thread) }

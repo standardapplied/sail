@@ -75,6 +75,9 @@ private struct SearchPage: View {
     /// A channel's field's focus (SwiftUI's own field), and the Search tab's (its UIKit field's, ``SearchWordsField``).
     @FocusState private var focused: Bool
     @State private var typing = false
+    /// The loader of a search, and of the company's artifacts, showed: what takes its place fades in.
+    @State private var arrived = false
+    @State private var latestArrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -263,13 +266,14 @@ private struct SearchPage: View {
         } else if shows == .latest {
             latest
         } else if let failure = model.failure {
-            failed(failure)
+            failed(failure).transition(TouchLoader.arrival(arrived))
         } else if let shown = model.shown {
-            found(shown)
+            found(shown).transition(TouchLoader.arrival(arrived))
         } else {
-            TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.searching)
+            TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.searching) { arrived = true }
                 .padding(.horizontal, Look.Space.xl)
                 .padding(.top, Look.Space.s)
+                .onAppear { arrived = false }
         }
     }
 
@@ -323,12 +327,14 @@ private struct SearchPage: View {
                 let screen = store.artifactsScreen(thread: SessionStore.everyArtifact)
                 if let rows = screen.rows {
                     latestList(.artifacts, shown: !rows.isEmpty) { ForEach(rows) { artifact($0) } }
+                        .transition(TouchLoader.arrival(latestArrived))
                 } else if let error = screen.failed {
                     let list = SessionStore.everyArtifact
                     ArtifactLack(title: ArtifactWords.cannotList, words: error.description, again: error.mayTryAgain ? { store.retry(.artifacts(list)) } : nil)
                         .accessibilityIdentifier("search-artifacts-failed")
+                        .transition(TouchLoader.arrival(latestArrived))
                 } else {
-                    TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.loadingArtifacts)
+                    TouchLoader(Array(repeating: .page(glyph: true), count: 4), waitsOn: SearchWords.waiting, said: SearchWords.loadingArtifacts) { latestArrived = true }
                         .padding(.horizontal, Look.Space.xl)
                         .padding(.top, Look.Space.s)
                 }

@@ -83,7 +83,6 @@ struct ChannelBoardView: View {
     @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
 
     var body: some View {
@@ -133,9 +132,18 @@ struct ChannelBoardView: View {
                 }
             }
             .padding(.bottom, Look.Space.xl)
-            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: page.list.items)
+            .easesSteps(on: ListPlaces(folds: [doneOpen], rows: page.list.items.map(\.id)))
         }
-        .refreshable { session.store.readBoardAgain() }
+        .refreshable { await readAgain() }
+    }
+
+    /// Pulled: the board's first page is read again, and the pull waits until it is held or its read has failed.
+    private func readAgain() async {
+        let store = session.store, scope = BoardScope.channel(channel)
+        await PulledRead.wait(on: session, for: [.board, .connection], ask: { store.readBoardAgain() }, answered: {
+            guard let board = store.board, board.scope == scope else { return true }
+            return board.isRead || store.failed[.board(scope)] != nil
+        })
     }
 
     @ViewBuilder

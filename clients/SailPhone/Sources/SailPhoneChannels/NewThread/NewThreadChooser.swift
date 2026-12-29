@@ -47,9 +47,7 @@ struct NewThreadChooser<Item: Identifiable, Row: View>: View {
             .pickList(on: look.surface)
         }
         .background(Color(look.surface))
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.tall)
     }
 }
 

@@ -36,8 +36,10 @@ final class InboxFeed {
     let panel = InboxPanelModel()
     /// Whether the list has the thread of its item beside it (a wide page) or over it, as the shell draws the list.
     private(set) var placement = Placement.push
-    /// How many acts the person made, which a view reads to give a haptic.
-    private(set) var acted = 0
+    /// How many writes of an item the server took (``finished(_:in:)``), which a view reads to give the haptic of an act done.
+    private(set) var done = 0
+    /// The rows whose write was under way as the list was last drawn.
+    @ObservationIgnored private var sending: Set<String> = []
     /// A post's words open to edit first, over the list.
     var editing: Editing?
     /// How many times the panel was drawn again from the store, which a test reads.
@@ -86,7 +88,7 @@ final class InboxFeed {
         if store.me != nil, store.inbox?.list != panel.tab.list { store.openInbox(panel.tab.list) }
         guard !refreshing else { return }
         draws += 1
-        panel.draw()
+        draw()
         if launch?.opensFirst == true, let first = panel.rows.first {
             launch = nil
             panel.choose(first.id)
@@ -116,10 +118,33 @@ final class InboxFeed {
 
     /// The rows' times said again, as of now.
     func tick() {
-        panel.draw()
+        draw()
     }
 
+    /// The panel drawn from the store, and each write that was under way and is now taken counted as done. Only a list that is
+    /// read says so: one being read again holds no rows, which is not their writes ending.
+    private func draw() {
+        panel.draw()
+        switch panel.shows {
+        case .reading, .failed: return
+        case .items, .empty:
+            done += Self.finished(sending, in: panel.rows)
+            sending = Set(panel.rows.filter(\.pending).map(\.id))
+        }
+    }
+
+    /// How many of the writes under way in `sending` the server took, as `rows` now stand: the row left the list (marked done,
+    /// snoozed, answered) or stays with no write under way and nothing said under it. One refused or not confirmed is not done.
+    static func finished(_ sending: Set<String>, in rows: [InboxRowFacts]) -> Int {
+        sending.filter { id in
+            guard let row = rows.first(where: { $0.id == id }) else { return true }
+            return !row.pending && row.outcome == nil
+        }.count
+    }
+
+    /// Another list chosen: the writes under way on the one left are no longer followed, as their rows are not shown.
     func choose(_ tab: InboxTab) {
+        if tab != panel.tab { sending = [] }
         panel.choose(tab)
     }
 
@@ -164,18 +189,15 @@ final class InboxFeed {
     }
 
     func act(_ act: InboxAct, on row: InboxRowFacts) {
-        acted += 1
         panel.act(act.id, on: row.id)
     }
 
     func answer(_ answer: InboxAnswer, on row: String) {
-        acted += 1
         panel.answer(answer.id, on: row)
     }
 
     /// What a row settles itself sent, as the panel settles it.
     func settle(_ does: InboxAskAction.Does, on row: String) {
-        acted += 1
         panel.settle(does, on: row)
     }
 
@@ -183,7 +205,6 @@ final class InboxFeed {
     /// could not go (the row left, or an answer to it is on its way) or the server refused them, the sheet opens again holding
     /// them and says why, the server's words where it gave some.
     func send(edited words: String, from editing: Editing) {
-        acted += 1
         self.editing = nil
         let sent = panel.settle(.edit(words), on: editing.row) { [weak self] why in
             if let why { self?.give(back: words, of: editing, why: why) }

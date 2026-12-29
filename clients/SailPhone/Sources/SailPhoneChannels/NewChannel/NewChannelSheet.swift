@@ -65,7 +65,7 @@ struct NewChannelSheet: View {
             .padding(.top, RenameMeasure.underGrabber)
             .padding(.bottom, RenameMeasure.bottom)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .fittedSheet(first: first)
+            .sailSheet(.fitted(first: first))
             .onChange(of: model.made) { _, id in
                 guard let id else { return }
                 dismiss()
@@ -84,8 +84,6 @@ struct NewChannelSheet: View {
             }
         }
         .onDisappear { model.end() }
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("new-channel-sheet")
     }
 

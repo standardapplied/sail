@@ -29,13 +29,13 @@ struct InboxTabs: View {
                             if tab == chosen { Rectangle().fill(Color(look.text)).frame(height: 2).matchedGeometryEffect(id: "line", in: underline) }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .accessibilityAddTraits(tab == chosen ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("inbox.tab.\(tab.rawValue)")
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Look.Space.l)
-        .animation(.smooth(duration: 0.2), value: chosen)
+        .enters(on: chosen, over: Look.Timing.slide)
     }
 }

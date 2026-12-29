@@ -148,6 +148,14 @@ import SailTouchChat
         )
     }
 
+    @Test func aWriteIsDoneOnceItsRowLeavesOrStandsWithNothingSaidUnderIt() {
+        #expect(InboxFeed.finished(["i"], in: []) == 1, "marked done, its row left the list")
+        #expect(InboxFeed.finished(["i"], in: [facts(.waits)]) == 1, "answered, its row stays")
+        #expect(InboxFeed.finished(["i"], in: [facts(.waits, pending: true)]) == 0, "still on its way")
+        #expect(InboxFeed.finished(["i"], in: [facts(.waits, outcome: .refused("No."))]) == 0, "refused is not done")
+        #expect(InboxFeed.finished([], in: [facts(.waits)]) == 0, "nothing was sent")
+    }
+
     @Test func aRowReadsTheModelsWords() {
         let row = InboxRowLook(facts(.review, unread: true))
         #expect(row.title == "Title")

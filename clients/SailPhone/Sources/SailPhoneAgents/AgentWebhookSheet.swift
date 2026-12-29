@@ -41,9 +41,7 @@ struct AgentWebhookSheet: View {
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xxl)
         .padding(.bottom, Look.Space.l)
-        .fittedSheet(first: Look.Size.bar * 7)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: Look.Size.bar * 7))
         .onDisappear(perform: done)
         .accessibilityIdentifier("agent-webhook-sheet")
     }

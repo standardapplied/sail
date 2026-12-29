@@ -42,9 +42,7 @@ struct TaskSheet: View {
         .padding(.bottom, Look.Space.l)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .easesSteps(on: facts)
-        .fittedSheet(first: Look.Size.bar * 6)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(look.surface))
+        .sailSheet(.fitted(first: Look.Size.bar * 6))
         .onChange(of: facts == nil) { _, gone in if gone { dismiss() } }
         .onChange(of: facts?.buttons.first?.offer, initial: true) { _, first in
             guard presses, pressed == nil, let first else { return }
@@ -107,7 +105,7 @@ struct TaskSheet: View {
                     .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .disabled(busy)
             .padding(.top, facts.buttons.isEmpty ? Look.Space.m : Look.Space.xs)
             .accessibilityIdentifier("task-" + TaskWords.title(action.offer))

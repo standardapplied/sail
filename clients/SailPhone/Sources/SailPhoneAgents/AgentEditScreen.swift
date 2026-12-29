@@ -42,6 +42,8 @@ struct AgentEditScreen: View {
     @State private var wantsDelete = false
     @State private var watcher = EditWatcher()
     @State private var launched = false
+    /// The skeleton of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
     let page: PhoneDestination
     let launch: AgentFormLaunch
     @Environment(\.look) private var look
@@ -70,6 +72,9 @@ struct AgentEditScreen: View {
             .onChange(of: editor.deleted) { _, gone in if gone { left() } }
             .onChange(of: editor.form?.saving == true) { _, _ in held.feed.settle(watcher) { asksLeave = true } }
             .onChange(of: editor.webhooks.count) { _, _ in held.feed.settle(watcher) { asksLeave = true } }
+            .haptic(.done, trigger: AgentSave(editor), when: AgentSave.saved)
+            .haptic(.done, trigger: editor.deleted) { _, gone in gone }
+            .haptic(.refused, trigger: AgentSave(editor), when: AgentSave.refused)
             .onDisappear { if !shellHolds { shell?.releaseUnsaved(watcher) } }
             .accessibilityIdentifier("agent-edit-page")
     }
@@ -114,15 +119,18 @@ struct AgentEditScreen: View {
     @ViewBuilder private var content: some View {
         switch editor.state {
         case .reading:
-            TouchLoader(Array(repeating: .page(glyph: false), count: 6), waitsOn: AgentWords.waitingOn, said: AgentWords.reading)
+            TouchLoader(Array(repeating: .page(glyph: false), count: 6), waitsOn: AgentWords.waitingOn, said: AgentWords.reading) { arrived = true }
                 .padding(.horizontal, Look.Space.xl)
                 .padding(.top, Look.Space.xl)
                 .frame(maxHeight: .infinity, alignment: .top)
         case let .failed(words, again):
             AgentsFailed(words: words, again: again) { editor.tryAgain() }
                 .frame(maxHeight: .infinity, alignment: .top)
+                .transition(TouchLoader.arrival(arrived))
         case .shown:
-            if let form = editor.form { AgentEditCards(editor: editor, form: form, sheet: $sheet, advanced: $advanced) }
+            if let form = editor.form {
+                AgentEditCards(editor: editor, form: form, sheet: $sheet, advanced: $advanced).transition(TouchLoader.arrival(arrived))
+            }
         }
     }
 
@@ -196,6 +204,32 @@ struct AgentEditScreen: View {
         guard !launched else { return }
         launched = true
         launch.apply(to: editor, sheet: &sheet, advanced: &advanced, asksDelete: &asksDelete)
+    }
+}
+
+/// How the page's save stands, for its haptics (DESIGN-SYSTEM.md section 3.7, Haptics).
+struct AgentSave: Equatable {
+    let saving: Bool
+    /// Something is still to save: after a save, what the server refused or never answered.
+    let unsaved: Bool
+
+    init(saving: Bool, unsaved: Bool) {
+        self.saving = saving
+        self.unsaved = unsaved
+    }
+
+    @MainActor init(_ editor: AgentEditor) {
+        self.init(saving: editor.form?.saving == true, unsaved: editor.form?.changed == true)
+    }
+
+    /// A save ended with nothing left to save: the server took it all.
+    static func saved(_ old: AgentSave, _ new: AgentSave) -> Bool {
+        old.saving && !new.saving && !new.unsaved
+    }
+
+    /// A save ended with something the server did not take: its words are on the page now.
+    static func refused(_ old: AgentSave, _ new: AgentSave) -> Bool {
+        old.saving && !new.saving && new.unsaved
     }
 }
 

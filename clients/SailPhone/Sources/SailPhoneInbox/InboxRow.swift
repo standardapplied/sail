@@ -155,7 +155,6 @@ private struct InlineActs: View {
                         .frame(minHeight: Look.Size.bar)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
                 .claimsTouch()
                 .accessibilityIdentifier("inbox.snooze")
             }
@@ -177,10 +176,9 @@ private struct Note: View {
                 .sailText(.small)
                 .foregroundStyle(note == .unconfirmed ? Color(look.textSecondary) : Color(look.error))
             Button(action: resolve) {
-                Text(note.resolution).sailText(.label).frame(minHeight: 36, alignment: .leading)
+                Text(note.resolution).sailText(.label).foregroundStyle(Color(look.text)).frame(minHeight: Look.Size.bar, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .claimsTouch()
+            .buttonStyle(.dim)
             .accessibilityIdentifier("inbox.note.\(id).resolve")
         }
     }

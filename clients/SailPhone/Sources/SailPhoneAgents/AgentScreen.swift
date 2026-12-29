@@ -53,6 +53,8 @@ struct AgentScreen: View {
         .toolbar(removing: .title)
         .toolbar { edit(page) }
         .refreshable { await feed.refresh() }
+        .haptic(.done, trigger: AgentWrites(page), when: AgentWrites.took)
+        .haptic(.refused, trigger: AgentWrites(page), when: AgentWrites.refused)
         .onChange(of: page?.acts.contains(.runNow) == true) { _, offered in
             if !offered { asksRunNow = false }
         }
@@ -122,8 +124,8 @@ struct AgentScreen: View {
         AgentActs(page: page, act: act) { feed.letGoRefusal(page.id) }
         if !page.now.isEmpty {
             AgentsHead(title: page.working ? AgentWords.now : AgentWords.desk, count: nil)
-            ForEach(Array(page.now.enumerated()), id: \.offset) { _, line in
-                NowRow(line: line) { if let thread = line.thread { shell?.push(.thread(thread)) } }
+            ForEach(NamedLine.named(page.now) { $0.thread ?? $0.title }) { named in
+                NowRow(line: named.line) { if let thread = named.line.thread { shell?.push(.thread(thread)) } }
             }
         }
         if !page.schedule.isEmpty || page.nextRun != nil {
@@ -333,6 +335,23 @@ private struct AgentLine: View {
     }
 }
 
+/// A line with no id of its own, named by what it is (`key`) and, among lines that are the same, its turn: so it keeps its name as
+/// others come and go over it, which its place in the list would not.
+struct NamedLine<Line>: Identifiable {
+    let id: String
+    let line: Line
+
+    static func named(_ lines: [Line], by key: (Line) -> String) -> [NamedLine] {
+        var seen: [String: Int] = [:]
+        return lines.map { line in
+            let key = key(line)
+            let turn = seen[key, default: 0]
+            seen[key] = turn + 1
+            return NamedLine(id: "\(key)#\(turn)", line: line)
+        }
+    }
+}
+
 /// A line of Now: the thread it works in, what its turn is doing under it, and a chevron where it opens.
 private struct NowRow: View {
     let line: AgentPageModel.NowLine
@@ -380,8 +399,8 @@ private struct ScheduleLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.xs) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                switch line {
+            ForEach(NamedLine.named(lines, by: Self.name)) { named in
+                switch named.line {
                 case let .words(words): Text(words).sailText(.body).foregroundStyle(Color(look.text))
                 case let .cron(cron, zone, off):
                     HStack(spacing: Look.Space.s) {
@@ -398,6 +417,14 @@ private struct ScheduleLines: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("agent-schedule")
+    }
+
+    /// What a line is, for its name among the lines: its words, or its cron and zone.
+    private static func name(_ line: ScheduleWords.Line) -> String {
+        switch line {
+        case let .words(words): words
+        case let .cron(cron, zone, _): [cron, zone].compactMap(\.self).joined(separator: " ")
+        }
     }
 }
 

@@ -184,6 +184,8 @@ struct AcrossScreen: View {
     let session: PhoneSession
     let list: AcrossList
     @State private var feed: AcrossFeed?
+    /// The loader of the first read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -218,9 +220,13 @@ struct AcrossScreen: View {
     private func content(_ facts: AcrossFacts) -> some View {
         switch facts.phase {
         case .reading:
-            ScrollView { TouchSkeletonRows(rows: AcrossFacts.skeleton).padding(.top, Look.Space.s) }
+            ScrollView {
+                TouchLoader(rows: AcrossFacts.skeleton, waitsOn: PanelWords.waitingForServer, said: ChannelPageWords.reading) { arrived = true }
+                    .padding(.top, Look.Space.s)
+            }
         case let .failed(why, again):
             HomeMessage(title: HomeWords.cannotLoad, words: why, action: again ? Said.tryAgain : nil) { feed?.retry(list.scopes.first) }
+                .transition(TouchLoader.arrival(arrived))
         case .rows:
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -241,6 +247,7 @@ struct AcrossScreen: View {
                 .padding(.vertical, Look.Space.s)
             }
             .onScrollPhaseChange { _, phase in feed?.hold(phase != .idle) }
+            .transition(TouchLoader.arrival(arrived))
         }
     }
 }

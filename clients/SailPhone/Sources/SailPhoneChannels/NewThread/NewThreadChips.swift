@@ -92,7 +92,7 @@ private struct NewThreadChip<Lead: View>: View {
             .frame(minHeight: Look.Size.bar)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.dim)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(value)

@@ -63,7 +63,7 @@ public struct ChannelsSection: View {
                     .frame(width: Look.Size.bar, height: Look.Size.bar)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip("New thread")
             .accessibilityIdentifier("side-new-thread")
         }

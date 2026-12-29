@@ -28,18 +28,27 @@ struct HomeTileView: View {
     @ScaledMetric(relativeTo: .body) private var glyphRow = HomeMeasure.tileGlyphRow
 
     var body: some View {
-        Button(action: open) { face }
-            .buttonStyle(.plain)
+        pressed
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(HomeWords.title(of: tile) + ", " + (count ?? HomeWords.loading))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("home-tile-" + tile.rawValue)
     }
 
+    /// The tile as every tile (the kit's ground, edge and pressed fill); a lit one stands on its well alone, with no edge, which the
+    /// kit's tile does not draw, so it dims as a card on its own well does.
+    @ViewBuilder private var pressed: some View {
+        if lit {
+            Button(action: open) { face.background(Color(look.fillWell), in: TouchTile.shape).contentShape(TouchTile.shape) }
+                .buttonStyle(.dim)
+        } else {
+            Button(action: open) { face }
+                .buttonStyle(.tile)
+        }
+    }
+
     private var face: some View {
-        let shape = TouchTile.shape
-        let ground = lit ? Color(look.fillWell) : Color(look.surface)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             mark
             name
             counted
@@ -47,9 +56,6 @@ struct HomeTileView: View {
         .padding(Look.Space.m)
         .frame(width: width, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(ground, in: shape)
-        .overlay { edge }
-        .contentShape(shape)
     }
 
     /// The glyph, in ink where the tile wants the person (its ground filled says it too; no dot does, and its name keeps the regular weight).
@@ -77,12 +83,6 @@ struct HomeTileView: View {
         }
     }
 
-    /// A hairline round a tile that is not lit; a lit one stands on its well alone.
-    @ViewBuilder
-    private var edge: some View {
-        if !lit { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-    }
-
     static func symbol(_ tile: HomeFacts.Tile) -> Symbol {
         switch tile {
         case .needsYou: .inbox
@@ -105,7 +105,6 @@ struct HomeSectionHead: View {
     var add: (() -> Void)?
     let fold: () -> Void
     @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
     @ScaledMetric(relativeTo: .body) private var height = HomeMeasure.headHeight
 
@@ -141,7 +140,7 @@ struct HomeSectionHead: View {
                         .frame(width: HomeMeasure.foldTarget, height: HomeMeasure.foldTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.dim)
                 .tip(HomeWords.add(section))
                 .accessibilityLabel(HomeWords.add(section))
                 .accessibilityIdentifier("home-add-" + section.rawValue)
@@ -151,11 +150,11 @@ struct HomeSectionHead: View {
                     .sailSymbol(.s, weight: .semibold)
                     .foregroundStyle(Color(look.textTertiary))
                     .rotationEffect(.degrees(folded ? 0 : 180))
-                    .animation(TouchMotion.step(reduced: reduced), value: folded)
+                    .easesSteps(on: folded)
                     .frame(width: HomeMeasure.foldTarget, height: HomeMeasure.foldTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dim)
             .tip(HomeWords.fold(section, folded: folded))
             .padding(.trailing, Look.Space.s)
             .accessibilityLabel(HomeWords.fold(section, folded: folded))
@@ -350,58 +349,12 @@ struct HomeMessage: View {
             Text(title).sailTitle(.heading).foregroundStyle(Color(look.text)).multilineTextAlignment(.center)
             Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
             if let action {
-                Button(action: perform) {
-                    Text(action)
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.onInverse))
-                        .padding(.horizontal, Look.Space.l)
-                        .frame(minHeight: Look.Size.bar)
-                        .background(Color(look.inverse), in: RoundedRectangle(cornerRadius: Look.Corner.box))
-                }
-                .buttonStyle(.plain)
+                Button(action, action: perform)
+                    .buttonStyle(.card(.primary, look: look))
             }
         }
         .padding(.horizontal, Look.Space.xxl)
         .padding(.top, Look.Space.xxl * 4)
         .frame(maxWidth: .infinity)
-    }
-}
-
-/// Skeleton one-line rows in a section's shape (a mark's square, a name's bar), nothing for ``Look/Timing/skeletonDelay`` so a fast
-/// read shows none, then fading in and pulsing, still under Reduce Motion. VoiceOver hears them as one element.
-struct HomeSkeletonRows: View {
-    var rows = 3
-    @State private var since: Date?
-    @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
-
-    var body: some View {
-        TimelineView(.animation(paused: since == nil || reduced)) { context in
-            let elapsed = since.map { context.date.timeIntervalSince($0) }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(0 ..< rows, id: \.self) { index in
-                    row(index).opacity(reduced ? 1 : elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1)
-                }
-            }
-        }
-        .opacity(since == nil ? 0 : 1)
-        .animation(.linear(duration: Look.Timing.fade), value: since == nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(HomeWords.loading)
-        .task {
-            try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
-            if !Task.isCancelled { since = Date() }
-        }
-    }
-
-    private func row(_ index: Int) -> some View {
-        HStack(spacing: Look.Space.m) {
-            RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: slot * 0.7, height: slot * 0.7).frame(width: slot)
-            RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)).frame(width: [132, 104, 156, 118][index % 4], height: 11)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Look.Space.xl)
-        .frame(minHeight: Look.Size.bar)
     }
 }
