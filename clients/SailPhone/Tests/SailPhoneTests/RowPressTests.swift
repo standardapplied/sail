@@ -7,7 +7,7 @@ import Testing
 
 /// The one press every list row answers the finger with (owner, 28 Dec, after Slack's rows): the design's pressed fill under the whole
 /// row from the moment the finger lands, the row's words untouched; at rest nothing, or the quiet well where the row is the one shown
-/// now; easing out as the finger lifts, at once under Reduce Motion; a row that cannot be pressed shows none. The touch that lands is
+/// now; a row that cannot be pressed shows none (how it lets go is ``TouchMotionTests``'). The touch that lands is
 /// let go the moment it travels past a tap's reach (it has become a scroll, a swipe or the drawer's pan), and a touch that only stops
 /// a moving list is no press at all.
 struct RowPressTests {
@@ -27,13 +27,6 @@ struct RowPressTests {
         let look = Look.light
         #expect(RowPressLook.fill(shows: false, rest: .chosen, in: look) == look.fillChosen)
         #expect(RowPressLook.fill(shows: true, rest: .chosen, in: look) == look.fillPressed, "one designed fill, not two tints stacked")
-    }
-
-    @Test func theFillComesAtOnceAndEasesOutButNeverEasesUnderReduceMotion() {
-        #expect(RowPressLook.easing(shows: true, reduced: false) == nil, "the finger lands: the fill is there that frame")
-        #expect(RowPressLook.easing(shows: false, reduced: false) == .easeOut(duration: Look.Timing.fade))
-        #expect(RowPressLook.easing(shows: false, reduced: true) == nil)
-        #expect(RowPressLook.easing(shows: true, reduced: true) == nil)
     }
 
     @Test func eitherTheTouchThatLandedOrTheButtonsOwnPressShowsTheFill() {

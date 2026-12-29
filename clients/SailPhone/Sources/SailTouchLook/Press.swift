@@ -1,0 +1,85 @@
+import SailDesign
+import SwiftUI
+
+/// The phone's presses (DESIGN-SYSTEM.md section 3.7, Press): every press answers as the finger lands, at once, with a fill or a
+/// dim, and lets go over `fast`; nothing scales. Every button takes one of the kit's styles, by what it is, and the system's
+/// `.plain` and `.borderless` are not used in a screen, which give no answer of ours:
+///
+/// - `.row`, `.row(_:rest:id:)` (``RowPress``): a list's row, the fill under the whole row.
+/// - `.card(_:look:outlined:)` (``CardButtonStyle``): a card's or a sheet's button, filled or outlined, by its kind.
+/// - `.dim` (``DimPress``): what is drawn by its label alone: an icon in a bar or a row, a link's words, a fold's head, a tab, a
+///   capsule or a card that is one target.
+/// - `.disc`, `.disc(side:ready:)` (``InkDiscPress``): the ink disc, a primary as a circle: the composer's Send and Stop, New thread.
+/// - `.tile` (``TouchTilePress``): a tile.
+///
+/// A button at a row's end takes ``RowButtonStyle``.
+public extension ButtonStyle where Self == DimPress {
+    /// What is drawn by its label alone, dimmed while a finger is on it.
+    static var dim: DimPress {
+        DimPress()
+    }
+}
+
+public extension ButtonStyle where Self == InkDiscPress {
+    /// The ink disc, as large as its label.
+    static var disc: InkDiscPress {
+        InkDiscPress()
+    }
+
+    /// The ink disc `side` across at the middle of a larger target; on the quiet well, and pressed the same, while not `ready`.
+    static func disc(side: Double, ready: Bool = true) -> InkDiscPress {
+        InkDiscPress(side: side, ready: ready)
+    }
+}
+
+public extension ButtonStyle where Self == TouchTilePress {
+    /// A tile's ground and press.
+    static var tile: TouchTilePress {
+        TouchTilePress()
+    }
+}
+
+public extension ButtonStyle where Self == CardButtonStyle {
+    /// A card's button of `kind`, in `look`.
+    static func card(_ kind: ButtonKind, look: Look, outlined: Bool = false) -> CardButtonStyle {
+        CardButtonStyle(kind: kind, look: look, outlined: outlined)
+    }
+}
+
+public extension View {
+    /// The room a finger needs round what this draws: at least a bar's height tall and wide (44 pt), pressed anywhere in it,
+    /// whatever is drawn.
+    func touchTarget() -> some View {
+        frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar).contentShape(Rectangle())
+    }
+}
+
+/// What a kit press is built on: whether its answer shows, told from the moment the finger lands (``TouchDown``; a scroll view's
+/// wait to tell a tap from a scroll or not) until it lifts or travels, and how the answer changes (``TouchMotion/release(pressed:reduced:)``:
+/// at once as it comes, over `fast` as it goes). `label` draws the control with both. A press that `claims` its touch is its own
+/// inside a pressable row, which then shows no fill; a row's own press claims nothing.
+struct FingerPress<Label: View>: View {
+    let pressed: Bool
+    var claims = true
+    var held = false
+    var opens = true
+    @ViewBuilder let label: (_ shows: Bool, _ release: Animation?) -> Label
+    @State private var down = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        let shows = RowPressLook.shows(down: down, pressed: pressed, held: held, enabled: isEnabled && opens)
+        label(shows, TouchMotion.release(pressed: shows, reduced: reduced))
+            .gesture(TouchDown(claims: claims) { landed in down = landed })
+            .onChange(of: pressed) { _, now in
+                if !now { down = false }
+            }
+            .onDisappear { down = false }
+            .task(id: down) {
+                guard down else { return }
+                try? await Task.sleep(for: .seconds(RowPressLook.bridge))
+                if !Task.isCancelled { down = false }
+            }
+    }
+}

@@ -11,17 +11,20 @@ public enum TouchTile {
     }
 }
 
-/// A tile's ground and its press: the lifted paper, the pressed fill over it while a finger is down, and the hairline edge.
+/// A tile's ground and its press: the lifted paper, the pressed fill over it from the finger's landing, let go over `fast`, and the
+/// hairline edge.
 public struct TouchTilePress: ButtonStyle {
     @Environment(\.look) private var look
 
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color(look.surface), in: TouchTile.shape)
-            .overlay { if configuration.isPressed { TouchTile.shape.fill(Color(look.fillPressed)) } }
-            .overlay { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
-            .contentShape(TouchTile.shape)
+        FingerPress(pressed: configuration.isPressed) { shows, release in
+            configuration.label
+                .background(Color(look.surface), in: TouchTile.shape)
+                .overlay { TouchTile.shape.fill(shows ? Color(look.fillPressed) : .clear).animation(release, value: shows) }
+                .overlay { TouchTile.shape.strokeBorder(Color(look.separator), lineWidth: Look.hairline) }
+                .contentShape(TouchTile.shape)
+        }
     }
 }

@@ -33,7 +33,7 @@ public enum RowRest: Sendable {
 /// The one press of every list row on the phone (owner, 28 Dec, after Slack's rows): the design's pressed fill under the whole row,
 /// edge to edge of its target in its ``RowFit``, its words and glyphs unchanged, nothing moving or scaling. The fill is there the
 /// moment the finger lands, a scroll view's wait or not (``TouchDown``), and goes as the touch becomes a scroll; once the finger lifts
-/// it eases out over the design's fade, and under Reduce Motion it comes and goes with no ease. A row that is the one shown now rests
+/// it lets go over the design's `fast` (``TouchMotion/release(pressed:reduced:)``), and under Reduce Motion it comes and goes with no ease. A row that is the one shown now rests
 /// on its rest (``RowRest``) in the same shape. A row that cannot be pressed shows no fill; how it says so (dimmed words) is the row's own. `id` names the row for a frame that holds
 /// it pressed (``EnvironmentValues/heldRow``).
 ///
@@ -75,7 +75,7 @@ public extension View {
     }
 }
 
-/// What the press decides, apart from how it draws.
+/// What a press decides, apart from how it draws: a row's, and through ``FingerPress`` every kit press's.
 enum RowPressLook {
     /// Whether the fill shows: the finger is down (as it landed, or as the button holds it), or a frame holds the row; never on a row
     /// that cannot be pressed.
@@ -93,11 +93,6 @@ enum RowPressLook {
         case .well: look.fillWell
         case .chosen: look.fillChosen
         }
-    }
-
-    /// How the fill changes: at once as it comes, easing out as it goes; at once both ways under Reduce Motion.
-    static func easing(shows: Bool, reduced: Bool) -> Animation? {
-        shows || reduced ? nil : .easeOut(duration: Look.Timing.fade)
     }
 
     /// How long the finger's landing alone holds the fill. The landing only bridges the scroll view's wait before a button shows
@@ -120,32 +115,20 @@ struct RowPressed<Label: View>: View {
     let pressed: Bool
     var opens = true
     @ViewBuilder let label: () -> Label
-    @State private var down = false
     @Environment(\.look) private var look
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.heldRow) private var held
 
     var body: some View {
-        let shows = RowPressLook.shows(down: down, pressed: pressed, held: RowPressLook.isHeld(id, by: held), enabled: isEnabled && opens)
-        let tint = RowPressLook.fill(shows: shows, rest: rest, in: look)
-        label()
-            .background {
-                RoundedRectangle(cornerRadius: fit.corner, style: .continuous)
-                    .fill(tint.map { Color($0) } ?? Color.clear)
-                    .padding(.horizontal, fit.margin)
-                    .animation(RowPressLook.easing(shows: shows, reduced: reduced), value: shows)
-            }
-            .gesture(TouchDown { landed in down = landed })
-            .onChange(of: pressed) { _, now in
-                if !now { down = false }
-            }
-            .onDisappear { down = false }
-            .task(id: down) {
-                guard down else { return }
-                try? await Task.sleep(for: .seconds(RowPressLook.bridge))
-                if !Task.isCancelled { down = false }
-            }
+        FingerPress(pressed: pressed, claims: false, held: RowPressLook.isHeld(id, by: held), opens: opens) { shows, release in
+            let tint = RowPressLook.fill(shows: shows, rest: rest, in: look)
+            label()
+                .background {
+                    RoundedRectangle(cornerRadius: fit.corner, style: .continuous)
+                        .fill(tint.map { Color($0) } ?? Color.clear)
+                        .padding(.horizontal, fit.margin)
+                        .animation(release, value: shows)
+                }
+        }
     }
 }
 

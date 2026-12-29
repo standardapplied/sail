@@ -17,7 +17,8 @@ public enum RowButtonMeasure {
 }
 
 /// How a ``RowButton`` is drawn; a row that needs its own label (a spinner of its own, words that change) takes the style alone.
-/// Inside a pressable row it answers its own touch and the row shows no press.
+/// Its fill answers as the finger lands and lets go over `fast`. Inside a pressable row it answers its own touch and the row shows
+/// no press.
 public struct RowButtonStyle: ButtonStyle {
     let look: Look
     @Environment(\.isEnabled) private var isEnabled
@@ -27,22 +28,23 @@ public struct RowButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Look.Corner.control)
-        configuration.label
-            .sailText(.small.weighted(.medium))
-            .foregroundStyle(Color(look.text))
-            .tint(Color(look.textSecondary))
-            .padding(.horizontal, RowButtonMeasure.padding)
-            // At least a regular control's height, taller as Dynamic Type grows its words, which never leave its edge.
-            .padding(.vertical, RowButtonMeasure.wordsInset)
-            .frame(minHeight: RowButtonMeasure.height)
-            .background(configuration.isPressed ? Color(look.fillPressed) : .clear, in: shape)
-            .overlay { shape.strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline) }
-            .opacity(isEnabled ? 1 : Look.dim)
-            // The 44 pt a finger needs, round what is drawn: pressed in it, not drawn.
-            .padding(.vertical, RowButtonMeasure.inset)
-            .frame(minWidth: RowButtonMeasure.touch)
-            .contentShape(Rectangle())
-            .claimsTouch()
+        FingerPress(pressed: configuration.isPressed) { shows, release in
+            let shape = RoundedRectangle(cornerRadius: Look.Corner.control)
+            configuration.label
+                .sailText(.small.weighted(.medium))
+                .foregroundStyle(Color(look.text))
+                .tint(Color(look.textSecondary))
+                .padding(.horizontal, RowButtonMeasure.padding)
+                // At least a regular control's height, taller as Dynamic Type grows its words, which never leave its edge.
+                .padding(.vertical, RowButtonMeasure.wordsInset)
+                .frame(minHeight: RowButtonMeasure.height)
+                .background { shape.fill(shows ? Color(look.fillPressed) : .clear).animation(release, value: shows) }
+                .overlay { shape.strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline) }
+                .opacity(isEnabled ? 1 : Look.dim)
+                // The 44 pt a finger needs, round what is drawn: pressed in it, not drawn.
+                .padding(.vertical, RowButtonMeasure.inset)
+                .frame(minWidth: RowButtonMeasure.touch)
+                .contentShape(Rectangle())
+        }
     }
 }

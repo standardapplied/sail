@@ -5,8 +5,8 @@ import SwiftUI
 /// Inbox's rows answer with the same buttons, and the phone's one full-width primary is the primary across the width (the guided
 /// sign-in's Continue in browser, the welcome's). The primary is turned over to ink and pressed in `inverse-pressed`, never flare, a
 /// card's lead and a screen's alike (owner, 24 Dec). Each kind means here what it means on the Mac. What it holds is tinted its ink, so
-/// a ``BusyLabel``'s spinner turns in the words' own colour, on a fill or on a disabled primary's well alike. Inside a pressable row it
-/// answers its own touch and the row shows no press (``SwiftUI/View/claimsTouch()``).
+/// a ``BusyLabel``'s spinner turns in the words' own colour, on a fill or on a disabled primary's well alike. Its fill answers as the finger
+/// lands and lets go over `fast`. Inside a pressable row it answers its own touch and the row shows no press.
 public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
@@ -20,20 +20,21 @@ public struct CardButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let fill = fill(pressed: configuration.isPressed)
-        configuration.label
-            .sailText(.label)
-            .foregroundStyle(Color(ink))
-            .tint(Color(ink))
-            .padding(.horizontal, Look.Space.m)
-            .frame(minHeight: Look.Size.bar)
-            .background(fill.map { Color($0) } ?? .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
-            .overlay {
-                if edged { RoundedRectangle(cornerRadius: Look.Corner.box).stroke(Color(look.separatorStrong), lineWidth: Look.hairline) }
-            }
-            .opacity(isEnabled || stilled ? 1 : Look.dim)
-            .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
-            .claimsTouch()
+        FingerPress(pressed: configuration.isPressed) { shows, release in
+            let shape = RoundedRectangle(cornerRadius: Look.Corner.box)
+            configuration.label
+                .sailText(.label)
+                .foregroundStyle(Color(ink))
+                .tint(Color(ink))
+                .padding(.horizontal, Look.Space.m)
+                .frame(minHeight: Look.Size.bar)
+                .background { shape.fill(fill(pressed: shows).map { Color($0) } ?? .clear).animation(release, value: shows) }
+                .overlay {
+                    if edged { shape.stroke(Color(look.separatorStrong), lineWidth: Look.hairline) }
+                }
+                .opacity(isEnabled || stilled ? 1 : Look.dim)
+                .contentShape(shape)
+        }
     }
 
     /// A primary that cannot be pressed is drawn as the design's disabled primary, `well-2` under `ink-3`, never a dimmed ink.
