@@ -597,7 +597,8 @@ import Testing
     }
 
     /// A pane given back is parked attached; its connection lost, it stays parked and reconnects on the thread's one watch, and it
-    /// is ended as soon as its session ends.
+    /// is ended as soon as its session ends. The pane hears its session's events in order, so once it heard the new attach, it has
+    /// heard the loss before it: kept then, the loss did not end it.
     @Test func aParkedPaneReconnectsAndIsEndedOnlyAsItsSessionEnds() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         try await Self.show("app-a", kept)
@@ -606,11 +607,10 @@ import Testing
         #expect(kept.kept.pane(key) != nil && kept.door.left("app-a") == 0, "the pane given back was not parked")
         kept.door.cut("app-a")
         #expect(await Support.until { pane.session?.state.phase != .attached })
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(kept.kept.pane(key) === pane, "a parked pane reconnecting was ended")
         pane.reconnect()
         Computer.answer(try await kept.bench.asked(Computer.ticket), at: kept.door, attach: "app-a")
         #expect(await Support.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(kept.kept.pane(key) === pane, "a parked pane reconnecting was ended")
         kept.door.exit("app-a", saying: "exited(0)")
         #expect(await Support.until { kept.kept.pane(key) == nil }, "the parked pane outlived its session")
     }
@@ -790,7 +790,8 @@ import Testing
     }
 
     /// A pane let go out from under the terminal showing it (here one that holds its session no more) is not attached again at once: the terminal takes it back only as it
-    /// next comes into sight, so a place switching to the session never races a second attach.
+    /// next comes into sight, so a place switching to the session never races a second attach. What it asks then is all it asked:
+    /// an ask made at once would have reached the desk first.
     @Test func aPaneLetGoIsNotAttachedAgainAtOnce() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         try await Self.show("app-a", kept)
@@ -799,7 +800,11 @@ import Testing
         #expect(await Support.until { !CloudPanes.holdsItsSession(pane) })
         let asked = Computer.requests(kept.bench).count
         #expect(kept.kept.borrow(key, by: Spy()) == nil && kept.terminal.pane == nil)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(Computer.requests(kept.bench).count == asked, "the terminal asked again at once: \(Computer.requests(kept.bench).suffix(2))")
+        #expect(kept.terminal.asking == nil, "the terminal asked again at once")
+        kept.holder.isHidden = true
+        kept.holder.isHidden = false
+        try await Self.attaches("app-a", kept)
+        let since = Array(Computer.requests(kept.bench).dropFirst(asked))
+        #expect(since == [Computer.sessions, Computer.ticket], "the terminal asked again at once: \(since)")
     }
 }

@@ -54,15 +54,20 @@ import Testing
         #expect(starts.asked == [Self.home, Self.app], "the chooser did not open at the shown terminal's folder: \(starts.asked)")
     }
 
+    /// Cancel makes nothing: the folder chosen next is the only terminal once it shows, where one Cancel had made would be listed
+    /// before it.
     @Test func cancelMakesNothing() async throws {
         let bench = try Bench()
         try await bench.listed()
         let starts = Self.choosing(nil, on: bench)
         bench.view.newTerminalInFolder()
         #expect(starts.asked.count == 1)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(bench.view.model.terminals.isEmpty && bench.view.panes.isEmpty && bench.door.createsReceived == 0)
         #expect(!bench.view.choosingFolder && bench.view.refusedFolder == nil)
+        #expect(bench.view.model.terminals.isEmpty && bench.view.panes.isEmpty && bench.door.createsReceived == 0)
+        _ = Self.choosing(Self.app, on: bench)
+        bench.view.newTerminalInFolder()
+        try #require(await Support.until(10) { bench.door.createsReceived == bench.view.model.terminals.count && bench.view.model.terminals.contains { $0.folder == Self.app } })
+        #expect(bench.view.model.terminals.map(\.folder) == [Self.app] && bench.view.panes.count == 1, "Cancel made a terminal: \(bench.view.model.terminals)")
     }
 
     /// A folder the disk refuses makes nothing and says why, under This Mac's rows, until a terminal is next asked for.

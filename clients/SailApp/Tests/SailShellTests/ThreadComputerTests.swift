@@ -1037,7 +1037,8 @@ import Testing
 
     /// A reconnect waiting in the thread's watch for its computer to run outlives the thread letting go of its terminal, its pane
     /// parked with the app, asking nothing, so the thread opened again borrows it as it is; the pane ended (its thread gone), the
-    /// wait is let go, asking nothing still.
+    /// wait is let go, asking nothing still. A wait let go goes on a main actor job queued as its ask is cancelled, so one turn of
+    /// the main queue after the thread cleared would have run it.
     @Test func aReconnectWaitingForItsComputerIsLetGoOnlyWithItsPane() async throws {
         let (bench, door, stream) = try await Self.opened()
         let terminal = try await Self.cut(told: "stopped", bench, door, stream)
@@ -1045,7 +1046,7 @@ import Testing
         bench.view.pane.reached()
         try #require(await Support.until { terminal.watch.waits }, "the reconnect never waited")
         bench.view.pane.clear()
-        try await Task.sleep(for: .milliseconds(200))
+        await Support.turn()
         #expect(terminal.watch.waits, "the wait of a parked pane was let go")
         try #require(bench.view.pane.machine).panes.end(thread: ThreadPaneTests.asking)
         #expect(await Support.until { !terminal.watch.waits }, "the wait outlived its pane")
