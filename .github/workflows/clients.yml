@@ -552,14 +552,9 @@ jobs:
           set -o pipefail
           echo "key=$(cat ../SailKit/Package.swift Package.swift | shasum -a 256 | cut -c1-64)" >> "$GITHUB_OUTPUT"
 
-      - name: The iPhone simulator
-        run: |
-          echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
-          xcodebuild -version
-          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17')" >> "$GITHUB_ENV"
-
       # xcodebuild's derived data, which main kept of the nearest sources, so what changed is all that
-      # compiles. Before the resolve, which then finds the packages already in it: SwiftPM's own
+      # compiles. Before the simulator boots (hashing the sources beside a booting simulator took over
+      # three minutes) and before the resolve, which then finds the packages already in it: SwiftPM's own
       # downloads are not kept apart (restoring them took nearly three minutes of every run). The
       # manifests are in the key, so a changed one builds from nothing and downloads them again. Both
       # builds below, the tests' and the bundle's, build into it.
@@ -576,6 +571,12 @@ jobs:
             clients/SailKit
           extra: ${{ steps.packages.outputs.key }}
           clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
+      - name: The iPhone simulator
+        run: |
+          echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
+          xcodebuild -version
+          echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17')" >> "$GITHUB_ENV"
 
       - name: Resolve the packages, in three tries at most
         uses: ./.github/actions/swift-packages
