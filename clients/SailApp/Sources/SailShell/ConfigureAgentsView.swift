@@ -61,8 +61,15 @@ struct AgentsPageView: View {
                 }
             }
         }
-        .animation(KitMotion.leave(Look.Timing.fade), value: panel.sections)
+        .animation(KitMotion.leave(Look.Timing.fade), value: Self.standing(panel))
         .modifier(PageKeys(ids: Self.keyed(panel), asked: configure.pageKeysAsked, open: open, leave: configure.giveListKeys, keyed: $keyed))
+    }
+
+    /// Which rows stand in which group, by their ids, a capped group's Show all among them: what the list fades for, a row coming
+    /// or going (DESIGN-SYSTEM.md section 3.7: an animation is scoped to the value that changed). A row whose words, state or
+    /// figures change stands where it stood, and is drawn again at once with nothing animated.
+    static func standing(_ panel: AgentsPanelModel) -> [[String]] {
+        panel.sections.map { section in [section.id] + section.rows.map(\.id) + (section.capped ? [showAll(section.group)] : []) }
     }
 
     /// The rows the keys walk, in the page's order: each company agent's, which opens its page, and each capped group's Show all.

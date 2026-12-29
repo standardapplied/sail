@@ -292,6 +292,8 @@ import Testing
         await bench.until { bench.pages.agents.panel.state == .listed && bench.store.routines?.value != nil }
         let panel = bench.pages.agents.panel
         #expect(panel.sections.map(\.group) == [.scheduled, .idle, .coding])
+        let standing = AgentsPageView.standing(panel)
+        #expect(standing.map(\.first) == ["scheduled", "idle", "coding"] && standing.map { Array($0.dropFirst()) } == panel.sections.map { $0.rows.map(\.id) }, "the list fades for more than a row coming or going: \(standing)")
         #expect(panel.pausesAll && bench.pages.agents.company.running?.hold.act == .pauseAll)
         let spend = try #require(bench.pages.agents.company.spend)
         #expect(spend.said.contains("3.42") && spend.share != nil)
