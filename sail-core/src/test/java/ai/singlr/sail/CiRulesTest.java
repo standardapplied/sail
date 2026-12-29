@@ -88,9 +88,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -1432,7 +1432,7 @@ class CiRulesTest {
         new Ran(
             1,
             "",
-            "ci/rules: sleeps is not yet on and finds nothing now: switch it on, moving it from"
+            "ci/rules: comments is not yet on and finds nothing now: switch it on, moving it from"
                 + " NOT_YET to ON in ci/rules and its row in AGENTS.md to the rules on.\n"),
         sh("ci/rules", "check"));
   }
@@ -1655,9 +1655,9 @@ class CiRulesTest {
                     "kit (on)",
                     "shortcuts (on)",
                     "touch (on)",
+                    "sleeps (on)",
                     "changes (on)",
                     "comments (not yet on)",
-                    "sleeps (not yet on)",
                     "tokens (not yet on)",
                     "components (not yet on)",
                     "function-lines (not yet on)",
@@ -1698,10 +1698,10 @@ class CiRulesTest {
   }
 
   private void notYetRulesFindOneEach() throws IOException {
-    write(TEST, "@Test func waits() async throws { try await Task.sleep(for: .seconds(1)) }\n");
+    write(TEST, "// a note\n@Test func waits() async throws {}\n");
     write(
         KIT,
-        "// a note\nstack.spacing = 6\nlet alert = NSAlert()\n"
+        "stack.spacing = 6\nlet alert = NSAlert()\n"
             + MANY
             + DEEP
             + function("long", 79, "")

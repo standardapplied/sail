@@ -21,8 +21,8 @@ cd "$(dirname "$0")/.."
 # the kit are restyled slice by slice, and each slice takes its files off the list, which only
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch"
-readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts touch sleeps"
+readonly NOT_YET="comments tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
 
@@ -248,7 +248,7 @@ function start(path) {
   tooling = path ~ /^clients\/SailApp\/Sources\/(SailDrive|SailTestPasskey)\//
   design = path ~ /^clients\/SailKit\/Sources\/SailDesign\// || path == "clients/SailKit/Sources/SailVT/Palette.swift" || path ~ /^clients\/SailApp\/Sources\/SailLook\//
   scope_comments = on["comments"] && ((swift && path ~ /^clients\//) || java)
-  scope_sleeps = on["sleeps"] && swift && path ~ /^clients\/[^\/]+\/Tests\//
+  scope_sleeps = on["sleeps"] && swift && path ~ /^clients\/[^\/]+\/Tests\// && path !~ /\/(RealRunnerTests|LiveSupport)[.]swift$/
   scope_ellipsis = on["ellipsis"] && swift && sources && !tooling
   views = swift && sources && !tooling && !design
   scope_tokens = on["tokens"] && views
