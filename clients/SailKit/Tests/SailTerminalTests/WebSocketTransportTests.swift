@@ -261,7 +261,7 @@ import Testing
         // A listener takes connections in the order they came, so once it has taken one made now, it has taken any made before.
         let (marker, ours) = try Self.connectLoopback(to: elsewhere.port)
         defer { close(marker) }
-        while !elsewhere.from().contains(ours) { await Turns.one() }
+        #expect(await Turns.until { elsewhere.from().contains(ours) }, "the test's own connection to the other host was never taken")
         #expect(elsewhere.from() == [ours], "the redirect was followed to another host")
     }
 
