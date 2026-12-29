@@ -273,12 +273,11 @@ public struct TouchCardLines: View {
 
 /// A card row's skeleton while what it will say is read: the glyph's square in its box, a bar for the title and a shorter one for its
 /// quiet line, a bar at its end, on the row's own measures, so the row stands where its skeleton stood. It pulses `index` staggers after
-/// the first while `since` is set, and stands still at full strength under Reduce Motion.
+/// the first while `since` is set, and stands still at full strength under Reduce Motion. A card whose rows are all being read takes
+/// them from the loader (``TouchLoader``, ``TouchSkeletonRow/card``).
 public struct TouchCardRowSkeleton: View {
     let index: Int
     let since: Date?
-    @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     public init(index: Int, since: Date?) {
         self.index = index
@@ -286,39 +285,37 @@ public struct TouchCardRowSkeleton: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(paused: reduced || since == nil)) { context in
-            let pulse = reduced ? 1 : since.map { Loading.pulse(elapsed: context.date.timeIntervalSince($0), row: index) } ?? 1
-            HStack(spacing: TouchCard.gap) {
-                bar(width: SkeletonMeasure.square, height: SkeletonMeasure.square)
-                    .frame(width: TouchCard.glyphBox, height: TouchCard.glyphBox)
-                VStack(alignment: .leading, spacing: TouchCard.between) {
-                    line(.body, width: SkeletonMeasure.titles[index % SkeletonMeasure.titles.count], height: SkeletonMeasure.bar)
-                    line(.small, width: SkeletonMeasure.subHead / 2, height: SkeletonMeasure.detail)
-                }
-                Spacer(minLength: 0)
-                line(.body, width: SkeletonMeasure.pageEnd * 2, height: SkeletonMeasure.bar)
+        CardRowShape(index: index)
+            .skeletonPulse(row: index, on: since != nil)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A card row's skeleton as it is drawn, still.
+struct CardRowShape: View {
+    let index: Int
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: TouchCard.gap) {
+            bar(width: SkeletonMeasure.square, height: SkeletonMeasure.square)
+                .frame(width: TouchCard.glyphBox, height: TouchCard.glyphBox)
+            VStack(alignment: .leading, spacing: TouchCard.between) {
+                SkeletonLine(style: .body, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.titles[index % SkeletonMeasure.titles.count])
+                SkeletonLine(style: .small, part: 0, bar: SkeletonMeasure.detail, width: SkeletonMeasure.subHead / 2)
             }
-            .opacity(pulse)
-            .padding(.leading, TouchCard.lead)
-            .padding(.trailing, TouchCard.trail)
-            .padding(.vertical, Look.Space.s)
-            .frame(maxWidth: .infinity, minHeight: TouchCard.row, alignment: .leading)
+            SkeletonLine(style: .body, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.pageEnd * 2)
+                .frame(width: SkeletonMeasure.pageEnd * 2)
         }
-        .accessibilityHidden(true)
+        .padding(.leading, TouchCard.lead)
+        .padding(.trailing, TouchCard.trail)
+        .padding(.vertical, Look.Space.s)
+        .frame(maxWidth: .infinity, minHeight: TouchCard.row, alignment: .leading)
     }
 
     private func bar(width: Double, height: Double) -> some View {
         RoundedRectangle(cornerRadius: SkeletonMeasure.radius)
             .fill(Color(look.fillWellStrong))
             .frame(width: width, height: height)
-    }
-
-    /// A bar standing in a line of `style`, as tall as its words will be.
-    private func line(_ style: TextStyle<TextFace.Sans>, width: Double, height: Double) -> some View {
-        Text(verbatim: " ")
-            .sailText(style)
-            .opacity(0)
-            .frame(width: width, alignment: .leading)
-            .overlay(alignment: .leading) { bar(width: width, height: height) }
     }
 }

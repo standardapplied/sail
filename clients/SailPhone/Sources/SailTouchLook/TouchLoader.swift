@@ -2,33 +2,30 @@ import SailDesign
 import SwiftUI
 
 /// Skeleton rows, each on the grid of the row it stands for: the design's on their measures (``SkeletonMeasure``), as the Mac draws
-/// them, bars, squares and discs in `well-2`; the phone's own on their rows' layout (``TouchSkeletonRow``). Each row pulses a stagger
-/// after the one above from `since`, or stands still at full strength while `pulses` is false. At most ``SkeletonMeasure/most``.
+/// them, bars, squares and discs in `well-2`; the phone's own on their rows' layout (``TouchSkeletonRow``). While `pulses`, each row
+/// pulses a stagger after the one above (``Loading/pulse(elapsed:row:)``), only on screen with the app in front; it stands still at
+/// full strength otherwise, and always under Reduce Motion: the rows at a paged list's foot do not pulse. At most
+/// ``SkeletonMeasure/most``.
 public struct TouchSkeletonRows: View {
     let rows: [TouchSkeletonRow]
-    let since: Date?
     let pulses: Bool
     @Environment(\.look) private var look
 
-    public init(_ rows: [SkeletonRow], since: Date? = nil, pulses: Bool = false) {
-        self.init(rows: rows.map(TouchSkeletonRow.design), since: since, pulses: pulses)
+    public init(_ rows: [SkeletonRow], pulses: Bool = false) {
+        self.init(rows: rows.map(TouchSkeletonRow.design), pulses: pulses)
     }
 
-    public init(rows: [TouchSkeletonRow], since: Date? = nil, pulses: Bool = false) {
+    public init(rows: [TouchSkeletonRow], pulses: Bool = false) {
         self.rows = Array(rows.prefix(SkeletonMeasure.most))
-        self.since = since
         self.pulses = pulses
     }
 
     public var body: some View {
-        TimelineView(.animation(paused: !pulses || since == nil)) { context in
-            let elapsed = since.map { context.date.timeIntervalSince($0) }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    self.row(row, index: index)
-                        .opacity(pulses ? elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1 : 1)
-                        .padding(.top, index == 0 ? 0 : Self.gap(above: row))
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                self.row(row, index: index)
+                    .skeletonPulse(row: index, on: pulses)
+                    .padding(.top, index == 0 ? 0 : Self.gap(above: row))
             }
         }
         .accessibilityHidden(true)
@@ -45,6 +42,11 @@ public struct TouchSkeletonRows: View {
         case .sectionHead: SectionHeadSkeleton()
         case .authored: AuthoredRowSkeleton(index: index)
         case .unmarked: ThreadRowSkeleton(index: index, marked: false)
+        case .line: LineRowSkeleton(index: index)
+        case .inbox: InboxRowSkeleton(index: index)
+        case .led: LedRowSkeleton(index: index)
+        case .words: WordsRowSkeleton(index: index)
+        case .card: CardRowShape(index: index)
         }
     }
 
@@ -69,18 +71,38 @@ public struct TouchSkeletonRows: View {
     }
 }
 
-/// A region's wait as the Mac's loader makes it (DESIGN-SYSTEM.md section 3.6, Loading; ``Loading``): nothing for
+extension View {
+    /// A skeleton row's pulse: down to ``SkeletonMeasure/low`` and back each ``Look/Timing/pulse`` on the breathe curve, beginning
+    /// its row's stagger after the first; one animation the system carries, running only while it may (``TouchLoop``).
+    func skeletonPulse(row: Int, on: Bool) -> some View {
+        modifier(SkeletonPulse(row: row, on: on))
+    }
+}
+
+private struct SkeletonPulse: ViewModifier {
+    let row: Int
+    let on: Bool
+    @State private var faint = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(faint ? SkeletonMeasure.low : 1)
+            .loops(on, TouchMotion.loop(reduced: false)?.delay(SkeletonMeasure.delay(row))) { faint = $0 }
+    }
+}
+
+/// A region's wait as the Mac's loader makes it (DESIGN-SYSTEM.md sections 3.6 and 3.7, Loading; ``Loading``): nothing for
 /// ``Look/Timing/skeletonDelay``, its room kept; then skeleton rows in the shape of the rows that will take their place, fading in
-/// over `fast`; from ``Look/Timing/slowSaid`` one line under them saying what it waits on. Its pulse stands still under Reduce
-/// Motion. It leaves at once, the content taking its place fading in (``TouchLoader/arrival(_:)``). VoiceOver hears `said`.
+/// over `fast`; from ``Look/Timing/slowSaid`` one line under them saying what it waits on. Its pulse stands still at full strength
+/// under Reduce Motion. It leaves at once, the content taking its place fading in: ``SwiftUI/View/touchLoader(reading:rows:waitsOn:said:)``
+/// does both, and a screen whose loader and content stand apart tells them itself (`shown`, ``TouchLoader/arrival(_:)``). One loader
+/// a region; no screen draws a skeleton of its own. VoiceOver hears `said`.
 public struct TouchLoader: View {
     let rows: [TouchSkeletonRow]
     let waitsOn: String
     let said: String
     let shown: (() -> Void)?
     @State private var stage = LoadingStage.quiet
-    @State private var showedAt: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.look) private var look
 
     /// `shown`: told once, as its skeleton first shows, so the content after it knows to fade in.
@@ -98,95 +120,74 @@ public struct TouchLoader: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TouchSkeletonRows(rows: rows, since: showedAt, pulses: Loading.pulses(shown: stage != .quiet, reduced: reduced))
+            TouchSkeletonRows(rows: rows, pulses: stage != .quiet)
                 .opacity(stage == .quiet ? 0 : 1)
-                .animation(.linear(duration: Look.Timing.fade), value: stage == .quiet)
+                .fades(on: stage == .quiet)
             if stage == .slow {
                 Text(waitsOn)
                     .sailText(.small)
                     .foregroundStyle(Color(look.textTertiary))
                     .padding(.leading, rows.first?.words ?? 0)
                     .frame(height: SkeletonMeasure.slowLine)
-                    .transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
+                    .transition(.opacity.animation(TouchMotion.leave()))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stage == .slow ? "\(said), \(waitsOn)" : said)
-        .task { await follow() }
+        .task {
+            await TouchWait.follow { now in
+                if TouchLoader.firstShows(from: stage, to: now) { shown?() }
+                stage = now
+            }
+        }
     }
 
-    /// Its stages on the clock from when it appeared, until it leaves: its content coming ends the view, and the task with it.
-    private func follow() async {
-        let began = Date()
-        while let next = Loading.next(waited: Date().timeIntervalSince(began)) {
-            try? await Task.sleep(for: .seconds(next + Look.Timing.past))
-            guard !Task.isCancelled else { return }
-            let now = Loading.stage(waited: Date().timeIntervalSince(began))
-            if now != .quiet, stage == .quiet {
-                showedAt = Date()
-                shown?()
-            }
-            stage = now
-        }
+    /// Whether the skeleton first shows as its wait goes from one stage to the next: the moment `shown` is told.
+    static func firstShows(from stage: LoadingStage, to next: LoadingStage) -> Bool {
+        stage == .quiet && next != .quiet
     }
 
     /// How content takes a loader's place (``Loading/arrival(loaderShown:)``): fading in over `fast` on the mechanical curve where
     /// the loader showed, in the same place; at once where it never did.
     public static func arrival(_ loaderShown: Bool) -> AnyTransition {
         guard let fade = Loading.arrival(loaderShown: loaderShown) else { return .identity }
-        let curve = Look.Ease.mechanical
-        return .asymmetric(insertion: .opacity.animation(.timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: fade)), removal: .identity)
+        return .asymmetric(insertion: .opacity.animation(TouchMotion.mechanical(fade)), removal: .identity)
     }
 }
 
-/// Work under way in a control, as the Mac draws it (DESIGN-SYSTEM.md section 3.6, rule 3): a ring and an arc turning once in
-/// ``Look/Timing/turn`` in the working ink, still where motion is reduced; what stood in its place (`instead`, an icon, or nothing)
-/// for ``Look/Timing/skeletonDelay`` first, so a fast act shows none.
-public struct TouchBusyMark: View {
-    let instead: LineIcon?
-    let side: Double
-    /// What stands in its place until it shows, where that is not one of the design's line icons (a field's symbol).
-    private var standIn: AnyView?
-    @State private var late = false
-    @State private var turned = false
-    @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    public init(instead: LineIcon? = nil, side: Double = ButtonSize.mark) {
-        self.instead = instead
-        self.side = side
+public extension View {
+    /// This content with its wait: while `reading`, the loader (``TouchLoader``) of `rows` stands in its place; once read, this
+    /// arrives by the design's cross-fade where the loader showed, and at once where the read was fast. The one call a region's
+    /// first read needs: no flag to keep, no transition to name.
+    func touchLoader(reading: Bool, rows: [TouchSkeletonRow], waitsOn: String, said: String) -> some View {
+        Loaded(reading: reading, rows: rows, waitsOn: waitsOn, said: said) { self }
     }
 
-    /// A mark of `side` standing as `instead` until it shows: a field's lens, say.
-    public init(side: Double, @ViewBuilder standingAs instead: () -> some View) {
-        self.instead = nil
-        self.side = side
-        standIn = AnyView(instead())
+    /// The same, over the design's rows.
+    func touchLoader(reading: Bool, rows: [SkeletonRow], waitsOn: String, said: String) -> some View {
+        touchLoader(reading: reading, rows: rows.map(TouchSkeletonRow.design), waitsOn: waitsOn, said: said)
     }
+}
 
-    public var body: some View {
-        ZStack {
-            if late {
-                let width = LineIcon.width * side / LineIcon.side
-                Circle().stroke(Color(look.separatorStrong), lineWidth: width)
-                Circle()
-                    .trim(from: 0, to: 1 / 4)
-                    .stroke(Color(look.text), style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    .rotationEffect(.degrees(turned ? 360 : 0))
-                    .animation(reduced ? nil : .linear(duration: Look.Timing.turn).repeatForever(autoreverses: false), value: turned)
-                    .onAppear { turned = !reduced }
-            } else if let instead {
-                LineIconView(icon: instead, size: side)
-            } else if let standIn {
-                standIn
+private struct Loaded<Content: View>: View {
+    let reading: Bool
+    let rows: [TouchSkeletonRow]
+    let waitsOn: String
+    let said: String
+    @ViewBuilder let content: () -> Content
+    @State private var loaderShown = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if reading {
+                TouchLoader(rows: rows, waitsOn: waitsOn, said: said) { loaderShown = true }
+            } else {
+                content().transition(TouchLoader.arrival(loaderShown))
             }
         }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
-        .task {
-            try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
-            if !Task.isCancelled { late = true }
+        .onChange(of: reading) { _, again in
+            if again { loaderShown = false }
         }
     }
 }

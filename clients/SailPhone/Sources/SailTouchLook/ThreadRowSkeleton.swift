@@ -33,6 +33,14 @@ public enum AuthoredRowMeasure {
     }
 }
 
+/// The measures of the phone's other rows a skeleton stands for, each as its row lays it out: the Inbox's (its state's glyph, a
+/// row's gap before its words, the list's inset at its sides and a row's air over and under), and a row led by a small tile or
+/// disc (the `@` list's people, agents and things).
+public enum LedRowMeasure {
+    public static let inboxMark = TouchIcon.inboxGlyph, inboxInset = Look.Space.l, inboxGap = Look.Space.m, inboxVertical = Look.Space.m
+    public static let lead = Look.Size.controlSmall, gap = Look.Space.m
+}
+
 /// A row of a phone skeleton: one of the design's (``SkeletonRow``), drawn on the design's measures; or one of the phone's own rows,
 /// drawn on the measures its row is laid out on, so it stands exactly where the row will, at every type size.
 public enum TouchSkeletonRow: Equatable, Sendable {
@@ -47,6 +55,16 @@ public enum TouchSkeletonRow: Equatable, Sendable {
     case authored
     /// A thread's row on a list of many channels, led by nothing: its state is in its words.
     case unmarked
+    /// A one-line row of a section (Home's channels and threads): its mark's square in the slot, its name's bar.
+    case line
+    /// The Inbox's row (``LedRowMeasure``): its glyph's disc, the title's and the time's bars, its line's under them.
+    case inbox
+    /// A one-line row led by a small tile or disc (the `@` list), with no inset of its own: where it stands is already inset.
+    case led
+    /// One quiet line of words and nothing else, with no inset of its own (a channel's threads in the drawer, indented by who draws them).
+    case words
+    /// A card's row (``TouchCard``): the glyph's square in its box, the title's bar over its quiet line's, a bar at its end.
+    case card
 
     /// Where its words start, at the default type size: what a slow wait's line under it lines up with.
     public var words: Double {
@@ -57,6 +75,11 @@ public enum TouchSkeletonRow: Equatable, Sendable {
         case .sectionHead: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
         case .authored: AuthoredRowMeasure.words(mark: AuthoredRowMeasure.mark)
         case .unmarked: ThreadRowMeasure.inset
+        case .line: ThreadRowMeasure.words(slot: ThreadRowMeasure.markSlot)
+        case .inbox: LedRowMeasure.inboxInset + LedRowMeasure.inboxMark + LedRowMeasure.inboxGap
+        case .led: LedRowMeasure.lead + LedRowMeasure.gap
+        case .words: 0
+        case .card: TouchCard.lead + TouchCard.glyphBox + TouchCard.gap
         }
     }
 }
@@ -120,6 +143,80 @@ struct AuthoredRowSkeleton: View {
     }
 }
 
+/// A one-line section row's skeleton: the mark's square in its slot and the name's bar, a finger's height, on the thread row's
+/// own inset and gap.
+struct LineRowSkeleton: View {
+    let index: Int
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
+
+    var body: some View {
+        HStack(spacing: ThreadRowMeasure.markGap) {
+            RoundedRectangle(cornerRadius: SkeletonMeasure.radius)
+                .fill(Color(look.fillWellStrong))
+                .frame(width: SkeletonMeasure.square, height: SkeletonMeasure.square)
+                .frame(width: slot, height: slot)
+            SkeletonLine(style: ThreadRowMeasure.title, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.titles[index % SkeletonMeasure.titles.count])
+        }
+        .padding(.horizontal, ThreadRowMeasure.inset)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+    }
+}
+
+/// The Inbox row's skeleton: its glyph's disc beside the title's line, the title's and the time's bars, and its line's under them.
+struct InboxRowSkeleton: View {
+    let index: Int
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var mark = LedRowMeasure.inboxMark
+
+    var body: some View {
+        HStack(alignment: .top, spacing: LedRowMeasure.inboxGap) {
+            Circle()
+                .fill(Color(look.fillWellStrong))
+                .frame(width: mark, height: mark)
+            VStack(alignment: .leading, spacing: ThreadRowMeasure.between) {
+                HStack(spacing: Look.Space.s) {
+                    SkeletonLine(style: TextStyle<TextFace.Sans>.label, part: SkeletonMeasure.parts[index % SkeletonMeasure.parts.count], bar: SkeletonMeasure.bar)
+                    SkeletonLine(style: TextStyle<TextFace.Sans>.small, part: 1, bar: SkeletonMeasure.bar)
+                        .frame(width: SkeletonMeasure.pageEnd * 2 / 3)
+                }
+                SkeletonLine(style: TextStyle<TextFace.Sans>.small, part: SkeletonMeasure.twoLineDetail, bar: SkeletonMeasure.detail)
+            }
+        }
+        .padding(.horizontal, LedRowMeasure.inboxInset)
+        .padding(.vertical, LedRowMeasure.inboxVertical)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+    }
+}
+
+/// A led row's skeleton: the lead's square and a bar where the title will stand, a finger's height.
+struct LedRowSkeleton: View {
+    let index: Int
+    @Environment(\.look) private var look
+    @ScaledMetric(relativeTo: .body) private var height = Look.Size.bar
+
+    var body: some View {
+        HStack(spacing: LedRowMeasure.gap) {
+            RoundedRectangle(cornerRadius: Look.Corner.control)
+                .fill(Color(look.fillWellStrong))
+                .frame(width: LedRowMeasure.lead, height: LedRowMeasure.lead)
+            SkeletonLine(style: TextStyle<TextFace.Sans>.body, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.titles[index % SkeletonMeasure.titles.count])
+        }
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+    }
+}
+
+/// A line of words' skeleton: one bar, a small line and its air tall.
+struct WordsRowSkeleton: View {
+    let index: Int
+
+    var body: some View {
+        SkeletonLine(style: TextStyle<TextFace.Sans>.small, part: 0, bar: SkeletonMeasure.bar, width: SkeletonMeasure.titles[index % SkeletonMeasure.titles.count])
+            .padding(.vertical, Look.Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// A group head's skeleton: its one bar where its words stand, on the head's own room.
 struct HeadSkeleton: View {
     var body: some View {
@@ -146,7 +243,7 @@ struct SectionHeadSkeleton: View {
 
 /// One line of words not yet read: as tall as a line in `style`, as the words will be, its bar `bar` tall at its leading edge,
 /// `part` of its width or `width` points.
-private struct SkeletonLine: View {
+struct SkeletonLine: View {
     let style: TextStyle<TextFace.Sans>
     let part: Double
     let bar: Double
