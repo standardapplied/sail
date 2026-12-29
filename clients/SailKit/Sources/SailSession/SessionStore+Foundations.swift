@@ -130,6 +130,7 @@ extension SessionStore {
     public func hideFoundations(_ token: Int?) {
         guard let token, let kinds = foundationsHold.holders.removeValue(forKey: token) else { return }
         for kind in kinds.subtracting(foundationsHold.shown) { foundationsHold.reads[kind]?.letGo() }
+        settlePulls()
     }
 
     /// The person asked (Try again, a pull) or the stream came back after a break: every kind a page shows is read again, one read of
@@ -152,6 +153,7 @@ extension SessionStore {
         }
         guard let number = foundationsHold.reads[kind, default: Floored()].want() else { return }
         spawn { [self] in
+            defer { settlePulls() }
             let wait = foundationsHold.reads[kind]?.wait(now: uptime(), floor: Self.agentsFloor) ?? .zero
             if wait > .zero { guard (try? await sleep(wait)) != nil else { return } }
             guard !Task.isCancelled, foundationsHold.reads[kind]?.send(number, now: uptime()) == true else { return }

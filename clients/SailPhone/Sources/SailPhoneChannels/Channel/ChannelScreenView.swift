@@ -286,18 +286,7 @@ public struct ChannelScreenView: View {
             .easesSteps(on: ListPlaces(folds: [earlierOpen], rows: items.map(\.id)))
         }
         .scrollPosition(id: $anchor, anchor: .top)
-        .refreshable { await readAgain() }
-    }
-
-    /// Pulled: the page of threads that failed is asked again, and the pull waits for its answer. The stream keeps the threads
-    /// held true, so with nothing failed there is nothing to read.
-    private func readAgain() async {
-        let store = session.store, id = channel.id
-        let before = store.channelScreen(id, now: Date())
-        await PulledRead.wait(on: session, for: [.threads, .connection], ask: { store.retry(.channel(id)) }, answered: {
-            let now = store.channelScreen(id, now: Date())
-            return PulledRead.pageAnswered(failedBefore: before?.failed != nil, nextBefore: before?.next, failed: now?.failed != nil, next: now?.next)
-        })
+        .refreshable { await session.store.refresh(channel: channel.id) }
     }
 
     @ViewBuilder

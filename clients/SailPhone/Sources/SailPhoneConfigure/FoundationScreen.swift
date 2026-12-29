@@ -54,7 +54,7 @@ struct FoundationScreen: View {
                 }
             }
         }
-        .refreshable { session.store.readFoundationsAgain() }
+        .refreshable { await session.store.refreshFoundations() }
         .onAppear { holds.appear() }
         .onDisappear { holds.disappear() }
         .accessibilityIdentifier("configure-page-" + page.rawValue)

@@ -100,6 +100,35 @@ import Testing
         #expect(try await visit.find("guide").files.map(\.relative) == ["docs/guide.md"])
     }
 
+    /// A pull asks what changed again and returns as the list is heard whole, as the host refuses it, and as the connection drops
+    /// or the visit closes with the ask unanswered; with no connection admitted it asks nothing and returns at once.
+    @Test func aPullOfTheChangesEndsAsTheyAreHeardRefusedOrTheConnectionGoes() async throws {
+        let (visit, _, files) = Self.visit()
+        await visit.changesRefreshed()
+        #expect(files.sent.isEmpty, "not admitted: nothing asked, nothing waited for")
+        visit.start()
+        #expect(await eventually { if case .listed = visit.changes { true } else { false } })
+        await visit.changesRefreshed()
+        #expect(files.sent.filter(\.isChanges).count == 2, "asked again, and heard")
+        files.changes = .refused("Git is not installed here.")
+        await visit.changesRefreshed()
+        #expect(visit.changes == .failed("Git is not installed here."))
+        files.changes = .unanswered
+        let dropped = Task { await visit.changesRefreshed() }
+        #expect(await eventually { files.sent.filter(\.isChanges).count == 4 })
+        files.say(.phase(.unreachable("The runner did not answer.")))
+        await dropped.value
+        #expect(visit.connection == .lost("The runner did not answer."))
+        files.changes = .listed
+        files.start()
+        #expect(await eventually { if case .listed = visit.changes { files.sent.filter(\.isChanges).count == 5 } else { false } }, "admitted again, it asks by itself")
+        files.changes = .unanswered
+        let closed = Task { await visit.changesRefreshed() }
+        #expect(await eventually { files.sent.filter(\.isChanges).count == 6 })
+        visit.close()
+        await closed.value
+    }
+
     @Test func aDroppedConnectionIsSaidOnceAndTryAgainAsksAgain() async throws {
         let (visit, _, files) = Self.visit()
         visit.start()
@@ -286,6 +315,17 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
     ]
     private static let bytes: [String: [UInt8]] = [root + "/README.md": Array("# Northwind\n".utf8), root + "/logo.bin": [0x00, 0x01, 0x02, 0x03]]
 
+    /// How a changes ask is answered: its list, the host's refusal in `words`, or nothing yet.
+    enum ChangesAnswer: Equatable {
+        case listed, refused(String), unanswered
+    }
+
+    var changes: ChangesAnswer {
+        get { answering.withLock { $0 } }
+        set { answering.withLock { $0 = newValue } }
+    }
+
+    private let answering = Mutex(ChangesAnswer.listed)
     private let state = Mutex<(sent: [Frame], reconnects: Int, closed: Bool)>(([], 0, false))
     let events: AsyncStream<FilesSession.Event>
     private let sink: AsyncStream<FilesSession.Event>.Continuation
@@ -332,6 +372,13 @@ private final class FakeFiles: FilesSource, @unchecked Sendable {
             }
             sink.yield(.frame(.filesListing(FileListing(id: id, version: "v1", entries: FileTree.sorted(entries, onThisMac: false), more: false, truncated: false))))
         case let .filesChanges(id):
+            switch changes {
+            case .listed: break
+            case let .refused(words):
+                sink.yield(.frame(.filesRefused(id: id, kind: .known(.notFound), message: words)))
+                return
+            case .unanswered: return
+            }
             let entries = [
                 FileChange(path: FileName(Self.root + "/docs/northwind/renewal-note.md"), state: .known(.added), from: FileName("")),
                 FileChange(path: FileName(Self.root + "/docs/northwind/pricing.md"), state: .known(.modified), from: FileName("")),

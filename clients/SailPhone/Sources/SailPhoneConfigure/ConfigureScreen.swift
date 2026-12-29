@@ -40,7 +40,7 @@ struct ConfigureScreen: View {
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(FoundationWords.configure)
-        .refreshable { session.store.readFoundationsAgain() }
+        .refreshable { await session.store.refreshFoundations() }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { hold(true) }
             Button("Cancel", role: .cancel) {}

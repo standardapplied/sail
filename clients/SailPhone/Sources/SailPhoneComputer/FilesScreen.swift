@@ -75,7 +75,7 @@ struct FilesScreen: View {
                     .padding(.bottom, Look.Space.xxl)
                 }
                 .scrollDismissesKeyboard(.immediately)
-                .refreshable { visit?.refreshChanges() }
+                .refreshable { await visit?.changesRefreshed() }
             }
         }
         .background(Color(look.ground).ignoresSafeArea())

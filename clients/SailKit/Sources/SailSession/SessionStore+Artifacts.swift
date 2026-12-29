@@ -174,6 +174,22 @@ extension SessionStore {
         }
     }
 
+    /// Pull to refresh on the artifacts of thread `id` (or every artifact, ``everyArtifact``): their first page read from the
+    /// server whatever is held, in place of them once it lands. It returns once the read has landed or failed, the store moved on,
+    /// or the pull was cancelled; a list no screen shows any more is read into nothing. A failure is said only of a list not held.
+    public func refreshArtifacts(of id: String) async {
+        await refresh(
+            { [client, page = artifactPage(of: id)] () async throws(SailError) in try await client.read(page) }, still: { [self] in artifactLists[id] != nil },
+            failed: { [self] error in
+                guard artifactLists[id] != nil, artifactsAt[id] == nil else { return }
+                failed[.artifacts(id)] = error
+                onChange(.artifacts)
+            }
+        ) { [self] page, at in
+            hold(page, artifactsOf: id, at: at)
+        }
+    }
+
     /// A read's first page in place of what was held of thread `id`'s artifacts, those the person deleted left out.
     func hold(_ page: ArtifactPage, artifactsOf id: String, at: Cursor) {
         failed[.artifacts(id)] = nil

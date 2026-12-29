@@ -59,6 +59,31 @@ private func published(_ object: [String: Any], id: Int) -> [UInt8] {
         await bench.until { bench.store.artifactsAt[threadID] == Cursor(cursor) }
     }
 
+    /// A pull reads the first page whatever is held and returns as it lands in place of it; as it fails, what is held kept and
+    /// nothing said; and as the store stops with its read unanswered.
+    @Test func aPullOfTheArtifactsEndsAsItsReadLandsFailsOrTheStoreStops() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await listed(bench, [artifact("a", minutes: 1)], next: "1:a", at: 2)
+        let landing = Task { await bench.store.refreshArtifacts(of: threadID) }
+        try await bench.asked(Self.listed).answer(try page([artifact("b", minutes: 5), artifact("a", minutes: 1)], seq: 7))
+        await landing.value
+        #expect(bench.store.artifacts[threadID]?.map(\.id) == ["b", "a"] && bench.store.artifactsAt[threadID] == Cursor(7))
+        #expect(bench.store.artifactsNext[threadID] == nil, "the first page stands in place of what was held")
+        let failing = Task { await bench.store.refreshArtifacts(of: threadID) }
+        try await bench.asked(Self.listed).reply(.failure(.unreachable("gone")))
+        await failing.value
+        #expect(bench.store.artifacts[threadID]?.map(\.id) == ["b", "a"] && bench.store.failed[.artifacts(threadID)] == nil, "a list held stays, its pull's failure unsaid")
+        let dropped = Task { await bench.store.refreshArtifacts(of: threadID) }
+        let unanswered = try await bench.asked(Self.listed)
+        bench.store.stop()
+        await dropped.value
+        unanswered.answer(try page([], seq: 9))
+        #expect(bench.store.pulls.isEmpty, "no pull is left waiting")
+        await bench.store.refreshArtifacts(of: threadID)
+        #expect(bench.desk.asked.count == 0, "a store that does not ask reads nothing and waits for nothing")
+    }
+
     @Test func listedArtifactsAreReadOnceAndHeldNewestChangedFirst() async throws {
         let bench = Bench()
         _ = try await bench.launch()

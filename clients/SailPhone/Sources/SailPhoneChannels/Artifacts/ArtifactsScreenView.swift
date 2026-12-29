@@ -110,18 +110,7 @@ public struct ArtifactsScreenView: View {
             }
             .padding(.vertical, Look.Space.s)
         }
-        .refreshable { await readAgain() }
-    }
-
-    /// Pulled: the page of artifacts that failed is asked again, and the pull waits for its answer. The stream keeps the artifacts
-    /// held true, so with nothing failed there is nothing to read.
-    private func readAgain() async {
-        let store = session.store, key = key
-        let before = store.artifactsScreen(thread: key)
-        await PulledRead.wait(on: session, for: [.artifacts, .connection], ask: { store.retry(.artifacts(key)) }, answered: {
-            let now = store.artifactsScreen(thread: key)
-            return PulledRead.pageAnswered(failedBefore: before.failed != nil, nextBefore: before.next, failed: now.failed != nil, next: now.next)
-        })
+        .refreshable { await session.store.refreshArtifacts(of: key) }
     }
 
     @ViewBuilder

@@ -134,16 +134,7 @@ struct ChannelBoardView: View {
             .padding(.bottom, Look.Space.xl)
             .easesSteps(on: ListPlaces(folds: [doneOpen], rows: page.list.items.map(\.id)))
         }
-        .refreshable { await readAgain() }
-    }
-
-    /// Pulled: the board's first page is read again, and the pull waits until it is held or its read has failed.
-    private func readAgain() async {
-        let store = session.store, scope = BoardScope.channel(channel)
-        await PulledRead.wait(on: session, for: [.board, .connection], ask: { store.readBoardAgain() }, answered: {
-            guard let board = store.board, board.scope == scope else { return true }
-            return board.isRead || store.failed[.board(scope)] != nil
-        })
+        .refreshable { await session.store.refreshBoard() }
     }
 
     @ViewBuilder
