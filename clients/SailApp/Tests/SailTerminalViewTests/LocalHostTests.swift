@@ -12,8 +12,8 @@ import Testing
         ExitWatch.install()
     }
 
-    /// A bundled host that refuses to start is told in its own words, at once, not as "did not
-    /// answer within 15 s".
+    /// A bundled host that refuses to start is told in its own words, as soon as it exits, not as
+    /// "did not answer" once its time to answer is over: the sentence said is which of the two it was.
     @Test func aHostThatRefusesToStartIsToldInItsOwnWords() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-host-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -23,15 +23,17 @@ import Testing
             .write(to: binary, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
         let address = try HostAddress.local(home: folder.path)
-        let host = LocalHost(binary: binary.path, address: address, log: folder.appending(path: "host.log").path, copies: folder.appending(path: "copies"))
-        let started = ContinuousClock.now
+        // 45 s only ends a hang: a host waited for past its exit is said as not answering.
+        let host = LocalHost(
+            binary: binary.path, address: address, log: folder.appending(path: "host.log").path, copies: folder.appending(path: "copies"),
+            startLimit: .seconds(45)
+        )
         do {
             try await host.ensureServing()
             Issue.record("a host that exits at once was taken as serving")
         } catch {
-            #expect(error.description.contains("saying: pty-host: refused: the folder is open to others"), "\(error)")
+            #expect(error.description.contains("stopped as it started, saying: pty-host: refused: the folder is open to others"), "\(error)")
         }
-        #expect(ContinuousClock.now - started < .seconds(10))
         let mode = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "host.log").path)[.posixPermissions] as? Int
         #expect(mode == 0o600, "the host's log is its owner's alone")
     }
@@ -252,7 +254,9 @@ import Testing
     /// A stand-in at the person's socket, played by a listener in this test, and a host of this
     /// build that would say if it were started: whatever the stand-in does, `ensureServing`'s
     /// error and whether this build's host ran are answered.
-    static func standIn(_ answer: @escaping @Sendable (Int32) -> Void) async throws -> (said: String, started: Bool, took: Duration) {
+    /// `taken` counts the connections it had taken by the answer: each look at who holds the socket
+    /// is one, so waiting for that holder to change shows as many.
+    static func standIn(_ answer: @escaping @Sendable (Int32) -> Void) async throws -> (said: String, started: Bool, taken: Int) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-other-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -265,6 +269,7 @@ import Testing
         try FileManager.default.createDirectory(atPath: URL(filePath: path).deletingLastPathComponent().path, withIntermediateDirectories: true)
         let listener = try HeldListener.unix(path)
         defer { listener.close() }
+        let taken = LocalHostHandoverTests.Count()
         Thread {
             while true {
                 let client: Int32
@@ -273,20 +278,20 @@ import Testing
                 case .nothing: continue
                 case .failed, .closed: return
                 }
+                _ = taken.next()
                 var one: Int32 = 1
                 setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
                 answer(client)
             }
         }.start()
         let host = LocalHost(binary: binary.path, address: address, log: folder.appending(path: "host.log").path, copies: folder.appending(path: "copies"))
-        let asked = ContinuousClock.now
         var said = "nothing: it was taken as serving"
         do {
             try await host.ensureServing()
         } catch {
             said = error.description
         }
-        return (said, host.startedPID != nil || FileManager.default.fileExists(atPath: started.path), ContinuousClock.now - asked)
+        return (said, host.startedPID != nil || FileManager.default.fileExists(atPath: started.path), taken.reached)
     }
 
     /// What answers at the person's socket with another protocol's magic, read from the client
@@ -301,7 +306,7 @@ import Testing
             close(client)
         }
         #expect(found.said == LocalHost.otherVersion(pid: getpid()))
-        #expect(found.took < .seconds(5) && !found.started, "said at once, and no host of this build was started beside it")
+        #expect(found.taken <= 3 && !found.started, "said on \(found.taken) connections, not at once, or a host of this build was started beside it")
     }
 
     /// A peer that writes another magic and hangs up before the client's own arrives is still said
@@ -330,7 +335,7 @@ import Testing
         let found = try await Self.standIn { client in held.withLock { $0.append(client) } }
         held.withLock { $0.forEach { close($0) } }
         #expect(found.said == LocalHost.notAnswering(pid: getpid()))
-        #expect(found.took < .seconds(5) && !found.started, "said within the probe's second, and nothing started")
+        #expect(found.taken <= 2 && !found.started, "said on \(found.taken) connections, not after one probe, or something was started")
     }
 
     /// The process serving at a socket is found by its pid and its executable: here, this test's own.

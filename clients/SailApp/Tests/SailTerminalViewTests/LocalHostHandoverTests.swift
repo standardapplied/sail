@@ -184,9 +184,9 @@ import Testing
         let other = try EndableHost(asked: Self.refusing, sessions: [Self.live])
         defer { other.remove() }
         #expect(await LocalHostTests.until { other.host.address.listenerPID() == other.pid }, "the child never listened")
-        let asked = ContinuousClock.now
         #expect(await other.served() == nil)
-        #expect(ContinuousClock.now - asked < .seconds(10), "a host that answers as it was is not waited for")
+        // Looked at, listed, looked at once after its refusal and listed again: waiting for it to become the copy would look many times.
+        #expect(other.connections <= 4, "a host that answers as it was was waited for, over \(other.connections) connections")
         #expect(other.asked && !other.started && !other.ended)
         try FileManager.default.removeItem(at: other.folder.appending(path: "asking"))
         #expect(await other.served() == nil)
@@ -228,10 +228,16 @@ import Testing
         let older: String
         private let asks: HeldListener
         private let exits = Count()
+        private let spoken = Count()
         private let reply: Int32
 
         var ended: Bool {
             exits.reached > 0
+        }
+
+        /// How many connections have begun to speak to it: each is counted before it is answered.
+        var connections: Int {
+            spoken.reached
         }
 
         /// Whether the other copy's binary was run to ask.
@@ -285,13 +291,13 @@ import Testing
                 _ = exits.next()
             }.start()
             let hearing = heard[0], reply = reply
-            Thread { Self.answer(hearing, on: reply, listing: sessions) }.start()
+            Thread { [spoken] in Self.answer(hearing, on: reply, listing: sessions, counting: spoken) }.start()
         }
 
         /// The host's side of every connection `nc` takes, one after another: each begins with the
         /// client's magic, answered with this build's, and its frames follow until the next one's.
         /// What a client that has gone left unread before the next magic is answered to nobody.
-        private static func answer(_ hearing: Int32, on reply: Int32, listing sessions: [SessionInfo]) {
+        private static func answer(_ hearing: Int32, on reply: Int32, listing sessions: [SessionInfo], counting spoken: Count) {
             let say = { (bytes: [UInt8]) in _ = bytes.withUnsafeBytes { write(reply, $0.baseAddress, $0.count) } }
             var reader = FrameReader()
             var heard: [UInt8] = []
@@ -302,6 +308,7 @@ import Testing
                 heard += buffer[..<count]
                 while let magic = heard.firstRange(of: Handshake.magic) {
                     reader = FrameReader()
+                    _ = spoken.next()
                     say(Handshake.magic)
                     heard.removeSubrange(..<magic.upperBound)
                 }
