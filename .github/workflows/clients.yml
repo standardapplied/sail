@@ -45,6 +45,11 @@ env:
 # Feature branches and pull requests cancel superseded runs. Pushes to main share one group that
 # cancels nothing in progress (batching bursts into at most one running + one pending). Releases,
 # nightly full-drive runs and manual dispatches each take their own group.
+# The Mac jobs that hold no secret (SailKit on macOS, SailPhone on iOS, the SailApp suites) run on the
+# runner the repository variable MAC_RUNNER names, GitHub's own xcode-27 without it: GitHub's has 3
+# cores and gives a run five at once; Blacksmith's macOS 27 runner (blacksmith-6vcpu-macos-27) has 6
+# and no such limit, at a price by the minute. The drive and the shipped app sign with the Developer
+# ID, so they stay on GitHub's runner whatever the variable says.
 concurrency:
   group: clients-${{ inputs.release && format('release-{0}', github.run_id) || inputs.full-drive && format('full-{0}', github.run_id) || github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
@@ -404,7 +409,7 @@ jobs:
     # On `host`'s success, said outright: a job that only needs another is skipped when any job
     # behind that one was, and `host-build` is skipped whenever the cache holds the binary.
     if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release && needs.host.result == 'success' }}
-    runs-on: xcode-27
+    runs-on: ${{ vars.MAC_RUNNER || 'xcode-27' }}
     timeout-minutes: 20
     permissions:
       actions: write
@@ -523,7 +528,7 @@ jobs:
     name: SailPhone on iOS
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
-    runs-on: xcode-27
+    runs-on: ${{ vars.MAC_RUNNER || 'xcode-27' }}
     timeout-minutes: 45
     # actions: write, to remove the family's older builds from the cache after a push to main saves one.
     permissions:
@@ -764,7 +769,7 @@ jobs:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' }}
-    runs-on: xcode-27
+    runs-on: ${{ vars.MAC_RUNNER || 'xcode-27' }}
     timeout-minutes: 30
     permissions:
       actions: write
