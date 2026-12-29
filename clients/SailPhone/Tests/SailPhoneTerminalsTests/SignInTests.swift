@@ -119,7 +119,7 @@ import Testing
         bench.hub.signIn(to: "claude-code", named: "Claude Code", thread: nil, still: { true }) {}
         #expect(await Wait.until { bench.links.waits == 2 })
         bench.links.answer(0, nil)
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await Wait.until { bench.links.made["signin-00000001"]?.first?.calls.isEmpty == false }, "the late answer's link was never dealt with")
         let late = try #require(bench.links.made["signin-00000001"]?.first)
         #expect(late.calls == ["detach"] && shown.isEmpty, "let go unseen")
         #expect(bench.hub.standing(of: "claude-code", in: nil) == .asking, "the new person's ask still stands")

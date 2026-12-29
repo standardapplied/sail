@@ -1,3 +1,4 @@
+import SailKitTestSupport
 import Foundation
 import SailAPI
 import SailPanels
@@ -165,7 +166,8 @@ import Testing
         bench.hub.open(Self.id("a"))
         #expect(await Wait.until { bench.links.waits == 2 })
         bench.links.answer(0, .refused(Refusal(code: .known(.notFound), message: "gone", action: nil)))
-        try await Task.sleep(for: .milliseconds(50))
+        // The old attach resumes on the main actor, on a job queued before this turn of it.
+        await Turns.one()
         #expect(bench.hub.entries[Self.id("a")] == .connecting, "the old attach's failure is not the new one's")
         bench.links.answer(1, nil)
         #expect(await Wait.until { bench.hub.entries[Self.id("a")] == .held })
@@ -278,9 +280,9 @@ import Testing
         bench.hub.open(id)
         #expect(bench.hub.selected == id && bench.links.link("app-new")?.calls == ["start", "shown:true"])
         var reads = 0
-        for _ in 0 ..< 200 where reads < 2 {
+        for _ in 0 ..< 1_000_000 where reads < 2 {
             reads = await server.reads
-            try await Task.sleep(for: .milliseconds(10))
+            await Turns.one()
         }
         #expect(reads >= 2, "the list is read again for the new session")
     }
