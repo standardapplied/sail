@@ -505,94 +505,6 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/reports
 
-  # The kit as the iPhone app takes it: every target built for the iOS simulator, its tests built
-  # (build-for-testing) through the scheme xcodebuild makes of the package; the suites themselves run
-  # on the Mac and Linux lanes, which read the same sources, and SailPhone on iOS runs the app's own
-  # on the simulator. The packages need iOS 26: ci/hosted-simulator fails the job at once, naming what
-  # the image holds, when it has no iOS 26 runtime or no iPhone 17 on it. The pinned xcframework's
-  # simulator slice is arm64 alone, so it builds arm64 alone. It runs where the macOS lanes do, when
-  # the change touches what the iPhone app is built from (the changes job's phone output), never at
-  # a release.
-  sailkit-ios:
-    name: SailKit on iOS
-    needs: changes
-    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.phone == 'true' }}
-    runs-on: xcode-27
-    timeout-minutes: 30
-    # actions: write, to remove the family's older builds from the cache after a push to main saves one.
-    permissions:
-      actions: write
-      contents: read
-    defaults:
-      run:
-        working-directory: clients/SailKit
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
-
-      - name: The iPhone simulator
-        run: |
-          echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
-          xcodebuild -version
-          echo "SIMULATOR=$(../SailPhone/ci/hosted-simulator 'iPhone 17')" >> "$GITHUB_ENV"
-
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailKit/Package.resolved') }}
-
-      # xcodebuild's derived data, which main kept of the nearest sources, so what changed is all that
-      # compiles. Before the resolve, which then finds the packages already in it. The manifest is in
-      # the key, so a changed one builds from nothing.
-      - name: Take SailKit's iOS build from the cache
-        id: cache
-        uses: ./.github/actions/swift-build-cache
-        with:
-          mode: restore
-          family: sailkit-ios
-          package: clients/SailKit
-          build: ${{ runner.temp }}/derived
-          sources: clients/SailKit
-          extra: ${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailKit/Package.resolved') }}
-          clean: ${{ inputs.full-drive && 'true' || 'false' }}
-
-      - name: Resolve the packages, in three tries at most
-        uses: ./.github/actions/swift-packages
-        with:
-          package: clients/SailKit
-          scheme: SailKit-Package
-
-      - name: Build for the iOS simulator
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing -scheme SailKit-Package -destination "id=$SIMULATOR" \
-            -derivedDataPath "$RUNNER_TEMP/derived" -jobs "$(sysctl -n hw.ncpu)" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            COMPILER_INDEX_STORE_ENABLE=NO | tee "$RUNNER_TEMP/sailkit-ios.log"
-
-      - name: Keep SailKit's iOS build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
-        uses: ./.github/actions/swift-build-cache
-        with:
-          mode: save
-          family: sailkit-ios
-          package: clients/SailKit
-          build: ${{ runner.temp }}/derived
-          sources: clients/SailKit
-          key: ${{ steps.cache.outputs.key }}
-          limit-mb: '4000'
-
-      - name: Leave the build log
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailkit-ios-log
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/sailkit-ios.log
-
   # The iPhone app: every test target of the package on the simulator, then the app bundled as the
   # simulator runs it (ci/bundle, ad hoc, no signing), which fails where the app a phone runs holds
   # any of the demo (ci/demo-free). The demo app (the same screens on recorded data, for looking at
@@ -601,8 +513,12 @@ jobs:
   # by the test step, being the package's. The simulator is chosen and
   # booted first, before the build, which takes minutes: a bundle tested within the first minutes of
   # a simulator's boot has run up to 50 times slower. ci/hosted-simulator fails at once, naming what
-  # the image holds, when it has no iOS 26 runtime or lacks the device. Runs where SailKit on iOS
-  # does.
+  # the image holds, when it has no iOS 26 runtime or lacks the device. It is the one iOS job: the
+  # kit is built for the simulator here, as the app takes it, and its own suites run on the Mac and
+  # Linux jobs, which read the same sources; a job that only built the kit and its tests for the
+  # simulator, running none, held one of the five Mac runners a run may use at once while the drive
+  # waited for one. It runs where the macOS jobs do, when the change touches what the iPhone app is
+  # built from (the changes job's phone output), never at a release.
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
@@ -622,10 +538,10 @@ jobs:
       - name: Xcode
         run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
-      # Hashed here, by the shell and before the simulator boots: hashFiles in the cache step's key ran while
+      # Hashed here, by the shell and before the simulator boots: hashFiles in a later step's key ran while
       # the simulator booted and gave up at its 120 seconds, failing the job before it built anything. The two
-      # manifests alone: no Package.resolved is kept in the tree, so the old key never held one either.
-      - name: What the packages' downloads are keyed by
+      # manifests alone: no Package.resolved is kept in the tree.
+      - name: What the kept build is keyed by
         id: packages
         run: |
           set -o pipefail
@@ -637,13 +553,11 @@ jobs:
           xcodebuild -version
           echo "SIMULATOR=$(ci/hosted-simulator --boot 'iPhone 17')" >> "$GITHUB_ENV"
 
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-ios-${{ runner.os }}-${{ steps.packages.outputs.key }}
-
-      # As SailKit on iOS takes its own. Both builds below, the tests' and the bundle's, build into it.
+      # xcodebuild's derived data, which main kept of the nearest sources, so what changed is all that
+      # compiles. Before the resolve, which then finds the packages already in it: SwiftPM's own
+      # downloads are not kept apart (restoring them took nearly three minutes of every run). The
+      # manifests are in the key, so a changed one builds from nothing and downloads them again. Both
+      # builds below, the tests' and the bundle's, build into it.
       - name: Take the phone app's build from the cache
         id: cache
         uses: ./.github/actions/swift-build-cache
@@ -806,7 +720,7 @@ jobs:
           echo "run-shipped=$run_shipped" >> "$GITHUB_OUTPUT"
           echo "clients policy: event=$EVENT ref=$REF mac=$MAC -> run-mac=$run_mac full-drive=$full_drive run-shipped=$run_shipped"
 
-      # Whether the iOS lanes (SailKit on iOS, SailPhone on iOS) run: where the hosted macOS lanes do
+      # Whether the iOS lane (SailPhone on iOS) runs: where the hosted macOS lanes do
       # (run-mac) and the change is one the Swift lanes read (swift), and then only when it touches what
       # the iPhone app is built from: SailKit, SailPhone, the Mac app's fonts it bundles (ci/bundle),
       # this workflow, the actions that resolve and keep the builds, the scripts they run, and anything
@@ -1572,7 +1486,7 @@ jobs:
   # drive, and still the darwin sail and the shipped app). A skipped part's line says which reason.
   app:
     name: SailApp on macOS
-    needs: [changes, host, tests, drive, shipped, sailkit-ios, sailphone-ios]
+    needs: [changes, host, tests, drive, shipped, sailphone-ios]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1622,12 +1536,11 @@ jobs:
           DRIVE: ${{ needs.drive.result }}
           SHIPPED: ${{ needs.shipped.result }}
           PHONE: ${{ needs.changes.outputs.phone }}
-          KIT_IOS: ${{ needs.sailkit-ios.result }}
           PHONE_IOS: ${{ needs.sailphone-ios.result }}
         run: |
           [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
           wanted_host=success wanted_tests=success wanted_drive=success wanted_shipped=success
-          wanted_kit_ios=success wanted_phone_ios=success
+          wanted_phone_ios=success
           if [[ $RELEASE == true ]]; then
             wanted_host=skipped wanted_tests=skipped wanted_drive=skipped
             why_host="a release builds its own darwin sail"
@@ -1652,7 +1565,7 @@ jobs:
             why_tests="no client file changed (ci/changes): the drive, which runs the wire between server and app, still ran"
           fi
           if [[ $RELEASE == true || $PHONE != true ]]; then
-            wanted_kit_ios=skipped wanted_phone_ios=skipped
+            wanted_phone_ios=skipped
             if [[ $RELEASE == true ]]; then
               why_ios="a release runs no iOS lane"
             elif [[ $RUN_MAC != true ]]; then
@@ -1667,7 +1580,6 @@ jobs:
             "the suites:$TESTS:$wanted_tests:${why_tests:-}" \
             "the drive:$DRIVE:$wanted_drive:${why_drive:-}" \
             "the shipped app:$SHIPPED:$wanted_shipped:${why_shipped:-}" \
-            "SailKit on iOS:$KIT_IOS:$wanted_kit_ios:${why_ios:-}" \
             "SailPhone on iOS:$PHONE_IOS:$wanted_phone_ios:${why_ios:-}"; do
             IFS=: read -r name result wanted reason <<< "$part"
             if [[ $result != "$wanted" ]]; then
