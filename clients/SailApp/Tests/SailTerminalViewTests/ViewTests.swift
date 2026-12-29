@@ -751,9 +751,7 @@ import Testing
         #expect(asks.withLock { $0 } == 0, "off screen, nothing asked")
         harness.view.isOnScreen = { _ in true }
         NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: harness.window)
-        while !harness.view.visibleText.contains("owed") {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        #expect(await harness.until(30) { harness.view.visibleText.contains("owed") }, "what was owed was never drawn")
         #expect(asks.withLock { $0 } == 3, "two asks brought none and were asked again")
     }
 
