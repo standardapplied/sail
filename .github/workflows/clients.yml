@@ -278,16 +278,23 @@ jobs:
           path: sail-darwin-arm64
           key: ${{ needs.host-lookup.outputs.key }}
 
-  # The fast Linux guard, ci/linux-quick, which anyone can run on a Mac as the same script: ci/rules
-  # under mawk and SailKit's build with its tests built, on Linux, with the same libghostty-vt cache
-  # and SwiftPM downloads as `sailkit-linux`. The heavier Linux job waits for it, so a change that
-  # does not compile or breaks a rule stops there, in minutes, without the suites' time spent.
+  # SailKit on Linux, in one job: ci/linux-quick first (ci/rules under mawk, then the kit built with
+  # its tests, the script anyone can run on a Mac), so a change that does not compile or breaks a rule
+  # stops there in minutes, and then the suites as scripts/suites says, on the build just made. They
+  # were two jobs, the second waiting for the first and building the kit again on its own machine,
+  # which made the Linux lane twelve minutes of a run whose Mac lanes take less. Linux builds
+  # libghostty-vt from its release tarballs (scripts/libghostty-vt, cached under the script, which
+  # holds every pin). As every job here that builds a Swift package, it first resolves its packages
+  # in three tries at most (.github/actions/swift-packages): SwiftPM fetches the pinned xcframework
+  # from Ghostty's own host, on Linux too, whenever its cache is not restored, and one timed-out
+  # download must not fail a lane. SailKit on macOS, below, takes the pinned xcframework through
+  # SwiftPM and runs the terminal tests against this machine's own host, the darwin sail of this commit.
   linux-quick:
-    name: Linux quick guard
+    name: SailKit on Linux
     needs: changes
     if: needs.changes.outputs.clients == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     # actions: write, to remove the family's older builds from the cache after a push to main saves one.
     permissions:
       actions: write
@@ -312,8 +319,7 @@ jobs:
         with:
           package: clients/SailKit
 
-      # The build main kept of the nearest sources, so what changed is all that compiles. This job
-      # keeps it, as the first to build SailKit on Linux; `sailkit-linux` after it takes it.
+      # The build main kept of the nearest sources, so what changed is all that compiles.
       - name: Take SailKit's build from the cache
         id: cache
         uses: ./.github/actions/swift-build-cache
@@ -338,70 +344,17 @@ jobs:
           sources: clients/SailKit
           key: ${{ steps.cache.outputs.key }}
 
-  # SailKit builds and tests on both platforms, as two jobs, so Linux never waits for the darwin
-  # sail only macOS uses. Linux builds libghostty-vt from its release tarballs
-  # (scripts/libghostty-vt, cached under the script, which holds every pin); macOS takes the pinned
-  # xcframework through SwiftPM and runs the terminal tests against this machine's own host, the
-  # darwin sail of this commit. Both run the suites as scripts/suites says. Both, as every job here
-  # that builds a Swift package, first resolve its packages in three tries at most
-  # (.github/actions/swift-packages): SwiftPM fetches that xcframework from Ghostty's own host, on
-  # Linux too, whenever its cache is not restored, and one timed-out download must not fail a lane.
-  sailkit-linux:
-    name: SailKit on Linux
-    needs: [changes, linux-quick]
-    if: needs.changes.outputs.clients == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: clients/SailKit
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Swift
-        run: swift --version
-
-      - name: Keep libghostty-vt built from its pins
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/sailkit/libghostty-vt
-          key: libghostty-vt-install-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/SailKit/scripts/libghostty-vt') }}
-
-      - name: libghostty-vt
-        run: |
-          scripts/libghostty-vt "$HOME/.cache/sailkit/libghostty-vt" "$RUNNER_TEMP/libghostty-vt-downloads"
-          echo "PKG_CONFIG_PATH=$HOME/.cache/sailkit/libghostty-vt/lib/pkgconfig" >> "$GITHUB_ENV"
-
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/org.swift.swiftpm
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
-
-      - name: Resolve the packages, in three tries at most
-        uses: ./.github/actions/swift-packages
-        with:
-          package: clients/SailKit
-
-      # Exactly what `linux-quick` built and kept on main; on a branch, main's newest of these tools.
-      - name: Take SailKit's build from the cache
-        uses: ./.github/actions/swift-build-cache
-        with:
-          mode: restore
-          family: sailkit-linux
-          package: clients/SailKit
-          sources: clients/SailKit
-          extra: ${{ hashFiles('clients/SailKit/scripts/libghostty-vt') }}
-          clean: ${{ inputs.full-drive && 'true' || 'false' }}
-
-      - name: Build
-        run: swift build --build-tests
-
       - name: Test
-        run: scripts/suites rest "$RUNNER_TEMP/rest-events.jsonl"
+        working-directory: clients/SailKit
+        run: |
+          export PKG_CONFIG_PATH=$HOME/.cache/sailkit/libghostty-vt/lib/pkgconfig
+          scripts/suites rest "$RUNNER_TEMP/rest-events.jsonl"
 
       - name: Exhaustive and seeded suites
-        run: scripts/suites exhaustive "$RUNNER_TEMP/exhaustive-suites.log"
+        working-directory: clients/SailKit
+        run: |
+          export PKG_CONFIG_PATH=$HOME/.cache/sailkit/libghostty-vt/lib/pkgconfig
+          scripts/suites exhaustive "$RUNNER_TEMP/exhaustive-suites.log"
 
   sailkit-macos:
     name: SailKit on macOS
