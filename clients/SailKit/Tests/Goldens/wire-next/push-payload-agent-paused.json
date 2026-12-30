@@ -7,7 +7,7 @@
   "payload": {
     "aps": {
       "alert": {
-        "body": "Routine 'Daily Standup' paused after 3 consecutive failures.",
+        "body": "Agent 'Daily Standup' paused after 3 consecutive failures.",
         "title": "Daily Standup"
       },
       "badge": 1,

@@ -18,10 +18,11 @@
         "field_errors": [
           {
             "field": "slug",
-            "message": "Routine slug 'morning-triage' already exists."
+            "message": "Agent slug 'morning-triage' already exists.",
+            "remedy": "Try 'morning-triage-2'."
           }
         ],
-        "message": "Routine slug 'morning-triage' already exists."
+        "message": "Agent slug 'morning-triage' already exists."
       },
       "schema_version": 1
     },

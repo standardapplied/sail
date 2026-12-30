@@ -229,6 +229,7 @@ final class ProactiveTurnApiTest {
       proactive.dispatch(refreshed, secondClaim, ready.container(), "Trigger cut");
       startedProc.exits(1, "oom");
       awaitTurnClosed(bench, thread.id());
+      awaitChatIdle(new ChatStore(db), ready.sessionId());
       assertTrue(events.stream().anyMatch(e -> e.startsWith("cut:" + thread.id() + ":")));
       assertEquals(
           RoutineTypes.RunStatus.RUNNING,
@@ -531,5 +532,16 @@ final class ProactiveTurnApiTest {
       Thread.sleep(10);
     }
     throw new AssertionError("Turn did not close for thread " + threadId);
+  }
+
+  private static void awaitChatIdle(ChatStore chats, String sessionId) throws Exception {
+    var deadline = System.nanoTime() + 5_000_000_000L;
+    while (System.nanoTime() < deadline) {
+      if (chats.find(sessionId).filter(chat -> !chat.launched() && !chat.turnOpen()).isPresent()) {
+        return;
+      }
+      Thread.sleep(10);
+    }
+    throw new AssertionError("Chat session did not become idle: " + sessionId);
   }
 }

@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
+import ai.singlr.sail.store.MessagingConflictException;
 import java.util.List;
 
 public final class ApiException extends RuntimeException implements Remedied {
@@ -68,7 +69,10 @@ public final class ApiException extends RuntimeException implements Remedied {
                   refused.getMessage(),
                   Remedy.NONE,
                   refused.fields().entrySet().stream()
-                      .map(field -> FieldError.of(field.getKey(), field.getValue()))
+                      .map(
+                          field ->
+                              FieldError.of(
+                                  field.getKey(), field.getValue(), refused.remedy(field.getKey())))
                       .toList(),
                   failure),
               null);
@@ -87,10 +91,34 @@ public final class ApiException extends RuntimeException implements Remedied {
   /** A refusal carrying one field error beside its error code and message. */
   public static ApiException field(
       ErrorCode errorCode, String message, String field, String detail, Throwable cause) {
+    return field(errorCode, message, field, detail, null, cause);
+  }
+
+  /** A refusal carrying one field error and optional remedy beside its error code and message. */
+  public static ApiException field(
+      ErrorCode errorCode,
+      String message,
+      String field,
+      String detail,
+      String remedy,
+      Throwable cause) {
     return new ApiException(
         new Result.Failure<>(
-            errorCode, message, Remedy.NONE, List.of(FieldError.of(field, detail)), cause),
+            errorCode, message, Remedy.NONE, List.of(FieldError.of(field, detail, remedy)), cause),
         null);
+  }
+
+  /** Translates a store conflict into a {@code 409} carrying its field error and remedy, if any. */
+  public static ApiException conflict(MessagingConflictException conflict) {
+    return conflict.field() != null
+        ? field(
+            ErrorCode.CONFLICT,
+            conflict.getMessage(),
+            conflict.field(),
+            conflict.getMessage(),
+            conflict.remedy(),
+            conflict)
+        : new ApiException(ErrorCode.CONFLICT, conflict.getMessage(), conflict);
   }
 
   public Long retryAfterSeconds() {

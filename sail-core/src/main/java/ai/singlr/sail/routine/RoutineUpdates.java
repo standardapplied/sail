@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.routine;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
@@ -41,7 +42,7 @@ final class RoutineUpdates {
       UpdateSpec spec,
       boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     Objects.requireNonNull(spec, "spec");
     var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
     return db.transaction(
@@ -53,7 +54,7 @@ final class RoutineUpdates {
           if (spec.expectedUpdatedAt() != null
               && !current.updatedAt().equals(spec.expectedUpdatedAt())) {
             throw new PreconditionConflictException(
-                "Routine '"
+                "Agent '"
                     + current.slug()
                     + "' was updated at "
                     + current.updatedAt()
@@ -79,9 +80,12 @@ final class RoutineUpdates {
           var enabled = spec.enabled() != null ? spec.enabled() : current.enabled();
           var triggerKind = spec.triggerKind() != null ? spec.triggerKind() : current.triggerKind();
           if (triggerKind == TriggerKind.WEBHOOK && !current.hasWebhookSecret()) {
-            throw new IllegalArgumentException(
-                "Cannot switch an existing routine to trigger_kind 'webhook'; create a new"
-                    + " webhook routine to mint its secret.");
+            throw FieldsRefused.of(
+                "trigger_kind",
+                "Cannot switch an existing agent to trigger_kind 'webhook'; create a new"
+                    + " webhook agent to mint its secret.",
+                "Add a webhook trigger instead, or create a new agent with trigger_kind"
+                    + " 'webhook'.");
           }
           var timezone =
               RoutineSupport.validateZone(
@@ -103,8 +107,10 @@ final class RoutineUpdates {
             RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
           }
           if (!isActiveMemberInTx(db, channelId, ownerId)) {
-            throw new IllegalArgumentException(
-                "Routine owner must be an active member of the target channel.");
+            throw FieldsRefused.of(
+                "owner_id",
+                "Agent owner must be an active member of the target channel.",
+                "Choose an active member of the target channel as the owner.");
           }
           var agent =
               spec.agent() != null

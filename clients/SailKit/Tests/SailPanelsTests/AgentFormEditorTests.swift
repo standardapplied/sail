@@ -197,7 +197,7 @@ import Testing
         let refused = Task { await page.delete() }
         try await rig.asked("DELETE /v1/routines/\(Self.read)").answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await refused.value
-        #expect(page.deleteRefusal == "Only the routine owner or an admin may manage this routine." && !page.deleted && !page.deleting)
+        #expect(page.deleteRefusal == "Only the agent owner or an admin may manage this agent." && !page.deleted && !page.deleting)
         let deleting = Task { await page.delete() }
         try await rig.asked("DELETE /v1/routines/\(Self.read)").answer(HTTPResponse(status: 204, headers: ["seq": "8"], body: Data()))
         await deleting.value
@@ -213,7 +213,7 @@ import Testing
         try await rig.asked("GET /v1/routines/\(Self.read)").answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         try await rig.until { rig.store.heldAgent(Self.read)?.failure != nil }
         page.heard()
-        #expect(page.state == .failed("Only the routine owner or an admin may manage this routine.", mayTryAgain: true))
+        #expect(page.state == .failed("Only the agent owner or an admin may manage this agent.", mayTryAgain: true))
         rig.clock.advance(by: SessionStore.agentsFloor)
         page.tryAgain()
         try await rig.answerRead(Self.read, routine: "routine-get", seq: 3, triggers: [], grants: [])
@@ -300,7 +300,7 @@ import Testing
         try await rig.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
         try await rig.asked("GET /v1/routines/morning-triage").answer(try Wire.answer("routine-get", seq: 10))
         await again.value
-        #expect(page.id == nil && page.form?.refusals[.name] == "Routine slug 'morning-triage' already exists.", "made before this page opened: not this page's")
+        #expect(page.id == nil && page.form?.refusals[.name] == "Agent slug 'morning-triage' already exists.", "made before this page opened: not this page's")
         page.stop()
     }
 

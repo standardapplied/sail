@@ -15,7 +15,8 @@
         "field_errors": [
           {
             "field": "slug",
-            "message": "Skill slug 'release-checklist' already exists."
+            "message": "Skill slug 'release-checklist' already exists.",
+            "remedy": "Try 'release-checklist-2'."
           }
         ],
         "message": "Skill slug 'release-checklist' already exists."

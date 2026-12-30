@@ -69,7 +69,9 @@ public record StageSkill(String name, String body, List<File> files) {
   /** The most lines the standard recommends a {@code SKILL.md} body hold. */
   public static final int ADVISED_LINES = 500;
 
-  private static final int MAX_NAME = 64;
+  /** The most characters a skill, agent, or connector slug may hold. */
+  public static final int MAX_NAME_LENGTH = 64;
+
   private static final Pattern NAME = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
   private static final String FENCE = "---";
   private static final Pattern LOCATION = Pattern.compile("^\\s+in reader, line (\\d+),");
@@ -140,7 +142,7 @@ public record StageSkill(String name, String body, List<File> files) {
    * digits and hyphens, with no hyphen first, last or next to another. Safe as a folder's name.
    */
   public static boolean isName(String name) {
-    return name != null && name.length() <= MAX_NAME && NAME.matcher(name).matches();
+    return name != null && name.length() <= MAX_NAME_LENGTH && NAME.matcher(name).matches();
   }
 
   /** Refuses a {@code name} that cannot name a skill, before anything is looked up under it. */

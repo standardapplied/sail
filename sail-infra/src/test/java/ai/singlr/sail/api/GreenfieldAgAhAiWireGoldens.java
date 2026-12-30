@@ -185,6 +185,40 @@ final class GreenfieldAgAhAiWireGoldens {
 
       recorder.record(
           fixture::send,
+          "refusal-connector-slug-taken",
+          "POST",
+          "/v1/connectors",
+          ada.token(),
+          Map.of(
+              "slug", "stripe-api",
+              "name", "Duplicate Stripe",
+              "provider", "http_api",
+              "config", Map.of("allowed_hosts", List.of("api.stripe.com")),
+              "credentials", Map.of("token", "sk_test_ag")));
+
+      recorder.record(
+          fixture::send,
+          "refusal-connector-bad-hosts",
+          "POST",
+          "/v1/connectors",
+          ada.token(),
+          Map.of(
+              "slug", "stripe-bad-hosts",
+              "name", "Stripe Bad Hosts",
+              "provider", "http_api",
+              "config", Map.of("allowed_hosts", List.of("https://api.stripe.com")),
+              "credentials", Map.of("token", "sk_test_ag")));
+
+      recorder.record(
+          fixture::send,
+          "refusal-runner-bad-max-computers",
+          "POST",
+          "/v1/runners/enroll",
+          ada.token(),
+          Map.of("name", "mac-studio", "kind", "personal_mac", "max_computers", 0));
+
+      recorder.record(
+          fixture::send,
           "plugins-catalog-installed",
           "GET",
           "/v1/plugins/catalog",

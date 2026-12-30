@@ -70,7 +70,8 @@ jobs:
             checksum-cmd: sha256sum
           # macOS 15, never macos-latest: a binary takes the build image's macOS as its minimum,
           # and macos-latest (macOS 26) made every darwin sail from v0.13.164 to v0.71.1 declare
-          # macOS 26. 15 is the oldest the app supports and the image its lanes test on.
+          # macOS 26. Keep 15 for the standalone darwin CLI even though the Mac app now targets
+          # macOS 26+ (and tests on macOS 27), so older Macs can still run the CLI.
           - os: macos-15
             binary-name: sail-darwin-arm64
             office-target: aarch64-apple-darwin

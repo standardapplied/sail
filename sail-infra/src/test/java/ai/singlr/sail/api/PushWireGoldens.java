@@ -158,7 +158,7 @@ final class PushWireGoldens {
                 THREAD_ID,
                 CHANNEL_ID,
                 "Daily Standup",
-                "Routine 'Daily Standup' paused after 3 consecutive failures.",
+                "Agent 'Daily Standup' paused after 3 consecutive failures.",
                 null,
                 List.of(),
                 1L)));

@@ -120,7 +120,7 @@ final class TemplatesRouter implements HttpHandler, RouteTable {
     } catch (MessagingRefusedException e) {
       throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
     } catch (MessagingConflictException e) {
-      throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+      throw ApiException.conflict(e);
     } catch (EnvironmentStore.Stale e) {
       throw new ApiException(ErrorCode.PRECONDITION_FAILED, e.getMessage());
     } catch (EnvironmentStore.NoEngine e) {

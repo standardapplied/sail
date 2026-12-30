@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "kind": "personal_mac",
+      "max_computers": 0,
+      "name": "mac-studio"
+    },
+    "method": "POST",
+    "path": "/v1/runners/enroll"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [
+          {
+            "field": "max_computers",
+            "message": "max_computers must be between 1 and 1024.",
+            "remedy": "Enter a whole number between 1 and 1024 (default is 16)."
+          }
+        ],
+        "message": "max_computers must be between 1 and 1024."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

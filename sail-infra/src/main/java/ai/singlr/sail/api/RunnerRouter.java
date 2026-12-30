@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
@@ -134,10 +135,12 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
         RunnerStore.Kind.of(rawKind)
             .orElseThrow(
                 () ->
-                    new IllegalArgumentException(
+                    FieldsRefused.of(
+                        "kind",
                         "Invalid runner kind '"
                             + rawKind
-                            + "': expected personal_mac or cloud_incus."));
+                            + "': expected personal_mac or cloud_incus.",
+                        "Choose 'personal_mac' or 'cloud_incus'."));
     var maxComputers = optionalInt(body, "max_computers");
     String ownerId;
     if (kind == RunnerStore.Kind.CLOUD_INCUS) {
@@ -194,7 +197,8 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
 
   private static String requireString(Map<String, Object> body, String field) {
     if (!(body.get(field) instanceof String value) || value.isBlank()) {
-      throw new IllegalArgumentException("Field '" + field + "' is required.");
+      throw FieldsRefused.of(
+          field, "Field '" + field + "' is required.", "Enter a value for " + field + ".");
     }
     return value.strip();
   }
@@ -213,6 +217,9 @@ public final class RunnerRouter implements HttpHandler, RouteTable {
         return (int) value;
       }
     }
-    throw new IllegalArgumentException("Field '" + field + "' must be an integer.");
+    throw FieldsRefused.of(
+        field,
+        "Field '" + field + "' must be an integer.",
+        "Enter a whole number for " + field + ".");
   }
 }

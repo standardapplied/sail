@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.capability.McpPolicyEvaluator;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorProviderKind;
@@ -77,7 +78,12 @@ final class ConnectorsViews {
 
   static ConnectorProviderKind parseProviderParam(String raw) {
     return ConnectorProviderKind.of(Strings.requireNonBlank(raw, "provider"))
-        .orElseThrow(() -> new IllegalArgumentException("Unknown connector provider: " + raw));
+        .orElseThrow(
+            () ->
+                FieldsRefused.of(
+                    "provider",
+                    "Unknown connector provider: " + raw,
+                    "Choose 'google_workspace', 'microsoft_365', 'http_api', or 'custom_mcp'."));
   }
 
   static UpsertOAuthApp parseUpsertOAuthApp(Map<String, Object> body) {
@@ -90,21 +96,30 @@ final class ConnectorsViews {
         MessagingRequest.optionalString(body, "redirect_base_url"));
   }
 
+  private static final String POLICY_REMEDY =
+      "Map each tool name or prefix* pattern to 'auto', 'ask_inbox', or 'deny' (pass {} to clear).";
+
   static CreateConnector parseCreate(
       Map<String, Object> body, boolean personal, String callerPersonId) {
     MessagingRequest.rejectUnknown(body, personal ? CREATE_PERSONAL_FIELDS : CREATE_ORG_FIELDS);
     var provider = parseProviderParam(MessagingRequest.requireString(body, "provider"));
     if (provider.isOAuth()) {
-      throw new IllegalArgumentException(
+      throw FieldsRefused.of(
+          "provider",
           "Provider '"
               + provider.wire()
-              + "' must be connected via the OAuth start endpoint, not direct POST.");
+              + "' must be connected via the OAuth start endpoint, not direct POST.",
+          "Use OAuth sign-in for google_workspace and microsoft_365, or choose http_api or"
+              + " custom_mcp.");
     }
     var scope = personal ? ConnectorScope.PERSON : parseOrgOrChannelScope(body.get("scope"));
     var channelId =
         scope == ConnectorScope.CHANNEL ? MessagingRequest.requireString(body, "channel_id") : null;
     if (scope == ConnectorScope.COMPANY && body.get("channel_id") != null) {
-      throw new IllegalArgumentException("company connectors must not include channel_id.");
+      throw FieldsRefused.of(
+          "channel_id",
+          "company connectors must not include channel_id.",
+          "Remove channel_id or set scope to 'channel'.");
     }
     var personId = personal ? callerPersonId : null;
     return new CreateConnector(
@@ -119,7 +134,10 @@ final class ConnectorsViews {
         optionalObjectMap(body, "config"),
         optionalStringMap(body, "credentials"),
         List.of(),
-        McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies")));
+        FieldsRefused.naming(
+            "tool_policies",
+            POLICY_REMEDY,
+            () -> McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies"))));
   }
 
   static UpdateConnector parseUpdate(Map<String, Object> body, Instant expectedUpdatedAt) {
@@ -131,11 +149,15 @@ final class ConnectorsViews {
             : ConnectorStatus.of(rawStatus)
                 .orElseThrow(
                     () ->
-                        new IllegalArgumentException(
-                            "status must be 'connected', 'needs_reauth', or 'disabled'."));
+                        FieldsRefused.of(
+                            "status",
+                            "status must be 'connected', 'needs_reauth', or 'disabled'.",
+                            "Choose 'connected', 'needs_reauth', or 'disabled'."));
     if (body.containsKey("tool_policies") && body.get("tool_policies") == null) {
-      throw new IllegalArgumentException(
-          "tool_policies must be a map of pattern to policy (pass {} to clear).");
+      throw FieldsRefused.of(
+          "tool_policies",
+          "tool_policies must be a map of pattern to policy (pass {} to clear).",
+          POLICY_REMEDY);
     }
     return new UpdateConnector(
         MessagingRequest.optionalString(body, "name"),
@@ -143,7 +165,10 @@ final class ConnectorsViews {
         body.containsKey("config") ? optionalObjectMap(body, "config") : null,
         body.containsKey("credentials") ? optionalStringMap(body, "credentials") : null,
         body.containsKey("tool_policies")
-            ? McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies"))
+            ? FieldsRefused.naming(
+                "tool_policies",
+                POLICY_REMEDY,
+                () -> McpPolicyEvaluator.parsePolicyMap(body.get("tool_policies")))
             : null,
         expectedUpdatedAt);
   }

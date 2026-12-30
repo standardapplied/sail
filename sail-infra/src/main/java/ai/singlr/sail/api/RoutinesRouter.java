@@ -173,10 +173,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     } catch (PreconditionConflictException e) {
       return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
-      if (e.field() != null) {
-        throw ApiException.field(ErrorCode.CONFLICT, e.getMessage(), e.field(), e.getMessage(), e);
-      }
-      throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+      throw ApiException.conflict(e);
     }
   }
 
@@ -229,8 +226,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     var claimed =
         routines
             .claimManual(personId, params.get("id"), isAdmin(), clock.instant())
-            .orElseThrow(
-                () -> new MessagingConflictException("Routine already has an active run."));
+            .orElseThrow(() -> new MessagingConflictException("Agent already has an active run."));
     var threadId = runner.execute(claimed, null);
     var snapshot =
         db.read(
@@ -357,8 +353,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     var claimed =
         triggers
             .claimWebhookTrigger(triggerId, clock.instant())
-            .orElseThrow(
-                () -> new MessagingConflictException("Routine already has an active run."));
+            .orElseThrow(() -> new MessagingConflictException("Agent already has an active run."));
     var threadId = runner.executeTrigger(claimed, payload, null);
     var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
     return RoutinesViews.runResponse(refreshed, threadId);
@@ -385,7 +380,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     if (!webhookLimiter.tryAcquire(routineId)) {
       throw new ApiException(
           ErrorCode.RATE_LIMITED,
-          "Too many webhook requests for this routine.",
+          "Too many webhook requests for this agent.",
           "Retry after a short delay.");
     }
     var secret = exchange.getRequestHeaders().getFirst(WEBHOOK_SECRET_HEADER);
@@ -396,8 +391,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     var claimed =
         routines
             .claimTriggered(routineId, "webhook", true, clock.instant())
-            .orElseThrow(
-                () -> new MessagingConflictException("Routine already has an active run."));
+            .orElseThrow(() -> new MessagingConflictException("Agent already has an active run."));
     var threadId = runner.execute(claimed, payload);
     var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
     return RoutinesViews.runResponse(refreshed, threadId);
@@ -406,7 +400,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   private static ApiException invalidWebhookSecret() {
     return new ApiException(
         ErrorCode.AUTHENTICATION_FAILED,
-        "Invalid or missing routine webhook secret.",
-        "Provide the routine's secret in the " + WEBHOOK_SECRET_HEADER + " header.");
+        "Invalid or missing agent webhook secret.",
+        "Provide the agent's secret in the " + WEBHOOK_SECRET_HEADER + " header.");
   }
 }

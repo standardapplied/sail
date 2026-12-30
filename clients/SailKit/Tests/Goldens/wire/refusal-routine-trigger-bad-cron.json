@@ -11,7 +11,13 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "schedule_cron",
+            "message": "Value 99 out of range [0, 59] in cron minute field.",
+            "remedy": "Use a 5-field cron expression: minute hour day month weekday (for example, '0 9 * * 1-5')."
+          }
+        ],
         "message": "Value 99 out of range [0, 59] in cron minute field."
       },
       "schema_version": 1

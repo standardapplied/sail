@@ -45,8 +45,8 @@ final class WakeClaimHandler {
               ? stores.routines().findById(routineId).orElse(null)
               : null;
       if (routine != null && !routine.enabled()) {
-        if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, "Routine disabled")) {
-          completeSkippedRun(runId, RunStatus.CANCELLED, "Skipped: routine disabled.");
+        if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, "Agent disabled")) {
+          completeSkippedRun(runId, RunStatus.CANCELLED, "Skipped: agent disabled.");
         }
         return;
       }

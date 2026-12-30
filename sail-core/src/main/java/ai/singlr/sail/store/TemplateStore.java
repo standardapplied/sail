@@ -5,10 +5,11 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.FieldsRefused;
+import ai.singlr.sail.common.SlugSuggestions;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.ProjectDefinition.Section;
 import ai.singlr.sail.config.ProjectDefinitionJson;
-import ai.singlr.sail.engine.NameValidator;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
@@ -28,6 +29,14 @@ public final class TemplateStore {
    * limit.
    */
   public static final int MAX_SLUG_LENGTH = 52;
+
+  private static final String TEMPLATE_SLUG_REMEDY =
+      "Use 1 to "
+          + MAX_SLUG_LENGTH
+          + " lowercase letters, digits, and hyphens starting with a letter or digit (not"
+          + " ending in '--tmpl' or named '"
+          + DefaultCompanyTemplate.PROJECT
+          + "').";
 
   public record Record(
       String slug,
@@ -128,7 +137,11 @@ public final class TemplateStore {
     return db.transaction(
         () -> {
           if (projects.findByName(slug).isPresent()) {
-            throw new MessagingConflictException("Template '" + slug + "' already exists.");
+            var remedy =
+                SlugSuggestions.tryFree(
+                    slug, MAX_SLUG_LENGTH, candidate -> projects.findByName(candidate).isPresent());
+            throw new MessagingConflictException(
+                "Template '" + slug + "' already exists.", "slug", remedy);
           }
           var base =
               new ProjectDefinition(
@@ -502,13 +515,39 @@ public final class TemplateStore {
   }
 
   private static String requireValidSlug(String rawSlug) {
-    requireSlug(rawSlug);
+    if (rawSlug == null || rawSlug.isBlank()) {
+      throw FieldsRefused.of("slug", "Template slug must not be blank.", TEMPLATE_SLUG_REMEDY);
+    }
     var slug = rawSlug.trim();
     if (slug.length() > MAX_SLUG_LENGTH) {
-      throw new IllegalArgumentException(
-          "Template slug must be at most " + MAX_SLUG_LENGTH + " characters.");
+      throw FieldsRefused.of(
+          "slug",
+          "Template slug must be at most " + MAX_SLUG_LENGTH + " characters.",
+          TEMPLATE_SLUG_REMEDY);
     }
-    return NameValidator.requireNewProjectName(slug);
+    if (!slug.matches("[a-z0-9][a-z0-9-]*")) {
+      throw FieldsRefused.of(
+          "slug",
+          "Invalid template slug '"
+              + slug
+              + "'. Must match [a-z0-9][a-z0-9-]*, max "
+              + MAX_SLUG_LENGTH
+              + " characters.",
+          TEMPLATE_SLUG_REMEDY);
+    }
+    if (slug.endsWith("--tmpl")) {
+      throw FieldsRefused.of(
+          "slug", "Template slug '" + slug + "' cannot end with '--tmpl'.", TEMPLATE_SLUG_REMEDY);
+    }
+    if (DefaultCompanyTemplate.PROJECT.equals(slug)) {
+      throw FieldsRefused.of(
+          "slug",
+          "Template slug '"
+              + DefaultCompanyTemplate.PROJECT
+              + "' is reserved for Sail's default company template.",
+          TEMPLATE_SLUG_REMEDY);
+    }
+    return slug;
   }
 
   private static String cleanName(String rawName, String fallbackSlug) {
@@ -517,7 +556,10 @@ public final class TemplateStore {
     }
     var trimmed = rawName.trim();
     if (trimmed.length() > 120) {
-      throw new IllegalArgumentException("Template name must be at most 120 characters.");
+      throw FieldsRefused.of(
+          "name",
+          "Template name must be at most 120 characters.",
+          "Keep name to at most 120 characters.");
     }
     return trimmed;
   }
@@ -528,14 +570,17 @@ public final class TemplateStore {
     }
     var trimmed = rawDescription.trim();
     if (trimmed.length() > 1000) {
-      throw new IllegalArgumentException("Template description must be at most 1000 characters.");
+      throw FieldsRefused.of(
+          "description",
+          "Template description must be at most 1000 characters.",
+          "Keep description to at most 1,000 characters.");
     }
     return trimmed;
   }
 
   private static void requireSlug(String value) {
     if (value == null || value.isBlank()) {
-      throw new IllegalArgumentException("Template slug must not be blank.");
+      throw FieldsRefused.of("slug", "Template slug must not be blank.", TEMPLATE_SLUG_REMEDY);
     }
   }
 

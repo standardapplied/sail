@@ -16,7 +16,13 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "schedule_cron",
+            "message": "Cron expression must have exactly 5 fields (minute hour dom month dow): 'not-a-cron'.",
+            "remedy": "Use a 5-field cron expression: minute hour day month weekday (for example, '0 9 * * 1-5')."
+          }
+        ],
         "message": "Cron expression must have exactly 5 fields (minute hour dom month dow): 'not-a-cron'."
       },
       "schema_version": 1

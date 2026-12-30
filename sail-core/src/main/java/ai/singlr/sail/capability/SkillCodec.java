@@ -49,10 +49,24 @@ final class SkillCodec {
 
   private SkillCodec() {}
 
+  static boolean slugExistsInTx(Sqlite db, SkillScope scope, String personId, String slug) {
+    return (scope == SkillScope.COMPANY
+            ? db.queryOne(
+                "SELECT 1 FROM skills WHERE scope = 'company' AND slug = ?1", row -> 1, slug)
+            : db.queryOne(
+                "SELECT 1 FROM skills WHERE scope = 'person' AND person_id = ?1 AND slug = ?2",
+                row -> 1,
+                personId,
+                slug))
+        .isPresent();
+  }
+
   static void validateRenderedSkill(
       String slug, String name, String description, String contentMd) {
     FieldsRefused.naming(
         "content_md",
+        "Use valid Markdown instructions (start with valid YAML frontmatter or plain Markdown"
+            + " without a leading '---' fence).",
         () -> {
           var rendered = SkillRegistryStore.renderSkillMd(slug, name, description, contentMd);
           var bytes = rendered.getBytes(StandardCharsets.UTF_8);
@@ -66,23 +80,28 @@ final class SkillCodec {
   }
 
   static String requireContent(String contentMd) {
-    return FieldsRefused.naming(
-        "content_md",
-        () -> {
-          var trimmed = Strings.requireNonBlank(contentMd, "content_md");
-          if (trimmed.codePointCount(0, trimmed.length()) > StageSkill.MAX_BODY_CODE_POINTS) {
-            throw new IllegalArgumentException(
-                "content_md exceeds maximum length of "
-                    + StageSkill.MAX_BODY_CODE_POINTS
-                    + " code points.");
-          }
-          return trimmed;
-        });
+    if (Strings.isBlank(contentMd)) {
+      throw FieldsRefused.of(
+          "content_md",
+          "content_md must not be blank.",
+          "Enter Markdown instructions for this skill.");
+    }
+    var trimmed = contentMd.trim();
+    if (trimmed.codePointCount(0, trimmed.length()) > StageSkill.MAX_BODY_CODE_POINTS) {
+      throw FieldsRefused.of(
+          "content_md",
+          "content_md exceeds maximum length of "
+              + StageSkill.MAX_BODY_CODE_POINTS
+              + " code points.",
+          "Shorten content_md to at most " + StageSkill.MAX_BODY_CODE_POINTS + " characters.");
+    }
+    return trimmed;
   }
 
   static String requireBounded(String raw, String field, int max) {
     return FieldsRefused.naming(
         field,
+        "Enter 1 to " + max + " characters for " + field + ".",
         () -> {
           var trimmed = Strings.requireNonBlank(raw, field).trim();
           if (trimmed.length() > max) {
@@ -95,6 +114,7 @@ final class SkillCodec {
   static String boundedOptional(String raw, String field, int max) {
     return FieldsRefused.naming(
         field,
+        "Keep " + field + " to at most " + max + " characters.",
         () -> {
           if (raw == null) {
             return "";

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.connector;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -17,28 +18,37 @@ import java.util.regex.Pattern;
 final class HostAllowlist {
 
   private static final int MAX_ALLOWED_HOSTS = 32;
+  static final String REMEDY =
+      "Use bare public hostnames or *.domain patterns (for example, 'api.github.com' or"
+          + " '*.example.com'), without https:// or paths.";
   private static final Pattern HOST_LABEL = Pattern.compile("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
   private static final Pattern IPV4_LITERAL = Pattern.compile("\\d+(?:\\.\\d+){3}");
 
   private HostAllowlist() {}
 
   static List<String> validate(Object raw) {
-    if (!(raw instanceof List<?> list) || list.isEmpty()) {
-      throw new IllegalArgumentException(
-          "config.allowed_hosts must be a non-empty list of host patterns.");
-    }
-    if (list.size() > MAX_ALLOWED_HOSTS) {
-      throw new IllegalArgumentException(
-          "config.allowed_hosts may contain at most " + MAX_ALLOWED_HOSTS + " entries.");
-    }
-    var unique = new LinkedHashSet<String>();
-    for (var item : list) {
-      if (!(item instanceof String text)) {
-        throw new IllegalArgumentException("Each config.allowed_hosts entry must be a string.");
-      }
-      unique.add(validatePattern(text));
-    }
-    return new ArrayList<>(unique);
+    return FieldsRefused.naming(
+        "config.allowed_hosts",
+        REMEDY,
+        () -> {
+          if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw new IllegalArgumentException(
+                "config.allowed_hosts must be a non-empty list of host patterns.");
+          }
+          if (list.size() > MAX_ALLOWED_HOSTS) {
+            throw new IllegalArgumentException(
+                "config.allowed_hosts may contain at most " + MAX_ALLOWED_HOSTS + " entries.");
+          }
+          var unique = new LinkedHashSet<String>();
+          for (var item : list) {
+            if (!(item instanceof String text)) {
+              throw new IllegalArgumentException(
+                  "Each config.allowed_hosts entry must be a string.");
+            }
+            unique.add(validatePattern(text));
+          }
+          return new ArrayList<>(unique);
+        });
   }
 
   static List<String> fromConfig(Map<String, Object> config) {

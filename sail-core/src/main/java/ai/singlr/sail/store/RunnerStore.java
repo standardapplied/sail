@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
@@ -239,8 +240,14 @@ public final class RunnerStore {
     }
     var limit = maxComputers == null ? DEFAULT_MAX_COMPUTERS : maxComputers;
     if (limit < 1 || limit > MAX_COMPUTERS_LIMIT) {
-      throw new IllegalArgumentException(
-          "max_computers must be between 1 and " + MAX_COMPUTERS_LIMIT + ".");
+      throw FieldsRefused.of(
+          "max_computers",
+          "max_computers must be between 1 and " + MAX_COMPUTERS_LIMIT + ".",
+          "Enter a whole number between 1 and "
+              + MAX_COMPUTERS_LIMIT
+              + " (default is "
+              + DEFAULT_MAX_COMPUTERS
+              + ").");
     }
     var id = "run_" + Ids.newId().toString().replace("-", "");
     var token = Secrets.mint("sail_run");
@@ -575,11 +582,16 @@ public final class RunnerStore {
   private static String requireName(String name) {
     var trimmed = name == null ? "" : name.strip();
     if (trimmed.isEmpty()) {
-      throw new IllegalArgumentException("Runner name is required.");
+      throw FieldsRefused.of(
+          "name",
+          "Runner name is required.",
+          "Enter a runner name of 1 to " + MAX_NAME_LENGTH + " characters.");
     }
     if (trimmed.length() > MAX_NAME_LENGTH) {
-      throw new IllegalArgumentException(
-          "Runner name must not exceed " + MAX_NAME_LENGTH + " characters.");
+      throw FieldsRefused.of(
+          "name",
+          "Runner name must not exceed " + MAX_NAME_LENGTH + " characters.",
+          "Keep runner name to at most " + MAX_NAME_LENGTH + " characters.");
     }
     return trimmed;
   }

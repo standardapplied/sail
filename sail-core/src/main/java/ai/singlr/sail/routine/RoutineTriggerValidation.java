@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.routine;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
@@ -129,7 +130,8 @@ public final class RoutineTriggerValidation {
         if (!matchesTriggerCreate(existing.get(), v, eventChannelId)) {
           throw new MessagingConflictException(
               "Client id '" + v.clientId() + "' was already used for another trigger.",
-              "client_id");
+              "client_id",
+              "Use a new client_id to create a different trigger.");
         }
         return new CreatedTrigger(existing.get(), null, false);
       }
@@ -198,7 +200,10 @@ public final class RoutineTriggerValidation {
       String personId) {
     if (kind != TriggerRuleKind.EVENT) {
       if (!Strings.isBlank(rawChannelId)) {
-        throw new IllegalArgumentException("event_channel_id is only valid for event triggers.");
+        throw FieldsRefused.of(
+            "event_channel_id",
+            "event_channel_id is only valid for event triggers.",
+            "Remove event_channel_id or set kind to 'event'.");
       }
       return null;
     }
@@ -217,8 +222,10 @@ public final class RoutineTriggerValidation {
                 ownerId)
             .isPresent();
     if (!ownerInChannel) {
-      throw new IllegalArgumentException(
-          "Routine owner must be an active member of event_channel_id.");
+      throw FieldsRefused.of(
+          "event_channel_id",
+          "Agent owner must be an active member of event_channel_id.",
+          "Choose a channel where the agent's owner is an active member.");
     }
     return target;
   }
@@ -226,14 +233,24 @@ public final class RoutineTriggerValidation {
   static String validateEventType(TriggerRuleKind kind, String rawEventType) {
     if (kind != TriggerRuleKind.EVENT) {
       if (!Strings.isBlank(rawEventType)) {
-        throw new IllegalArgumentException("event_type is only valid for event triggers.");
+        throw FieldsRefused.of(
+            "event_type",
+            "event_type is only valid for event triggers.",
+            "Remove event_type or set kind to 'event'.");
       }
       return null;
     }
-    var trimmed = Strings.requireNonBlank(rawEventType, "event_type").trim();
+    var trimmed =
+        FieldsRefused.naming(
+                "event_type",
+                "Choose 'thread.added' or 'task.changed'.",
+                () -> Strings.requireNonBlank(rawEventType, "event_type"))
+            .trim();
     if (!"thread.added".equals(trimmed) && !"task.changed".equals(trimmed)) {
-      throw new IllegalArgumentException(
-          "event_type must be \"thread.added\" or \"task.changed\".");
+      throw FieldsRefused.of(
+          "event_type",
+          "event_type must be \"thread.added\" or \"task.changed\".",
+          "Choose 'thread.added' or 'task.changed'.");
     }
     return trimmed;
   }
@@ -243,8 +260,10 @@ public final class RoutineTriggerValidation {
       return null;
     }
     if (kind != TriggerRuleKind.EVENT || !"task.changed".equals(eventType)) {
-      throw new IllegalArgumentException(
-          "event_stage is only valid for event triggers on task.changed.");
+      throw FieldsRefused.of(
+          "event_stage",
+          "event_stage is only valid for event triggers on task.changed.",
+          "Set event_stage only when event_type is 'task.changed'.");
     }
     return RoutineSupport.optionalBoundedText(
         rawStage, "event_stage", RoutineSupport.MAX_STAGE_CHARS);
@@ -252,12 +271,23 @@ public final class RoutineTriggerValidation {
 
   static String validateRuleCron(TriggerRuleKind kind, String rawCron, ZoneId zone) {
     if (kind != TriggerRuleKind.SCHEDULE) {
-      return Strings.isBlank(rawCron) ? null : CronSchedule.parse(rawCron, zone).expression();
+      return Strings.isBlank(rawCron)
+          ? null
+          : FieldsRefused.naming(
+              "schedule_cron",
+              RoutineSupport.CRON_REMEDY,
+              () -> CronSchedule.parse(rawCron, zone).expression());
     }
     if (Strings.isBlank(rawCron)) {
-      throw new IllegalArgumentException("schedule_cron is required for schedule triggers.");
+      throw FieldsRefused.of(
+          "schedule_cron",
+          "schedule_cron is required for schedule triggers.",
+          RoutineSupport.CRON_REMEDY);
     }
-    return CronSchedule.parse(rawCron, zone).expression();
+    return FieldsRefused.naming(
+        "schedule_cron",
+        RoutineSupport.CRON_REMEDY,
+        () -> CronSchedule.parse(rawCron, zone).expression());
   }
 
   static Instant computeTriggerNextRun(

@@ -5,8 +5,11 @@
 
 package ai.singlr.sail.routine;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.SlugSuggestions;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.engine.StageSkill;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
@@ -134,8 +137,9 @@ public final class RoutineCreateValidation {
         new MessagingAccess(db).checkChannelMember(personId, existing.get().channelId());
         if (!matchesCreate(existing.get(), v)) {
           throw new MessagingConflictException(
-              "Client id '" + v.clientId() + "' was already used for another routine.",
-              "client_id");
+              "Client id '" + v.clientId() + "' was already used for another agent.",
+              "client_id",
+              "Use a new client_id to create a different agent.");
         }
         return new CreatedRoutine(existing.get(), null, false);
       }
@@ -240,13 +244,22 @@ public final class RoutineCreateValidation {
             v.channelId(),
             v.ownerId())
         .isEmpty()) {
-      throw new IllegalArgumentException(
-          "Routine owner must be an active member of the target channel.");
+      throw FieldsRefused.of(
+          "owner_id",
+          "Agent owner must be an active member of the target channel.",
+          "Choose an active member of the target channel as the owner.");
     }
-    if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, v.slug()).isPresent()) {
+    if (slugExistsInTx(db, v.slug())) {
       throw new MessagingConflictException(
-          "Routine slug '" + v.slug() + "' already exists.", "slug");
+          "Agent slug '" + v.slug() + "' already exists.",
+          "slug",
+          SlugSuggestions.tryFree(
+              v.slug(), StageSkill.MAX_NAME_LENGTH, candidate -> slugExistsInTx(db, candidate)));
     }
+  }
+
+  private static boolean slugExistsInTx(Sqlite db, String slug) {
+    return db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug).isPresent();
   }
 
   static ValidatedCreate parseCreate(String personId, CreateSpec spec, boolean isAdmin) {

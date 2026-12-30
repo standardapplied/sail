@@ -437,9 +437,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
         .ifPresent(
             cap ->
                 messages.note(
-                    threadId,
-                    "sail",
-                    "Routine stopped: budget cap of " + cap + " cents exceeded."));
+                    threadId, "sail", "Agent stopped: budget cap of " + cap + " cents exceeded."));
   }
 
   @Override

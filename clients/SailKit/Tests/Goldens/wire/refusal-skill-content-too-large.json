@@ -15,7 +15,8 @@
         "field_errors": [
           {
             "field": "content_md",
-            "message": "content_md exceeds maximum length of 32000 code points."
+            "message": "content_md exceeds maximum length of 32000 code points.",
+            "remedy": "Shorten content_md to at most 32000 characters."
           }
         ],
         "message": "content_md exceeds maximum length of 32000 code points."

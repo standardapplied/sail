@@ -16,7 +16,13 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "budget_cents",
+            "message": "budget_cents must be between 0 and 100000000.",
+            "remedy": "Enter a value between 0 (unlimited) and 100000000 cents."
+          }
+        ],
         "message": "budget_cents must be between 0 and 100000000."
       },
       "schema_version": 1

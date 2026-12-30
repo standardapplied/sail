@@ -92,13 +92,13 @@ public final class RoutineStore {
   /** Finds a routine by id or slug if {@code personId} is an active member of its channel. */
   public Optional<Routine> findForPerson(String personId, String idOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     return db.read(() -> RoutineSupport.findVisibleInTx(db, personId, idOrSlug));
   }
 
   /** Host-internal lookup of a routine by id without person-specific channel filtering. */
   public Optional<Routine> findById(String routineId) {
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     return db.read(
         () ->
             db.queryOne(
@@ -165,7 +165,7 @@ public final class RoutineStore {
    */
   public long delete(String personId, String idOrSlug, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     return db.transaction(
         () -> {
           var current =
@@ -192,7 +192,7 @@ public final class RoutineStore {
   public Optional<ClaimedRun> claimManual(
       String personId, String idOrSlug, boolean isAdmin, Instant now) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     Objects.requireNonNull(now, "now");
     var routine =
         findForPerson(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
@@ -288,7 +288,7 @@ public final class RoutineStore {
    */
   public Optional<ClaimedRun> claimTriggered(
       String routineId, String triggerSource, boolean requireEnabled, Instant now) {
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     Strings.requireNonBlank(triggerSource, "triggerSource");
     Objects.requireNonNull(now, "now");
     return db.transaction(
@@ -301,10 +301,10 @@ public final class RoutineStore {
                       routineId)
                   .orElseThrow(MessagingNotFoundException::routine);
           if (requireEnabled && !routine.enabled()) {
-            throw new MessagingConflictException("Routine is disabled.");
+            throw new MessagingConflictException("Agent is disabled.");
           }
           if ("webhook".equals(triggerSource) && routine.triggerKind() != TriggerKind.WEBHOOK) {
-            throw new MessagingConflictException("Routine is not configured for webhook triggers.");
+            throw new MessagingConflictException("Agent is not configured for webhook triggers.");
           }
           var activeCount =
               db.queryOne(
@@ -598,7 +598,7 @@ public final class RoutineStore {
    */
   public Positioned<Routine> resume(String personId, String idOrSlug, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     var now = clock.instant();
     return db.transaction(
         () -> {
@@ -686,7 +686,7 @@ public final class RoutineStore {
    * foundations.changed} when stored failure state actually cleared.
    */
   public void recordRunSuccess(String routineId) {
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     db.transaction(
         () -> {
           var channelId =
@@ -719,7 +719,7 @@ public final class RoutineStore {
    */
   public Optional<HardFailureResult> recordHardFailure(
       String routineId, String reason, int autoPauseThreshold) {
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     if (autoPauseThreshold < 1) {
       throw new IllegalArgumentException(
           "autoPauseThreshold must be at least 1: " + autoPauseThreshold);

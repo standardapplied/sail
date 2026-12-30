@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.routine.RoutineTypes.CreateTriggerSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedTrigger;
@@ -52,8 +53,10 @@ final class RoutineTriggerViews {
         TriggerRuleKind.of(MessagingRequest.requireString(body, "kind"))
             .orElseThrow(
                 () ->
-                    new IllegalArgumentException(
-                        "kind must be \"schedule\", \"event\", \"webhook\", or \"manual\"."));
+                    FieldsRefused.of(
+                        "kind",
+                        "kind must be \"schedule\", \"event\", \"webhook\", or \"manual\".",
+                        "Choose 'schedule', 'event', 'webhook', or 'manual'."));
     var enabled = optionalBoolean(body, "enabled");
     return new CreateTriggerSpec(
         kind,

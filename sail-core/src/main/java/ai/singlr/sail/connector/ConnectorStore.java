@@ -8,6 +8,7 @@ package ai.singlr.sail.connector;
 import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
 import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.SlugSuggestions;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorProviderKind;
@@ -17,6 +18,7 @@ import ai.singlr.sail.connector.ConnectorTypes.ConnectorStatus;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary;
 import ai.singlr.sail.connector.ConnectorTypes.CreateConnector;
 import ai.singlr.sail.connector.ConnectorTypes.UpdateConnector;
+import ai.singlr.sail.engine.StageSkill;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
@@ -268,12 +270,20 @@ public final class ConnectorStore {
             requireActiveChannelInTx(spec.channelId());
           }
           if (slugExistsInTx(spec.scope(), spec.channelId(), spec.personId(), slug)) {
+            var remedy =
+                SlugSuggestions.tryFree(
+                    slug,
+                    StageSkill.MAX_NAME_LENGTH,
+                    candidate ->
+                        slugExistsInTx(spec.scope(), spec.channelId(), spec.personId(), candidate));
             throw new MessagingConflictException(
                 "Connector slug '"
                     + slug
                     + "' already exists in this "
                     + spec.scope().wire()
-                    + " scope.");
+                    + " scope.",
+                "slug",
+                remedy);
           }
           db.execute(
               """
