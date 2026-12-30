@@ -4,20 +4,28 @@ import SwiftUI
 /// Content that scrolls where it is taller than its room; drawn offscreen, where no AppKit-backed scroller draws, a plain stack.
 /// `lazy`: for a list that can be long (DESIGN-SYSTEM.md section 3.7, "snappiness"), its rows are made as they scroll into
 /// view; they are then its content's own children (a `ForEach` of rows, not a stack of them), and a row out of view is not in
-/// the window for VoiceOver, the keys or the drive to find until it is scrolled to.
+/// the window for VoiceOver, the keys or the drive to find until it is scrolled to. `fills`: its content is given at least the
+/// room's height, so a part of it that takes what is left over (a form's text area) fills the room, and scrolls only once the
+/// rest needs more.
 public struct Scrolls<Content: View>: View {
     let lazy: Bool
+    let fills: Bool
     let content: Content
     @Environment(\.drawsOffscreen) private var offscreen
 
-    public init(lazy: Bool = false, @ViewBuilder content: () -> Content) {
+    public init(lazy: Bool = false, fills: Bool = false, @ViewBuilder content: () -> Content) {
         self.lazy = lazy
+        self.fills = fills
         self.content = content()
     }
 
     public var body: some View {
         if offscreen {
             VStack(spacing: 0) { content }.frame(maxHeight: .infinity, alignment: .top)
+        } else if fills {
+            GeometryReader { room in
+                ScrollView { VStack(spacing: 0) { content }.frame(minHeight: room.size.height, alignment: .top) }.scrollIndicators(.automatic)
+            }
         } else if lazy {
             ScrollView { LazyVStack(spacing: 0) { content } }.scrollIndicators(.automatic)
         } else {

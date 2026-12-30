@@ -115,6 +115,29 @@ import Testing
         #expect(await done(bench, key) == nil)
     }
 
+    /// A company skill held lists the person's channels it is attached to (WIRE.md 4zze AH1): an attach and a detach that took are
+    /// listed on it at once, by the channel's name as the person holds it; a change's answer, which lists no channels, keeps them.
+    @Test func anAttachIsListedOnTheSkillHeldAndAChangesAnswerKeepsItsChannels() async throws {
+        let bench = try await shown()
+        let held = "00000000-0000-7000-8000-000000000057", key = SkillKey(.company, id: held), app = channelID
+        #expect(bench.store.skill(key)?.channels == [], "the recorded skill is attached to none")
+        bench.store.write(.attach(channel: app), skill: key)
+        try await bench.asked("GET /v1/channels/\(app)/skills").answer(try Wire.answer("channel-skills", seq: 4) { $0["skills"] = [] })
+        try await bench.asked("PUT /v1/channels/\(app)/skills/\(held)").answer(try Wire.answer("channel-skill-attached", seq: 5) { $0["id"] = held })
+        _ = await done(bench, key)
+        #expect(bench.store.skill(key)?.channels == [SkillChannel(id: app, name: "app")] && bench.store.skill(key)?.name == "Release Notes")
+        bench.store.letGo(skillWrite: key)
+        bench.store.write(.change(SkillChange(name: "Release Notes v2")), skill: key)
+        try await bench.asked("PUT /v1/skills/\(held)").answer(try Wire.answer("skill-updated", seq: 6) { $0["id"] = held })
+        #expect(await done(bench, key)?.channels == nil, "the answer itself lists none")
+        #expect(bench.store.skill(key)?.channels == [SkillChannel(id: app, name: "app")] && bench.store.skill(key)?.version == 2)
+        bench.store.letGo(skillWrite: key)
+        bench.store.write(.detach(channel: app), skill: key)
+        try await bench.asked("DELETE /v1/channels/\(app)/skills/\(held)").answer(HTTPResponse(status: 204, headers: ["seq": "7"], body: Data()))
+        _ = await done(bench, key)
+        #expect(bench.store.skill(key)?.channels == [])
+    }
+
     /// The server answers an attach of a skill attached already as if it made it: the channel's skills are read first, and one there
     /// already is said so with nothing sent, so no Undo can take away an attachment someone else made.
     @Test func anAttachOfASkillTheChannelHoldsAlreadySendsNothing() async throws {

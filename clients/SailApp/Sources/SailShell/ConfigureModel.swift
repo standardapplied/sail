@@ -51,6 +51,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         switch (self, opened) {
         case (.agents, .row), (.skills, .row), (.compute, .row), (.compute, .new): true
         case (.agents, .new), (.agents, .edit): true
+        case (.skills, .new), (.skills, .edit): true
         default: false
         }
     }
@@ -342,6 +343,7 @@ package final class ConfigurePages {
     package let people = ConfigureRead(Endpoint.people)
     package let agents: ConfigureAgents
     package let compute = ConfigureCompute()
+    package let skills = ConfigureSkills()
     /// The person's channels, in their order.
     package private(set) var channels: [Channel] = []
     /// The page of the company's foundations shown, drawn from the store; nil while none shows.
@@ -357,7 +359,10 @@ package final class ConfigurePages {
     @ObservationIgnored package var labels: LabelFont?
     /// The time a skill's last change, and when a machine was last heard from, are said as of.
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() } {
-        didSet { compute.now = now }
+        didSet {
+            compute.now = now
+            skills.now = now
+        }
     }
 
     /// What the person may do, as their sign-in says it, which the agents' pages and Compute read each time they draw.
@@ -365,6 +370,7 @@ package final class ConfigurePages {
         didSet {
             agents.standing = standing
             compute.standing = standing
+            skills.standing = standing
         }
     }
     /// The store's hold of the foundations the page shown lists.
@@ -390,6 +396,7 @@ package final class ConfigurePages {
         self.store = store
         agents.store = store
         compute.store = store
+        skills.store = store
         told(store?.me)
     }
 
@@ -408,6 +415,7 @@ package final class ConfigurePages {
         if next?.page == .agents { agents.show(agent: next?.open?.id) } else { agents.hide() }
         compute.show(next?.page == .compute ? next?.open : nil)
         agents.editing.show(next?.page == .agents ? next?.open : nil)
+        skills.show(shown?.page == .skills ? shown?.open : nil)
         if next?.page == .company, before?.page != .company { people.read() }
         draw()
     }
@@ -424,6 +432,7 @@ package final class ConfigurePages {
         if shown.page == .company, !changed.isDisjoint(with: [.people, .connection]) { people.changed() }
         if let page = shown.page.foundation, !changed.isDisjoint(with: page.changed.union(.me)) { draw() }
         if shown.page == .agents { agents.told(changed) }
+        if shown.page == .skills { skills.told(changed) }
     }
 
     /// The page of the foundations shown, and the skill opened, drawn again from the store; each kept where nothing it shows changed.
@@ -447,6 +456,7 @@ package final class ConfigurePages {
         if agents.shows { agents.redraw() }
         compute.enrollment.begin()
         compute.redraw()
+        skills.standingChanged()
     }
 
     /// What `page`'s list offers to add, in the kit's words, where the person may add one: its head's one button, which opens the
@@ -455,7 +465,8 @@ package final class ConfigurePages {
         switch page {
         case .compute: compute.enrolls ? ConnectorWords.enrollMachine : nil
         case .agents: agents.adds
-        case .company, .skills, .connectors, .environments: nil
+        case .skills: skills.makes ? SkillFormWords.newSkill : nil
+        case .company, .connectors, .environments: nil
         }
     }
 
@@ -464,6 +475,7 @@ package final class ConfigurePages {
         switch (page, opened) {
         case (.compute, .new): compute.enrollment
         case (.agents, .new), (.agents, .edit): agents.editing
+        case (.skills, .new), (.skills, .edit): skills.editor
         default: nil
         }
     }
@@ -502,6 +514,10 @@ package final class ConfigurePages {
             return AgentFormWords.newAgent
         case let (.agents, .edit(id)):
             return (store?.companyAgents?.list?.companyAgents?.first { $0.id == id }?.name).map(AgentFormWords.editing)
+        case (.skills, .new):
+            return SkillFormWords.newSkill
+        case let (.skills, .edit(id)):
+            return title(of: .skills, open: .row(id)).map(SkillFormWords.editing)
         default:
             return nil
         }

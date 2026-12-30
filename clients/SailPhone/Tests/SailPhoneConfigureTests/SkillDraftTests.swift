@@ -35,15 +35,15 @@ import UIKit
     }
 
     @Test func configureOffersToMakeWhatThePersonMay() {
-        #expect(SkillAdds.scopes(Self.admin) == [.company, .personal])
-        #expect(SkillAdds.scopes(AgentsStanding(admin: false, writes: true)) == [.personal])
-        #expect(SkillAdds.scopes(AgentsStanding(admin: false, writes: false)).isEmpty)
+        #expect(SkillWriting.makes(Self.admin) == [.company, .personal])
+        #expect(SkillWriting.makes(AgentsStanding(admin: false, writes: true)) == [.personal])
+        #expect(SkillWriting.makes(AgentsStanding(admin: false, writes: false)).isEmpty)
     }
 
     @Test func aDraftIsMadeFromTheSkillHeldAndKeptWhileItHoldsChanges() async {
         let session = await started()
         let drafts = SkillDrafts()
-        #expect(SkillPage.scope(of: "skill_demo_mine_1", in: session.store) == .personal && SkillPage.scope(of: "nope", in: session.store) == nil)
+        #expect(SkillWriting.scope(of: "skill_demo_mine_1", in: session.store) == .personal && SkillWriting.scope(of: "nope", in: session.store) == nil)
         #expect(drafts.draft(.open("nope"), session: session, standing: Self.admin) == nil)
         let draft = drafts.draft(.open("skill_demo_2"), session: session, standing: Self.admin)
         #expect(draft?.form.name == "Release notes" && draft?.key == SkillKey(.company, id: "skill_demo_2"))

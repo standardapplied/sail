@@ -186,7 +186,7 @@ struct SkillCards: View {
                 .disabled(!form.may.writes)
                 .accessibilityIdentifier("skill-text")
             }
-            let lines = [form.refusal(on: .content), Self.textSaid(form)].compactMap(\.self)
+            let lines = [form.refusal(on: .content), form.textSaid].compactMap(\.self)
             TouchCardLines(lines).accessibilityIdentifier("skill-text-said")
             if form.refusal(on: .content) == nil, let length = form.lengthSaid, form.invalid?.field != .content {
                 Text(length)
@@ -197,12 +197,6 @@ struct SkillCards: View {
                     .accessibilityIdentifier("skill-length")
             }
         }
-    }
-
-    /// The Markdown's own rule broken, once the person changed something: past the server's length, or none for a new skill.
-    private static func textSaid(_ form: SkillForm) -> String? {
-        guard form.changed, let invalid = form.invalid, invalid.field == .content, form.contentLength > 0 else { return nil }
-        return invalid.words
     }
 }
 

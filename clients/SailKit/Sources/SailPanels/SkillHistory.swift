@@ -3,8 +3,8 @@ import SailAPI
 import SailDesign
 import SailSession
 
-/// Who made a skill's version, as a page names them: "You" for the person, else their name where the app holds one (the wire names
-/// them by id alone), else no one.
+/// Who made a skill's version, as a page names them: "You" for the person, else their name where the app holds one, else the name
+/// the server gives with the version (WIRE.md 4zze AH2), else no one.
 public struct SkillAuthors: Equatable, Sendable {
     public let me: String?
     public let names: [String: String]
@@ -22,7 +22,8 @@ public struct SkillAuthors: Equatable, Sendable {
     /// "Ada Lovelace · 3 d ago"; "3 d ago" where no one is named.
     func said(_ version: SkillVersion, now: Date) -> String {
         let when = Ago.said(now.timeIntervalSince(version.createdAt))
-        return name(version.createdBy).map { $0 + SkillFormWords.between + when } ?? when
+        let who = name(version.createdBy) ?? version.createdByName.flatMap { $0.isEmpty ? nil : $0 }
+        return who.map { $0 + SkillFormWords.between + when } ?? when
     }
 }
 

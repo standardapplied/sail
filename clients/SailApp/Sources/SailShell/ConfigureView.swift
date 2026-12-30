@@ -109,6 +109,7 @@ package struct ConfigurePageView: View {
         case (.skills, .row): SkillPageView(pages: pages, configure: configure)
         case (.compute, .row): MachinePageView(compute: pages.compute, pages: pages, configure: configure)
         case (.compute, .new): EnrollPageView(enrollment: pages.compute.enrollment, configure: configure)
+        case (.skills, .new), (.skills, .edit): SkillFormView(editor: pages.skills.editor, pages: pages, configure: configure)
         case (.skills, _), (.connectors, _), (.compute, _): FoundationPageView(page: page, pages: pages, configure: configure)
         case (.environments, _): EnvironmentsPage(pages: pages)
         }
@@ -231,60 +232,6 @@ struct FoundationRowView: View {
     static func accessory(_ row: FoundationPage.Row) -> Kit.RowAccessory {
         guard let note = row.note else { return .none }
         return row.needsYou ? .needsYou(note) : .word(note)
-    }
-}
-
-/// One skill's page over Skills (``SkillPageModel``), read-only: Skills › its name in the header, what it is for, Every channel takes it
-/// where it attaches by itself, what it says to an agent drawn as the conversation draws Markdown, and its version, when it last
-/// changed and who changed it. One deleted says so. Escape, or its crumb, goes back to Skills.
-private struct SkillPageView: View {
-    let pages: ConfigurePages
-    let configure: ConfigureModel
-    @Environment(\.look) private var look
-
-    var body: some View {
-        let skill = pages.skill
-        PageFrame(skill?.name.isEmpty == false ? skill?.name ?? "" : FoundationWords.skills, crumb: Self.crumb(configure)) {
-            switch skill?.state {
-            case .reading?, nil:
-                Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(FoundationWords.skills), identifier: ShellIDs.configureLoader(.skills))
-            case let .failed(words, again)?:
-                PageNotice(title: FoundationWords.unread(FoundationWords.skills), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
-            case .gone?:
-                PageNotice(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
-            case .shown?:
-                if let skill { shown(skill) }
-            }
-        }
-        .openedPageKeys(configure)
-        .accessibilityIdentifier(ShellIDs.configureOpened(.skills))
-    }
-
-    @ViewBuilder private func shown(_ skill: SkillPageModel) -> some View {
-        VStack(alignment: .leading, spacing: Look.Space.s) {
-            if let description = skill.description {
-                Text(description).font(.interface(.body)).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-            }
-            if skill.auto {
-                Text(FoundationWords.everyChannel).font(.interface(.small)).foregroundStyle(Color(look.textTertiary))
-            }
-        }
-        .accessibilityElement(children: .combine)
-        if let content = skill.content {
-            MarkdownBlocks(markdown: content, look: look, labels: pages.labels)
-                .accessibilityIdentifier(ShellIDs.configureSkillContent)
-        }
-        if let version = skill.version {
-            Text(version)
-                .font(.interface(.small))
-                .foregroundStyle(Color(look.textTertiary))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier(ShellIDs.configureSkillVersion)
-        }
-    }
-
-    static func crumb(_ configure: ConfigureModel) -> Kit.PlaceLine.Crumb {
-        Kit.PlaceLine.Crumb(FoundationWords.skills, identifier: ShellIDs.configureCrumb) { configure.backToList() }
     }
 }
 

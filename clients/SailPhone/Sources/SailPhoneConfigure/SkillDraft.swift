@@ -27,14 +27,6 @@ enum SkillPage: Hashable {
     }
 
     private static let newPrefix = "new:"
-
-    /// Whose skill `id` is, as the store holds it: the company's or the person's own; nil until either list holding it is read.
-    @MainActor
-    static func scope(of id: String, in store: SessionStore) -> SkillScope? {
-        if store.foundations.skills?.value?.contains(where: { $0.id == id }) == true { return .company }
-        if store.foundations.personalSkills?.value?.contains(where: { $0.id == id }) == true { return .personal }
-        return nil
-    }
 }
 
 /// One skill's page being edited, shared by the page and its text page: the form (``SkillForm``), the Markdown editor that keeps its
@@ -69,7 +61,7 @@ final class SkillDraft {
 
     /// Whether the check may be pressed: the form may be saved and no other write of the skill (an attach, a delete) is on its way.
     var saves: Bool {
-        form.saves && store.skillWrites[key]?.underWay != true && store.asks
+        SkillWriting.saves(form, key: key, in: store)
     }
 
     /// The editor's words given to the form where the person touched them, so a save or the page reads what they typed.
@@ -81,61 +73,26 @@ final class SkillDraft {
     /// The check: the editor's words gathered, and what the form sends asked of the store.
     func save() {
         gather()
-        guard saves, let write = form.save() else { return }
-        switch write {
-        case let .create(made): store.write(.create(made), skill: key)
-        case let .change(change): store.write(.change(change), skill: key)
-        }
+        var saving = form
+        guard let write = SkillWriting.save(&saving, key: key, in: store) else { return form = saving }
+        form = saving
+        store.write(write, skill: key)
     }
 
     /// Whether another write of the skill (an attach, a delete, a roll back) is on its way: the page's acts on it wait.
     var busy: Bool {
-        store.skillWrites[key]?.underWay == true
+        SkillWriting.busy(key, in: store)
     }
 
-    /// What the store now holds: a save's answer; the person's own roll back, which becomes the form's base; then the skill as the server
-    /// holds it, or that it is gone. The editor, where the person has not touched it, is opened again on any words the form took.
+    /// What the store now holds (``SkillWriting/heard(_:key:in:)``): a save's answer, let go once the form holds it; the person's own
+    /// roll back; then the skill as the server holds it, or that it is gone. The editor, where the person has not touched it, is
+    /// opened again on any words the form took.
     func heard() {
-        if form.step == .saving, let write = store.skillWrites[key], !write.underWay, Self.isSave(write.kind) {
-            switch write.outcome {
-            case let .done(skill?):
-                form.saved(skill)
-                store.letGo(skillWrite: key)
-                key = SkillKey(form.scope, id: skill.id)
-            case let .failed(error):
-                form.refused(error)
-                store.letGo(skillWrite: key)
-            case .done(nil), .underWay, .already:
-                break
-            }
-        }
-        if let write = store.skillWrites[key], case .rollBack = write.kind, case let .done(skill?) = write.outcome { form.rebased(skill) }
-        if let skill = store.skill(key) {
-            form.heard(skill)
-        } else if Self.listed(key.scope, in: store), !deleting {
-            form.deleted()
-        }
+        var (told, named) = (form, key)
+        let landed = SkillWriting.heard(&told, key: &named, in: store)
+        (form, key) = (told, named)
+        if let landed { store.letGo(skillWrite: landed) }
         syncEditor()
-    }
-
-    /// Whether the skills of `scope` are read, so one missing from them is gone.
-    private static func listed(_ scope: SkillScope, in store: SessionStore) -> Bool {
-        switch scope {
-        case .company: store.foundations.skills?.value != nil
-        case .personal: store.foundations.personalSkills?.value != nil
-        }
-    }
-
-    /// The person's own delete of it is on its way or done: its page goes, nothing is told.
-    private var deleting: Bool {
-        store.skillWrites[key]?.kind == .delete
-    }
-
-    private static func isSave(_ kind: SkillWrite.Kind) -> Bool {
-        switch kind {
-        case .create, .change: true
-        default: false
-        }
     }
 
     /// The person let their changes go for the skill as the server holds it: the editor opened again on its words.
@@ -179,7 +136,7 @@ final class SkillDrafts {
         case let .new(scope):
             made = SkillForm(new: scope, may: SkillMay(scope, standing: standing))
         case let .open(id):
-            guard let scope = SkillPage.scope(of: id, in: session.store), let skill = session.store.skill(SkillKey(scope, id: id)) else { return held[page.key] }
+            guard let scope = SkillWriting.scope(of: id, in: session.store), let skill = session.store.skill(SkillKey(scope, id: id)) else { return held[page.key] }
             made = SkillForm(skill, scope: scope, may: SkillMay(scope, standing: standing))
         }
         let draft = SkillDraft(page: page, form: made, session: session)

@@ -321,6 +321,15 @@ public final class ChannelsView: NSView {
         configurePages.compute.enrollment.onDone = { [weak self] in self?.configure.finish() }
         configurePages.agents.editing.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configurePages.agents.editing.onDone = { [weak self] agent in self?.configure.finish(showing: agent.map(ConfigureOpened.row)) }
+        configurePages.skills.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configurePages.skills.onDeleted = { [weak self] id in
+            guard let configure = self?.configure, configure.chosen == .skills, configure.opened == .row(id) else { return }
+            configure.backToList()
+        }
+        configurePages.skills.editor.onSaved = { [weak self] id in
+            guard let self, configure.chosen == .skills, configure.formShown === configurePages.skills.editor else { return }
+            configure.finish(showing: .row(id))
+        }
         configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configure.form = { [weak self] page, opened in self?.configurePages.form(of: page, opened) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }

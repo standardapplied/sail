@@ -138,9 +138,13 @@ extension SessionStore {
         case let .create(made): return hold(try await answered(.createSkill(made, in: scope)).0, in: scope)
         case let .change(change): return hold(try await answered(.changeSkill(id, change, in: scope)).0, in: scope, versionsOf: write.key)
         case let .rollBack(version): return hold(try await answered(.rollBackSkill(id, to: version, in: scope)).0, in: scope, versionsOf: write.key)
-        case let .attach(channel): return try await answered(.attachSkill(id, channel: channel)).0
+        case let .attach(channel):
+            let skill = try await answered(.attachSkill(id, channel: channel)).0
+            list(channel: channel, attached: true, on: id)
+            return skill
         case let .detach(channel):
             _ = try await answered(.detachSkill(id, channel: channel))
+            list(channel: channel, attached: false, on: id)
             return nil
         case .delete:
             _ = try await answered(.deleteSkill(id, in: scope))
@@ -151,12 +155,13 @@ extension SessionStore {
     }
 
     /// `skill` in place of the one of its id held for `scope`, unless the one held was written after it (a read of someone else's
-    /// later write landed while this write was on its way), or added where none is; its versions read again where held. It answers
+    /// later write landed while this write was on its way), or added where none is, the channels it is attached to kept where the
+    /// answer lists none (a write's answer does not); its versions read again where held. It answers
     /// the write's own answer either way, for the page that asked.
     private func hold(_ skill: Skill, in scope: SkillScope, versionsOf key: SkillKey? = nil) -> Skill {
         if var list = heldSkills(scope) {
             if let place = list.firstIndex(where: { $0.id == skill.id }) {
-                if !list[place].written(after: skill) { list[place] = skill }
+                if !list[place].written(after: skill) { list[place] = skill.channels == nil ? skill.attached(to: list[place].channels) : skill }
             } else {
                 list.append(skill)
             }
@@ -164,6 +169,20 @@ extension SessionStore {
         }
         if let key, skillVersions[key] != nil { readSkillVersions(key) }
         return skill
+    }
+
+    /// The company skill `id` held listed as attached to `channel`, or no longer, as the write just answered made it, where the
+    /// server lists its channels at all; the read the stream then asks for says the same.
+    private func list(channel: String, attached: Bool, on id: String) {
+        guard var skills = heldSkills(.company), let place = skills.firstIndex(where: { $0.id == id }), let listed = skills[place].channels else { return }
+        var channels = listed.filter { $0.id != channel }
+        if attached {
+            guard let name = me?.channels.first(where: { $0.id == channel })?.name else { return }
+            channels.append(SkillChannel(id: channel, name: name))
+        }
+        guard channels != listed else { return }
+        skills[place] = skills[place].attached(to: channels)
+        setHeld(skills, .company)
     }
 
     private func forget(skill id: String, in scope: SkillScope) {
