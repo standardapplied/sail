@@ -40,6 +40,14 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
 - `.tip(words, key:, beside:)` is the one tooltip; it shows the app's card (`Tooltip.swift`), the same an AppKit view's
   `view.tip` shows.
 - `Kit.Tabs`, `Kit.Segmented` (a setting's value only), `Kit.TextField`, `Kit.SearchField`, `Kit.RenameField`.
+- A form is a page over its list, never a sheet: `FormPage(title, crumb:, acts: FormActs(primary, busy:, enabled:, cancel:, submit:, cancelled:), refusal:)`
+  holds `Kit.FormSection`s of fields in a column `FormMeasure.column` wide. A field is `Kit.TextField`, `Kit.TextArea` (many lines, 5 to 12, then it
+  scrolls), or any control in a `Kit.FormField(label, helper:, error:, remedy:)`: `Kit.Select` (one of many, the kit's menu under a secondary button),
+  `Kit.Segmented` (one of 2 to 4), `Kit.Switch` (on or off, ink). `Kit.SecretRow` shows words to copy once; `CredentialCopy` puts a credential on the
+  pasteboard concealed and transient. A refusal that names a field is that field's `error:`; one that names none is the page's `refusal:`. In Configure a
+  form's model is a `ConfigureForm` (`busy`, `leaving`, `submit()`, `discard()`), opened with `configure.open(.new)` or `.edit(id)`, named by
+  `ConfigurePages.form(of:_:)`, and ended with `configure.finish(showing:)`; `ConfigureModel` asks before one with something to lose is left, and
+  `ConfigureHost` gives it its keys (the registry's `submitForm` and `save`, and Escape). A list's one add button is `ConfigurePages.adds(_:)`.
 - `.kitMenu(isPresented:from:items:head:choose:)`, `.kitContextMenu(items:choose:)`; `MenuPresenter` opens the same
   menu from AppKit. Items are `MenuItem`s (`.row(MenuChoice)`, `.head`, `.separator`); placement is `MenuPlacement`.
 - `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its

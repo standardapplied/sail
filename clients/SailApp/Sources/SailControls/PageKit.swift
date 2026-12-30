@@ -40,16 +40,19 @@ public extension PageHead where Trail == EmptyView {
 }
 
 /// A page: its head, a hairline, and its sections, `Look.Space.xxl` apart in a column at most ``PageMeasure/widest`` wide, centred,
-/// scrolling where they are taller than the room, on the main surface's ground; the head's controls at its end where it has them.
+/// scrolling where they are taller than the room, on the main surface's ground; the head's controls at its end where it has them
+/// (a list's one button that adds, a row's page's acts), and a quiet line after its title where it has one (`detail`).
 public struct PageFrame<Trail: View, Content: View>: View {
     let title: String
+    let detail: String
     let crumb: Kit.PlaceLine.Crumb?
     let trail: Trail
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.detail = detail
         self.crumb = crumb
         self.trail = trail()
         self.content = content()
@@ -57,7 +60,7 @@ public struct PageFrame<Trail: View, Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(title, crumb: crumb) { trail }
+            PageHead(title, detail: detail, crumb: crumb) { trail }
             Scrolls {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
@@ -98,18 +101,18 @@ public struct Eyebrow: View {
     }
 }
 
-/// A section of a page: its eyebrow and the count of its rows where it counts them, then its rows in a list frame (a box's corner
+/// A section of a page: its eyebrow, where it has words, and the count of its rows where it counts them, then its rows in a list frame (a box's corner
 /// and a hairline, its rows cut to the corner inside the hairline), dimmed while what drew them is out of date (its last read
 /// failed), and a quiet note under it where it has one.
 public struct PageSection<Content: View>: View {
-    let title: String
+    let title: String?
     let count: Int?
     let note: String?
     let dimmed: Bool
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, count: Int? = nil, note: String? = nil, dimmed: Bool = false, @ViewBuilder content: () -> Content) {
+    public init(_ title: String? = nil, count: Int? = nil, note: String? = nil, dimmed: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.count = count
         self.note = note
@@ -119,9 +122,11 @@ public struct PageSection<Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
-            HStack(spacing: Look.Space.s) {
-                Eyebrow(title)
-                if let count { Kit.Count(count) }
+            if let title {
+                HStack(spacing: Look.Space.s) {
+                    Eyebrow(title)
+                    if let count { Kit.Count(count) }
+                }
             }
             VStack(spacing: 0) { content }
                 .clipShape(RoundedRectangle(cornerRadius: Look.Corner.box - Look.hairline))
@@ -330,5 +335,83 @@ public struct PageNotice: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Look.Space.x3l)
             .accessibilityElement(children: .contain)
+    }
+}
+
+/// What a form's page offers at its head's end (DESIGN-SYSTEM.md section 5, Button: one primary a view, verb and object): its one
+/// primary, saying `busy` with the spinner while its write is under way, off while the form may not be sent; and before it Cancel,
+/// quiet, where the page has one, off while the write is under way.
+public struct FormActs {
+    let primary: String
+    let busy: String?
+    let enabled: Bool
+    let cancel: String?
+    let submit: @MainActor () -> Void
+    let cancelled: @MainActor () -> Void
+
+    /// `busy`: what the primary says while its write is under way, nil while none is; `cancel`: Cancel's words, nil for a page that
+    /// only ends (a secret shown once, with Done).
+    public init(
+        _ primary: String, busy: String? = nil, enabled: Bool = true, cancel: String? = nil, submit: @escaping @MainActor () -> Void,
+        cancelled: @escaping @MainActor () -> Void = {}
+    ) {
+        self.primary = primary
+        self.busy = busy
+        self.enabled = enabled
+        self.cancel = cancel
+        self.submit = submit
+        self.cancelled = cancelled
+    }
+}
+
+/// What the drive and VoiceOver find a form's primary, its Cancel and its refusal by.
+public enum FormIDs {
+    public static let primary = "form.primary", cancel = "form.cancel", refusal = "form.refusal"
+}
+
+/// A form as a page over its list (a thing made, or edited): its list as the crumb before its title, Cancel and its one primary at
+/// its head's end (``FormActs``), then its sections ``FormMeasure/sections`` apart in a column no wider than a readable measure
+/// (``FormMeasure/column``), at the page's leading edge. A refusal that names no field is said in a banner over the sections, in
+/// the server's words; one that names a field is its field's to say (``Kit/FormField``). While its write is under way every field is
+/// off. Return in a one-line field presses the primary where it is on. The keys that press it from anywhere on the page, and Escape,
+/// are the screen's, from the shortcut registry.
+public struct FormPage<Content: View>: View {
+    let title: String
+    let crumb: Kit.PlaceLine.Crumb
+    let acts: FormActs
+    let refusal: String?
+    let content: Content
+
+    public init(_ title: String, crumb: Kit.PlaceLine.Crumb, acts: FormActs, refusal: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.crumb = crumb
+        self.acts = acts
+        self.refusal = refusal
+        self.content = content()
+    }
+
+    public var body: some View {
+        let busy = acts.busy != nil
+        PageFrame(title, crumb: crumb) {
+            if let cancel = acts.cancel {
+                Kit.Button(cancel, kind: .quiet, size: .small, action: acts.cancelled)
+                    .disabled(busy)
+                    .accessibilityIdentifier(FormIDs.cancel)
+            }
+            Kit.Button(acts.busy ?? acts.primary, kind: .primary, size: .small, busy: busy, action: acts.submit)
+                .disabled(!acts.enabled && !busy)
+                .allowsHitTesting(!busy)
+                .accessibilityIdentifier(FormIDs.primary)
+        } content: {
+            VStack(alignment: .leading, spacing: Look.Space.xl) {
+                if let refusal {
+                    Kit.Banner(.error, title: refusal) {}.accessibilityIdentifier(FormIDs.refusal)
+                }
+                VStack(alignment: .leading, spacing: FormMeasure.sections) { content }
+            }
+            .frame(maxWidth: FormMeasure.column, alignment: .topLeading)
+            .disabled(busy)
+            .onSubmit { if acts.enabled, !busy { acts.submit() } }
+        }
     }
 }

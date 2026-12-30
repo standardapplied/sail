@@ -74,7 +74,7 @@ public enum CredentialCopy {
     }
 
     static func item(_ words: String) -> [String: Any] {
-        [UIPasteboard.typeAutomatic: words, "org.nspasteboard.ConcealedType": Data(), "org.nspasteboard.TransientType": Data()]
+        [UIPasteboard.typeAutomatic: words, CredentialMarks.concealed: Data(), CredentialMarks.transient: Data()]
     }
 
     static func options(now: Date) -> [UIPasteboard.OptionsKey: Any] {

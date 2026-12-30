@@ -259,7 +259,7 @@ import Testing
         await sheets.guided.settle()
         sheets.copy("KELM-Y7DXM")
         let types = pasteboard.pasteboardItems?.first?.types ?? []
-        #expect(types.contains(AgentSignInSheets.concealed) && types.contains(AgentSignInSheets.transient) && types.contains(.string))
+        #expect(types.contains(CredentialCopy.concealed) && types.contains(CredentialCopy.transient) && types.contains(.string))
         #expect(pasteboard.string(forType: .string) == "KELM-Y7DXM")
         center.post(name: NSApplication.willTerminateNotification, object: nil)
         #expect(pasteboard.string(forType: .string) == nil, "quit: the code comes off the pasteboard")

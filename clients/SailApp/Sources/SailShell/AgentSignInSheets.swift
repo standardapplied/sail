@@ -146,18 +146,9 @@ final class AgentSignInSheets {
         return AnyView(view.environment(\.look, look).environment(\.mono, mono).environment(\.serif, serif))
     }
 
-    /// The pasteboard types (nspasteboard.org) that tell clipboard managers and history not to show or keep what is copied.
-    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"), transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
-
-    /// `code` on the pasteboard as Copy puts it: concealed and transient.
+    /// `code` on the pasteboard as Copy puts it: concealed and transient (``CredentialCopy``).
     func copy(_ code: String) {
-        let item = NSPasteboardItem()
-        item.setString(code, forType: .string)
-        item.setData(Data(), forType: Self.concealed)
-        item.setData(Data(), forType: Self.transient)
-        pasteboard.clearContents()
-        pasteboard.writeObjects([item])
-        copied = pasteboard.changeCount
+        copied = CredentialCopy.copy(code, to: pasteboard)
     }
 
     /// The code copied taken off the pasteboard, where it is still what the pasteboard holds.
