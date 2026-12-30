@@ -50,6 +50,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
     package func opens(_ opened: ConfigureOpened) -> Bool {
         switch (self, opened) {
         case (.agents, .row), (.skills, .row), (.compute, .row), (.compute, .new): true
+        case (.connectors, _): true
         default: false
         }
     }
@@ -61,12 +62,16 @@ package enum ConfigureOpened: Hashable, Sendable {
     case row(String)
     case new
     case edit(String)
+    /// The form that makes a new thing of what a catalog names (a connector of a plugin), by that name's id.
+    case adding(String)
+    /// What is set up once for every thing of a kind (a provider's OAuth app), by the kind's name.
+    case setup(String)
 
     /// The row it is about, by its id; none for a new thing.
     package var id: String? {
         switch self {
         case let .row(id), let .edit(id): id
-        case .new: nil
+        case .new, .adding, .setup: nil
         }
     }
 }
@@ -341,6 +346,7 @@ package final class ConfigurePages {
     package let people = ConfigureRead(Endpoint.people)
     package let agents: ConfigureAgents
     package let compute = ConfigureCompute()
+    package let connectors = ConfigureConnectors()
     /// The person's channels, in their order.
     package private(set) var channels: [Channel] = []
     /// The page of the company's foundations shown, drawn from the store; nil while none shows.
@@ -364,6 +370,7 @@ package final class ConfigurePages {
         didSet {
             agents.standing = standing
             compute.standing = standing
+            connectors.standing = standing
         }
     }
     /// The store's hold of the foundations the page shown lists.
@@ -373,6 +380,8 @@ package final class ConfigurePages {
     package init(company: CompanyPageModel, agents: ConfigureAgents = ConfigureAgents()) {
         self.company = company
         self.agents = agents
+        connectors.channels = { [weak self] in self?.channels ?? [] }
+        connectors.now = { [weak self] in self?.now() ?? Date() }
     }
 
     /// The API as the person signed in, for the people's read.
@@ -389,6 +398,7 @@ package final class ConfigurePages {
         self.store = store
         agents.store = store
         compute.store = store
+        connectors.store = store
         told(store?.me)
     }
 
@@ -406,6 +416,7 @@ package final class ConfigurePages {
         }
         if next?.page == .agents { agents.show(agent: next?.open?.id) } else { agents.hide() }
         compute.show(next?.page == .compute ? next?.open : nil)
+        connectors.show(next?.page == .connectors ? next?.open : nil)
         if next?.page == .company, before?.page != .company { people.read() }
         draw()
     }
@@ -422,6 +433,7 @@ package final class ConfigurePages {
         if shown.page == .company, !changed.isDisjoint(with: [.people, .connection]) { people.changed() }
         if let page = shown.page.foundation, !changed.isDisjoint(with: page.changed.union(.me)) { draw() }
         if shown.page == .agents { agents.told(changed) }
+        if shown.page == .connectors { connectors.told(changed) }
     }
 
     /// The page of the foundations shown, and the skill opened, drawn again from the store; each kept where nothing it shows changed.
@@ -430,7 +442,7 @@ package final class ConfigurePages {
         let drawn: FoundationPage? = switch shown?.page {
         case .compute?: FoundationPage.compute(foundations.runners, opens: true)
         case .skills?: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills)
-        case .connectors?: FoundationPage.connectors(foundations.connectors, personal: foundations.personalConnectors, channelNames: channelNames)
+        case .connectors?: FoundationPage.connectors(foundations.connectors, personal: foundations.personalConnectors, channelNames: channelNames, opens: true)
         default: nil
         }
         if drawn != foundation { foundation = drawn }
@@ -445,6 +457,7 @@ package final class ConfigurePages {
         if agents.shows { agents.redraw() }
         compute.enrollment.begin()
         compute.redraw()
+        connectors.redraw()
     }
 
     /// What `page`'s list offers to add, in the kit's words, where the person may add one: its head's one button, which opens the
@@ -452,7 +465,8 @@ package final class ConfigurePages {
     package func adds(_ page: ConfigurePage) -> String? {
         switch page {
         case .compute: compute.enrolls ? ConnectorWords.enrollMachine : nil
-        case .company, .agents, .skills, .connectors, .environments: nil
+        case .connectors: connectors.adds ? ConnectorWords.addConnector : nil
+        case .company, .agents, .skills, .environments: nil
         }
     }
 
@@ -460,6 +474,7 @@ package final class ConfigurePages {
     package func form(of page: ConfigurePage, _ opened: ConfigureOpened) -> (any ConfigureForm)? {
         switch (page, opened) {
         case (.compute, .new): compute.enrollment
+        case let (.connectors, opened): connectors.form(opened)
         default: nil
         }
     }
@@ -494,6 +509,8 @@ package final class ConfigurePages {
             return store?.foundations.runners?.value?.first { $0.id == id }?.name
         case (.compute, .new):
             return ConnectorWords.enrollMachine
+        case let (.connectors, open):
+            return connectors.title(of: open)
         default:
             return nil
         }

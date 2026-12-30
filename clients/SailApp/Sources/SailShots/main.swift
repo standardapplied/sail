@@ -45,6 +45,8 @@ enum Shots {
         var open: ConfigureOpened?
         /// Where the enrolment's form stands.
         var enroll: ConfigureShots.Enroll?
+        /// Where Connectors stands.
+        var connector: ConnectorShots.At?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -113,11 +115,12 @@ enum Shots {
         Scene(name: "configure-enroll-refused", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .refused),
         Scene(name: "configure-enroll-busy", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .busy),
         Scene(name: "configure-enroll-token", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .token),
-    ]
+    ] + ConnectorShots.scenes
 
     /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
-        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
+        if let connector = scene.connector { return await ConnectorShots.pages(open: scene.open, admin: scene.admin, at: connector) }
+        return await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on
