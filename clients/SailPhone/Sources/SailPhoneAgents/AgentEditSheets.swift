@@ -63,12 +63,9 @@ struct AgentPickSheet: View {
         case .runsIn:
             return [Routine.ThreadMode.newThread, .reuseThread].map { ChoiceOption(choice: $0.rawValue, title: AgentFormWords.threadMode(.known($0))) }
         case .engine:
-            let harnesses = editor.harnesses.map { ChoiceOption(choice: Self.harness + $0.id, title: $0.name) }
-            return harnesses + [ChoiceOption(choice: RuntimeKind.helios.rawValue, title: AgentFormWords.runtime(.helios, harness: nil))]
+            return editor.engines.map { ChoiceOption(choice: $0.value.id, title: $0.title) }
         }
     }
-
-    private static let harness = "harness:"
 
     private var chosen: Set<String> {
         let values = editor.values
@@ -77,9 +74,7 @@ struct AgentPickSheet: View {
         case .reads, .posts: return Set((editor.form?.granted(action) ?? []).map(\.channelID))
         case .asks: return [values.approval.rawValue]
         case .runsIn: return [values.threadMode.rawValue]
-        case .engine:
-            if values.runtime == .known(.helios) { return [RuntimeKind.helios.rawValue] }
-            return Set(values.agent.map { [Self.harness + $0] } ?? [])
+        case .engine: return Set(values.engine.map { [$0.id] } ?? [])
         }
     }
 
@@ -89,13 +84,7 @@ struct AgentPickSheet: View {
         case .reads, .posts: editor.grant(action, in: id, on)
         case .asks: editor.values.approval = Open(rawValue: id)
         case .runsIn: editor.values.threadMode = Open(rawValue: id)
-        case .engine:
-            if id == RuntimeKind.helios.rawValue {
-                editor.values.runtime = .known(.helios)
-            } else {
-                editor.values.runtime = .known(.harness)
-                editor.values.agent = String(id.dropFirst(Self.harness.count))
-            }
+        case .engine: editor.values.engine = AgentEngine(id: id)
         }
     }
 }
@@ -152,7 +141,7 @@ struct AgentFieldSheet: View {
         case .prompt:
             TextField(AgentFormWords.promptPrompt, text: $typed, axis: .vertical).sailText(.body).lineLimit(3 ... 8)
         case .precheck:
-            TextField("test -s /tmp/queue", text: $typed).sailMono(.code).submitLabel(.done).onSubmit(done)
+            TextField(AgentFormWords.precheckPrompt, text: $typed).sailMono(.code).submitLabel(.done).onSubmit(done)
         case .dailyBudget, .budget:
             TextField(field == .dailyBudget ? AgentFormWords.noLimit : "", text: $typed).sailText(.body).keyboardType(.decimalPad)
         case .name:
@@ -197,8 +186,8 @@ struct AgentFieldSheet: View {
         switch field {
         case .name: values.name
         case .prompt: values.prompt
-        case .dailyBudget: values.dailyBudgetCents > 0 ? AgentValues.dollars(values.dailyBudgetCents, locale: locale) : ""
-        case .budget: values.budgetCents.map { AgentValues.dollars($0, locale: locale) } ?? ""
+        case .dailyBudget: values.dailyTyped(locale: locale)
+        case .budget: values.runTyped(locale: locale)
         case .model: values.model
         case .precheck: values.precheck
         }
