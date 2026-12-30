@@ -41,6 +41,13 @@ extension ConnectorDraft {
     }
 }
 
+extension ConnectorSignInSetup {
+    /// Whose it will be is asked: where more than one may be chosen or it is not the person's own.
+    public var asksWhose: Bool {
+        offered.count > 1 || whose != .yours
+    }
+}
+
 extension OAuthAppDraft {
     /// What the secret's field says while empty: Set where one is held (never its value).
     public var secretPrompt: String {

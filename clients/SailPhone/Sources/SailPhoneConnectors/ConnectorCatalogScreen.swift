@@ -168,7 +168,7 @@ struct ConnectorAddScreen: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, TouchCard.side + TouchCard.lead)
             .padding(.top, Look.Space.m)
-        if setup.offered.count > 1 || Self.channel(setup.whose) != nil {
+        if setup.asksWhose {
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 Button { choosing = .whose } label: { TouchCardRow(ConnectorWords.whose, value: setup.whose.said, opens: setup.offered.count > 1) }
                     .buttonStyle(.row(.card))
@@ -217,11 +217,6 @@ struct ConnectorAddScreen: View {
     private func begin() {
         guard let setup, let start = setup.start else { return }
         Task { await signIn.begin(start, personal: setup.whose.personal) }
-    }
-
-    static func channel(_ whose: ConnectorWhose) -> String? {
-        if case let .channel(id) = whose { return id ?? "" }
-        return nil
     }
 
     @ViewBuilder private func sheet(_ choosing: ConnectorEditScreen.Choosing) -> some View {

@@ -534,6 +534,8 @@ import Testing
         desk.configure.backToList()
         #expect(connectors.stage == .idle && connectors.signIn?.stage == .idle)
         start.answer(try Wire.answer("connector-oauth-reauth-start-native", seq: 2))
+        await desk.bench.until { !desk.bench.store.writing(connector: Self.google) }
+        desk.presenter.cancel()
         await connectors.signingIn?.value
         #expect(desk.presenter.pages.isEmpty, "put away while starting: no page opens")
         desk.configure.open(.row(Self.google))
@@ -641,6 +643,17 @@ import Testing
         await app.sending?.value
         #expect(app.draft?.app == nil && app.draft?.clientID.isEmpty == true && app.draft?.deletes == false && desk.asked.count == 2)
         #expect(desk.configure.opened == .setup("google_workspace") && desk.sent("DELETE /v1/connectors/oauth-apps/google_workspace") == 1)
+        desk.configure.backToList()
+        desk.configure.open(.setup("google_workspace"))
+        let stale = try await desk.bench.asked("GET /v1/connectors/oauth-apps"), first = try #require(app.reading)
+        desk.configure.backToList()
+        desk.configure.open(.setup("microsoft_365"))
+        stale.answer(try Wire.answer("connector-oauth-apps", seq: 4))
+        await first.value
+        #expect(app.draft?.provider == .microsoft365 && app.draft?.step == .reading, "the answer to a read of the page left is no answer to this page's")
+        try await desk.bench.answer("GET /v1/connectors/oauth-apps", "connector-oauth-apps")
+        await app.reading?.value
+        #expect(app.draft?.step == .editing && app.draft?.app == nil && app.draft?.clientID.isEmpty == true)
         let member = try await Desk(admin: false, member: true)
         try await member.list()
         member.configure.open(.setup("google_workspace"))

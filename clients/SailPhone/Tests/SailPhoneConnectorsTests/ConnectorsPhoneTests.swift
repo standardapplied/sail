@@ -51,7 +51,7 @@ private final class Provider: WebSignInPresenter {
         #expect(edit.keyPrompt == "Set. Type a new key to replace it")
         let new = ConnectorDraft(new: .httpAPI, standing: AgentsStanding(admin: true, writes: true))
         #expect(new.keyPrompt == ConnectorWords.keyPrompt)
-        #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil && ConnectorAddScreen.channel(.channel(nil)) == "")
+        #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil)
     }
 
     /// Sign in again on the demo's server: the sign-in's page ends with its callback, and the connector it signed in to is held.

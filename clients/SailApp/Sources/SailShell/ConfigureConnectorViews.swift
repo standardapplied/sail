@@ -334,7 +334,7 @@ struct ConnectorAddView: View {
             }
             ConnectorFormLead(words: setup.plugin.description)
             Kit.FormSection {
-                ConnectorWhoseFields(offered: setup.offered, whose: whose, channels: pages.channels)
+                if setup.asksWhose { ConnectorWhoseFields(offered: setup.offered, whose: whose, channels: pages.channels) }
                 Text(ConnectorWords.keptOnServerSignIn)
                     .font(.interface(.small))
                     .foregroundStyle(Color(look.textTertiary))
