@@ -28,6 +28,21 @@ public enum SkillFormWords {
     public static let textAlone = "Its text as it was then."
     public static let deleted = "Deleted"
     public static let between = " · "
+    public static let current = "Current"
+    public static let createSkill = "Create skill", creating = "Creating", save = "Save", saving = "Saving"
+    public static let whose = "Whose", forCompany = "The company’s agents may be given it.", forYou = "Only your agents use it."
+    public static let attachedTo = "Attached to", detach = "Detach", detaching = "Detaching"
+    public static let preview = "Preview", raw = "Raw"
+
+    /// A new skill's slug, under its name: "Slug: release-checklist".
+    public static func slugSaid(_ slug: String) -> String {
+        "Slug: " + slug
+    }
+
+    /// The form that changes a skill, as a place is named: "Edit Release Checklist".
+    public static func editing(_ name: String) -> String {
+        edit + " " + name
+    }
 
     /// The bar's line under a skill's name: "Company skill · version 4"; a new one's "Company skill".
     public static func kind(_ scope: SkillScope, version: Int?) -> String {

@@ -450,6 +450,13 @@ public struct SkillForm: Equatable, Sendable {
         return SkillFormWords.length(length, of: Self.contentLimit)
     }
 
+    /// The Markdown's own rule broken, said under it once the person changed something: past the server's length. Nothing while it
+    /// only lacks words, which the form's check being off says.
+    public var textSaid: String? {
+        guard changed, let invalid, invalid.field == .content, contentLength > 0 else { return nil }
+        return invalid.words
+    }
+
     /// A slug made of `name`: its letters and digits lowercased, every other run of characters one hyphen, none at either end, as the
     /// recorded skills are named ("Release Checklist", `release-checklist`). Letters outside ASCII are folded to theirs where they have
     /// one, and left out where not.

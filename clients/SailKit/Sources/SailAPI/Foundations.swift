@@ -449,10 +449,13 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let updatedBy: String?
     public let updatedByName: String?
     public let updatedAt: Date?
+    /// The person's channels a company skill is attached to by hand (WIRE.md 4zze AH1); nil where the server lists none for it (a
+    /// person's own skill, the answer of an attach).
+    public let channels: [SkillChannel]?
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool, content: String? = nil, version: Int? = nil,
-        updatedBy: String? = nil, updatedByName: String? = nil, updatedAt: Date? = nil
+        updatedBy: String? = nil, updatedByName: String? = nil, updatedAt: Date? = nil, channels: [SkillChannel]? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -464,10 +467,11 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
         self.updatedBy = updatedBy
         self.updatedByName = updatedByName
         self.updatedAt = updatedAt
+        self.channels = channels
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, slug, name, description, version
+        case id, slug, name, description, version, channels
         case autoAttach = "auto_attach"
         case content = "content_md"
         case updatedBy = "updated_by"

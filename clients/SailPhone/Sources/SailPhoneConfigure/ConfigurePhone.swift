@@ -31,7 +31,7 @@ public enum ConfigurePhone {
             switch place {
             case .home: AnyView(ConfigureScreen(session: context.session, standing: standing, pausesAll: launch.pausesAll))
             case .compute: AnyView(FoundationScreen(session: context.session, page: .compute, standing: standing))
-            case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? "", adds: SkillAdds.scopes(standing())))
+            case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? "", adds: SkillWriting.makes(standing())))
             case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors, standing: standing))
             case let .skill(id): AnyView(SkillScreen(session: context.session, page: .open(id), standing: standing, drafts: drafts, launch: launch.skill))
             case let .newSkill(scope): AnyView(SkillScreen(session: context.session, page: .new(scope), standing: standing, drafts: drafts, launch: launch.skill))

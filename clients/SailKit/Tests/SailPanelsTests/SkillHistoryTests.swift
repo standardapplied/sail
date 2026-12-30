@@ -27,6 +27,18 @@ import Testing
         #expect(history.rows.map(\.detail) == ["You · 1 min ago", "2 h ago", "Ada Lovelace · 3 d ago"])
     }
 
+    /// The app holds no name for who made a version: the name the server gives with it is said (WIRE.md 4zze AH2); the app's own
+    /// name for them, and "You", come first.
+    @Test func aVersionsMakerIsNamedByTheServerWhereTheAppHoldsNoName() {
+        func named(by: String) -> SkillVersion {
+            SkillVersion(skillID: "skill_1", version: 1, name: "Playbook", description: nil, content: "#", contentSHA256: "h", createdBy: by, createdByName: "Bob Builder", createdAt: Self.now)
+        }
+        let rows = SkillHistory(.read([named(by: "fde_bob")]), current: 1, authors: Self.authors, now: Self.now).rows
+        #expect(rows.first?.detail.hasPrefix("Bob Builder") == true)
+        #expect(SkillHistory(.read([named(by: "fde_me")]), current: 1, authors: Self.authors, now: Self.now).rows.first?.detail.hasPrefix("You") == true)
+        #expect(SkillHistory(.read([named(by: "fde_ada")]), current: 1, authors: Self.authors, now: Self.now).rows.first?.detail.hasPrefix("Ada Lovelace") == true)
+    }
+
     @Test func aHistoryReadOrUnreadSaysSo() {
         #expect(SkillHistory(nil, current: 1, authors: Self.authors, now: Self.now).state == .reading)
         #expect(SkillHistory(.reading, current: 1, authors: Self.authors, now: Self.now).rows.isEmpty)

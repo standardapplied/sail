@@ -6,13 +6,8 @@ import SailPhoneShell
 import SailTouchLook
 import SwiftUI
 
-/// What Configure offers to make a skill, and the page a skill's text opens.
+/// The page a skill's text opens.
 enum SkillAdds {
-    /// The kinds of skill the person may make: a company skill an admin's alone, one of their own anyone's who writes.
-    static func scopes(_ standing: AgentsStanding) -> [SkillScope] {
-        [SkillScope.company, .personal].filter { SkillMay($0, standing: standing).writes }
-    }
-
     /// The page of `key`: someone else's version, or the skill's text in the editor over its page.
     @MainActor
     static func text(_ key: String, drafts: SkillDrafts, context: LiveScreens.Destinations.Context, standing: @escaping @MainActor () -> AgentsStanding) -> AnyView {

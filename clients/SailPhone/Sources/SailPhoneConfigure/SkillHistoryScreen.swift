@@ -11,17 +11,6 @@ import SailTouchEditor
 import SailTouchLook
 import SwiftUI
 
-/// Who made a skill's versions, as the store can name them: the person, the members of the channels held, and the skill's last writer.
-@MainActor
-enum SkillAuthorsHeld {
-    static func of(_ store: SessionStore, skill: Skill?) -> SkillAuthors {
-        var names: [String: String] = [:]
-        for member in store.members.values.joined() where names[member.id] == nil { names[member.id] = member.name }
-        if let by = skill?.updatedBy, let name = skill?.updatedByName { names[by] = name }
-        return SkillAuthors(me: store.me?.person.id, names: names)
-    }
-}
-
 /// A skill's history (``SkillHistory``), from ⋯ on its page: "History" over the skill's name in the bar, its versions newest first, no
 /// rules between them, each "Version 3" over who made it and when, the current one marked; each opens its text. Read as it shows and
 /// again as the skill's version changes; its shape stands while it is read.
@@ -40,9 +29,9 @@ struct SkillHistoryScreen: View {
 
     var body: some View {
         Watching(session, [.skills, .me]) { store in
-            let key = SkillPage.scope(of: skill, in: store).map { SkillKey($0, id: skill) }
+            let key = SkillWriting.scope(of: skill, in: store).map { SkillKey($0, id: skill) }
             let held = key.flatMap { store.skill($0) }
-            let history = SkillHistory(key.flatMap { store.skillVersions[$0]?.read }, current: held?.version, authors: SkillAuthorsHeld.of(store, skill: held), now: Date())
+            let history = SkillHistory(key.flatMap { store.skillVersions[$0]?.read }, current: held?.version, authors: SkillWriting.authors(in: store, skill: held), now: Date())
             list(history, key: key)
                 .barTitle(SkillFormWords.history, detail: held?.name)
                 .onChange(of: key, initial: true) { _, key in if let key { store.readSkillVersions(key) } }
@@ -95,7 +84,7 @@ private struct SkillVersionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if row.current {
-                Text(SkillVersionWords.current).sailText(.small).foregroundStyle(Color(look.textTertiary))
+                Text(SkillFormWords.current).sailText(.small).foregroundStyle(Color(look.textTertiary))
             }
             Chevron()
         }
@@ -104,10 +93,6 @@ private struct SkillVersionRow: View {
         .frame(minHeight: Look.Size.rowTwoLine)
         .contentShape(Rectangle())
     }
-}
-
-enum SkillVersionWords {
-    static let current = "Current"
 }
 
 /// One version of a skill (``SkillVersionPage``), from its history: "Version 2" over who made it and when, its name and line then and
@@ -139,11 +124,11 @@ struct SkillVersionScreen: View {
 
     var body: some View {
         Watching(session, [.skills, .me]) { store in
-            let key = SkillPage.scope(of: skill, in: store).map { SkillKey($0, id: skill) }
+            let key = SkillWriting.scope(of: skill, in: store).map { SkillKey($0, id: skill) }
             let held = key.flatMap { store.skill($0) }
             let shown = key.flatMap { store.skillVersions[$0]?.read.value?.first { $0.version == version } }
             let page = shown.map { (found: SkillVersion) -> SkillVersionPage in
-                SkillVersionPage(found, current: held?.version, may: SkillMay(key?.scope ?? .company, standing: standing()), authors: SkillAuthorsHeld.of(store, skill: held), now: Date())
+                SkillVersionPage(found, current: held?.version, may: SkillMay(key?.scope ?? .company, standing: standing()), authors: SkillWriting.authors(in: store, skill: held), now: Date())
             }
             let write = key.flatMap { store.skillWrites[$0] }
             content(page, write: write)
@@ -190,7 +175,7 @@ struct SkillVersionScreen: View {
 
     /// A roll back that failed is let go as the page goes, so its refusal does not come back on the next visit.
     private func letGoFailedRollBack() {
-        guard let scope = SkillPage.scope(of: skill, in: session.store) else { return }
+        guard let scope = SkillWriting.scope(of: skill, in: session.store) else { return }
         let key = SkillKey(scope, id: skill)
         guard let write = session.store.skillWrites[key], case .rollBack = write.kind, case .failed = write.outcome else { return }
         session.store.letGo(skillWrite: key)
