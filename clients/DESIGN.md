@@ -42,7 +42,7 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
 - `Kit.Tabs`, `Kit.Segmented` (a setting's value only), `Kit.TextField`, `Kit.SearchField`, `Kit.RenameField`.
 - A form is a page over its list, never a sheet: `FormPage(title, crumb:, acts: FormActs(primary, busy:, enabled:, cancel:, submit:, cancelled:), refusal:)`
   holds `Kit.FormSection`s of fields in a column `FormMeasure.column` wide. A field is `Kit.TextField`, `Kit.TextArea` (many lines, 5 to 12, then it
-  scrolls), or any control in a `Kit.FormField(label, helper:, error:, remedy:)`: `Kit.Select` (one of many, the kit's menu under a secondary button),
+  scrolls; with `fills:` on a `FormPage(fills: true)`, the one text that is its form's main thing takes the height the page has left), or any control in a `Kit.FormField(label, helper:, error:, remedy:)`: `Kit.Select` (one of many, the kit's menu under a secondary button),
   `Kit.Segmented` (one of 2 to 4), `Kit.Switch` (on or off, ink). `Kit.SecretRow` shows words to copy once; `CredentialCopy` puts a credential on the
   pasteboard concealed and transient. A refusal that names a field is that field's `error:`; one that names none is the page's `refusal:`. In Configure a
   form's model is a `ConfigureForm` (`busy`, `leaving`, `submit()`, `discard()`), opened with `configure.open(.new)` or `.edit(id)`, named by

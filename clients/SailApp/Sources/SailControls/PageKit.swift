@@ -41,19 +41,24 @@ public extension PageHead where Trail == EmptyView {
 
 /// A page: its head, a hairline, and its sections, `Look.Space.xxl` apart in a column at most ``PageMeasure/widest`` wide, centred,
 /// scrolling where they are taller than the room, on the main surface's ground; the head's controls at its end where it has them
-/// (a list's one button that adds, a row's page's acts), and a quiet line after its title where it has one (`detail`).
+/// (a list's one button that adds, a row's page's acts), and a quiet line after its title where it has one (`detail`). `fills`: its
+/// column is at least as tall as the room under its head, so a part that takes what is left over fills the page (``Scrolls``).
 public struct PageFrame<Trail: View, Content: View>: View {
     let title: String
     let detail: String
     let crumb: Kit.PlaceLine.Crumb?
+    let fills: Bool
     let trail: Trail
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
+    public init(
+        _ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, fills: Bool = false, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.detail = detail
         self.crumb = crumb
+        self.fills = fills
         self.trail = trail()
         self.content = content()
     }
@@ -61,7 +66,7 @@ public struct PageFrame<Trail: View, Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHead(title, detail: detail, crumb: crumb) { trail }
-            Scrolls {
+            Scrolls(fills: fills) {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
                     .padding(Look.Space.xxl)
@@ -374,25 +379,28 @@ public enum FormIDs {
 /// (``FormMeasure/column``), at the page's leading edge. A refusal that names no field is said in a banner over the sections, in
 /// the server's words; one that names a field is its field's to say (``Kit/FormField``). While its write is under way every field is
 /// off. Return in a one-line field presses the primary where it is on. The keys that press it from anywhere on the page, and Escape,
-/// are the screen's, from the shortcut registry.
+/// are the screen's, from the shortcut registry. `fills`: the form is at least as tall as the page, so a text area that fills
+/// (``Kit/TextArea``) takes the room its other fields leave.
 public struct FormPage<Content: View>: View {
     let title: String
     let crumb: Kit.PlaceLine.Crumb
     let acts: FormActs
     let refusal: String?
+    let fills: Bool
     let content: Content
 
-    public init(_ title: String, crumb: Kit.PlaceLine.Crumb, acts: FormActs, refusal: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, crumb: Kit.PlaceLine.Crumb, acts: FormActs, refusal: String? = nil, fills: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.crumb = crumb
         self.acts = acts
         self.refusal = refusal
+        self.fills = fills
         self.content = content()
     }
 
     public var body: some View {
         let busy = acts.busy != nil
-        PageFrame(title, crumb: crumb) {
+        PageFrame(title, crumb: crumb, fills: fills) {
             if let cancel = acts.cancel {
                 Kit.Button(cancel, kind: .quiet, size: .small, action: acts.cancelled)
                     .disabled(busy)
