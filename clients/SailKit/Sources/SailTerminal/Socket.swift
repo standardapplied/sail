@@ -201,10 +201,16 @@ final class Socket: ByteStream {
         guard problem == 0 else { throw .unreachable("\(name): \(Self.reason(problem))") }
     }
 
-    private func configure(tcp: Bool) throws(TerminalError) {
+    /// Bounds the connected socket's writes and, over TCP, finds a dead peer. A unix socket whose
+    /// peer has already closed is left as it is: macOS refuses it the option, no write to it can
+    /// block, and what the peer wrote before closing is still to be read.
+    func configure(tcp: Bool) throws(TerminalError) {
         var on: Int32 = 1
+        guard tcp else {
+            try? setSendTimeout(seconds: Self.sendTimeout)
+            return
+        }
         try setSendTimeout(seconds: Self.sendTimeout)
-        guard tcp else { return }
         let options: [(Int32, Int32, Int32)] = [
             (Int32(IPPROTO_TCP), TCP_NODELAY, 1),
             (SOL_SOCKET, SO_KEEPALIVE, 1),
