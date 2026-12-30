@@ -128,14 +128,14 @@ import Testing
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
         await edit.saving?.value
-        #expect(edit.problem(.name) == "Routine slug 'morning-triage' already exists." && edit.form?.refusal == nil && desk.done.isEmpty)
+        #expect(edit.problem(.name) == "Agent slug 'morning-triage' already exists." && edit.form?.refusal == nil && desk.done.isEmpty)
         #expect(desk.configure.opened == .new && edit.values.name == "Morning Triage" && edit.leaving == .unsaved && !edit.busy)
         edit.values.name = "Morning Triage 2"
         #expect(edit.problem(.name) == nil && edit.saves)
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await edit.saving?.value
-        #expect(edit.form?.refusal == "Only the routine owner or an admin may manage this routine." && edit.problem(.name) == nil && desk.done.isEmpty)
+        #expect(edit.form?.refusal == "Only the agent owner or an admin may manage this agent." && edit.problem(.name) == nil && desk.done.isEmpty)
         edit.type(.daily, "abc")
         #expect(edit.amount(.daily) == "abc" && edit.amountProblem(.daily) == AgentFormWords.notAnAmount && !edit.saves && edit.values.dailyBudgetCents == 0)
         edit.submit()
@@ -331,7 +331,7 @@ import Testing
         #expect(desk.answers.count == 2 && edit.saving == nil, "one at a time")
         refused.answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await edit.deleting?.value
-        #expect(edit.editor?.deleteRefusal == "Only the routine owner or an admin may manage this routine." && desk.done.isEmpty && configure.opened == .edit(Self.held))
+        #expect(edit.editor?.deleteRefusal == "Only the agent owner or an admin may manage this agent." && desk.done.isEmpty && configure.opened == .edit(Self.held))
         edit.askDelete()
         try #require(desk.answers.count == 3)
         desk.answers[2](true)
