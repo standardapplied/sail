@@ -421,7 +421,7 @@ package final class SkillEditor: ConfigureForm {
 
     /// Back from the form of a skill that exists is its page; from a new skill's, the list.
     package var back: ConfigureOpened? {
-        form?.id.map(ConfigureOpened.row)
+        if case let .edit(id)? = target { .row(id) } else { nil }
     }
 
     package var leaving: FormLeaving? {

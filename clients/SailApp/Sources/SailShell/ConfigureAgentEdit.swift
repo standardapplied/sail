@@ -188,7 +188,7 @@ package final class ConfigureAgentEdit: ConfigureForm {
 
     /// Back from the form of an agent that exists is its page; from a new agent's, the list.
     package var back: ConfigureOpened? {
-        form?.id.map(ConfigureOpened.row)
+        if case let .edit(id)? = target { .row(id) } else { nil }
     }
 
     /// The form may be sent: the kit says so and every budget typed reads, or the trigger being entered would change it.

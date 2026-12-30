@@ -129,6 +129,8 @@ import Testing
         #expect(shown.secret.revealed == "whsec_00000000000000000000000000000001")
         #expect(shown.masked == "whsec_" + String(repeating: "•", count: 24) && !shown.masked.contains("0001"))
         #expect(FormWords.masked("sail_run_0001") == "sail_" + String(repeating: "•", count: 24))
+        #expect(FormWords.masked("0123456789abcdef") == String(repeating: "•", count: 24), "a secret with no prefix is drawn as dots alone")
+        #expect(FormWords.masked("0123456789abcdef_tail") == String(repeating: "•", count: 24), "what stands before a late mark is the secret, not its kind")
         page.closeWebhook(shown.id)
         #expect(page.webhooks.isEmpty && !page.holds, "closed, the secret is let go")
         try await rig.answerRead(Self.made, routine: "routine-created", seq: 25, triggers: [Self.webhook], grants: [Self.grant])

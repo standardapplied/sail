@@ -5,9 +5,11 @@ public enum FormWords {
     public static let discard = "Discard", keepEditing = "Keep editing", cancel = "Cancel"
 
     /// A credential as a page draws it while it shows it once: its kind's prefix and dots, so it is not read over a shoulder or
-    /// on a shared screen. Its copy takes it whole.
+    /// on a shared screen. Its copy takes it whole. One with no short prefix before a `_` is dots alone, so none of it is drawn.
     public static func masked(_ secret: String) -> String {
-        secret.prefix { $0 != "_" } + "_" + String(repeating: "•", count: 24)
+        let dots = String(repeating: "•", count: 24)
+        guard let mark = secret.firstIndex(of: "_"), secret.distance(from: secret.startIndex, to: mark) <= 8 else { return dots }
+        return secret[..<mark] + "_" + dots
     }
 }
 

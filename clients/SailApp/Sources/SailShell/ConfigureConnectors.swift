@@ -257,14 +257,16 @@ package final class ConfigureConnectors {
     }
 
     /// The page of a new connector made ready from the catalog read: an OAuth plugin's setup, whose kept where the person chose it and
-    /// may still; any other plugin's form; and that the catalog does not list it, where it does not.
+    /// may still, a channel they are no longer in let go; any other plugin's form; and that the catalog does not list it, where it does not.
     private func arrange() {
         guard case let .adding(id)? = shown, let catalog = catalog.held else { return }
         guard let plugin = catalog.plugins.first(where: { $0.id == id }), case let .known(provider) = plugin.provider else { return notOffered = true }
         notOffered = false
         guard plugin.oauth else { return form.begin(.adding(id), provider: provider, preset: plugin) }
         var fresh = ConnectorSignInSetup(plugin, in: catalog, standing: standing())
-        if let chosen = setup?.whose, setup?.plugin.id == id, fresh.offered.contains(chosen.kind) { fresh.whose = chosen }
+        if let chosen = setup?.whose, setup?.plugin.id == id, fresh.offered.contains(chosen.kind) {
+            if case let .channel(named?) = chosen, !channels().contains(where: { $0.id == named }) { fresh.whose = .channel(nil) } else { fresh.whose = chosen }
+        }
         if fresh != setup { setup = fresh }
     }
 
@@ -375,8 +377,8 @@ package final class ConfigureConnectors {
             if case let .done(made) = signIn.stage {
                 signIn.letGo()
                 signInAt = nil
-                if case .adding = at {
-                    setup = nil
+                if case let .adding(id) = at {
+                    if setup?.plugin.id == id { setup = nil }
                     goes(at, .row(made.id))
                 }
             }
