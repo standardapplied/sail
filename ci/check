@@ -22,6 +22,7 @@ Usage:
                                 classes of shard INDEX (1-based) of COUNT, balanced on ci/test-seconds,
                                 and leaves the coverage it recorded to `coverage`, judging none
   ci/check coverage MODULE      MODULE's coverage gate over what its shards recorded together
+  ci/check mutation ...         PIT mutation testing for access.*, CliCommand, and api.* (ci/mutation)
   ci/check shard INDEX COUNT [EXCLUDED_IT...]
                                 print the IT classes of shard INDEX (1-based) of COUNT, a class too
                                 long for one shard by its tests
@@ -472,6 +473,11 @@ changed_tests() {
     | paste -sd, -
 }
 
+# PIT mutation testing with ratcheted floors (ci/mutation).
+mutation() {
+  ci/mutation "$@"
+}
+
 # The PMD exclusions only shrink (ci/exclusions).
 exclusions() {
   ci/exclusions "$@"
@@ -516,6 +522,7 @@ case ${1:-} in
   full) full ;;
   unit) shift; unit "$@" ;;
   coverage) shift; coverage "$@" ;;
+  mutation) shift; mutation "$@" ;;
   shard) shift; shard "$@" ;;
   its) shift; its "$@" ;;
   shard-time) shard_time ;;

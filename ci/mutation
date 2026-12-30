@@ -1,0 +1,342 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Ratcheted PIT mutation-score floors (%) on the classes formerly held to 100% JaCoCo line/method.
+# Each floor sits just under the measured baseline; raise as test assertions strengthen.
+# Measured baselines (JDK 25, pitest 1.30.1, DEFAULTS mutators, *IT/*ModelTest excluded):
+#   access.*   (sail-core, 12 classes, 249 mutants):  96% killed in ~23s
+#   CliCommand (sail-infra, 1 class, 36 mutants):    100% killed in ~80s (94% in ~2s via CliCommandTest)
+#   api.*      (sail-infra, 209 classes):             80% killed on 35-class 1/6 stratified sample
+#              (1032/1294, ~30m for 1/6 on 8 threads -> ~3h full); runs in 12 nightly shards
+readonly ACCESS_FLOOR=95
+readonly CLI_FLOOR=95
+readonly CLI_DIFF_FLOOR=90
+readonly API_FLOOR=75
+
+readonly PIT_GOAL="org.pitest:pitest-maven:mutationCoverage"
+readonly API_SRC_DIR="sail-infra/src/main/java/ai/singlr/sail/api"
+readonly API_TEST_DIR="sail-infra/src/test/java/ai/singlr/sail/api"
+
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  ci/mutation access                      PIT on sail-core ai.singlr.sail.access.* (floor: 95%)
+  ci/mutation cli                         PIT on sail-infra CliCommand (floor: 95%)
+  ci/mutation api [--shard INDEX COUNT]   PIT on sail-infra ai.singlr.sail.api.* (full or shard)
+  ci/mutation api-classes [--shard INDEX COUNT]
+                                          Print the api.* classes assigned to a shard (or all)
+  ci/mutation score [--expect-files N] DIR [FLOOR]
+                                          Judge mutations XMLs in DIR against FLOOR%
+  ci/mutation diff [--dry-run] [BASE]     PIT on access.*, api.*, or CliCommand classes changed vs BASE
+EOF
+  exit 2
+}
+
+pit_threads() {
+  echo "${SAIL_PIT_THREADS:-4}"
+}
+
+prepare_module() {
+  local module=$1
+  if [[ $module == sail-infra ]]; then
+    mvn -B -q install -pl sail-core,sail-harness -am -DskipTests -Djacoco.skip=true \
+      -Dspotless.check.skip=true -Dpmd.skip=true -Dcpd.skip=true
+  fi
+  mvn -B -q test-compile -pl "$module" -Djacoco.skip=true -Dspotless.check.skip=true \
+    -Dpmd.skip=true -Dcpd.skip=true
+}
+
+api_classes() {
+  local shard_index="" shard_count=""
+  if [[ ${1:-} == --shard ]]; then
+    [[ $# -eq 3 ]] || usage
+    shard_index=$2
+    shard_count=$3
+    [[ $shard_index =~ ^[1-9][0-9]*$ && $shard_count =~ ^[1-9][0-9]*$ && $shard_index -le $shard_count ]] || usage
+  elif [[ $# -gt 0 ]]; then
+    usage
+  fi
+  local all
+  all=$(find "$API_SRC_DIR" -maxdepth 1 -name '*.java' ! -name 'package-info.java' \
+    | sed -E 's#.*/([^/]+)\.java$#ai.singlr.sail.api.\1#' \
+    | LC_ALL=C sort)
+  if [[ -z $shard_index ]]; then
+    printf '%s\n' "$all"
+    return
+  fi
+  awk -v idx="$shard_index" -v cnt="$shard_count" '((NR - 1) % cnt) + 1 == idx { print }' <<< "$all"
+}
+
+with_inners() {
+  awk '{ printf "%s%s,%s$*", (NR > 1 ? "," : ""), $0, $0 } END { printf "\n" }'
+}
+
+run_access() {
+  [[ $# -eq 0 ]] || usage
+  prepare_module sail-core
+  mvn -B -Pmutation "$PIT_GOAL" -pl sail-core \
+    -DtargetClasses='ai.singlr.sail.access.*' \
+    -DtargetTests='ai.singlr.sail.access.*' \
+    -Dsail.pit.threads="$(pit_threads)" \
+    -Dsail.pit.threshold="$ACCESS_FLOOR"
+}
+
+run_cli() {
+  [[ $# -eq 0 ]] || usage
+  prepare_module sail-infra
+  mvn -B -Pmutation "$PIT_GOAL" -pl sail-infra \
+    -DtargetClasses='ai.singlr.sail.commands.CliCommand,ai.singlr.sail.commands.CliCommand$*' \
+    -DtargetTests='ai.singlr.sail.commands.*' \
+    -Dsail.pit.threads="$(pit_threads)" \
+    -Dsail.pit.threshold="$CLI_FLOOR"
+}
+
+run_api() {
+  local shard_index="" shard_count="" classes targets threshold
+  if [[ ${1:-} == --shard ]]; then
+    [[ $# -eq 3 ]] || usage
+    shard_index=$2
+    shard_count=$3
+    [[ $shard_index =~ ^[1-9][0-9]*$ && $shard_count =~ ^[1-9][0-9]*$ && $shard_index -le $shard_count ]] || usage
+    classes=$(api_classes --shard "$shard_index" "$shard_count")
+    threshold=0
+  elif [[ $# -eq 0 ]]; then
+    classes=$(api_classes)
+    threshold=$API_FLOOR
+  else
+    usage
+  fi
+  if [[ -z $classes ]]; then
+    echo "ci/mutation: no api.* classes assigned to shard." >&2
+    exit 1
+  fi
+  targets=$(printf '%s\n' "$classes" | with_inners)
+  prepare_module sail-infra
+  mvn -B -Pmutation "$PIT_GOAL" -pl sail-infra \
+    -DtargetClasses="$targets" \
+    -DtargetTests='ai.singlr.sail.api.*Test' \
+    -Dsail.pit.threads="$(pit_threads)" \
+    -Dsail.pit.threshold="$threshold"
+  if [[ -n $shard_index ]]; then
+    local src="sail-infra/target/pit-reports/mutations.xml"
+    local dst="sail-infra/target/pit-reports/mutations-shard-${shard_index}.xml"
+    if [[ ! -f $src ]]; then
+      echo "ci/mutation: expected $src after shard $shard_index run." >&2
+      exit 1
+    fi
+    mv -f "$src" "$dst"
+  fi
+}
+
+score_reports() {
+  local expect_files=0 dir="" floor=$API_FLOOR
+  if [[ ${1:-} == --expect-files ]]; then
+    [[ $# -ge 3 ]] || usage
+    expect_files=$2
+    [[ $expect_files =~ ^[1-9][0-9]*$ ]] || usage
+    shift 2
+  fi
+  [[ $# -ge 1 && $# -le 2 ]] || usage
+  dir=$1
+  floor=${2:-$API_FLOOR}
+  [[ -n $dir && $floor =~ ^[0-9]+$ && $floor -le 100 ]] || usage
+  python3 - "$dir" "$floor" "$expect_files" <<'PY'
+import glob
+import os
+import sys
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+
+report_dir = sys.argv[1]
+floor = int(sys.argv[2])
+expect_files = int(sys.argv[3])
+
+shard_files = sorted(glob.glob(os.path.join(report_dir, "**", "mutations-shard-*.xml"), recursive=True))
+if shard_files:
+    files = shard_files
+else:
+    files = sorted(glob.glob(os.path.join(report_dir, "**", "mutations.xml"), recursive=True))
+
+if not files:
+    print(f"ci/mutation: no mutations XML files found under {report_dir}", file=sys.stderr)
+    sys.exit(1)
+
+if expect_files > 0 and len(files) != expect_files:
+    print(
+        f"ci/mutation: expected {expect_files} shard report(s) under {report_dir}, found {len(files)}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+killed_statuses = {"KILLED", "TIMED_OUT", "MEMORY_ERROR"}
+ignored_statuses = {"NON_VIABLE"}
+
+total = 0
+killed = 0
+no_coverage = 0
+survived_by_class = defaultdict(int)
+total_by_class = defaultdict(int)
+
+for path in files:
+    try:
+        tree = ET.parse(path)
+    except ET.ParseError as err:
+        print(f"ci/mutation: invalid XML in {path}: {err}", file=sys.stderr)
+        sys.exit(1)
+    root = tree.getroot()
+    if root.tag != "mutations":
+        print(f"ci/mutation: unexpected root tag <{root.tag}> in {path}", file=sys.stderr)
+        sys.exit(1)
+    for m in root.findall("mutation"):
+        status = m.attrib.get("status", "")
+        if status in ignored_statuses:
+            continue
+        cls_el = m.find("mutatedClass")
+        cls = cls_el.text if cls_el is not None and cls_el.text else "<unknown>"
+        total += 1
+        total_by_class[cls] += 1
+        if status in killed_statuses:
+            killed += 1
+        else:
+            survived_by_class[cls] += 1
+            if status == "NO_COVERAGE":
+                no_coverage += 1
+
+if total == 0:
+    print(f"ci/mutation: {len(files)} report(s) under {report_dir} contained 0 scorable mutations", file=sys.stderr)
+    sys.exit(1)
+
+pct = (killed * 100) // total
+print(f"ci/mutation: {killed}/{total} mutants killed ({pct}%, floor {floor}%, no_coverage={no_coverage}, files={len(files)})")
+if survived_by_class:
+    top = sorted(survived_by_class.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    print("Top surviving classes:")
+    for cls, surv in top:
+        short = cls.rsplit(".", 1)[-1]
+        print(f"  {short}: {surv} survived / {total_by_class[cls]} total")
+
+if pct < floor:
+    print(f"ci/mutation: mutation score {pct}% is below floor {floor}%", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+select_api_tests_for() {
+  local classes=$1
+  local simple_names pattern matches
+  simple_names=$(printf '%s\n' "$classes" | sed -E 's#^ai\.singlr\.sail\.api\.##')
+  pattern=$(printf '%s\n' "$simple_names" | paste -sd'|' -)
+  matches=$(grep -rlE "\b(${pattern})\b" "$API_TEST_DIR" --include='*Test.java' 2>/dev/null \
+    | sed -E 's#.*/([^/]+)\.java$#ai.singlr.sail.api.\1#' \
+    | LC_ALL=C sort -u || true)
+  if [[ -z $matches ]]; then
+    echo "ai.singlr.sail.api.*Test"
+  else
+    printf '%s\n' "$matches" | paste -sd, -
+  fi
+}
+
+run_diff() {
+  local dry_run=false base=""
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --dry-run) dry_run=true; shift ;;
+      -*) usage ;;
+      *)
+        [[ -z $base ]] || usage
+        base=$1
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $base ]]; then
+    base=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)
+  fi
+  local changed path existing="" access_cls api_cls has_cli=false
+  changed=$({
+    git diff --name-only --diff-filter=ACMR "$base" HEAD 2>/dev/null || true
+    git diff --name-only --diff-filter=ACMR --cached 2>/dev/null || true
+    git diff --name-only --diff-filter=ACMR 2>/dev/null || true
+    git ls-files --others --exclude-standard 2>/dev/null || true
+  } | LC_ALL=C sort -u)
+
+  while IFS= read -r path; do
+    [[ -n $path && -f $path ]] && existing+="${path}"$'\n'
+  done <<< "$changed"
+
+  access_cls=$(printf '%s' "$existing" \
+    | grep -E '^sail-core/src/main/java/ai/singlr/sail/access/[^/]+\.java$' \
+    | grep -v '/package-info\.java$' \
+    | sed -E 's#.*/([^/]+)\.java$#ai.singlr.sail.access.\1#' || true)
+
+  api_cls=$(printf '%s' "$existing" \
+    | grep -E '^sail-infra/src/main/java/ai/singlr/sail/api/[^/]+\.java$' \
+    | grep -v '/package-info\.java$' \
+    | sed -E 's#.*/([^/]+)\.java$#ai.singlr.sail.api.\1#' || true)
+
+  if printf '%s' "$existing" | grep -qx 'sail-infra/src/main/java/ai/singlr/sail/commands/CliCommand.java'; then
+    has_cli=true
+  fi
+
+  if [[ -z $access_cls && -z $api_cls && $has_cli == false ]]; then
+    echo "ci/mutation: no access.*, api.*, or CliCommand classes changed against $base."
+    return 0
+  fi
+
+  if [[ -n $access_cls ]]; then
+    local targets
+    targets=$(printf '%s\n' "$access_cls" | with_inners)
+    echo "access targetClasses=$targets targetTests=ai.singlr.sail.access.*"
+    if ! $dry_run; then
+      prepare_module sail-core
+      mvn -B -Pmutation "$PIT_GOAL" -pl sail-core \
+        -DtargetClasses="$targets" \
+        -DtargetTests='ai.singlr.sail.access.*' \
+        -Dsail.pit.threads="$(pit_threads)" \
+        -Dsail.pit.threshold="$ACCESS_FLOOR"
+    fi
+  fi
+
+  local infra_prepared=false
+  if $has_cli; then
+    echo "cli targetClasses=ai.singlr.sail.commands.CliCommand,ai.singlr.sail.commands.CliCommand\$* targetTests=ai.singlr.sail.commands.CliCommandTest"
+    if ! $dry_run; then
+      prepare_module sail-infra
+      infra_prepared=true
+      mvn -B -Pmutation "$PIT_GOAL" -pl sail-infra \
+        -DtargetClasses='ai.singlr.sail.commands.CliCommand,ai.singlr.sail.commands.CliCommand$*' \
+        -DtargetTests='ai.singlr.sail.commands.CliCommandTest' \
+        -Dsail.pit.threads="$(pit_threads)" \
+        -Dsail.pit.threshold="$CLI_DIFF_FLOOR"
+    fi
+  fi
+
+  if [[ -n $api_cls ]]; then
+    local targets tests
+    targets=$(printf '%s\n' "$api_cls" | with_inners)
+    tests=$(select_api_tests_for "$api_cls")
+    echo "api targetClasses=$targets targetTests=$tests"
+    if ! $dry_run; then
+      if ! $infra_prepared; then
+        prepare_module sail-infra
+      fi
+      mvn -B -Pmutation "$PIT_GOAL" -pl sail-infra \
+        -DtargetClasses="$targets" \
+        -DtargetTests="$tests" \
+        -Dsail.pit.threads="$(pit_threads)" \
+        -Dsail.pit.threshold="$API_FLOOR"
+    fi
+  fi
+}
+
+case ${1:-} in
+  access) shift; run_access "$@" ;;
+  cli) shift; run_cli "$@" ;;
+  api) shift; run_api "$@" ;;
+  api-classes) shift; api_classes "$@" ;;
+  score) shift; score_reports "$@" ;;
+  diff) shift; run_diff "$@" ;;
+  *) usage ;;
+esac

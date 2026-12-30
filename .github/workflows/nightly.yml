@@ -12,11 +12,124 @@ concurrency:
   group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   macos-units:
     permissions:
       contents: read
     uses: ./.github/workflows/macos-units.yml
+
+  # PIT mutation testing on the classes formerly held to 100% JaCoCo line/method (access.*,
+  # CliCommand, and sharded api.*). Runs nightly and on manual dispatch so push/PR CI speed is
+  # unaffected while every ratcheted mutation-score floor is still enforced automatically.
+  mutation-access:
+    name: Mutation testing (access.*, sail-core)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-sail-core
+
+      - name: PIT mutation gate (access.*)
+        run: ci/check mutation access
+
+      - name: Upload PIT report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pit-report-access
+          retention-days: 7
+          path: sail-core/target/pit-reports
+
+  mutation-cli:
+    name: Mutation testing (CliCommand, sail-infra)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-sail-infra
+
+      - name: PIT mutation gate (CliCommand)
+        run: ci/check mutation cli
+
+      - name: Upload PIT report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pit-report-cli
+          retention-days: 7
+          path: sail-infra/target/pit-reports
+
+  mutation-api:
+    name: Mutation testing (api.*, shard ${{ matrix.shard }} of 12)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: graalvm/setup-graalvm@bef4b0e916c7dd079bf60fb95d49139f67e32c5f # v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/maven-cache
+        with:
+          kind: unit-sail-infra
+
+      - name: PIT mutation shard
+        run: ci/check mutation api --shard ${{ matrix.shard }} 12
+
+      - name: Upload shard mutations XML
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pit-api-shard-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 7
+          path: sail-infra/target/pit-reports/mutations-shard-${{ matrix.shard }}.xml
+
+  mutation-api-score:
+    name: Mutation score gate (api.*)
+    needs: mutation-api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Download shard mutations XML
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pit-api-shard-*
+          merge-multiple: true
+          path: pit-api-reports
+
+      - name: Judge combined api.* mutation score
+        run: ci/check mutation score --expect-files 12 pit-api-reports
 
   clients-full:
     permissions:
