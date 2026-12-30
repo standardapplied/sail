@@ -94,8 +94,11 @@ extension Driver {
         return save(shot, specimen, window: window, as: "\(specimen.name)-\(look)") ? 1 : 0
     }
 
-    /// A real click on a chosen row's ⋯ with its tooltip showing: the down sent through the app (its
-    /// event monitors, the tooltip's among them) and the window to the button, whose own tracking takes the queued up and sends its action, which opens the menu.
+    /// A click on a chosen row's ⋯ with its tooltip showing: the down given to the button itself, whose own tracking takes the
+    /// queued up and sends its action, which puts the tooltip away and opens the menu. The down does not go through the window:
+    /// a window hands a made event on to its views on some systems and launches and drops it on others (it dropped every one in
+    /// the macOS 27 VM and on the hosted runners of 29 Dec), and what is tested here is the button's, the tooltip's and the
+    /// menu's, not AppKit's dispatch.
     /// The window stands at the top of the screen, at its leading side's far edge (its right right to
     /// left, where ⋯ is at the window's left), so the menu has room under the button and beside it;
     /// a menu without room would be moved by macOS, so that is checked first. The chip
@@ -142,7 +145,7 @@ extension Driver {
         }
         if Shot.everyFrame { menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common]) }
         NSApp.postEvent(up, atStart: false)
-        NSApp.sendEvent(down)
+        more.mouseDown(with: down)
         await shot?.taken()
         menu.delegate = nil
         guard watch.opened else { return (false, "the click on ⋯ opened no menu") }
