@@ -65,12 +65,13 @@ package final class ConfigureSkills {
     package private(set) var version: SkillVersionShown?
     /// The person may make a skill of some kind: the list offers it.
     package private(set) var makes = false
-    package let editor = SkillEditor()
+    package let editor: SkillEditor
 
     /// The store of the person signed in; nil, no one is. Another store forgets what the last one's pages held.
     @ObservationIgnored var store: SessionStore? {
         didSet {
             guard store !== oldValue else { return }
+            hold.letGo()
             editor.use(store)
             (opened, refusal, read) = (nil, nil, nil)
             redraw()
@@ -83,11 +84,6 @@ package final class ConfigureSkills {
     }
 
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
-    /// Asks the person `ask`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
-    @ObservationIgnored package var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false } {
-        didSet { editor.asks = asks }
-    }
-
     /// Skill `id` was deleted by the person: its page has nothing left to show.
     @ObservationIgnored package var onDeleted: @MainActor (_ id: String) -> Void = { _ in }
     /// The skill whose page shows, by its id.
@@ -97,15 +93,24 @@ package final class ConfigureSkills {
     @ObservationIgnored private var refusal: String?
     /// The skill, and its version, the history was last read for: read again once either differs.
     @ObservationIgnored private var read: (key: SkillKey, version: Int?)?
+    /// The person signed in and the skill whose page shows: a question answered after either changed writes nothing.
+    @ObservationIgnored private let hold = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
 
-    package init() {}
+    package init(asks: ConfigureAsker = ConfigureAsker()) {
+        self.asks = asks
+        editor = SkillEditor(asks: asks)
+    }
 
     /// Skills shows `opened` over its list, its list (nil), or is no longer shown (nil): a skill's page drawn and its history read,
     /// the form made ready. A form left standing is kept as it was. It is told what shows now, not what was asked to show: a save
     /// that landed while Configure was away is acted on as the page takes its hold again, and shows its skill's page instead.
     func show(_ opened: ConfigureOpened?) {
         let shown: String? = if case let .row(id)? = opened { id } else { nil }
-        if shown != page { (self.opened, refusal, read) = (nil, nil, nil) }
+        if shown != page {
+            hold.letGo()
+            (self.opened, refusal, read) = (nil, nil, nil)
+        }
         page = shown
         editor.show(opened)
         heard()
@@ -209,9 +214,9 @@ package final class ConfigureSkills {
         let detaching: String? = if case let .detach(channel)? = write?.kind, write?.underWay == true { channel } else { nil }
         let attaching = if case .attach? = write?.kind, write?.underWay == true { true } else { false }
         let byName = { (one: SkillPageActs.Channel, other: SkillPageActs.Channel) in one.title.localizedStandardCompare(other.title) == .orderedAscending }
-        let rows = listed.map { SkillPageActs.Channel(id: $0.id, title: SkillFormWords.channel($0.name), detaching: $0.id == detaching) }.sorted(by: byName)
+        let rows = listed.map { SkillPageActs.Channel(id: $0.id, title: FoundationWords.channel($0.name), detaching: $0.id == detaching) }.sorted(by: byName)
         let free = mine.filter { channel in !listed.contains { $0.id == channel.id } }
-        let offered = may.attaches ? free.map { SkillPageActs.Channel(id: $0.id, title: SkillFormWords.channel($0.name), detaching: false) }.sorted(by: byName) : []
+        let offered = may.attaches ? free.map { SkillPageActs.Channel(id: $0.id, title: FoundationWords.channel($0.name), detaching: false) }.sorted(by: byName) : []
         guard !rows.isEmpty || !offered.isEmpty else { return nil }
         return SkillPageActs.Channels(rows: rows, offered: offered, attaches: may.attaches, attaching: attaching)
     }
@@ -220,8 +225,6 @@ package final class ConfigureSkills {
     func standingChanged() {
         heard()
     }
-
-    // MARK: Acts
 
     /// Asks `kind` of the skill shown, of the store shown, where no other write of the skill is on its way.
     private func write(_ kind: SkillWrite.Kind) {
@@ -239,8 +242,9 @@ package final class ConfigureSkills {
             title: SkillFormWords.deleteAsk(skill.name), body: SkillFormWords.deleteNote(key.scope, everyChannel: skill.autoAttach), confirm: SkillFormWords.delete,
             weight: .destroys
         )
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, self.store === store, self.key == key else { return }
+        let mine = hold.mine()
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine() else { return }
             write(.delete)
         }
     }
@@ -276,10 +280,10 @@ package final class ConfigureSkills {
     /// Roll back to the version opened: asked first, in words that say the version it becomes, then sent to the store it was
     /// asked of, for the skill and the version it was asked of.
     package func askRollBack() {
-        guard let store, let key, let version, let page = version.page, page.rollsBack, !version.waits else { return }
-        let number = version.number
-        _ = asks(ConfigureAsk(title: page.ask, body: page.note, confirm: SkillFormWords.rollBack)) { [weak self] confirmed in
-            guard confirmed, let self, self.store === store, self.key == key, opened == number else { return }
+        guard let version, let page = version.page, page.rollsBack, !version.waits else { return }
+        let number = version.number, mine = hold.mine()
+        asks(ConfigureAsk(title: page.ask, body: page.note, confirm: SkillFormWords.rollBack)) { [weak self] confirmed in
+            guard confirmed, let self, mine(), opened == number else { return }
             write(.rollBack(number))
         }
     }
@@ -311,13 +315,19 @@ package final class SkillEditor: ConfigureForm {
     /// The kinds of skill the person may make: a new skill's form asks which where there are two.
     package private(set) var makes: [SkillScope] = []
     @ObservationIgnored var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// The form's save took: the skill it made or changed, by its id (``ConfigureModel/finish(showing:)``).
     @ObservationIgnored package var onSaved: @MainActor (_ id: String) -> Void = { _ in }
     @ObservationIgnored private var store: SessionStore?
     /// What the form is for: a new skill, or the one it changes.
     @ObservationIgnored private var target: ConfigureOpened?
     @ObservationIgnored private var key = SkillKey(.personal, id: nil)
+    /// The form held: a question answered after it was let go changes nothing.
+    @ObservationIgnored private let hold = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
+
+    init(asks: ConfigureAsker) {
+        self.asks = asks
+    }
 
     /// The store of the person signed in: nothing of the last one's is held, and an answer still on its way is no one's.
     func use(_ store: SessionStore?) {
@@ -358,8 +368,6 @@ package final class SkillEditor: ConfigureForm {
         if made != form { form = made }
         key = SkillKey(made?.scope ?? .personal, id: made?.id)
     }
-
-    // MARK: What is typed
 
     package var name: String {
         get { form?.name ?? "" }
@@ -407,10 +415,13 @@ package final class SkillEditor: ConfigureForm {
         }
     }
 
-    // MARK: The form
-
     package var busy: Bool {
         form?.step == .saving
+    }
+
+    /// Back from the form of a skill that exists is its page; from a new skill's, the list.
+    package var back: ConfigureOpened? {
+        form?.id.map(ConfigureOpened.row)
     }
 
     package var leaving: FormLeaving? {
@@ -429,8 +440,9 @@ package final class SkillEditor: ConfigureForm {
         guard let store, let form, SkillWriting.saves(form, key: key, in: store) else { return }
         guard let notice = form.notice else { return send() }
         let ask = ConfigureAsk(title: SkillFormWords.replaceAsk(notice.who), body: SkillFormWords.replaceNote, confirm: SkillFormWords.replace, weight: .discards)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, self.store === store, let now = self.form, now.id == form.id else { return }
+        let mine = hold.mine()
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine(), let now = self.form, now.id == form.id else { return }
             if now.notice?.theirs == notice.theirs { send() } else { submit() }
         }
     }
@@ -444,10 +456,11 @@ package final class SkillEditor: ConfigureForm {
 
     /// Use theirs, on the notice: asked first, since the person's changes go.
     package func askUseTheirs() {
-        guard let store, let form, form.notice != nil, form.step == .editing else { return }
+        guard let form, form.notice != nil, form.step == .editing else { return }
         let ask = ConfigureAsk(title: SkillFormWords.useTheirs + "?", body: SkillFormWords.useTheirsNote, confirm: SkillFormWords.useTheirs, weight: .discards)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, self.store === store, self.form?.id == form.id, self.form?.step == .editing else { return }
+        let mine = hold.mine()
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine(), self.form?.id == form.id, self.form?.step == .editing else { return }
             self.form?.useTheirs()
         }
     }
@@ -468,6 +481,7 @@ package final class SkillEditor: ConfigureForm {
     }
 
     package func discard() {
+        hold.letGo()
         if form != nil { form = nil }
         if chosen != .raw { chosen = .raw }
         target = nil

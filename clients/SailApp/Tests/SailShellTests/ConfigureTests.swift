@@ -26,10 +26,8 @@ import Testing
         let store: SessionStore
         let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
         private let changes = WaitQueue<Int>()
-        /// What the agents' pages asked, and the answer they are given.
-        var asked: [ConfigureAgents.Question] = []
-        /// What Compute asked first.
-        var computeAsked: [ConfigureAsk] = []
+        /// What the pages asked first, and the answer they are given.
+        var asked: [ConfigureAsk] = []
         var confirms = true
         /// Answers held, not given, while the test answers them itself.
         var holdsAnswers = false
@@ -44,15 +42,9 @@ import Testing
             }
             let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read)]
             pages.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .viewer), capabilities: capabilities)) }
-            pages.compute.asks = { [weak self] ask, answer in
+            pages.asks.shows = { [weak self] ask, answer in
                 guard let self else { return false }
-                computeAsked.append(ask)
-                answer(confirms)
-                return true
-            }
-            pages.agents.asks = { [weak self] question, answer in
-                guard let self else { return false }
-                asked.append(question)
+                asked.append(ask)
                 if holdsAnswers { held.append(answer) } else { answer(confirms) }
                 return true
             }
@@ -348,8 +340,8 @@ import Testing
         bench.confirms = false
         agents.askRunNow()
         let said = try #require(agents.agent?.runNowSaid)
-        #expect(bench.asked == [.runNow(name: "Chief of Staff", said: said)] && !bench.lines.contains { $0.hasSuffix(":run") }, "not confirmed, nothing goes")
-        #expect(bench.asked.first?.title == "Run Chief of Staff now?" && bench.asked.first?.confirm == "Run now" && bench.asked.first?.body == said)
+        let asked = ConfigureAsk(title: AgentWords.runNowAsk("Chief of Staff"), body: said, confirm: AgentWords.runNow)
+        #expect(bench.asked == [asked] && !bench.lines.contains { $0.hasSuffix(":run") }, "not confirmed, nothing goes")
         bench.confirms = true
         agents.askRunNow()
         let run = try await bench.asked("POST /v1/routines/\(Self.chief):run")
@@ -363,7 +355,7 @@ import Testing
         await bench.until { agents.agent?.busy == .pause }
         pause.answer(HTTPResponse(status: 204, body: Data()))
         agents.holdAll(true)
-        #expect(bench.asked.last == .pauseAll && bench.asked.last?.title == "Pause all agents?" && bench.asked.last?.body == AgentWords.pauseAllSaid)
+        #expect(bench.asked.last == ConfigureAsk(title: AgentWords.pauseAll + "?", body: AgentWords.pauseAllSaid, confirm: AgentWords.pause))
         try await bench.answer("PATCH /v1/server", "server-paused-and-spend")
         await bench.until { bench.store.companyHold == nil }
         agents.holdAll(false)

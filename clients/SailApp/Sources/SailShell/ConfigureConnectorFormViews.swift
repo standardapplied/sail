@@ -36,7 +36,7 @@ struct ConnectorWhoseFields: View {
         if case let .channel(id) = whose {
             Kit.FormField(ConnectorWords.channel, error: refusal) {
                 Kit.Select(
-                    ConnectorWords.channel, channels.map { (value: $0.id, title: "# " + $0.name) }, chosen: Binding<String?>(get: { id }, set: { whose = .channel($0) }),
+                    ConnectorWords.channel, channels.map { (value: $0.id, title: FoundationWords.channel($0.name)) }, chosen: Binding<String?>(get: { id }, set: { whose = .channel($0) }),
                     placeholder: ConnectorWords.pickChannel, id: ConnectorIDs.channel
                 )
             }
@@ -55,15 +55,8 @@ struct ConnectorEditView: View {
         if let draft = form.draft, form.reads == .shown {
             ConnectorFormView(form: form, draft: draft, pages: pages, configure: configure)
         } else {
-            PageFrame(ConnectorWords.edit, crumb: connectorsCrumb(configure)) {
-                switch form.reads {
-                case .reading, .shown:
-                    Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(FoundationWords.connectors), identifier: ShellIDs.configureLoader(.connectors))
-                case let .failed(words, again):
-                    PageNotice(title: FoundationWords.unread(FoundationWords.connectors), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
-                case .gone:
-                    PageNotice(title: ConnectorWords.gone, words: ConnectorWords.goneSaid)
-                }
+            PageFrame(ConnectorWords.edit, crumb: configure.crumb) {
+                OpenedRead(state: form.reads, page: .connectors, listed: FoundationWords.connectors, gone: (ConnectorWords.gone, ConnectorWords.goneSaid), again: pages.readAgain) {}
             }
             .openedPageKeys(configure)
             .accessibilityIdentifier(ShellIDs.configureOpened(.connectors))
@@ -72,7 +65,8 @@ struct ConnectorEditView: View {
 }
 
 /// The form of an HTTP API or an MCP server's connector, or of a signed-in one's name (``ConnectorDraft``, the phone's), as a page over
-/// Connectors: Cancel and its one primary at its head's end (Add connector for a new one, Save for one edited), busy in place. Whose it
+/// Connectors (Connectors › its plugin for a new one, Connectors › its name › Edit for one edited, whose name goes back to its
+/// page as Cancel and Escape do): Cancel and its one primary at its head's end (Add connector for a new one, Save), busy in place. Whose it
 /// is (a new one's alone) and its name, its slug under it; then exactly the fields its provider's form names, the key typed concealed,
 /// never shown back: one held says Set in its field. A refusal that names a field is said under it, any other over the form; where
 /// someone else changed what the person changed too it says who, and saving asks before it replaces theirs.
@@ -86,10 +80,10 @@ struct ConnectorFormView: View {
         let new = draft.editing == nil, saving = draft.step == .saving
         let acts = FormActs(
             new ? ConnectorWords.addIt : ConnectorWords.save, busy: saving ? (new ? ConnectorWords.adding : ConnectorWords.saving) : nil, enabled: draft.saves,
-            cancel: FormWords.cancel, submit: form.submit, cancelled: { configure.backToList() }
+            cancel: FormWords.cancel, submit: form.submit, cancelled: { configure.back() }
         )
         let binding = Binding<ConnectorDraft>(get: { form.draft ?? draft }, set: { form.draft = $0 })
-        FormPage(Self.title(draft, preset: form.preset), crumb: connectorsCrumb(configure), acts: acts, refusal: draft.refusal) {
+        FormPage(Self.title(draft, preset: form.preset), crumb: configure.crumb, parent: draft.editing.map { configure.editing($0.name) }, acts: acts, refusal: draft.refusal) {
             if let notice = draft.notice {
                 Kit.Banner(.warning, title: notice) {}.accessibilityIdentifier(ConnectorIDs.notice)
             }
@@ -110,9 +104,9 @@ struct ConnectorFormView: View {
         .accessibilityIdentifier(ShellIDs.configureOpened(.connectors))
     }
 
-    /// What the form is called: a new one by its plugin, an edited one by its connector.
+    /// What the form is called: a new one by its plugin; an edited one Edit, after its connector's name.
     static func title(_ draft: ConnectorDraft, preset: Plugin?) -> String {
-        draft.editing.map { ConnectorWords.editing($0.name) } ?? preset?.name ?? ConnectorWords.newConnector
+        draft.editing == nil ? preset?.name ?? ConnectorWords.newConnector : ConnectorWords.edit
     }
 
     @ViewBuilder private func fields(_ binding: Binding<ConnectorDraft>) -> some View {
@@ -151,7 +145,7 @@ struct OAuthAppPageView: View {
         if let draft = app.draft, draft.unread == nil, draft.step != .reading {
             form(draft)
         } else {
-            PageFrame(app.draft.map(Self.title) ?? ConnectorWords.oauthApp, crumb: connectorsCrumb(configure)) {
+            PageFrame(app.draft.map(Self.title) ?? ConnectorWords.oauthApp, crumb: configure.crumb) {
                 if let unread = app.draft?.unread {
                     PageNotice(title: FoundationWords.unread(ConnectorWords.oauthApp), words: unread, failed: true, action: FoundationWords.tryAgain, press: app.read)
                 } else {
@@ -171,10 +165,10 @@ struct OAuthAppPageView: View {
         let deleting = draft.step == .deleting
         let acts = FormActs(
             ConnectorWords.save, busy: draft.step == .saving ? ConnectorWords.saving : nil, enabled: draft.saves, cancel: FormWords.cancel, submit: app.submit,
-            cancelled: { configure.backToList() }
+            cancelled: { configure.back() }
         )
         let binding = Binding<OAuthAppDraft>(get: { app.draft ?? draft }, set: { app.draft = $0 })
-        return FormPage(Self.title(draft), crumb: connectorsCrumb(configure), acts: acts, refusal: draft.refusal) {
+        return FormPage(Self.title(draft), crumb: configure.crumb, acts: acts, refusal: draft.refusal) {
             Kit.FormSection {
                 Kit.TextField(ConnectorWords.clientID, text: binding.clientID, placeholder: ConnectorWords.clientID, code: true, takesKeys: true, id: ConnectorIDs.clientID)
                 Kit.TextField(ConnectorWords.clientSecret, text: binding.secret, placeholder: draft.secretPrompt, secure: true, id: ConnectorIDs.secret)

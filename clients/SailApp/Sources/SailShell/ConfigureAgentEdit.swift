@@ -101,8 +101,6 @@ package final class ConfigureAgentEdit: ConfigureForm {
     @ObservationIgnored package var locale = Locale.current
     /// The zone a new schedule is read in: the person's.
     @ObservationIgnored package var zone = TimeZone.current.identifier
-    /// Asks the person `ask`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// The form did what it was for: saved whole (the agent's page shows next, by its id) or the agent deleted (nil: the list).
     @ObservationIgnored var onDone: @MainActor (_ agent: String?) -> Void = { _ in }
     @ObservationIgnored private var store: SessionStore?
@@ -112,8 +110,13 @@ package final class ConfigureAgentEdit: ConfigureForm {
     @ObservationIgnored private var shown = false
     /// A save ended with nothing left to save: the form is done once nothing of it is still to be seen.
     @ObservationIgnored private var saved = false
+    /// The editor held: an answer to one let go since changes nothing.
+    @ObservationIgnored private let hold = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
 
-    package init() {}
+    package init(asks: ConfigureAsker = ConfigureAsker()) {
+        self.asks = asks
+    }
 
     /// The store of the person signed in, or none: the form of the last one's is let go, and an answer on its way is no one's.
     func use(_ store: SessionStore?) {
@@ -155,8 +158,6 @@ package final class ConfigureAgentEdit: ConfigureForm {
     /// The kinds of change the form is drawn from: the agent read again, the coding agents, the person's channels.
     static let kinds: SessionStore.Changed = [.routines, .agents, .me]
 
-    // MARK: The form
-
     /// The form as the editor holds it; nil while the agent is read.
     package var form: AgentForm? {
         editor?.form
@@ -185,6 +186,11 @@ package final class ConfigureAgentEdit: ConfigureForm {
         return editor.unsaved || (entry?.changes == true && form?.mayEdit == true) ? .unsaved : nil
     }
 
+    /// Back from the form of an agent that exists is its page; from a new agent's, the list.
+    package var back: ConfigureOpened? {
+        form?.id.map(ConfigureOpened.row)
+    }
+
     /// The form may be sent: the kit says so and every budget typed reads, or the trigger being entered would change it.
     package var saves: Bool {
         guard let form, webhook == nil, !busy, Amount.allCases.allSatisfy({ amountProblem($0) == nil }) else { return false }
@@ -203,8 +209,6 @@ package final class ConfigureAgentEdit: ConfigureForm {
 
     /// What is wrong only once something was typed, so it is said at once.
     private static let typedProblems = [AgentFormWords.instructionsTooLong, AgentFormWords.modelTooLong, AgentFormWords.slugNeeded]
-
-    // MARK: Budgets
 
     /// A budget as its field shows it: what the person typed, else what the form holds.
     package func amount(_ which: Amount) -> String {
@@ -240,8 +244,6 @@ package final class ConfigureAgentEdit: ConfigureForm {
     package func amountProblem(_ which: Amount) -> String? {
         read(which).problem ?? form?.refusals[which == .daily ? .dailyBudget : .budget]
     }
-
-    // MARK: Triggers
 
     /// A trigger's row opened to change, or (nil) a new one begun; one at a time.
     package func enter(trigger row: String?) {
@@ -280,36 +282,33 @@ package final class ConfigureAgentEdit: ConfigureForm {
     /// one only entered here just goes. Its entry closes with it.
     package func askDelete(trigger row: String) {
         guard let editor, let shown = form?.triggers.first(where: { $0.id == row }), form?.mayEdit == true, form?.saving != true else { return }
+        let mine = hold.mine()
         let delete = { [weak self] in
-            guard let self, self.editor === editor else { return }
+            guard let self, mine() else { return }
             editor.delete(trigger: row)
             if entry?.row == row { entry = nil }
             saved = false
         }
         guard shown.saved != nil else { return delete() }
         let ask = ConfigureAsk(title: AgentFormWords.deleteTriggerAsk, body: AgentFormWords.deleteTriggerSaid, confirm: AgentFormWords.removeTrigger, weight: .destroys)
-        _ = asks(ask) { confirmed in if confirmed { delete() } }
+        asks(ask) { confirmed in if confirmed { delete() } }
     }
-
-    // MARK: Grants
 
     /// The channels the agent may `action` in, as the person wants them, each by its name.
     package func granted(_ action: RoutineGrant.Action) -> [(row: AgentGrantRow, title: String)] {
-        (form?.granted(action) ?? []).map { row in (row: row, title: "# " + (row.channelName ?? form?.channelNames[row.channelID] ?? row.channelID)) }
+        (form?.granted(action) ?? []).map { row in (row: row, title: FoundationWords.channel(row.channelName ?? form?.channelNames[row.channelID] ?? row.channelID)) }
     }
 
     /// The person's channels the agent may not `action` in yet, which one more is chosen among.
     package func grantable(_ action: RoutineGrant.Action) -> [(value: String, title: String)] {
         let granted = Set((form?.granted(action) ?? []).map(\.channelID))
-        return (editor?.channels ?? []).filter { !granted.contains($0.id) }.map { (value: $0.id, title: "# " + $0.name) }
+        return (editor?.channels ?? []).filter { !granted.contains($0.id) }.map { (value: $0.id, title: FoundationWords.channel($0.name)) }
     }
 
     package func grant(_ action: RoutineGrant.Action, in channel: String, _ wanted: Bool) {
         editor?.grant(action, in: channel, wanted)
         saved = false
     }
-
-    // MARK: Writes
 
     /// Save: the trigger being entered taken first, then every write of the form sent in turn. It does nothing where the form may
     /// not be sent, but say what it still needs; nor while a webhook's secret shows, which only Done lets go.
@@ -319,9 +318,10 @@ package final class ConfigureAgentEdit: ConfigureForm {
             if !tried { tried = true }
             return
         }
+        let mine = hold.mine()
         saving = Task { [weak self] in
             await editor.save()
-            guard let self, self.editor === editor else { return }
+            guard let self, mine() else { return }
             saving = nil
             typed = typed.filter { amountProblem($0.key) != nil }
             saved = editor.form?.id != nil && editor.form?.changed == false
@@ -342,11 +342,12 @@ package final class ConfigureAgentEdit: ConfigureForm {
     package func askDelete() {
         guard let editor, let form, form.id != nil, form.mayEdit, !busy else { return }
         let ask = ConfigureAsk(title: AgentFormWords.deleteAsk(form.base.name), body: AgentFormWords.deleteSaid, confirm: AgentFormWords.deleteAgent, weight: .destroys)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, self.editor === editor, !busy else { return }
+        let mine = hold.mine()
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine(), !busy else { return }
             deleting = Task { [weak self] in
                 await editor.delete()
-                guard let self, self.editor === editor else { return }
+                guard let self, mine() else { return }
                 deleting = nil
                 settle()
             }
@@ -362,6 +363,7 @@ package final class ConfigureAgentEdit: ConfigureForm {
     }
 
     package func discard() {
+        hold.letGo()
         editor?.stop()
         (editor, target, entry, saving, deleting) = (nil, nil, nil, nil, nil)
         (advanced, tried, saved) = (false, false, false)

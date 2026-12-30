@@ -28,33 +28,6 @@ package enum SkillIDs {
     }
 }
 
-/// The crumb of a page opened over Skills: Skills, which goes back to its list.
-@MainActor
-private func skillsCrumb(_ configure: ConfigureModel) -> Kit.PlaceLine.Crumb {
-    Kit.PlaceLine.Crumb(FoundationWords.skills, identifier: ShellIDs.configureCrumb) { configure.backToList() }
-}
-
-/// What a page of Skills says while its skill is not held: its list being read, the server's words where it could not be with Try
-/// again, or that the skill is gone.
-private struct SkillUnread: View {
-    let state: SkillPageModel.State?
-    let pages: ConfigurePages
-
-    var body: some View {
-        switch state {
-        case let .failed(words, again)?:
-            PageNotice(title: FoundationWords.unread(FoundationWords.skills), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
-        case .gone?:
-            PageNotice(title: FoundationWords.skillGone, words: FoundationWords.skillGoneSaid)
-        case .reading?, .shown?, nil:
-            Kit.Loader(
-                Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(FoundationWords.skills),
-                identifier: ShellIDs.configureLoader(.skills)
-            )
-        }
-    }
-}
-
 /// One skill's page over Skills (``SkillPageModel``, ``SkillPageActs``): Skills › its name in the header with whose it is after it,
 /// and at the header's end, only for one who may write it, Delete (a destructive that is never filled, asked first on a sheet that
 /// says which channels lose it, busy in place) and Edit, which opens its form. Under the header what it is for, Every channel takes
@@ -80,7 +53,7 @@ struct SkillPageView: View {
     private var page: some View {
         let skill = pages.skill, skills = pages.skills, acts = skill?.state == .shown ? skills.acts : nil
         let versions = acts?.history.rows.map { String($0.id) } ?? []
-        return PageFrame(skill?.name.isEmpty == false ? skill?.name ?? "" : FoundationWords.skills, detail: acts?.kind ?? "", crumb: skillsCrumb(configure)) {
+        return PageFrame(skill?.name.isEmpty == false ? skill?.name ?? "" : FoundationWords.skills, detail: acts?.kind ?? "", crumb: configure.crumb) {
             if let acts, acts.writes, let id = configure.opened?.id {
                 Kit.Button(acts.deleting ? SkillFormWords.deleting : SkillFormWords.delete, kind: .destructive, size: .small, busy: acts.deleting, action: skills.askDelete)
                     .disabled(acts.waits && !acts.deleting)
@@ -91,10 +64,8 @@ struct SkillPageView: View {
                     .accessibilityIdentifier(SkillIDs.edit)
             }
         } content: {
-            if let skill, skill.state == .shown {
-                shown(skill, acts)
-            } else {
-                SkillUnread(state: skill?.state, pages: pages)
+            OpenedRead(state: skill?.state, page: .skills, listed: FoundationWords.skills, gone: (FoundationWords.skillGone, FoundationWords.skillGoneSaid), again: pages.readAgain) {
+                if let skill { shown(skill, acts) }
             }
         }
         .openedPageKeys(configure, ids: versions, keyed: $keyed) { id in
@@ -260,7 +231,7 @@ private struct SkillVersionView: View {
     }
 }
 
-/// A skill's form as a page over Skills (``SkillEditor``, ``SkillForm``): Skills › New skill, or the skill's name › Edit, with Cancel
+/// A skill's form as a page over Skills (``SkillEditor``, ``SkillForm``): Skills › New skill, or Skills › the skill's name › Edit (its name goes back to its page, as Cancel and Escape do), with Cancel
 /// and the ink Create skill or Save at the header's end, busy in place, off until something changed that may be saved. A new skill
 /// asks whose it is where the person may make either; then its name (a new one's slug under it), the line that says when to use it,
 /// and for a company skill an admin writes whether every channel takes it. Then the skill itself, which is the main thing: its
@@ -280,29 +251,30 @@ struct SkillFormView: View {
             page(form)
         } else {
             let editing = configure.opened.flatMap { $0 == .new ? nil : $0 }
-            PageFrame(editing == nil ? SkillFormWords.newSkill : FoundationWords.skills, crumb: skillsCrumb(configure)) {
-                if editing != nil { SkillUnread(state: pages.skill?.state, pages: pages) }
+            PageFrame(editing == nil ? SkillFormWords.newSkill : FoundationWords.skills, crumb: configure.crumb) {
+                if editing != nil {
+                    OpenedRead(
+                        state: pages.skill?.state == .shown ? .reading : pages.skill?.state, page: .skills, listed: FoundationWords.skills,
+                        gone: (FoundationWords.skillGone, FoundationWords.skillGoneSaid), again: pages.readAgain
+                    ) {}
+                }
             }
             .openedPageKeys(configure)
             .accessibilityIdentifier(ShellIDs.configureOpened(.skills))
         }
     }
 
-    /// Where Cancel and the crumb go: a new skill's to the list, an open skill's to its page; either asks first where there is
-    /// something to lose.
-    private func back(_ form: SkillForm) {
-        if let id = form.id { configure.open(.row(id)) } else { configure.backToList() }
-    }
-
     private func page(_ form: SkillForm) -> some View {
         let new = form.id == nil
         let acts = FormActs(
             new ? SkillFormWords.createSkill : SkillFormWords.save, busy: editor.busy ? (new ? SkillFormWords.creating : SkillFormWords.saving) : nil,
-            enabled: form.saves, cancel: FormWords.cancel, submit: editor.submit, cancelled: { back(form) }
+            enabled: form.saves, cancel: FormWords.cancel, submit: editor.submit, cancelled: { configure.back() }
         )
-        let crumb = new ? skillsCrumb(configure) : Kit.PlaceLine.Crumb(form.base.name, identifier: ShellIDs.configureCrumb) { back(form) }
         let refusal = form.gone ? SkillFormWords.deletedElsewhere : form.refusal(on: nil)
-        return FormPage(new ? SkillFormWords.newSkill : SkillFormWords.edit, crumb: crumb, acts: acts, refusal: refusal, fills: true) {
+        return FormPage(
+            new ? SkillFormWords.newSkill : SkillFormWords.edit, crumb: configure.crumb, parent: new ? nil : configure.editing(form.base.name), acts: acts, refusal: refusal,
+            fills: true
+        ) {
             Kit.FormSection {
                 if let notice = form.notice {
                     Kit.Banner(title: notice.words) {

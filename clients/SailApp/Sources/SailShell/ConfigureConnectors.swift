@@ -9,8 +9,8 @@ import SailSession
 /// connector before its sign-in (``ConnectorSignInSetup``), one connector's page (``ConnectorPageModel``) with its test, its tools'
 /// picks, Delete, asked first on a sheet whose purpose is to destroy, and Sign in again (``ConnectorSignIn``), and the forms
 /// (``ConnectorFormModel``, ``OAuthAppFormModel``). The connectors themselves are the store's, held by Configure while Connectors
-/// shows; what the store tells draws the page again. Every write is sent to the store it was asked of and answered only to the page
-/// that asked it: another person signed in, or another page shown, hears nothing of it.
+/// shows; what the store tells draws the page again. Every write is answered only to the person and the page that asked it
+/// (``ConfigureHold``): another person signed in, or another page shown, hears nothing of it.
 @Observable
 @MainActor
 package final class ConfigureConnectors {
@@ -41,8 +41,10 @@ package final class ConfigureConnectors {
     package private(set) var deleting = false
     /// Why the last delete of the connector whose page shows did not take, in the server's words.
     package private(set) var refusal: String?
-    package let form = ConnectorFormModel()
-    package let app = OAuthAppFormModel()
+    package let form: ConnectorFormModel
+    package let app: OAuthAppFormModel
+    /// Delete on the connector's page.
+    package let remove: ConfigureDestroy
     /// The sign-in of the store's person, made as one is first asked.
     package private(set) var signIn: ConnectorSignIn?
     /// The page the sign-in was started on: its stages are said there alone.
@@ -50,9 +52,8 @@ package final class ConfigureConnectors {
     /// What is opened over Connectors; nil while its list shows, or another page of Configure does.
     package private(set) var shown: ConfigureOpened?
 
-    /// The last test, delete, pick, sign-in and read of the catalog asked, what a test awaits.
+    /// The last test, pick and sign-in asked and the catalog's read under way, what a test awaits.
     @ObservationIgnored package private(set) var testing: Task<Void, Never>?
-    @ObservationIgnored package private(set) var removing: Task<Void, Never>?
     @ObservationIgnored package private(set) var picking: Task<Void, Never>?
     @ObservationIgnored package private(set) var signingIn: Task<Void, Never>?
     @ObservationIgnored package private(set) var readingCatalog: Task<Void, Never>?
@@ -66,8 +67,11 @@ package final class ConfigureConnectors {
             signInAt = nil
             catalog = .reading
             offers = nil
-            deletingID = nil
-            forget()
+            setup = nil
+            (readingCatalog, catalogStale) = (nil, false)
+            person.letGo()
+            remove.forget()
+            leftPage()
             form.use(store)
             app.use(store)
             redraw()
@@ -88,14 +92,6 @@ package final class ConfigureConnectors {
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
     /// What shows a provider's sign-in page; none, no sign-in is offered.
     @ObservationIgnored package var presenter: (any WebSignInPresenter)?
-    /// Asks the person `ask`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false } {
-        didSet {
-            form.asks = asks
-            app.asks = asks
-        }
-    }
-
     /// What shows `from` over Connectors shows `to` in its place (nil, the list), where `from` still shows: a connector made or
     /// signed in to shows its page, one edited its page, one deleted the list, an OAuth app set the page it was set up from.
     @ObservationIgnored var goes: @MainActor (_ from: ConfigureOpened, _ to: ConfigureOpened?) -> Void = { _, _ in } {
@@ -109,41 +105,61 @@ package final class ConfigureConnectors {
     @ObservationIgnored private var policyWrite: ToolPolicyWrite?
     /// The page as it was drawn when a tool's menu opened: what someone else changed since is judged against it.
     @ObservationIgnored private var pickedFrom: ConnectorPageModel?
-    @ObservationIgnored private var deletingID: String?
-    @ObservationIgnored private var refusals: [String: String] = [:]
+    /// The catalog was asked for while its read was under way, which may have been answered before what asked: read again once
+    /// it answers.
+    @ObservationIgnored private var catalogStale = false
+    /// What the person signed in holds, and what the page shown does: an answer for another person, or for a page left, is no one's.
+    @ObservationIgnored private let person = ConfigureHold()
+    @ObservationIgnored private let place = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
 
-    package init() {}
+    package init(asks: ConfigureAsker = ConfigureAsker()) {
+        self.asks = asks
+        form = ConnectorFormModel(asks: asks)
+        app = OAuthAppFormModel(asks: asks)
+        remove = ConfigureDestroy(asks)
+    }
 
     /// Connectors shows `opened` over its list, or its list (nil): what the page left held of its own is let go, a sign-in still
-    /// starting on it is put away, and what the page shown needs is read or made ready.
+    /// starting on it is put away, and what the page shown needs is read or made ready. What was said of a sign-in that ended is
+    /// let go as its own page is left, never before that page showed it: one refused while the person was in the browser is there
+    /// to read when they come back. A new connector's setup is kept for its plugin until another plugin's page shows.
     func show(_ opened: ConfigureOpened?) {
         if opened != shown {
-            if shown == signInAt { signIn?.pageWentAway() }
-            if signIn?.stage.busy != true {
-                signIn?.letGo()
+            let own = shown == signInAt
+            if own { signIn?.pageWentAway() }
+            if let signIn, !signIn.stage.busy, own || !Self.refused(signIn.stage) {
+                signIn.letGo()
                 signInAt = nil
             }
-            forget()
+            leftPage()
         }
         shown = opened
         switch opened {
-        case .new?, .adding?:
+        case let .adding(id)?:
+            if setup?.plugin.id != id { setup = nil }
             arrange()
             readCatalog()
+        case .new?:
+            readCatalog()
         case let .edit(id)?: form.begin(editing: id)
-        case let .setup(provider)?: app.begin(Connector.Provider(rawValue: provider))
+        case let .setup(provider)?: app.begin(provider)
         case .row?, nil: break
         }
         redraw()
     }
 
-    /// What one page held of its own: its test, its pick, why its delete was refused, a new connector's setup.
-    private func forget() {
+    private static func refused(_ stage: ConnectorSignIn.Stage) -> Bool {
+        if case .refused = stage { true } else { false }
+    }
+
+    /// What one page held of its own: its test, its pick, why its delete was refused, and every answer still on its way to it.
+    private func leftPage() {
+        place.letGo()
         test = .idle
         policyWrite = nil
         pickedFrom = nil
-        refusals = [:]
-        setup = nil
+        remove.pageLeft()
         notOffered = false
     }
 
@@ -171,9 +187,9 @@ package final class ConfigureConnectors {
         if drawn != connector { connector = drawn }
         let busy = id.map { store?.writing(connector: $0) ?? false } ?? false
         if busy != writing { writing = busy }
-        let beingDeleted = id != nil && id == deletingID
+        let beingDeleted = id != nil && id == remove.underWay
         if beingDeleted != deleting { deleting = beingDeleted }
-        let refused = id.flatMap { refusals[$0] }
+        let refused = id.flatMap(remove.refusal(of:))
         if refused != refusal { refusal = refused }
         let listed = catalog.held.map { ConnectorCatalogModel($0, standing: standing) }
         if listed != offers { offers = listed }
@@ -202,7 +218,7 @@ package final class ConfigureConnectors {
         case .new: ConnectorWords.addConnector
         case let .adding(plugin): catalog.held?.plugins.first { $0.id == plugin }?.name ?? ConnectorWords.newConnector
         case let .edit(id): held(id).map { ConnectorWords.editing($0.name) } ?? ConnectorWords.edit
-        case let .setup(provider): Connector.Provider(rawValue: provider).map { ConnectorWords.oauthApp(of: FoundationWords.provider(.known($0))) }
+        case let .setup(provider): ConnectorWords.oauthApp(of: FoundationWords.provider(.known(provider)))
         }
     }
 
@@ -215,13 +231,17 @@ package final class ConfigureConnectors {
         }
     }
 
-    /// The catalog read again, what was read kept meanwhile and where the read fails; its answer is the store's that was asked.
+    /// The catalog read again, once at a time, what was read kept meanwhile and where the read fails; asked for while a read is
+    /// under way, it is read once more when that one answers. Its answer is the person's who asked.
     package func readCatalog() {
         guard let store else { return }
+        guard readingCatalog == nil else { return catalogStale = true }
         if catalog.held == nil { catalog = .reading }
+        let mine = person.mine()
         readingCatalog = Task { [weak self] in
             let answer = await store.readCatalog()
-            guard let self, self.store === store else { return }
+            guard let self, mine() else { return }
+            readingCatalog = nil
             switch answer {
             case let .success(read)?: catalog = .read(read)
             case let .failure(error)?: if catalog.held == nil { catalog = .failed(ConnectorWords.refusal(error), mayTryAgain: error.mayTryAgain) }
@@ -229,6 +249,10 @@ package final class ConfigureConnectors {
             }
             arrange()
             redraw()
+            if catalogStale {
+                catalogStale = false
+                readCatalog()
+            }
         }
     }
 
@@ -249,38 +273,26 @@ package final class ConfigureConnectors {
         guard let page = connector, page.manages, let connector = page.connector, let store, test != .testing, !store.writing(connector: connector.id) else { return }
         let id = connector.id
         test = .testing
+        let mine = place.mine()
         testing = Task { [weak self] in
             let answer = await store.testConnector(id, personal: connector.personal)
-            guard let self, self.store === store, shown == .row(id), test == .testing else { return }
+            guard let self, mine(), test == .testing else { return }
             test = answer.map(ConnectorTestState.landed) ?? .idle
             redraw()
         }
         redraw()
     }
 
-    /// Delete on the connector's page: asked first, saying what is lost, then sent to the store it was asked of, and to no other.
-    /// Deleted, its list shows; refused, the server's words stand on the page until the next ask.
+    /// Delete on the connector's page: asked first, saying what is lost (``ConfigureDestroy``). Deleted, its list shows; refused,
+    /// the server's words stand on the page until the next ask.
     package func askDelete() {
-        guard let page = connector, page.manages, let connector = page.connector, let asking = store, deletingID == nil, !asking.writing(connector: connector.id) else { return }
+        guard let page = connector, page.manages, let connector = page.connector, let store, !store.writing(connector: connector.id) else { return }
         let id = connector.id
         let ask = ConfigureAsk(title: ConnectorWords.deleteAsk, body: ConnectorWords.deleteSaid, confirm: ConnectorWords.delete, weight: .destroys)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, store === asking, deletingID == nil else { return }
-            refusals[id] = nil
-            deletingID = id
-            removing = Task { [weak self] in
-                let answer = await asking.deleteConnector(id, personal: connector.personal)
-                guard let self, store === asking else { return }
-                deletingID = nil
-                switch answer {
-                case .success?: goes(.row(id), nil)
-                case let .failure(error)?: refusals[id] = ConnectorWords.refusal(error)
-                case nil: break
-                }
-                redraw()
-            }
-            redraw()
-        }
+        remove.ask(
+            ask, of: id, send: { await store.deleteConnector(id, personal: connector.personal) }, gone: { [weak self] in self?.goes(.row(id), nil) },
+            redraw: { [weak self] in self?.redraw() }
+        )
     }
 
     /// A tool's menu opened: its pick is judged against the page as it is drawn now.
@@ -291,15 +303,16 @@ package final class ConfigureConnectors {
     /// A pick of `policy` for `tool`, one at a time: sent at once, or, where someone else changed that tool since its menu opened,
     /// once the person says to replace their change.
     package func pick(_ tool: String, to policy: ToolPolicy) {
-        guard let page = pickedFrom ?? connector, let id = page.connector?.id, shown == .row(id), let asking = store else { return }
+        guard let page = pickedFrom ?? connector, let id = page.connector?.id, shown == .row(id), let store else { return }
         pickedFrom = nil
         guard policyWrite == nil || policyWrite?.refusal != nil else { return }
-        switch page.pick(tool, to: policy, writing: asking.writing(connector: id), fresh: held(id)) {
+        let mine = place.mine()
+        switch page.pick(tool, to: policy, writing: store.writing(connector: id), fresh: held(id)) {
         case let .send(change)?: send(tool, policy, change, to: id)
         case let .asks(who, change)?:
             let ask = ConfigureAsk(title: ConnectorWords.replaceAsk, body: who + " " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)
-            _ = asks(ask) { [weak self] confirmed in
-                guard confirmed, let self, store === asking, shown == .row(id) else { return }
+            asks(ask) { [weak self] confirmed in
+                guard confirmed, let self, mine() else { return }
                 send(tool, policy, change, to: id)
             }
         case nil: break
@@ -310,9 +323,10 @@ package final class ConfigureConnectors {
         guard let store, let connector = held(id) else { return }
         let write = ToolPolicyWrite(tool: tool, policy: policy)
         policyWrite = write
+        let mine = place.mine()
         picking = Task { [weak self] in
             let answer = await store.changeConnector(id, change, personal: connector.personal)
-            guard let self, self.store === store, shown == .row(id), policyWrite == write else { return }
+            guard let self, mine(), policyWrite == write else { return }
             if case let .failure(error)? = answer { policyWrite?.refusal = ConnectorWords.refusal(error) } else { policyWrite = nil }
             redraw()
         }
@@ -354,13 +368,17 @@ package final class ConfigureConnectors {
         self.signIn = signIn
         signIn.letGo()
         signInAt = at
+        let mine = person.mine()
         signingIn = Task { [weak self] in
             await signIn.begin(start, personal: personal)
-            guard let self, self.signIn === signIn else { return }
+            guard let self, mine() else { return }
             if case let .done(made) = signIn.stage {
                 signIn.letGo()
                 signInAt = nil
-                if case .adding = at { goes(at, .row(made.id)) }
+                if case .adding = at {
+                    setup = nil
+                    goes(at, .row(made.id))
+                }
             }
             redraw()
         }
@@ -370,7 +388,7 @@ package final class ConfigureConnectors {
     package func setsUp() -> ConfigureOpened? {
         guard let setup, setup.setsUp, case let .known(provider) = setup.plugin.provider else { return nil }
         app.from = shown
-        return .setup(provider.rawValue)
+        return .setup(provider)
     }
 }
 

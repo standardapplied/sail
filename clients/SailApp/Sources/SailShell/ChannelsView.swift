@@ -109,7 +109,7 @@ public final class ChannelsView: NSView {
     package private(set) var newChannel: NewChannelSheet?
     /// Add People, while it asks.
     package private(set) var addPeople: AddPeopleSheet?
-    /// What a write of Configure ▸ Agents asks before it goes (Run now, Pause all agents), while it asks.
+    /// What Configure asks first (``ConfigureAsk``), while it asks.
     package private(set) var configureQuestion: Sheet?
     /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
     /// it lets it go a moment), until the person chooses a channel themself.
@@ -263,8 +263,9 @@ public final class ChannelsView: NSView {
         let hosting = NSHostingView(rootView: TasksSurface(shell: shell, model: tasks))
         hosting.sizingOptions = []
         tasksPane = hosting
-        configure = ConfigureModel(defaults: defaults)
-        configurePages = ConfigurePages(company: CompanyPageModel(server: company))
+        let asks = ConfigureAsker()
+        configure = ConfigureModel(defaults: defaults, asks: asks)
+        configurePages = ConfigurePages(company: CompanyPageModel(server: company), asks: asks)
         configurePages.labels = mono
         let configuring = ConfigureHost(rootView: ConfigureSurface(shell: shell, configure: configure, pages: configurePages, mono: MonoFaces(mono)))
         configuring.sizingOptions = []
@@ -310,18 +311,12 @@ public final class ChannelsView: NSView {
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         configurePages.agents.onThread = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
-        configurePages.agents.asks = { [weak self] question, answer in
-            self?.ask(ConfigureAsk(title: question.title, body: question.body, confirm: question.confirm), answer) ?? false
-        }
-        configurePages.compute.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configurePages.compute.onRevoked = { [weak self] id in
             guard let configure = self?.configure, configure.chosen == .compute, configure.opened == .row(id) else { return }
             configure.backToList()
         }
         configurePages.compute.enrollment.onDone = { [weak self] in self?.configure.finish() }
-        configurePages.agents.editing.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configurePages.agents.editing.onDone = { [weak self] agent in self?.configure.finish(showing: agent.map(ConfigureOpened.row)) }
-        configurePages.skills.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configurePages.skills.onDeleted = { [weak self] id in
             guard let configure = self?.configure, configure.chosen == .skills, configure.opened == .row(id) else { return }
             configure.backToList()
@@ -330,10 +325,9 @@ public final class ChannelsView: NSView {
             guard let self, configure.chosen == .skills, configure.formShown === configurePages.skills.editor else { return }
             configure.finish(showing: .row(id))
         }
-        configurePages.connectors.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configurePages.connectors.goes = { [weak self] from, to in self?.configure.moves(on: .connectors, from: from, to: to) }
         configurePages.connectors.presenter = MacWebSignIn { [weak self] in self?.window }
-        configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configure.asks.shows = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configure.form = { [weak self] page, opened in self?.configurePages.form(of: page, opened) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
         inboxPanel.onList = { [weak self] in self?.sayInbox() }
@@ -936,7 +930,7 @@ public final class ChannelsView: NSView {
             drawPanels()
         }
         holdConfigure()
-        if !configurePages.company.renaming, configure.formShown == nil { configure.takeKeys() }
+        giveConfigureKeys()
         placed()
     }
 
@@ -1014,9 +1008,15 @@ public final class ChannelsView: NSView {
             window?.makeFirstResponder(tasksPane)
             return tasks.takeKeys()
         }
-        if configureChosen { return configure.takeKeys() }
+        if configureChosen { return giveConfigureKeys() }
         if !inboxChosen || inboxThreadShows, part == .threads, pane.focusComposer() { return }
         window?.makeFirstResponder(nil)
+    }
+
+    /// Configure's list given the keys, but where the company's name is being typed, whose field holds them, or a form shows,
+    /// whose fields do.
+    private func giveConfigureKeys() {
+        if !configurePages.company.renaming, configure.formShown == nil { configure.takeKeys() }
     }
 
     /// Escape in a side panel's list (DESIGN-SYSTEM.md section 6a, principle 3): the keys given to the main surface, Configure's

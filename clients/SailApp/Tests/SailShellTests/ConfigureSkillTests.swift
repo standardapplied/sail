@@ -1,6 +1,8 @@
 import Foundation
 import SailAPI
+import SailControls
 import SailKitTestSupport
+import SailLook
 import SailPanels
 import SailSession
 @testable import SailShell
@@ -49,8 +51,8 @@ import Testing
                 if let confirms { answer(confirms) } else { answers.append(answer) }
                 return true
             }
-            configure.asks = asks
-            pages.skills.asks = asks
+            configure.asks.shows = asks
+            pages.asks.shows = asks
             configure.form = { [pages] in pages.form(of: $0, $1) }
             configure.onChoose = { [pages, unowned configure] page in pages.show(page, open: configure.opened) }
             pages.skills.onDeleted = { [weak self, unowned configure] id in
@@ -118,10 +120,10 @@ import Testing
     /// skill's page shows, the skill listed at once.
     @Test func whoMayMakeASkillIsOfferedItAndItsFormMakesOne() async throws {
         let rig = try await Rig(), configure = rig.configure, editor = rig.editor
-        #expect(rig.skills.makes && rig.bench.pages.adds(.skills) == "New skill")
+        #expect(rig.skills.makes && rig.bench.pages.adds(.skills) == SkillFormWords.newSkill)
         configure.open(.new)
         #expect(configure.formShown === editor && editor.makes == [.company, .personal] && editor.form?.scope == .company)
-        #expect(editor.leaving == nil && !editor.busy && rig.bench.pages.title(of: .skills, open: .new) == "New skill")
+        #expect(editor.leaving == nil && !editor.busy && rig.bench.pages.title(of: .skills, open: .new) == SkillFormWords.newSkill)
         editor.submit()
         #expect(!editor.busy && !rig.bench.lines.contains("POST /v1/skills"), "nothing typed: nothing is sent")
         editor.name = "Release Checklist"
@@ -153,7 +155,7 @@ import Testing
     /// A member makes only a skill of their own, sent to their own skills; a viewer is offered nothing and their form sends nothing.
     @Test func aMemberMakesOnlyTheirOwnAndAViewerNone() async throws {
         let rig = try await Rig(admin: false, member: true), editor = rig.editor
-        #expect(rig.bench.pages.adds(.skills) == "New skill")
+        #expect(rig.bench.pages.adds(.skills) == SkillFormWords.newSkill)
         rig.configure.open(.new)
         #expect(editor.makes == [.personal] && editor.form?.scope == .personal && editor.form?.may.everyChannel == false)
         editor.scope = .company
@@ -211,7 +213,7 @@ import Testing
         rig.configure.open(.row(id))
         rig.configure.open(.edit(id))
         #expect(rig.configure.formShown === editor && editor.name == "Release Notes" && editor.everyChannel && editor.leaving == nil && editor.form?.saves == false)
-        #expect(rig.bench.pages.title(of: .skills, open: .edit(id)) == "Edit Release Notes")
+        #expect(rig.bench.pages.title(of: .skills, open: .edit(id)) == SkillFormWords.editing("Release Notes"))
         let own = editor.text
         editor.text = own + "\nMore."
         #expect(editor.leaving == .unsaved)
@@ -243,7 +245,7 @@ import Testing
         #expect(editor.shows == .theirs)
         rig.confirms = nil
         editor.submit()
-        #expect(rig.asked == [ConfigureAsk(title: "Replace Grace Hopper’s change?", body: SkillFormWords.replaceNote, confirm: "Replace", weight: .discards)])
+        #expect(rig.asked == [ConfigureAsk(title: SkillFormWords.replaceAsk("Grace Hopper"), body: SkillFormWords.replaceNote, confirm: SkillFormWords.replace, weight: .discards)])
         try #require(rig.answers.count == 1)
         rig.answers[0](false)
         #expect(!editor.busy && !rig.bench.lines.contains { $0.hasPrefix("PUT") }, "kept: nothing is sent")
@@ -339,6 +341,35 @@ import Testing
         #expect(rig.saved == [id] && rig.configure.opened == .row(id) && editor.form == nil && rig.store.skillWrites.isEmpty && pages.skill?.name == "Renamed")
     }
 
+    /// A show asked from inside a show (a save acted on as its page takes its hold again sends the window elsewhere) leaves every
+    /// page told what shows now, not what the outer show was asked.
+    @Test func aShowAskedFromInsideAShowLeavesEveryPageToldWhatShowsNow() async throws {
+        let rig = try await Rig(), editor = rig.editor, id = Self.company, pages = rig.bench.pages
+        rig.configure.open(.edit(id))
+        editor.name = "Renamed"
+        editor.submit()
+        let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
+        pages.show(nil)
+        sent.answer(try Rig.answer("skill-updated") { $0["name"] = "Renamed" })
+        await rig.bench.until { rig.store.skillWrites[SkillKey(.company, id: id)]?.underWay == false }
+        editor.onSaved = { [pages] _ in pages.show(.connectors, open: .new) }
+        pages.show(.skills, open: .edit(id))
+        #expect(pages.shown?.page == .connectors && pages.shown?.open == .new && pages.connectors.shown == .new && pages.skill == nil)
+    }
+
+    /// Escape leaves a skill's edit for the skill's page, as its Cancel and its crumb do; a new skill's form for the list.
+    @Test func escapeFromAnEditGoesBackToTheSkillsPage() async throws {
+        let rig = try await Rig(), id = Self.company
+        let surface = ConfigureSurface(shell: ShellModel(defaults: Support.defaults()), configure: rig.configure, pages: rig.bench.pages, mono: MonoFaces(try LabelFont(directory: LookTests.fonts)))
+        let host = ConfigureHost(rootView: surface)
+        rig.configure.open(.edit(id))
+        host.cancelOperation(nil)
+        #expect(rig.configure.opened == .row(id))
+        rig.configure.open(.new)
+        host.cancelOperation(nil)
+        #expect(rig.configure.opened == nil)
+    }
+
     /// An admin deletes a skill from its page, asked first on a sheet whose purpose is to destroy, in words that say which
     /// channels lose it; kept, nothing is sent; refused, the server's words stand on its page and the write is let go; deleted,
     /// its page goes back to the list and the skill leaves it. Who may not write it is offered nothing and asked nothing.
@@ -347,10 +378,10 @@ import Testing
         rig.configure.open(.row(id))
         await rig.bench.until { skills.acts != nil }
         let acts = try #require(skills.acts)
-        #expect(acts.writes && acts.kind == "Company skill" && !acts.deleting && !acts.waits && acts.refusal == nil)
+        #expect(acts.writes && acts.kind == SkillFormWords.kind(.company, version: nil) && !acts.deleting && !acts.waits && acts.refusal == nil)
         rig.confirms = false
         skills.askDelete()
-        #expect(rig.asked == [ConfigureAsk(title: "Delete Release Notes?", body: SkillFormWords.deleteNote(.company, everyChannel: true), confirm: "Delete", weight: .destroys)])
+        #expect(rig.asked == [ConfigureAsk(title: SkillFormWords.deleteAsk("Release Notes"), body: SkillFormWords.deleteNote(.company, everyChannel: true), confirm: SkillFormWords.delete, weight: .destroys)])
         #expect(rig.store.skillWrites.isEmpty && !rig.bench.lines.contains { $0.hasPrefix("DELETE") }, "kept: nothing is sent")
         rig.confirms = true
         skills.askDelete()
@@ -375,7 +406,7 @@ import Testing
         member.skills.askDelete()
         #expect(member.asked.isEmpty && member.store.skillWrites.isEmpty)
         member.configure.open(.row(Self.mine))
-        #expect(member.skills.acts?.writes == true && member.skills.acts?.kind == "Your skill", "their own is theirs to change")
+        #expect(member.skills.acts?.writes == true && member.skills.acts?.kind == SkillFormWords.kind(.personal, version: nil), "their own is theirs to change")
     }
 
     /// A skill's page lists its versions newest first, each with who made it and when, the current one marked; each opens what

@@ -30,9 +30,10 @@ extension ShellIDs {
 }
 
 /// A company agent's form as a page over Agents (``ConfigureAgentEdit``): Agents › New agent with Cancel and the ink Create agent,
-/// or its name › Edit with Cancel and Save, busy in place, every field off while its write is under way. In the phone's order: who
-/// it is (its name, its home channel, its instructions, what it is asked each run); its Triggers, each a row saying what the kit
-/// says with its switch, Edit and Delete, entered in place under its row; what it May do (the channels it reads the knowledge of
+/// or Agents › its name › Edit with Cancel and Save (its name goes back to its page, as Cancel and Escape do), busy in place, every
+/// field off while its write is under way. In the phone's order: who it is (its name, its home channel, its instructions, what it
+/// is asked each run); its Triggers, each a row saying what the kit says with its switch, Edit and Delete, entered in place under
+/// its row; what it may do (the channels it reads the knowledge of
 /// and posts in, each granted one a row, one more added from a select; what it asks before); its spend a day; and Advanced, folded.
 /// A refusal that names a field stands under it, any other over the form; another person's change is said over the form, the
 /// person's own edits kept. An agent that exists ends with Delete agent, asked first. A webhook a save made is shown once, on its
@@ -44,13 +45,13 @@ struct AgentEditPageView: View {
 
     var body: some View {
         if let webhook = edit.webhook {
-            AgentWebhookPageView(made: webhook, crumb: crumb, done: edit.doneWithWebhook)
+            AgentWebhookPageView(made: webhook, crumb: configure.crumb, parent: parent, done: edit.doneWithWebhook)
                 .openedPageKeys(configure)
                 .accessibilityIdentifier(ShellIDs.configureOpened(.agents))
         } else if let editor = edit.editor, editor.state == .shown, let form = editor.form {
             page(form, editor).transition(Kit.arrival(arrived)).accessibilityIdentifier(ShellIDs.configureOpened(.agents))
         } else {
-            PageFrame(title, crumb: crumb) {
+            PageFrame(title, crumb: configure.crumb, parent: parent) {
                 if case let .failed(words, again)? = edit.editor?.state {
                     PageNotice(title: AgentWords.unread, words: words, failed: true, action: again ? AgentWords.tryAgain : nil, press: edit.editor?.tryAgain)
                 } else {
@@ -72,23 +73,18 @@ struct AgentEditPageView: View {
         agent == nil && configure.opened == .new ? AgentFormWords.newAgent : AgentFormWords.edit
     }
 
-    /// The page it stands over: the agent's own, once it exists; else Agents.
-    private var crumb: Kit.PlaceLine.Crumb {
-        guard let agent else { return Kit.PlaceLine.Crumb(AgentWords.title, identifier: ShellIDs.configureCrumb) { configure.backToList() } }
-        return Kit.PlaceLine.Crumb(agent.name, identifier: ShellIDs.configureCrumb) { configure.open(.row(agent.id)) }
-    }
-
-    private func leave() {
-        if let agent { configure.open(.row(agent.id)) } else { configure.backToList() }
+    /// The agent it edits, between Agents and its title, once it exists.
+    private var parent: Kit.PlaceLine.Crumb? {
+        agent.map { configure.editing($0.name) }
     }
 
     private func page(_ form: AgentForm, _ editor: AgentEditor) -> some View {
         let made = form.id != nil
         let acts = FormActs(
             made ? AgentFormWords.save : AgentFormWords.create, busy: form.saving ? (made ? AgentFormWords.saving : AgentFormWords.creating) : nil, enabled: edit.saves,
-            cancel: FormWords.cancel, submit: edit.submit, cancelled: leave
+            cancel: FormWords.cancel, submit: edit.submit, cancelled: { configure.back() }
         )
-        return FormPage(title, crumb: crumb, acts: acts, refusal: form.refusal) {
+        return FormPage(title, crumb: configure.crumb, parent: parent, acts: acts, refusal: form.refusal) {
             Group {
                 VStack(alignment: .leading, spacing: Look.Space.xl) {
                     if let notice = form.notice {
@@ -124,7 +120,7 @@ struct AgentEditPageView: View {
             )
             Kit.FormField(AgentFormWords.home, error: edit.problem(.channel)) {
                 Kit.Select(
-                    AgentFormWords.home, editor.channels.map { (value: $0.id, title: "# " + $0.name) }, chosen: $edit.values.channelID,
+                    AgentFormWords.home, editor.channels.map { (value: $0.id, title: FoundationWords.channel($0.name)) }, chosen: $edit.values.channelID,
                     placeholder: form.channelSaid(values.channelID) ?? AgentFormWords.chooseChannel, id: ShellIDs.agentField("home")
                 )
             }
@@ -166,7 +162,7 @@ private struct AgentMaySection: View {
     let form: AgentForm
 
     var body: some View {
-        Kit.FormSection(AgentFormWords.may) {
+        Kit.FormSection(AgentFormWords.whatItMay) {
             grants(AgentFormWords.readsIn, .knowledgeRead)
             grants(AgentFormWords.postsIn, .postMessage)
             Kit.FormField(AgentFormWords.asksBefore, helper: Self.said(form.values.approval), error: edit.problem(.approval)) {
@@ -264,21 +260,22 @@ private struct AgentAdvancedSection: View {
     }
 }
 
-/// A webhook trigger a save just made, shown once (``WebhookShown``): its name's crumb › Webhook added in the header with the ink
+/// A webhook trigger a save just made, shown once (``WebhookShown``): Agents › its name › Webhook added in the header with the ink
 /// Done at its end, which is the person's word that they have the secret; then that it is shown once, where it is called (the route
 /// said where the app does not know the server's address), and its secret with the header it is sent as, each to copy, the secret
 /// concealed on the pasteboard. Leaving any other way asks first: Sail cannot show it again.
 private struct AgentWebhookPageView: View {
     let made: WebhookShown
     let crumb: Kit.PlaceLine.Crumb
+    let parent: Kit.PlaceLine.Crumb?
     let done: @MainActor () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
-        FormPage(AgentFormWords.webhookAdded, crumb: crumb, acts: FormActs(AgentFormWords.done, submit: done)) {
+        FormPage(AgentFormWords.webhookAdded, crumb: crumb, parent: parent, acts: FormActs(AgentFormWords.done, submit: done)) {
             Kit.FormSection(note: AgentFormWords.shownOnce) {
                 if let address = made.address {
-                    Kit.SecretRow(AgentFormWords.url, value: address, secret: false, id: ShellIDs.agentWebhookURL)
+                    Kit.SecretRow(AgentFormWords.url, value: address, id: ShellIDs.agentWebhookURL)
                 } else {
                     Text(AgentFormWords.addressOnServer(made.id))
                         .font(.interface(.body))
@@ -286,7 +283,7 @@ private struct AgentWebhookPageView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(ShellIDs.agentWebhookURL)
                 }
-                Kit.SecretRow(AgentFormWords.secretHeader(AgentFormWords.webhookHeader), value: made.secret.revealed, id: ShellIDs.agentWebhookSecret)
+                Kit.SecretRow(AgentFormWords.secretHeader(AgentFormWords.webhookHeader), value: made.secret.revealed, shown: made.masked, id: ShellIDs.agentWebhookSecret)
             }
         }
     }

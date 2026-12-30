@@ -24,7 +24,7 @@ struct AgentPageView: View {
 
     var body: some View {
         let page = agents.agent
-        PageFrame(Self.title(page), crumb: Kit.PlaceLine.Crumb(AgentWords.title, identifier: ShellIDs.configureCrumb) { configure.backToList() }) {
+        PageFrame(Self.title(page), crumb: configure.crumb) {
             if let page, page.state == .shown, page.mayEdit {
                 Kit.Button(AgentFormWords.edit, size: .small) { configure.open(.edit(page.id)) }.accessibilityIdentifier(ShellIDs.agentEdit)
             }

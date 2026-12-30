@@ -14,34 +14,6 @@ import SailSession
 @Observable
 @MainActor
 package final class ConfigureAgents {
-    /// What a write asks before it goes: Run now, with what it costs and where it writes; Pause all agents, with what it holds.
-    package enum Question: Equatable, Sendable {
-        case runNow(name: String, said: String)
-        case pauseAll
-
-        package var title: String {
-            switch self {
-            case let .runNow(name, _): AgentWords.runNowAsk(name)
-            case .pauseAll: AgentWords.pauseAll + "?"
-            }
-        }
-
-        package var body: String {
-            switch self {
-            case let .runNow(_, said): said
-            case .pauseAll: AgentWords.pauseAllSaid
-            }
-        }
-
-        /// Its confirm button's words.
-        package var confirm: String {
-            switch self {
-            case .runNow: AgentWords.runNow
-            case .pauseAll: AgentWords.pause
-            }
-        }
-    }
-
     package private(set) var panel = AgentsPanelModel(AgentsFacts())
     /// The company's hold and the day's spend, as Configure's Agents on the phone says them.
     package private(set) var company = ConfigurePanelModel(ConfigureFacts())
@@ -56,7 +28,7 @@ package final class ConfigureAgents {
     /// A page of the agents shows: the store holds what it draws.
     package private(set) var shows = false
     /// The form that makes a company agent or edits one, a page over the list.
-    package let editing = ConfigureAgentEdit()
+    package let editing: ConfigureAgentEdit
     /// How many times the models were drawn again from the store, which a test reads.
     @ObservationIgnored package private(set) var builds = 0
 
@@ -65,6 +37,7 @@ package final class ConfigureAgents {
         willSet { if newValue !== store { letGo() } }
         didSet {
             guard store !== oldValue else { return }
+            person.letGo()
             rereads = AgentsRereads()
             editing.use(store)
             if shows { hold() }
@@ -82,21 +55,25 @@ package final class ConfigureAgents {
         didSet { editing.now = now }
     }
 
-    /// Asks the person `question`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
-    @ObservationIgnored var asks: @MainActor (Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// A thread opened from an agent's page (its desk, a run's): its channel and the thread.
     @ObservationIgnored var onThread: @MainActor (_ channel: String, _ thread: String) -> Void = { _, _ in }
     @ObservationIgnored private var holds: (agents: Int?, runs: Int?) = (nil, nil)
     @ObservationIgnored private var schedules = ScheduleBook()
     @ObservationIgnored private var drawnDesks: [String: ChannelThread] = [:]
     @ObservationIgnored private var rereads = AgentsRereads()
+    /// What the person signed in holds: a question answered after another signed in sends nothing.
+    @ObservationIgnored private let person = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
 
     /// The kinds of change the pages are drawn from: the agents and routines, the person and their server (its hold, its spend), their
     /// channels' threads (a desk's turn), the connection, and the company's people (a role among them).
     static let kinds: SessionStore.Changed = [.agents, .me, .threads, .connection, .people]
     package static let firstRuns = 20, moreRuns = 30
 
-    package init() {}
+    package init(asks: ConfigureAsker = ConfigureAsker()) {
+        self.asks = asks
+        editing = ConfigureAgentEdit(asks: asks)
+    }
 
     /// The Agents page shows, or agent `id`'s page: the store holds the agents, the routines and, for an agent's page, its runs, the
     /// holds of what no longer shows given back.
@@ -179,8 +156,6 @@ package final class ConfigureAgents {
         panel.adds ? AgentFormWords.newAgent : nil
     }
 
-    // MARK: Acts
-
     package func showWhole(_ group: AgentsPanelModel.Group) {
         whole.insert(group)
         redraw()
@@ -211,25 +186,25 @@ package final class ConfigureAgents {
         store?.pause(agent: id)
     }
 
-    /// Run now on the agent's page: asked first, with what it costs and where it writes, then sent to the store it was asked of, and
-    /// to no other.
+    /// Run now on the agent's page: asked first, with what it costs and where it writes, then sent for the person who was asked,
+    /// and for no other.
     package func askRunNow() {
         guard let agent, agent.acts.contains(.runNow) else { return }
-        let id = agent.id, asking = store
-        _ = asks(.runNow(name: agent.name, said: agent.runNowSaid)) { [weak self] confirmed in
-            guard confirmed, let self, let store, store === asking else { return }
+        let id = agent.id, mine = person.mine()
+        asks(ConfigureAsk(title: AgentWords.runNowAsk(agent.name), body: agent.runNowSaid, confirm: AgentWords.runNow)) { [weak self] confirmed in
+            guard confirmed, let self, mine(), let store else { return }
             store.letGoAgentWrite(id)
             store.runNow(agent: id)
         }
     }
 
-    /// Pause all agents, asked first; Resume all at once. What is confirmed goes only to the store it was asked of: another person
-    /// signed in meanwhile sends nothing.
+    /// Pause all agents, asked first, with what it holds; Resume all at once. What is confirmed is sent only for the person who
+    /// was asked: another signed in meanwhile sends nothing.
     package func holdAll(_ paused: Bool) {
         guard paused else { return send(hold: false) }
-        let asking = store
-        _ = asks(.pauseAll) { [weak self] confirmed in
-            guard confirmed, let self, let store, store === asking else { return }
+        let mine = person.mine()
+        asks(ConfigureAsk(title: AgentWords.pauseAll + "?", body: AgentWords.pauseAllSaid, confirm: AgentWords.pause)) { [weak self] confirmed in
+            guard confirmed, let self, mine() else { return }
             send(hold: true)
         }
     }

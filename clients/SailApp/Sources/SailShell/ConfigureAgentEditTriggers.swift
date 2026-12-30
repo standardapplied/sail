@@ -163,8 +163,8 @@ private struct AgentTriggerEntryView: View {
         }
         Kit.FormField(AgentFormWords.channel) {
             Kit.Select(
-                AgentFormWords.channel, editor.channels.map { (value: $0.id, title: "# " + $0.name) }, chosen: $entry.draft.channelID,
-                placeholder: form.channelSaid(draft.channelID ?? form.values.channelID) ?? AgentFormWords.homeChannel, id: ShellIDs.agentField("trigger.channel")
+                AgentFormWords.channel, editor.channels.map { (value: $0.id, title: FoundationWords.channel($0.name)) }, chosen: $entry.draft.channelID,
+                placeholder: AgentFormWords.heard(in: draft.channelID ?? form.values.channelID, of: form), id: ShellIDs.agentField("trigger.channel")
             )
         }
         if draft.event == .known(.taskChanged) {
@@ -180,7 +180,7 @@ private struct AgentTriggerEntryView: View {
     @ViewBuilder private var webhook: some View {
         if let row = entry.row, entry.saved != nil {
             if let address = editor.address(of: row, own: entry.own) {
-                Kit.SecretRow(AgentFormWords.url, value: address, secret: false, id: ShellIDs.agentWebhookURL)
+                Kit.SecretRow(AgentFormWords.url, value: address, id: ShellIDs.agentWebhookURL)
             }
             quiet(entry.own ? AgentFormWords.ownWebhook : AgentFormWords.rotate)
         } else {

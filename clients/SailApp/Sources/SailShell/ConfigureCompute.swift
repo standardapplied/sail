@@ -6,7 +6,7 @@ import SailSession
 
 /// Configure ▸ Compute's writes, the phone's shared models over the Mac's store: whether the person is offered to enroll a machine
 /// (``RunnerEnrollDraft``'s `offered`), the enrolment's form (``RunnerEnrollment``), and one machine's page (``RunnerPageModel``) with
-/// Revoke, asked first on a sheet whose purpose is to destroy and sent only to the store it was asked of. The machines themselves are
+/// Revoke, asked first on a sheet whose purpose is to destroy and answered only to the person who asked it. The machines themselves are
 /// the store's, held by Configure while Compute shows; what the store tells draws the page again.
 @Observable
 @MainActor
@@ -16,15 +16,15 @@ package final class ConfigureCompute {
     /// The person may enroll a machine of some kind: the list offers it.
     package private(set) var enrolls = false
     package let enrollment = RunnerEnrollment()
-    /// The revoke under way, what a test awaits.
-    @ObservationIgnored package private(set) var revoking: Task<Void, Never>?
+    /// Revoke on the machine's page.
+    package let revoke: ConfigureDestroy
 
     /// The store of the person signed in; nil, no one is. Another store forgets what the last one's pages held.
     @ObservationIgnored var store: SessionStore? {
         didSet {
             guard store !== oldValue else { return }
             enrollment.use(store)
-            refusals = [:]
+            revoke.forget()
             redraw()
         }
     }
@@ -35,21 +35,19 @@ package final class ConfigureCompute {
     }
 
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
-    /// Asks the person `ask`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// Machine `id` was revoked: its page has nothing left to show.
     @ObservationIgnored var onRevoked: @MainActor (_ id: String) -> Void = { _ in }
     /// The machine whose page shows, by its id.
     @ObservationIgnored private var page: String?
-    /// Why the last revoke of a machine did not take, in the server's words, by the machine's id.
-    @ObservationIgnored private var refusals: [String: String] = [:]
 
-    package init() {}
+    package init(asks: ConfigureAsker = ConfigureAsker()) {
+        revoke = ConfigureDestroy(asks)
+    }
 
     /// Compute shows `opened` over its list, or its list (nil): a machine's page drawn, the enrolment's form made ready.
     func show(_ opened: ConfigureOpened?) {
         let shown: String? = if case let .row(id)? = opened { id } else { nil }
-        if shown != page { refusals = [:] }
+        if shown != page { revoke.pageLeft() }
         page = shown
         if opened == .new { enrollment.begin() }
         redraw()
@@ -63,36 +61,20 @@ package final class ConfigureCompute {
         let drawn = page.flatMap { id in
             store.map { store in
                 RunnerPageModel(
-                    id, read: store.foundations.runners, standing: standing, me: store.me?.person.id, revoking: store.writing(runner: id), refusal: refusals[id], now: now()
+                    id, read: store.foundations.runners, standing: standing, me: store.me?.person.id, revoking: store.writing(runner: id), refusal: revoke.refusal(of: id),
+                    now: now()
                 )
             }
         }
         if drawn != machine { machine = drawn }
     }
 
-    /// Revoke on the machine's page: asked first, saying what it cuts off, then sent to the store it was asked of, and to no other.
-    /// Revoked, the page is told gone (``onRevoked``); refused, the server's words stand on the page until the next ask.
+    /// Revoke on the machine's page: asked first, saying what it cuts off (``ConfigureDestroy``). Revoked, the page is told gone
+    /// (``onRevoked``); refused, the server's words stand on the page until the next ask.
     package func askRevoke() {
-        guard let machine, machine.revocable, !machine.revoking, let id = page else { return }
-        let asking = store
+        guard let machine, machine.revocable, !machine.revoking, let id = page, let store else { return }
         let ask = ConfigureAsk(title: machine.revokeAsk, body: ConnectorWords.revokeSaid, confirm: ConnectorWords.revoke, weight: .destroys)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, let store, store === asking else { return }
-            refusals[id] = nil
-            revoking = Task { [weak self] in
-                let answer = await store.revokeRunner(id)
-                guard let self else { return }
-                revoking = nil
-                guard self.store === store else { return }
-                switch answer {
-                case .success?: onRevoked(id)
-                case let .failure(error)?: refusals[id] = ConnectorWords.refusal(error)
-                case nil: break
-                }
-                redraw()
-            }
-            redraw()
-        }
+        revoke.ask(ask, of: id, send: { await store.revokeRunner(id) }, gone: { [weak self] in self?.onRevoked(id) }, redraw: { [weak self] in self?.redraw() })
     }
 }
 
@@ -112,6 +94,7 @@ package final class RunnerEnrollment: ConfigureForm {
     /// Done, on the page that shows the token: the form did what it was for (``ConfigureModel/finish(showing:)``).
     @ObservationIgnored var onDone: @MainActor () -> Void = {}
     @ObservationIgnored private var store: SessionStore?
+    @ObservationIgnored private let hold = ConfigureHold()
 
     /// The store of the person signed in: nothing of the last one's is held, and an answer still on its way is no one's.
     func use(_ store: SessionStore?) {
@@ -120,9 +103,11 @@ package final class RunnerEnrollment: ConfigureForm {
         discard()
     }
 
-    /// The form shows: made for what the person may enroll now, unless it holds what they typed or a token.
+    /// The form shows: made for what the person may enroll now, the kind they chose kept where they still may, unless it holds
+    /// what they typed or a token.
     func begin() {
-        let fresh = RunnerEnrollDraft(standing: standing())
+        var fresh = RunnerEnrollDraft(standing: standing())
+        if fresh.offered.contains(draft.kind) { fresh.kind = draft.kind }
         guard token == nil, !draft.holdsUnsaved, draft != fresh else { return }
         draft = fresh
     }
@@ -139,9 +124,10 @@ package final class RunnerEnrollment: ConfigureForm {
     /// Enroll, while the form shows. Once its token shows no key presses anything: only ``done()`` lets the token go.
     package func submit() {
         guard token == nil, let store, let enroll = draft.enroll() else { return }
+        let mine = hold.mine()
         sending = Task { [weak self] in
             let answer = await store.enrollRunner(enroll)
-            guard let self, self.store === store else { return }
+            guard let self, mine() else { return }
             sending = nil
             guard let answer else { return draft.unsent() }
             token = draft.enrolled(answer)
@@ -155,6 +141,7 @@ package final class RunnerEnrollment: ConfigureForm {
     }
 
     package func discard() {
+        hold.letGo()
         token = nil
         draft = RunnerEnrollDraft(standing: standing())
     }

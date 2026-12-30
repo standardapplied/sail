@@ -19,15 +19,18 @@ package final class ConnectorFormModel: ConfigureForm {
     /// The plugin a new one is made from.
     package private(set) var preset: Plugin?
     /// Where the read of the connector edited stands: read while its lists are, gone once they hold it no longer.
-    package private(set) var reads = ConnectorPageModel.State.reading
+    package private(set) var reads = OpenedPageState.reading
     /// The save under way, what a test awaits.
     @ObservationIgnored package private(set) var sending: Task<Void, Never>?
     @ObservationIgnored var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     @ObservationIgnored var goes: @MainActor (_ from: ConfigureOpened, _ to: ConfigureOpened?) -> Void = { _, _ in }
     @ObservationIgnored private var store: SessionStore?
-    /// Counts the forms held: an answer to one let go since changes nothing.
-    @ObservationIgnored private var held = 0
+    @ObservationIgnored private let hold = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
+
+    init(asks: ConfigureAsker) {
+        self.asks = asks
+    }
 
     /// The store of the person signed in: nothing of the last one's is held, and an answer still on its way is no one's.
     func use(_ store: SessionStore?) {
@@ -74,14 +77,19 @@ package final class ConnectorFormModel: ConfigureForm {
         draft?.holdsUnsaved == true ? .unsaved : nil
     }
 
+    /// Back from a connector's edit is its page; from a new one's form, the list.
+    package var back: ConfigureOpened? {
+        if case let .edit(id)? = place { .row(id) } else { nil }
+    }
+
     /// Save: sent as the form says it; past someone else's change to what the person changed too, asked first.
     package func submit() {
         guard let draft, draft.saves else { return }
         guard let notice = draft.notice else { return send(replacing: false) }
-        let asking = store, mine = held
+        let mine = hold.mine()
         let ask = ConfigureAsk(title: ConnectorWords.replaceAsk, body: notice + " " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, store === asking, held == mine else { return }
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine() else { return }
             send(replacing: true)
         }
     }
@@ -89,14 +97,14 @@ package final class ConnectorFormModel: ConfigureForm {
     private func send(replacing: Bool) {
         guard var asked = draft, let store, let place, let write = asked.save(replacing: replacing) else { return }
         draft = asked
-        let mine = held
+        let mine = hold.mine()
         sending = Task { [weak self] in
             let answer: Result<Connector, SailError>?
             switch write {
             case let .create(create, personal): answer = await store.createConnector(create, personal: personal)
             case let .change(id, change, personal): answer = await store.changeConnector(id, change, personal: personal)
             }
-            guard let self, self.store === store, held == mine else { return }
+            guard let self, mine() else { return }
             switch answer {
             case let .success(connector)?:
                 draft?.saved()
@@ -108,7 +116,7 @@ package final class ConnectorFormModel: ConfigureForm {
     }
 
     package func discard() {
-        held += 1
+        hold.letGo()
         draft = nil
         place = nil
         preset = nil
@@ -131,11 +139,14 @@ package final class OAuthAppFormModel: ConfigureForm {
     @ObservationIgnored package private(set) var reading: Task<Void, Never>?
     @ObservationIgnored package private(set) var sending: Task<Void, Never>?
     @ObservationIgnored var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
-    @ObservationIgnored var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     @ObservationIgnored var goes: @MainActor (_ from: ConfigureOpened, _ to: ConfigureOpened?) -> Void = { _, _ in }
     @ObservationIgnored private var store: SessionStore?
-    /// Counts the forms held: an answer to one let go since changes nothing.
-    @ObservationIgnored private var held = 0
+    @ObservationIgnored private let hold = ConfigureHold()
+    @ObservationIgnored private let asks: ConfigureAsker
+
+    init(asks: ConfigureAsker) {
+        self.asks = asks
+    }
 
     /// The store of the person signed in: nothing of the last one's is held, and an answer still on its way is no one's.
     func use(_ store: SessionStore?) {
@@ -145,8 +156,8 @@ package final class OAuthAppFormModel: ConfigureForm {
     }
 
     /// The page of `provider`'s app shows: read, unless the form holds it already, with what the person typed.
-    func begin(_ provider: Connector.Provider?) {
-        guard let provider, draft?.provider != provider else { return }
+    func begin(_ provider: Connector.Provider) {
+        guard draft?.provider != provider else { return }
         discard()
         draft = OAuthAppDraft(provider: provider, standing: standing())
         read()
@@ -155,10 +166,10 @@ package final class OAuthAppFormModel: ConfigureForm {
     /// The apps read, as the page shows and on Try again.
     package func read() {
         guard let store, draft != nil else { return }
-        let mine = held
+        let mine = hold.mine()
         reading = Task { [weak self] in
             let answer = await store.readOAuthApps()
-            guard let self, self.store === store, held == mine, let answer else { return }
+            guard let self, mine(), let answer else { return }
             draft?.read(answer)
         }
     }
@@ -175,13 +186,13 @@ package final class OAuthAppFormModel: ConfigureForm {
     package func submit() {
         guard var asked = draft, let store, let change = asked.save() else { return }
         draft = asked
-        let mine = held, provider = asked.provider
+        let mine = hold.mine(), provider = asked.provider
         sending = Task { [weak self] in
             let answer = await store.setOAuthApp(provider, change)
-            guard let self, self.store === store, held == mine else { return }
+            guard let self, mine() else { return }
             switch answer {
             case .success?:
-                goes(.setup(provider.rawValue), from ?? .new)
+                goes(.setup(provider), from ?? .new)
             case let .failure(error)?:
                 draft?.saved(.failure(error))
             case nil:
@@ -193,22 +204,22 @@ package final class OAuthAppFormModel: ConfigureForm {
     /// Delete: asked first, saying what stops working, then sent to the store it was asked of.
     package func askDelete() {
         guard let draft, draft.deletes else { return }
-        let asking = store, mine = held
+        let mine = hold.mine()
         let ask = ConfigureAsk(title: ConnectorWords.deleteAppAsk, body: ConnectorWords.deleteAppSaid, confirm: ConnectorWords.deleteApp, weight: .destroys)
-        _ = asks(ask) { [weak self] confirmed in
-            guard confirmed, let self, let store, store === asking, held == mine, var asked = self.draft, asked.delete() else { return }
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine(), let store, var asked = self.draft, asked.delete() else { return }
             self.draft = asked
             let provider = asked.provider
             sending = Task { [weak self] in
                 let answer = await store.deleteOAuthApp(provider)
-                guard let self, self.store === store, held == mine else { return }
+                guard let self, mine() else { return }
                 if let answer { self.draft?.deleted(answer) } else { self.draft?.unsent() }
             }
         }
     }
 
     package func discard() {
-        held += 1
+        hold.letGo()
         draft = nil
     }
 }

@@ -27,12 +27,6 @@ package enum ConnectorIDs {
     }
 }
 
-/// The crumb of a page opened over Connectors: Connectors, which goes back to its list.
-@MainActor
-func connectorsCrumb(_ configure: ConfigureModel) -> Kit.PlaceLine.Crumb {
-    Kit.PlaceLine.Crumb(FoundationWords.connectors, identifier: ShellIDs.configureCrumb) { configure.backToList() }
-}
-
 /// What is opened over Connectors: a connector's page, the catalog, a new connector's sign-in or its form, a connector's form, a
 /// provider's OAuth app.
 struct ConnectorOpenedView: View {
@@ -62,23 +56,15 @@ struct ConnectorPageView: View {
     let connectors: ConfigureConnectors
     let pages: ConfigurePages
     let configure: ConfigureModel
-    @State private var arrived = false
     @Environment(\.look) private var look
 
     var body: some View {
         let page = connectors.connector
-        PageFrame(page?.title.isEmpty == false ? page?.title ?? "" : FoundationWords.connectors, detail: page?.whose ?? "", crumb: connectorsCrumb(configure)) {
+        PageFrame(page?.title.isEmpty == false ? page?.title ?? "" : FoundationWords.connectors, detail: page?.whose ?? "", crumb: configure.crumb) {
             if let page, page.state == .shown, page.manages, let id = page.connector?.id { acts(page, id: id) }
         } content: {
-            switch page?.state {
-            case .reading?, nil:
-                Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(FoundationWords.connectors), identifier: ShellIDs.configureLoader(.connectors)) { arrived = true }
-            case let .failed(words, again)?:
-                PageNotice(title: FoundationWords.unread(FoundationWords.connectors), words: words, failed: true, action: again ? FoundationWords.tryAgain : nil, press: pages.readAgain)
-            case .gone?:
-                PageNotice(title: ConnectorWords.gone, words: ConnectorWords.goneSaid)
-            case .shown?:
-                if let page { shown(page).transition(Kit.arrival(arrived)) }
+            OpenedRead(state: page?.state, page: .connectors, listed: FoundationWords.connectors, gone: (ConnectorWords.gone, ConnectorWords.goneSaid), again: pages.readAgain) {
+                if let page { shown(page) }
             }
         }
         .openedPageKeys(configure)
@@ -103,15 +89,7 @@ struct ConnectorPageView: View {
     @ViewBuilder private func shown(_ page: ConnectorPageModel) -> some View {
         if page.needsYou { needsYou(page) }
         VStack(alignment: .leading, spacing: Look.Space.m) {
-            PageSection {
-                ForEach(page.facts) { fact in
-                    ConnectorRow(title: fact.title, fact: true) {
-                        Text(fact.value).font(.digits(.label)).foregroundStyle(Color(look.text)).truncationMode(.middle).tip(fact.value)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .accessibilityIdentifier(ConnectorIDs.facts)
+            FactRows(facts: page.facts).accessibilityIdentifier(ConnectorIDs.facts)
             switch page.test {
             case let .worked(words):
                 Text(words).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)).accessibilityIdentifier(ConnectorIDs.tested)
@@ -131,7 +109,7 @@ struct ConnectorPageView: View {
                 } else {
                     PageSection(ConnectorWords.whatAgentsMay) {
                         ForEach(page.tools) { row in
-                            ConnectorRow(title: row.title, failed: row.refusal) {
+                            PageLine(title: row.title, failed: row.refusal) {
                                 ToolPolicyPick(row: row, manages: page.manages, off: connectors.writing && !row.busy, opened: connectors.picks) { connectors.pick(row.id, to: $0) }
                             }
                         }
@@ -167,32 +145,6 @@ struct ConnectorPageView: View {
             }
         }
         .accessibilityIdentifier(ConnectorIDs.needsYou)
-    }
-}
-
-/// A one-line row of a connector's page, a machine's facts' measures: what it names (a fact's in the secondary ink, a tool's in the
-/// ink) and at its end its value or its pick, cut in its middle where it is long (a list of hosts, an address); under it, why the
-/// last thing asked of it was refused.
-private struct ConnectorRow<Trailing: View>: View {
-    let title: String
-    var fact = false
-    var failed: String?
-    @ViewBuilder let trailing: Trailing
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Look.Space.m) {
-                Text(title).font(.interface(.label)).foregroundStyle(Color(fact ? look.textSecondary : look.text)).layoutPriority(1)
-                Spacer(minLength: 0)
-                trailing
-            }
-            .lineLimit(1)
-            .frame(minHeight: ListRowMeasure.mainOneLine)
-            if let failed { Kit.InlineError(failed).padding(.bottom, Look.Space.s) }
-        }
-        .padding(.horizontal, ListRowMeasure.mainInset)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -239,7 +191,7 @@ struct ConnectorCatalogView: View {
 
     var body: some View {
         let rows = connectors.offers?.sections.flatMap(\.rows).map(\.id) ?? []
-        PageFrame(ConnectorWords.addConnector, crumb: connectorsCrumb(configure)) {
+        PageFrame(ConnectorWords.addConnector, crumb: configure.crumb) {
             ConnectorCatalogRead(connectors: connectors, arrived: $arrived) {
                 ForEach(connectors.offers?.sections ?? []) { section in
                     PageSection(section.title) {
@@ -301,7 +253,7 @@ struct ConnectorAddView: View {
         } else if let draft = connectors.form.draft, connectors.form.place == configure.opened {
             ConnectorFormView(form: connectors.form, draft: draft, pages: pages, configure: configure)
         } else {
-            PageFrame(ConnectorWords.newConnector, crumb: connectorsCrumb(configure)) {
+            PageFrame(ConnectorWords.newConnector, crumb: configure.crumb) {
                 if connectors.notOffered {
                     PageNotice(title: ConnectorWords.notOffered, words: ConnectorWords.notOfferedSaid)
                 } else {
@@ -318,10 +270,10 @@ struct ConnectorAddView: View {
         let refusal: String? = if case let .refused(words) = stage { words } else { nil }
         let acts = FormActs(
             ConnectorWords.signIn(to: setup.plugin.name), busy: stage.busy ? ConnectorWords.signingIn : nil, enabled: setup.starts && !connectors.signsInElsewhere,
-            cancel: FormWords.cancel, submit: connectors.signInNew, cancelled: { configure.backToList() }
+            cancel: FormWords.cancel, submit: connectors.signInNew, cancelled: { configure.back() }
         )
         let whose = Binding<ConnectorWhose>(get: { connectors.setup?.whose ?? setup.whose }, set: { connectors.setup?.whose = $0 })
-        return FormPage(setup.plugin.name, crumb: connectorsCrumb(configure), acts: acts, refusal: refusal) {
+        return FormPage(setup.plugin.name, crumb: configure.crumb, acts: acts, refusal: refusal) {
             if let notSetUp = setup.notSetUpSaid {
                 Kit.Banner(.info, title: notSetUp) {
                     if setup.setsUp {

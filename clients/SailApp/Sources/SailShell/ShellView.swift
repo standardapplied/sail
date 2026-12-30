@@ -150,7 +150,7 @@ package enum ShellIDs {
         "configure.\(page.rawValue).opened"
     }
 
-    package static let configureCrumb = "configure.crumb"
+    package static let configureCrumb = "configure.crumb", configureEdited = "configure.crumb.edited"
     /// A skill's page: its Markdown and its version line.
     package static let configureSkillContent = "configure.skill.content", configureSkillVersion = "configure.skill.version"
     /// Agents: the company's line, Pause all agents and Resume all, the day's spend, and a capped group's Show all.

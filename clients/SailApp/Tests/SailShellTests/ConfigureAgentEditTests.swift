@@ -37,8 +37,8 @@ import Testing
             let pages = bench.pages, configure = configure
             configure.form = { pages.form(of: $0, $1) }
             configure.onChoose = { page in pages.show(page, open: configure.opened) }
-            configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
-            edit.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+            configure.asks.shows = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+            pages.asks.shows = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
             edit.onDone = { [weak self] agent in
                 self?.done.append(agent)
                 configure.finish(showing: agent.map(ConfigureOpened.row))
@@ -90,10 +90,10 @@ import Testing
     /// asked to save; it sends one create, busy and not left meanwhile, and once made the agent's page shows and the form is let go.
     @Test func aNewAgentIsMadeFromItsFormAndItsPageShowsNext() async throws {
         let desk = try await Desk(), edit = desk.edit, configure = desk.configure
-        #expect(desk.bench.pages.adds(.agents) == "New agent" && ConfigurePage.agents.opens(.new) && ConfigurePage.agents.opens(.edit("a")))
+        #expect(desk.bench.pages.adds(.agents) == AgentFormWords.newAgent && ConfigurePage.agents.opens(.new) && ConfigurePage.agents.opens(.edit("a")))
         configure.open(.new)
         #expect(configure.formShown === edit && edit.form?.id == nil && edit.leaving == nil && !edit.busy && !edit.saves)
-        #expect(desk.bench.pages.title(of: .agents, open: .new) == "New agent" && edit.problem(.name) == nil)
+        #expect(desk.bench.pages.title(of: .agents, open: .new) == AgentFormWords.newAgent && edit.problem(.name) == nil)
         edit.submit()
         #expect(edit.saving == nil && edit.problem(.name) == AgentFormWords.nameNeeded && edit.problem(.channel) == AgentFormWords.homeNeeded, "asked to save: what it needs is said")
         desk.filled()
@@ -269,7 +269,7 @@ import Testing
         edit.turn(trigger: Self.schedule, on: false)
         #expect(edit.form?.triggers.first { $0.id == Self.schedule }?.draft.enabled == false)
         edit.askDelete(trigger: Self.webhook)
-        #expect(desk.asked == [ConfigureAsk(title: "Delete this trigger?", body: AgentFormWords.deleteTriggerSaid, confirm: "Delete trigger", weight: .destroys)])
+        #expect(desk.asked == [ConfigureAsk(title: AgentFormWords.deleteTriggerAsk, body: AgentFormWords.deleteTriggerSaid, confirm: AgentFormWords.removeTrigger, weight: .destroys)])
         try #require(desk.answers.count == 1)
         desk.answers[0](false)
         #expect(edit.form?.triggers.first { $0.id == Self.webhook }?.deleting == false, "kept")
@@ -308,7 +308,7 @@ import Testing
         let desk = try await Desk(), edit = desk.edit, configure = desk.configure
         try await desk.editing()
         edit.askDelete()
-        #expect(desk.asked == [ConfigureAsk(title: "Delete Ops Brief?", body: AgentFormWords.deleteSaid, confirm: "Delete agent", weight: .destroys)])
+        #expect(desk.asked == [ConfigureAsk(title: AgentFormWords.deleteAsk("Ops Brief"), body: AgentFormWords.deleteSaid, confirm: AgentFormWords.deleteAgent, weight: .destroys)])
         try #require(desk.answers.count == 1)
         desk.answers[0](false)
         #expect(edit.deleting == nil && !desk.bench.lines.contains { $0.hasPrefix("DELETE") }, "kept: nothing is sent")

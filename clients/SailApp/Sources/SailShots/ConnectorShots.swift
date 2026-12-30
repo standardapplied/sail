@@ -60,9 +60,9 @@ enum ConnectorShots {
             scene("new-oauth-not-set-up", true, .adding("google-workspace"), .shown),
             scene("edit", true, .edit(stripe), .shown),
             scene("edit-changed", true, .edit(stripe), .changed),
-            scene("oauth-app", true, .setup("google_workspace"), .shown),
-            scene("oauth-app-set", true, .setup("microsoft_365"), .shown),
-            scene("oauth-app-filled", true, .setup("google_workspace"), .form(.filled)),
+            scene("oauth-app", true, .setup(.googleWorkspace), .shown),
+            scene("oauth-app-set", true, .setup(.microsoft365), .shown),
+            scene("oauth-app-filled", true, .setup(.googleWorkspace), .form(.filled)),
         ]
     }
 

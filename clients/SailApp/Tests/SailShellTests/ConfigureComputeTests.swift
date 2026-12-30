@@ -47,7 +47,7 @@ import Testing
 
         init() {
             model.form = { [form] page, opened in page == .compute && opened == .new ? form : nil }
-            model.asks = { [weak self] ask, answer in
+            model.asks.shows = { [weak self] ask, answer in
                 guard let self, asks else { return false }
                 asked.append(ask)
                 answers.append(answer)
@@ -70,7 +70,7 @@ import Testing
         desk.form.leaving = .unsaved
         model.choose(.skills)
         #expect(model.chosen == .compute && model.opened == .new && desk.told == [.compute, .compute], "asked first: nothing moves")
-        #expect(desk.asked == [ConfigureAsk(title: "Leave without saving?", body: "What you changed here is not saved.", confirm: "Discard", cancel: "Keep editing", weight: .discards)])
+        #expect(desk.asked == [ConfigureAsk(.unsaved)])
         try #require(desk.answers.count == 1)
         desk.answers[0](false)
         #expect(model.opened == .new && desk.form.discarded == 1, "kept: the form stands")
@@ -131,7 +131,7 @@ import Testing
         configure.onChoose = { [pages = bench.pages] page in pages.show(page, open: configure.opened) }
         form.onDone = { configure.finish() }
         var asked: [ConfigureAsk] = []
-        configure.asks = { ask, answer in
+        configure.asks.shows = { ask, answer in
             asked.append(ask)
             answer(false)
             return true
@@ -139,7 +139,7 @@ import Testing
         configure.choose(.compute)
         try await bench.answer("GET /v1/runners", "runners")
         await bench.until { bench.pages.foundation?.state == .listed }
-        #expect(compute.enrolls && bench.pages.adds(.compute) == "Enroll a machine" && bench.pages.adds(.company) == nil)
+        #expect(compute.enrolls && bench.pages.adds(.compute) == ConnectorWords.enrollMachine && bench.pages.adds(.company) == nil)
         configure.open(.new)
         #expect(configure.formShown === form && form.draft.offered == [.mac, .cloud] && form.leaving == nil && !form.busy)
         form.submit()
@@ -210,6 +210,54 @@ import Testing
         #expect(form.token == nil && form.draft.name.isEmpty && !form.busy)
     }
 
+    /// A kind chosen with no name typed yet is kept while the form's page is away (the window hidden) and as the person's sign-in
+    /// is read again; a kind they may no longer enroll gives way to one they may.
+    @Test func aKindChosenIsKeptWhileItsPageIsAwayAndAsTheSignInIsReadAgain() async throws {
+        let bench = try await Bench()
+        let form = bench.pages.compute.enrollment
+        bench.pages.show(.compute, open: .new)
+        form.draft.kind = .cloud
+        bench.pages.show(nil)
+        bench.pages.show(.compute, open: .new)
+        #expect(form.draft.kind == .cloud && form.leaving == nil, "hidden and back")
+        bench.pages.standingChanged()
+        #expect(form.draft.kind == .cloud, "the sign-in read again")
+        bench.pages.standing = { AgentsStanding(admin: false, writes: true) }
+        bench.pages.standingChanged()
+        #expect(form.draft.kind == .mac && form.draft.offered == [.mac])
+    }
+
+    /// Another person signing in between Revoke's question and its answer sends nothing to either store; one signing in between
+    /// the revoke and the server's answer hears nothing of it: no page told gone, no refusal kept.
+    @Test func aRevokeAnsweredAfterAnotherSignInTouchesNothing() async throws {
+        let bench = try await Bench()
+        let compute = bench.pages.compute
+        var revoked: [String] = []
+        compute.onRevoked = { revoked.append($0) }
+        bench.pages.show(.compute, open: .row(ConfigureTests.cloud))
+        try await bench.answer("GET /v1/runners", "runners")
+        await bench.until { compute.machine?.state == .shown }
+        let another = SessionStore(client: SailClient(transport: StreamDesk(), token: "another"))
+        bench.holdsAnswers = true
+        compute.askRevoke()
+        let answer = try #require(bench.held.first)
+        bench.pages.use(another)
+        answer(true)
+        #expect(compute.revoke.sending == nil && !bench.lines.contains { $0.hasPrefix("DELETE") }, "asked of one store, answered under another: nothing is sent")
+        bench.pages.use(bench.store)
+        bench.pages.show(.compute, open: .row(ConfigureTests.cloud))
+        bench.holdsAnswers = false
+        compute.askRevoke()
+        let sent = try await bench.asked("DELETE /v1/runners/\(ConfigureTests.cloud)")
+        let revoking = try #require(compute.revoke.sending)
+        bench.pages.use(another)
+        sent.answer(try Wire.answer("refusal-runner-delete-not-found", seq: 2))
+        await revoking.value
+        bench.pages.use(bench.store)
+        bench.pages.show(.compute, open: .row(ConfigureTests.cloud))
+        #expect(revoked.isEmpty && compute.machine?.refusal == nil, "answered after another sign-in: nothing is told, nothing kept")
+    }
+
     /// A machine's page says what the kit says of it; an admin revokes a cloud server, asked first on a sheet whose purpose is to
     /// destroy; refused, the server's words stand on its page; revoked, the page is told gone and the machine leaves the list.
     /// Kept, nothing is sent. Who may not revoke is offered no Revoke and asked nothing.
@@ -223,35 +271,35 @@ import Testing
         try await bench.answer("GET /v1/runners", "runners")
         await bench.until { compute.machine?.state == .shown }
         let machine = try #require(compute.machine)
-        #expect(machine.title == "cloud-eu-1" && machine.kind == "Cloud server" && machine.revocable && !machine.revoking)
-        #expect(machine.facts.map(\.title).prefix(2) == ["Status", "Sandboxes"] && bench.pages.title(of: .compute, open: .row(ConfigureTests.cloud)) == "cloud-eu-1")
+        #expect(machine.title == "cloud-eu-1" && machine.kind == ConnectorWords.cloudServer && machine.revocable && !machine.revoking)
+        #expect(machine.facts.map(\.title).prefix(2) == [ConnectorWords.status, ConnectorWords.sandboxes] && bench.pages.title(of: .compute, open: .row(ConfigureTests.cloud)) == "cloud-eu-1")
         bench.confirms = false
         compute.askRevoke()
-        #expect(bench.computeAsked == [ConfigureAsk(title: "Revoke cloud-eu-1?", body: ConnectorWords.revokeSaid, confirm: "Revoke", weight: .destroys)])
-        #expect(compute.revoking == nil && !bench.lines.contains { $0.hasPrefix("DELETE") }, "kept: nothing is sent")
+        #expect(bench.asked == [ConfigureAsk(title: machine.revokeAsk, body: ConnectorWords.revokeSaid, confirm: ConnectorWords.revoke, weight: .destroys)])
+        #expect(compute.revoke.sending == nil && !bench.lines.contains { $0.hasPrefix("DELETE") }, "kept: nothing is sent")
         bench.confirms = true
         compute.askRevoke()
         let refused = try await bench.asked("DELETE /v1/runners/\(ConfigureTests.cloud)")
         #expect(compute.machine?.revoking == true)
         compute.askRevoke()
-        #expect(bench.computeAsked.count == 2, "one at a time")
+        #expect(bench.asked.count == 2, "one at a time")
         refused.answer(try Wire.answer("refusal-runner-delete-not-found", seq: 2))
-        await compute.revoking?.value
+        await compute.revoke.sending?.value
         #expect(compute.machine?.refusal?.isEmpty == false && compute.machine?.revoking == false && revoked.isEmpty)
         compute.askRevoke()
         try await bench.asked("DELETE /v1/runners/\(ConfigureTests.cloud)").answer(HTTPResponse(status: 204, headers: ["seq": "3"], body: Data()))
-        await compute.revoking?.value
+        await compute.revoke.sending?.value
         #expect(revoked == [ConfigureTests.cloud] && compute.machine?.state == .gone && compute.machine?.refusal == nil)
         #expect(bench.store.foundations.runners?.value?.contains { $0.id == ConfigureTests.cloud } == false)
         bench.pages.show(.compute)
-        #expect(compute.machine == nil && bench.computeAsked.count == 3, "the list shows: no machine's page is drawn")
+        #expect(compute.machine == nil && bench.asked.count == 3, "the list shows: no machine's page is drawn")
         let viewer = try await Bench(admin: false)
         viewer.pages.show(.compute, open: .row(ConfigureTests.cloud))
         try await viewer.answer("GET /v1/runners", "runners")
         await viewer.until { viewer.pages.compute.machine?.state == .shown }
         #expect(viewer.pages.compute.machine?.revocable == false)
         viewer.pages.compute.askRevoke()
-        #expect(viewer.computeAsked.isEmpty && viewer.pages.compute.revoking == nil, "who may not revoke is asked nothing")
+        #expect(viewer.asked.isEmpty && viewer.pages.compute.revoke.sending == nil, "who may not revoke is asked nothing")
     }
 
     /// A form's keys, as the window gives them to Configure's host: the registry's key for a form's primary and Save press it, and
@@ -295,6 +343,9 @@ import Testing
         configure.open(.new)
         shell.settle()
         #expect(shell.currentPlace == .configure(.compute, open: .new) && shell.keyContexts.contains(.form))
+        let keys = configure.keysAsked
+        shell.channels.giveKeys()
+        #expect(configure.keysAsked == keys, "a form shows: its fields hold the keys, however they are given")
         form.draft.name = "studio"
         shell.choose(destination: .home)
         #expect(shell.channels.configureQuestion == nil && !shell.keyContexts.contains(.form), "leaving Configure asks nothing")
@@ -307,7 +358,7 @@ import Testing
         #expect(shell.currentPlace == .configure(.compute, open: .new), "Home, then the form again: places as any")
         shell.goBack(nil)
         let asking = try #require(shell.channels.configureQuestion)
-        #expect(asking.confirm.title == "Discard" && asking.cancel.title == "Keep editing" && asking.confirm.kind == .destructive && asking.cancel.isDefault)
+        #expect(asking.confirm.title == FormWords.discard && asking.cancel.title == FormWords.keepEditing && asking.confirm.kind == .destructive && asking.cancel.isDefault)
         Support.press(asking.cancel)
         #expect(await Support.until { shell.channels.configureQuestion == nil })
         shell.settle()

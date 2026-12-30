@@ -36,4 +36,22 @@ import Testing
         let plain = pasteboard.pasteboardItems?.first?.types ?? []
         #expect(!plain.contains(CredentialCopy.concealed) && !plain.contains(CredentialCopy.transient) && pasteboard.string(forType: .string) == "wss://an.address")
     }
+
+    /// A secret's row draws what it is given to show in the secret's place and offers no selection, so its Copy, which takes the
+    /// secret whole and concealed, is the only way out of it; words that are no secret are drawn whole, may be selected, and are
+    /// copied plain.
+    @Test func aSecretIsDrawnMaskedNeverSelectedAndCopiedWholeConcealed() {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let secret = Kit.SecretRow("Token", value: "sail_run_0000specimen", shown: "sail_••••", pasteboard: pasteboard)
+        #expect(secret.drawn == "sail_••••" && !secret.selects)
+        secret.take()
+        let types = pasteboard.pasteboardItems?.first?.types ?? []
+        #expect(types.contains(CredentialCopy.concealed) && types.contains(CredentialCopy.transient) && pasteboard.string(forType: .string) == "sail_run_0000specimen")
+        let plain = Kit.SecretRow("Address", value: "wss://an.address", pasteboard: pasteboard)
+        #expect(plain.drawn == "wss://an.address" && plain.selects)
+        plain.take()
+        let marks = pasteboard.pasteboardItems?.first?.types ?? []
+        #expect(!marks.contains(CredentialCopy.concealed) && pasteboard.string(forType: .string) == "wss://an.address")
+    }
 }

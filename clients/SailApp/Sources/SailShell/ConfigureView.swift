@@ -54,7 +54,8 @@ struct ConfigureSurface: View {
 
 /// Configure's surface as the window hosts it, and a form's keys where the window gives them (DESIGN-SYSTEM.md section 6a): while a
 /// form shows, the registry's keys for its primary (``KeyAction/submitForm``, ``KeyAction/save``) press it from anywhere on the page,
-/// before the menu bar is asked, and Escape, which a field passes up as a cancel, backs out of it as its Cancel does. Hidden,
+/// before the menu bar is asked, and Escape, which a field passes up as a cancel, backs out of it as its Cancel and its crumb do
+/// (``ConfigureModel/back()``). Hidden,
 /// under a sheet, or while a view outside it holds the keys (the jump field), it takes no key.
 final class ConfigureHost: NSHostingView<ConfigureSurface> {
     private let configure: ConfigureModel
@@ -83,7 +84,7 @@ final class ConfigureHost: NSHostingView<ConfigureSurface> {
 
     override func cancelOperation(_ sender: Any?) {
         guard form != nil else { return super.cancelOperation(sender) }
-        configure.backToList()
+        configure.back()
     }
 }
 
@@ -238,7 +239,7 @@ struct FoundationRowView: View {
 
 extension View {
     /// A page opened over a list holds the keys as it opens and each time it is given them: ↑ and ↓ move the row the keys stand on among
-    /// `ids` (drawn chosen through `keyed`), Return does what that row does, Escape goes back to the list.
+    /// `ids` (drawn chosen through `keyed`), Return does what that row does, Escape goes back (``ConfigureModel/back()``).
     func openedPageKeys(_ configure: ConfigureModel, ids: [String] = [], keyed: Binding<String?> = .constant(nil), open: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
         modifier(OpenedPageKeys(configure: configure, ids: ids, keyed: keyed, open: open))
     }
@@ -266,7 +267,7 @@ private struct OpenedPageKeys: ViewModifier {
                 open(keyed)
                 return .handled
             }
-            .onKeyPress(.escape) { configure.backToList() ? .handled : .ignored }
+            .onKeyPress(.escape) { configure.back() ? .handled : .ignored }
     }
 
     private func step(_ by: Int) -> KeyPress.Result {
@@ -295,7 +296,7 @@ struct EnvironmentsPage: View {
 
     /// A channel's Environment, by its channel.
     static func rows(_ channels: [Channel]) -> [PageRowFacts] {
-        channels.map { PageRowFacts(id: $0.id, title: "# \($0.name)", detail: ChannelPart.environment.said) }
+        channels.map { PageRowFacts(id: $0.id, title: FoundationWords.channel($0.name), detail: ChannelPart.environment.said) }
     }
 }
 

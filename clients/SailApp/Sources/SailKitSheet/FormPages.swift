@@ -85,14 +85,14 @@ struct SecretPage: View {
     var body: some View {
         Stage {
             VStack(alignment: .leading, spacing: Look.Space.l) {
-                Specimen("A secret · read-only well, mono, Copy (concealed on the pasteboard)") {
-                    Kit.SecretRow("Token", value: "sail_run_a0specimen0not0a0real0token000").frame(width: Look.readableWidth)
+                Specimen("A secret · drawn masked, not selectable, Copy takes it whole (concealed on the pasteboard)") {
+                    Kit.SecretRow("Token", value: "sail_run_a0specimen0not0a0real0token000", shown: "sail_" + String(repeating: "•", count: 24)).frame(width: Look.readableWidth)
                 }
-                Specimen("Not a secret · copied as plain words") {
-                    Kit.SecretRow("Address", value: "wss://sail.standardapplied.com/v1/runner/connect", secret: false).frame(width: Look.readableWidth)
+                Specimen("Not a secret · whole, selectable, copied as plain words") {
+                    Kit.SecretRow("Address", value: "wss://sail.standardapplied.com/v1/runner/connect").frame(width: Look.readableWidth)
                 }
                 Specimen("Long words wrap whole") {
-                    Kit.SecretRow("Webhook address", value: "https://sail.standardapplied.com/v1/hooks/routines/00000000-0000-7000-8000-000000000128/triggers/t2", secret: false, helper: "Post to it to wake this agent")
+                    Kit.SecretRow("Webhook address", value: "https://sail.standardapplied.com/v1/hooks/routines/00000000-0000-7000-8000-000000000128/triggers/t2", helper: "Post to it to wake this agent")
                         .frame(width: Look.readableWidth)
                 }
             }
