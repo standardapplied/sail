@@ -451,7 +451,7 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     public let updatedAt: Date?
     /// The person's channels a company skill is attached to by hand (WIRE.md 4zze AH1); nil where the server lists none for it (a
     /// person's own skill, the answer of an attach).
-    public let channels: [SkillChannel]?
+    public internal(set) var channels: [SkillChannel]?
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, autoAttach: Bool, content: String? = nil, version: Int? = nil,

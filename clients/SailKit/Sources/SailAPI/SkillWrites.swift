@@ -132,10 +132,9 @@ public struct SkillChannel: Codable, Equatable, Sendable, Identifiable {
 extension Skill {
     /// This skill attached to `channels` and no others, nothing else of it changed.
     public func attached(to channels: [SkillChannel]?) -> Skill {
-        Skill(
-            id: id, slug: slug, name: name, description: description, autoAttach: autoAttach, content: content, version: version, updatedBy: updatedBy,
-            updatedByName: updatedByName, updatedAt: updatedAt, channels: channels
-        )
+        var attached = self
+        attached.channels = channels
+        return attached
     }
 
     /// Whether a write at `at`, `version` came after one at `otherAt`, `otherVersion`: by its time where both carry one, else by its
