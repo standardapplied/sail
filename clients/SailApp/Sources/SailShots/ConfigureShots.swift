@@ -63,7 +63,7 @@ enum ConfigureShots {
         case .company, .environments: true
         case .agents:
             pages.store?.routines?.value != nil && (open == nil ? pages.agents.panel.state == .listed : pages.agents.agent?.state == .shown && pages.agents.agent?.runs != .reading)
-        case .skills: open == nil ? pages.foundation?.state == .listed : pages.skill?.state == .shown
+        case .skills: open?.id == nil ? pages.foundation?.state == .listed : pages.skill?.state == .shown
         case .connectors: pages.foundation?.state == .listed
         case .compute: pages.foundation?.state == .listed && (open?.id == nil || pages.compute.machine?.state == .shown)
         }
@@ -224,6 +224,7 @@ struct ConfigureDesk: Transport {
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         let route = String(request.route.prefix { $0 != "?" })
         if route == "POST /v1/runners/enroll" { return await enrolment() }
+        if let answer = await SkillShots.answer(request) { return answer }
         guard let body = Self.bodies[route] else { throw .unexpected(route: request.route, status: 404) }
         return HTTPResponse(status: 200, headers: ["seq": "1"], body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
     }

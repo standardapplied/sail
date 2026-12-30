@@ -45,6 +45,8 @@ enum Shots {
         var open: ConfigureOpened?
         /// Where the enrolment's form stands.
         var enroll: ConfigureShots.Enroll?
+        /// Where Skills' pages and forms stand.
+        var skill: SkillShots.Stage?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -113,11 +115,25 @@ enum Shots {
         Scene(name: "configure-enroll-refused", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .refused),
         Scene(name: "configure-enroll-busy", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .busy),
         Scene(name: "configure-enroll-token", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .token),
+        Scene(name: "skills-list", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.list), skill: .list),
+        Scene(name: "skills-skill", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.page), skill: .page),
+        Scene(name: "skills-skill-member", destination: .configure, signedIn: true, page: .skills, open: SkillShots.opened(.page), skill: .page),
+        Scene(name: "skills-version", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.version), skill: .version),
+        Scene(name: "skills-new", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.new), skill: .new),
+        Scene(name: "skills-new-filled", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.filled), skill: .filled),
+        Scene(name: "skills-new-refused", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.refused), skill: .refused),
+        Scene(name: "skills-new-busy", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.busy), skill: .busy),
+        Scene(name: "skills-edit", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.edit), skill: .edit),
+        Scene(name: "skills-edit-preview", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.preview), skill: .preview),
+        Scene(name: "skills-edit-changed", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.changed), skill: .changed),
     ]
 
     /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
-        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
+        SkillShots.begin(scene.skill)
+        let made = await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
+        if let skill = scene.skill { await SkillShots.put(made.1, at: skill) }
+        return made
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on
@@ -326,6 +342,8 @@ enum Shots {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try kit(into: folder)
         try await signIn(into: folder)
+        try SkillShots.asks(into: folder)
+        try await SkillShots.windowed(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))

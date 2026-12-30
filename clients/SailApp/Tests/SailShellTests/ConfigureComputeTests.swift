@@ -139,7 +139,7 @@ import Testing
         configure.choose(.compute)
         try await bench.answer("GET /v1/runners", "runners")
         await bench.until { bench.pages.foundation?.state == .listed }
-        #expect(compute.enrolls && bench.pages.adds(.compute) == "Enroll a machine" && bench.pages.adds(.skills) == nil)
+        #expect(compute.enrolls && bench.pages.adds(.compute) == "Enroll a machine" && bench.pages.adds(.company) == nil)
         configure.open(.new)
         #expect(configure.formShown === form && form.draft.offered == [.mac, .cloud] && form.leaving == nil && !form.busy)
         form.submit()
