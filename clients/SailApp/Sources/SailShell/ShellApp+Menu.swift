@@ -399,13 +399,14 @@ extension ShellApp {
         item.flatMap { ComposerFormat.allCases.indices.contains($0.tag) ? ComposerFormat.allCases[$0.tag] : nil }
     }
 
-    /// Where the keys fire now (``KeyContext``): the window always; Terminals, a thread, the place's sibling views, and what holds
-    /// the keys: an open file, the Files list, a terminal, the composer.
+    /// Where the keys fire now (``KeyContext``): the window always; Terminals, a thread, the place's sibling views, a form of
+    /// Configure, and what holds the keys: an open file, the Files list, a terminal, the composer.
     var keyContexts: Set<KeyContext> {
         var active: Set<KeyContext> = [.everywhere]
         if inTerminals { active.insert(.terminals) }
         if section == .work, shown(window), !channels.pane.isHiddenOrHasHiddenAncestor { active.insert(.thread) }
         if siblings != nil { active.insert(.siblings) }
+        if section == .work, channels.configureChosen, channels.configure.formShown != nil { active.insert(.form) }
         let held = (window.firstResponder as? NSView).map { Array(sequence(first: $0, next: \.superview)) } ?? []
         if held.contains(where: { $0 is FilePane }) { active.insert(.fileOpen) }
         if held.contains(where: { $0 is FilesPanel }) { active.formUnion([.filesList, .list]) }

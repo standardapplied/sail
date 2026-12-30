@@ -134,7 +134,18 @@ package enum ShellIDs {
         "configure.\(page.rawValue).loader"
     }
 
-    /// The page opened over a Configure page's list (an agent's, a skill's), and its crumb back to the list.
+    /// The button at a Configure page's head's end that opens its form for a new thing.
+    package static func configureAdd(_ page: ConfigurePage) -> String {
+        "configure.\(page.rawValue).add"
+    }
+
+    /// A machine's page: a fact's row by its title's place, Revoke, and why the last revoke was refused.
+    package static let configureMachineFacts = "configure.machine.facts", configureRevoke = "configure.machine.revoke", configureRevokeRefusal = "configure.machine.refusal"
+    /// The enrolment's form: its kind, its name; and the page that shows its token once: the token, the address, Done.
+    package static let enrollKind = "configure.enroll.kind", enrollName = "configure.enroll.name"
+    package static let enrollToken = "configure.enroll.token", enrollAddress = "configure.enroll.address"
+
+    /// The page opened over a Configure page's list (an agent's, a skill's, a machine's, a form), and its crumb back to the list.
     package static func configureOpened(_ page: ConfigurePage) -> String {
         "configure.\(page.rawValue).opened"
     }

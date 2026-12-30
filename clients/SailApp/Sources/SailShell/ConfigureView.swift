@@ -1,3 +1,4 @@
+import AppKit
 import SailAPI
 import SailControls
 import SailDesign
@@ -34,8 +35,8 @@ struct ConfigurePanel: View {
     }
 }
 
-/// Configure's main surface: the page chosen, or the row of it opened over its list, each its own view over its own model, in the
-/// look the window is drawn in. What ``ChannelsView`` hosts.
+/// Configure's main surface: the page chosen, or what is opened over its list, each its own view over its own model, in the look the
+/// window is drawn in. What ``ChannelsView`` hosts, in a ``ConfigureHost``.
 struct ConfigureSurface: View {
     let shell: ShellModel
     let configure: ConfigureModel
@@ -51,7 +52,42 @@ struct ConfigureSurface: View {
     }
 }
 
-/// The page of Configure chosen, or the agent's or skill's page opened over its list.
+/// Configure's surface as the window hosts it, and a form's keys where the window gives them (DESIGN-SYSTEM.md section 6a): while a
+/// form shows, the registry's keys for its primary (``KeyAction/submitForm``, ``KeyAction/save``) press it from anywhere on the page,
+/// before the menu bar is asked, and Escape, which a field passes up as a cancel, backs out of it as its Cancel does. Hidden,
+/// under a sheet, or while a view outside it holds the keys (the jump field), it takes no key.
+final class ConfigureHost: NSHostingView<ConfigureSurface> {
+    private let configure: ConfigureModel
+
+    required init(rootView: ConfigureSurface) {
+        configure = rootView.configure
+        super.init(rootView: rootView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    /// The form whose keys these are now.
+    private var form: (any ConfigureForm)? {
+        let elsewhere = (window?.firstResponder as? NSView).map { !$0.isDescendant(of: self) } ?? false
+        return isHiddenOrHasHiddenAncestor || window?.attachedSheet != nil || elsewhere ? nil : configure.formShown
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let form, [KeyAction.submitForm, .save].contains(where: { Keys.chord($0).pressed(by: event) }) else { return super.performKeyEquivalent(with: event) }
+        form.submit()
+        return true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        guard form != nil else { return super.cancelOperation(sender) }
+        configure.backToList()
+    }
+}
+
+/// The page of Configure chosen, or what is opened over its list: an agent's page, a skill's, a machine's, a form.
 package struct ConfigurePageView: View {
     let configure: ConfigureModel
     let shell: ShellModel
@@ -65,23 +101,15 @@ package struct ConfigurePageView: View {
 
     package var body: some View {
         let page = configure.chosen
-        switch page {
-        case .company:
-            CompanyPageView(shell: shell, model: pages.company, people: pages.people)
-        case .agents:
-            if configure.opened != nil {
-                AgentPageView(agents: pages.agents, configure: configure)
-            } else {
-                AgentsPageView(agents: pages.agents, configure: configure)
-            }
-        case .skills, .connectors, .compute:
-            if page == .skills, configure.opened != nil {
-                SkillPageView(pages: pages, configure: configure)
-            } else {
-                FoundationPageView(page: page, pages: pages, configure: configure)
-            }
-        case .environments:
-            EnvironmentsPage(pages: pages)
+        switch (page, configure.opened) {
+        case (.company, _): CompanyPageView(shell: shell, model: pages.company, people: pages.people)
+        case (.agents, .row): AgentPageView(agents: pages.agents, configure: configure)
+        case (.agents, _): AgentsPageView(agents: pages.agents, configure: configure)
+        case (.skills, .row): SkillPageView(pages: pages, configure: configure)
+        case (.compute, .row): MachinePageView(compute: pages.compute, pages: pages, configure: configure)
+        case (.compute, .new): EnrollPageView(enrollment: pages.compute.enrollment, configure: configure)
+        case (.skills, _), (.connectors, _), (.compute, _): FoundationPageView(page: page, pages: pages, configure: configure)
+        case (.environments, _): EnvironmentsPage(pages: pages)
         }
     }
 }
@@ -107,11 +135,12 @@ struct PageKeys: ViewModifier {
     }
 }
 
-/// A page of the company's foundations (``FoundationPage``): Compute, Cloud then Your Macs, each machine with how many of its
-/// sandboxes run and its status in words; Skills, the person's own under Yours then the company's, each opening its page; Connectors,
+/// A page of the company's foundations (``FoundationPage``): Compute, the server, Cloud then Your Macs, each machine with how many
+/// of its sandboxes run and its status in words, each opening its page; Skills, the person's own under Yours then the company's, each opening its page; Connectors,
 /// the company's then its channels', one whose sign-in lapsed saying it needs the person. Its first read draws skeleton rows of its
 /// shape under its title, a failure the server's words with Try again, none at all one notice; one of its two lists unread a quiet
-/// line under the other's rows.
+/// line under the other's rows. At its head's end, where the person may add one, the one button that opens the page's form
+/// (``ConfigurePages/adds(_:)``).
 private struct FoundationPageView: View {
     let page: ConfigurePage
     let pages: ConfigurePages
@@ -124,6 +153,10 @@ private struct FoundationPageView: View {
     var body: some View {
         let drawn = pages.foundation
         PageFrame(page.title) {
+            if let adds = pages.adds(page) {
+                Kit.Button(adds, size: .small) { configure.open(.new) }.accessibilityIdentifier(ShellIDs.configureAdd(page))
+            }
+        } content: {
             switch drawn?.state {
             case .reading?, nil:
                 PageSection(page.title) {
@@ -147,7 +180,7 @@ private struct FoundationPageView: View {
             ForEach(drawn.sections) { section in
                 PageSection(section.title, count: section.count) {
                     ForEach(section.rows) { row in
-                        FoundationRowView(row: row, page: page, keyed: keyed == row.id) { configure.open(row.id) }
+                        FoundationRowView(row: row, page: page, keyed: keyed == row.id) { configure.open(.row(row.id)) }
                     }
                 }
             }
@@ -160,7 +193,7 @@ private struct FoundationPageView: View {
                     .accessibilityIdentifier(ShellIDs.configureNote(page))
             }
         }
-        .modifier(PageKeys(ids: opens, asked: configure.pageKeysAsked, open: { configure.open($0) }, leave: configure.giveListKeys, keyed: $keyed))
+        .modifier(PageKeys(ids: opens, asked: configure.pageKeysAsked, open: { configure.open(.row($0)) }, leave: configure.giveListKeys, keyed: $keyed))
     }
 
     /// A page's list being read: three of its rows under its title.

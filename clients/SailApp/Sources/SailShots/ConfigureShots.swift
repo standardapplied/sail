@@ -7,15 +7,23 @@ import SailShell
 /// Configure's pages drawn from a store over the shots' own control plane (``ConfigureDesk``), as the app draws them: the person an
 /// admin of Standard Applied with a day's spend against its cap, two channels; five company agents (one that needs the person's
 /// sign-in, one working at its desk, one paused after failed runs, one on a schedule, one idle) and two coding agents; the scheduled
-/// one's routine with two triggers and its runs; Cloud servers and a Mac; skills of the company's and the person's own; connectors of
-/// the company's, one whose sign-in lapsed, and a channel's.
+/// one's routine with two triggers and its runs; the server itself, Cloud servers and a Mac; skills of the company's and the person's
+/// own; connectors of the company's, one whose sign-in lapsed, and a channel's. An enrolment of a machine is answered as its shot
+/// asks (``Enroll``).
 @MainActor
 enum ConfigureShots {
-    /// The agent whose page the agent's shots open, and the skill.
-    static let chief = "a1", skill = "s1"
+    /// The agent whose page the agent's shots open, the skill, and the machine.
+    static let chief = "a1", skill = "s1", machine = "n2"
 
-    /// The store, started, once what `page` draws is read; the pages over it showing `page` with `open` opened.
-    static func pages(_ page: ConfigurePage, open: String?, admin: Bool) async -> (ConfigureModel, ConfigurePages) {
+    /// Where the enrolment's form stands in a shot: as it opens, a name typed, the server's refusal over it, its write under way,
+    /// and the machine's token shown once.
+    enum Enroll {
+        case empty, filled, refused, busy, token
+    }
+
+    /// The store, started, once what `page` draws is read; the pages over it showing `page` with `open` opened, the enrolment's
+    /// form where `enroll` puts it.
+    static func pages(_ page: ConfigurePage, open: ConfigureOpened?, admin: Bool, enroll: Enroll? = nil) async -> (ConfigureModel, ConfigurePages) {
         let defaults = UserDefaults(suiteName: "sail.shots.configure") ?? .standard
         defaults.removePersistentDomain(forName: "sail.shots.configure")
         let configure = ConfigureModel(defaults: defaults)
@@ -25,8 +33,8 @@ enum ConfigureShots {
         pages.now = { ConfigureDesk.now }
         pages.agents.now = { ConfigureDesk.now }
         let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read), .known(.write)]
-        pages.agents.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .member), capabilities: capabilities)) }
-        let store = SessionStore(client: SailClient(transport: ConfigureDesk(), token: "shots"))
+        pages.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .member), capabilities: capabilities)) }
+        let store = SessionStore(client: SailClient(transport: ConfigureDesk(enroll: enroll), token: "shots"))
         store.onChange = { [weak pages] changed in pages?.told(changed) }
         store.start()
         await until { store.me != nil }
@@ -34,17 +42,30 @@ enum ConfigureShots {
         pages.show(page, open: open)
         await until { drawn(page, open: open, pages) }
         await pages.people.reading?.value
+        if let enroll { await put(pages.compute.enrollment, at: enroll) }
         return (configure, pages)
     }
 
+    /// The enrolment's form put where `enroll` says, through what the person would do: a kind chosen and a name typed, then Enroll.
+    static func put(_ enrollment: RunnerEnrollment, at enroll: Enroll) async {
+        guard enroll != .empty else { return }
+        enrollment.draft.kind = .cloud
+        enrollment.draft.name = "hetzner-3"
+        guard enroll != .filled else { return }
+        enrollment.submit()
+        if enroll == .busy { return await until { enrollment.busy } }
+        await enrollment.sending?.value
+    }
+
     /// Whether what `page` draws is read whole.
-    static func drawn(_ page: ConfigurePage, open: String?, _ pages: ConfigurePages) -> Bool {
+    static func drawn(_ page: ConfigurePage, open: ConfigureOpened?, _ pages: ConfigurePages) -> Bool {
         switch page {
         case .company, .environments: true
         case .agents:
             pages.store?.routines?.value != nil && (open == nil ? pages.agents.panel.state == .listed : pages.agents.agent?.state == .shown && pages.agents.agent?.runs != .reading)
         case .skills: open == nil ? pages.foundation?.state == .listed : pages.skill?.state == .shown
-        case .connectors, .compute: pages.foundation?.state == .listed
+        case .connectors: pages.foundation?.state == .listed
+        case .compute: pages.foundation?.state == .listed && (open?.id == nil || pages.compute.machine?.state == .shown)
         }
     }
 
@@ -56,8 +77,22 @@ enum ConfigureShots {
     }
 }
 
-/// What the shots' control plane answers Configure's reads with, its stream open and silent.
+/// What the shots' control plane answers Configure's reads with, its stream open and silent; and an enrolment as `enroll` says: the
+/// machine made with a token no server ever gave, a refusal, or no answer while the shot is drawn.
 struct ConfigureDesk: Transport {
+    var enroll: ConfigureShots.Enroll?
+
+    /// What an enrolment is answered with: the machine and its token, shown once.
+    static var enrolled: [String: Any] { [
+        "schema_version": 1, "runner_token": "sail_run_shown0once0in0this0shot0only0", "connect_url": "wss://sail.standardapplied.com/v1/runner/connect",
+        "runner": ["id": "n4", "name": "hetzner-3", "kind": "cloud_incus", "status": "offline", "active_computers": 0, "max_computers": 16],
+    ] }
+
+    /// The server's refusal of an enrolment.
+    static var refused: [String: Any] { [
+        "schema_version": 1, "error": ["code": "conflict", "message": "A machine named hetzner-3 is enrolled already. Choose another name.", "field_errors": [] as [Any]],
+    ] }
+
     static let now = (try? Date("2026-12-30T00:00:00Z", strategy: .iso8601)) ?? Date()
 
     static func at(_ seconds: Double) -> String {
@@ -149,9 +184,16 @@ struct ConfigureDesk: Transport {
         "GET /v1/runners": [
             "schema_version": 1,
             "runners": [
+                ["id": "local", "name": "This server", "kind": "local_incus", "status": "online", "local": true, "active_computers": 2, "max_computers": 8, "os": "linux", "arch": "amd64"],
                 ["id": "n1", "name": "cloud-1", "kind": "cloud_incus", "status": "online", "active_computers": 3, "max_computers": 16, "os": "linux", "arch": "amd64"],
-                ["id": "n2", "name": "hetzner-2", "kind": "cloud_incus", "status": "draining", "active_computers": 1, "max_computers": 8, "os": "linux", "arch": "amd64"],
-                ["id": "n3", "name": "Uday's MacBook Pro", "kind": "personal_mac", "status": "online", "active_computers": 1, "max_computers": 2, "os": "macOS", "arch": "arm64"],
+                [
+                    "id": "n2", "name": "hetzner-2", "kind": "cloud_incus", "status": "draining", "active_computers": 1, "max_computers": 8, "os": "linux", "arch": "amd64",
+                    "last_seen": at(-95),
+                ],
+                [
+                    "id": "n3", "name": "Uday's MacBook Pro", "kind": "personal_mac", "status": "online", "active_computers": 1, "max_computers": 2, "os": "macOS", "arch": "arm64",
+                    "owner_id": "p3",
+                ],
             ],
         ],
         "GET /v1/skills": [
@@ -181,8 +223,17 @@ struct ConfigureDesk: Transport {
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         let route = String(request.route.prefix { $0 != "?" })
+        if route == "POST /v1/runners/enroll" { return await enrolment() }
         guard let body = Self.bodies[route] else { throw .unexpected(route: request.route, status: 404) }
         return HTTPResponse(status: 200, headers: ["seq": "1"], body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+    }
+
+    /// An enrolment answered as the shot asks; one whose write is under way is never answered.
+    private func enrolment() async -> HTTPResponse {
+        if enroll == .busy { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }
+        let refused = enroll == .refused
+        let body = try? JSONSerialization.data(withJSONObject: refused ? Self.refused : Self.enrolled)
+        return HTTPResponse(status: refused ? 409 : 201, headers: ["seq": "2"], body: body ?? Data())
     }
 
     func open(_: HTTPRequest) async throws(SailError) -> HTTPStream {

@@ -28,6 +28,8 @@ import Testing
         private let changes = WaitQueue<Int>()
         /// What the agents' pages asked, and the answer they are given.
         var asked: [ConfigureAgents.Question] = []
+        /// What Compute asked first.
+        var computeAsked: [ConfigureAsk] = []
         var confirms = true
         /// Answers held, not given, while the test answers them itself.
         var holdsAnswers = false
@@ -41,7 +43,13 @@ import Testing
                 self?.changes.put(0)
             }
             let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read)]
-            pages.agents.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .viewer), capabilities: capabilities)) }
+            pages.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .viewer), capabilities: capabilities)) }
+            pages.compute.asks = { [weak self] ask, answer in
+                guard let self else { return false }
+                computeAsked.append(ask)
+                answer(confirms)
+                return true
+            }
             pages.agents.asks = { [weak self] question, answer in
                 guard let self else { return false }
                 asked.append(question)
@@ -88,7 +96,8 @@ import Testing
     }
 
     /// Company at first, the pages in the phone's order; a page chosen is told and kept, a model made again opens on it, a page no
-    /// longer listed is Company; a row of Agents or Skills opens over the list and goes back to it, a row of another page opens nothing.
+    /// longer listed is Company; a row of Agents, Skills or Compute opens over the list and goes back to it, as Compute's form for a
+    /// new machine does; a page opens nothing it has no page for.
     @Test func thePageChosenIsKeptAndARowOpensOverItsList() {
         let defaults = Support.defaults()
         let model = ConfigureModel(defaults: defaults)
@@ -101,21 +110,28 @@ import Testing
         model.choose(.skills)
         model.show(.compute)
         #expect(model.chosen == .compute && told == [.skills] && ConfigureModel(defaults: defaults).chosen == .compute)
-        model.open("n1")
-        #expect(model.opened == nil && told == [.skills], "a machine opens nothing")
+        model.open(.edit("n1"))
+        #expect(model.opened == nil && told == [.skills], "a machine has no form that edits it")
+        model.open(.new)
+        #expect(model.opened == .new && told == [.skills, .compute], "Compute's form for a new machine opens over its list")
+        model.open(.row("n1"))
+        #expect(model.opened == .row("n1") && ConfigureOpened.row("n1").id == "n1" && ConfigureOpened.new.id == nil)
+        model.show(.connectors, open: .new)
+        #expect(model.chosen == .connectors && model.opened == nil, "Connectors opens nothing yet")
+        model.show(.compute)
         defaults.set("routines", forKey: ConfigureModel.pageKey)
         #expect(ConfigureModel(defaults: defaults).chosen == .company, "a page no longer listed is Company")
-        model.show(.agents, open: "a1")
-        #expect(model.chosen == .agents && model.opened == "a1")
-        model.show(.company, open: "a1")
+        model.show(.agents, open: .row("a1"))
+        #expect(model.chosen == .agents && model.opened == .row("a1"))
+        model.show(.company, open: .row("a1"))
         #expect(model.opened == nil, "Company opens no row")
         model.choose(.agents)
-        model.open("a2")
-        #expect(model.opened == "a2" && told.last == .agents)
+        model.open(.row("a2"))
+        #expect(model.opened == .row("a2") && told.last == .agents)
         let asked = model.pageKeysAsked
         #expect(model.backToList() && model.opened == nil && model.pageKeysAsked == asked + 1 && !model.backToList())
         model.choose(.agents)
-        model.open("a2")
+        model.open(.row("a2"))
         model.choose(.agents)
         #expect(model.opened == nil, "choosing the page in the side panel shows its list")
         model.takeKeys()
@@ -208,7 +224,7 @@ import Testing
     }
 
     /// Compute holds the store's runners while it shows, drawn by the kit's page: Cloud then Your Macs, each with how many of its
-    /// sandboxes run and its status in words; another page shown lets them go; Configure left holds nothing and draws no page.
+    /// sandboxes run and its status in words, each opening its page; another page shown lets them go; Configure left holds nothing and draws no page.
     @Test func computeIsTheKitsPageHeldWhileItShows() async throws {
         let bench = try await Bench()
         bench.pages.show(.compute)
@@ -217,7 +233,9 @@ import Testing
         let page = try #require(bench.pages.foundation)
         #expect(page.sections.map(\.title) == ["Cloud", "Your Macs"])
         #expect(page.sections.first?.rows.first?.detail == "0 of 16 sandboxes running" && page.sections.first?.rows.first?.note == "Offline")
-        #expect(page == FoundationPage.compute(bench.store.foundations.runners), "the Mac draws what the phone draws")
+        #expect(page == FoundationPage.compute(bench.store.foundations.runners, opens: true), "the Mac draws what the phone draws")
+        let opens = page.sections.flatMap(\.rows).map(\.opens)
+        #expect(!opens.contains(false))
         bench.pages.show(nil)
         #expect(bench.pages.foundation == nil && bench.pages.shown == nil)
         bench.pages.told(.runners)
@@ -238,11 +256,11 @@ import Testing
         let skills = try #require(bench.pages.foundation)
         #expect(skills.sections.map(\.title) == ["Yours", "Company"] && skills.sections.flatMap(\.rows).allSatisfy(\.opens))
         let id = "00000000-0000-7000-8000-000000000057"
-        bench.pages.show(.skills, open: id)
+        bench.pages.show(.skills, open: .row(id))
         let page = try #require(bench.pages.skill)
         #expect(page.state == .shown && page.name == "Release Notes" && page.auto && page.content?.hasPrefix("# Release Notes") == true)
-        #expect(bench.pages.title(of: .skills, open: id) == "Release Notes" && bench.pages.title(of: .skills, open: "gone") == nil)
-        bench.pages.show(.skills, open: "gone")
+        #expect(bench.pages.title(of: .skills, open: .row(id)) == "Release Notes" && bench.pages.title(of: .skills, open: .row("gone")) == nil)
+        bench.pages.show(.skills, open: .row("gone"))
         #expect(bench.pages.skill?.state == .gone)
         bench.pages.show(.connectors)
         #expect(bench.pages.skill == nil)
@@ -260,7 +278,7 @@ import Testing
         #expect(FoundationRowView.accessory(lapsed) == .needsYou("Needs you") && lapsed.detail == "Google Workspace · Its sign-in ended")
         let stripe = try #require(company.rows.first { $0.id != "k9" })
         #expect(FoundationRowView.accessory(stripe) == .none)
-        #expect(bench.pages.title(of: .connectors, open: "k9") == nil)
+        #expect(bench.pages.title(of: .connectors, open: .row("k9")) == nil)
     }
 
     /// A page whose list could not be read says so in the server's words; Try again reads it again through the store.
@@ -297,8 +315,8 @@ import Testing
         #expect(panel.pausesAll && bench.pages.agents.company.running?.hold.act == .pauseAll)
         let spend = try #require(bench.pages.agents.company.spend)
         #expect(spend.said.contains("3.42") && spend.share != nil)
-        #expect(bench.pages.title(of: .agents, open: Self.chief) == "Chief of Staff")
-        bench.pages.show(.agents, open: Self.chief)
+        #expect(bench.pages.title(of: .agents, open: .row(Self.chief)) == "Chief of Staff")
+        bench.pages.show(.agents, open: .row(Self.chief))
         let runs = try await bench.asked("GET /v1/routines/\(Self.chief)/runs?limit=20")
         runs.answer(try Wire.answer("routine-runs-quiet", seq: 2))
         await bench.until { if case .listed? = bench.pages.agents.agent?.runs { true } else { false } }
@@ -316,7 +334,7 @@ import Testing
     /// when confirmed; Pause and Resume at once; Pause all agents asked first, Resume all at once; a refusal said in the server's words.
     @Test func theAgentsWritesAreAskedFirstWhereTheyCostOrHold() async throws {
         let bench = try await Bench()
-        bench.pages.show(.agents, open: Self.chief)
+        bench.pages.show(.agents, open: .row(Self.chief))
         try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
         try await bench.answer("GET /v1/routines/\(Self.chief)/runs?limit=20", "routine-runs-quiet") { body in
@@ -368,7 +386,7 @@ import Testing
     /// What is confirmed goes only to the store it was asked of: another person signed in before the answer sends nothing.
     @Test func aConfirmAfterAnotherSignInSendsNothing() async throws {
         let bench = try await Bench()
-        bench.pages.show(.agents, open: Self.chief)
+        bench.pages.show(.agents, open: .row(Self.chief))
         try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
         await bench.until { bench.pages.agents.agent?.acts == [.runNow, .pause] }
@@ -386,11 +404,11 @@ import Testing
     @Test func anotherStoreAndAnotherAgentGiveBackWhatTheLastHeld() async throws {
         let bench = try await Bench()
         let deal = "00000000-0000-7000-8000-000000000130"
-        bench.pages.show(.agents, open: Self.chief)
+        bench.pages.show(.agents, open: .row(Self.chief))
         try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
         let first = try await bench.asked("GET /v1/routines/\(Self.chief)/runs?limit=20")
-        bench.pages.show(.agents, open: deal)
+        bench.pages.show(.agents, open: .row(deal))
         #expect(bench.store.routineRuns[Self.chief] == nil && bench.store.routineRuns[deal] != nil)
         first.answer(try Wire.answer("routine-runs-quiet", seq: 2))
         try await bench.answer("GET /v1/routines/\(deal)/runs?limit=20", "routine-runs-quiet")
@@ -417,7 +435,7 @@ import Testing
     /// no desk drawn changed; a change of the agents draws again.
     @Test func aViewerIsOfferedNothingAndOnlyWhatChangedDrawsAgain() async throws {
         let bench = try await Bench(admin: false)
-        bench.pages.show(.agents, open: Self.chief)
+        bench.pages.show(.agents, open: .row(Self.chief))
         try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
         try await bench.answer("GET /v1/routines", "routines-with-triggers-and-spend")
         await bench.until { bench.pages.agents.agent?.state == .shown }
@@ -458,9 +476,10 @@ import Testing
         shell.settle()
         shell.channels.configure.choose(.agents)
         shell.settle()
-        shell.channels.configure.open("a1")
-        #expect(shell.currentPlace == .configure(.agents, open: "a1") && pages.agents.page == "a1")
-        #expect(shell.words(of: .configure(.agents, open: "a1")) == ["Configure", "Agents"], "an agent not held is not named")
+        shell.channels.configure.open(.row("a1"))
+        #expect(shell.currentPlace == .configure(.agents, open: .row("a1")) && pages.agents.page == "a1")
+        #expect(shell.words(of: .configure(.agents, open: .row("a1"))) == ["Configure", "Agents"], "an agent not held is not named")
+        #expect(shell.words(of: .configure(.compute, open: .new)) == ["Configure", "Compute", "Enroll a machine"], "a form is named by what it does")
         shell.settle()
         shell.goBack(nil)
         #expect(shell.currentPlace == .configure(.agents) && shell.channels.configure.opened == nil)
@@ -488,16 +507,16 @@ import Testing
         shell.settle()
         shell.choose(destination: .configure)
         configure.choose(.agents)
-        configure.open("a1")
-        #expect(pages.shown?.page == .agents && pages.shown?.open == "a1" && pages.agents.shows)
+        configure.open(.row("a1"))
+        #expect(pages.shown?.page == .agents && pages.shown?.open == .row("a1") && pages.agents.shows)
         shell.channels.away(true)
         #expect(pages.shown == nil && !pages.agents.shows, "the window away holds nothing")
         shell.channels.away(false)
-        #expect(pages.shown?.page == .agents && pages.shown?.open == "a1" && pages.agents.page == "a1", "back, it holds again")
+        #expect(pages.shown?.page == .agents && pages.shown?.open == .row("a1") && pages.agents.page == "a1", "back, it holds again")
         shell.show(WindowPlace.account)
         #expect(pages.shown == nil && !pages.agents.shows, "the Account page in the card holds nothing")
         shell.showWork()
-        #expect(pages.shown?.open == "a1" && pages.agents.shows, "Configure seen again holds again")
+        #expect(pages.shown?.open == .row("a1") && pages.agents.shows, "Configure seen again holds again")
         shell.channels.store = SessionStore(client: SailClient(transport: StreamDesk(), token: "another"))
         #expect(configure.opened == nil && pages.shown?.page == .agents && pages.shown?.open == nil, "another store shows the list, not the last one's agent")
     }

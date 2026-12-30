@@ -17,6 +17,13 @@ public extension KeyChord {
     var listKey: String {
         key.lowercased()
     }
+
+    /// Whether `event` is this chord pressed: its key, whatever the case ⇧ gives it, with exactly its modifiers.
+    @MainActor
+    func pressed(by event: NSEvent) -> Bool {
+        event.type == .keyDown && event.charactersIgnoringModifiers?.lowercased() == listKey
+            && event.modifierFlags.intersection([.command, .option, .shift, .control]) == flags
+    }
 }
 
 extension SystemMenu {

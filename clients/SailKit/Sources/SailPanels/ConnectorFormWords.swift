@@ -51,6 +51,11 @@ public enum ConnectorWords {
     public static let tokenUseNoAddress = "On that machine, connect it with sail runner connect, giving it this token."
     public static let token = "Token", connectAddress = "Address", done = "Done"
     public static let enrolled = "Machine enrolled"
+    /// Leaving the page that shows a machine's token before Done: it is shown once, so it is asked first.
+    public static let tokenLeave = FormLeaving(
+        title: "Leave without the token?", said: "Sail shows it once. Without it this machine cannot connect: revoke it and enroll it again.",
+        leave: "Leave", stay: "Stay"
+    )
 
     /// Someone else changed what the person changed too, as a skill's and an agent's say it: "ada changed this connector."; "Someone
     /// changed this connector." where the server names nobody.

@@ -67,6 +67,8 @@ public enum KeyContext: String, CaseIterable, Sendable {
     case composer
     /// A sheet is up.
     case sheet
+    /// A form shows as a page (Configure's: a thing made or edited).
+    case form
 }
 
 /// What a shortcut does: one case an action, the terminals' picks by their place in the list.
@@ -83,6 +85,8 @@ public enum KeyAction: Hashable, Sendable {
     case save, preview
     case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
+    /// A form's one primary pressed from anywhere on its page; ``save`` presses it too.
+    case submitForm
     /// The composer's formatting (section 5, Composer): the words selected, or typed from here on, made strong, stressed, struck,
     /// a link or code; the lines selected made a numbered or a bulleted list, a quote or a code block, and back.
     case bold, italic, strikethrough, link, numberedList, bulletedList, quote, code, codeBlock
@@ -158,7 +162,7 @@ public enum Keys {
         bound(.paste, "Paste", KeyChord("v")),
         bound(.selectAll, "Select All", KeyChord("a")),
         bound(.find, "Find…", KeyChord("f"), .fileOpen),
-        bound(.save, "Save", KeyChord("s"), .fileOpen),
+        bound(.save, "Save", KeyChord("s"), .fileOpen, .form),
         bound(.preview, "Show Preview", KeyChord("P", shift: true), .fileOpen),
         bound(.newFile, "New File", KeyChord("n", option: true), .filesList),
         bound(.newFolder, "New Folder", KeyChord("N", shift: true), .filesList),
@@ -169,6 +173,7 @@ public enum Keys {
         bound(.stop, "Stop", KeyChord("."), .composer),
         bound(.send, "Send", KeyChord("\r", command: false), .composer),
         bound(.confirm, "Confirm", KeyChord("\r", command: false), .sheet),
+        bound(.submitForm, "Submit", KeyChord("\r"), .form),
         bound(.bold, "Bold", KeyChord("b"), .composer),
         bound(.italic, "Italic", KeyChord("i"), .composer),
         bound(.strikethrough, "Strikethrough", KeyChord("X", shift: true), .composer),

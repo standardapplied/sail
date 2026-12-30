@@ -266,7 +266,7 @@ public final class ChannelsView: NSView {
         configure = ConfigureModel(defaults: defaults)
         configurePages = ConfigurePages(company: CompanyPageModel(server: company))
         configurePages.labels = mono
-        let configuring = NSHostingView(rootView: ConfigureSurface(shell: shell, configure: configure, pages: configurePages, mono: MonoFaces(mono)))
+        let configuring = ConfigureHost(rootView: ConfigureSurface(shell: shell, configure: configure, pages: configurePages, mono: MonoFaces(mono)))
         configuring.sizingOptions = []
         configurePane = configuring
         self.terminals = terminals
@@ -310,7 +310,17 @@ public final class ChannelsView: NSView {
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         configurePages.agents.onThread = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
-        configurePages.agents.asks = { [weak self] question, answer in self?.ask(question, answer) ?? false }
+        configurePages.agents.asks = { [weak self] question, answer in
+            self?.ask(ConfigureAsk(title: question.title, body: question.body, confirm: question.confirm), answer) ?? false
+        }
+        configurePages.compute.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configurePages.compute.onRevoked = { [weak self] id in
+            guard let configure = self?.configure, configure.chosen == .compute, configure.opened == .row(id) else { return }
+            configure.backToList()
+        }
+        configurePages.compute.enrollment.onDone = { [weak self] in self?.configure.finish() }
+        configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configure.form = { [weak self] page, opened in self?.configurePages.form(of: page, opened) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
         inboxPanel.onList = { [weak self] in self?.sayInbox() }
         inboxPanel.now = { [weak self] in self?.now() ?? Date() }
@@ -897,13 +907,14 @@ public final class ChannelsView: NSView {
         }
     }
 
-    /// Configure chosen, on the rail, by View ▸ Show Configure, the jump field, Back or Forward: the page `page` with its row `open`
-    /// opened over its list, else the page chosen last, shown across the main surface in place of the channel as it was left, the
-    /// thread kept behind as the inbox keeps it, and held while it shows; its list given the keys, but where the company's name is
-    /// being typed, whose field holds them.
-    package func showConfigure(_ page: ConfigurePage? = nil, open: String? = nil) {
+    /// Configure chosen, on the rail, by View ▸ Show Configure, the jump field, Back or Forward: the page `page` with `open` opened
+    /// over its list, else the page chosen last with what was open over it (a form as it was left), shown across the main surface
+    /// in place of the channel as it was left, the thread kept behind as the inbox keeps it, and held while it shows; its list given
+    /// the keys, but where the company's name is being typed, whose field holds them, or a form shows, whose fields do. A form of
+    /// Configure kept by its question (``ConfigureModel``) shows as it was, and `kept` is told.
+    package func showConfigure(_ page: ConfigurePage? = nil, open: ConfigureOpened? = nil, otherwise kept: @escaping @MainActor () -> Void = {}) {
         guard !signedOut else { return }
-        if let page { configure.show(page, open: open) }
+        if let page { configure.show(page, open: open, otherwise: kept) }
         if !configureChosen {
             made = nil
             destination = .configure
@@ -911,7 +922,7 @@ public final class ChannelsView: NSView {
             drawPanels()
         }
         holdConfigure()
-        if !configurePages.company.renaming { configure.takeKeys() }
+        if !configurePages.company.renaming, configure.formShown == nil { configure.takeKeys() }
         placed()
     }
 
@@ -1004,11 +1015,17 @@ public final class ChannelsView: NSView {
         giveKeys()
     }
 
-    /// A write of Configure ▸ Agents asked first, on a sheet over the window: its question, what it costs or holds, its confirm the
-    /// primary and Cancel; one at a time, none while another sheet is up.
-    private func ask(_ question: ConfigureAgents.Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool {
+    /// What Configure asks first, on a sheet over the window (``ConfigureAsk``): a write that costs or holds, its confirm the primary;
+    /// leaving a form with something to lose, its confirm a destructive never filled; a thing destroyed, its confirm the destructive
+    /// primary, Cancel taking Return. One at a time, none while another sheet is up.
+    private func ask(_ ask: ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool {
         guard let window, window.attachedSheet == nil, configureQuestion == nil else { return false }
-        let sheet = Sheet(title: question.title, body: question.body, confirm: question.confirm, kind: .primary, look: look, titleFont: titleFont)
+        let kind: ButtonKind = switch ask.weight {
+        case .plain: .primary
+        case .discards: .destructive
+        case .destroys: .destructivePrimary
+        }
+        let sheet = Sheet(title: ask.title, body: ask.body, confirm: ask.confirm, cancel: ask.cancel, kind: kind, look: look, titleFont: titleFont)
         configureQuestion = sheet
         sheet.ask(on: window) { [weak self] confirmed in
             self?.configureQuestion = nil

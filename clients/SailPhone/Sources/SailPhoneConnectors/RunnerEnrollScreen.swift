@@ -35,7 +35,7 @@ struct RunnerEnrollScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 if offersKinds { kinds }
                 TouchCardGroup(ruleInset: TouchCard.lead) {
-                    FormField(label: ConnectorWords.name, text: $draft.name, prompt: draft.kind == .cloud ? "cloud-eu-2" : "Studio MacBook", id: "enroll-name")
+                    FormField(label: ConnectorWords.name, text: $draft.name, prompt: RunnerEnrollDraft.namePrompt(draft.kind), id: "enroll-name")
                 }
                 .onPage(top: offersKinds ? Look.Space.xl : Look.Space.s)
                 if draft.offered.count == 1 { PageNote(words: RunnerEnrollDraft.said(draft.kind)) }

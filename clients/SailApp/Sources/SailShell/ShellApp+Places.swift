@@ -260,7 +260,7 @@ extension ShellApp {
             channels.openTerminal(session)
         case let .configure(page, open):
             showWork()
-            channels.showConfigure(page, open: open)
+            channels.showConfigure(page, open: open, otherwise: kept)
         case .account:
             show(.account)
         }

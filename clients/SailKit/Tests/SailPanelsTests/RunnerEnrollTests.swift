@@ -34,6 +34,9 @@ private let bob = "fde_00000000000000000000000000000002"
         #expect(RunnerEnrollDraft.title(.cloud) == "A cloud server" && RunnerEnrollDraft.title(.mac) == "A Mac")
         #expect(RunnerEnrollDraft.said(.mac) == ConnectorWords.enrollMacSaid && RunnerEnrollDraft.said(.cloud) == ConnectorWords.enrollCloudSaid)
         #expect(RunnerEnrollDraft.said(.local) == "This server" && RunnerEnrollDraft.title(.local) == "This server")
+        #expect(RunnerEnrollDraft.namePrompt(.cloud) != RunnerEnrollDraft.namePrompt(.mac), "a name of the kind's own sort")
+        #expect(FormLeaving.unsaved == FormLeaving(title: FormWords.leave, said: FormWords.leaveSaid, leave: FormWords.discard, stay: FormWords.keepEditing))
+        #expect(ConnectorWords.tokenLeave != .unsaved, "leaving a token shown once is asked in its own words")
     }
 
     @Test func anEnrolmentSendsItsNameAndKindAndHandsTheTokenToItsSheetAlone() throws {

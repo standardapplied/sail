@@ -12,7 +12,7 @@ import SwiftUI
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
 /// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and an
-/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute, in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
+/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -41,8 +41,10 @@ enum Shots {
         var empty = false
         var admin = false
         var page: ConfigurePage?
-        /// The row of the page opened over its list: an agent's page, a skill's.
-        var open: String?
+        /// What is opened over the page's list: an agent's page, a skill's, a machine's, the form that enrolls one.
+        var open: ConfigureOpened?
+        /// Where the enrolment's form stands.
+        var enroll: ConfigureShots.Enroll?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -96,17 +98,26 @@ enum Shots {
         Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
         Scene(name: "configure-company-member", destination: .configure, signedIn: true, page: .company),
         Scene(name: "configure-agents", destination: .configure, signedIn: true, admin: true, page: .agents),
-        Scene(name: "configure-agent", destination: .configure, signedIn: true, admin: true, page: .agents, open: ConfigureShots.chief),
+        Scene(name: "configure-agent", destination: .configure, signedIn: true, admin: true, page: .agents, open: .row(ConfigureShots.chief)),
         Scene(name: "configure-skills", destination: .configure, signedIn: true, page: .skills),
-        Scene(name: "configure-skill", destination: .configure, signedIn: true, page: .skills, open: ConfigureShots.skill),
+        Scene(name: "configure-skill", destination: .configure, signedIn: true, page: .skills, open: .row(ConfigureShots.skill)),
         Scene(name: "configure-connectors", destination: .configure, signedIn: true, page: .connectors),
         Scene(name: "configure-environments", destination: .configure, signedIn: true, page: .environments),
-        Scene(name: "configure-compute", destination: .configure, signedIn: true, page: .compute),
+        Scene(name: "configure-compute", destination: .configure, signedIn: true, admin: true, page: .compute),
+        Scene(name: "configure-compute-member", destination: .configure, signedIn: true, page: .compute),
+        Scene(name: "configure-machine", destination: .configure, signedIn: true, admin: true, page: .compute, open: .row(ConfigureShots.machine)),
+        Scene(name: "configure-machine-server", destination: .configure, signedIn: true, admin: true, page: .compute, open: .row("local")),
+        Scene(name: "configure-enroll", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .empty),
+        Scene(name: "configure-enroll-member", destination: .configure, signedIn: true, page: .compute, open: .new, enroll: .empty),
+        Scene(name: "configure-enroll-filled", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .filled),
+        Scene(name: "configure-enroll-refused", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .refused),
+        Scene(name: "configure-enroll-busy", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .busy),
+        Scene(name: "configure-enroll-token", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .token),
     ]
 
     /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
-        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin)
+        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on

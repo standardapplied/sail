@@ -46,16 +46,80 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         }
     }
 
-    /// A row of it opens a page of its own over its list: an agent's, a skill's.
-    package var opens: Bool {
-        self == .agents || self == .skills
+    /// What of it opens as a page over its list: an agent's page, a skill's, a machine's, and the form that enrolls a machine.
+    package func opens(_ opened: ConfigureOpened) -> Bool {
+        switch (self, opened) {
+        case (.agents, .row), (.skills, .row), (.compute, .row), (.compute, .new): true
+        default: false
+        }
     }
 }
 
+/// What is opened over a Configure page's list, as a page of its own with its list as its crumb: a row's page, the form that makes a
+/// new thing of the page's kind, or the form that edits a row.
+package enum ConfigureOpened: Hashable, Sendable {
+    case row(String)
+    case new
+    case edit(String)
+
+    /// The row it is about, by its id; none for a new thing.
+    package var id: String? {
+        switch self {
+        case let .row(id), let .edit(id): id
+        case .new: nil
+        }
+    }
+}
+
+/// A question Configure asks on a sheet before something that costs, holds, discards or destroys: its title, what it means, its
+/// confirm's words and Cancel's, and whether its purpose is to destroy (then its confirm is the destructive primary and Cancel takes
+/// Return) or its confirm discards what was typed (a destructive that is never filled).
+package struct ConfigureAsk: Equatable, Sendable {
+    package enum Weight: Equatable, Sendable {
+        case plain, discards, destroys
+    }
+
+    package let title: String
+    package let body: String
+    package let confirm: String
+    package let cancel: String
+    package let weight: Weight
+
+    package init(title: String, body: String, confirm: String, cancel: String = FormWords.cancel, weight: Weight = .plain) {
+        self.title = title
+        self.body = body
+        self.confirm = confirm
+        self.cancel = cancel
+        self.weight = weight
+    }
+
+    /// Leaving a form, or a page that shows something once, with `leaving` to lose.
+    package init(_ leaving: FormLeaving) {
+        self.init(title: leaving.title, body: leaving.said, confirm: leaving.leave, cancel: leaving.stay, weight: .discards)
+    }
+}
+
+/// A form of Configure as its page's keys and the guard on leaving it see it, whatever it makes or edits: an agent's, a skill's, a
+/// connector's, an enrolment's. ``ConfigurePages/form`` names the one shown.
+@MainActor
+package protocol ConfigureForm: AnyObject {
+    /// Its write is under way: it is not left until the server answers, since only its page says what comes back.
+    var busy: Bool { get }
+    /// What leaving it now would lose, asked first (``ConfigureModel``); nil where it holds nothing to lose.
+    var leaving: FormLeaving? { get }
+    /// Its one primary pressed: its head's button, the registry's keys for it (``KeyAction/submitForm``, ``KeyAction/save``), Return
+    /// in a one-line field. It does nothing where the form may not be sent.
+    func submit()
+    /// It was left: what it held is let go, so it opens empty next time.
+    func discard()
+}
+
 /// Configure's side panel (DESIGN-SYSTEM.md section 4): its pages, the one chosen, which shows in the main surface and is kept on
-/// this Mac, so Configure opens on the page last chosen, and the row of it opened over its list, an agent's or a skill's page, until
-/// the person goes back to the list. ↑ and ↓ walk the pages, each chosen as the keys reach it; entering Configure gives its list the
-/// keys (``takeKeys()``), and Escape there gives them to the page (``pageKeysAsked``).
+/// this Mac, so Configure opens on the page last chosen, and what is opened over its list (``ConfigureOpened``: a row's page, a form)
+/// until the person goes back to the list. ↑ and ↓ walk the pages, each chosen as the keys reach it; entering Configure gives its list
+/// the keys (``takeKeys()``), and Escape there gives them to the page (``pageKeysAsked``). A form that holds something to lose is left
+/// only once the person says so (``asks``): every way of showing anything else of Configure goes through that one question, and one
+/// kept leaves everything where it was. Leaving Configure itself asks nothing: the form stands as it was left, and is there on return.
 @Observable
 @MainActor
 package final class ConfigureModel {
@@ -70,15 +134,19 @@ package final class ConfigureModel {
     @ObservationIgnored var onLeave: @MainActor () -> Void = {}
     /// The page chosen, which the main surface shows.
     package private(set) var chosen: ConfigurePage
-    /// The row of the page chosen opened over its list, by its id: an agent's page, a skill's; nil while the list shows.
-    package private(set) var opened: String?
+    /// What is opened over the list of the page chosen; nil while the list shows.
+    package private(set) var opened: ConfigureOpened?
     /// How many times the list was given the keys: each time its list takes them.
     package private(set) var keysAsked = 0
     /// How many times the page shown was given the keys: each time its list or its page takes them.
     package private(set) var pageKeysAsked = 0
 
-    /// A page chosen by the person, in the side panel, or a row of it opened or gone back from.
+    /// A page chosen by the person, in the side panel, or something of it opened or gone back from.
     @ObservationIgnored var onChoose: @MainActor (ConfigurePage) -> Void = { _ in }
+    /// The form `opened` over `page`'s list is, where it is one (``ConfigurePages/form(of:_:)``).
+    @ObservationIgnored package var form: @MainActor (ConfigurePage, ConfigureOpened) -> (any ConfigureForm)? = { _, _ in nil }
+    /// Asks the person `ask`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
+    @ObservationIgnored package var asks: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     @ObservationIgnored private let defaults: UserDefaults
 
     /// The defaults key the page chosen last is kept under.
@@ -91,43 +159,92 @@ package final class ConfigureModel {
 
     /// A row clicked, or reached by ↑ and ↓: its page shown, its list, and kept.
     package func choose(_ page: ConfigurePage) {
-        show(page)
-        onChoose(page)
-    }
-
-    /// Page `page` the one chosen, and kept on this Mac, the row `open` of it opened over its list where a row of it opens: what Back,
-    /// Forward and the jump field show it by.
-    package func show(_ page: ConfigurePage, open: String? = nil) {
-        let open = page.opens ? open : nil
-        guard page != chosen || open != opened else { return }
-        if page != chosen {
-            chosen = page
-            defaults.set(page.rawValue, forKey: Self.pageKey)
+        leaving(for: page, nil) { [self] _ in
+            place(page, nil)
+            onChoose(page)
         }
-        opened = open
     }
 
-    /// A row of the page chosen opened over its list (Return, a click): its page shown.
-    package func open(_ id: String) {
-        guard chosen.opens, id != opened else { return }
-        opened = id
-        onChoose(chosen)
+    /// Page `page` the one chosen, and kept on this Mac, with `open` opened over its list where it opens such a thing: what Back,
+    /// Forward and the jump field show it by, who then hold what it shows themselves; shown only once a form's question was
+    /// answered, it is told as a choice is. A form kept by its question shows nothing new, and tells `kept`.
+    package func show(_ page: ConfigurePage, open: ConfigureOpened? = nil, otherwise kept: @escaping @MainActor () -> Void = {}) {
+        let open = open.flatMap { page.opens($0) ? $0 : nil }
+        leaving(for: page, open, { [self] asked in
+            place(page, open)
+            guard asked else { return }
+            onChoose(page)
+            pageKeysAsked += 1
+        }, otherwise: kept)
     }
 
-    /// Another person signed in, or another company: the row opened is closed, so nothing of the last one's opens again; its page shows
-    /// its list.
+    /// Something of the page chosen opened over its list (Return or a click on a row, a list's add button, a page's Edit).
+    package func open(_ opened: ConfigureOpened) {
+        guard chosen.opens(opened), opened != self.opened else { return }
+        leaving(for: chosen, opened) { [self] _ in
+            place(chosen, opened)
+            onChoose(chosen)
+        }
+    }
+
+    /// Another person signed in, or another company: what is opened is closed with nothing asked, so nothing of the last one's opens
+    /// again; its page shows its list.
     package func closeOpened() {
         opened = nil
     }
 
-    /// Back to the page's list from the row opened over it (Escape, its crumb); false where its list shows already.
+    /// Back to the page's list from what is opened over it (Escape, its crumb, a form's Cancel, a form sent), once a form with
+    /// something to lose may be left; false where its list shows already.
     @discardableResult
     package func backToList() -> Bool {
         guard opened != nil else { return false }
-        opened = nil
-        onChoose(chosen)
-        pageKeysAsked += 1
+        leaving(for: chosen, nil) { [self] _ in
+            place(chosen, nil)
+            onChoose(chosen)
+            pageKeysAsked += 1
+        }
         return true
+    }
+
+    /// `go`, which shows `page` with `open` over its list, at once where that is what shows or no form with something to lose does;
+    /// else once the person says to leave the form (`go` is told it was asked), which is then let go. Kept, not asked (a sheet is
+    /// up), or its write under way, `kept` is told and nothing moves.
+    private func leaving(
+        for page: ConfigurePage, _ open: ConfigureOpened?, _ go: @escaping @MainActor (_ asked: Bool) -> Void, otherwise kept: @escaping @MainActor () -> Void = {}
+    ) {
+        guard page != chosen || open != opened, let opened, let form = form(chosen, opened) else { return go(false) }
+        guard !form.busy else { return kept() }
+        guard let leaving = form.leaving else {
+            form.discard()
+            return go(false)
+        }
+        let asked = asks(ConfigureAsk(leaving)) { confirmed in
+            guard confirmed else { return kept() }
+            form.discard()
+            go(true)
+        }
+        if !asked { kept() }
+    }
+
+    private func place(_ page: ConfigurePage, _ open: ConfigureOpened?) {
+        if page != chosen {
+            chosen = page
+            defaults.set(page.rawValue, forKey: Self.pageKey)
+        }
+        if open != opened { opened = open }
+    }
+
+    /// The form shown did what it was for (it was saved, or its page's Done was pressed): it is let go with nothing asked, and its
+    /// list shows, or `next` over it (the page of the row it made or edited).
+    package func finish(showing next: ConfigureOpened? = nil) {
+        guard let form = formShown else { return }
+        form.discard()
+        if let next, chosen.opens(next) { open(next) } else { backToList() }
+    }
+
+    /// The form that shows over the list now; nil while a list or a row's page does.
+    package var formShown: (any ConfigureForm)? {
+        opened.flatMap { form(chosen, $0) }
     }
 
     /// Configure entered by the person: its list takes the keys.
@@ -213,7 +330,8 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
 
 /// What Configure's pages show, all of it the store's but the company's people: the page of the company's foundations shown
 /// (``FoundationPage``, drawn from ``SessionStore/foundations``, held while it shows), a skill's page (``SkillPageModel``), the agents'
-/// pages (``ConfigureAgents``), and the person's channels, which Environments lists. Each page's hold is taken as it shows and given
+/// pages (``ConfigureAgents``), a machine's page and the form that enrolls one (``ConfigureCompute``), and the person's channels,
+/// which Environments lists. Each page's hold is taken as it shows and given
 /// back as it goes or Configure is left (``show(_:open:)``); what the store tells it draws again, the kinds its page is drawn from
 /// alone. Another person signed in forgets everything.
 @Observable
@@ -222,21 +340,32 @@ package final class ConfigurePages {
     package let company: CompanyPageModel
     package let people = ConfigureRead(Endpoint.people)
     package let agents: ConfigureAgents
+    package let compute = ConfigureCompute()
     /// The person's channels, in their order.
     package private(set) var channels: [Channel] = []
     /// The page of the company's foundations shown, drawn from the store; nil while none shows.
     package private(set) var foundation: FoundationPage?
     /// The skill whose page shows, drawn from the store; nil while none does.
     package private(set) var skill: SkillPageModel?
-    /// The page shown and the row of it opened, as the hold stands; nil while Configure is not shown.
-    package private(set) var shown: (page: ConfigurePage, open: String?)?
+    /// The page shown and what is opened over its list, as the hold stands; nil while Configure is not shown.
+    package private(set) var shown: (page: ConfigurePage, open: ConfigureOpened?)?
 
     /// A channel's Environment chosen on Environments: shown in its channel.
     @ObservationIgnored var onEnvironment: @MainActor (String) -> Void = { _ in }
     /// The app's bundled mono face, which a skill's Markdown is drawn in; none where the fonts are not read.
     @ObservationIgnored package var labels: LabelFont?
-    /// The time a skill's last change is said as of.
-    @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
+    /// The time a skill's last change, and when a machine was last heard from, are said as of.
+    @ObservationIgnored package var now: @MainActor () -> Date = { Date() } {
+        didSet { compute.now = now }
+    }
+
+    /// What the person may do, as their sign-in says it, which the agents' pages and Compute read each time they draw.
+    @ObservationIgnored package var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) } {
+        didSet {
+            agents.standing = standing
+            compute.standing = standing
+        }
+    }
     /// The store's hold of the foundations the page shown lists.
     @ObservationIgnored private var token: Int?
     @ObservationIgnored package private(set) var store: SessionStore?
@@ -259,13 +388,14 @@ package final class ConfigurePages {
         people.forget()
         self.store = store
         agents.store = store
+        compute.store = store
         told(store?.me)
     }
 
-    /// Page `page` shows, row `open` of it opened over its list; nil, Configure is no longer shown. The holds of what showed and no
-    /// longer does are given back before what now shows is held; what shows already holds what it held.
-    package func show(_ page: ConfigurePage?, open: String? = nil) {
-        let next = page.map { (page: $0, open: $0.opens ? open : nil) }
+    /// Page `page` shows, `open` opened over its list; nil, Configure is no longer shown. The holds of what showed and no longer does
+    /// are given back before what now shows is held; what shows already holds what it held.
+    package func show(_ page: ConfigurePage?, open: ConfigureOpened? = nil) {
+        let next = page.map { page in (page: page, open: open.flatMap { page.opens($0) ? $0 : nil }) }
         guard next?.page != shown?.page || next?.open != shown?.open else { return }
         let before = shown
         shown = next
@@ -274,7 +404,8 @@ package final class ConfigurePages {
             store?.hideFoundations(token)
             token = kinds.flatMap { store?.showFoundations($0) }
         }
-        if next?.page == .agents { agents.show(agent: next?.open) } else { agents.hide() }
+        if next?.page == .agents { agents.show(agent: next?.open?.id) } else { agents.hide() }
+        compute.show(next?.page == .compute ? next?.open : nil)
         if next?.page == .company, before?.page != .company { people.read() }
         draw()
     }
@@ -297,15 +428,40 @@ package final class ConfigurePages {
     private func draw() {
         let foundations = store?.foundations ?? Foundations()
         let drawn: FoundationPage? = switch shown?.page {
-        case .compute?: FoundationPage.compute(foundations.runners)
+        case .compute?: FoundationPage.compute(foundations.runners, opens: true)
         case .skills?: FoundationPage.skills(foundations.skills, personal: foundations.personalSkills)
         case .connectors?: FoundationPage.connectors(foundations.connectors, personal: foundations.personalConnectors, channelNames: channelNames)
         default: nil
         }
         if drawn != foundation { foundation = drawn }
-        let opened = shown?.page == .skills ? shown?.open : nil
+        let opened = shown?.page == .skills ? shown?.open?.id : nil
         let page = opened.map { SkillPageModel($0, read: foundations.skills, personal: foundations.personalSkills, now: now()) }
         if page != skill { skill = page }
+        if shown?.page == .compute { compute.redraw() }
+    }
+
+    /// The person's sign-in was read again: what each page offers them is drawn again.
+    package func standingChanged() {
+        if agents.shows { agents.redraw() }
+        compute.enrollment.begin()
+        compute.redraw()
+    }
+
+    /// What `page`'s list offers to add, in the kit's words, where the person may add one: its head's one button, which opens the
+    /// page's form for a new thing (``ConfigureOpened/new``).
+    package func adds(_ page: ConfigurePage) -> String? {
+        switch page {
+        case .compute: compute.enrolls ? ConnectorWords.enrollMachine : nil
+        case .company, .agents, .skills, .connectors, .environments: nil
+        }
+    }
+
+    /// The form `opened` over `page`'s list is, where it is one: what Configure's guard on leaving and the form's keys act on.
+    package func form(of page: ConfigurePage, _ opened: ConfigureOpened) -> (any ConfigureForm)? {
+        switch (page, opened) {
+        case (.compute, .new): compute.enrollment
+        default: nil
+        }
     }
 
     /// Try again, where a page of the foundations could not be read.
@@ -324,16 +480,21 @@ package final class ConfigurePages {
         Dictionary(channels.map { (channel: Channel) in (channel.id, channel.name) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// What the row `open` of page `page` is called, where it is held: an agent's name, a skill's.
-    package func title(of page: ConfigurePage, open: String) -> String? {
-        switch page {
-        case .agents:
-            return store?.companyAgents?.list?.companyAgents?.first { $0.id == open }?.name
-        case .skills:
+    /// What `open` over page `page`'s list is called, where it is held: an agent's name, a skill's, a machine's; a form by what it
+    /// does.
+    package func title(of page: ConfigurePage, open: ConfigureOpened) -> String? {
+        switch (page, open) {
+        case let (.agents, .row(id)):
+            return store?.companyAgents?.list?.companyAgents?.first { $0.id == id }?.name
+        case let (.skills, .row(id)):
             let foundations = store?.foundations
             let skills = (foundations?.skills?.value ?? []) + (foundations?.personalSkills?.value ?? [])
-            return skills.first { $0.id == open }?.name
-        case .company, .connectors, .environments, .compute:
+            return skills.first { $0.id == id }?.name
+        case let (.compute, .row(id)):
+            return store?.foundations.runners?.value?.first { $0.id == id }?.name
+        case (.compute, .new):
+            return ConnectorWords.enrollMachine
+        default:
             return nil
         }
     }

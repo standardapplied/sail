@@ -50,7 +50,7 @@ struct AgentsPageView: View {
             ForEach(panel.sections) { section in
                 PageSection(section.group.title, count: section.count) {
                     ForEach(section.rows) { row in
-                        AgentRowView(row: row, needsYou: section.group == .needsYou, keyed: keyed == row.id, agents: agents) { configure.open(row.id) }
+                        AgentRowView(row: row, needsYou: section.group == .needsYou, keyed: keyed == row.id, agents: agents) { configure.open(.row(row.id)) }
                     }
                     if section.capped {
                         let id = Self.showAll(section.group)
@@ -87,7 +87,7 @@ struct AgentsPageView: View {
     /// Return on the row the keys stand on: Show all shows its group whole, an agent's row opens its page.
     private func open(_ id: String) {
         if let group = AgentsPanelModel.Group.allCases.first(where: { Self.showAll($0) == id }) { return agents.showWhole(group) }
-        configure.open(id)
+        configure.open(.row(id))
     }
 }
 

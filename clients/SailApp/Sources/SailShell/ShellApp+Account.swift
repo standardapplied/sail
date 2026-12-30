@@ -33,7 +33,7 @@ extension ShellApp {
         model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
         showTheBadge(model.signedIn ? channels.store?.appBadge ?? 0 : 0)
         channels.channelsPanel.admin = model.admin
-        if channels.configurePages.agents.shows { channels.configurePages.agents.redraw() }
+        channels.configurePages.standingChanged()
     }
 
     /// What the person may do on Configure ▸ Agents, as their sign-in's `whoami` says it, read each time the pages draw; where it

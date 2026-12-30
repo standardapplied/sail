@@ -17,8 +17,8 @@ package enum WindowPlace: Hashable, Sendable {
     case terminals(String?)
     /// Terminals with a Cloud session open in its main surface.
     case cloudTerminal(CloudSession)
-    /// Configure and its page chosen, and the row of it opened over its list (an agent's page, a skill's), by its id.
-    case configure(ConfigurePage, open: String? = nil)
+    /// Configure and its page chosen, and what is opened over its list: a row's page (an agent's, a skill's, a machine's) or a form.
+    case configure(ConfigurePage, open: ConfigureOpened? = nil)
     case account
 
     /// A channel's place as the switch and the threads hold it: the board and the Environment keep

@@ -97,6 +97,11 @@ public struct RunnerEnrollDraft: Equatable, Sendable {
         }
     }
 
+    /// A name of the kind's sort, as its field's placeholder.
+    public static func namePrompt(_ kind: CompanyRunner.Kind) -> String {
+        kind == .cloud ? "cloud-eu-2" : "Studio MacBook"
+    }
+
     /// An enrolment asked: what it sends, or nil where none may be.
     public mutating func enroll() -> RunnerEnroll? {
         guard enrolls else { return nil }
