@@ -118,9 +118,4 @@ public enum SkillFormWords {
     public static func attached(_ channel: String) -> String {
         "Attached to # \(channel)"
     }
-
-    /// A channel's row in the pick list: "# deals".
-    public static func channel(_ name: String) -> String {
-        "# " + name
-    }
 }

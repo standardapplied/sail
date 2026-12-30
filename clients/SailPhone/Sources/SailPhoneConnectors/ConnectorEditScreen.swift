@@ -136,7 +136,7 @@ struct ConnectorEditScreen: View {
                     .accessibilityIdentifier("connector-form-whose")
                 if case let .channel(id) = draft.whose {
                     Button { choosing = .channel } label: {
-                        TouchCardRow(ConnectorWords.channel, value: id.flatMap { id in channels.first { $0.id == id }.map { "# " + $0.name } } ?? ConnectorWords.pickChannel, opens: true)
+                        TouchCardRow(ConnectorWords.channel, value: id.flatMap { id in channels.first { $0.id == id }.map { FoundationWords.channel($0.name) } } ?? ConnectorWords.pickChannel, opens: true)
                     }
                     .buttonStyle(.row(.card))
                     .accessibilityIdentifier("connector-form-channel")
@@ -190,7 +190,7 @@ struct ConnectorEditScreen: View {
             ) { picked in draft?.whose = picked }
         case .channel:
             let channels = session.store.me?.channels ?? []
-            ChoiceSheet(title: ConnectorWords.pickChannel, options: channels.map { .init(choice: $0.id, title: "# " + $0.name) }, chosen: Self.channel(draft?.whose), id: "connector-channel") {
+            ChoiceSheet(title: ConnectorWords.pickChannel, options: channels.map { .init(choice: $0.id, title: FoundationWords.channel($0.name)) }, chosen: Self.channel(draft?.whose), id: "connector-channel") {
                 picked in draft?.whose = .channel(picked)
             }
         }

@@ -33,7 +33,7 @@ struct EnvironmentScreen: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     BarTitle(FoundationWords.environment)
-                    if let name { Text("# " + name).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1) }
+                    if let name { Text(FoundationWords.channel(name)).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)

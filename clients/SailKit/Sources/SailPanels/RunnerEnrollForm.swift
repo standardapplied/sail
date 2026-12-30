@@ -22,6 +22,11 @@ public struct RunnerTokenShown: Equatable, Sendable, Identifiable, CustomStringC
         connectURL == nil ? ConnectorWords.tokenUseNoAddress : ConnectorWords.tokenUse
     }
 
+    /// The token as its page draws it (``FormWords/masked(_:)``): its copy takes it whole.
+    public var masked: String {
+        FormWords.masked(token)
+    }
+
     public var description: String {
         "\(name)'s token"
     }

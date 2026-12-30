@@ -197,7 +197,7 @@ public struct FoundationPage: Equatable, Sendable {
         let provider = FoundationWords.provider(connector.provider)
         let reached = provider.caseInsensitiveCompare(connector.name) == .orderedSame ? nil : provider
         let lapsed = connector.status == .known(.needsReauth)
-        let parts = [reached, channel.map { "# " + $0 }, lapsed ? FoundationWords.signInEnded : nil].compactMap(\.self)
+        let parts = [reached, channel.map(FoundationWords.channel), lapsed ? FoundationWords.signInEnded : nil].compactMap(\.self)
         let detail = parts.isEmpty ? nil : parts.joined(separator: FoundationWords.between)
         let note = FoundationWords.status(connector.status)
         return Row(id: connector.id, title: connector.name, detail: detail, note: note, opens: opens, needsYou: lapsed)
@@ -210,18 +210,30 @@ public struct FoundationPage: Equatable, Sendable {
     }
 }
 
+/// Where a page opened from a row of a list stands, whatever it is of (a skill, a connector, a machine): its lists being read, the
+/// server's words where they could not be (Try again where asking again may mend it), gone once they are read without it, or shown.
+public enum OpenedPageState: Equatable, Sendable {
+    case reading
+    case failed(String, mayTryAgain: Bool)
+    case gone
+    case shown
+}
+
+/// What a page opened from a row says of what it is of, as a row of its page: what it is, and its value in words.
+public struct PageFact: Equatable, Sendable, Identifiable {
+    public let title: String
+    public let value: String
+
+    public var id: String {
+        title
+    }
+}
+
 /// One skill's page, read-only: its name, what it is for, whether every channel takes it, what it says to an agent, and its version,
 /// when it last changed and who changed it, by name, where the server knows (W4). A skill no longer among the company's or the
 /// person's own is gone.
 public struct SkillPageModel: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
-        case reading
-        case failed(String, mayTryAgain: Bool)
-        case gone
-        case shown
-    }
-
-    public let state: State
+    public let state: OpenedPageState
     public let name: String
     public let description: String?
     public let auto: Bool

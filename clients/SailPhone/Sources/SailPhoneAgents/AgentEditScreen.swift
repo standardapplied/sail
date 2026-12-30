@@ -332,7 +332,7 @@ private struct AgentEditCards: View {
     }
 
     private func granted(_ action: RoutineGrant.Action) -> String? {
-        let names = form.granted(action).map { row in "# " + (row.channelName ?? form.channelNames[row.channelID] ?? "") }
+        let names = form.granted(action).map { row in FoundationWords.channel(row.channelName ?? form.channelNames[row.channelID] ?? "") }
         return names.isEmpty ? nil : names.joined(separator: ", ")
     }
 
@@ -342,7 +342,7 @@ private struct AgentEditCards: View {
 
     private var grantRefusals: [String] {
         form.grants.compactMap { row in
-            row.refusal.map { "# " + (row.channelName ?? form.channelNames[row.channelID] ?? "") + ": " + $0 }
+            row.refusal.map { FoundationWords.channel(row.channelName ?? form.channelNames[row.channelID] ?? "") + ": " + $0 }
         }
     }
 

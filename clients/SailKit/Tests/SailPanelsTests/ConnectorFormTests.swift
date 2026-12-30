@@ -264,6 +264,14 @@ private func mcpConnector() throws -> Connector {
         #expect(!server.holdsUnsaved && !server.asksWhose, "the person's own alone: whose is not asked")
         let google = try #require(catalog.plugins.first { $0.id == "google-workspace" })
         #expect(ConnectorSignInSetup(google, in: catalog, standing: admin).asksWhose && !ConnectorSignInSetup(google, in: catalog, standing: member).asksWhose)
+        let companyOnly = Plugin(
+            id: "company-only", name: "Company only", description: "", category: google.category, provider: google.provider, oauth: true,
+            supportedScopes: [.known(.company)]
+        )
+        var one = ConnectorSignInSetup(companyOnly, in: catalog, standing: admin)
+        #expect(one.offered == [.company] && !one.asksWhose, "one choice that names no channel: nothing is asked")
+        one.whose = .channel(nil)
+        #expect(one.asksWhose, "a channel's asks which")
         server.address = "https://mcp.example.com/sse"
         #expect(server.holdsUnsaved, "an address typed is something to lose")
         let stripe = try #require(try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors.first { $0.slug == "stripe" })

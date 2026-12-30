@@ -10,6 +10,12 @@ public enum FoundationWords {
     public static let yours = "Yours", channels = "Channels"
     /// What a page lists, as its loader and its failure name them: "Reading the machines", "Sail can’t read the connectors."
     public static let machines = "machines"
+
+    /// A channel as every row, pick list and field of Configure names it: "# deals".
+    public static func channel(_ name: String) -> String {
+        "# " + name
+    }
+
     /// The lists a page draws two of, as its quiet line names one that could not be read.
     public static let companySkills = "the company’s skills", yourSkills = "your skills"
     public static let companyConnectors = "the company’s connectors", yourConnectors = "your connectors"

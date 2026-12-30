@@ -12,7 +12,7 @@ public struct WebhookShown: Identifiable, Equatable, Sendable {
 
     /// The secret as its sheet draws it: its kind's prefix and dots, so it is not read over a shoulder (its copy takes it whole).
     public var masked: String {
-        secret.revealed.prefix { $0 != "_" } + "_" + String(repeating: "•", count: 24)
+        FormWords.masked(secret.revealed)
     }
 }
 

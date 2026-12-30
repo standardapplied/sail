@@ -213,7 +213,7 @@ struct AgentTriggerSheet: View {
 
     /// The event's channel as the row says it: none named is its home channel (the server's default), one the person is not in so said.
     private var channelName: String {
-        editor.form?.channelSaid(draft.channelID ?? editor.values.channelID) ?? AgentFormWords.homeChannel
+        AgentFormWords.heard(in: draft.channelID ?? editor.values.channelID, of: editor.form)
     }
 
     // MARK: A webhook
@@ -258,7 +258,7 @@ struct AgentTriggerSheet: View {
                 nested = nil
             }
         case .channel:
-            ChoiceSheet(title: AgentFormWords.channel, options: editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }, chosen: Set(draft.channelID.map { [$0] } ?? []), many: false) { id, _ in
+            ChoiceSheet(title: AgentFormWords.channel, options: editor.channels.map { ChoiceOption(choice: $0.id, title: FoundationWords.channel($0.name)) }, chosen: Set(draft.channelID.map { [$0] } ?? []), many: false) { id, _ in
                 draft.channelID = id
                 nested = nil
             }

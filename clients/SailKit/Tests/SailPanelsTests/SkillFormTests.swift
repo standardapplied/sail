@@ -411,7 +411,7 @@ import Testing
         #expect(SkillFormWords.deleteNote(.company, everyChannel: true) == "Every channel loses it. This can’t be undone.")
         #expect(SkillFormWords.deleteNote(.company, everyChannel: false).hasPrefix("Every channel it is attached to"))
         #expect(SkillFormWords.deleteNote(.personal, everyChannel: false).hasPrefix("Your agents"))
-        #expect(SkillFormWords.attached("deals") == "Attached to # deals" && SkillFormWords.channel("deals") == "# deals")
+        #expect(SkillFormWords.attached("deals") == "Attached to # deals" && FoundationWords.channel("deals") == "# deals")
         #expect(SkillFormWords.deleteAsk("Tax") == "Delete Tax?" && SkillFormWords.version(3) == "Version 3" && SkillFormWords.rollBackAsk(2) == "Roll back to version 2?")
     }
 }

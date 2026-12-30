@@ -53,11 +53,11 @@ struct AgentPickSheet: View {
 
     private var choices: [ChoiceOption<String>] {
         switch pick {
-        case .home: return editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }
+        case .home: return editor.channels.map { ChoiceOption(choice: $0.id, title: FoundationWords.channel($0.name)) }
         case .reads, .posts:
-            let mine = editor.channels.map { ChoiceOption(choice: $0.id, title: "# " + $0.name) }
+            let mine = editor.channels.map { ChoiceOption(choice: $0.id, title: FoundationWords.channel($0.name)) }
             let others = (editor.form?.granted(action) ?? []).filter { row in !mine.contains { $0.id == row.channelID } }
-            return mine + others.map { ChoiceOption(choice: $0.channelID, title: "# " + ($0.channelName ?? $0.channelID)) }
+            return mine + others.map { ChoiceOption(choice: $0.channelID, title: FoundationWords.channel($0.channelName ?? $0.channelID)) }
         case .asks:
             return ApprovalPolicy.allCases.map { ChoiceOption(choice: $0.rawValue, title: AgentFormWords.asks(.known($0)), detail: AgentFormWords.asksSaid($0)) }
         case .runsIn:

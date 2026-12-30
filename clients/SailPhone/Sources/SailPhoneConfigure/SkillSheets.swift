@@ -92,7 +92,7 @@ struct SkillAttachSheet: View {
                 }
                 ForEach(sorted, id: \.id) { channel in
                     Button { pick(channel) } label: {
-                        Text(SkillFormWords.channel(channel.name))
+                        Text(FoundationWords.channel(channel.name))
                             .sailText(.body)
                             .foregroundStyle(Color(look.text))
                             .padding(.horizontal, PickList.inset)

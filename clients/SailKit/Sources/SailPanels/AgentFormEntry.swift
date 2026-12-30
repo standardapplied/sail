@@ -88,7 +88,16 @@ extension AgentValues {
 extension AgentForm {
     /// Channel `id` as a row says it: "# deals", or that the person is not in it; nil for none.
     public func channelSaid(_ id: String?) -> String? {
-        id.map { id in channelNames[id].map { "# " + $0 } ?? AgentFormWords.notMember }
+        id.map { id in channelNames[id].map(FoundationWords.channel) ?? AgentFormWords.notMember }
+    }
+}
+
+extension AgentFormWords {
+    /// The channel an event's trigger hears, as its row says it: none named is the agent's home channel (the server's default),
+    /// one the person is not in, or whose form is not read, so said.
+    public static func heard(in channel: String?, of form: AgentForm?) -> String {
+        guard let channel else { return homeChannel }
+        return form?.channelSaid(channel) ?? notMember
     }
 }
 

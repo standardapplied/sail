@@ -177,7 +177,7 @@ struct ConnectorAddScreen: View {
                 if case let .channel(id) = setup.whose {
                     let channels = session.store.me?.channels ?? []
                     Button { choosing = .channel } label: {
-                        TouchCardRow(ConnectorWords.channel, value: id.flatMap { id in channels.first { $0.id == id }.map { "# " + $0.name } } ?? ConnectorWords.pickChannel, opens: true)
+                        TouchCardRow(ConnectorWords.channel, value: id.flatMap { id in channels.first { $0.id == id }.map { FoundationWords.channel($0.name) } } ?? ConnectorWords.pickChannel, opens: true)
                     }
                     .buttonStyle(.row(.card))
                     .disabled(signIn.stage.busy)
@@ -227,7 +227,7 @@ struct ConnectorAddScreen: View {
             }
         case .channel:
             let channels = session.store.me?.channels ?? []
-            ChoiceSheet(title: ConnectorWords.pickChannel, options: channels.map { .init(choice: $0.id, title: "# " + $0.name) }, chosen: ConnectorEditScreen.channel(setup?.whose), id: "connector-channel") {
+            ChoiceSheet(title: ConnectorWords.pickChannel, options: channels.map { .init(choice: $0.id, title: FoundationWords.channel($0.name)) }, chosen: ConnectorEditScreen.channel(setup?.whose), id: "connector-channel") {
                 picked in setup?.whose = .channel(picked)
             }
         }

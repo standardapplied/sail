@@ -3,6 +3,12 @@
 public enum FormWords {
     public static let leave = "Leave without saving?", leaveSaid = "What you changed here is not saved."
     public static let discard = "Discard", keepEditing = "Keep editing", cancel = "Cancel"
+
+    /// A credential as a page draws it while it shows it once: its kind's prefix and dots, so it is not read over a shoulder or
+    /// on a shared screen. Its copy takes it whole.
+    public static func masked(_ secret: String) -> String {
+        secret.prefix { $0 != "_" } + "_" + String(repeating: "•", count: 24)
+    }
 }
 
 /// What leaving a page now would lose, as the question asked first says it: its title, what is lost, and its two answers.

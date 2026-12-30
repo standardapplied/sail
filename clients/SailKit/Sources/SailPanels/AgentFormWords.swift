@@ -9,6 +9,8 @@ public enum AgentFormWords {
     public static let name = "Name", home = "Home channel", instructions = "Instructions", prompt = "Each run"
     public static let namePrompt = "What people call it", promptPrompt = "What it is asked each time it runs"
     public static let triggers = "Triggers", addTrigger = "Add a trigger", editTrigger = "Trigger"
+    /// The head of what the agent may do, where it stands alone over its fields (the Mac's form).
+    public static let whatItMay = "What it may do"
     public static let may = "May", readsIn = "Read knowledge in", postsIn = "Post in", asksBefore = "Asks before"
     public static let spendADay = "Spend a day", noLimit = "No limit", advanced = "Advanced"
     public static let runBudget = "A run's budget", runsIn = "Where it runs", engine = "Engine", model = "Model"

@@ -81,6 +81,9 @@ import Testing
     @Test func aChannelIsSaidByItsNameOrAsOneThePersonIsNotIn() {
         let form = AgentForm(writes: true, channel: "c1", agent: nil, zone: "UTC", channels: ["c1": "deals"])
         #expect(form.channelSaid("c1") == "# deals" && form.channelSaid("c9") == AgentFormWords.notMember && form.channelSaid(nil) == nil)
+        #expect(AgentFormWords.heard(in: "c1", of: form) == "# deals" && AgentFormWords.heard(in: nil, of: form) == AgentFormWords.homeChannel)
+        #expect(AgentFormWords.heard(in: "c1", of: nil) == AgentFormWords.notMember, "a channel named while the form is not read is not the home channel")
+        #expect(AgentFormWords.heard(in: nil, of: nil) == AgentFormWords.homeChannel)
         #expect(AgentFormWords.stages.first?.value == "" && AgentFormWords.stages.count > 1 && AgentFormWords.weekdays.count == 7)
         #expect(AgentFormWords.on(.schedule) == "Schedule on" && AgentFormWords.editing("Deal Desk") == "Edit Deal Desk" && AgentFormWords.editing("") == "Edit")
     }

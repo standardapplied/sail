@@ -7,27 +7,11 @@ import SailSession
 /// asked first, saying that sandboxes running on it are cut off (revocation is unconditional). The server itself is never revoked, nor
 /// another person's Mac; a cloud server is an admin's to revoke. A machine no longer listed is gone.
 public struct RunnerPageModel: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
-        case reading
-        case failed(String, mayTryAgain: Bool)
-        case gone
-        case shown
-    }
-
-    public struct Fact: Equatable, Sendable, Identifiable {
-        public let title: String
-        public let value: String
-
-        public var id: String {
-            title
-        }
-    }
-
-    public let state: State
+    public let state: OpenedPageState
     public let title: String
     /// What it is, under its name; nothing where its name says it (This server).
     public let kind: String
-    public let facts: [Fact]
+    public let facts: [PageFact]
     public let revocable: Bool
     public let revoking: Bool
     public let refusal: String?
@@ -56,15 +40,15 @@ public struct RunnerPageModel: Equatable, Sendable {
     }
 
     /// Only what it says: its status, its sandboxes, its system where reported, when last heard from where it was.
-    static func facts(_ runner: CompanyRunner, now: Date, timeZone: TimeZone) -> [Fact] {
+    static func facts(_ runner: CompanyRunner, now: Date, timeZone: TimeZone) -> [PageFact] {
         let system = [runner.os, runner.arch].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
         var facts = [
-            Fact(title: ConnectorWords.status, value: FoundationWords.status(runner.status)),
-            Fact(title: ConnectorWords.sandboxes, value: FoundationWords.running(runner.activeComputers, of: runner.maxComputers)),
+            PageFact(title: ConnectorWords.status, value: FoundationWords.status(runner.status)),
+            PageFact(title: ConnectorWords.sandboxes, value: FoundationWords.running(runner.activeComputers, of: runner.maxComputers)),
         ]
-        if !system.isEmpty { facts.append(Fact(title: ConnectorWords.system, value: system)) }
+        if !system.isEmpty { facts.append(PageFact(title: ConnectorWords.system, value: system)) }
         if let seen = runner.lastSeen {
-            facts.append(Fact(title: ConnectorWords.lastSeen, value: EnvironmentWords.day(seen, now: now, timeZone: timeZone)))
+            facts.append(PageFact(title: ConnectorWords.lastSeen, value: EnvironmentWords.day(seen, now: now, timeZone: timeZone)))
         }
         return facts
     }

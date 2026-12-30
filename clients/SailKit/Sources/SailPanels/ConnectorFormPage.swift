@@ -59,13 +59,6 @@ public struct ToolPolicyWrite: Equatable, Sendable {
 /// who does not manage it sees the same page with nothing to press. Built whole from what the store holds; a connector no longer
 /// among either list is gone.
 public struct ConnectorPageModel: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
-        case reading
-        case failed(String, mayTryAgain: Bool)
-        case gone
-        case shown
-    }
-
     /// A tool's row: its words, what agents may do with it now (as a write on its way asks it; nil for a word a newer server sent,
     /// said as it came), what may be chosen, and the write's refusal in the server's words.
     public struct ToolRow: Equatable, Sendable, Identifiable {
@@ -78,7 +71,7 @@ public struct ConnectorPageModel: Equatable, Sendable {
         public let refusal: String?
     }
 
-    public let state: State
+    public let state: OpenedPageState
     public let connector: Connector?
     public let title: String
     public let whose: String

@@ -174,7 +174,7 @@ public struct AgentPageModel: Equatable, Sendable {
             return [NowLine(title: desk.map { $0.title.isEmpty ? "Desk thread" : $0.title } ?? "Desk thread", detail: detail, thread: id)]
         }
         guard working else { return [] }
-        return [NowLine(title: facts.channelName(agent.channelID).map { "# " + $0 } ?? AgentWords.working, detail: AgentWords.working, thread: nil)]
+        return [NowLine(title: facts.channelName(agent.channelID).map(FoundationWords.channel) ?? AgentWords.working, detail: AgentWords.working, thread: nil)]
     }
 
     /// The runs held, newest first: more may be asked while as many came as were asked and fewer than the page's most.
