@@ -415,9 +415,7 @@ private let unkeptOfASkill = ["content_sha256", "created_by", "created_at"]
 private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "routines": ("routines", unkeptOfARoutine),
     "routines-with-triggers-and-spend": ("routines", unkeptOfARoutine),
-    "skills": ("skills", ["content_sha256", "created_by", "created_at", "channels"]),
-    "skill-versions": ("versions", ["created_by_name"]),
-    "me-skill-versions": ("versions", ["created_by_name"]),
+    "skills": ("skills", unkeptOfASkill),
     "company-agents": ("company_agents", ["channel_name"]),
     "company-agents-harness-auth": ("company_agents", ["channel_name"]),
     "runners": ("runners", ["capabilities_json", "created_by", "created_at"]),
