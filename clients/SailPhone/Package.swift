@@ -226,8 +226,8 @@ let package = Package(
         .testTarget(
             name: "SailPhoneConnectorsTests",
             dependencies: [
-                "SailPhoneConnectors", "SailPhoneConfigure", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", kit("SailAPI"), kit("SailKitTestSupport"),
-                kit("SailPanels"), kit("SailSession"),
+                "SailPhoneConnectors", "SailPhoneConfigure", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneShell", "SailTouchChat", kit("SailAPI"),
+                kit("SailKitTestSupport"), kit("SailPanels"), kit("SailSession"),
             ],
             swiftSettings: strict
         ),
