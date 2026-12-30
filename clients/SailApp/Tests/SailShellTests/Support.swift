@@ -13,15 +13,23 @@ import Testing
 /// a field typed in as a person would with none of AppKit's own tracking, and where a view draws ink.
 @MainActor
 enum Support {
-    /// Whether `condition` holds within `seconds`, asked again after each turn of the main queue.
+    /// Whether `condition` holds within `seconds` of waiting, asked again after each turn of the main queue. The seconds are the
+    /// wait's own: every suite's tests share the main actor, and a turn the main queue took longer than ``slice`` to come round to
+    /// was spent in other tests' work, so it counts as one slice. A wait that had one turn in five seconds was once judged as if it
+    /// had waited five (a sheet's close, two hops of the main queue away, read as never coming).
     static func until(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
+        var left = Duration.seconds(seconds)
         while !condition() {
-            guard ContinuousClock.now < deadline else { return false }
+            guard left > .zero else { return false }
+            let began = ContinuousClock.now
             await turn()
+            left -= min(ContinuousClock.now - began, slice)
         }
         return true
     }
+
+    /// The most of one turn of the main queue that a wait counts as its own.
+    static let slice = Duration.milliseconds(100)
 
     /// Returns once every block already on the main queue has run, main actor jobs among them.
     static func turn() async {
