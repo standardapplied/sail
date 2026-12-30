@@ -142,7 +142,7 @@ package final class ConfigureAgentEdit: ConfigureForm {
     package static func isForm(_ opened: ConfigureOpened) -> Bool {
         switch opened {
         case .new, .edit: true
-        case .row: false
+        case .row, .adding, .setup: false
         }
     }
 

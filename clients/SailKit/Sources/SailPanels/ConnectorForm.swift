@@ -78,6 +78,8 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     public var key: String { didSet { if key != oldValue { letGo(.key) } } }
     /// What the key field asks for: a preset's hint.
     public let keyHint: String?
+    /// The name it opened with: a preset's, where it names an API.
+    private let startedName: String
     public private(set) var step = Step.editing
     public private(set) var refusals: [Field: String] = [:]
     /// The server's words for a save that did not take, where no field is named.
@@ -95,6 +97,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         offered = ConnectorWhose.offered(preset?.supportedScopes, standing: standing)
         whose = offered.first ?? .yours
         name = preset.map { Self.presetName($0) } ?? ""
+        startedName = name
         hosts = (base.allowedHosts ?? []).joined(separator: ", ")
         header = base.authHeader ?? ""
         scheme = base.authScheme ?? ""
@@ -111,6 +114,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         offered = ConnectorManaging.manages(connector, standing: standing) ? [Self.whose(of: connector)] : []
         whose = Self.whose(of: connector)
         name = connector.name
+        startedName = name
         hosts = (base.allowedHosts ?? []).joined(separator: ", ")
         header = base.authHeader ?? ""
         scheme = base.authScheme ?? ""
@@ -194,9 +198,12 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         allowed && valid && changed && step == .editing
     }
 
-    /// The person typed something they would lose by leaving.
+    /// The person typed something they would lose by leaving: for a new one, anything the form did not open with (a preset's own
+    /// name and `config` are not theirs to lose).
     public var holdsUnsaved: Bool {
-        editing == nil ? !trimmedName.isEmpty || !typedKey.isEmpty || hosts != (base.allowedHosts ?? []).joined(separator: ", ") : changed
+        guard editing == nil else { return changed }
+        let opened = [startedName, (base.allowedHosts ?? []).joined(separator: ", "), base.authHeader ?? "", base.authScheme ?? "", base.url ?? ""]
+        return !typedKey.isEmpty || zip([name, hosts, header, scheme, address], opened).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) != $1 }
     }
 
     private var trimmedName: String {

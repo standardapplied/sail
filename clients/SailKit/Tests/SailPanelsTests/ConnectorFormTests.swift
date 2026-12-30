@@ -251,6 +251,29 @@ private func mcpConnector() throws -> Connector {
         unread.read(.failure(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people."))))
         #expect(unread.unread == "Only an admin may manage people." && !unread.allowed)
     }
+
+    @Test func aNewFormHoldsOnlyWhatThePersonTypedAndAWriteOnlyFieldSaysSetNeverItsValue() throws {
+        let catalog: PluginCatalog = try ConfigurePanelModelTests.read(.pluginCatalog, "plugins-catalog")
+        let github = try #require(catalog.plugins.first { $0.id == "github" }), mcp = try #require(catalog.plugins.first { $0.id == "custom-mcp" })
+        var preset = ConnectorDraft(new: .httpAPI, preset: github, standing: admin)
+        #expect(preset.name == "GitHub" && !preset.holdsUnsaved && preset.asksWhose, "a preset's own name and hosts are not the person's to lose")
+        #expect(preset.keyPrompt == github.credentialHint)
+        preset.scheme = "token"
+        #expect(preset.holdsUnsaved)
+        var server = ConnectorDraft(new: .customMCP, preset: mcp, standing: AgentsStanding(admin: false, writes: true))
+        #expect(!server.holdsUnsaved && !server.asksWhose, "the person's own alone: whose is not asked")
+        let google = try #require(catalog.plugins.first { $0.id == "google-workspace" })
+        #expect(ConnectorSignInSetup(google, in: catalog, standing: admin).asksWhose && !ConnectorSignInSetup(google, in: catalog, standing: member).asksWhose)
+        server.address = "https://mcp.example.com/sse"
+        #expect(server.holdsUnsaved, "an address typed is something to lose")
+        let stripe = try #require(try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors.first { $0.slug == "stripe" })
+        let edit = ConnectorDraft(editing: stripe, standing: admin)
+        #expect(edit.keyPrompt == "Set. Type a new key to replace it" && !edit.asksWhose && !edit.holdsUnsaved)
+        var app = OAuthAppDraft(provider: .googleWorkspace, standing: admin)
+        #expect(app.secretPrompt == ConnectorWords.secretPrompt)
+        app.read(.success(try ConfigurePanelModelTests.read(.oauthApps, "connector-oauth-apps")))
+        #expect(app.secretPrompt == "Set. Type a new secret to replace it")
+    }
 }
 
 /// The draft's field naming, reached through its refusal (the mapping is internal).

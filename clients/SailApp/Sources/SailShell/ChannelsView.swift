@@ -330,6 +330,9 @@ public final class ChannelsView: NSView {
             guard let self, configure.chosen == .skills, configure.formShown === configurePages.skills.editor else { return }
             configure.finish(showing: .row(id))
         }
+        configurePages.connectors.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configurePages.connectors.goes = { [weak self] from, to in self?.configure.moves(on: .connectors, from: from, to: to) }
+        configurePages.connectors.presenter = MacWebSignIn { [weak self] in self?.window }
         configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configure.form = { [weak self] page, opened in self?.configurePages.form(of: page, opened) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }

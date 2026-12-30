@@ -110,6 +110,7 @@ package struct ConfigurePageView: View {
         case (.compute, .row): MachinePageView(compute: pages.compute, pages: pages, configure: configure)
         case (.compute, .new): EnrollPageView(enrollment: pages.compute.enrollment, configure: configure)
         case (.skills, .new), (.skills, .edit): SkillFormView(editor: pages.skills.editor, pages: pages, configure: configure)
+        case let (.connectors, opened?): ConnectorOpenedView(opened: opened, pages: pages, configure: configure)
         case (.skills, _), (.connectors, _), (.compute, _): FoundationPageView(page: page, pages: pages, configure: configure)
         case (.environments, _): EnvironmentsPage(pages: pages)
         }

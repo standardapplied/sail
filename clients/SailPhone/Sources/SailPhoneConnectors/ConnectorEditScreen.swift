@@ -128,7 +128,7 @@ struct ConnectorEditScreen: View {
 
     @ViewBuilder private func form(_ draft: ConnectorDraft, channels: [Channel]) -> some View {
         let binding = Binding<ConnectorDraft>(get: { self.draft ?? draft }, set: { self.draft = $0 })
-        if draft.editing == nil, draft.offered.count > 1 || draft.whose != .yours {
+        if draft.asksWhose {
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 Button { choosing = .whose } label: { TouchCardRow(ConnectorWords.whose, value: draft.whose.said, opens: draft.offered.count > 1) }
                     .buttonStyle(.row(.card))
@@ -172,20 +172,14 @@ struct ConnectorEditScreen: View {
             }
             if draft.fields.contains(.hosts) {
                 FormField(label: ConnectorWords.hosts, text: binding.hosts, prompt: ConnectorWords.hostsPrompt, mono: true, refusal: draft.refusals[.hosts], id: "connector-form-hosts")
-                FormField(label: ConnectorWords.header, text: binding.header, prompt: "Authorization", mono: true, refusal: draft.refusals[.header], id: "connector-form-header")
-                FormField(label: ConnectorWords.scheme, text: binding.scheme, prompt: "Bearer", mono: true, refusal: draft.refusals[.scheme], id: "connector-form-scheme")
+                FormField(label: ConnectorWords.header, text: binding.header, prompt: ConnectorWords.headerPrompt, mono: true, refusal: draft.refusals[.header], id: "connector-form-header")
+                FormField(label: ConnectorWords.scheme, text: binding.scheme, prompt: ConnectorWords.schemePrompt, mono: true, refusal: draft.refusals[.scheme], id: "connector-form-scheme")
             }
             FormField(
-                label: ConnectorWords.key, text: binding.key, prompt: Self.keyPrompt(draft), secret: true, refusal: draft.refusals[.key], id: "connector-form-key"
+                label: ConnectorWords.key, text: binding.key, prompt: draft.keyPrompt, secret: true, refusal: draft.refusals[.key], id: "connector-form-key"
             )
         }
         .onPage(top: Look.Space.xl)
-    }
-
-    /// What the key's field says while empty: Set where one is held (never its value), else the preset's hint.
-    static func keyPrompt(_ draft: ConnectorDraft) -> String {
-        if draft.keySet { return ConnectorWords.keySet + ". " + ConnectorWords.keyNew }
-        return draft.keyHint ?? ConnectorWords.keyPrompt
     }
 
     @ViewBuilder private func sheet(_ choosing: Choosing) -> some View {

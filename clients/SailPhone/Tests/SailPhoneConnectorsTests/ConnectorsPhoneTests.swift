@@ -48,10 +48,10 @@ private final class Provider: WebSignInPresenter {
     @Test func aKeySetSaysSoAndNeverItsValue() throws {
         let stripe = try #require(DemoConnectors.connectors.first { $0.slug == "stripe" })
         let edit = ConnectorDraft(editing: stripe, standing: AgentsStanding(admin: true, writes: true))
-        #expect(ConnectorEditScreen.keyPrompt(edit) == "Set. Type a new key to replace it")
+        #expect(edit.keyPrompt == "Set. Type a new key to replace it")
         let new = ConnectorDraft(new: .httpAPI, standing: AgentsStanding(admin: true, writes: true))
-        #expect(ConnectorEditScreen.keyPrompt(new) == ConnectorWords.keyPrompt)
-        #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil && ConnectorAddScreen.channel(.channel(nil)) == "")
+        #expect(new.keyPrompt == ConnectorWords.keyPrompt)
+        #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil)
     }
 
     /// Sign in again on the demo's server: the sign-in's page ends with its callback, and the connector it signed in to is held.

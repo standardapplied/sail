@@ -45,7 +45,8 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
   scrolls; with `fills:` on a `FormPage(fills: true)`, the one text that is its form's main thing takes the height the page has left), or any control in a `Kit.FormField(label, helper:, error:, remedy:)`: `Kit.Select` (one of many, the kit's menu under a secondary button),
   `Kit.Segmented` (one of 2 to 4), `Kit.Switch` (on or off, ink). `Kit.SecretRow` shows words to copy once; `CredentialCopy` puts a credential on the
   pasteboard concealed and transient. A refusal that names a field is that field's `error:`; one that names none is the page's `refusal:`. In Configure a
-  form's model is a `ConfigureForm` (`busy`, `leaving`, `submit()`, `discard()`), opened with `configure.open(.new)` or `.edit(id)`, named by
+  form's model is a `ConfigureForm` (`busy`, `leaving`, `submit()`, `discard()`), opened with `configure.open(.new)`, `.edit(id)`, `.adding(id)` (a new thing of what
+  a catalog names) or `.setup(name)` (what is set up once for a kind), named by
   `ConfigurePages.form(of:_:)`, and ended with `configure.finish(showing:)`; `ConfigureModel` asks before one with something to lose is left, and
   `ConfigureHost` gives it its keys (the registry's `submitForm` and `save`, and Escape). A list's one add button is `ConfigurePages.adds(_:)`.
 - `.kitMenu(isPresented:from:items:head:choose:)`, `.kitContextMenu(items:choose:)`; `MenuPresenter` opens the same

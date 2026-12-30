@@ -331,7 +331,7 @@ package final class SkillEditor: ConfigureForm {
         case .new?, .edit?:
             target = opened
             begin()
-        case .row?, nil:
+        case .row?, .adding?, .setup?, nil:
             break
         }
     }
@@ -351,7 +351,7 @@ package final class SkillEditor: ConfigureForm {
         case let .edit(id):
             guard let scope = SkillWriting.scope(of: id, in: store), let skill = store.skill(SkillKey(scope, id: id)) else { break }
             made = SkillForm(skill, scope: scope, may: SkillMay(scope, standing: standing))
-        case .row:
+        case .row, .adding, .setup:
             return
         }
         made?.me = store.me?.person.id

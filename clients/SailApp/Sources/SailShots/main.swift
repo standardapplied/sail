@@ -50,6 +50,8 @@ enum Shots {
         var tall: Double?
         /// Where Skills' pages and forms stand.
         var skill: SkillShots.Stage?
+        /// Where Connectors stands.
+        var connector: ConnectorShots.At?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -129,10 +131,11 @@ enum Shots {
         Scene(name: "skills-edit", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.edit), skill: .edit),
         Scene(name: "skills-edit-preview", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.preview), skill: .preview),
         Scene(name: "skills-edit-changed", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.changed), skill: .changed),
-    ] + AgentShots.scenes
+    ] + AgentShots.scenes + ConnectorShots.scenes
 
     /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
+        if let connector = scene.connector { return await ConnectorShots.pages(open: scene.open, admin: scene.admin, at: connector) }
         SkillShots.begin(scene.skill)
         let made = await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll, agent: scene.agent)
         if let skill = scene.skill { await SkillShots.put(made.1, at: skill) }

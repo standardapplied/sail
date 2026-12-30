@@ -117,7 +117,9 @@ import Testing
         model.open(.row("n1"))
         #expect(model.opened == .row("n1") && ConfigureOpened.row("n1").id == "n1" && ConfigureOpened.new.id == nil)
         model.show(.connectors, open: .new)
-        #expect(model.chosen == .connectors && model.opened == nil, "Connectors opens nothing yet")
+        #expect(model.chosen == .connectors && model.opened == .new, "Connectors' catalog opens over its list")
+        model.show(.environments, open: .new)
+        #expect(model.chosen == .environments && model.opened == nil, "Environments opens nothing")
         model.show(.compute)
         defaults.set("routines", forKey: ConfigureModel.pageKey)
         #expect(ConfigureModel(defaults: defaults).chosen == .company, "a page no longer listed is Company")
@@ -278,7 +280,7 @@ import Testing
         #expect(FoundationRowView.accessory(lapsed) == .needsYou("Needs you") && lapsed.detail == "Google Workspace · Its sign-in ended")
         let stripe = try #require(company.rows.first { $0.id != "k9" })
         #expect(FoundationRowView.accessory(stripe) == .none)
-        #expect(bench.pages.title(of: .connectors, open: .row("k9")) == nil)
+        #expect(bench.pages.title(of: .connectors, open: .row("k9")) == "Mail" && bench.pages.title(of: .connectors, open: .row("gone")) == nil)
     }
 
     /// A page whose list could not be read says so in the server's words; Try again reads it again through the store.
