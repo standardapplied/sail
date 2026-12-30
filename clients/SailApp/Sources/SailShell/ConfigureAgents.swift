@@ -55,6 +55,8 @@ package final class ConfigureAgents {
     package private(set) var page: String?
     /// A page of the agents shows: the store holds what it draws.
     package private(set) var shows = false
+    /// The form that makes a company agent or edits one, a page over the list.
+    package let editing = ConfigureAgentEdit()
     /// How many times the models were drawn again from the store, which a test reads.
     @ObservationIgnored package private(set) var builds = 0
 
@@ -64,15 +66,22 @@ package final class ConfigureAgents {
         didSet {
             guard store !== oldValue else { return }
             rereads = AgentsRereads()
+            editing.use(store)
             if shows { hold() }
         }
     }
 
     /// What the person may do, as their sign-in says it, read each time the pages draw.
-    @ObservationIgnored package var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
+    @ObservationIgnored package var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) } {
+        didSet { editing.standing = standing }
+    }
+
     /// Reads the person's sign-in again (their role may have changed); the pages draw again once it answers.
     @ObservationIgnored package var refreshStanding: @MainActor () async -> Void = {}
-    @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
+    @ObservationIgnored package var now: @MainActor () -> Date = { Date() } {
+        didSet { editing.now = now }
+    }
+
     /// Asks the person `question`, telling `answer` whether they confirmed it; false where it could not be asked (a sheet is up).
     @ObservationIgnored var asks: @MainActor (Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// A thread opened from an agent's page (its desk, a run's): its channel and the thread.
@@ -127,6 +136,7 @@ package final class ConfigureAgents {
     /// stream back after a break reads everything shown again, and it or the company's people changed reads again what the person may
     /// do (``AgentsRereads``, as the phone does).
     package func told(_ changed: SessionStore.Changed) {
+        editing.told(changed)
         guard shows, let store else { return }
         let asked = rereads.heard(changed, live: store.connection == .live)
         if asked.everything { store.readAgentsAgain() }
@@ -162,6 +172,11 @@ package final class ConfigureAgents {
 
     private func desks() -> [String: ChannelThread] {
         AgentsFacts.desks(of: store?.companyAgents?.list?.companyAgents ?? [], in: store?.threads ?? [:], page: page)
+    }
+
+    /// What the list offers to add, in the kit's words, where the person may make an agent: anyone who writes, in a channel of theirs.
+    package var adds: String? {
+        panel.adds ? AgentFormWords.newAgent : nil
     }
 
     // MARK: Acts
