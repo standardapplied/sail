@@ -10,23 +10,26 @@ public enum PageMeasure {
 }
 
 /// A main surface's head, the kit's header row (``Kit/HeaderBar``): the page it stands in as a quiet button before it where it has
-/// one (`crumb`, a page opened over a list), its title, a quiet line after it where it has one, and its controls at its end.
+/// one (`crumb`, a page opened over a list), then what it is of where it is opened over that (`parent`: the row a form edits), its
+/// title, a quiet line after it where it has one, and its controls at its end.
 public struct PageHead<Trail: View>: View {
     let title: String
     let detail: String
     let crumb: Kit.PlaceLine.Crumb?
+    let parent: Kit.PlaceLine.Crumb?
     let trail: Trail
 
-    public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail) {
+    public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, parent: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail) {
         self.title = title
         self.detail = detail
         self.crumb = crumb
+        self.parent = parent
         self.trail = trail()
     }
 
     public var body: some View {
         Kit.HeaderBar {
-            Kit.PlaceLine(crumb: crumb, title: title, detail: detail)
+            Kit.PlaceLine(crumb: crumb, parent: parent, title: title, detail: detail)
         } trail: {
             trail
         }
@@ -47,17 +50,20 @@ public struct PageFrame<Trail: View, Content: View>: View {
     let title: String
     let detail: String
     let crumb: Kit.PlaceLine.Crumb?
+    let parent: Kit.PlaceLine.Crumb?
     let fills: Bool
     let trail: Trail
     let content: Content
     @Environment(\.look) private var look
 
     public init(
-        _ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, fills: Bool = false, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content
+        _ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, parent: Kit.PlaceLine.Crumb? = nil, fills: Bool = false,
+        @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.detail = detail
         self.crumb = crumb
+        self.parent = parent
         self.fills = fills
         self.trail = trail()
         self.content = content()
@@ -65,7 +71,7 @@ public struct PageFrame<Trail: View, Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(title, detail: detail, crumb: crumb) { trail }
+            PageHead(title, detail: detail, crumb: crumb, parent: parent) { trail }
             Scrolls(fills: fills) {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
@@ -79,8 +85,8 @@ public struct PageFrame<Trail: View, Content: View>: View {
 }
 
 public extension PageFrame where Trail == EmptyView {
-    init(_ title: String, crumb: Kit.PlaceLine.Crumb? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title, crumb: crumb, trail: { EmptyView() }, content: content)
+    init(_ title: String, crumb: Kit.PlaceLine.Crumb? = nil, parent: Kit.PlaceLine.Crumb? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, crumb: crumb, parent: parent, trail: { EmptyView() }, content: content)
     }
 }
 
@@ -384,14 +390,20 @@ public enum FormIDs {
 public struct FormPage<Content: View>: View {
     let title: String
     let crumb: Kit.PlaceLine.Crumb
+    let parent: Kit.PlaceLine.Crumb?
     let acts: FormActs
     let refusal: String?
     let fills: Bool
     let content: Content
 
-    public init(_ title: String, crumb: Kit.PlaceLine.Crumb, acts: FormActs, refusal: String? = nil, fills: Bool = false, @ViewBuilder content: () -> Content) {
+    /// `crumb`: the list it is a page over; `parent`: the row it edits, between the two, where it edits one.
+    public init(
+        _ title: String, crumb: Kit.PlaceLine.Crumb, parent: Kit.PlaceLine.Crumb? = nil, acts: FormActs, refusal: String? = nil, fills: Bool = false,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.crumb = crumb
+        self.parent = parent
         self.acts = acts
         self.refusal = refusal
         self.fills = fills
@@ -400,7 +412,7 @@ public struct FormPage<Content: View>: View {
 
     public var body: some View {
         let busy = acts.busy != nil
-        PageFrame(title, crumb: crumb, fills: fills) {
+        PageFrame(title, crumb: crumb, parent: parent, fills: fills) {
             if let cancel = acts.cancel {
                 Kit.Button(cancel, kind: .quiet, size: .small, action: acts.cancelled)
                     .disabled(busy)
