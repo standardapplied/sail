@@ -74,10 +74,10 @@ struct OAuthAppScreen: View {
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 FormField(label: ConnectorWords.clientID, text: $draft.clientID, prompt: ConnectorWords.clientID, mono: true, id: "oauth-app-client-id")
                 FormField(
-                    label: ConnectorWords.clientSecret, text: $draft.secret, prompt: draft.secretSet ? ConnectorWords.secretSet + ". " + ConnectorWords.secretNew : ConnectorWords.secretPrompt,
+                    label: ConnectorWords.clientSecret, text: $draft.secret, prompt: draft.secretPrompt,
                     secret: true, id: "oauth-app-secret"
                 )
-                FormField(label: ConnectorWords.redirect, text: $draft.redirect, prompt: "https://sail.example.com", mono: true, id: "oauth-app-redirect")
+                FormField(label: ConnectorWords.redirect, text: $draft.redirect, prompt: ConnectorWords.redirectPrompt, mono: true, id: "oauth-app-redirect")
             }
             .onPage()
             .disabled(!draft.allowed)

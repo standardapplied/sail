@@ -48,9 +48,9 @@ private final class Provider: WebSignInPresenter {
     @Test func aKeySetSaysSoAndNeverItsValue() throws {
         let stripe = try #require(DemoConnectors.connectors.first { $0.slug == "stripe" })
         let edit = ConnectorDraft(editing: stripe, standing: AgentsStanding(admin: true, writes: true))
-        #expect(ConnectorEditScreen.keyPrompt(edit) == "Set. Type a new key to replace it")
+        #expect(edit.keyPrompt == "Set. Type a new key to replace it")
         let new = ConnectorDraft(new: .httpAPI, standing: AgentsStanding(admin: true, writes: true))
-        #expect(ConnectorEditScreen.keyPrompt(new) == ConnectorWords.keyPrompt)
+        #expect(new.keyPrompt == ConnectorWords.keyPrompt)
         #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil && ConnectorAddScreen.channel(.channel(nil)) == "")
     }
 

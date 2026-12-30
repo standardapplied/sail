@@ -171,4 +171,16 @@ private let member = AgentsStanding(admin: false, writes: true)
         let github = try #require(catalog.plugins.first { $0.id == "github" })
         #expect(ConnectorCatalogModel.configured(github, in: catalog) && !ConnectorSignInSetup(github, in: catalog, standing: admin).starts, "no OAuth, no sign-in")
     }
+
+    @Test func aConnectorsFactsAreItsStateWhatItReachesAndNothingOfItsCredential() throws {
+        let stripe = try #require(try ConfigurePanelModelTests.read(.connectors, "connectors-list").connectors.first { $0.slug == "stripe" })
+        let page = ConnectorPageModel(stripe.id, read: .read([stripe]), personal: .read([]), standing: admin)
+        #expect(page.facts.map(\.title) == [ConnectorWords.status, ConnectorWords.kind, ConnectorWords.hosts])
+        #expect(page.facts.map(\.value) == [ConnectorWords.connected, FoundationWords.httpAPI, "api.stripe.com"])
+        let google: Connector = try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete") { $0["status"] = "needs_reauth" }
+        let lapsed = ConnectorPageModel(google.id, read: .read([google]), personal: .read([]), standing: admin)
+        #expect(lapsed.needsYou && lapsed.facts.map(\.title) == [ConnectorWords.kind, ConnectorWords.signedInAs], "that it needs the person is said over its facts")
+        #expect(ConnectorPageModel("gone", read: .read([]), personal: .read([]), standing: admin).facts.isEmpty)
+        #expect(!page.facts.contains { $0.value.contains("token") }, "the name its key is kept under is no fact of its page")
+    }
 }

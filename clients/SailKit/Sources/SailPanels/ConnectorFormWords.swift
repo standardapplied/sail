@@ -26,6 +26,11 @@ public enum ConnectorWords {
     public static let whose = "Whose", company = "Company", aChannel = "A channel", yours = "Yours", channel = "Channel", pickChannel = "Choose a channel"
     public static let hostsPrompt = "api.example.com", addressPrompt = "https://mcp.example.com"
     public static let newConnector = "New connector", addConnector = "Add a connector"
+    public static let headerPrompt = "Authorization", schemePrompt = "Bearer", redirectPrompt = "https://sail.example.com"
+    /// A new connector's form's primary, and a connector's state where nothing is wrong with it.
+    public static let addIt = "Add connector", adding = "Adding", connected = "Connected"
+    /// A plugin the catalog no longer holds.
+    public static let notOffered = "Not offered any more", notOfferedSaid = "This server’s catalog no longer lists it."
     /// The catalog.
     public static let signsIn = "Sign in", withKey = "With a key", yourOwn = "Your own"
     public static let notSetUp = "Not set up"
@@ -103,6 +108,16 @@ public enum ConnectorWords {
         "Sign in to \(name)"
     }
 
+    /// A connector's form, edited: "Edit Company Stripe".
+    public static func editing(_ name: String) -> String {
+        "Edit \(name)"
+    }
+
+    /// A provider's OAuth app, as its page is called: "Google Workspace OAuth app".
+    public static func oauthApp(of provider: String) -> String {
+        "\(provider) OAuth app"
+    }
+
     /// Enroll's title for a kind: "Enroll a cloud server", "Enroll a Mac".
     public static let enrollCloud = "A cloud server", enrollMac = "A Mac"
 
@@ -120,6 +135,8 @@ public enum ConnectorWords {
 
     /// The sign-in's state ended (ten minutes on) before the provider sent the person back.
     public static let signInExpired = "The sign-in took too long and ended. Start it again."
+    /// The system could not show the provider's page.
+    public static let signInPageNotShown = "The sign-in page could not be opened."
     /// The provider's page could not be opened as the server gave it.
     public static let signInPageUnusable = "The server's sign-in page could not be opened."
     /// The provider sent the person back with no code and no refusal.
