@@ -3516,7 +3516,8 @@ class PtySessionTest {
       awaitCondition(
           () -> progClient.messages.contains(new PtyMessage.Program("node", "claude")),
           "program-capable subscriber receives live Program frame");
-      assertEquals(1, programEvents.get(), "programChanged fired on NONE -> claude");
+      // The session tells its events after it has let go of its lock, so the frame comes first.
+      awaitCondition(() -> programEvents.get() == 1, "programChanged fired on NONE -> claude");
       assertEquals(new PtyMessage.Program("node", "claude"), session.lastProgram());
       assertTrue(
           cwdOnly.messages.stream().noneMatch(PtyMessage.Program.class::isInstance),
@@ -3576,7 +3577,7 @@ class PtySessionTest {
       awaitCondition(
           () -> PtyMessage.Program.NONE.equals(resumedFinal.lastProgram()),
           "detached exit after handoff transitions lastProgram back to NONE");
-      assertEquals(2, programEvents.get(), "programChanged fired on claude -> NONE");
+      awaitCondition(() -> programEvents.get() == 2, "programChanged fired on claude -> NONE");
     } finally {
       if (resumed != null) {
         resumed.close();
