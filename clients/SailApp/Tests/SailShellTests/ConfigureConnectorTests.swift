@@ -755,7 +755,7 @@ import Testing
         let first = try await desk.bench.asked("GET /v1/plugins/catalog")
         first.answer(try Wire.answer("plugins-catalog", seq: 1))
         try await desk.bench.answer("GET /v1/plugins/catalog", "plugins-catalog")
-        while let reading = connectors.readingCatalog { await reading.value }
+        #expect(await Support.until { connectors.readingCatalog == nil }, "a read of the catalog is still waiting for an answer: more were asked than one, then one more")
         #expect(desk.sent("GET /v1/plugins/catalog") == 2 && connectors.offers != nil, "shown three times while one read was out: one read, then one more")
     }
 
