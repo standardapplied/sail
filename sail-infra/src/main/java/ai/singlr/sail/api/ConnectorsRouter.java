@@ -218,7 +218,7 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
     } catch (PreconditionConflictException e) {
       return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
-      throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+      throw ApiException.conflict(e);
     }
   }
 

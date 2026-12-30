@@ -1,0 +1,36 @@
+{
+  "request": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "api.stripe.com"
+        ]
+      },
+      "credentials": {
+        "token": "sk_test_ag"
+      },
+      "name": "Duplicate Stripe",
+      "provider": "http_api",
+      "slug": "stripe-api"
+    },
+    "method": "POST",
+    "path": "/v1/connectors"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [
+          {
+            "field": "slug",
+            "message": "Connector slug 'stripe-api' already exists in this company scope.",
+            "remedy": "Try 'stripe-api-2'."
+          }
+        ],
+        "message": "Connector slug 'stripe-api' already exists in this company scope."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.connector;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorProviderKind;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorScope;
@@ -22,24 +23,42 @@ public final class ConnectorValidator {
 
   private static final int MAX_NAME_CHARS = 128;
   private static final int MAX_CREDENTIAL_VALUE_CHARS = 16_384;
+  private static final String SLUG_REMEDY =
+      "Use lowercase letters, digits, and hyphens (for example, 'stripe-api').";
+  private static final String NAME_REMEDY = "Enter a display name of 1 to 128 characters.";
+  private static final String TOKEN_REMEDY =
+      "Provide credentials.token with at least 6 printable characters.";
 
   private ConnectorValidator() {}
 
   /** Validates connector slug using Sail's standard lowercase slug syntax. */
   public static String requireSlug(String slug) {
-    StageSkill.requireName(slug);
+    if (!StageSkill.isName(slug)) {
+      throw FieldsRefused.of(
+          "slug",
+          "Connector slug '"
+              + slug
+              + "' must be 1 to 64 lowercase letters, digits, and hyphens, with no hyphen first,"
+              + " last, or next to another.",
+          SLUG_REMEDY);
+    }
     return slug;
   }
 
   /** Validates human-readable connector display name. */
   public static String requireName(String name) {
-    var trimmed = Strings.requireNonBlank(name, "Connector name");
-    requireNoControlChars(trimmed, "Connector name");
-    if (trimmed.length() > MAX_NAME_CHARS) {
-      throw new IllegalArgumentException(
-          "Connector name must be at most " + MAX_NAME_CHARS + " characters.");
-    }
-    return trimmed;
+    return FieldsRefused.naming(
+        "name",
+        NAME_REMEDY,
+        () -> {
+          var trimmed = Strings.requireNonBlank(name, "Connector name");
+          requireNoControlChars(trimmed, "Connector name");
+          if (trimmed.length() > MAX_NAME_CHARS) {
+            throw new IllegalArgumentException(
+                "Connector name must be at most " + MAX_NAME_CHARS + " characters.");
+          }
+          return trimmed;
+        });
   }
 
   /** Validates scope invariants linking {@code scope}, {@code channelId}, and {@code personId}. */
@@ -90,35 +109,52 @@ public final class ConnectorValidator {
     var needsToken = provider == ConnectorProviderKind.HTTP_API && requireHttpToken;
     if (credentials == null || credentials.isEmpty()) {
       if (needsToken) {
-        throw new IllegalArgumentException(
-            "http_api connectors require credentials.token (opaque secret).");
+        throw FieldsRefused.of(
+            "credentials.token",
+            "http_api connectors require credentials.token (opaque secret).",
+            TOKEN_REMEDY);
       }
       return Map.of();
     }
     var out = new LinkedHashMap<String, String>();
     for (var entry : credentials.entrySet()) {
-      var key = Strings.requireNonBlank(entry.getKey(), "credentials key");
-      requireNoControlChars(key, "credentials key");
+      var key =
+          FieldsRefused.naming(
+              "credentials",
+              "Use non-blank credential keys without control characters.",
+              () -> {
+                var k = Strings.requireNonBlank(entry.getKey(), "credentials key");
+                requireNoControlChars(k, "credentials key");
+                return k;
+              });
+      var field = "credentials." + key;
       var value = entry.getValue();
       if (value == null || value.length() > MAX_CREDENTIAL_VALUE_CHARS) {
-        throw new IllegalArgumentException(
-            "credentials['" + key + "'] must be a string within the maximum allowed length.");
+        throw FieldsRefused.of(
+            field,
+            "credentials['" + key + "'] must be a string within the maximum allowed length.",
+            "Provide a string value of at most " + MAX_CREDENTIAL_VALUE_CHARS + " characters.");
       }
-      requireNoControlChars(value, "credentials['" + key + "']");
+      FieldsRefused.checking(
+          field,
+          "Remove control characters from credentials." + key + ".",
+          () -> requireNoControlChars(value, "credentials['" + key + "']"));
       if ((provider == ConnectorProviderKind.HTTP_API
               || provider == ConnectorProviderKind.CUSTOM_MCP)
           && !Strings.isBlank(value)
           && value.trim().length() < 6) {
-        throw new IllegalArgumentException(
-            "credentials['" + key + "'] must be at least 6 characters.");
+        throw FieldsRefused.of(
+            field, "credentials['" + key + "'] must be at least 6 characters.", TOKEN_REMEDY);
       }
       out.put(key, value);
     }
     if (needsToken) {
       var token = out.get("token");
       if (Strings.isBlank(token) || token.trim().length() < 6) {
-        throw new IllegalArgumentException(
-            "http_api connectors require credentials.token with at least 6 characters.");
+        throw FieldsRefused.of(
+            "credentials.token",
+            "http_api connectors require credentials.token with at least 6 characters.",
+            TOKEN_REMEDY);
       }
     }
     return Map.copyOf(out);

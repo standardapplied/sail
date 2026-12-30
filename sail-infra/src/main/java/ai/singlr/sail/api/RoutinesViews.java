@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
@@ -311,8 +312,10 @@ final class RoutinesViews {
     var canonical = MessagingRequest.optionalString(body, "schedule_cron");
     var alias = MessagingRequest.optionalString(body, "cron_expr");
     if (canonical != null && alias != null && !canonical.equals(alias)) {
-      throw new IllegalArgumentException(
-          "schedule_cron and cron_expr must match when both are provided.");
+      throw FieldsRefused.of(
+          "schedule_cron",
+          "schedule_cron and cron_expr must match when both are provided.",
+          "Send only schedule_cron.");
     }
     return canonical != null ? canonical : alias;
   }
@@ -321,8 +324,10 @@ final class RoutinesViews {
     return TriggerKind.of(raw)
         .orElseThrow(
             () ->
-                new IllegalArgumentException(
-                    "trigger_kind must be \"schedule\", \"webhook\", or \"manual\"."));
+                FieldsRefused.of(
+                    "trigger_kind",
+                    "trigger_kind must be \"schedule\", \"webhook\", or \"manual\".",
+                    "Choose 'schedule', 'webhook', or 'manual'."));
   }
 
   private static TriggerKind parseOptionalTrigger(String raw) {
@@ -336,8 +341,10 @@ final class RoutinesViews {
     return ThreadMode.of(raw)
         .orElseThrow(
             () ->
-                new IllegalArgumentException(
-                    "thread_mode must be \"new_thread\" or \"reuse_thread\"."));
+                FieldsRefused.of(
+                    "thread_mode",
+                    "thread_mode must be \"new_thread\" or \"reuse_thread\".",
+                    "Choose 'new_thread' or 'reuse_thread'."));
   }
 
   private static ApprovalPolicy parseApproval(String raw) {
@@ -347,9 +354,11 @@ final class RoutinesViews {
     return ApprovalPolicy.of(raw)
         .orElseThrow(
             () ->
-                new IllegalArgumentException(
+                FieldsRefused.of(
+                    "approval_policy",
                     "approval_policy must be \"auto\", \"ask_blueprint\", \"ask_outbound\", or"
-                        + " \"ask_all\"."));
+                        + " \"ask_all\".",
+                    "Choose 'auto', 'ask_blueprint', 'ask_outbound', or 'ask_all'."));
   }
 
   private static RuntimeKind parseRuntimeKind(String raw) {
@@ -358,7 +367,11 @@ final class RoutinesViews {
     }
     return RuntimeKind.of(raw)
         .orElseThrow(
-            () -> new IllegalArgumentException("runtime_kind must be \"harness\" or \"helios\"."));
+            () ->
+                FieldsRefused.of(
+                    "runtime_kind",
+                    "runtime_kind must be \"harness\" or \"helios\".",
+                    "Choose 'harness' or 'helios'."));
   }
 
   private static CloakMode parseCloakMode(String raw) {
@@ -368,8 +381,10 @@ final class RoutinesViews {
     return CloakMode.of(raw)
         .orElseThrow(
             () ->
-                new IllegalArgumentException(
-                    "cloak_mode must be \"inherit\", \"on\", or \"off\"."));
+                FieldsRefused.of(
+                    "cloak_mode",
+                    "cloak_mode must be \"inherit\", \"on\", or \"off\".",
+                    "Choose 'inherit', 'on', or 'off'."));
   }
 
   private static boolean optionalBoolean(Map<String, Object> body, String field, boolean fallback) {

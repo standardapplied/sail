@@ -12,7 +12,7 @@
       "error": {
         "code": "conflict",
         "field_errors": [],
-        "message": "Routine 'daily-triage' was updated at 2026-11-12T10:00:00Z (expected 2026-11-12T09:59:00Z)."
+        "message": "Agent 'daily-triage' was updated at 2026-11-12T10:00:00Z (expected 2026-11-12T09:59:00Z)."
       },
       "schema_version": 1,
       "updated_at": "2026-11-12T10:00:00.000Z",

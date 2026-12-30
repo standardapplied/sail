@@ -141,7 +141,7 @@ public final class RoutineSummaries {
       Sqlite db, String personId, String idOrSlug, Instant now) {
     Objects.requireNonNull(db, "db");
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     Objects.requireNonNull(now, "now");
     return db.read(
         () -> {
@@ -169,7 +169,7 @@ public final class RoutineSummaries {
       Sqlite db, String personId, String idOrSlug, String beforeToken, int limit) {
     Objects.requireNonNull(db, "db");
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(idOrSlug, "Routine id");
+    Strings.requireNonBlank(idOrSlug, "Agent id");
     var bounded = Math.max(1, Math.min(limit, RoutineSupport.MAX_RUNS_LIMIT));
     var cursor =
         beforeToken == null

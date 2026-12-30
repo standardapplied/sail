@@ -11,7 +11,7 @@
       "error": {
         "code": "forbidden",
         "field_errors": [],
-        "message": "Only the routine owner or an admin may manage this routine."
+        "message": "Only the agent owner or an admin may manage this agent."
       },
       "schema_version": 1
     },

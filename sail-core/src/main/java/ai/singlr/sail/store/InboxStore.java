@@ -529,7 +529,7 @@ public final class InboxStore {
       String text) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     var preview = MessagingLimits.preview(Strings.requireNonBlank(text, "Alert text").trim());
     var detail =
         ApprovalDetail.agentPausedDetailJson(

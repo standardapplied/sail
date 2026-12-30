@@ -51,7 +51,7 @@ public final class MessagingNotFoundException extends RuntimeException {
   }
 
   public static MessagingNotFoundException routine() {
-    return new MessagingNotFoundException("Routine not found.");
+    return new MessagingNotFoundException("Agent not found.");
   }
 
   public static MessagingNotFoundException trigger() {

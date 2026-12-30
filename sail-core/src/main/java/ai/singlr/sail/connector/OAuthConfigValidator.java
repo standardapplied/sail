@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.connector;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -19,6 +20,10 @@ final class OAuthConfigValidator {
   private static final int MAX_SCOPES = 64;
   private static final int MAX_TENANT_CHARS = 128;
   private static final Pattern TENANT_ID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
+  private static final String TENANT_REMEDY =
+      "Use a Microsoft Entra tenant ID or domain (letters, digits, '.', '-', or '_').";
+  private static final String REDIRECT_REMEDY =
+      "Enter a bare HTTPS origin without path or query (for example, 'https://sail.example.com').";
 
   private OAuthConfigValidator() {}
 
@@ -30,8 +35,10 @@ final class OAuthConfigValidator {
     if (trimmed.length() > MAX_TENANT_CHARS
         || !TENANT_ID.matcher(trimmed).matches()
         || trimmed.contains("..")) {
-      throw new IllegalArgumentException(
-          "tenant_id must contain only letters, digits, '.', '-', or '_'.");
+      throw FieldsRefused.of(
+          "tenant_id",
+          "tenant_id must contain only letters, digits, '.', '-', or '_'.",
+          TENANT_REMEDY);
     }
     return trimmed;
   }
@@ -40,27 +47,34 @@ final class OAuthConfigValidator {
     if (rawUrl == null || rawUrl.isBlank()) {
       return null;
     }
-    var trimmed = stripTrailingSlashes(rawUrl.trim());
-    ConnectorValidator.requireNoControlChars(trimmed, "redirect_base_url");
-    var uri = parseOriginUri(trimmed);
-    var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-    var host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-    if (host.isEmpty()) {
-      throw new IllegalArgumentException("redirect_base_url must include a host.");
-    }
-    var loopback = "127.0.0.1".equals(host) || "localhost".equals(host) || "[::1]".equals(host);
-    if (!"https".equals(scheme) && !("http".equals(scheme) && loopback)) {
-      throw new IllegalArgumentException(
-          "redirect_base_url must use https (or http only for loopback).");
-    }
-    if (uri.getRawUserInfo() != null
-        || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())
-        || uri.getRawQuery() != null
-        || uri.getRawFragment() != null) {
-      throw new IllegalArgumentException(
-          "redirect_base_url must be a bare origin without path, query, fragment, or userinfo.");
-    }
-    return trimmed;
+    return FieldsRefused.naming(
+        "redirect_base_url",
+        REDIRECT_REMEDY,
+        () -> {
+          var trimmed = stripTrailingSlashes(rawUrl.trim());
+          ConnectorValidator.requireNoControlChars(trimmed, "redirect_base_url");
+          var uri = parseOriginUri(trimmed);
+          var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+          var host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+          if (host.isEmpty()) {
+            throw new IllegalArgumentException("redirect_base_url must include a host.");
+          }
+          var loopback =
+              "127.0.0.1".equals(host) || "localhost".equals(host) || "[::1]".equals(host);
+          if (!"https".equals(scheme) && !("http".equals(scheme) && loopback)) {
+            throw new IllegalArgumentException(
+                "redirect_base_url must use https (or http only for loopback).");
+          }
+          if (uri.getRawUserInfo() != null
+              || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())
+              || uri.getRawQuery() != null
+              || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                "redirect_base_url must be a bare origin without path, query, fragment, or"
+                    + " userinfo.");
+          }
+          return trimmed;
+        });
   }
 
   static List<String> validateScopes(List<String> scopes) {

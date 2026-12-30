@@ -103,7 +103,7 @@ public final class TemplateViews {
             Actor.current(), Action.CONFIGURE, Resources.project(slug, Actor.current().handle()))
         instanceof Decision.Allowed)) {
       throw new MessagingRefusedException(
-          "Only people who may configure projects can create templates.");
+          "Only people who may configure templates can create templates.");
     }
   }
 

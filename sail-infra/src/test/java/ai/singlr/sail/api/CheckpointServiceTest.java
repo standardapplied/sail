@@ -14,9 +14,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
@@ -588,5 +590,34 @@ class CheckpointServiceTest {
     } finally {
       chatBench.close();
     }
+  }
+
+  @Test
+  void captureAutoPreTurnSkipsPersonalMacSnapshotConflictQuietly() {
+    var cpStore = new CheckpointStore(bench.db, bench.stores.clock());
+    SnapshotBackend unsupportedBackend =
+        new SnapshotBackend() {
+          @Override
+          public void create(String container, String name, Duration timeout) {
+            throw new MessagingConflictException("personal_mac has no ZFS");
+          }
+
+          @Override
+          public void restore(String container, String name, Duration timeout) {}
+
+          @Override
+          public void delete(String container, String name, Duration timeout) {}
+        };
+    CheckpointSnapshots.captureAutoPreTurn(
+        cpStore,
+        unsupportedBackend,
+        RecordingTurns.emptyBackend(Optional.empty()),
+        bench.stores.clock(),
+        bench.threadId,
+        "acme",
+        "ws-mac",
+        bench.ownerId,
+        "turn-1");
+    assertEquals(0, cpStore.countByKind(bench.threadId, CheckpointStore.Kind.AUTO_PRE_TURN));
   }
 }

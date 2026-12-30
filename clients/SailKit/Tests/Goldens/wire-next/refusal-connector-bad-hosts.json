@@ -1,0 +1,36 @@
+{
+  "request": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "https://api.stripe.com"
+        ]
+      },
+      "credentials": {
+        "token": "sk_test_ag"
+      },
+      "name": "Stripe Bad Hosts",
+      "provider": "http_api",
+      "slug": "stripe-bad-hosts"
+    },
+    "method": "POST",
+    "path": "/v1/connectors"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [
+          {
+            "field": "config.allowed_hosts",
+            "message": "allowed_hosts entry 'https://api.stripe.com' must be a bare host or *.domain pattern.",
+            "remedy": "Use bare public hostnames or *.domain patterns (for example, 'api.github.com' or '*.example.com'), without https:// or paths."
+          }
+        ],
+        "message": "allowed_hosts entry 'https://api.stripe.com' must be a bare host or *.domain pattern."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

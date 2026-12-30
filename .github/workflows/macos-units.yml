@@ -27,8 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         module: [sail-core, sail-harness, sail-infra]
-    # macOS 15, never macos-latest: the oldest macOS the app supports (its
-    # LSMinimumSystemVersion), the image the Clients lanes and the release's darwin build use.
+    # macOS 15, never macos-latest: matches the standalone darwin CLI's minimum macOS target
+    # (the Mac app now targets macOS 26+ and runs Clients lanes on macOS 27).
     runs-on: macos-15
     timeout-minutes: 20
     steps:

@@ -93,10 +93,10 @@ public final class RoutineGrantStore {
    * emits {@code foundations.changed} for the routine.
    */
   public Grant grant(String routineId, String channelId, String action, String grantedBy) {
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     MessagingLimits.requireChannelId(channelId);
     if (!isSupportedAction(action)) {
-      throw new IllegalArgumentException("Unsupported routine grant action: " + action);
+      throw new IllegalArgumentException("Unsupported agent grant action: " + action);
     }
     MessagingLimits.requirePersonId(grantedBy, "Granted by");
     var now = clock.instant();
@@ -143,10 +143,10 @@ public final class RoutineGrantStore {
       boolean isAdmin,
       Instant now) {
     Objects.requireNonNull(db, "db");
-    Strings.requireNonBlank(routineId, "Routine id");
+    Strings.requireNonBlank(routineId, "Agent id");
     MessagingLimits.requireChannelId(channelId);
     if (!isSupportedAction(action)) {
-      throw new IllegalArgumentException("Unsupported routine grant action: " + action);
+      throw new IllegalArgumentException("Unsupported agent grant action: " + action);
     }
     MessagingLimits.requirePersonId(actorId, "Granted by");
     Objects.requireNonNull(now, "now");
@@ -182,7 +182,7 @@ public final class RoutineGrantStore {
   public Positioned<CreatedGrant> createForPerson(
       String personId, String routineIdOrSlug, String channelId, String action, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     MessagingLimits.requireChannelId(channelId);
     if (!isSupportedAction(action)) {
       throw new IllegalArgumentException(
@@ -278,7 +278,7 @@ public final class RoutineGrantStore {
   /** Lists all channel grants for a routine visible to {@code personId}. */
   public Positioned<List<Grant>> listForPerson(String personId, String routineIdOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     return db.read(
         () -> {
           var routine =
@@ -293,7 +293,7 @@ public final class RoutineGrantStore {
   public Positioned<Boolean> delete(
       String personId, String routineIdOrSlug, String grantId, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     Strings.requireNonBlank(grantId, "Grant id");
     var now = clock.instant();
     return db.transaction(
@@ -322,7 +322,7 @@ public final class RoutineGrantStore {
   public Positioned<Integer> deleteMatching(
       String personId, String routineIdOrSlug, String channelId, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     if (channelId != null) {
       MessagingLimits.requireChannelId(channelId);
     }

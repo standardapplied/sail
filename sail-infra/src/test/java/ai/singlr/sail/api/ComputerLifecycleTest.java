@@ -10,7 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.ScriptedShellExecutor;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.Task;
@@ -21,6 +24,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -747,5 +753,114 @@ class ComputerLifecycleTest {
         .filter(delivery -> delivery.event() != null)
         .filter(delivery -> delivery.event().type() == StreamLog.EventType.COMPUTER_CHANGED)
         .count();
+  }
+
+  @Test
+  void sweepSkipsUnreachableRunnersAndSeenScopesByRunner() {
+    var cloud =
+        bench
+            .stores
+            .runners()
+            .enroll("cloud-s", RunnerStore.Kind.CLOUD_INCUS, null, 8, bench.adaId)
+            .value();
+    var runnerId = cloud.runner().id();
+    var threadId = threadIn(bench.acmeChannel.id(), "c-unreach");
+    bench
+        .stores
+        .db()
+        .execute(
+            "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since,"
+                + " attempt, runner_id) VALUES (?1, 'acme', 'ws-unreach', 'running', 0, ?2, 1, ?3)",
+            threadId,
+            bench.stores.clock().instant(),
+            runnerId);
+    var samActor = new Actor("sam", Role.MEMBER, Actor.Lane.API);
+    var remoteLifecycle =
+        new ComputerLifecycle(
+            bench.stores.computers(),
+            new ComputerMaker() {
+              @Override
+              public boolean hasProject(String project) {
+                return true;
+              }
+
+              @Override
+              public Readiness readiness(String project) {
+                return new Ready("v1");
+              }
+
+              @Override
+              public String bringUp(Place place, String tid, String title, boolean shared) {
+                return "v1";
+              }
+
+              @Override
+              public Seen seen() {
+                return new Seen(
+                    Map.of(),
+                    Set.of(),
+                    Set.of(),
+                    Map.of(),
+                    Optional.empty(),
+                    Set.of(runnerId),
+                    Map.of());
+              }
+
+              @Override
+              public Ends ends() {
+                throw new UnsupportedOperationException();
+              }
+
+              @Override
+              public boolean rest(Place place, String tid) {
+                return true;
+              }
+
+              @Override
+              public Optional<Kept> retire(Place place, String tid) {
+                return Optional.empty();
+              }
+            },
+            new ComputerStarts(
+                bench.stores.computers(),
+                bench.computers,
+                id -> Optional.of(samActor),
+                4,
+                Runnable::run,
+                ignored -> {},
+                () -> false),
+            bench.stores.clock());
+    remoteLifecycle.sweep();
+    assertEquals(
+        ComputerStore.State.RUNNING,
+        bench.stores.threads().thread(bench.samId, threadId).value().computer().state());
+
+    var emptySeen =
+        new ComputerMaker.Seen(Map.of(), Set.of(), Set.of(), Map.of(), Optional.empty());
+    assertEquals(emptySeen, emptySeen.forRunner(null));
+    assertEquals(ComputerMaker.Seen.EMPTY, emptySeen.forRunner("missing-runner"));
+    var remoteSeen =
+        new ComputerMaker.Seen(
+            Map.of(new ComputerMaker.Place("p", "w"), true),
+            Set.of(),
+            Set.of(),
+            Map.of(new ComputerMaker.Place("p", "w"), "tid-1"),
+            Optional.empty());
+    var combinedSeen =
+        new ComputerMaker.Seen(
+            Map.of(),
+            Set.of(),
+            Set.of(),
+            Map.of(),
+            Optional.empty(),
+            Set.of(),
+            Map.of("r1", remoteSeen));
+    assertEquals(remoteSeen, combinedSeen.forRunner("r1"));
+    assertEquals(ComputerMaker.Seen.EMPTY, combinedSeen.forRunner("r2"));
+    var nullRemoteSeen =
+        new ComputerMaker.Seen(
+            Map.of(), Set.of(), Set.of(), Map.of(), Optional.empty(), null, null);
+    assertEquals(Set.of(), nullRemoteSeen.unreachableRunners());
+    assertEquals(Map.of(), nullRemoteSeen.remote());
   }
 }

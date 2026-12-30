@@ -16,7 +16,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.runner.RemoteTerminalRelay;
 import ai.singlr.sail.runner.RunnerClient;
 import ai.singlr.sail.runner.RunnerRegistry;
@@ -24,12 +27,16 @@ import ai.singlr.sail.runner.RunnerTunnelDoor;
 import ai.singlr.sail.runner.WebSocketHandshake;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -41,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * API-layer tests for B2-3 Multi-Host Runner Parity covering explicit {@code runner_id} targeting
@@ -50,6 +58,8 @@ import org.junit.jupiter.api.Test;
  * terminal/files/sign-in endpoints.
  */
 class RemoteRunnerApiParityTest {
+
+  @TempDir Path tempDir;
 
   private Sqlite db;
   private MessagingRouter.Stores stores;
@@ -653,10 +663,226 @@ class RemoteRunnerApiParityTest {
     }
   }
 
+  @Test
+  void remoteHolderTerminalsAndSignInHandleOnlineStoppedAndRevokedRunners() throws Exception {
+    try (var bench = new ThreadBench(Files.createDirectories(tempDir.resolve("surfaces")))) {
+      var benchStores = bench.stores;
+      var benchDb = benchStores.db();
+      var sam = bench.samId;
+      var benchAdmin = bench.adaId;
+      var benchChannel = bench.acmeChannel.id();
+
+      var posBefore = benchStores.streamLog().position();
+      var t0 =
+          benchStores
+              .threads()
+              .createThread(sam, benchChannel, "c-s0", "S0", "hi", null, null, null)
+              .value()
+              .id();
+      benchStores.notifyTerminalSessionsChanged(sam, t0);
+      assertTrue(benchStores.streamLog().position() > posBefore);
+
+      var noComputers = ComputerDoors.none(benchStores);
+      var samActor = new Actor("sam", Role.MEMBER, Actor.Lane.API);
+      assertThrows(
+          ApiException.class,
+          () ->
+              Actor.run(samActor, () -> noComputers.startRequestedIfCreated(sam, t0, "r-1", true)));
+
+      var cloud =
+          benchStores
+              .runners()
+              .enroll("cloud-s", RunnerStore.Kind.CLOUD_INCUS, null, 8, benchAdmin)
+              .value();
+      var runnerId = cloud.runner().id();
+      var t1 =
+          benchStores
+              .threads()
+              .createThread(sam, benchChannel, "c-s1", "S1", "hi", null, null, null)
+              .value()
+              .id();
+      benchDb.execute(
+          "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since,"
+              + " attempt, runner_id) VALUES (?1, 'acme', 'ws-1', 'running', 0, ?2, 1, ?3)",
+          t1,
+          benchStores.clock().instant(),
+          runnerId);
+
+      var benchRegistry = RunnerRegistry.defaultSinks(benchStores.runners()::markOffline);
+      var benchDoor =
+          new RunnerTunnelDoor(
+              new InetSocketAddress("127.0.0.1", 0),
+              benchStores.runners(),
+              benchRegistry,
+              Duration.ofSeconds(15),
+              Duration.ofSeconds(60),
+              Duration.ofSeconds(10),
+              8,
+              benchStores.clock());
+      benchDoor.start();
+      var benchRelay =
+          new RemoteTerminalRelay(
+              benchRegistry, new InetSocketAddress("127.0.0.1", benchDoor.port()));
+      var inspectResponse =
+          new AtomicReference<Map<String, Object>>(Map.of("exists", true, "thread_id", t1));
+      var failInspect = new AtomicReference<>(false);
+      var ptySessions = new AtomicReference<List<Map<String, Object>>>(List.of());
+      var config =
+          new RunnerClient.Config(
+              URI.create("ws://127.0.0.1:" + benchDoor.port() + "/v1/runner/connect"),
+              cloud.token(),
+              "cloud_incus",
+              "linux",
+              "amd64",
+              Map.of(),
+              Duration.ofSeconds(30),
+              Duration.ofSeconds(30));
+      try (var client =
+          new RunnerClient(
+              config,
+              (method, params) ->
+                  switch (method) {
+                    case "computer.inspect" -> {
+                      if (failInspect.get()) {
+                        throw new IllegalStateException("inspect failed");
+                      }
+                      yield inspectResponse.get();
+                    }
+                    case "pty.sessions" -> Map.of("sessions", ptySessions.get());
+                    default -> Map.of("ok", true);
+                  },
+              frame -> {},
+              () -> 0)) {
+        client.startAsync();
+        awaitOnline(benchRegistry, runnerId);
+
+        ShellExec noopShell = new ShellExecutor(true);
+        var holder =
+            ThreadWorkspaces.holder(
+                new BoxInstances(noopShell), benchStores.runners(), benchRegistry);
+        assertTrue(holder.holds(sam, "acme", "ws-1", t1));
+        inspectResponse.set(Map.of("exists", false));
+        assertFalse(holder.holds(sam, "acme", "ws-1", t1));
+        inspectResponse.set(Map.of("exists", true, "thread_id", "other-thread"));
+        assertFalse(holder.holds(sam, "acme", "ws-1", t1));
+        failInspect.set(true);
+        assertThrows(ApiException.class, () -> holder.holds(sam, "acme", "ws-1", t1));
+        failInspect.set(false);
+        inspectResponse.set(Map.of("exists", true, "thread_id", t1));
+
+        Actor.call(
+            samActor,
+            () ->
+                bench.computers.bringUp(new ComputerMaker.Place("acme", "ws-1"), t1, "S1", false));
+        var titles =
+            new TerminalSessionTitleStore(benchDb, benchStores.streamLog(), benchStores.clock());
+        var remoteTerms =
+            new RemoteThreadTerminals(
+                benchStores.runners(), Optional.of(benchRelay), titles, bench.turns);
+        var tc =
+            new ThreadComputers(
+                benchStores.computers(),
+                titles,
+                benchStores.fdes(),
+                Optional.empty(),
+                remoteTerms,
+                bench.turns);
+
+        benchDb.execute("UPDATE thread_computers SET state = 'starting' WHERE thread_id = ?1", t1);
+        assertThrows(
+            MessagingConflictException.class,
+            () -> Actor.call(samActor, () -> tc.terminal(sam, "c", t1, null, false)));
+
+        benchDb.execute("UPDATE thread_computers SET state = 'failed' WHERE thread_id = ?1", t1);
+        assertThrows(
+            MessagingConflictException.class,
+            () -> Actor.call(samActor, () -> tc.terminal(sam, "c", t1, null, false)));
+
+        benchDb.execute("UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", t1);
+        var openedFromStopped = Actor.call(samActor, () -> tc.terminal(sam, "c", t1, null, true));
+        assertNotNull(openedFromStopped.ticket().ticket());
+
+        benchDb.execute("UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", t1);
+        ptySessions.set(
+            List.of(
+                Map.of(
+                    "name", "app-s1",
+                    "instance_id", "i-1",
+                    "live", true,
+                    "attached", 0,
+                    "project", "acme",
+                    "workspace", "ws-1",
+                    "opener", "sam")));
+        var attached = Actor.call(samActor, () -> tc.terminal(sam, "c", t1, "app-s1", false));
+        assertEquals("attach", attached.toMap().get("start"));
+        assertThrows(
+            MessagingNotFoundException.class,
+            () -> Actor.call(samActor, () -> tc.terminal(sam, "c", t1, "app-missing", false)));
+
+        try (var http =
+            new ThreadHttp(
+                bench,
+                new SailApiServer.PrivateNetwork(
+                    Optional.empty(), Optional.empty(), Optional.of(benchRelay)))) {
+          var samTok = http.tokenFor("sam");
+          var res =
+              http.send(
+                  "POST", "/v1/agents/claude-code:sign-in-ticket", samTok, Map.of("thread_id", t1));
+          assertEquals(201, res.statusCode(), res.body());
+
+          benchDb.execute("UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", t1);
+          var res2 =
+              http.send(
+                  "POST", "/v1/agents/claude-code:sign-in-ticket", samTok, Map.of("thread_id", t1));
+          assertEquals(201, res2.statusCode(), res2.body());
+
+          benchDb.execute("UPDATE thread_computers SET state = 'stopped' WHERE thread_id = ?1", t1);
+          bench.computers.failure = new IllegalStateException("remote boot failed");
+          var resFail =
+              http.send(
+                  "POST", "/v1/agents/claude-code:sign-in-ticket", samTok, Map.of("thread_id", t1));
+          assertEquals(409, resFail.statusCode(), resFail.body());
+          bench.computers.failure = null;
+
+          benchDb.execute("UPDATE thread_computers SET state = 'running' WHERE thread_id = ?1", t1);
+          var startOk =
+              http.send(
+                  "POST",
+                  "/v1/threads/" + t1 + "/computer:start",
+                  samTok,
+                  Map.of("runner_id", runnerId));
+          assertEquals(200, startOk.statusCode(), startOk.body());
+
+          benchStores.runners().revoke(runnerId);
+          assertTrue(holder.holds(sam, "acme", "ws-1", t1));
+          var terms = tc.terminals(sam, "c", benchStores.threads().runningActive(sam)).value();
+          assertEquals(1, terms.size());
+          assertTrue(((List<?>) terms.getFirst().get("sessions")).isEmpty());
+          var revokedSignIn =
+              http.send(
+                  "POST", "/v1/agents/claude-code:sign-in-ticket", samTok, Map.of("thread_id", t1));
+          assertEquals(409, revokedSignIn.statusCode(), revokedSignIn.body());
+        }
+
+        assertThrows(
+            ApiException.class,
+            () ->
+                RemoteThreadTerminals.issueTicket(
+                    benchRelay, "offline-runner", sam, "sam", "open", "acme", "ws-1", null));
+      } finally {
+        benchDoor.close();
+      }
+    }
+  }
+
   private void awaitOnline(String runnerId) throws InterruptedException {
+    awaitOnline(registry, runnerId);
+  }
+
+  private static void awaitOnline(RunnerRegistry reg, String runnerId) throws InterruptedException {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (System.nanoTime() < deadline) {
-      if (registry.isOnline(runnerId)) {
+      if (reg.isOnline(runnerId)) {
         return;
       }
       Thread.sleep(20);

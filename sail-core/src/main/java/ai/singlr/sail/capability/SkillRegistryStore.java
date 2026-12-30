@@ -15,6 +15,7 @@ import ai.singlr.sail.capability.CapabilityTypes.UpdateSkill;
 import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
+import ai.singlr.sail.common.SlugSuggestions;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.StageSkill;
@@ -142,6 +143,7 @@ public final class SkillRegistryStore {
     Objects.requireNonNull(spec, "spec");
     FieldsRefused.naming(
         "slug",
+        "Use 1 to 64 lowercase letters, digits, and hyphens (for example, 'release-checklist').",
         () -> {
           StageSkill.requireName(spec.slug());
           return spec.slug();
@@ -158,20 +160,14 @@ public final class SkillRegistryStore {
     var autoAttach = scope == SkillScope.COMPANY && spec.autoAttach();
     return db.transaction(
         () -> {
-          var duplicate =
-              scope == SkillScope.COMPANY
-                  ? db.queryOne(
-                      "SELECT 1 FROM skills WHERE scope = 'company' AND slug = ?1",
-                      row -> 1,
-                      spec.slug())
-                  : db.queryOne(
-                      "SELECT 1 FROM skills WHERE scope = 'person' AND person_id = ?1 AND slug = ?2",
-                      row -> 1,
-                      personId,
-                      spec.slug());
-          if (duplicate.isPresent()) {
+          if (SkillCodec.slugExistsInTx(db, scope, personId, spec.slug())) {
+            var remedy =
+                SlugSuggestions.tryFree(
+                    spec.slug(),
+                    StageSkill.MAX_NAME_LENGTH,
+                    candidate -> SkillCodec.slugExistsInTx(db, scope, personId, candidate));
             throw new MessagingConflictException(
-                "Skill slug '" + spec.slug() + "' already exists.", "slug");
+                "Skill slug '" + spec.slug() + "' already exists.", "slug", remedy);
           }
           db.execute(
               """

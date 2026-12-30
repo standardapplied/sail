@@ -327,8 +327,9 @@ private struct Chrome: View {
     }
 }
 
-/// The card on the chrome: its top-leading corner rounded at a panel's corner, its edge a hairline along its top and down its
-/// leading side, flush to the window's trailing and bottom edges. In it the side panel, where the destination lays one and it is
+/// The card on the chrome: every corner rounded at a panel's corner, its edge a hairline all round, the chrome showing a hairline
+/// wide past its trailing and bottom sides, so it reads as one card standing on the chrome and not as the window's own ground. In
+/// it the side panel, where the destination lays one and it is
 /// not put away, then the main surface; the side panel gives way, down to its least, before the main surface goes under its own.
 /// Every side panel stands all the time, the ones not shown closed to no width, so each keeps where it was scrolled and what it held.
 /// Each part is clipped to the corner where it stands, never the card as a whole: a clip over the whole card hosts the AppKit main
@@ -367,15 +368,16 @@ private struct Card<Main: View>: View {
                 .opacity(hidden && reduced ? 0 : 1)
                 .animation(KitMotion.of(Leg.of(.sidePanel, .pane, entering: !hidden, toward: -1, width: width, reduced: reduced)), value: shell.sidePanelHidden)
                 .frame(width: width, alignment: .leading)
-                .clipped()
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel, bottomLeadingRadius: Look.Corner.panel))
                 .frame(width: hidden ? 0 : width, alignment: .leading)
                 .zIndex(1)
                 main.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(MainEdge(corner: hidden ? Look.Corner.panel : 0, reach: hidden ? 0 : width))
             }
         }
-        .background(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel).fill(Color(look.surface)))
-        .overlay(CardEdge().stroke(Color(look.separator), lineWidth: Look.hairline))
+        .background(RoundedRectangle(cornerRadius: Look.Corner.panel).fill(Color(look.surface)))
+        .overlay(RoundedRectangle(cornerRadius: Look.Corner.panel).strokeBorder(Color(look.separator), lineWidth: Look.hairline))
+        .padding([.trailing, .bottom], Look.hairline)
     }
 
     /// The side panel's width in a card `width` wide: as dragged, less where the main surface would go under its least, never
@@ -398,28 +400,18 @@ private extension View {
     }
 }
 
-/// Where the main surface is drawn: its own place, its top-leading corner rounded at a panel's corner where it meets the card's edge
-/// (`corner`), and the side panel's place beside it too (`reach`), where its body is drawn as it glides in from there (``HostedPanes``),
+/// Where the main surface is drawn: its own place, its trailing corners rounded at a panel's corner and its leading ones too where
+/// it meets the card's edge (`corner`), and the side panel's place beside it too (`reach`), where its body is drawn as it glides in from there (``HostedPanes``),
 /// under the panel sliding with it.
 private struct MainEdge: Shape {
     let corner: Double
     let reach: Double
 
     func path(in rect: CGRect) -> Path {
-        Path(roundedRect: CGRect(x: rect.minX - reach, y: rect.minY, width: rect.width + reach, height: rect.height), cornerRadii: RectangleCornerRadii(topLeading: corner))
-    }
-}
-
-/// The card's edge: down its leading side, round its top-leading corner and along its top, centred on the hairline inside it.
-struct CardEdge: Shape {
-    func path(in rect: CGRect) -> Path {
-        let radius = Look.Corner.panel, half = Look.hairline / 2
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + half, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX + half, y: rect.minY + radius))
-        path.addArc(center: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius - half, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + half))
-        return path
+        Path(
+            roundedRect: CGRect(x: rect.minX - reach, y: rect.minY, width: rect.width + reach, height: rect.height),
+            cornerRadii: RectangleCornerRadii(topLeading: corner, bottomLeading: corner, bottomTrailing: Look.Corner.panel, topTrailing: Look.Corner.panel)
+        )
     }
 }
 
