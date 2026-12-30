@@ -368,6 +368,10 @@ import Testing
         rig.configure.open(.new)
         host.cancelOperation(nil)
         #expect(rig.configure.opened == nil)
+        rig.configure.open(.edit("not-read"))
+        #expect(rig.editor.form == nil)
+        host.cancelOperation(nil)
+        #expect(rig.configure.opened == .row("not-read"), "an edit not yet read is left for its row's page too")
     }
 
     /// An admin deletes a skill from its page, asked first on a sheet whose purpose is to destroy, in words that say which

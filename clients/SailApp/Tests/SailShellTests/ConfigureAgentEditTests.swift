@@ -289,6 +289,15 @@ import Testing
         #expect(desk.bench.lines.allSatisfy { !$0.hasPrefix("PUT") && !$0.hasPrefix("POST") && !$0.hasPrefix("DELETE") }, "nothing is sent until the form is saved")
     }
 
+    /// Back from an agent's edit is its page, whether its form is read yet or not.
+    @Test func backFromAnEditNotYetReadGoesToTheAgentsPage() async throws {
+        let desk = try await Desk()
+        desk.configure.open(.edit(Self.held))
+        #expect(desk.edit.form == nil)
+        desk.configure.back()
+        #expect(desk.configure.opened == .row(Self.held))
+    }
+
     /// The channels the agent may post in are those granted, one more chosen among the person's channels not granted yet; one
     /// taken off before it was saved just goes.
     @Test func aChannelIsGrantedFromThoseNotGrantedYet() async throws {

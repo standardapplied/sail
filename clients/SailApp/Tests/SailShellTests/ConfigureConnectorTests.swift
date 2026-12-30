@@ -639,6 +639,42 @@ import Testing
         #expect(connectors.setup?.whose == .company && connectors.setup?.plugin.id == "google-workspace", "another plugin's is its own")
     }
 
+    /// A sign-in that ends while another new connector's page shows lets go only of its own plugin's setup: the page shown keeps
+    /// its setup and whose the person chose there, and the window stays on it.
+    @Test func aSignInsEndLeavesAnotherPluginsPageAsItWas() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        try await desk.open(.adding("google-workspace"))
+        connectors.signInNew()
+        try await desk.bench.asked("POST /v1/connectors/oauth:start").answer(try Wire.answer("connector-oauth-start-native", seq: 2))
+        let turn = try #require(await desk.presenter.shown.next())
+        try await desk.open(.adding("microsoft-365"))
+        connectors.setup?.whose = .yours
+        desk.presenter.wait.ended(turn, callback: Self.callback(Self.newState), failure: nil)
+        try await desk.bench.asked("POST /v1/connectors/oauth:complete").answer(try Wire.answer("connector-oauth-complete", seq: 3))
+        await connectors.signingIn?.value
+        #expect(connectors.setup?.plugin.id == "microsoft-365" && connectors.setup?.whose == .yours, "the page shown keeps its setup and what was chosen on it")
+        #expect(desk.configure.opened == .adding("microsoft-365") && desk.went == [.row(Self.google)], "the window stays where the person is")
+    }
+
+    /// A channel chosen for a new signed-in connector is kept while the person is in it, and let go once they no longer are: the
+    /// page asks for a channel again.
+    @Test func aChosenChannelThePersonHasLeftIsLetGo() async throws {
+        let desk = try await Desk(), connectors = desk.connectors, pages = desk.bench.pages
+        try await desk.list()
+        try await desk.open(.adding("google-workspace"))
+        let held = connectors.channels()
+        let left = try #require(held.first).id
+        connectors.setup?.whose = .channel(left)
+        pages.show(nil)
+        pages.show(.connectors, open: desk.configure.opened)
+        #expect(connectors.setup?.whose == .channel(left), "still in it: kept")
+        connectors.channels = { held.filter { $0.id != left } }
+        pages.show(nil)
+        pages.show(.connectors, open: desk.configure.opened)
+        #expect(connectors.setup?.whose == .channel(nil), "left it: let go")
+    }
+
     /// A sign-in the provider's page refused while its own page was away is said on that page once it shows again, and let go
     /// only once it was: the person back from the browser reads why.
     @Test func aSignInRefusedWhileItsPageIsAwayIsSaidOnceItShowsAgain() async throws {
