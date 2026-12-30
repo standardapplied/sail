@@ -82,10 +82,13 @@ final class Socket: ByteStream {
     /// as unreachable when the system will not set it, as macOS refuses an option on a unix socket
     /// its peer has closed.
     func setSendTimeout(seconds: Int?) throws(TerminalError) {
+        if let problem = sendTimeoutRefused(seconds: seconds) { throw .unreachable("the write timeout could not be set: \(Self.reason(problem))") }
+    }
+
+    /// Sets the write timeout, and says the system's reason where it will not.
+    private func sendTimeoutRefused(seconds: Int?) -> Int32? {
         var limit = timeval(tv_sec: seconds ?? 0, tv_usec: 0)
-        guard setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size)) == 0 else {
-            throw .unreachable("the write timeout could not be set: \(Self.reason(errno))")
-        }
+        return setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size)) == 0 ? nil : errno
     }
 
     /// The write timeout the socket holds now, in seconds: 0 for none.
@@ -206,11 +209,10 @@ final class Socket: ByteStream {
     /// block, and what the peer wrote before closing is still to be read.
     func configure(tcp: Bool) throws(TerminalError) {
         var on: Int32 = 1
-        guard tcp else {
-            try? setSendTimeout(seconds: Self.sendTimeout)
-            return
+        if let problem = sendTimeoutRefused(seconds: Self.sendTimeout), tcp || problem != EINVAL {
+            throw .unreachable("the write timeout could not be set: \(Self.reason(problem))")
         }
-        try setSendTimeout(seconds: Self.sendTimeout)
+        guard tcp else { return }
         let options: [(Int32, Int32, Int32)] = [
             (Int32(IPPROTO_TCP), TCP_NODELAY, 1),
             (SOL_SOCKET, SO_KEEPALIVE, 1),
