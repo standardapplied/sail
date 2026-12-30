@@ -661,17 +661,19 @@ import Testing
         #expect(connectors.stage == .idle, "its page showed it: left, it is let go")
     }
 
-    /// The catalog is read once at a time: shown again while its read is out, it is asked once more only when that read answers.
+    /// The catalog is read once at a time: shown again, and again, while its read is out, it is asked once more only when that
+    /// read answers, however many times it was shown meanwhile.
     @Test func theCatalogIsReadOnceAtATime() async throws {
         let desk = try await Desk(), connectors = desk.connectors
         try await desk.list()
         desk.configure.open(.new)
         desk.configure.open(.adding("github"))
+        desk.configure.open(.new)
         let first = try await desk.bench.asked("GET /v1/plugins/catalog")
-        #expect(desk.sent("GET /v1/plugins/catalog") == 1, "one read out at a time")
         first.answer(try Wire.answer("plugins-catalog", seq: 1))
-        _ = try await desk.bench.asked("GET /v1/plugins/catalog")
-        #expect(desk.sent("GET /v1/plugins/catalog") == 2 && connectors.offers != nil, "asked for while one was out: read again once it answered")
+        try await desk.bench.answer("GET /v1/plugins/catalog", "plugins-catalog")
+        while let reading = connectors.readingCatalog { await reading.value }
+        #expect(desk.sent("GET /v1/plugins/catalog") == 2 && connectors.offers != nil, "shown three times while one read was out: one read, then one more")
     }
 
     /// Escape, Cancel and the crumb leave a connector's edit for the connector's page, where it was opened from.
