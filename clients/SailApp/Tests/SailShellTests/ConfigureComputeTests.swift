@@ -302,6 +302,25 @@ import Testing
         #expect(viewer.asked.isEmpty && viewer.pages.compute.revoke.sending == nil, "who may not revoke is asked nothing")
     }
 
+    /// While one machine's revoke is under way another's may not be asked, and the model says so.
+    @Test func aRevokeUnderWayHoldsOffEveryOtherRevoke() async throws {
+        let bench = try await Bench()
+        let compute = bench.pages.compute
+        bench.pages.show(.compute, open: .row(ConfigureTests.cloud))
+        try await bench.answer("GET /v1/runners", "runners")
+        await bench.until { compute.machine?.state == .shown }
+        compute.askRevoke()
+        let sent = try await bench.asked("DELETE /v1/runners/\(ConfigureTests.cloud)")
+        bench.pages.show(.compute, open: .row("run_00000000000070008000000000000002"))
+        #expect(compute.revoke.busy && compute.machine?.revocable == true && compute.machine?.revoking == false)
+        compute.askRevoke()
+        #expect(bench.asked.count == 1, "one at a time")
+        let revoking = try #require(compute.revoke.sending)
+        sent.answer(try Wire.answer("refusal-runner-delete-not-found", seq: 2))
+        await revoking.value
+        #expect(!compute.revoke.busy)
+    }
+
     /// A form's keys, as the window gives them to Configure's host: the registry's key for a form's primary and Save press it, and
     /// a cancel passed up from a field backs out of the form; no other key does, and none while no form shows or the host is hidden.
     @Test func aFormsKeysPressItsPrimaryAndBackOutOfIt() throws {

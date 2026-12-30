@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SailAPI
 import SailPanels
 
@@ -40,19 +41,25 @@ package final class ConfigureHold {
 
 /// What a row's page destroys (a machine revoked, a connector deleted): asked first on a sheet whose purpose is to destroy, sent
 /// once at a time, and answered only to the person who asked it. Destroyed, the page is told gone; refused, the server's words are
-/// kept by the thing's id until it is asked again or its page is left.
+/// kept by the thing's id until it is asked again or its own page is left, never before that page showed them.
+@Observable
 @MainActor
 package final class ConfigureDestroy {
     /// The destroy under way, what a test awaits.
-    package private(set) var sending: Task<Void, Never>?
+    @ObservationIgnored package private(set) var sending: Task<Void, Never>?
     /// What is being destroyed now, by its id.
     private(set) var underWay: String?
-    private var refusals: [String: String] = [:]
-    private let asks: ConfigureAsker
-    private let hold = ConfigureHold()
+    @ObservationIgnored private var refusals: [String: String] = [:]
+    @ObservationIgnored private let asks: ConfigureAsker
+    @ObservationIgnored private let hold = ConfigureHold()
 
     init(_ asks: ConfigureAsker) {
         self.asks = asks
+    }
+
+    /// A destroy is under way: no other is asked until it ends, so no page offers one meanwhile.
+    package var busy: Bool {
+        underWay != nil
     }
 
     /// Why the last destroy of `id` did not take, in the server's words.
@@ -60,9 +67,11 @@ package final class ConfigureDestroy {
         refusals[id]
     }
 
-    /// Another page shows: what was said of the last one's destroy goes.
-    func pageLeft() {
-        refusals = [:]
+    /// The page of `id` is left (nil: no thing's page was shown): why its destroy was refused, which that page showed, goes.
+    /// What was refused of another is kept until its own page shows it.
+    func pageLeft(_ id: String?) {
+        guard let id else { return }
+        refusals[id] = nil
     }
 
     /// Another person signed in, or none: nothing of the last one's is held, and an answer still on its way is no one's.

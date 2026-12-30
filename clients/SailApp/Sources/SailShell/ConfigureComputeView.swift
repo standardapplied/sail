@@ -20,6 +20,7 @@ struct MachinePageView: View {
             if let machine, machine.revocable {
                 Kit.Button(machine.revoking ? ConnectorWords.revoking : ConnectorWords.revoke, kind: .destructive, size: .small, busy: machine.revoking, action: compute.askRevoke)
                     .allowsHitTesting(!machine.revoking)
+                    .disabled(compute.revoke.busy && !machine.revoking)
                     .accessibilityIdentifier(ShellIDs.configureRevoke)
             }
         } content: {

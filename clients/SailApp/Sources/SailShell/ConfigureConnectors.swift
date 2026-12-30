@@ -159,7 +159,7 @@ package final class ConfigureConnectors {
         test = .idle
         policyWrite = nil
         pickedFrom = nil
-        remove.pageLeft()
+        remove.pageLeft(pageID)
         notOffered = false
     }
 

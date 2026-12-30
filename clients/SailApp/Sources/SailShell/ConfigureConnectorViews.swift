@@ -82,7 +82,7 @@ struct ConnectorPageView: View {
             .accessibilityIdentifier(ConnectorIDs.edit)
         Kit.Button(deleting ? ConnectorWords.deleting : ConnectorWords.delete, kind: .destructive, size: .small, busy: deleting, action: connectors.askDelete)
             .allowsHitTesting(!deleting)
-            .disabled(connectors.writing && !deleting)
+            .disabled((connectors.writing || connectors.remove.busy) && !deleting)
             .accessibilityIdentifier(ConnectorIDs.delete)
     }
 

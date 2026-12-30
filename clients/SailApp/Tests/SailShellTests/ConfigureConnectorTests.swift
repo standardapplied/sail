@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SailAPI
 import SailControls
 import SailKitTestSupport
@@ -6,6 +7,7 @@ import SailLook
 import SailPanels
 import SailSession
 @testable import SailShell
+import Synchronization
 import Testing
 
 /// Configure ▸ Connectors' writes on the Mac, with no window and no browser: the catalog, a connector's page with its test, its
@@ -673,6 +675,51 @@ import Testing
         pages.show(nil)
         pages.show(.connectors, open: desk.configure.opened)
         #expect(connectors.setup?.whose == .channel(nil), "left it: let go")
+    }
+
+    /// A delete refused after its page was left is said on that page when it shows again, on no other, and let go only once its
+    /// own page showed it and is left.
+    @Test func aDeleteRefusedWhileItsPageIsAwayIsSaidOnceItShowsAgain() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        connectors.askDelete()
+        let sent = try await desk.bench.asked("DELETE /v1/connectors/\(Self.stripe)")
+        let removing = try #require(connectors.remove.sending)
+        desk.configure.open(.row(Self.linear))
+        sent.answer(try Self.refusal(seq: 2))
+        await removing.value
+        #expect(connectors.refusal == nil, "said on no other page")
+        desk.configure.backToList()
+        desk.configure.open(.row(Self.stripe))
+        #expect(connectors.refusal?.isEmpty == false, "said once its page shows again")
+        desk.configure.backToList()
+        desk.configure.open(.row(Self.stripe))
+        #expect(connectors.refusal == nil, "its page showed it: left, it is let go")
+    }
+
+    /// While one connector's delete is under way another's may not be asked, the model says so and tells who reads it once it ends.
+    @Test func aDeleteUnderWayHoldsOffEveryOtherDelete() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        #expect(!connectors.remove.busy)
+        connectors.askDelete()
+        let sent = try await desk.bench.asked("DELETE /v1/connectors/\(Self.stripe)")
+        desk.configure.open(.row(Self.linear))
+        #expect(connectors.remove.busy && !connectors.deleting, "another's page: its Delete is held off, and says nothing is being deleted")
+        connectors.askDelete()
+        #expect(desk.asked.count == 1, "one at a time")
+        let told = Mutex(false)
+        withObservationTracking {
+            _ = connectors.remove.busy
+        } onChange: {
+            told.withLock { $0 = true }
+        }
+        let removing = try #require(connectors.remove.sending)
+        sent.answer(try Self.refusal(seq: 2))
+        await removing.value
+        #expect(!connectors.remove.busy && told.withLock { $0 }, "ended: who reads it is told")
     }
 
     /// A sign-in the provider's page refused while its own page was away is said on that page once it shows again, and let go
