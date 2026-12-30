@@ -24,7 +24,7 @@ struct AgentAdvancedPage: View {
                         .accessibilityIdentifier("agent-runs-in")
                 }
                 TouchCardGroup(ruleInset: TouchCard.lead) {
-                    AgentRow(AgentFormWords.engine, value: engine(values)) { sheet = .pick(.engine) }
+                    AgentRow(AgentFormWords.engine, value: editor.engineSaid) { sheet = .pick(.engine) }
                         .accessibilityIdentifier("agent-engine")
                     AgentRow(AgentFormWords.model, value: values.model.isEmpty ? nil : values.model) { sheet = .field(.model) }
                         .accessibilityIdentifier("agent-model")
@@ -48,12 +48,6 @@ struct AgentAdvancedPage: View {
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(AgentFormWords.advanced)
         .accessibilityIdentifier("agent-advanced-page")
-    }
-
-    private func engine(_ values: AgentValues) -> String {
-        guard values.runtime != .known(.helios) else { return AgentFormWords.runtime(.helios, harness: nil) }
-        let named = values.agent.flatMap { agent in editor.harnesses.first { $0.id == agent }?.name } ?? values.agent
-        return AgentFormWords.runtime(.harness, harness: named)
     }
 
     /// The check, in the code face under its title where one is set, what it does said where none is.

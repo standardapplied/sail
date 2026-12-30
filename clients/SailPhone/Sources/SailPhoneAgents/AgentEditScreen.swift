@@ -141,8 +141,8 @@ struct AgentEditScreen: View {
 
     /// Its home channel, under its name.
     private var detail: String? {
-        guard let form = editor.form, form.id != nil, let home = form.base.channelID else { return nil }
-        return form.channelNames[home].map { "# " + $0 } ?? AgentFormWords.notMember
+        guard let form = editor.form, form.id != nil else { return nil }
+        return form.channelSaid(form.base.channelID)
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
@@ -182,7 +182,7 @@ struct AgentEditScreen: View {
     /// Back: never while a save is on its way (it waits, busy in place); with changes not saved, asked first.
     private func back() {
         guard editor.form?.saving != true else { return }
-        if AgentEditFeed.unsaved(editor) { asksLeave = true } else { dismiss() }
+        if editor.unsaved { asksLeave = true } else { dismiss() }
     }
 
     private func discard() {
@@ -281,7 +281,7 @@ private struct AgentEditCards: View {
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 AgentRow(AgentFormWords.name, value: form.values.name) { sheet = .field(.name) }
                     .accessibilityIdentifier("agent-name")
-                AgentRow(AgentFormWords.home, value: home) { sheet = .pick(.home) }
+                AgentRow(AgentFormWords.home, value: form.channelSaid(form.values.channelID)) { sheet = .pick(.home) }
                     .accessibilityIdentifier("agent-home")
                 AgentRow(AgentFormWords.instructions, value: AgentRow.firstLine(form.values.instructions)) { sheet = .instructions }
                     .accessibilityIdentifier("agent-instructions")
@@ -290,11 +290,6 @@ private struct AgentEditCards: View {
             }
             AgentRefusals(refused([.name, .channel, .instructions, .prompt]))
         }
-    }
-
-    private var home: String? {
-        guard let home = form.values.channelID else { return nil }
-        return form.channelNames[home].map { "# " + $0 } ?? AgentFormWords.notMember
     }
 
     private var triggers: some View {

@@ -319,6 +319,8 @@ public final class ChannelsView: NSView {
             configure.backToList()
         }
         configurePages.compute.enrollment.onDone = { [weak self] in self?.configure.finish() }
+        configurePages.agents.editing.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        configurePages.agents.editing.onDone = { [weak self] agent in self?.configure.finish(showing: agent.map(ConfigureOpened.row)) }
         configure.asks = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         configure.form = { [weak self] page, opened in self?.configurePages.form(of: page, opened) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }

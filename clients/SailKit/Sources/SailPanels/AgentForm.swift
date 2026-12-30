@@ -281,6 +281,14 @@ public struct AgentForm: Equatable, Sendable {
         return (said.title, [said.detail, AgentFormWords.notSavedYet].compactMap(\.self).joined(separator: " · "))
     }
 
+    /// A new agent runs on coding agent `agent`, the first the agents' list names once it is read: its default where the person
+    /// chose none, and nothing they changed, so a page they did not touch still holds nothing to save.
+    public mutating func runs(on agent: String) {
+        guard id == nil, base.agent == nil else { return }
+        base.agent = agent
+        if typed.agent == nil { typed.agent = agent }
+    }
+
     /// The person let the notice go.
     public mutating func letGoNotice() {
         notice = nil

@@ -82,7 +82,7 @@ struct AgentTriggerSheet: View {
     /// A new trigger's kind, as the drawing's switch: one chosen, the rest quiet.
     private var kinds: some View {
         HStack(spacing: 0) {
-            ForEach([RoutineTrigger.Kind.schedule, .event, .webhook, .manual], id: \.self) { kind in
+            ForEach(TriggerDraft.kinds, id: \.self) { kind in
                 let on = draft.kind == kind
                 Button { pick(kind) } label: {
                     Text(AgentFormWords.kind(kind))
@@ -104,8 +104,7 @@ struct AgentTriggerSheet: View {
     }
 
     private func pick(_ kind: RoutineTrigger.Kind) {
-        guard kind != draft.kind else { return }
-        draft = TriggerDraft(kind: kind, zone: draft.zone, channel: draft.channelID ?? editor.values.channelID)
+        draft = draft.switched(to: kind, home: editor.values.channelID)
     }
 
     @ViewBuilder private var content: some View {
@@ -116,7 +115,7 @@ struct AgentTriggerSheet: View {
         case .manual: quiet(AgentFormWords.byHandSaid)
         }
         if row != nil, shown?.origin != .own {
-            TouchCardSwitch(AgentFormWords.kind(draft.kind) + " on", on: $draft.enabled)
+            TouchCardSwitch(AgentFormWords.on(draft.kind), on: $draft.enabled)
                 .padding(.horizontal, -TouchCard.lead)
                 .accessibilityIdentifier("agent-trigger-enabled")
         }
@@ -153,8 +152,8 @@ struct AgentTriggerSheet: View {
             }
             if draft.preset == .weekly {
                 AgentValueRow(title: AgentFormWords.day) {
-                    Menu(Self.weekdays[draft.weekday]) {
-                        ForEach(Array(Self.weekdays.enumerated()), id: \.offset) { day, name in Button(name) { draft.weekday = day } }
+                    Menu(AgentFormWords.weekdays[draft.weekday]) {
+                        ForEach(Array(AgentFormWords.weekdays.enumerated()), id: \.offset) { day, name in Button(name) { draft.weekday = day } }
                     }
                     .sailText(.body)
                     .foregroundStyle(Color(look.text))
@@ -183,8 +182,6 @@ struct AgentTriggerSheet: View {
             }
         )
     }
-
-    static let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
     // MARK: An event
 
@@ -216,8 +213,7 @@ struct AgentTriggerSheet: View {
 
     /// The event's channel as the row says it: none named is its home channel (the server's default), one the person is not in so said.
     private var channelName: String {
-        guard let channel = draft.channelID ?? editor.values.channelID else { return AgentFormWords.homeChannel }
-        return editor.form?.channelNames[channel].map { "# " + $0 } ?? AgentFormWords.notMember
+        editor.form?.channelSaid(draft.channelID ?? editor.values.channelID) ?? AgentFormWords.homeChannel
     }
 
     // MARK: A webhook
@@ -241,15 +237,11 @@ struct AgentTriggerSheet: View {
     // MARK: Done
 
     private var problem: String? {
-        guard draft.kind == .schedule, draft.preset == .custom, draft.cron.isEmpty else {
-            if let saved = shown?.saved { return draft.changeProblem(from: saved) }
-            return draft.problem
-        }
-        return nil
+        draft.entryProblem(from: shown?.saved)
     }
 
     private var blocked: Bool {
-        draft.problem != nil || problem != nil
+        draft.blocked(from: shown?.saved)
     }
 
     private func done() {
@@ -271,8 +263,7 @@ struct AgentTriggerSheet: View {
                 nested = nil
             }
         case .stage:
-            let stages = [ChoiceOption(choice: "", title: AgentFormWords.anyStage)] + TaskStage.allCases.map { ChoiceOption(choice: $0.rawValue, title: $0.said) }
-            ChoiceSheet(title: AgentFormWords.stage, options: stages, chosen: [draft.stage], many: false) { id, _ in
+            ChoiceSheet(title: AgentFormWords.stage, options: AgentFormWords.stages.map { ChoiceOption(choice: $0.value, title: $0.title) }, chosen: [draft.stage], many: false) { id, _ in
                 draft.stage = id
                 nested = nil
             }

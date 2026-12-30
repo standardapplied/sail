@@ -13,7 +13,8 @@ import SwiftUI
 /// offered where it is not. Then **Now**, the thread it works in (its desk), which opens in its channel; **Triggers**, every rule
 /// that wakes it in plain words; **Spend today**, with its cap; **Recent runs**, newest first, each its outcome in words and opening
 /// the thread it ran in, more on Show more runs. ↑ and ↓ walk the rows that open something, Return opens the one the keys stand on.
-/// Its first read draws a skeleton of its shape (its head, then its sections); an agent no longer among the person's says so.
+/// Its first read draws a skeleton of its shape (its head, then its sections); an agent no longer among the person's says so. At
+/// the header's end, for its owner or an admin, Edit, which opens its form.
 struct AgentPageView: View {
     let agents: ConfigureAgents
     let configure: ConfigureModel
@@ -24,6 +25,10 @@ struct AgentPageView: View {
     var body: some View {
         let page = agents.agent
         PageFrame(Self.title(page), crumb: Kit.PlaceLine.Crumb(AgentWords.title, identifier: ShellIDs.configureCrumb) { configure.backToList() }) {
+            if let page, page.state == .shown, page.mayEdit {
+                Kit.Button(AgentFormWords.edit, size: .small) { configure.open(.edit(page.id)) }.accessibilityIdentifier(ShellIDs.agentEdit)
+            }
+        } content: {
             switch page?.state {
             case .shown?: if let page { shown(page).transition(Kit.arrival(arrived)) }
             case let .failed(words, again)?:

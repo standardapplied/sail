@@ -50,6 +50,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
     package func opens(_ opened: ConfigureOpened) -> Bool {
         switch (self, opened) {
         case (.agents, .row), (.skills, .row), (.compute, .row), (.compute, .new): true
+        case (.agents, .new), (.agents, .edit): true
         default: false
         }
     }
@@ -406,6 +407,7 @@ package final class ConfigurePages {
         }
         if next?.page == .agents { agents.show(agent: next?.open?.id) } else { agents.hide() }
         compute.show(next?.page == .compute ? next?.open : nil)
+        agents.editing.show(next?.page == .agents ? next?.open : nil)
         if next?.page == .company, before?.page != .company { people.read() }
         draw()
     }
@@ -452,7 +454,8 @@ package final class ConfigurePages {
     package func adds(_ page: ConfigurePage) -> String? {
         switch page {
         case .compute: compute.enrolls ? ConnectorWords.enrollMachine : nil
-        case .company, .agents, .skills, .connectors, .environments: nil
+        case .agents: agents.adds
+        case .company, .skills, .connectors, .environments: nil
         }
     }
 
@@ -460,6 +463,7 @@ package final class ConfigurePages {
     package func form(of page: ConfigurePage, _ opened: ConfigureOpened) -> (any ConfigureForm)? {
         switch (page, opened) {
         case (.compute, .new): compute.enrollment
+        case (.agents, .new), (.agents, .edit): agents.editing
         default: nil
         }
     }
@@ -494,6 +498,10 @@ package final class ConfigurePages {
             return store?.foundations.runners?.value?.first { $0.id == id }?.name
         case (.compute, .new):
             return ConnectorWords.enrollMachine
+        case (.agents, .new):
+            return AgentFormWords.newAgent
+        case let (.agents, .edit(id)):
+            return (store?.companyAgents?.list?.companyAgents?.first { $0.id == id }?.name).map(AgentFormWords.editing)
         default:
             return nil
         }

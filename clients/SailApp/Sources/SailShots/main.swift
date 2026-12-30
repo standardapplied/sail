@@ -45,6 +45,9 @@ enum Shots {
         var open: ConfigureOpened?
         /// Where the enrolment's form stands.
         var enroll: ConfigureShots.Enroll?
+        /// Where an agent's form stands, and how tall its frame is where the form is longer than the window.
+        var agent: AgentShots.Stand?
+        var tall: Double?
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -113,11 +116,11 @@ enum Shots {
         Scene(name: "configure-enroll-refused", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .refused),
         Scene(name: "configure-enroll-busy", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .busy),
         Scene(name: "configure-enroll-token", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .token),
-    ]
+    ] + AgentShots.scenes
 
     /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
-        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll)
+        await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll, agent: scene.agent)
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on
@@ -289,7 +292,7 @@ enum Shots {
         .environment(\.look, look)
         .environment(\.layoutDirection, direction)
         .environment(\.drawsOffscreen, true)
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: scene.tall ?? size.height)
     }
 
     static func rail(look: Look) async -> some View {

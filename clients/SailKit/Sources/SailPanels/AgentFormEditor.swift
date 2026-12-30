@@ -98,7 +98,7 @@ public final class AgentEditor {
     /// agent that is new is taken, the first as the form, a later one as another person's change; never while a save is on its way, nor
     /// one that went before the last save was over (its writes overtook it).
     public func heard() {
-        if agent == nil, form?.values.agent == nil, let first = harnesses.first { form?.values.agent = first.id }
+        if agent == nil, let first = harnesses.first { form?.runs(on: first.id) }
         guard let agent, form?.saving != true, let read = store.heldAgent(agent) else { return }
         guard form == nil || store.heldAgentRead(agent) > takesAfter else { return }
         switch read {

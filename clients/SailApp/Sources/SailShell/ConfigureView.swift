@@ -104,6 +104,7 @@ package struct ConfigurePageView: View {
         switch (page, configure.opened) {
         case (.company, _): CompanyPageView(shell: shell, model: pages.company, people: pages.people)
         case (.agents, .row): AgentPageView(agents: pages.agents, configure: configure)
+        case (.agents, .new), (.agents, .edit): AgentEditPageView(edit: pages.agents.editing, configure: configure)
         case (.agents, _): AgentsPageView(agents: pages.agents, configure: configure)
         case (.skills, .row): SkillPageView(pages: pages, configure: configure)
         case (.compute, .row): MachinePageView(compute: pages.compute, pages: pages, configure: configure)

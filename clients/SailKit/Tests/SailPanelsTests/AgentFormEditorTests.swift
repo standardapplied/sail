@@ -106,6 +106,8 @@ import Testing
         try await rig.until { rig.store.companyAgents?.list != nil }
         page.heard()
         #expect(page.values.agent == page.harnesses.first?.id && page.values.agent != nil, "a new agent runs on the first coding agent")
+        #expect(page.form?.changed == false && !page.unsaved && !page.holds, "which is its default, nothing the person changed")
+        #expect(page.engines.map(\.value) == page.harnesses.map { AgentEngine.harness($0.id) } + [.helios] && page.engineSaid == page.harnesses.first?.name)
         page.values.name = "Morning Triage"
         page.values.channelID = Self.ops
         page.values.prompt = "Review #ops open threads and post a concise morning digest."
@@ -118,14 +120,16 @@ import Testing
         create.answer(try Wire.answer("routine-created", seq: 9))
         try await rig.asked("POST /v1/routines/\(Self.made)/triggers").answer(try Wire.answer("routine-trigger-webhook-created", seq: 17))
         try await rig.asked("POST /v1/routines/\(Self.made)/grants").answer(try Wire.answer("routine-grant-post-message", seq: 24))
+        #expect(page.busy && page.holds, "a save on its way holds the page")
         await saving.value
         #expect(page.id == Self.made && page.form?.saving == false && page.form?.changed == false)
         let shown = try #require(page.webhooks.first)
+        #expect(page.busy && page.holds && !page.unsaved, "a secret not seen yet holds the page")
         #expect(shown.address == "https://sail.example.com/v1/webhooks/triggers/00000000-0000-7000-8000-000000000204")
         #expect(shown.secret.revealed == "whsec_00000000000000000000000000000001")
         #expect(shown.masked == "whsec_" + String(repeating: "•", count: 24) && !shown.masked.contains("0001"))
         page.closeWebhook(shown.id)
-        #expect(page.webhooks.isEmpty, "closed, the secret is let go")
+        #expect(page.webhooks.isEmpty && !page.holds, "closed, the secret is let go")
         try await rig.answerRead(Self.made, routine: "routine-created", seq: 25, triggers: [Self.webhook], grants: [Self.grant])
         try await rig.until { rig.store.heldAgent(Self.made)?.value != nil }
         page.heard()
@@ -151,7 +155,7 @@ import Testing
         try await rig.answerRead(Self.read, routine: "routine-get", seq: 5, triggers: [], grants: []) { $0["name"] = "Ops Digest" }
         try await rig.until { rig.store.heldAgent(Self.read)?.value?.settings.name == "Ops Digest" }
         page.heard()
-        #expect(page.values.name == "Ops Digest" && page.values.prompt == "Mine.")
+        #expect(page.values.name == "Ops Digest" && page.values.prompt == "Mine." && page.unsaved && page.holds && !page.busy)
         #expect(page.form?.notice == "Someone changed this agent: its name.")
         page.stop()
     }

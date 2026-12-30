@@ -23,7 +23,7 @@ enum ConfigureShots {
 
     /// The store, started, once what `page` draws is read; the pages over it showing `page` with `open` opened, the enrolment's
     /// form where `enroll` puts it.
-    static func pages(_ page: ConfigurePage, open: ConfigureOpened?, admin: Bool, enroll: Enroll? = nil) async -> (ConfigureModel, ConfigurePages) {
+    static func pages(_ page: ConfigurePage, open: ConfigureOpened?, admin: Bool, enroll: Enroll? = nil, agent: AgentShots.Stand? = nil) async -> (ConfigureModel, ConfigurePages) {
         let defaults = UserDefaults(suiteName: "sail.shots.configure") ?? .standard
         defaults.removePersistentDomain(forName: "sail.shots.configure")
         let configure = ConfigureModel(defaults: defaults)
@@ -34,7 +34,7 @@ enum ConfigureShots {
         pages.agents.now = { ConfigureDesk.now }
         let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read), .known(.write)]
         pages.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .member), capabilities: capabilities)) }
-        let store = SessionStore(client: SailClient(transport: ConfigureDesk(enroll: enroll), token: "shots"))
+        let store = SessionStore(client: SailClient(transport: ConfigureDesk(enroll: enroll, agent: agent), token: "shots"))
         store.onChange = { [weak pages] changed in pages?.told(changed) }
         store.start()
         await until { store.me != nil }
@@ -43,6 +43,7 @@ enum ConfigureShots {
         await until { drawn(page, open: open, pages) }
         await pages.people.reading?.value
         if let enroll { await put(pages.compute.enrollment, at: enroll) }
+        if let agent { await AgentShots.put(pages, at: agent) }
         return (configure, pages)
     }
 
@@ -61,6 +62,7 @@ enum ConfigureShots {
     static func drawn(_ page: ConfigurePage, open: ConfigureOpened?, _ pages: ConfigurePages) -> Bool {
         switch page {
         case .company, .environments: true
+        case .agents where open.map(ConfigureAgentEdit.isForm) == true: pages.agents.editing.editor?.state == .shown
         case .agents:
             pages.store?.routines?.value != nil && (open == nil ? pages.agents.panel.state == .listed : pages.agents.agent?.state == .shown && pages.agents.agent?.runs != .reading)
         case .skills: open == nil ? pages.foundation?.state == .listed : pages.skill?.state == .shown
@@ -81,6 +83,7 @@ enum ConfigureShots {
 /// machine made with a token no server ever gave, a refusal, or no answer while the shot is drawn.
 struct ConfigureDesk: Transport {
     var enroll: ConfigureShots.Enroll?
+    var agent: AgentShots.Stand?
 
     /// What an enrolment is answered with: the machine and its token, shown once.
     static var enrolled: [String: Any] { [
@@ -224,6 +227,7 @@ struct ConfigureDesk: Transport {
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         let route = String(request.route.prefix { $0 != "?" })
         if route == "POST /v1/runners/enroll" { return await enrolment() }
+        if let answer = await AgentDesk.answer(route, stand: agent) { return answer }
         guard let body = Self.bodies[route] else { throw .unexpected(route: request.route, status: 404) }
         return HTTPResponse(status: 200, headers: ["seq": "1"], body: (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
     }

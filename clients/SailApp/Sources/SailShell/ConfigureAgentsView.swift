@@ -12,7 +12,7 @@ import SwiftUI
 /// (Needs you, Working, Scheduled, Paused, Idle), state in words, a group of many its first rows and Show all; then the coding agents
 /// with the person's sign-in to each. A company agent's row opens its page over the list; Resume, where it is offered, is its hover
 /// action, its right-click menu's and VoiceOver's. Its first read draws skeleton rows of its shape, a failure the server's words with
-/// Try again, a company with no agents one notice.
+/// Try again, a company with no agents one notice. At its head's end, for whoever may make an agent, New agent, which opens its form.
 struct AgentsPageView: View {
     let agents: ConfigureAgents
     let configure: ConfigureModel
@@ -24,6 +24,10 @@ struct AgentsPageView: View {
     var body: some View {
         let panel = agents.panel
         PageFrame(AgentWords.title) {
+            if let adds = agents.adds {
+                Kit.Button(adds, size: .small) { configure.open(.new) }.accessibilityIdentifier(ShellIDs.configureAdd(.agents))
+            }
+        } content: {
             CompanyAgentsSection(company: agents.company, agents: agents)
             if let words = panel.standingUnread { AgentsNote(words: words) }
             if let words = panel.routinesUnread { AgentsNote(words: AgentWords.routinesUnread + " " + words, again: agents.tryAgain) }
