@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.connector;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -40,12 +41,20 @@ final class HttpApiConfigValidator {
           "forwarded",
           "accept-encoding");
 
+  private static final String HEADER_REMEDY =
+      "Use a valid header name (letters, digits, and hyphens) other than restricted headers like"
+          + " Host or Cookie.";
+  private static final String SCHEME_REMEDY =
+      "Use a single token such as 'Bearer' or 'Basic', or leave empty for a raw header value.";
+
   private HttpApiConfigValidator() {}
 
   static Map<String, Object> validateConfig(Map<String, Object> config) {
     if (config == null || config.isEmpty()) {
-      throw new IllegalArgumentException(
-          "http_api config is required and must declare allowed_hosts.");
+      throw FieldsRefused.of(
+          "config.allowed_hosts",
+          "http_api config is required and must declare allowed_hosts.",
+          HostAllowlist.REMEDY);
     }
     for (var key : config.keySet()) {
       if (!CONFIG_FIELDS.contains(key)) {
@@ -55,8 +64,12 @@ final class HttpApiConfigValidator {
     var allowedHosts = HostAllowlist.validate(config.get("allowed_hosts"));
     var authHeader =
         config.containsKey("auth_header")
-            ? validateHeaderName(
-                requireString(config.get("auth_header"), "auth_header"), "auth_header")
+            ? FieldsRefused.naming(
+                "config.auth_header",
+                HEADER_REMEDY,
+                () ->
+                    validateHeaderName(
+                        requireString(config.get("auth_header"), "auth_header"), "auth_header"))
             : "Authorization";
     var authScheme = validateAuthScheme(config);
     var normalized = new LinkedHashMap<String, Object>();
@@ -87,15 +100,20 @@ final class HttpApiConfigValidator {
     if (!config.containsKey("auth_scheme")) {
       return "Bearer";
     }
-    if (!(config.get("auth_scheme") instanceof String scheme)) {
-      throw new IllegalArgumentException("config.auth_scheme must be a string.");
-    }
-    ConnectorValidator.requireNoControlChars(scheme, "config.auth_scheme");
-    if (scheme.length() > 64 || scheme.indexOf(' ') >= 0) {
-      throw new IllegalArgumentException(
-          "config.auth_scheme must be a single token (or empty for raw header value).");
-    }
-    return scheme.trim();
+    return FieldsRefused.naming(
+        "config.auth_scheme",
+        SCHEME_REMEDY,
+        () -> {
+          if (!(config.get("auth_scheme") instanceof String scheme)) {
+            throw new IllegalArgumentException("config.auth_scheme must be a string.");
+          }
+          ConnectorValidator.requireNoControlChars(scheme, "config.auth_scheme");
+          if (scheme.length() > 64 || scheme.indexOf(' ') >= 0) {
+            throw new IllegalArgumentException(
+                "config.auth_scheme must be a single token (or empty for raw header value).");
+          }
+          return scheme.trim();
+        });
   }
 
   static Map<String, String> validateDefaultHeaders(Object raw, String authHeader) {

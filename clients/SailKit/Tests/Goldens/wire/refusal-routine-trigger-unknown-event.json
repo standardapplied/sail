@@ -11,7 +11,13 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "field_errors": [],
+        "field_errors": [
+          {
+            "field": "event_type",
+            "message": "event_type must be \"thread.added\" or \"task.changed\".",
+            "remedy": "Choose 'thread.added' or 'task.changed'."
+          }
+        ],
         "message": "event_type must be \"thread.added\" or \"task.changed\"."
       },
       "schema_version": 1

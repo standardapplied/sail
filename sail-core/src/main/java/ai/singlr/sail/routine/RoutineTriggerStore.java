@@ -99,7 +99,7 @@ public final class RoutineTriggerStore {
   /** Lists all triggers attached to a routine visible to {@code personId}. */
   public Positioned<List<RoutineTrigger>> listForRoutine(String personId, String routineIdOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     return db.read(
         () -> {
           var routine =
@@ -120,7 +120,7 @@ public final class RoutineTriggerStore {
   /** Attaches a new trigger rule to a routine visible to {@code personId} (owner or admin only). */
   public Positioned<CreatedTrigger> create(
       String personId, String routineIdOrSlug, CreateTriggerSpec spec, boolean isAdmin) {
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     var v = RoutineTriggerValidation.parseCreate(personId, spec);
     var now = clock.instant();
     return db.transaction(
@@ -142,7 +142,7 @@ public final class RoutineTriggerStore {
       UpdateTriggerSpec spec,
       boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     Strings.requireNonBlank(triggerId, "Trigger id");
     Objects.requireNonNull(spec, "spec");
     var now = clock.instant();
@@ -232,7 +232,7 @@ public final class RoutineTriggerStore {
   /** Deletes an attached trigger belonging to a routine visible to {@code personId}. */
   public long delete(String personId, String routineIdOrSlug, String triggerId, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
-    Strings.requireNonBlank(routineIdOrSlug, "Routine id");
+    Strings.requireNonBlank(routineIdOrSlug, "Agent id");
     Strings.requireNonBlank(triggerId, "Trigger id");
     return db.transaction(
         () -> {

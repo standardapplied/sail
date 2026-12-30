@@ -179,9 +179,7 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
     } catch (PreconditionConflictException e) {
       return Preconditions.conflictResponse(e);
     } catch (MessagingConflictException e) {
-      throw e.field() != null
-          ? ApiException.field(ErrorCode.CONFLICT, e.getMessage(), e.field(), e.getMessage(), e)
-          : new ApiException(ErrorCode.CONFLICT, e.getMessage());
+      throw ApiException.conflict(e);
     }
   }
 

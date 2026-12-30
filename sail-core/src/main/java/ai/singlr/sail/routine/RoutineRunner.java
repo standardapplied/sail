@@ -127,7 +127,7 @@ public final class RoutineRunner {
           run.id(),
           RunStatus.CANCELLED,
           0L,
-          "Skipped: routine owner is no longer an active member of the channel.",
+          "Skipped: agent owner is no longer an active member of the channel.",
           null,
           clock.instant());
       return null;

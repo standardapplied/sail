@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.routine;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
@@ -63,26 +64,48 @@ final class RoutineSupport {
              FROM fdes f WHERE f.handle = r.updated_by)),
       (SELECT ch.name FROM channels ch WHERE ch.id = r.channel_id)""";
 
+  static final String CRON_REMEDY =
+      "Use a 5-field cron expression: minute hour day month weekday (for example, '0 9 * * 1-5').";
+  static final String TIMEZONE_REMEDY =
+      "Use an IANA timezone name (for example, 'UTC' or 'America/New_York').";
+  private static final String SLUG_REMEDY =
+      "Use lowercase letters, digits, and hyphens (for example, 'morning-triage').";
   private static final Duration RUN_SAFETY_TTL = Duration.ofHours(2);
   private static final Duration ORPHAN_GRACE = Duration.ofMinutes(2);
 
   private RoutineSupport() {}
 
   static String requireSlug(String slug) {
-    StageSkill.requireName(slug);
+    if (!StageSkill.isName(slug)) {
+      throw FieldsRefused.of(
+          "slug",
+          "Agent slug '"
+              + slug
+              + "' must be 1 to 64 lowercase letters, digits, and hyphens, with no hyphen first,"
+              + " last, or next to another.",
+          SLUG_REMEDY);
+    }
     if (Harnesses.names().contains(slug)) {
-      throw new IllegalArgumentException(
-          "Slug '" + slug + "' is reserved for a built-in coding harness.");
+      throw FieldsRefused.of(
+          "slug",
+          "Slug '" + slug + "' is reserved for a built-in coding harness.",
+          "Choose a slug other than built-in agent names like '" + slug + "'.");
     }
     return slug;
   }
 
   static String requireBoundedText(String raw, String field, int maxChars) {
-    var trimmed = Strings.requireNonBlank(raw, field).trim();
-    if (trimmed.length() > maxChars) {
-      throw new IllegalArgumentException(field + " must be at most " + maxChars + " characters.");
-    }
-    return trimmed;
+    return FieldsRefused.naming(
+        field,
+        "Enter 1 to " + maxChars + " characters for " + field + ".",
+        () -> {
+          var trimmed = Strings.requireNonBlank(raw, field).trim();
+          if (trimmed.length() > maxChars) {
+            throw new IllegalArgumentException(
+                field + " must be at most " + maxChars + " characters.");
+          }
+          return trimmed;
+        });
   }
 
   static String boundedOptional(String raw, String field, int maxChars) {
@@ -91,7 +114,10 @@ final class RoutineSupport {
     }
     var trimmed = raw.trim();
     if (trimmed.length() > maxChars) {
-      throw new IllegalArgumentException(field + " must be at most " + maxChars + " characters.");
+      throw FieldsRefused.of(
+          field,
+          field + " must be at most " + maxChars + " characters.",
+          "Keep " + field + " to at most " + maxChars + " characters.");
     }
     return trimmed;
   }
@@ -111,18 +137,23 @@ final class RoutineSupport {
     try {
       return ZoneId.of(name);
     } catch (DateTimeException e) {
-      throw new IllegalArgumentException("Invalid timezone '" + name + "'.", e);
+      throw FieldsRefused.of("timezone", "Invalid timezone '" + name + "'.", TIMEZONE_REMEDY);
     }
   }
 
   static String validateCron(TriggerKind kind, String rawCron, ZoneId zone) {
     if (kind != TriggerKind.SCHEDULE) {
-      return Strings.isBlank(rawCron) ? null : CronSchedule.parse(rawCron, zone).expression();
+      return Strings.isBlank(rawCron)
+          ? null
+          : FieldsRefused.naming(
+              "schedule_cron", CRON_REMEDY, () -> CronSchedule.parse(rawCron, zone).expression());
     }
     if (Strings.isBlank(rawCron)) {
-      throw new IllegalArgumentException("schedule_cron is required for scheduled routines.");
+      throw FieldsRefused.of(
+          "schedule_cron", "schedule_cron is required for scheduled agents.", CRON_REMEDY);
     }
-    return CronSchedule.parse(rawCron, zone).expression();
+    return FieldsRefused.naming(
+        "schedule_cron", CRON_REMEDY, () -> CronSchedule.parse(rawCron, zone).expression());
   }
 
   static Instant computeNextRun(
@@ -135,8 +166,10 @@ final class RoutineSupport {
 
   static void requireNonNegative(long value, String field) {
     if (value < 0 || value > MAX_BUDGET_CENTS) {
-      throw new IllegalArgumentException(
-          field + " must be between 0 and " + MAX_BUDGET_CENTS + ".");
+      throw FieldsRefused.of(
+          field,
+          field + " must be between 0 and " + MAX_BUDGET_CENTS + ".",
+          "Enter a value between 0 (unlimited) and " + MAX_BUDGET_CENTS + " cents.");
     }
   }
 
@@ -146,7 +179,10 @@ final class RoutineSupport {
     }
     var trimmed = raw.trim();
     if (trimmed.length() > maxChars) {
-      throw new IllegalArgumentException(field + " must be at most " + maxChars + " characters.");
+      throw FieldsRefused.of(
+          field,
+          field + " must be at most " + maxChars + " characters.",
+          "Keep " + field + " to at most " + maxChars + " characters.");
     }
     return trimmed;
   }
@@ -154,13 +190,13 @@ final class RoutineSupport {
   static void requireOwnerOrAdmin(String actorId, String ownerId, boolean isAdmin) {
     if (!isAdmin && !actorId.equals(ownerId)) {
       throw new MessagingRefusedException(
-          "Only the routine owner or an admin may manage this routine.");
+          "Only the agent owner or an admin may manage this agent.");
     }
   }
 
   static void requireOwnerAssignment(String actorId, String ownerId, boolean isAdmin) {
     if (!isAdmin && !actorId.equals(ownerId)) {
-      throw new MessagingRefusedException("Only an admin may assign a routine to another owner.");
+      throw new MessagingRefusedException("Only an admin may assign an agent to another owner.");
     }
   }
 
@@ -281,7 +317,7 @@ final class RoutineSupport {
         """
         UPDATE routine_runs
         SET status = 'failed',
-            error = 'Routine run timed out or orphaned without an active turn.',
+            error = 'Agent run timed out or orphaned without an active turn.',
             ended_at = ?1
         """
             + staleWhere,
@@ -341,7 +377,7 @@ final class RoutineSupport {
               .orElse(0L);
       if (routineSpent >= routine.dailyBudgetCents()) {
         return Optional.of(
-            "Routine daily budget reached ("
+            "Agent daily budget reached ("
                 + routineSpent
                 + " / "
                 + routine.dailyBudgetCents()

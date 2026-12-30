@@ -6,6 +6,7 @@
 package ai.singlr.sail.connector;
 
 import ai.singlr.sail.capability.IntegrationSecrets;
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorProviderKind;
 import ai.singlr.sail.connector.ConnectorTypes.OAuthAppConfig;
@@ -82,7 +83,10 @@ public final class OAuthAppStore {
             ? ConnectorValidator.validateTenantId(spec.tenantId())
             : null;
     if (provider != ConnectorProviderKind.MICROSOFT_365 && !Strings.isBlank(spec.tenantId())) {
-      throw new IllegalArgumentException("tenant_id is only supported for microsoft_365.");
+      throw FieldsRefused.of(
+          "tenant_id",
+          "tenant_id is only supported for microsoft_365.",
+          "Remove tenant_id; it is only used for microsoft_365.");
     }
     var redirectBase = ConnectorValidator.validateRedirectBaseUrl(spec.redirectBaseUrl());
     if (spec.clientSecret() != null && !spec.clientSecret().isEmpty()) {
