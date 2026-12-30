@@ -197,14 +197,14 @@ enum SkillShots {
     static func windowed(into folder: URL) async throws {
         for (name, stage) in [("skill", Stage.page), ("edit", .edit), ("edit-preview", .preview)] {
             for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
-                let scene = Shots.Scene(name: name, destination: .configure, signedIn: true, admin: true, page: .skills, open: opened(stage), skill: stage)
+                let scene = Shots.Scene.configure(.skills, name + "-window", admin: true, stand: .skill(stage))
                 let (shell, _, _, configure, pages) = await Shots.models(scene, look: look)
                 pages.labels = Shots.labels
                 let page = ConfigurePageView(configure: configure, shell: shell, pages: pages)
                     .environment(\.look, look)
                     .environment(\.mono, Shots.mono)
                     .frame(width: Shots.size.width - Look.Size.bar * 6, height: Shots.size.height)
-                try Shots.hosted(page, look: look, to: folder.appending(path: "skills-\(name)-window-\(lookName).png"))
+                try Shots.hosted(page, look: look, to: folder.appending(path: "\(scene.name)-\(lookName).png"))
             }
         }
     }
@@ -227,7 +227,7 @@ enum SkillShots {
             image.size = content.bounds.size
             content.cacheDisplay(in: content.bounds, to: image)
             guard let png = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-            let url = folder.appending(path: "skills-replace-ask-\(name).png")
+            let url = folder.appending(path: "configure-skills-replace-ask-\(name).png")
             try png.write(to: url)
             print(url.path)
         }

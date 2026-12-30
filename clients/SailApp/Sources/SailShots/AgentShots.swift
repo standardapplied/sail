@@ -19,15 +19,11 @@ enum AgentShots {
 
     private static func scene(_ name: String, _ stand: Stand, tall: Double? = nil) -> Shots.Scene {
         let new = [Stand.empty, .filled, .refused, .refusedForm, .busy, .webhook].contains(stand)
-        return Shots.Scene(
-            name: "configure-agent-" + name, destination: .configure, signedIn: true, admin: true, page: .agents, open: new ? .new : .edit(ConfigureShots.chief),
-            agent: stand, tall: tall
-        )
+        return .configure(.agents, name, admin: true, open: new ? .new : .edit(ConfigureShots.chief), stand: .agent(stand), tall: tall)
     }
 
     static let scenes = [
-        Shots.Scene(name: "configure-agents-list", destination: .configure, signedIn: true, admin: true, page: .agents, tall: 900),
-        Shots.Scene(name: "configure-agents-list-member", destination: .configure, signedIn: true, page: .agents, tall: 900),
+        Shots.Scene.configure(.agents, "list", admin: true, tall: 900), Shots.Scene.configure(.agents, "list-member", tall: 900),
         scene("new", .empty, tall: 1040), scene("new-filled", .filled, tall: 1360), scene("new-refused", .refused, tall: 1360),
         scene("new-refused-form", .refusedForm, tall: 1360), scene("new-busy", .busy, tall: 1360), scene("webhook", .webhook),
         scene("edit", .edit, tall: 1560), scene("edit-advanced", .advanced, tall: 2040),

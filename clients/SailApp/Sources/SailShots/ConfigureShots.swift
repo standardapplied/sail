@@ -21,9 +21,8 @@ enum ConfigureShots {
         case empty, filled, refused, busy, token
     }
 
-    /// The store, started, once what `page` draws is read; the pages over it showing `page` with `open` opened, the enrolment's
-    /// form where `enroll` puts it.
-    static func pages(_ page: ConfigurePage, open: ConfigureOpened?, admin: Bool, enroll: Enroll? = nil, agent: AgentShots.Stand? = nil) async -> (ConfigureModel, ConfigurePages) {
+    /// The store over `desk`, started, once what `page` draws is read; the pages over it showing `page` with `open` opened.
+    static func pages(_ page: ConfigurePage, open: ConfigureOpened?, admin: Bool, desk: ConfigureDesk = ConfigureDesk()) async -> (ConfigureModel, ConfigurePages) {
         let defaults = UserDefaults(suiteName: "sail.shots.configure") ?? .standard
         defaults.removePersistentDomain(forName: "sail.shots.configure")
         let configure = ConfigureModel(defaults: defaults)
@@ -34,7 +33,7 @@ enum ConfigureShots {
         pages.agents.now = { ConfigureDesk.now }
         let capabilities: [Open<Capability>] = admin ? [.known(.read), .known(.write), .known(.admin)] : [.known(.read), .known(.write)]
         pages.standing = { AgentsStanding(Whoami(role: .known(admin ? .admin : .member), capabilities: capabilities)) }
-        let store = SessionStore(client: SailClient(transport: ConfigureDesk(enroll: enroll, agent: agent), token: "shots"))
+        let store = SessionStore(client: SailClient(transport: desk, token: "shots"))
         store.onChange = { [weak pages] changed in pages?.told(changed) }
         store.start()
         await until { store.me != nil }
@@ -42,8 +41,6 @@ enum ConfigureShots {
         pages.show(page, open: open)
         await until { drawn(page, open: open, pages) }
         await pages.people.reading?.value
-        if let enroll { await put(pages.compute.enrollment, at: enroll) }
-        if let agent { await AgentShots.put(pages, at: agent) }
         return (configure, pages)
     }
 

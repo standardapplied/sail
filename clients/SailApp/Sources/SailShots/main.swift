@@ -41,17 +41,21 @@ enum Shots {
         var empty = false
         var admin = false
         var page: ConfigurePage?
-        /// What is opened over the page's list: an agent's page, a skill's, a machine's, the form that enrolls one.
+        /// What is opened over the page's list: an agent's page, a skill's, a machine's, a form.
         var open: ConfigureOpened?
-        /// Where the enrolment's form stands.
-        var enroll: ConfigureShots.Enroll?
-        /// Where an agent's form stands, and how tall its frame is where the form is longer than the window.
-        var agent: AgentShots.Stand?
+        var stand = Stand.plain
+        /// How tall its frame is where the page is longer than the window.
         var tall: Double?
-        /// Where Skills' pages and forms stand.
-        var skill: SkillShots.Stage?
-        /// Where Connectors stands.
-        var connector: ConnectorShots.At?
+
+        /// A signed-in scene of Configure's `page`, named for it: `configure-<page>`, then `name`.
+        static func configure(_ page: ConfigurePage, _ name: String? = nil, admin: Bool = false, open: ConfigureOpened? = nil, stand: Stand = .plain, tall: Double? = nil) -> Scene {
+            Scene(name: "configure-\(page.rawValue)" + (name.map { "-" + $0 } ?? ""), destination: .configure, signedIn: true, admin: admin, page: page, open: open, stand: stand, tall: tall)
+        }
+    }
+
+    /// Where a scene's Configure page stands: as it is read, or put where one of its features says.
+    enum Stand {
+        case plain, enroll(ConfigureShots.Enroll), agent(AgentShots.Stand), skill(SkillShots.Stage), connector(ConnectorShots.At)
     }
 
     /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
@@ -102,44 +106,44 @@ enum Shots {
         Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true), Scene(name: "inbox-done", destination: .inbox, signedIn: true),
         Scene(name: "tasks", destination: .tasks, signedIn: true), Scene(name: "tasks-empty", destination: .tasks, signedIn: true, empty: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
-        Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
-        Scene(name: "configure-company-member", destination: .configure, signedIn: true, page: .company),
-        Scene(name: "configure-agents", destination: .configure, signedIn: true, admin: true, page: .agents),
-        Scene(name: "configure-agent", destination: .configure, signedIn: true, admin: true, page: .agents, open: .row(ConfigureShots.chief)),
-        Scene(name: "configure-skills", destination: .configure, signedIn: true, page: .skills),
-        Scene(name: "configure-skill", destination: .configure, signedIn: true, page: .skills, open: .row(ConfigureShots.skill)),
-        Scene(name: "configure-connectors", destination: .configure, signedIn: true, page: .connectors),
-        Scene(name: "configure-environments", destination: .configure, signedIn: true, page: .environments),
-        Scene(name: "configure-compute", destination: .configure, signedIn: true, admin: true, page: .compute),
-        Scene(name: "configure-compute-member", destination: .configure, signedIn: true, page: .compute),
-        Scene(name: "configure-machine", destination: .configure, signedIn: true, admin: true, page: .compute, open: .row(ConfigureShots.machine)),
-        Scene(name: "configure-machine-server", destination: .configure, signedIn: true, admin: true, page: .compute, open: .row("local")),
-        Scene(name: "configure-enroll", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .empty),
-        Scene(name: "configure-enroll-member", destination: .configure, signedIn: true, page: .compute, open: .new, enroll: .empty),
-        Scene(name: "configure-enroll-filled", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .filled),
-        Scene(name: "configure-enroll-refused", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .refused),
-        Scene(name: "configure-enroll-busy", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .busy),
-        Scene(name: "configure-enroll-token", destination: .configure, signedIn: true, admin: true, page: .compute, open: .new, enroll: .token),
-        Scene(name: "skills-list", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.list), skill: .list),
-        Scene(name: "skills-skill", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.page), skill: .page),
-        Scene(name: "skills-skill-member", destination: .configure, signedIn: true, page: .skills, open: SkillShots.opened(.page), skill: .page),
-        Scene(name: "skills-version", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.version), skill: .version),
-        Scene(name: "skills-new", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.new), skill: .new),
-        Scene(name: "skills-new-filled", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.filled), skill: .filled),
-        Scene(name: "skills-new-refused", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.refused), skill: .refused),
-        Scene(name: "skills-new-busy", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.busy), skill: .busy),
-        Scene(name: "skills-edit", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.edit), skill: .edit),
-        Scene(name: "skills-edit-preview", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.preview), skill: .preview),
-        Scene(name: "skills-edit-changed", destination: .configure, signedIn: true, admin: true, page: .skills, open: SkillShots.opened(.changed), skill: .changed),
+        Scene.configure(.company, "admin", admin: true), Scene.configure(.company, "member"), Scene.configure(.agents, admin: true),
+        Scene.configure(.agents, "agent", admin: true, open: .row(ConfigureShots.chief)), Scene.configure(.skills),
+        Scene.configure(.skills, "skill-foundation", open: .row(ConfigureShots.skill)), Scene.configure(.connectors), Scene.configure(.environments),
+        Scene.configure(.compute, admin: true), Scene.configure(.compute, "member"),
+        Scene.configure(.compute, "machine", admin: true, open: .row(ConfigureShots.machine)),
+        Scene.configure(.compute, "machine-server", admin: true, open: .row("local")), Scene.configure(.compute, "enroll", admin: true, stand: .enroll(.empty)),
+        Scene.configure(.compute, "enroll-member", stand: .enroll(.empty)), Scene.configure(.compute, "enroll-filled", admin: true, stand: .enroll(.filled)),
+        Scene.configure(.compute, "enroll-refused", admin: true, stand: .enroll(.refused)),
+        Scene.configure(.compute, "enroll-busy", admin: true, stand: .enroll(.busy)), Scene.configure(.compute, "enroll-token", admin: true, stand: .enroll(.token)),
+        Scene.configure(.skills, "list", admin: true, stand: .skill(.list)), Scene.configure(.skills, "skill", admin: true, stand: .skill(.page)),
+        Scene.configure(.skills, "skill-member", stand: .skill(.page)), Scene.configure(.skills, "version", admin: true, stand: .skill(.version)),
+        Scene.configure(.skills, "new", admin: true, stand: .skill(.new)), Scene.configure(.skills, "new-filled", admin: true, stand: .skill(.filled)),
+        Scene.configure(.skills, "new-refused", admin: true, stand: .skill(.refused)), Scene.configure(.skills, "new-busy", admin: true, stand: .skill(.busy)),
+        Scene.configure(.skills, "edit", admin: true, stand: .skill(.edit)), Scene.configure(.skills, "edit-preview", admin: true, stand: .skill(.preview)),
+        Scene.configure(.skills, "edit-changed", admin: true, stand: .skill(.changed)),
     ] + AgentShots.scenes + ConnectorShots.scenes
 
-    /// Configure on the scene's page, its row opened where it opens one, drawn from a store over the shots' control plane.
+    /// Configure on the scene's page, drawn from a store over the shots' control plane and put where the scene stands.
     static func configure(_ scene: Scene) async -> (ConfigureModel, ConfigurePages) {
-        if let connector = scene.connector { return await ConnectorShots.pages(open: scene.open, admin: scene.admin, at: connector) }
-        SkillShots.begin(scene.skill)
-        let made = await ConfigureShots.pages(scene.page ?? .company, open: scene.open, admin: scene.admin, enroll: scene.enroll, agent: scene.agent)
-        if let skill = scene.skill { await SkillShots.put(made.1, at: skill) }
-        return made
+        let page = scene.page ?? .company
+        SkillShots.begin(nil)
+        switch scene.stand {
+        case .plain: return await ConfigureShots.pages(page, open: scene.open, admin: scene.admin)
+        case let .connector(at): return await ConnectorShots.pages(open: scene.open, admin: scene.admin, at: at)
+        case let .enroll(enroll):
+            let made = await ConfigureShots.pages(page, open: .new, admin: scene.admin, desk: ConfigureDesk(enroll: enroll))
+            await ConfigureShots.put(made.1.compute.enrollment, at: enroll)
+            return made
+        case let .agent(agent):
+            let made = await ConfigureShots.pages(page, open: scene.open, admin: scene.admin, desk: ConfigureDesk(agent: agent))
+            await AgentShots.put(made.1, at: agent)
+            return made
+        case let .skill(stage):
+            SkillShots.begin(stage)
+            let made = await ConfigureShots.pages(page, open: SkillShots.opened(stage), admin: scene.admin)
+            await SkillShots.put(made.1, at: stage)
+            return made
+        }
     }
 
     /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on

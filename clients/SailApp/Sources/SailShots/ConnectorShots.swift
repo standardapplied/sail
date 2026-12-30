@@ -37,7 +37,7 @@ enum ConnectorShots {
 
     static var scenes: [Shots.Scene] {
         let scene = { (name: String, admin: Bool, open: ConfigureOpened?, at: At) in
-            Shots.Scene(name: "connectors-" + name, destination: .configure, signedIn: true, admin: admin, page: .connectors, open: open, connector: at)
+            Shots.Scene.configure(.connectors, name, admin: admin, open: open, stand: .connector(at))
         }
         let forms = [("new-api", "github"), ("new-own-api", "custom-http-api"), ("new-mcp", "custom-mcp")].flatMap { name, plugin in
             Step.allCases.map { scene(name + $0.suffix, true, .adding(plugin), .form($0)) }
