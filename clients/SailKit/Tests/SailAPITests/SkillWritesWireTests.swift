@@ -90,7 +90,7 @@ import Testing
     @Test func aSlugTakenIsAConflictInTheServersWords() async throws {
         let made = SkillMade(slug: "release-checklist", name: "Dup", description: nil, content: "Duplicate skill.", autoAttach: false)
         let message = "Skill slug 'release-checklist' already exists."
-        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message)])
+        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message, remedy: "Try 'release-checklist-2'.")])
         await #expect(throws: SailError.refused(refusal)) {
             _ = try await client("refusal-skill-slug-taken").send(try .createSkill(made, in: .company))
         }

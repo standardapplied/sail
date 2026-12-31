@@ -202,7 +202,7 @@ enum RoutineGoldens {
     @Test func theRefusalsAreTheServersWordsWithTheirCodes() async throws {
         let slug = try served("refusal-routine-slug-taken")
         let message = "Agent slug 'morning-triage' already exists."
-        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message)])
+        let refusal = Refusal(code: .known(.conflict), message: message, fieldErrors: [FieldError(field: "slug", message: message, remedy: "Try 'morning-triage-2'.")])
         await #expect(throws: SailError.refused(refusal)) {
             _ = try await slug.send(try .createRoutine(RoutineGoldens.refused("morning-triage", name: "Duplicate", prompt: "Duplicate slug check.")))
         }
@@ -212,7 +212,9 @@ enum RoutineGoldens {
         let trigger = try served("refusal-routine-trigger-bad-cron")
         let fields = RoutineGoldens.badCron
         let message = "Value 99 out of range [0, 59] in cron minute field."
-        let refusal = Refusal(code: .known(.invalidRequest), message: message, fieldErrors: [FieldError(field: "schedule_cron", message: message)])
+        let refusal = Refusal(code: .known(.invalidRequest), message: message, fieldErrors: [FieldError(
+            field: "schedule_cron", message: message, remedy: "Use a 5-field cron expression: minute hour day month weekday (for example, '0 9 * * 1-5')."
+        )])
         await #expect(throws: SailError.refused(refusal)) {
             _ = try await trigger.send(try .addTrigger(toRoutine: RoutineGoldens.routine, fields))
         }
