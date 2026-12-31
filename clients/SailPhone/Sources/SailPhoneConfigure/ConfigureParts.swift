@@ -178,12 +178,27 @@ public struct ConfigureLack: View {
     let title: String
     var words: String?
     var retry: (() -> Void)?
+    var offer: Offer?
     @Environment(\.look) private var look
 
-    public init(title: String, words: String? = nil, retry: (() -> Void)? = nil) {
+    /// Where the person may go from a page that lacks what it shows, a plain button under its words.
+    public struct Offer {
+        let words: String
+        let id: String
+        let press: () -> Void
+
+        public init(words: String, id: String, press: @escaping () -> Void) {
+            self.words = words
+            self.id = id
+            self.press = press
+        }
+    }
+
+    public init(title: String, words: String? = nil, retry: (() -> Void)? = nil, offer: Offer? = nil) {
         self.title = title
         self.words = words
         self.retry = retry
+        self.offer = offer
     }
 
     public var body: some View {
@@ -191,6 +206,7 @@ public struct ConfigureLack: View {
             Text(title).sailText(.label).foregroundStyle(Color(look.text))
             if let words { Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
             if let retry { RowButton(FoundationWords.tryAgain, action: retry).accessibilityIdentifier("configure-try-again") }
+            if let offer { RowButton(offer.words, action: offer.press).accessibilityIdentifier(offer.id) }
         }
         .padding(.horizontal, ConfigureMeasure.inset)
         .padding(.top, Look.Space.xl)

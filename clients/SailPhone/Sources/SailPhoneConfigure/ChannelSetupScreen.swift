@@ -10,9 +10,10 @@ import SwiftUI
 
 /// A channel's Setup, pushed from its menu (``ChannelSetupPage``): its template with what a sandbox gets of it, the agents that live
 /// in it, the skills its agents are given and its connectors, each under its head, a row opening its own page in Configure, each
-/// section's offer a plain button under its rows. A skill attached to the channel is detached by a swipe or its row's menu. A
-/// template and a skill are chosen on a pick sheet. One write at a time: it says itself where it was asked, and every other waits; a
-/// refusal is said there in the server's words. A pull reads it again.
+/// section's offer a plain button under its rows. Open Environment stands under Template and on the empty page, whatever the channel
+/// holds: the Environment is where a channel with no template is set up. A skill attached to the channel is detached by a swipe or
+/// its row's menu. A template and a skill are chosen on a pick sheet. One write at a time: it says itself where it was asked, and
+/// every other waits; a refusal is said there in the server's words. A pull reads it again.
 struct ChannelSetupScreen: View {
     let channel: String
     /// The channel's name, for its bar's line.
@@ -84,7 +85,10 @@ struct ChannelSetupScreen: View {
         case .shown:
             if let words = page.standingUnread { ConfigureQuiet(words: words) }
             if page.isEmpty {
-                ConfigureLack(title: ChannelSetupWords.empty)
+                ConfigureLack(
+                    title: ChannelSetupWords.empty,
+                    offer: .init(words: ChannelSetupWords.openEnvironment, id: "channel-setup-environment") { model.onEnvironment(channel) }
+                )
             } else {
                 template(page.template)
                 rows(ChannelSetupWords.agents, page.agents, id: "agents", open: { model.onAgent($0) }) { model.onNewAgent(channel) } lead: { row in
@@ -104,7 +108,7 @@ struct ChannelSetupScreen: View {
     }
 
     @ViewBuilder private func template(_ section: ChannelSetupPage.Section<ChannelSetupPage.Template>) -> some View {
-        if section != .absent { AgentsHead(title: ChannelSetupWords.template, count: nil) }
+        AgentsHead(title: ChannelSetupWords.template, count: nil)
         if let template = section.content {
             ConfigureRow(
                 title: template.name ?? template.state, detail: template.stateSaid, note: template.name == nil ? nil : template.state, opens: false
@@ -118,26 +122,26 @@ struct ChannelSetupScreen: View {
             }
             ForEach(template.sizeNotes, id: \.self) { ConfigureQuiet(words: $0) }
         }
-        if section != .absent {
-            let assigning = model.busy?.assigns == true
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Look.Space.s) { templateButtons(section, assigning: assigning) }
-                VStack(alignment: .leading, spacing: 0) { templateButtons(section, assigning: assigning) }
-            }
-            .padding(.horizontal, ConfigureMeasure.inset)
+        let assigning = model.busy?.assigns == true
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Look.Space.s) { templateButtons(section, assigning: assigning) }
+            VStack(alignment: .leading, spacing: 0) { templateButtons(section, assigning: assigning) }
         }
+        .padding(.horizontal, ConfigureMeasure.inset)
         refused(\.assigns)
     }
 
     @ViewBuilder private func templateButtons(_ section: ChannelSetupPage.Section<ChannelSetupPage.Template>, assigning: Bool) -> some View {
-        if let words = section.offer {
-            RowButton(words, busy: assigning, saying: ChannelSetupWords.underWay(.assign(""))) { pick(.template) }
-                .disabled(model.busy != nil)
-                .accessibilityIdentifier("channel-setup-template-pick")
-        }
-        if section.content != nil {
-            RowButton(ChannelSetupWords.openEnvironment) { model.onEnvironment(channel) }
-                .accessibilityIdentifier("channel-setup-environment")
+        ForEach(ChannelSetupTemplateOffer.under(section), id: \.self) { offer in
+            switch offer {
+            case let .pick(words):
+                RowButton(words, busy: assigning, saying: ChannelSetupWords.underWay(.assign(""))) { pick(.template) }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("channel-setup-template-pick")
+            case .environment:
+                RowButton(ChannelSetupWords.openEnvironment) { model.onEnvironment(channel) }
+                    .accessibilityIdentifier("channel-setup-environment")
+            }
         }
     }
 
@@ -205,8 +209,9 @@ private struct ChannelSetupRow<Lead: View>: View {
 
     var body: some View {
         let detaching = busy == .detach(row.id)
+        let placed = ChannelSetupRowWords(row)
         ConfigureRow(
-            title: row.title, lines: row.lines, note: detaching ? busy.map(ChannelSetupWords.underWay) : row.state, needsYou: row.needsYou,
+            title: row.title, lines: placed.lines, note: detaching ? busy.map(ChannelSetupWords.underWay) : placed.note, needsYou: row.needsYou,
             opens: true, open: open, lead: lead
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -220,6 +225,29 @@ private struct ChannelSetupRow<Lead: View>: View {
 
     private var detachButton: some View {
         Button(ChannelSetupWords.detach, symbol: Symbol.close, role: .destructive, action: detach)
+    }
+}
+
+/// What stands under the Template head, in order: the template's pick where the person may, and Open Environment, always.
+enum ChannelSetupTemplateOffer: Hashable {
+    case pick(String)
+    case environment
+
+    static func under(_ section: ChannelSetupPage.Section<ChannelSetupPage.Template>) -> [Self] {
+        [section.offer.map(Self.pick), .environment].compactMap(\.self)
+    }
+}
+
+/// Where a row's words stand. A skill every channel takes says so as a further line, its title and description having the row's
+/// width; any other state is short and stands at the row's end.
+struct ChannelSetupRowWords: Equatable {
+    let lines: [String]
+    let note: String?
+
+    init(_ row: ChannelSetupPage.Row) {
+        let under = row.state == ChannelSetupWords.everyChannel
+        lines = row.lines + (under ? [row.state].compactMap(\.self) : [])
+        note = under ? nil : row.state
     }
 }
 

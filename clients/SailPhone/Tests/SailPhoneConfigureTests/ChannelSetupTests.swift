@@ -97,6 +97,32 @@ import Testing
         rig.feed.disappear(covered: false)
     }
 
+    @Test func openEnvironmentIsOfferedWithATemplateAndWithout() async {
+        let full = await shown()
+        #expect(ChannelSetupTemplateOffer.under(full.page.template) == [.pick(ChannelSetupWords.changeTemplate), .environment])
+        full.feed.disappear(covered: false)
+        let bare = await shown(.noTemplate)
+        #expect(bare.page.template == .offer(ChannelSetupWords.chooseTemplate) && bare.page.agents.content?.count == 2)
+        #expect(ChannelSetupTemplateOffer.under(bare.page.template) == [.pick(ChannelSetupWords.chooseTemplate), .environment])
+        bare.standing.now = AgentsStanding(admin: false, writes: false)
+        bare.feed.model.heard()
+        #expect(bare.page.template == .absent && !bare.page.isEmpty)
+        #expect(ChannelSetupTemplateOffer.under(bare.page.template) == [.environment])
+        bare.feed.disappear(covered: false)
+    }
+
+    @Test func onlyTheStateOfASkillEveryChannelTakesStandsUnderItsDescription() async {
+        let rig = await shown()
+        let skills = (rig.page.skills.content ?? []).map(ChannelSetupRowWords.init)
+        #expect(skills.map(\.note) == [nil, nil])
+        #expect(skills.map(\.lines.count) == [1, 2] && skills.last?.lines.last == ChannelSetupWords.everyChannel)
+        for row in (rig.page.agents.content ?? []) + (rig.page.connectors.content ?? []) {
+            let placed = ChannelSetupRowWords(row)
+            #expect(placed.lines == row.lines && placed.note == row.state && row.state != nil)
+        }
+        rig.feed.disappear(covered: false)
+    }
+
     @Test func nothingToShowOrOfferIsEmpty() async {
         let rig = await rig(.empty)
         rig.standing.now = AgentsStanding(admin: false, writes: false)

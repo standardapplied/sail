@@ -5,10 +5,10 @@ import SailAPI
 /// templates, from the server's goldens (`wire-next/channel-setup`, `wire-next/templates`) with a second template and a connector
 /// whose sign-in ended, and what a write of them answers.
 public struct DemoChannelSetup: DemoScript {
-    /// What a channel is set up with: all four; its template alone; nothing, to one who may only read; never answered; refused;
-    /// gone for the person.
+    /// What a channel is set up with: all four; its template alone; all but a template; nothing, to one who may only read; never
+    /// answered; refused; gone for the person.
     public enum Mode: String, Sendable {
-        case full, template, empty, loading, failed, gone
+        case full, template, noTemplate = "no-template", empty, loading, failed, gone
     }
 
     /// How an assignment, an attach and a detach answer: taken, never, or refused in the recorded words.
@@ -51,7 +51,7 @@ public struct DemoChannelSetup: DemoScript {
             return nil
         case .failed: return DemoFoundations.refused(503, code: "unavailable", "The server could not read this channel. Try again in a moment.")
         case .gone: return DemoFoundations.refused(404, code: "not_found", "Channel not found.")
-        case .full, .template, .empty: return try? recorded(goldens, channel: channel)
+        case .full, .template, .noTemplate, .empty: return try? recorded(goldens, channel: channel)
         }
     }
 
@@ -72,10 +72,10 @@ public struct DemoChannelSetup: DemoScript {
             connectors.append(ended)
         }
         body["connectors"] = connectors
-        if mode != .full {
+        if mode == .template || mode == .empty {
             for list in ["agents", "skills", "auto_attached_skills", "connectors"] { body[list] = [Any]() }
         }
-        if mode == .empty {
+        if mode == .noTemplate || mode == .empty {
             (body["template"], body["environment"]) = (nil, try goldens.exchange("environment-not-set-up").object().merging(["channel_id": channel]) { _, new in new })
         }
         return try exchange.with(body: body).response

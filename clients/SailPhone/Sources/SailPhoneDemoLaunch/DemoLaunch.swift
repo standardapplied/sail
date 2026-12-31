@@ -132,8 +132,9 @@ import SailTouchChat
 ///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
 ///     -place setup                the first channel's Channel setup over its page
-///     -fake-setup full|template|empty|loading|failed|gone   what every channel is set up with: template, agents, skills and connectors;
-///                                 its template alone; nothing, to one who may only read; never answered; refused; gone (``DemoChannelSetup``)
+///     -fake-setup full|template|no-template|empty|loading|failed|gone   what every channel is set up with: template, agents, skills
+///                                 and connectors; its template alone; all but a template; nothing, to one who may only read; never
+///                                 answered; refused; gone (``DemoChannelSetup``)
 ///     -setup-write ok|hangs|refused   how a template's assignment and a skill's attach and detach answer on it
 ///     -setup-pick template|skill  the page opens with that pick up; -setup-assign SLUG it assigns that template as it opens;
 ///                                 -setup-scrolled it starts at its end
