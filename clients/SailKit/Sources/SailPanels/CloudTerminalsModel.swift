@@ -6,11 +6,16 @@ import SailDesign
 import SailSession
 import SailVT
 
-/// The person's Cloud terminals as a list shows them: each running thread sandbox of theirs, and its sessions under it, read from
-/// `GET /v1/terminals` on first showing and again when the store says a sandbox or its terminal sessions changed (`terminal.sessions.changed`,
-/// `computer.changed`, the stream back after a break), never on a timer. It names a session as every place does (its title, else what it
-/// runs), carries what the host says the session asks of the person (WIRE.md 4t), and holds the person's own writes over the read: a
-/// rename shows at once and is taken back, the refusal said, where the server refuses it; a session just shown is not still asking.
+/// The person's Cloud terminals as a list shows them: each thread sandbox of theirs, running, starting or stopped, and its sessions
+/// under it, read from `GET /v1/terminals` on first showing and again when the store says a sandbox or its terminal sessions changed
+/// (`terminal.sessions.changed`, `computer.changed`, the stream back after a break), never on a timer. It names a session as every place
+/// does (its title, else what it runs), carries what the host says the session asks of the person (WIRE.md 4t), and holds the person's
+/// own writes over the read: a rename shows at once and is taken back, the refusal said, where the server refuses it; a session just
+/// shown is not still asking.
+///
+/// A stopped sandbox is started from here, and any is kept or kept no longer (WIRE.md 4zza), one ask at a time each. What the server
+/// answers is placed at the answer's cursor: a read from before it is not taken but asked again, so it takes nothing back, and a read
+/// as late as it stands. Where a sandbox stands is only ever the server's word, never a guess of the time a start takes.
 ///
 /// It lists only the Cloud: a platform with a terminal of its own beside (the Mac's This Mac) keeps those rows itself. It holds no
 /// terminal and opens none; what attaches a row is the screen's.
@@ -107,8 +112,28 @@ public final class CloudTerminalsModel {
         }
     }
 
-    /// One running thread sandbox: its thread, its title, its channel's name where the person's channels hold it, and its sessions
-    /// (none, for a sandbox that runs with no terminal open: where a new session may be started).
+    /// What the person asks of a sandbox: started, kept (not stopped for being idle, nor deleted once its thread is done), or kept no
+    /// longer.
+    public enum Act: Equatable, Sendable {
+        case start, keep, stopKeeping
+    }
+
+    /// An ask of a sandbox that did not take: which, and why, in the server's words with what to do where it says.
+    public struct ActRefusal: Equatable, Sendable {
+        public let act: Act
+        public let problem: FieldProblem
+    }
+
+    /// The machine a sandbox is on: its name, and what it is.
+    public struct Host: Equatable, Sendable {
+        public let id: String
+        public let name: String
+        public let kind: Open<CompanyRunner.Kind>?
+    }
+
+    /// One thread sandbox: its thread, its title, its channel's name where the person's channels hold it, where it stands, whether it
+    /// is kept, what it was made from and where it is, and its sessions (none while it does not run, or where it runs with no terminal
+    /// open).
     public struct Group: Equatable, Identifiable, Sendable {
         public let id: String
         public let title: String
@@ -117,6 +142,26 @@ public final class CloudTerminalsModel {
         public var rows: [Row]
         /// The thread's state as a sub-head shows it; nil while quiet or not known.
         public let status: Status?
+        /// Where the sandbox stands; one of a word this app does not know is listed all the same.
+        public let sandbox: Open<ChannelThread.Computer.State>
+        public let kept: Bool
+        /// The name of the template it was made from.
+        public let template: String?
+        public let host: Host?
+        /// The ask of it on its way: every other waits.
+        public let busy: Act?
+        /// The person's last ask of it that did not take, until they ask another, let it go, or it is seen done after all.
+        public let refusal: ActRefusal?
+
+        /// Where it stands, in words, while it does not run: "Stopped", "Starting…".
+        public var standing: String? {
+            CloudTerminalsWords.standing(sandbox, starting: busy == .start)
+        }
+
+        /// What it was made from and where it is, "acme · This server", a part not known left out; nil where neither is.
+        public var place: String? {
+            CloudTerminalsWords.place(template: template, host: host?.name)
+        }
 
         /// Its channel as a person reads it, "# app"; nil where it is not known.
         public var channelSaid: String? {
@@ -150,18 +195,26 @@ public final class CloudTerminalsModel {
     /// Whether this client holds session `session` of thread `thread` attached now, which the host counts: it is open elsewhere only
     /// where more than that holds it.
     @ObservationIgnored public var heldHere: @MainActor (_ thread: String, _ session: String) -> Bool = { _, _ in false }
-    /// The list was drawn again (read, or a title sent or answered).
+    /// What the person may do: nothing is offered of a sandbox until it says they may write, as the server refuses who may not.
+    @ObservationIgnored public var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
+    /// The list was drawn again (read, or a title or an ask sent or answered).
     @ObservationIgnored public var onChange: @MainActor () -> Void = {}
 
-    /// The last read's sandboxes and the read that answered them; by row, the title sent and not yet answered, and the title the
+    /// The last read's sandboxes and the cursor it was read at, nil where the stream broke since, as the server may count from anew;
+    /// by row, the title sent and not yet answered, and the title the
     /// server answered with the newest read asked when it did, which stands over every read asked before it. One count numbers
-    /// every read and rename asked, and the newest rename of each row.
-    @ObservationIgnored private var listed: (read: Int, computers: [ThreadTerminals])?
+    /// every read, rename and ask, and the newest rename of each row.
+    @ObservationIgnored private var listed: (at: SailAPI.Cursor?, computers: [ThreadTerminals])?
     @ObservationIgnored private var sent: [String: String?] = [:]
     @ObservationIgnored private var answered: [String: (title: String?, read: Int)] = [:]
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var renames: [String: Int] = [:]
+    /// By thread, the ask of its sandbox on its way, and the last that did not take.
+    @ObservationIgnored private var asks: [String: (act: Act, number: Int)] = [:]
+    @ObservationIgnored private var refusals: [String: ActRefusal] = [:]
+    /// The latest cursor an ask was answered at: a read from before it does not show what that ask did.
+    @ObservationIgnored private var answeredAt: SailAPI.Cursor?
     /// By row, the program an attached session's host reported in front (nil: the shell) and the count when it did.
     @ObservationIgnored private var running: [String: (program: ForegroundProgram?, read: Int)] = [:]
     /// By row, the folder an attached session's shell reported.
@@ -178,16 +231,21 @@ public final class CloudTerminalsModel {
 
     // MARK: What is listed
 
-    /// The sandboxes that list a session: the list's sections.
-    public var groups: [Group] {
+    /// Every sandbox, with or without a session, running or not: the list's sections. Those kept come first, then those with a session
+    /// open, then the rest; each in the server's own order (running, starting, then stopped, the latest to change first).
+    public var sandboxes: [Group] {
         guard case let .listed(groups) = state else { return [] }
-        return groups.filter { !$0.rows.isEmpty }
+        return groups
+    }
+
+    /// The sandboxes that list a session.
+    public var groups: [Group] {
+        sandboxes.filter { !$0.rows.isEmpty }
     }
 
     /// Every running sandbox, with or without a session: where a new one may be started.
     public var computers: [Group] {
-        guard case let .listed(groups) = state else { return [] }
-        return groups
+        sandboxes.filter { $0.sandbox == .known(.running) || !$0.rows.isEmpty }
     }
 
     /// Every row, in the list's order.
@@ -197,13 +255,12 @@ public final class CloudTerminalsModel {
 
     /// Row `id`, as listed now.
     public func row(_ id: String) -> Row? {
-        guard case let .listed(groups) = state else { return nil }
-        return groups.lazy.flatMap(\.rows).first { $0.id == id }
+        sandboxes.lazy.flatMap(\.rows).first { $0.id == id }
     }
 
     /// The group of thread `thread`, as listed now.
     public func group(_ thread: String) -> Group? {
-        computers.first { $0.id == thread }
+        sandboxes.first { $0.id == thread }
     }
 
     /// How many sessions want the person (a bell, a notification, a program blocked or failed): a drawer's count.
@@ -221,27 +278,32 @@ public final class CloudTerminalsModel {
         reads = asked
         guard let client = reach() else {
             (listed, sent, answered, renames, refused, running, folders, seen) = (nil, [:], [:], [:], nil, [:], [:], [:])
+            (asks, refusals, answeredAt) = ([:], [:], nil)
             state = .signedOut
             return nil
         }
         if listed == nil { state = .loading }
         let read = reads
         return Task { [weak self] in
-            let answer: Result<Terminals, SailError>
+            let answer: Result<(Terminals, SailAPI.Cursor), SailError>
             do throws(SailError) {
-                answer = .success(try await client.send(.terminals))
+                answer = .success(try await client.read(.terminals))
             } catch {
                 answer = .failure(error)
             }
-            self?.take(answer, read: read)
+            await self?.take(answer, read: read)?.value
         }
     }
 
-    /// What the store told: a sandbox changed (one that stops lists no sessions), its terminal sessions, or the connection (signed in
+    /// What the store told: a sandbox changed (started, stopped or kept, from any device), its terminal sessions, or the connection (signed in
     /// or out, or the stream back after a break, which may have missed a change), read again; the person's channels read, the heads
     /// said again.
     @discardableResult
     public func told(_ changed: SessionStore.Changed) -> Task<Void, Never>? {
+        if changed.contains(.connection) {
+            listed?.at = nil
+            answeredAt = nil
+        }
         if !changed.isDisjoint(with: Self.kinds) { return refresh() }
         if changed.contains(.me) { draw() }
         return nil
@@ -250,11 +312,16 @@ public final class CloudTerminalsModel {
     /// The kinds of change that list the Cloud's terminals again, and the one that says their heads.
     public static let kinds: SessionStore.Changed = [.computers, .terminals, .connection]
 
-    private func take(_ answer: Result<Terminals, SailError>, read: Int) {
-        guard read == reads else { return }
+    /// Read `read`'s answer taken; or, where an ask was answered at a later cursor, let go and the read asked in its place, which goes
+    /// after that answer and so shows it.
+    private func take(_ answer: Result<(Terminals, SailAPI.Cursor), SailError>, read: Int) -> Task<Void, Never>? {
+        guard read == reads else { return nil }
         switch answer {
-        case let .success(terminals):
-            listed = (read, terminals.terminals)
+        case let .success((terminals, at)):
+            let overtaken = answeredAt.map { at < $0 } ?? false
+            answeredAt = nil
+            if overtaken { return refresh() }
+            listed = (at, terminals.terminals)
             answered = answered.filter { $0.value.read >= read }
             running = running.filter { $0.value.read >= read }
             draw()
@@ -262,18 +329,26 @@ public final class CloudTerminalsModel {
             listed = nil
             state = ChatWords.refusal(error).map(State.failed) ?? .signedOut
         }
+        return nil
     }
 
     private func draw() {
         guard let listed else { return }
-        state = .listed(listed.computers.filter { Self.runs($0) }.map { computer in
-            Group(
-                id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID),
-                channelID: computer.channelID, rows: Self.numbered(computer.sessions.map { row($0, of: computer) }),
-                status: Self.status(computer.threadState)
-            )
-        })
+        let held = Dictionary(listed.computers.map { ($0.threadID, $0) }, uniquingKeysWith: { first, _ in first })
+        refusals = refusals.filter { thread, refusal in held[thread].map { !Self.isDone(refusal.act, $0) } ?? false }
+        let kept = listed.computers.filter(\.kept), others = listed.computers.filter { !$0.kept }
+        state = .listed((kept + others.filter { !$0.sessions.isEmpty } + others.filter(\.sessions.isEmpty)).map(group))
         onChange()
+    }
+
+    private func group(_ computer: ThreadTerminals) -> Group {
+        Group(
+            id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID),
+            channelID: computer.channelID, rows: Self.numbered(computer.sessions.map { row($0, of: computer) }),
+            status: Self.status(computer.threadState), sandbox: computer.computer.state, kept: computer.kept, template: computer.templateName,
+            host: computer.runnerID.flatMap { id in computer.runnerName.map { Host(id: id, name: $0, kind: computer.runnerKind) } },
+            busy: asks[computer.threadID]?.act, refusal: refusals[computer.threadID]
+        )
     }
 
     /// The Mac's naming of terminals nobody named (`LocalTerminals.rows`): each by its folder's name where its shell reported one, else
@@ -288,11 +363,6 @@ public final class CloudTerminalsModel {
             rows[index].title = seen[base] == 1 ? base : "\(base) \(seen[base] ?? 0)"
         }
         return rows
-    }
-
-    /// Whether a sandbox is a place for terminals: the host lists only running ones, and one it lists as anything else holds none.
-    private static func runs(_ computer: ThreadTerminals) -> Bool {
-        computer.computer.state == .known(.running) || !computer.sessions.isEmpty
     }
 
     private func row(_ session: ThreadSession, of computer: ThreadTerminals) -> Row {
@@ -407,19 +477,110 @@ public final class CloudTerminalsModel {
         refused = nil
     }
 
+    // MARK: Starting and keeping
+
+    /// What the person may ask of thread `thread`'s sandbox as it stands: Start while it is stopped, and Keep sandbox, or Stop keeping
+    /// where it is kept. Each is its thread's owner's, whose sandboxes alone are listed, while they may write at all; none is offered
+    /// otherwise.
+    public func acts(of thread: String) -> [Act] {
+        let standing = standing()
+        guard standing.writes, standing.unread == nil, let group = group(thread) else { return [] }
+        return (group.sandbox == .known(.stopped) ? [.start] : []) + [group.kept ? .stopKeeping : .keep]
+    }
+
+    /// Starts thread `thread`'s stopped sandbox; `runner` names the machine it is on, as the server never moves one.
+    @discardableResult
+    public func start(thread: String, on runner: String? = nil) -> Task<Void, Never>? {
+        ask(.start, of: thread) { client async throws(SailError) in
+            let (started, at) = try await client.read(try .startComputer(thread, on: runner))
+            return Answered(state: started.computer.state, kept: started.computer.keepAlive == true, at: at)
+        }
+    }
+
+    /// Keeps thread `thread`'s sandbox: it is not stopped for being idle, nor deleted once its thread is done.
+    @discardableResult
+    public func keep(thread: String) -> Task<Void, Never>? {
+        ask(.keep, of: thread) { client async throws(SailError) in try await Self.keeps(thread, true, client) }
+    }
+
+    /// Keeps thread `thread`'s sandbox no longer.
+    @discardableResult
+    public func stopKeeping(thread: String) -> Task<Void, Never>? {
+        ask(.stopKeeping, of: thread) { client async throws(SailError) in try await Self.keeps(thread, false, client) }
+    }
+
+    /// Lets go of what is said of the ask of thread `thread`'s sandbox that did not take.
+    public func dismissRefusal(thread: String) {
+        guard refusals.removeValue(forKey: thread) != nil else { return }
+        draw()
+    }
+
+    /// A sandbox as an ask's answer says it is, and the cursor that is true at.
+    private struct Answered {
+        let state: Open<ChannelThread.Computer.State>
+        let kept: Bool
+        let at: SailAPI.Cursor
+    }
+
+    private static func keeps(_ thread: String, _ kept: Bool, _ client: SailClient) async throws(SailError) -> Answered {
+        let (computer, at) = try await client.read(try .keepComputer(thread, kept))
+        return Answered(state: computer.state, kept: computer.keepAlive == true, at: at)
+    }
+
+    /// `act` asked of thread `thread`'s sandbox by `send`, where it is offered and no other ask of it is on its way.
+    private func ask(_ act: Act, of thread: String, _ send: @escaping @MainActor (SailClient) async throws(SailError) -> Answered) -> Task<Void, Never>? {
+        guard asks[thread] == nil, acts(of: thread).contains(act), let client = reach() else { return nil }
+        asked += 1
+        let number = asked
+        asks[thread] = (act, number)
+        refusals[thread] = nil
+        draw()
+        return Task { [weak self] in
+            let answer: Result<Answered, SailError>
+            do throws(SailError) {
+                answer = .success(try await send(client))
+            } catch {
+                answer = .failure(error)
+            }
+            self?.land(answer, of: thread, number: number)
+        }
+    }
+
+    /// Ask `number` of thread `thread`'s sandbox answered: what it says of the sandbox placed, unless the list was read as late, or why
+    /// it did not take kept. One whose asker signed out since says nothing.
+    private func land(_ answer: Result<Answered, SailError>, of thread: String, number: Int) {
+        guard let ask = asks[thread], ask.number == number else { return }
+        asks[thread] = nil
+        switch answer {
+        case let .success(said):
+            answeredAt = max(answeredAt ?? said.at, said.at)
+            if let index = listed?.computers.firstIndex(where: { $0.threadID == thread }), listed?.at.map({ said.at > $0 }) ?? true {
+                listed?.computers[index].computer = ThreadSessions.Computer(state: said.state)
+                listed?.computers[index].kept = said.kept
+            }
+        case let .failure(error):
+            if let words = ChatWords.refusal(error) { refusals[thread] = ActRefusal(act: ask.act, problem: FieldProblem(words, of: error)) }
+        }
+        draw()
+    }
+
+    /// Whether `computer` stands as `act` asked: an ask whose answer was lost may have been taken.
+    private static func isDone(_ act: Act, _ computer: ThreadTerminals) -> Bool {
+        switch act {
+        case .start: [.known(.starting), .known(.running)].contains(computer.computer.state)
+        case .keep: computer.kept
+        case .stopKeeping: !computer.kept
+        }
+    }
+
     // MARK: Closing
 
     /// Row `id` ended by this client: gone from the list now, and read again to be sure.
     public func ended(_ id: String) {
-        guard let listed else { return }
         let (thread, session) = Self.split(id)
-        self.listed = (listed.read, listed.computers.map { computer in
-            guard computer.threadID == thread else { return computer }
-            return ThreadTerminals(
-                threadID: computer.threadID, channelID: computer.channelID, title: computer.title, threadState: computer.threadState,
-                computer: computer.computer, sessions: computer.sessions.filter { $0.name != session }
-            )
-        })
+        if let index = listed?.computers.firstIndex(where: { $0.threadID == thread }) {
+            listed?.computers[index].sessions.removeAll { $0.name == session }
+        }
         draw()
         refresh()
     }
