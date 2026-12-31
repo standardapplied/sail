@@ -1463,7 +1463,7 @@ package enum TerminalsWords {
     package static let terminal = "Terminal"
     /// A terminal in a folder the person chooses, in the window and in the menu bar's File menu (macOS title case there).
     package static let newTerminalInFolder = "New terminal in folder…", newTerminalInFolderItem = "New Terminal in Folder…"
-    package static let newSession = "New terminal in this thread", newSessionItem = "New session", running = "Running", ended = "Ended"
+    package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"
     /// The heads of the two sections, and what the Cloud's says under it while they load, or where the person has no sandbox.
     package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals"
     /// New workspace as the menu bar's File menu says it (macOS title case there).

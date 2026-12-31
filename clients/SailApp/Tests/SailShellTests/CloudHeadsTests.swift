@@ -89,8 +89,8 @@ import Testing
         try await rig.list(Self.sandbox("r", "running"), Self.sandbox("k", "running", kept: true), Self.sandbox("b", "starting"), Self.sandbox("z", "stopped"))
         let shown = try ["r", "k", "b", "z"].map { rig.panel.action(of: try rig.group($0)) }
         #expect(shown == [.newSession, .newSession, nil, .start])
-        #expect(try rig.menu("r") == ["New session", "-", "Keep sandbox", "Open thread"])
-        #expect(try rig.menu("k") == ["New session", "-", "Stop keeping", "Open thread"])
+        #expect(try rig.menu("r") == ["New terminal in this thread", "-", "Keep sandbox", "Open thread"])
+        #expect(try rig.menu("k") == ["New terminal in this thread", "-", "Stop keeping", "Open thread"])
         #expect(try rig.menu("b") == ["Keep sandbox", "Open thread"])
         #expect(try rig.menu("z") == ["Start", "-", "Keep sandbox", "Open thread"])
     }
@@ -102,7 +102,7 @@ import Testing
         try await rig.list(Self.sandbox("r", "running"), Self.sandbox("z", "stopped"))
         #expect(rig.panel.action(of: try rig.group("z")) == nil && !rig.panel.offersWorkspaces)
         #expect(try rig.menu("z") == ["Open thread"])
-        #expect(try rig.menu("r") == ["New session", "-", "Open thread"])
+        #expect(try rig.menu("r") == ["New terminal in this thread", "-", "Open thread"])
         rig.panel.standing = AgentsStanding(admin: false, writes: true)
         #expect(rig.panel.action(of: try rig.group("z")) == .start && rig.panel.offersWorkspaces)
         rig.panel.standing = .unread("Not reachable.")

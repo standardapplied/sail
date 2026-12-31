@@ -495,7 +495,7 @@
   {"name": "w-the-stream-says-so", "streamFrames": [{"name": "terminal-sessions-changed", "id": 104, "object": {"thread_id": "00000000-0000-7000-8000-0000000000b4"}}]},
   {"name": "w-it-is-said-to-run", "cloudHeads": ["# app › Put away: Kept", "# app › Kept one: Kept", "# app › Kept away: Kept · Stopped", "# app › Running", "# app › On its way: Starting…"]},
   {"name": "w-a-running-ones-menu", "axRightClick": "panel.cloud.thread.00000000-0000-7000-8000-0000000000b4"},
-  {"name": "w-a-running-ones-menu-offers", "menuOffers": ["New session", "Stop keeping", "Open thread"]},
+  {"name": "w-a-running-ones-menu-offers", "menuOffers": ["New terminal in this thread", "Stop keeping", "Open thread"]},
   {"name": "w-its-menu-put-away", "press": "escape"},
   {"name": "w-no-menu-after-escape", "menuOffers": []},
   {"name": "w-the-channels-setup", "wireAnswers": {"route": "GET /v1/channels/00000000-0000-7000-8000-000000000001/setup", "name": "channel-setup", "folder": "wire-next", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001"}, "values": {"template": "ops-box"}, "seq": 105}},

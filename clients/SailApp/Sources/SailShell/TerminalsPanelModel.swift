@@ -202,7 +202,7 @@ package final class TerminalsPanelModel {
         return group.busy == nil && cloud.acts(of: group.id).contains(.start) ? .start : nil
     }
 
-    /// The right-click menu of Cloud sandbox `group`'s head: Start while it is stopped, or New session while it runs; under a
+    /// The right-click menu of Cloud sandbox `group`'s head: Start while it is stopped, or New terminal in this thread while it runs; under a
     /// separator, Keep sandbox or Stop keeping, as the kit offers them, and Open thread. While one is asked of it every other waits.
     package func menu(of group: CloudTerminalsModel.Group) -> [MenuItem] {
         let acts = cloud.acts(of: group.id)
@@ -210,7 +210,7 @@ package final class TerminalsPanelModel {
         let act = { (item: HeadItem, act: CloudTerminalsModel.Act) -> [MenuItem] in
             acts.contains(act) ? [.row(MenuChoice(item.rawValue, CloudTerminalsWords.said(act), offBecause: waits))] : []
         }
-        let first = act(.start, .start) + (group.takesSession ? [.row(MenuChoice(HeadItem.newSession.rawValue, TerminalsWords.newSessionItem))] : [])
+        let first = act(.start, .start) + (group.takesSession ? [.row(MenuChoice(HeadItem.newSession.rawValue, TerminalsWords.newSession))] : [])
         return first + (first.isEmpty ? [] : [.separator]) + act(.keep, .keep) + act(.stopKeeping, .stopKeeping)
             + [.row(MenuChoice(HeadItem.openThread.rawValue, TerminalsWords.openThread))]
     }
