@@ -25,7 +25,8 @@ extension SessionStore {
     /// Creates `new`, its title its thread's first message too, as the server takes no thread without one. The thread is held among its
     /// channel's at once, or the server's refusal is answered. The server starts the sandbox of a thread it makes, and refuses the
     /// start with the thread already made; so one sent `again` may name a thread with no sandbox, whose start is then asked, which
-    /// starts nothing twice. Nil, nothing to say, unless the store ``asks``, before and after.
+    /// starts nothing twice. One found with a sandbox, made by a send whose answer was lost, stays on the machine it is on, whichever
+    /// is picked now: the server moves none, and refuses a start that names another. Nil, nothing to say, unless the store ``asks``, before and after.
     public func createWorkspace(_ new: NewWorkspace) async -> Result<ChannelThread, SailError>? {
         guard asks else { return nil }
         do throws(SailError) {
@@ -36,7 +37,10 @@ extension SessionStore {
             guard asks else { return nil }
             place(thread, at: at, adds: true, answer: true)
             onChange(.held)
-            if new.again { _ = try await answered(.startComputer(thread.id, on: new.runner, kept: true)) }
+            if new.again {
+                let runner = thread.computer.state == .known(.none) ? new.runner : nil
+                _ = try await answered(.startComputer(thread.id, on: runner, kept: true))
+            }
             return asks ? .success(thread) : nil
         } catch {
             return ends(error) || !asks ? nil : .failure(error)

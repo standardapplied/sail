@@ -210,6 +210,30 @@ import Testing
         #expect(rig.opened == [Wire.thread])
     }
 
+    /// The first send's answer was lost after the server made the thread and its sandbox: another machine picked since is not asked
+    /// for, as the server moves no sandbox.
+    @Test func aWorkspaceFoundWithItsSandboxStaysOnTheMachineItIsOn() async throws {
+        let rig = Rig()
+        try await rig.shown(more: [Self.cloud])
+        rig.form.title = "Billing"
+        rig.form.host = "local"
+        let first = rig.form.create()
+        try await rig.asked(Self.create).reply(.failure(.unreachable("cut")))
+        await first?.value
+        rig.form.host = "run_2"
+        let second = rig.form.create()
+        let found = try Wire.answer("thread-created", seq: 9) { body in
+            body["channel_id"] = Self.ops
+            body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T09:00:00.000Z", "keep_alive": true]
+        }
+        try await rig.asked(Self.create).answer(HTTPResponse(status: 200, headers: found.headers, body: found.body))
+        let starting = try await rig.asked(Self.start)
+        #expect(try Self.body(starting) as NSDictionary == ["keep_alive": true])
+        starting.answer(try Wire.answer("thread-computer-start-again", seq: 11))
+        await second?.value
+        #expect(rig.opened == [Wire.thread] && rig.form.refusal == nil)
+    }
+
     @Test func anotherTitleIsAnotherWorkspace() async throws {
         let rig = Rig()
         try await rig.shown()
