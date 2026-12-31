@@ -266,6 +266,7 @@ final class Driver {
         "proxyFails", "holdAnswers", "releaseAnswers", "loaderWatched", "loaderIs", "loaderShown", "window", "leastWindow", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick",
         "addPeopleIs", "membersSay", "threadMembersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "environmentSheetType",
         "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick", "axRightClickOpensNothing", "composerLinkType",
+        "newWorkspaceIs", "newWorkspaceType", "newWorkspaceClick", "menuOffers", "menuChoose",
     ]
 
     /// The step's keys that are set.

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailDesign
+import SailPanels
 import SailShell
 import SailTerminal
 import SailTerminalView
@@ -20,9 +21,8 @@ extension Driver {
     }
 
     /// The Cloud row of the session named `session`, as the side panel lists it.
-    private func cloudRow(of session: String) -> TerminalsPanelModel.CloudRow? {
-        guard case let .listed(groups) = shell.channels.terminalsPanel.cloud else { return nil }
-        return groups.lazy.flatMap(\.rows).first { $0.session == session }
+    private func cloudRow(of session: String) -> CloudTerminalsModel.Row? {
+        shell.channels.terminalsPanel.cloud.rows.first { $0.session == session }
     }
 
     /// What the side panel's row `id` says at its end because its terminal wants the person, "" while it does not, and, where the
@@ -104,12 +104,24 @@ extension Driver {
         }
         if let titles = step.cloudRows {
             let panel = shell.channels.terminalsPanel
-            let listed = { () -> [String] in
-                guard case let .listed(groups) = panel.cloud else { return [] }
-                return groups.flatMap(\.rows).map(\.title)
-            }
+            let listed = { panel.cloud.rows.map(\.listedTitle) }
             let said = await waitUntil(step.seconds ?? 10) { listed() == titles }
-            return (said, "the side panel lists Cloud sessions \(listed()) (\(panel.cloud)); \(titles) wanted")
+            return (said, "the side panel lists Cloud sessions \(listed()) (\(panel.cloud.state)); \(titles) wanted")
+        }
+        if let wanted = step.cloudHeads {
+            let cloud = shell.channels.terminalsPanel.cloud
+            let heads = { cloud.sandboxes.map { group in group.said + (group.stands.map { ": \($0)" } ?? "") } }
+            let says = await waitUntil(step.seconds ?? 10) { heads() == wanted }
+            return (says, "the side panel heads Cloud sandboxes \(heads()) (\(cloud.state)); \(wanted) wanted")
+        }
+        if let wanted = step.cloudRefusal, wanted.count == 2 {
+            let cloud = shell.channels.terminalsPanel.cloud
+            let said = { cloud.group(wanted[0])?.refusal?.problem.lines.joined(separator: " ") ?? "" }
+            let says = await waitUntil(step.seconds ?? 10) { said() == wanted[1] }
+            return (says, "under \(wanted[0])'s head the side panel says “\(said())”; “\(wanted[1])” wanted")
+        }
+        if let workspace = await performNewWorkspace(step) {
+            return workspace
         }
         if let wanted = step.terminalMarks {
             let marks = { place.rows.map { $0.ended ? "ended" : $0.program.family.rawValue } }
@@ -118,10 +130,7 @@ extension Driver {
         }
         if let wanted = step.cloudMarks {
             let panel = shell.channels.terminalsPanel
-            let marks = { () -> [String] in
-                guard case let .listed(groups) = panel.cloud else { return [] }
-                return groups.flatMap(\.rows).map(\.program.family.rawValue)
-            }
+            let marks = { panel.cloud.rows.map(\.program.family.rawValue) }
             let said = await waitUntil(step.seconds ?? 10) { marks() == wanted }
             return (said, "the side panel's Cloud rows show \(marks()); \(wanted) wanted")
         }
@@ -200,8 +209,8 @@ extension Driver {
             let panel = shell.channels.terminalsPanel, cloud = shell.terminals
             let session = { cloud.cloud?.session ?? "" }
             let mark = { () -> String in
-                guard case let .listed(groups) = panel.cloud else { return "not listed" }
-                return groups.flatMap(\.rows).first { $0.thread == cloud.cloud?.thread && $0.session == session() }?.program.family.rawValue ?? "no row"
+                guard case .listed = panel.cloud.state else { return "not listed" }
+                return panel.cloud.rows.first { $0.thread == cloud.cloud?.thread && $0.session == session() }?.program.family.rawValue ?? "no row"
             }
             let deadline = ContinuousClock.now + .seconds(step.seconds ?? 10)
             while mark() != told[2], ContinuousClock.now < deadline {

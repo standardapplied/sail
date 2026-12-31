@@ -78,6 +78,7 @@ public final class ChannelsView: NSView {
             guard store !== oldValue else { return }
             oldValue?.onChange = { _ in }
             newChannel?.withdraw()
+            newWorkspace?.withdraw()
             addPeople?.withdraw()
             made = nil
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
@@ -104,6 +105,8 @@ public final class ChannelsView: NSView {
     private var reopen: (person: String?, thread: String)?
     /// New Channel, while it asks.
     package private(set) var newChannel: NewChannelSheet?
+    /// New workspace, while it asks.
+    package private(set) var newWorkspace: NewWorkspaceSheet?
     /// Add People, while it asks.
     package private(set) var addPeople: AddPeopleSheet?
     /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
@@ -312,43 +315,30 @@ public final class ChannelsView: NSView {
         terminalsPanel.onNewTerminalInFolder = { [weak self] in self?.newTerminalInFolder() }
         terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }
         terminalsPanel.onOpen = { [weak self] row, byKeys in self?.openTerminal(row.place, byKeys: byKeys) }
-        terminalsPanel.onCloudChanged = { [weak self] in self?.cloudChanged() }
-        terminalsPanel.heldHere = { [weak self] thread, session in
+        terminalsPanel.cloud.onChange = { [weak self] in self?.cloudChanged() }
+        terminalsPanel.cloud.heldHere = { [weak self] thread, session in
             self?.pane.machine?.panes.holds(CloudPanes.Key(thread: thread, session: session)) ?? false
         }
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
-        terminals.onCloudProgram = { [weak self] thread, session, argv0, argv1 in self?.terminalsPanel.ran(argv0, argv1, thread: thread, session: session) }
-        terminals.cloudOrder = { [weak self] in
-            guard let self, case let .listed(groups) = terminalsPanel.cloud else { return [] }
-            return groups.flatMap(\.rows).map(\.id)
-        }
+        terminals.onCloudProgram = { [weak self] thread, session, argv0, argv1 in self?.terminalsPanel.cloud.ran(argv0, argv1, thread: thread, session: session) }
+        terminals.cloudOrder = { [weak self] in self?.terminalsPanel.cloud.rows.map(\.id) ?? [] }
         terminals.onShowCloud = { [weak self] id in
-            guard let self, let row = terminalsPanel.cloudRow(id) else { return }
+            guard let self, let row = terminalsPanel.cloud.row(id) else { return }
             openTerminal(row.place)
         }
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
         terminals.onOpenChannel = { [weak self] session in self?.go(to: session.channel, part: .threads, thread: nil) }
         terminalsPanel.onNewSession = { [weak self] group in
-            guard let self else { return }
-            let open: @MainActor @Sendable () -> Void = { [weak self] in
-                guard let self else { return }
-                terminals.newCloudSession(thread: group.id, channel: group.channelID, said: (group.channelSaid, group.title), computer: cloudComputer(group.id))
-                showTerminals(givingKeys: true)
-            }
-            guard let shown = terminals.cloud, shown.thread != group.id else { return open() }
-            terminals.askToLeaveCloudFiles(then: open, otherwise: {})
+            self?.openNewSession(in: group.id, of: group.channelID, said: (group.channelSaid, group.title))
         }
-        terminals.onOpenThread = { [weak self] session in
-            self?.terminals.askToLeaveCloudFiles(then: { [weak self] in
-                self?.terminals.endCloud(session.thread)
-                self?.go(to: session.channel, part: .threads, thread: session.thread)
-            }, otherwise: {})
-        }
-        terminalsPanel.reach = { [weak self] in
+        terminalsPanel.onNewWorkspace = { [weak self] in self?.askNewWorkspace() }
+        terminalsPanel.onOpenThread = { [weak self] group in self?.openThread(group.id, of: group.channelID) }
+        terminals.onOpenThread = { [weak self] session in self?.openThread(session.thread, of: session.channel) }
+        terminalsPanel.cloud.reach = { [weak self] in
             guard let self, store?.asks == true else { return nil }
             return pane.machine?.signedIn()?.client
         }
-        terminalsPanel.channelName = { [weak self] id in self?.store?.me?.channels.first { $0.id == id }?.name }
+        terminalsPanel.cloud.channelName = { [weak self] id in self?.store?.me?.channels.first { $0.id == id }?.name }
         channelsPanel.onNewThread = { [weak self] in self?.newThread() }
         channelsPanel.onNewThreadIn = { [weak self] id in self?.newThread(in: id) }
         channelsPanel.onNewChannel = { [weak self] in self?.askNewChannel() }
@@ -359,10 +349,10 @@ public final class ChannelsView: NSView {
         channelsPanel.onSetup = { [weak self] id in self?.go(to: id, part: .setup, thread: nil) }
         setup.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         setup.onLeave = { [weak self] in self?.channelsPanel.takeKeys() }
-        terminals.onHeld = { [weak self] in self?.terminalsPanel.heldChanged() }
+        terminals.onHeld = { [weak self] in self?.terminalsPanel.cloud.heldChanged() }
         terminals.onChange = { [weak self] in
             guard let self else { return }
-            terminalsPanel.heldChanged()
+            terminalsPanel.cloud.heldChanged()
             drawPanels()
             placed()
         }
@@ -520,6 +510,7 @@ public final class ChannelsView: NSView {
             showCompose()
             newChannel?.show()
         }
+        if !changed.isDisjoint(with: NewWorkspaceModel.kinds) { newWorkspace?.form.heard() }
         if changed.contains(.me) {
             openTheMade()
         }
@@ -1043,6 +1034,50 @@ public final class ChannelsView: NSView {
         asking.ask(on: window)
     }
 
+    /// New workspace, from the Cloud's head in Terminals' side panel or the File menu: Terminals shown, the form asked over it.
+    package func askForNewWorkspace() {
+        showTerminals(givingKeys: false)
+        askNewWorkspace()
+    }
+
+    /// New workspace asked over the section's window, once at a time, while the store asks the server, in the channel chosen last.
+    /// Created, its new sandbox's terminal opens in Terminals as a new session on a sandbox's head opens.
+    private func askNewWorkspace() {
+        guard newWorkspace == nil, let store, store.asks, let window, window.attachedSheet == nil else { return }
+        let form = NewWorkspaceModel(store: store, home: chosen, standing: { [weak self] in self?.terminalsPanel.standing ?? AgentsStanding(nil) })
+        let asking = NewWorkspaceSheet(form: form, look: look, titleFont: titleFont, mono: mono)
+        asking.onEnd = { [weak self] in self?.newWorkspace = nil }
+        asking.onMade = { [weak self] thread, channel, title in
+            guard let self else { return }
+            terminalsPanel.refresh()
+            openNewSession(in: thread, of: channel, said: (terminalsPanel.cloud.channelName(channel).map { "# \($0)" }, title))
+        }
+        newWorkspace = asking
+        asking.ask(on: window)
+    }
+
+    /// A new session opened in Cloud thread `thread` of channel `channel` and shown in Terminals, `said` in its header until it is
+    /// listed, once the Files of another thread's session shown there may be left.
+    private func openNewSession(in thread: String, of channel: String, said: (channel: String?, thread: String)) {
+        let open: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            terminals.newCloudSession(thread: thread, channel: channel, said: said, computer: cloudComputer(thread))
+            showTerminals(givingKeys: true)
+        }
+        guard let shown = terminals.cloud, shown.thread != thread else { return open() }
+        terminals.askToLeaveCloudFiles(then: open, otherwise: {})
+    }
+
+    /// Cloud thread `thread` of channel `channel` opened in Home, its session let go in Terminals, where its Files may be left.
+    private func openThread(_ thread: String, of channel: String) {
+        let open: @MainActor @Sendable () -> Void = { [weak self] in
+            self?.terminals.endCloud(thread)
+            self?.go(to: channel, part: .threads, thread: thread)
+        }
+        guard terminals.cloud?.thread == thread else { return open() }
+        terminals.askToLeaveCloudFiles(then: open, otherwise: {})
+    }
+
     /// Add People asked over the section's window for the channel shown, once at a time, while the store asks the server.
     private func askAddPeople() {
         guard addPeople == nil, newChannel == nil, let store, store.asks, let chosen, let window else { return }
@@ -1240,6 +1275,7 @@ public final class ChannelsView: NSView {
         let asks = store?.asks == true
         let why: String? = if !asks { PanelWords.notReached } else if chosen == nil { PanelWords.chooseAChannel } else { nil }
         channelsPanel.offer(newThreadOff: why, createsChannels: asks)
+        terminalsPanel.newWorkspaceOff = !asks ? PanelWords.notReached : store?.me?.channels.isEmpty == true ? TerminalsWords.noChannelYet : nil
     }
 
     /// The one empty state across the canvas while the person, read, has no channel and a channel's place shows; none otherwise.
@@ -1339,6 +1375,7 @@ public final class ChannelsView: NSView {
 
     private func relook() {
         newChannel?.sheet.look = look
+        newWorkspace?.look = look
         addPeople?.sheet.look = look
         addPeople?.people.look = look
         header?.look = look

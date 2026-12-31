@@ -1458,11 +1458,13 @@ package enum TerminalsWords {
     package static let terminal = "Terminal"
     /// A terminal in a folder the person chooses, in the window and in the menu bar's File menu (macOS title case there).
     package static let newTerminalInFolder = "New terminal in folder…", newTerminalInFolderItem = "New Terminal in Folder…"
-    package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"
-    /// A Cloud thread waiting on someone else, its sub-head's glyph said: the listing does not name whom.
-    package static let waiting = "Waiting"
-    /// The heads of the two sections, and what the Cloud's says under it while they load, or where none runs.
-    package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
+    package static let newSession = "New terminal in this thread", newSessionItem = "New session", running = "Running", ended = "Ended"
+    /// The heads of the two sections, and what the Cloud's says under it while they load, or where the person has no sandbox.
+    package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals"
+    /// New workspace as the menu bar's File menu says it (macOS title case there).
+    package static let newWorkspaceItem = "New Workspace"
+    /// Why no workspace can be made yet: it belongs to a channel, and the person has none.
+    package static let noChannelYet = "Create a channel first."
     /// A Cloud session's way from Terminals to its thread in Home.
     package static let openThread = "Open thread"
     /// The place with no terminal, and one whose listing failed, with what it offers.

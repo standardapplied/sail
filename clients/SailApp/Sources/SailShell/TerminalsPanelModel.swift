@@ -8,44 +8,15 @@ import SailSession
 import SailTerminal
 
 /// Terminals' side panel's rows (DESIGN-SYSTEM.md section 4), in two sections the person folds, kept folded on this Mac: This Mac
-/// and its terminals, fed from their change path (``TerminalsView``); then the Cloud: each running thread computer of the person's
-/// under its own quiet head and its sessions under it, read from
-/// `GET /v1/terminals` on entering Terminals and again when the stream tells a computer or its terminal sessions changed (a session
-/// opened, ended or titled, `terminal.sessions.changed`), never on a timer. The one row chosen is the one whose terminal the main
-/// surface shows, one of this Mac's or a Cloud session, which opens in place. A row is renamed
-/// in place: one of this Mac's by a name kept on this Mac, a Cloud session by its title on the server, shown at once and taken back,
-/// the refusal said, where the server refuses it.
+/// and its terminals, fed from their change path (``TerminalsView``); then the Cloud, each thread sandbox of the person's under its
+/// own quiet head and its sessions under it, which the kit's one list holds for both apps (``cloud``, ``CloudTerminalsModel``): what
+/// is read, in what order, what may be asked of a sandbox and what came of it are its. This model adds what a side panel has: the one
+/// row chosen, whose terminal the main surface shows, one of this Mac's or a Cloud session, which opens in place; the row renamed in
+/// place, one of this Mac's by a name kept on this Mac, a Cloud session by its title on the server; what a row and a head offer; and
+/// the way to a new workspace.
 @Observable
 @MainActor
 package final class TerminalsPanelModel {
-    /// A Cloud session's row: its thread and channel, its session, the title its owner gave it (nil for none), the words it is said
-    /// by (its title, else what it runs), whether another client holds it, and the mark of what runs in it: the program its host
-    /// reports in front, else what it was launched as (its harness's).
-    package struct CloudRow: Equatable, Identifiable, Sendable {
-        package let thread: String
-        package let channel: String
-        package let session: String
-        package let given: String?
-        package let title: String
-        package let elsewhere: Bool
-        package var program = ProgramMark.shell
-
-        package var id: String {
-            "\(thread)/\(session)"
-        }
-
-        /// What its row says after its title: Open elsewhere while another client holds it, else nothing. A renamed row does not
-        /// add what it runs: its glyph is a terminal's, and its title is the one its owner chose to know it by.
-        package var detail: String? {
-            elsewhere ? ThreadWords.openElsewhere : nil
-        }
-
-        /// The session as the window's place holds it.
-        package var place: CloudSession {
-            CloudSession(thread: thread, channel: channel, session: session)
-        }
-    }
-
     /// What the main surface's header says of a Cloud session: its channel (`# app`, where known), its thread, its title and the
     /// mark of what it was launched as.
     package struct CloudWords: Equatable, Sendable {
@@ -60,6 +31,17 @@ package final class TerminalsPanelModel {
         case rename, splitRight, splitDown, close
     }
 
+    /// What a Cloud sandbox's head offers in its right-click menu.
+    package enum HeadItem: String, Sendable {
+        case start = "head.start", newSession = "head.new-session", keep = "head.keep", stopKeeping = "head.stop-keeping", openThread = "head.open-thread"
+    }
+
+    /// What a Cloud sandbox's head shows at its end under the pointer, in place of how it stands: Start while it is stopped; `+`, a
+    /// new session, while it runs.
+    package enum HeadAction: Equatable, Sendable {
+        case start, newSession
+    }
+
     /// What This Mac's `+` offers in its menu: a terminal where the chosen one is (⌘T), or one in a folder the person chooses.
     package enum NewItem: String, CaseIterable, Sendable {
         case terminal = "panel.terminals.new", inFolder = "panel.terminals.new-in-folder"
@@ -70,59 +52,31 @@ package final class TerminalsPanelModel {
         case mac, cloud
     }
 
-    /// One running Cloud thread computer: its thread, its title, its channel's name where the person's channels hold it, and its
-    /// sessions.
-    package struct CloudGroup: Equatable, Identifiable, Sendable {
-        package let id: String
-        package let title: String
-        package let channel: String?
-        /// Its channel's id.
-        package let channelID: String
-        package let rows: [CloudRow]
-        /// The thread's state as its sub-head shows it, the kit's state glyph; nil while quiet or not known.
-        package var status: Status? = nil
-
-        /// Its channel as a person reads it, "# app"; nil where it is not known.
-        package var channelSaid: String? {
-            channel.map { "# \($0)" }
-        }
-
-        /// The whole of what it is, its head, tooltip and VoiceOver: "# app › Fix the flaky upload test".
-        package var said: String {
-            channelSaid.map { "\($0) \(ShellWords.between) \(title)" } ?? title
-        }
-    }
-
-    /// How the Cloud's terminals stand: no one signed in, being read the first time, read, or why the read failed.
-    package enum Cloud: Equatable, Sendable {
-        case signedOut, loading, listed([CloudGroup]), failed(String)
-    }
-
-    /// A rename the server refused: the row, and why, in its words.
-    package struct Refused: Equatable, Sendable {
-        package let row: String
-        package let why: String
-    }
-
     package private(set) var mac = ""
     package private(set) var rows: [LocalTerminals.Row] = []
-    /// The row whose terminal the main surface shows: one of this Mac's, by its session, or a Cloud row, by its ``CloudRow/id``.
+    /// The row whose terminal the main surface shows: one of this Mac's, by its session, or a Cloud row, by its id.
     package private(set) var chosen: String?
     /// The sections folded, kept on this Mac.
     package private(set) var folded: Set<Section>
     /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
     package private(set) var keysAsked = 0
-    package private(set) var cloud = Cloud.signedOut
-    /// The row whose title is being typed over, by its id: a terminal's session, or a Cloud row's ``CloudRow/id``.
+    /// The row whose title is being typed over, by its id: a terminal's session, or a Cloud row's id.
     package private(set) var renaming: String?
-    package private(set) var refused: Refused?
     /// Why the folder last chosen for a new terminal made none, said under This Mac's rows until a terminal is next asked for.
     package private(set) var macNote: String?
+
+    /// What the person may do: a sandbox is started or kept, and a workspace made, only by who may write.
+    package var standing = AgentsStanding(nil)
+    /// Why no workspace can be made now, where the person may make one: the tooltip of the Cloud head's `+`, off then.
+    package var newWorkspaceOff: String? = PanelWords.notReached
+
+    /// The Cloud's sandboxes and their sessions, the kit's list.
+    package let cloud = CloudTerminalsModel()
 
     /// Which terminals want the person (``TerminalAlerts``), which each row reads as it is drawn.
     @ObservationIgnored package var alerts: TerminalAlerts?
 
-    /// Why the terminal of row `id` wants the person (a terminal's session, or a Cloud row's ``CloudRow/id``); nil while it does not.
+    /// Why the terminal of row `id` wants the person (a terminal's session, or a Cloud row's id); nil while it does not.
     package func wants(_ id: String) -> TerminalAttention? {
         alerts?.attentions[id]
     }
@@ -133,34 +87,18 @@ package final class TerminalsPanelModel {
     @ObservationIgnored var onNewTerminal: @MainActor () -> Void = {}
     /// New terminal in folder…: the system's folder chooser, then a terminal opened in the folder chosen.
     @ObservationIgnored var onNewTerminalInFolder: @MainActor () -> Void = {}
-    /// New terminal in a Cloud thread, on its sub-head: a new session opened in that thread's computer, shown in place.
-    @ObservationIgnored var onNewSession: @MainActor (CloudGroup) -> Void = { _ in }
+    /// New workspace, on the Cloud's head: the form asked for on its sheet.
+    @ObservationIgnored var onNewWorkspace: @MainActor () -> Void = {}
+    /// Open thread, on a Cloud sandbox's head: its thread opened in Home.
+    @ObservationIgnored var onOpenThread: @MainActor (CloudTerminalsModel.Group) -> Void = { _ in }
+    /// New terminal in a Cloud thread, on its sub-head: a new session opened in that thread's sandbox, shown in place.
+    @ObservationIgnored var onNewSession: @MainActor (CloudTerminalsModel.Group) -> Void = { _ in }
     /// A row's terminal split, from its menu: that terminal chosen first, then the same command as ⌘D and ⇧⌘D.
     @ObservationIgnored var onSplit: @MainActor (String, SplitLayout.Axis) -> Void = { _, _ in }
     /// One of this Mac's terminals named by the person.
     @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
     /// A Cloud row chosen: its session opened in the main surface, and whether by the arrow keys, which leave the keys with the list.
-    @ObservationIgnored var onOpen: @MainActor (CloudRow, _ byKeys: Bool) -> Void = { _, _ in }
-    /// The Cloud's rows drawn again (read, or a title sent or answered): the main surface's Cloud session told its computer and its
-    /// words as they are now.
-    @ObservationIgnored var onCloudChanged: @MainActor () -> Void = {}
-    /// The API as the person signed in now, nil while no one is or Sail does not ask the server.
-    @ObservationIgnored package var reach: @MainActor () -> SailClient? = { nil }
-    /// A channel's name, where the person's channels hold it.
-    @ObservationIgnored package var channelName: @MainActor (String) -> String? = { _ in nil }
-
-    /// The last read's computers and the read that answered them; by row, the title sent and not yet answered, and the title the
-    /// server answered with the newest read asked when it did, which stands over every read asked before it. One count numbers
-    /// every read and rename asked, and the newest rename of each row.
-    @ObservationIgnored private var listed: (read: Int, computers: [ThreadTerminals])?
-    @ObservationIgnored private var sent: [String: String?] = [:]
-    @ObservationIgnored private var answered: [String: (title: String?, read: Int)] = [:]
-    @ObservationIgnored private var asked = 0
-    @ObservationIgnored private var reads = 0
-    @ObservationIgnored private var renames: [String: Int] = [:]
-    /// By row, the program an attached pane's host reported in front (nil: the shell) and the count when it did, which stands over
-    /// every read asked before it.
-    @ObservationIgnored private var running: [String: (program: ForegroundProgram?, read: Int)] = [:]
+    @ObservationIgnored var onOpen: @MainActor (CloudTerminalsModel.Row, _ byKeys: Bool) -> Void = { _, _ in }
     /// The row a run of clicks began on, which its second click renames.
     @ObservationIgnored private var pressed: String?
 
@@ -176,6 +114,7 @@ package final class TerminalsPanelModel {
     package init(defaults: UserDefaults) {
         self.defaults = defaults
         folded = Set((defaults.stringArray(forKey: Self.foldedKey) ?? []).compactMap(Section.init))
+        cloud.standing = { [weak self] in self?.standing ?? AgentsStanding(nil) }
     }
 
     /// Section `section` folded or opened, as its head's disclosure says; kept on this Mac.
@@ -186,8 +125,7 @@ package final class TerminalsPanelModel {
 
     /// Each row the keys walk by its words, which typing chooses by.
     package var titles: [String: String] {
-        let cloudRows: [CloudRow] = if case let .listed(groups) = cloud { groups.flatMap(\.rows) } else { [] }
-        return Dictionary(rows.map { ($0.session, $0.title) } + cloudRows.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(rows.map { ($0.session, $0.title) } + cloud.rows.map { ($0.id, $0.listedTitle) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Escape in the list: the keys given back to the terminal shown.
@@ -195,15 +133,14 @@ package final class TerminalsPanelModel {
 
     /// The rows the arrow keys walk, in order: those of each section not folded.
     package var walked: [String] {
-        let cloudRows: [String] = if case let .listed(groups) = cloud { groups.flatMap(\.rows).map(\.id) } else { [] }
-        return (folded.contains(.mac) ? [] : rows.map(\.session)) + (folded.contains(.cloud) ? [] : cloudRows)
+        (folded.contains(.mac) ? [] : rows.map(\.session)) + (folded.contains(.cloud) ? [] : cloud.rows.map(\.id))
     }
 
     /// Row `id` reached by the arrow keys: its terminal shown, the keys left with the list.
     package func walk(to id: String) {
         if rows.contains(where: { $0.session == id }) {
             onChoose(id, true)
-        } else if let row = cloudRow(id) {
+        } else if let row = cloud.row(id) {
             onOpen(row, true)
         }
     }
@@ -231,114 +168,67 @@ package final class TerminalsPanelModel {
         }
     }
 
-    /// The Cloud's terminals read again: signed out, none, and said so; the first read says it loads, a later one keeps the rows
-    /// until it answers. Only the newest read's answer is taken.
+    /// The Cloud's terminals read again (``CloudTerminalsModel/refresh()``); signed out, a rename under way goes with its row.
     @discardableResult
     package func refresh() -> Task<Void, Never>? {
-        asked += 1
-        reads = asked
-        guard let client = reach() else {
-            (listed, sent, answered, renames, refused, renaming, cloud) = (nil, [:], [:], [:], nil, nil, .signedOut)
-            running = [:]
-            return nil
-        }
-        if listed == nil { cloud = .loading }
-        let read = reads
-        return Task { [weak self] in
-            let answer: Result<Terminals, SailError>
-            do throws(SailError) {
-                answer = .success(try await client.send(.terminals))
-            } catch {
-                answer = .failure(error)
-            }
-            self?.take(answer, read: read)
-        }
+        let read = cloud.refresh()
+        letGoSignedOut()
+        return read
     }
 
-    /// What the store told while Terminals shows: a computer changed (one that stops lists no sessions, whose ends no hook may
-    /// tell), its terminal sessions, or the connection (signed in or out, or the stream back after a break, which may have missed a
-    /// change), read again; the person's channels read, the heads said again.
+    /// What the store told while Terminals shows (``CloudTerminalsModel/told(_:)``); signed out, a rename under way goes with its row.
     @discardableResult
     package func told(_ changed: SessionStore.Changed) -> Task<Void, Never>? {
-        if !changed.isDisjoint(with: [.computers, .terminals, .connection]) { return refresh() }
-        if changed.contains(.me) { draw() }
-        return nil
+        let read = cloud.told(changed)
+        if !changed.isDisjoint(with: CloudTerminalsModel.kinds) { letGoSignedOut() }
+        return read
     }
 
-    private func take(_ answer: Result<Terminals, SailError>, read: Int) {
-        guard read == reads else { return }
-        switch answer {
-        case let .success(terminals):
-            listed = (read, terminals.terminals)
-            answered = answered.filter { $0.value.read >= read }
-            running = running.filter { $0.value.read >= read }
-            draw()
-        case let .failure(error):
-            listed = nil
-            cloud = ChatWords.refusal(error).map(Cloud.failed) ?? .signedOut
-        }
-    }
-
-    /// The Cloud's rows as read, each title sent and not yet answered shown in place of the one read; a computer with no session
-    /// lists nothing.
-    private func draw() {
-        guard let listed else { return }
-        cloud = .listed(listed.computers.filter { !$0.sessions.isEmpty }.map { computer in
-            CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), channelID: computer.channelID, rows: computer.sessions.map { session in
-                let id = "\(computer.threadID)/\(session.name)"
-                let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
-                return CloudRow(
-                    thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
-                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0,
-                    program: ProgramMark.of(program: running[id].map(\.program) ?? session.program, harness: session.agent?.harness)
-                )
-            }, status: Self.status(computer.threadState))
-        })
-        onCloudChanged()
-    }
-
-    /// An attached pane's host reported the program in front of Cloud session `session` of thread `thread` (SAILPT10 `Program`;
-    /// two empty names, the shell): its row shows it at once, over every read asked before now.
-    package func ran(_ argv0: String, _ argv1: String, thread: String, session: String) {
-        running["\(thread)/\(session)"] = (argv0.isEmpty ? nil : ForegroundProgram(argv0: argv0, argv1: argv1), asked)
-        draw()
-    }
-
-    /// This app's own hold on the Cloud's sessions changed (a pane attached, borrowed, let go): the rows drawn again where one would
-    /// now say Open elsewhere differently, so a session only this app shows never says it is open elsewhere.
-    package func heldChanged() {
-        guard let listed, case let .listed(groups) = cloud else { return }
-        let changed = listed.computers.contains { computer in
-            computer.sessions.contains { session in
-                let elsewhere = session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0
-                return groups.lazy.flatMap(\.rows).first { $0.thread == computer.threadID && $0.session == session.name }.map { $0.elsewhere != elsewhere } ?? false
-            }
-        }
-        if changed { draw() }
-    }
-
-    /// A thread's state as `GET /v1/terminals` sends it (`thread_state`, I21), as its sub-head shows it: the state glyph a thread's
-    /// row shows for the same state; none while quiet, or for a state this app does not know.
-    package static func status(_ state: Open<ThreadTerminals.State>?) -> Status? {
-        guard case let .known(state)? = state else { return nil }
-        return switch state {
-        case .working: Status(ThreadState.working, stage: nil)
-        case .needsYou: Status(ThreadState.needsYou, stage: nil)
-        case .paused: Status(ThreadState.paused, stage: nil)
-        case .waiting: Status(.waiting, said: TerminalsWords.waiting)
-        case .done: Status(TaskStage.done)
-        case .quiet: nil
-        }
+    private func letGoSignedOut() {
+        if cloud.state == .signedOut { renaming = nil }
     }
 
     /// What the main surface's header says of Cloud row `id`: its channel (`# app`, where known), its thread, its title and its
     /// program's mark; nil while it is not listed.
     package func words(of id: String) -> CloudWords? {
-        guard case let .listed(groups) = cloud else { return nil }
-        for group in groups {
-            if let row = group.rows.first(where: { $0.id == id }) { return CloudWords(channel: group.channelSaid, thread: group.title, session: row.title, program: row.program) }
+        guard let row = cloud.row(id), let group = cloud.group(row.thread) else { return nil }
+        return CloudWords(channel: group.channelSaid, thread: group.title, session: row.listedTitle, program: row.program)
+    }
+
+    /// What the head of Cloud sandbox `group` shows at its end under the pointer; nil where nothing can be asked of it as it stands,
+    /// or while something is: how it stands then stays, `Starting…` once it was started.
+    package func action(of group: CloudTerminalsModel.Group) -> HeadAction? {
+        if group.takesSession { return .newSession }
+        return group.busy == nil && cloud.acts(of: group.id).contains(.start) ? .start : nil
+    }
+
+    /// The right-click menu of Cloud sandbox `group`'s head: Start while it is stopped, or New session while it runs; under a
+    /// separator, Keep sandbox or Stop keeping, as the kit offers them, and Open thread. While one is asked of it every other waits.
+    package func menu(of group: CloudTerminalsModel.Group) -> [MenuItem] {
+        let acts = cloud.acts(of: group.id)
+        let waits = group.busy.map { $0 == .start ? CloudTerminalsWords.starting : PanelWords.waitingForServer }
+        let act = { (item: HeadItem, act: CloudTerminalsModel.Act) -> [MenuItem] in
+            acts.contains(act) ? [.row(MenuChoice(item.rawValue, CloudTerminalsWords.said(act), offBecause: waits))] : []
         }
-        return nil
+        let first = act(.start, .start) + (group.takesSession ? [.row(MenuChoice(HeadItem.newSession.rawValue, TerminalsWords.newSessionItem))] : [])
+        return first + (first.isEmpty ? [] : [.separator]) + act(.keep, .keep) + act(.stopKeeping, .stopKeeping)
+            + [.row(MenuChoice(HeadItem.openThread.rawValue, TerminalsWords.openThread))]
+    }
+
+    /// An item of Cloud sandbox `group`'s head chosen, by its menu, its action or VoiceOver.
+    package func act(_ item: HeadItem, on group: CloudTerminalsModel.Group) {
+        switch item {
+        case .start: cloud.start(thread: group.id)
+        case .newSession: onNewSession(group)
+        case .keep: cloud.keep(thread: group.id)
+        case .stopKeeping: cloud.stopKeeping(thread: group.id)
+        case .openThread: onOpenThread(group)
+        }
+    }
+
+    /// Whether the Cloud's head offers New workspace: to who may write.
+    package var offersWorkspaces: Bool {
+        standing.writes && standing.unread == nil
     }
 
     /// Row `id`'s right-click menu: Rename for every row; for one of this Mac's then, under a separator, Split Right and Split Down,
@@ -370,22 +260,12 @@ package final class TerminalsPanelModel {
     /// The row whose terminal shows, where its row can be renamed (one of this Mac's, or a Cloud session the listing holds): what
     /// File ▸ Rename Terminal and a double-click on the header's title rename.
     package var renamable: String? {
-        chosen.flatMap { id in rows.contains { $0.session == id } || cloudRow(id) != nil ? id : nil }
+        chosen.flatMap { id in rows.contains { $0.session == id } || cloud.row(id) != nil ? id : nil }
     }
 
     /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows.
     package func isChosen(_ id: String) -> Bool {
         id == chosen
-    }
-
-    /// Whether this app shows Cloud session `session` of thread `thread` now, which the host counts attached: it is open elsewhere
-    /// only where more than that holds it.
-    @ObservationIgnored var heldHere: @MainActor (_ thread: String, _ session: String) -> Bool = { _, _ in false }
-
-    /// The Cloud row `id`, as listed now.
-    package func cloudRow(_ id: String) -> CloudRow? {
-        guard case let .listed(groups) = cloud else { return nil }
-        return groups.lazy.flatMap(\.rows).first { $0.id == id }
     }
 
     /// Row `id` clicked, the `count`th click of a run: the first acts at once, as every single click does (its terminal shown in
@@ -398,7 +278,7 @@ package final class TerminalsPanelModel {
         if rows.contains(where: { $0.session == id }) {
             pressed = id
             onChoose(id, false)
-        } else if let row = cloudRow(id) {
+        } else if let row = cloud.row(id) {
             pressed = id
             onOpen(row, false)
         }
@@ -406,7 +286,7 @@ package final class TerminalsPanelModel {
 
     /// Row `id`'s title turned into a field holding it: its row's menu, a double-click on it or on the header's title, File ▸ Rename Terminal, F2 on the chosen terminal.
     package func beginRename(_ id: String) {
-        refused = nil
+        cloud.dismissRefusal()
         renaming = id
     }
 
@@ -425,36 +305,40 @@ package final class TerminalsPanelModel {
             if trimmed != own.title { onRename(id, typed) }
             return nil
         }
-        let title: String? = trimmed.isEmpty ? nil : trimmed
-        guard let row = cloudRow(id), title != row.given, trimmed != row.title, let client = reach() else { return nil }
-        sent[id] = .some(title)
-        draw()
-        asked += 1
-        let rename = asked
-        renames[id] = rename
-        return Task { [weak self] in
-            let answer: Result<SessionTitled, SailError>
-            do throws(SailError) {
-                answer = .success(try await client.send(try .titleSession(row.session, thread: row.thread, title: title)))
-            } catch {
-                answer = .failure(error)
-            }
-            self?.renamed(row, answer, rename: rename)
-        }
+        guard trimmed != cloud.row(id)?.listedTitle else { return nil }
+        return cloud.rename(id, to: typed)
+    }
+}
+
+extension CloudTerminalsModel.Row {
+    /// The session as the window's place holds it.
+    package var place: CloudSession {
+        CloudSession(thread: thread, channel: channel, session: session)
     }
 
-    /// Row `row`'s title answered: the server's taken as the session's over every read asked before now, or, refused, the one read
-    /// shown again and why said. A rename the person made after it owns the row.
-    private func renamed(_ row: CloudRow, _ answer: Result<SessionTitled, SailError>, rename: Int) {
-        guard renames[row.id] == rename else { return }
-        sent[row.id] = nil
-        switch answer {
-        case let .success(titled):
-            answered[row.id] = (titled.title, asked)
-        case let .failure(error):
-            refused = Refused(row: row.id, why: ChatWords.refusal(error) ?? error.description)
-        }
-        draw()
+    /// Its title as this Mac lists it: the one its owner gave it, else what it runs, two of the same words not numbered.
+    package var listedTitle: String {
+        given ?? runs
+    }
+
+    /// What its row says after its title: Open elsewhere while another client holds it, else nothing. A renamed row does not add
+    /// what it runs: its glyph is a terminal's, and its title is the one its owner chose to know it by.
+    package var listedDetail: String? {
+        elsewhere ? ThreadWords.openElsewhere : nil
+    }
+}
+
+extension CloudTerminalsModel.Group {
+    /// What its head says at its end: that it is kept, where it is, and how it stands while it does not run ("Kept · Stopped");
+    /// nil for one that only runs.
+    package var stands: String? {
+        let said = [kept ? CloudTerminalsWords.kept : nil, standing].compactMap(\.self)
+        return said.isEmpty ? nil : said.joined(separator: FoundationWords.between)
+    }
+
+    /// Whether a new session opens in it now: it runs, or it lists one.
+    package var takesSession: Bool {
+        sandbox == .known(.running) || !rows.isEmpty
     }
 }
 

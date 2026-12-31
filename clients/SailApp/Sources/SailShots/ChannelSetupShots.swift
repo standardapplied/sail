@@ -92,7 +92,7 @@ enum ChannelSetupShots {
     }
 
     /// What changed drawn, once what fades in stands whole.
-    private static func settle(_ window: NSWindow) async throws {
+    static func settle(_ window: NSWindow) async throws {
         for _ in 0 ..< 3 {
             window.layoutIfNeeded()
             window.displayIfNeeded()
@@ -101,7 +101,7 @@ enum ChannelSetupShots {
     }
 
     /// `window`'s content, and over it the menu open in its own panel.
-    private static func write(_ window: NSWindow, to url: URL) throws {
+    static func write(_ window: NSWindow, to url: URL) throws {
         guard let content = window.contentView else { throw CocoaError(.fileWriteUnknown) }
         let image = try SettingsShots.drawn(content)
         if let menu = window.childWindows?.first, let box = menu.contentView, let context = NSGraphicsContext(bitmapImageRep: image) {

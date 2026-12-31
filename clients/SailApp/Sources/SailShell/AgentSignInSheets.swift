@@ -188,26 +188,15 @@ final class AgentSignInSheets {
     }
 }
 
-/// A sign-in's sheet window: its SwiftUI view, sized as tall as what it holds; Escape and ⌘. put it away as Cancel does, while
-/// Cancel may.
+/// A sign-in's sheet window, put away as Cancel does, while Cancel may.
 @MainActor
-final class SignInPanel: NSPanel {
-    let host: NSHostingController<AnyView>
+final class SignInPanel: HostedSheet {
     /// The harness it signs in to, named by its title.
     let harness: String
-    var cancels: @MainActor () -> Void = {}
 
     init(root: AnyView, title: String, harness: String) {
-        host = NSHostingController(rootView: root)
-        host.sizingOptions = [.preferredContentSize]
         self.harness = harness
-        super.init(contentRect: NSRect(x: 0, y: 0, width: Sheet.width, height: 1), styleMask: [.titled], backing: .buffered, defer: true)
-        self.title = title
-        contentViewController = host
-    }
-
-    override func cancelOperation(_: Any?) {
-        cancels()
+        super.init(root: root, title: title)
     }
 }
 

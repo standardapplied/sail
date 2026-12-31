@@ -33,7 +33,8 @@ extension ShellApp {
         let file: [NSMenuItem] = [
             keyed(.newThread, #selector(ShellApp.newThread(_:)), target: self), keyed(.newChannel, #selector(ShellApp.newChannel(_:)), target: self),
             keyed(.newTerminal, #selector(ShellApp.newTerminal(_:)), target: self),
-            plain(TerminalsWords.newTerminalInFolderItem, #selector(ShellApp.newTerminalInFolder(_:)), target: self), .separator(),
+            plain(TerminalsWords.newTerminalInFolderItem, #selector(ShellApp.newTerminalInFolder(_:)), target: self),
+            plain(TerminalsWords.newWorkspaceItem, #selector(ShellApp.newWorkspace(_:)), target: self), .separator(),
             keyed(.newFile, #selector(FilesPanel.newFile(_:))), keyed(.newFolder, #selector(FilesPanel.newFolder(_:))),
             keyed(.rename, #selector(ShellApp.rename(_:)), target: self),
             plain(TerminalsWords.renameTerminalItem, #selector(ShellApp.renameTerminal(_:)), target: self), plain("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:))),
@@ -175,10 +176,8 @@ extension ShellApp {
     /// The terminals in Terminals' side panel's order: this Mac's, then each Cloud session listed.
     var listedTerminals: [ListedTerminal] {
         let mac = terminals.rows.map { ListedTerminal(title: $0.title, opens: .mac($0.session), shown: terminals.cloud == nil && $0.session == terminals.model.chosen) }
-        guard case let .listed(groups) = channels.terminalsPanel.cloud else { return mac }
-        return mac + groups.flatMap(\.rows).map { row in
-            let session = CloudSession(thread: row.thread, channel: row.channel, session: row.session)
-            return ListedTerminal(title: row.title, opens: .cloud(session), shown: terminals.cloud == session)
+        return mac + channels.terminalsPanel.cloud.rows.map { row in
+            ListedTerminal(title: row.listedTitle, opens: .cloud(row.place), shown: terminals.cloud == row.place)
         }
     }
 
@@ -263,6 +262,14 @@ extension ShellApp {
         jumpField.shut()
         showWork()
         channels.newTerminalInFolder()
+    }
+
+    /// File ▸ New Workspace: Terminals shown, New workspace asked, as the Cloud head's `+` does. No key.
+    @objc func newWorkspace(_: Any?) {
+        comeForward()
+        jumpField.shut()
+        showWork()
+        channels.askForNewWorkspace()
     }
 
     /// File ▸ Close (⌘W), the tab convention (section 6a, principle 4), as ``closing`` decides: the file open in the Files holding
@@ -471,7 +478,7 @@ extension ShellApp: NSMenuItemValidation {
     /// server or the part is open to close, each saying Hide while its part is open and why it is off where Sail does not ask the
     /// server; Expand Terminal while the thread shown offers its Terminal the whole canvas, saying Collapse while it fills it. File
     /// ▸ New Thread and New Channel are on where Home's own buttons are, New Terminal with no sheet, New Terminal in Folder… with no
-    /// sheet and no folder being looked at; Close says what it closes;
+    /// sheet and no folder being looked at, New Workspace where the Cloud head's `+` is; Close says what it closes;
     /// Format's items are on while a composer holds the keys and its words are the person's to change, each ticked while the
     /// selection has its format and off, saying why, where it can do nothing;
     /// Window's terminals (⌘1 to ⌘9, Terminals only) and Show Previous and Next View while there are sibling views to go to. Sail
@@ -519,6 +526,10 @@ extension ShellApp: NSMenuItemValidation {
             return free
         case #selector(newTerminalInFolder(_:)):
             return free && !terminals.choosingFolder
+        case #selector(newWorkspace(_:)):
+            let panel = channels.terminalsPanel
+            item.toolTip = panel.offersWorkspaces ? panel.newWorkspaceOff : nil
+            return signedIn && panel.offersWorkspaces && panel.newWorkspaceOff == nil && free
         case #selector(closeTab(_:)):
             let closing = closing
             item.title = closing.title

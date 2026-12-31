@@ -37,7 +37,7 @@ package struct CloudSession: Hashable, Sendable {
         self.session = session
     }
 
-    /// Its row's id in Terminals' side panel (``TerminalsPanelModel/CloudRow/id``).
+    /// Its row's id in Terminals' side panel (``SailPanels/CloudTerminalsModel/Row/id``).
     package var id: String {
         Self.id(thread: thread, session: session)
     }

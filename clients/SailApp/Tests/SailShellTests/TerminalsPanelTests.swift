@@ -6,6 +6,7 @@ import SailDesign
 import SailRenderer
 import SailSession
 import SailTerminal
+@testable import SailPanels
 @testable import SailShell
 import Testing
 
@@ -25,8 +26,8 @@ import Testing
     /// The model reaching `transport`, the recorded channel called app.
     static func panel(_ transport: any Transport) -> TerminalsPanelModel {
         let panel = TerminalsPanelModel(defaults: Support.defaults())
-        panel.reach = { SailClient(transport: transport, token: "tok") }
-        panel.channelName = { $0 == channel ? "app" : nil }
+        panel.cloud.reach = { SailClient(transport: transport, token: "tok") }
+        panel.cloud.channelName = { $0 == channel ? "app" : nil }
         return panel
     }
 
@@ -34,10 +35,16 @@ import Testing
         RecordedServer(try names.map { try Exchange($0, in: "wire") })
     }
 
+    /// A Cloud session's row as the kit lists it, a shell unless it was named.
+    static func row(thread: String = "t", channel: String = "c", session: String, given: String? = nil, elsewhere: Bool = false) -> CloudTerminalsModel.Row {
+        CloudTerminalsModel.Row(
+            thread: thread, channel: channel, session: session, given: given, title: given ?? "Shell", runs: "Shell", elsewhere: elsewhere, createdAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
     /// The panel's Cloud rows read: their titles, by computer.
     static func listed(_ panel: TerminalsPanelModel) -> [String: [String]] {
-        guard case let .listed(groups) = panel.cloud else { return [:] }
-        return Dictionary(uniqueKeysWithValues: groups.map { ($0.said, $0.rows.map(\.title)) })
+        Dictionary(uniqueKeysWithValues: panel.cloud.sandboxes.map { ($0.said, $0.rows.map(\.listedTitle)) })
     }
 
     /// The first read says it loads; then each running computer under `# channel / thread` and a row a session, by the title its
@@ -45,11 +52,11 @@ import Testing
     @Test func theCloudsComputersAreListedUnderTheirThreads() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         let read = panel.refresh()
-        #expect(panel.cloud == .loading)
+        #expect(panel.cloud.state == .loading)
         await read?.value
         #expect(Self.listed(panel) == ["# app › Fix the flaky upload test": ["API server", "Shell", "Shell"]])
-        #expect(["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0))?.elsewhere } == [false, false, true])
-        #expect(panel.cloudRow(Self.id("app-claude"))?.given == "API server" && panel.cloudRow(Self.id("app-shell"))?.given == nil)
+        #expect(["app-claude", "app-shell", "app-held"].map { panel.cloud.row(Self.id($0))?.elsewhere } == [false, false, true])
+        #expect(panel.cloud.row(Self.id("app-claude"))?.given == "API server" && panel.cloud.row(Self.id("app-shell"))?.given == nil)
     }
 
     /// A Cloud thread's sub-head shows the thread's state as the listing sends it (`thread_state`), the glyph its row shows for the
@@ -57,11 +64,10 @@ import Testing
     @Test func aCloudThreadsSubHeadShowsItsState() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
-        guard case let .listed(groups) = panel.cloud else { Issue.record("not listed: \(panel.cloud)"); return }
-        #expect(groups.map(\.status) == [nil], "the recorded thread is quiet")
-        let glyphs = ThreadTerminals.State.allCases.map { TerminalsPanelModel.status(.known($0))?.glyph }
+        #expect(panel.cloud.sandboxes.map(\.status) == [nil], "the recorded thread is quiet")
+        let glyphs = ThreadTerminals.State.allCases.map { CloudTerminalsModel.status(.known($0))?.glyph }
         #expect(glyphs == [nil, .working, .needsYou, .waiting, .paused, .done])
-        #expect(TerminalsPanelModel.status(.unknown("blocked")) == nil && TerminalsPanelModel.status(nil) == nil)
+        #expect(CloudTerminalsModel.status(.unknown("blocked")) == nil && CloudTerminalsModel.status(nil) == nil)
     }
 
     /// A Cloud thread's sub-head's `+` opens a new terminal in that thread in place: the main surface shows the thread's terminal,
@@ -75,7 +81,10 @@ import Testing
             signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
         )
         view.show(.terminals)
-        let group = TerminalsPanelModel.CloudGroup(id: Wire.thread, title: "Launch checklist", channel: "app", channelID: Wire.channel, rows: [])
+        let group = CloudTerminalsModel.Group(
+            id: Wire.thread, title: "Launch checklist", channel: "app", channelID: Wire.channel, rows: [], status: nil, sandbox: .known(.running), kept: false, template: nil, host: nil,
+            busy: nil, refusal: nil
+        )
         view.terminalsPanel.onNewSession(group)
         #expect(view.destination == .terminals && view.terminals.cloud?.thread == Wire.thread && view.terminals.cloudTerminal != nil)
         let asked = try await bench.asked("POST /v1/threads/\(Wire.thread)/terminal:ticket")
@@ -87,12 +96,12 @@ import Testing
     @Test func noneRefusedAndSignedOutAreSaid() async throws {
         let empty = Self.panel(try Self.recorded("terminals-empty"))
         await empty.refresh()?.value
-        #expect(empty.cloud == .listed([]))
+        #expect(empty.cloud.state == .listed([]))
         let refused = Self.panel(try Self.recorded("refusal-terminals-forbidden"))
         await refused.refresh()?.value
-        #expect(refused.cloud == .failed("This credential acts for no person. Use a credential bound to a person."))
+        #expect(refused.cloud.state == .failed("This credential acts for no person. Use a credential bound to a person."))
         let out = TerminalsPanelModel(defaults: Support.defaults())
-        #expect(out.refresh() == nil && out.cloud == .signedOut)
+        #expect(out.refresh() == nil && out.cloud.state == .signedOut)
     }
 
     /// A computer's change reads them again, and so do a change of its terminal sessions (`terminal.sessions.changed`) and of the
@@ -108,8 +117,8 @@ import Testing
         await panel.told(.connection)?.value
         #expect(await server.requests.count == 4)
         panel.beginRename(Self.id("app-shell"))
-        panel.reach = { nil }
-        #expect(panel.told(.connection) == nil && panel.cloud == .signedOut && panel.renaming == nil)
+        panel.cloud.reach = { nil }
+        #expect(panel.told(.connection) == nil && panel.cloud.state == .signedOut && panel.renaming == nil)
     }
 
     /// A read asked before a title was answered, answering after it, does not put the old title back; a read asked after it is
@@ -126,9 +135,9 @@ import Testing
         await panel.endRename(Self.id("app-shell"), typed: "Build")?.value
         held.release()
         await late?.value
-        #expect(panel.cloudRow(Self.id("app-shell"))?.title == "Build")
+        #expect(panel.cloud.row(Self.id("app-shell"))?.listedTitle == "Build")
         await panel.refresh()?.value
-        #expect(panel.cloudRow(Self.id("app-shell"))?.title == "Shell", "a read asked after the answer is the server's word")
+        #expect(panel.cloud.row(Self.id("app-shell"))?.listedTitle == "Shell", "a read asked after the answer is the server's word")
     }
 
     /// A Cloud session renamed shows its title at once, sends it trimmed, and keeps the server's answer.
@@ -144,7 +153,7 @@ import Testing
         #expect(panel.renaming == nil && Self.listed(panel).values.first == ["API server", "Build", "Shell"])
         held.release()
         await sending?.value
-        #expect(panel.cloudRow(Self.id("app-shell"))?.given == "Build" && held.routes.last == Self.patch + "app-shell")
+        #expect(panel.cloud.row(Self.id("app-shell"))?.given == "Build" && held.routes.last == Self.patch + "app-shell")
     }
 
     /// Refused, the title read is shown again and the refusal said under its row, until the next rename begins.
@@ -155,10 +164,10 @@ import Testing
         await panel.refresh()?.value
         panel.beginRename(Self.id("app-claude"))
         await panel.endRename(Self.id("app-claude"), typed: "Build")?.value
-        #expect(panel.cloudRow(Self.id("app-claude"))?.title == "API server")
-        #expect(panel.refused == TerminalsPanelModel.Refused(row: Self.id("app-claude"), why: "This credential acts for no person. Use a credential bound to a person."))
+        #expect(panel.cloud.row(Self.id("app-claude"))?.listedTitle == "API server")
+        #expect(panel.cloud.refused == CloudTerminalsModel.Refused(row: Self.id("app-claude"), why: "This credential acts for no person. Use a credential bound to a person."))
         panel.beginRename(Self.id("app-claude"))
-        #expect(panel.refused == nil)
+        #expect(panel.cloud.refused == nil)
     }
 
     /// Escape keeps the title and sends nothing; a title unchanged sends nothing; nothing typed clears the title, sent as null, the
@@ -179,7 +188,7 @@ import Testing
         let sent = try #require(await server.requests.last)
         let body = try #require(sent.body)
         #expect(sent.method == .patch && String(decoding: body, as: UTF8.self) == #"{"title":null}"#)
-        #expect(panel.cloudRow(claude)?.title == "Claude Code" && panel.cloudRow(claude)?.given == nil)
+        #expect(panel.cloud.row(claude)?.listedTitle == "Claude Code" && panel.cloud.row(claude)?.given == nil)
     }
 
     /// One of this Mac's terminals renamed is named as typed by its place, and nothing is sent.
@@ -214,7 +223,7 @@ import Testing
         _ = panel.endRename("mac-b", typed: "Home")
         #expect(named == ["mac-b: Home"], "a title typed is its name")
         let shell = Self.id("app-shell")
-        try #require(panel.cloudRow(shell)?.given == nil && panel.cloudRow(shell)?.title == "Shell")
+        try #require(panel.cloud.row(shell)?.given == nil && panel.cloud.row(shell)?.listedTitle == "Shell")
         panel.beginRename(shell)
         #expect(panel.endRename(shell, typed: "Shell") == nil && panel.renaming == nil)
         let asked = await server.requests
@@ -343,11 +352,11 @@ import Testing
     @Test func aCloudRowSaysWhatInformsUnderItsTitle() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
-        let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
-        #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == [nil, nil, ThreadWords.openElsewhere])
+        let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloud.row(Self.id($0)) }
+        #expect(rows.map { $0?.listedTitle } == ["API server", "Shell", "Shell"] && rows.map { $0?.listedDetail } == [nil, nil, ThreadWords.openElsewhere])
         #expect(rows.map { $0?.program } == [ProgramMark(.claudeCode, said: "Claude Code"), .shell, ProgramMark(.codex, said: "Codex")], "a row's mark is not what runs in it")
-        let held = TerminalsPanelModel.CloudRow(thread: "t", channel: "c", session: "s", given: "API server", title: "API server", elsewhere: true)
-        #expect(held.detail == ThreadWords.openElsewhere, "a renamed row held elsewhere says other than Open elsewhere alone")
+        let held = Self.row(session: "s", given: "API server", elsewhere: true)
+        #expect(held.listedDetail == ThreadWords.openElsewhere, "a renamed row held elsewhere says other than Open elsewhere alone")
         let words = panel.words(of: Self.id("app-claude"))
         #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server" && words?.program.family == .claudeCode)
         #expect(panel.words(of: Self.id("gone")) == nil)
@@ -359,17 +368,17 @@ import Testing
         let panel = Self.panel(try Self.recorded("terminals", "terminals", "terminals"))
         await panel.refresh()?.value
         let shell = Self.id("app-shell"), claude = Self.id("app-claude")
-        #expect(panel.cloudRow(shell)?.program == .shell && panel.cloudRow(claude)?.program.family == .claudeCode)
+        #expect(panel.cloud.row(shell)?.program == .shell && panel.cloud.row(claude)?.program.family == .claudeCode)
         let stale = panel.refresh()
-        panel.ran("vim", "", thread: Self.thread, session: "app-shell")
-        panel.ran("python3", "", thread: Self.thread, session: "app-claude")
-        #expect(panel.cloudRow(shell)?.program == ProgramMark(.editor, said: "vim") && panel.cloudRow(claude)?.program.family == .runtime)
+        panel.cloud.ran("vim", "", thread: Self.thread, session: "app-shell")
+        panel.cloud.ran("python3", "", thread: Self.thread, session: "app-claude")
+        #expect(panel.cloud.row(shell)?.program == ProgramMark(.editor, said: "vim") && panel.cloud.row(claude)?.program.family == .runtime)
         await stale?.value
-        #expect(panel.cloudRow(shell)?.program.family == .editor, "a read asked before the report took its place")
-        panel.ran("", "", thread: Self.thread, session: "app-claude")
-        #expect(panel.cloudRow(claude)?.program.family == .claudeCode, "the shell reported did not give back the launch's mark")
+        #expect(panel.cloud.row(shell)?.program.family == .editor, "a read asked before the report took its place")
+        panel.cloud.ran("", "", thread: Self.thread, session: "app-claude")
+        #expect(panel.cloud.row(claude)?.program.family == .claudeCode, "the shell reported did not give back the launch's mark")
         await panel.refresh()?.value
-        #expect(panel.cloudRow(shell)?.program == .shell, "a read asked after the report did not take its place")
+        #expect(panel.cloud.row(shell)?.program == .shell, "a read asked after the report did not take its place")
     }
 
     /// A section folded by its head drops its rows from the walk of the arrow keys and stays folded on this Mac; opened, they come
@@ -377,8 +386,8 @@ import Testing
     @Test func aFoldedSectionIsKeptOnThisMacAndTheKeysWalkWhatShows() async throws {
         let defaults = Support.defaults()
         let panel = TerminalsPanelModel(defaults: defaults)
-        panel.reach = { SailClient(transport: try! Self.recorded("terminals"), token: "tok") }
-        panel.channelName = { $0 == Self.channel ? "app" : nil }
+        panel.cloud.reach = { SailClient(transport: try! Self.recorded("terminals"), token: "tok") }
+        panel.cloud.channelName = { $0 == Self.channel ? "app" : nil }
         await panel.refresh()?.value
         panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: "")], chosen: "mac-a")
         let cloud = ["app-claude", "app-shell", "app-held"].map(Self.id)
@@ -409,7 +418,7 @@ import Testing
         try #require(view.terminalsChosen)
         var places: [WindowPlace?] = []
         view.onPlace = { places.append(view.place) }
-        let row = TerminalsPanelModel.CloudRow(thread: Wire.thread, channel: Wire.channel, session: "app-held", given: nil, title: "Shell", elsewhere: true)
+        let row = Self.row(thread: Wire.thread, channel: Wire.channel, session: "app-held", elsewhere: true)
         view.terminalsPanel.onOpen(row, false)
         #expect(view.destination == .terminals && view.place == .cloudTerminal(row.place) && places == [.cloudTerminal(row.place)], "\(places)")
         #expect(view.terminals.cloud == row.place && view.terminalsPanel.chosen == row.id && view.terminals.shownID == row.id)

@@ -5,6 +5,7 @@ import SailControls
 import SailDesign
 import SailKitTestSupport
 import SailLook
+import SailPanels
 @testable import SailShell
 import SailTerminal
 import SailVT
@@ -243,8 +244,8 @@ import Testing
     }
 
     /// A Cloud row as the side panel lists `id`'s session.
-    static func row(_ elsewhere: Bool = false) -> TerminalsPanelModel.CloudRow {
-        TerminalsPanelModel.CloudRow(thread: ThreadPaneTests.asking, channel: "c", session: "app-a", given: nil, title: "Shell", elsewhere: elsewhere)
+    static func row(_ elsewhere: Bool = false) -> CloudTerminalsModel.Row {
+        TerminalsPanelTests.row(thread: ThreadPaneTests.asking, session: "app-a", elsewhere: elsewhere)
     }
 
     /// A thread's Terminal drawer out of sight (its thread left, its drawer shut): its session's program asks, its Cloud row is

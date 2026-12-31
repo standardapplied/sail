@@ -29,7 +29,7 @@ struct ThreadMachine {
     /// How a hidden pane waits out what it does once hidden a while (``WhileHidden``): a test's clock.
     var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
     /// Who hears what the Cloud sessions' terminals ask of the person (``TerminalAlerts``), each by its row's name
-    /// (``TerminalsPanelModel/CloudRow/id``).
+    /// (``SailPanels/CloudTerminalsModel/Row/id``).
     var alerts: TerminalAlerts?
 }
 

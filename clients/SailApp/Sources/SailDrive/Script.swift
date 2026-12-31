@@ -530,6 +530,21 @@ struct Step: Decodable {
     var terminalRows: [String]?
     /// Terminals' side panel lists Cloud sessions of these titles, in order across their computers, within `seconds` (10 by default).
     var cloudRows: [String]?
+    /// Terminals' side panel heads these Cloud sandboxes, in order, within `seconds` (10 by default): each by its words and, after
+    /// `: `, how it stands where it says so ("# app › Fix the flaky upload test: Kept · Stopped").
+    var cloudHeads: [String]?
+    /// `[thread, words]`: under the head of thread `thread`'s sandbox Terminals' side panel says `words`, why the last thing asked of
+    /// it did not take, "" for nothing, within `seconds` (10 by default).
+    var cloudRefusal: [String]?
+    /// New workspace says each of these facts within `seconds` (5 by default): "Create on" or "Create off", "Creating", "title <title>",
+    /// "channel <name>", "template <title>" and "host <title>" where it asks for them, "says <words>" for why it was refused, "asks
+    /// <title>" while the question of leaving it is up; "closed" once it is not up.
+    var newWorkspaceIs: [String]?
+    /// This typed into New workspace's title, which holds the keys as the sheet comes.
+    var newWorkspaceType: String?
+    /// The button of this title on New workspace pressed, or on the question of leaving it while that is up; or, by its field's
+    /// words ("Template"), the field's menu opened.
+    var newWorkspaceClick: String?
     /// The glyphs of the Terminals place's rows of this Mac's terminals, in order, within `seconds` (10 by default): each the family of
     /// what runs in it (`ProgramMark.Family`, "shell", "claudeCode", …), "ended" for one that ended.
     var terminalMarks: [String]?

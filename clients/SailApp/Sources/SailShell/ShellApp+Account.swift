@@ -35,6 +35,7 @@ extension ShellApp {
         channels.channelsPanel.admin = model.admin
         settings.pages.standingChanged()
         channels.setup.heard()
+        channels.terminalsPanel.standing = agentsStanding()
         settings.showTheTitle(company: model.company.name)
     }
 

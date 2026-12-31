@@ -258,7 +258,17 @@ package enum ShellIDs {
         "panel.cloud.thread.\(thread)"
     }
 
-    /// A Cloud session's row, by its ``TerminalsPanelModel/CloudRow/id``.
+    /// A stopped sandbox's Start at its sub-head's end, and why the last thing asked of a sandbox did not take, under it, whose
+    /// Dismiss is its own with `.dismiss` after it.
+    package static func cloudStart(_ thread: String) -> String {
+        "panel.cloud.start.\(thread)"
+    }
+
+    package static func cloudRefusal(_ thread: String) -> String {
+        "panel.cloud.refusal.\(thread)"
+    }
+
+    /// A Cloud session's row, by its id in the list.
     package static func cloudTerminal(_ row: String) -> String {
         "panel.cloud.\(row)"
     }

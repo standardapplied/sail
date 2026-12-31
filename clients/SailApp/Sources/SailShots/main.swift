@@ -11,8 +11,8 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, Terminals signed out, and Settings' Company, with its people, as an admin and as anyone else, its Agents and an
-/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); Settings' own window (``SettingsShots``); and a channel's setup (``ChannelSetupShots``). The AppKit
+/// Terminals with its Cloud sandboxes, Terminals signed out, and Settings' Company, with its people, as an admin and as anyone else, its Agents and an
+/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); Settings' own window (``SettingsShots``); a channel's setup (``ChannelSetupShots``); and the Cloud's sandboxes and New workspace (``CloudShots``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -93,7 +93,7 @@ enum Shots {
         }
 
         func send(_: HTTPRequest) async throws(SailError) -> HTTPResponse {
-            HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: Self.body)) ?? Data())
+            HTTPResponse(status: 200, headers: ["seq": "1"], body: (try? JSONSerialization.data(withJSONObject: Self.body)) ?? Data())
         }
 
         func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
@@ -259,8 +259,8 @@ enum Shots {
             LocalTerminals.Row(session: "t7", title: "ci/check quick", detail: "Ended 2 minutes ago", ended: true, mark: TerminalsWords.ended),
         ], chosen: "t1")
         if scene.signedIn {
-            terminals.reach = { SailClient(transport: CloudDesk(), token: "shots") }
-            terminals.channelName = { ["c1": "sail", "c2": "infra"][$0] }
+            terminals.cloud.reach = { SailClient(transport: CloudDesk(), token: "shots") }
+            terminals.cloud.channelName = { ["c1": "sail", "c2": "infra"][$0] }
             await terminals.refresh()?.value
         }
         let (configure, pages) = await configure(scene)
@@ -373,6 +373,7 @@ enum Shots {
         try await SkillShots.windowed(into: folder)
         try await SettingsShots.run(into: folder)
         try await ChannelSetupShots.run(into: folder)
+        try await CloudShots.run(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 let url = folder.appending(path: "\(scene.name)-\(lookName).png")

@@ -207,7 +207,7 @@ extension ShellApp {
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
             return terminals.model.terminal(session) != nil ? place : nil
         case let .cloudTerminal(session):
-            return channels.store?.me != nil && channels.terminalsPanel.cloudRow(session.id) != nil ? place : nil
+            return channels.store?.me != nil && channels.terminalsPanel.cloud.row(session.id) != nil ? place : nil
         }
     }
 
@@ -248,7 +248,7 @@ extension ShellApp {
     package func showTerminal(_ terminal: String) {
         if terminals.model.terminal(terminal) != nil {
             show(.terminals(terminal))
-        } else if let row = channels.terminalsPanel.cloudRow(terminal) {
+        } else if let row = channels.terminalsPanel.cloud.row(terminal) {
             show(.cloudTerminal(row.place))
         } else {
             show(.terminals(nil))
@@ -304,7 +304,7 @@ extension ShellApp {
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case let .cloudTerminal(session):
-            return [TerminalsWords.terminals] + (channels.terminalsPanel.cloudRow(session.id).map { [$0.title] } ?? [])
+            return [TerminalsWords.terminals] + (channels.terminalsPanel.cloud.row(session.id).map { [$0.listedTitle] } ?? [])
         }
     }
 

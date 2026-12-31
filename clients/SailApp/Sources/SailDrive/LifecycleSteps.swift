@@ -179,10 +179,7 @@ extension Driver {
         }
         if let wanted = step.cloudElsewhere, wanted.count == 2 {
             let panel = shell.channels.terminalsPanel
-            let row = { () -> TerminalsPanelModel.CloudRow? in
-                guard case let .listed(groups) = panel.cloud else { return nil }
-                return groups.flatMap(\.rows).first { $0.session == wanted[0] }
-            }
+            let row = { panel.cloud.rows.first { $0.session == wanted[0] } }
             let says = await waitUntil(step.seconds ?? 5) { row().map { String($0.elsewhere) } == wanted[1] }
             return (says, "\(wanted[0])'s row \(row().map { $0.elsewhere ? "says Open elsewhere" : "says nothing of elsewhere" } ?? "is not listed"); elsewhere \(wanted[1]) wanted")
         }
