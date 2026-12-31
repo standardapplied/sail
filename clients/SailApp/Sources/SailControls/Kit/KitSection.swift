@@ -123,6 +123,24 @@ extension Kit {
         }
     }
 
+    /// The head of a short group of rows that never folds (Settings' company and You): a section head's words at a section head's
+    /// place, with no chevron and no action, whole on its tooltip where they are cut.
+    public struct GroupHead: View {
+        let title: String
+        @Environment(\.look) private var look
+
+        public init(_ title: String) {
+            self.title = title
+        }
+
+        public var body: some View {
+            CutText(title, font: .interface(TextStyle.small.weighted(.medium)), ink: look.textTertiary)
+                .padding(.horizontal, SectionMeasure.inset)
+                .frame(height: SectionMeasure.head)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
     /// How rows come and go under what folds (DESIGN-SYSTEM.md section 3.6, "Disclosure chevron, section fold"): fading in on the
     /// mechanical curve and out linear over ``Look/Timing/fold``, while the rows after them glide to their new place
     /// (``SwiftUICore/View/folds(on:)``); where motion is reduced, the fade alone.

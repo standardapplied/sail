@@ -9,15 +9,74 @@ public enum PageMeasure {
     public static let widest = 720.0
 }
 
+/// Back and Forward through the places a window of pages showed (Settings'), which each page's head carries before its place: whether
+/// each leads somewhere, where it goes, and what the drive finds it by. A window with a band of its own has none.
+public struct PagePlaces {
+    /// One of the two: on where `goes` is not nil.
+    public struct Step {
+        let goes: (() -> Void)?
+        let identifier: String
+
+        public init(goes: (() -> Void)?, identifier: String) {
+            self.goes = goes
+            self.identifier = identifier
+        }
+    }
+
+    let back: Step
+    let forward: Step
+
+    public init(back: Step, forward: Step) {
+        self.back = back
+        self.forward = forward
+    }
+}
+
+private struct PagePlacesKey: EnvironmentKey {
+    static var defaultValue: PagePlaces? {
+        nil
+    }
+}
+
+public extension EnvironmentValues {
+    /// The Back and Forward the heads of the pages here carry, whose row is then their window's top bar, which a drag moves.
+    var pagePlaces: PagePlaces? {
+        get { self[PagePlacesKey.self] }
+        set { self[PagePlacesKey.self] = newValue }
+    }
+}
+
+/// Back and Forward, the kit's IconButtons, at the leading end of a page's head, reaching over half the column its place
+/// keeps for a state's glyph: no page of such a window has one.
+private struct PageArrows: View {
+    let places: PagePlaces
+
+    var body: some View {
+        HStack(spacing: BandMeasure.arrowGap) {
+            arrow(places.back, .chevronBack, ShellWords.back, key: .back, nowhere: ShellWords.nowhereBack)
+            arrow(places.forward, .chevronTrailing, ShellWords.forward, key: .forward, nowhere: ShellWords.nowhereForward)
+        }
+        .padding(.leading, HeaderMeasure.arrowsLead)
+        .padding(.trailing, -Look.Space.s)
+    }
+
+    private func arrow(_ step: PagePlaces.Step, _ icon: Symbol, _ said: String, key: KeyAction, nowhere: String) -> some View {
+        Kit.IconButton(.symbol(icon), tip: said, shortcut: Keys.said(key), offBecause: step.goes == nil ? nowhere : nil) { step.goes?() }
+            .accessibilityIdentifier(step.identifier)
+    }
+}
+
 /// A main surface's head, the kit's header row (``Kit/HeaderBar``): the page it stands in as a quiet button before it where it has
 /// one (`crumb`, a page opened over a list), then what it is of where it is opened over that (`parent`: the row a form edits), its
-/// title, a quiet line after it where it has one, and its controls at its end.
+/// title, a quiet line after it where it has one, and its controls at its end. In a window of pages it is the window's top bar: Back
+/// and Forward stand before its place (``PagePlaces``), and a drag of it moves the window.
 public struct PageHead<Trail: View>: View {
     let title: String
     let detail: String
     let crumb: Kit.PlaceLine.Crumb?
     let parent: Kit.PlaceLine.Crumb?
     let trail: Trail
+    @Environment(\.pagePlaces) private var places
 
     public init(_ title: String, detail: String = "", crumb: Kit.PlaceLine.Crumb? = nil, parent: Kit.PlaceLine.Crumb? = nil, @ViewBuilder trail: () -> Trail) {
         self.title = title
@@ -29,10 +88,14 @@ public struct PageHead<Trail: View>: View {
 
     public var body: some View {
         Kit.HeaderBar {
-            Kit.PlaceLine(crumb: crumb, parent: parent, title: title, detail: detail)
+            HStack(spacing: 0) {
+                if let places { PageArrows(places: places) }
+                Kit.PlaceLine(crumb: crumb, parent: parent, title: title, detail: detail)
+            }
         } trail: {
             trail
         }
+        .gesture(WindowDragGesture(), including: places == nil ? .subviews : .all)
     }
 }
 

@@ -11,6 +11,9 @@ public enum HeaderMeasure {
     public static let endGap = Look.Space.s
     public static let glyphGap = Look.Space.xs, beforeBetween = Look.Space.xs, afterBetween = Look.Space.s, detailGap = Look.Space.s, markGap = Look.Space.xs
     public static let parentMost = 200.0
+    /// Back and Forward in a page's head, their icons' ink standing where a page's words would: pulled out by a button's own room
+    /// round its icon and by the page's inset less a bar's.
+    public static let arrowsLead = -Look.Space.m
 }
 
 /// Where the rail's Inbox badge stands on its icon's tile (DESIGN-SYSTEM.md section 5, Badge, as the approved gallery draws it): its

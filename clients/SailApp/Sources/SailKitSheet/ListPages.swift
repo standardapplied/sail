@@ -83,6 +83,7 @@ struct HeadPage: View {
                     ]) { _ in }, folded: .constant(false)) {}
                 }
                 line("With a count") { Kit.Section("Needs you", count: 3, folded: .constant(false)) {} }
+                line("A group that never folds · no chevron, no action") { Kit.GroupHead("Standard Applied") }
                 line("Folded · chevron always shown, pointing trailing") { Kit.Section("Cloud", folded: .constant(true)) {} }
                 line("Sub-head · not selectable · body 400 at the rows' edge · # channel ink-3, thread ink-2, its state after") { Kit.SubHead(mark: (.working, "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {}) }
                 line("Sub-head hover · words ink, + shows", shows: KitShows(hovered: true)) {
