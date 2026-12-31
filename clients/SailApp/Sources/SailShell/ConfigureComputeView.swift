@@ -88,21 +88,31 @@ struct EnrollPageView: View {
 }
 
 /// A machine just enrolled: its token, shown once (``RunnerTokenShown``). Compute › Machine enrolled in the header with the ink Done
-/// at its end, which is the person's word that they have the token; then that it is shown once, the token and, where the server gave
-/// one, the address it connects to, each to copy (the token concealed on the pasteboard), and that it is a credential and what to do
-/// with it on that machine. Leaving any other way asks first: Sail cannot show it again.
-private struct EnrolledPageView: View {
+/// at its end, which is the person's word that they have the token; then that it is shown once; the server's command where it gave
+/// one, else the token and the address it connects to, each to copy (what holds the token concealed on the pasteboard); and that it is
+/// a credential and what to do with it on that machine. Leaving any other way asks first: Sail cannot show it again.
+struct EnrolledPageView: View {
     let token: RunnerTokenShown
     let done: @MainActor () -> Void
     let configure: ConfigureModel
     @Environment(\.look) private var look
 
+    /// The server's command, the token in it masked where it is drawn; nil where the server gave none.
+    var commandRow: Kit.SecretRow? {
+        guard let command = token.command, let masked = token.maskedCommand else { return nil }
+        return Kit.SecretRow(ConnectorWords.command, value: command, shown: masked, id: ShellIDs.enrollCommand)
+    }
+
     var body: some View {
         FormPage(ConnectorWords.enrolled, crumb: configure.crumb, acts: FormActs(ConnectorWords.done, submit: done)) {
-            Kit.FormSection(note: ConnectorWords.tokenShownOnce) {
-                Kit.SecretRow(ConnectorWords.token, value: token.token, shown: token.masked, id: ShellIDs.enrollToken)
-                if let address = token.connectURL {
-                    Kit.SecretRow(ConnectorWords.connectAddress, value: address, id: ShellIDs.enrollAddress)
+            Kit.FormSection(note: token.shownOnce) {
+                if let commandRow {
+                    commandRow
+                } else {
+                    Kit.SecretRow(ConnectorWords.token, value: token.token, shown: token.masked, id: ShellIDs.enrollToken)
+                    if let address = token.connectURL {
+                        Kit.SecretRow(ConnectorWords.connectAddress, value: address, id: ShellIDs.enrollAddress)
+                    }
                 }
                 Text(ConnectorWords.tokenIsCredential + " " + token.use)
                     .font(.interface(.small))

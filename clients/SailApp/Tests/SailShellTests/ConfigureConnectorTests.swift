@@ -58,7 +58,9 @@ import Testing
         let configure = ConfigureModel(defaults: Support.defaults())
         let presenter = Presenter()
         var asked: [ConfigureAsk] = []
-        var confirms = true
+        /// What a question is answered at once; nil, it is held for the test to answer.
+        var confirms: Bool? = true
+        var answers: [@MainActor (Bool) -> Void] = []
         var went: [ConfigureOpened?] = []
         private var rereads = 0
 
@@ -75,7 +77,7 @@ import Testing
             let asks: @MainActor (ConfigureAsk, @escaping @MainActor (Bool) -> Void) -> Bool = { [weak self] ask, answer in
                 guard let self else { return false }
                 asked.append(ask)
-                answer(confirms)
+                if let confirms { answer(confirms) } else { answers.append(answer) }
                 return true
             }
             configure.asks.shows = asks
@@ -95,14 +97,15 @@ import Testing
             await bench.until { self.bench.pages.foundation?.state == .listed }
         }
 
-        /// The two lists' reads answered, the company's as `change` leaves them, the person's own named `own` where it is given.
+        /// The two lists' reads answered, each read's later than the last's, the company's as `change` leaves them, the person's own
+        /// named `own` where it is given.
         func lists(_ change: @escaping (inout [[String: Any]]) -> Void = { _ in }, own: String? = nil) async throws {
-            try await bench.answer("GET /v1/connectors", "connectors-list") { body in
+            try await bench.answer("GET /v1/connectors", "connectors-list", seq: 1 + rereads) { body in
                 var list = body["connectors"] as? [[String: Any]] ?? []
                 change(&list)
                 body["connectors"] = list
             }
-            try await bench.answer("GET /v1/me/connectors", "me-connectors") { body in
+            try await bench.answer("GET /v1/me/connectors", "me-connectors", seq: 1 + rereads) { body in
                 guard let own, var list = body["connectors"] as? [[String: Any]], !list.isEmpty else { return }
                 list[0]["name"] = own
                 body["connectors"] = list
@@ -118,6 +121,17 @@ import Testing
             bench.clock.advance(by: SessionStore.agentsFloor)
             try await lists(change, own: name)
             await bench.until { self.bench.store.foundations.personalConnectors?.value?.first?.name == name }
+        }
+
+        /// The lists read again as a save refused for someone else's write has them, no closer than the floor, and both answered.
+        func rereadAfterRefusal(_ change: @escaping (inout [[String: Any]]) -> Void) async throws {
+            var waited = 0
+            while waited < 2, let length = await bench.clock.sleeps.next() {
+                if length == SessionStore.agentsFloor { waited += 1 }
+            }
+            bench.clock.advance(by: SessionStore.agentsFloor)
+            rereads += 1
+            try await lists(change)
         }
 
         /// The catalog opened from the list and read.
@@ -338,6 +352,28 @@ import Testing
         #expect(connectors.connector?.tools.last?.policy == .auto && connectors.connector?.tools.last?.busy == false && desk.asked.count == 1)
     }
 
+    /// A pick refused for someone else's write, which the server names by handle alone, says who under its row, which says what the
+    /// tool still holds; their change read, it is picked again over theirs.
+    @Test func aPickSomeoneElseGotAheadOfSaysWhoUnderItsRow() async throws {
+        let desk = try await Desk(), connectors = desk.connectors, line = "PUT /v1/connectors/\(Self.stripe)"
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        connectors.picks()
+        connectors.pick(Connector.httpWrite, to: .auto)
+        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2) { $0["updated_by_name"] = nil })
+        await connectors.picking?.value
+        let row = connectors.connector?.tools.last
+        #expect(row?.refusal == "ada changed this connector." && row?.policy == .askInbox && row?.busy == false)
+        try await desk.rereadAfterRefusal { list in
+            Self.change(&list, Self.stripe) { row in row.merge(["tool_policies": [Connector.httpRead: "deny"], "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 } }
+        }
+        await desk.bench.until { connectors.connector?.tools.first?.policy == .deny }
+        connectors.pick(Connector.httpWrite, to: .auto)
+        let sent = try Self.body(try await desk.bench.asked(line))
+        #expect(sent["tool_policies"] as? [String: String] == [Connector.httpRead: "deny", Connector.httpWrite: "auto"])
+        #expect(sent["expected_updated_at"] as? String == "2026-11-12T10:00:00.001Z" && desk.asked.isEmpty)
+    }
+
     /// A new connector's form shows exactly its provider's fields; untouched it is left with nothing asked, with something typed
     /// only once the person says so; its save is sent once, whose it is and its key with it, the form busy and not left meanwhile;
     /// made, its page shows and the form holds nothing. The key typed is in nothing the form says of itself.
@@ -415,8 +451,8 @@ import Testing
         #expect(member.configure.opened == .row(Self.own))
     }
 
-    /// An edit says a key is set and never shows it, and sends only what changed. Someone else's change heard while the form is open is taken in where the person did not change the same thing,
-    /// and said where they did: a save then asks before it replaces theirs, and kept, nothing is sent.
+    /// An edit says a key is set and never shows it, and sends only what changed. Someone else's change heard while the form holds one
+    /// is taken in where the person typed nothing, and said: a save then asks before it goes over theirs, and kept, nothing is sent.
     @Test func anEditSendsOnlyWhatChangedAndHearsSomeoneElsesChange() async throws {
         let desk = try await Desk(), form = desk.connectors.form
         try await desk.list()
@@ -428,7 +464,7 @@ import Testing
         form.draft?.name = "Stripe"
         form.submit()
         var sent = try await desk.bench.asked(line)
-        #expect(try Self.body(sent).keys.sorted() == ["name"])
+        #expect(try Self.body(sent).keys.sorted() == ["expected_updated_at", "name"])
         sent.answer(try Wire.answer("connector-company-created", seq: 2) { body in
             body["name"] = "Stripe"
             body["updated_at"] = "2026-11-12T09:00:00.656Z"
@@ -445,7 +481,7 @@ import Testing
             }
         }
         await desk.bench.until { form.draft?.name == "Stripe (EU)" }
-        #expect(form.draft?.notice == nil && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
+        #expect(form.draft?.notice?.words == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
         try await desk.reread { list in
             Self.change(&list, Self.stripe) { row in
                 row["name"] = "Stripe (EU)"
@@ -454,8 +490,8 @@ import Testing
                 row["updated_by"] = "bob"
             }
         }
-        await desk.bench.until { form.draft?.notice != nil }
-        #expect(form.draft?.notice == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com")
+        await desk.bench.until { form.draft?.editing?.config.allowedHosts?.count == 2 }
+        #expect(form.draft?.notice?.words == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com")
         desk.confirms = false
         form.submit()
         #expect(desk.asked == [ConfigureAsk(title: ConnectorWords.replaceAsk, body: "bob changed this connector. " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)])
@@ -467,6 +503,73 @@ import Testing
         #expect(config["allowed_hosts"] as? [String] == ["api.stripe.com", "files.stripe.com"])
         desk.configure.open(.edit("no-such-connector"))
         #expect(desk.configure.opened == .edit(Self.stripe), "not left while its save is under way")
+    }
+
+    /// A save refused for someone else's write says who and keeps what was typed; Use theirs, asked first, takes theirs.
+    @Test func aSaveRefusedForSomeoneElsesWriteSaysWhoAndOffersTheirs() async throws {
+        let desk = try await Desk(), form = desk.connectors.form
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        form.submit()
+        let sent = try await desk.bench.asked("PUT /v1/connectors/\(Self.stripe)")
+        #expect(try Self.body(sent)["expected_updated_at"] != nil)
+        sent.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        await form.sending?.value
+        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
+        try await desk.rereadAfterRefusal { list in
+            Self.change(&list, Self.stripe) { row in row.merge(["name": "Theirs", "updated_by": "ada", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 } }
+        }
+        await desk.bench.until { form.draft?.usesTheirs == true }
+        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine")
+        desk.confirms = false
+        form.askUseTheirs()
+        #expect(desk.asked.map(\.body) == [ConnectorWords.useTheirsNote] && form.draft?.name == "Mine")
+        desk.confirms = true
+        form.askUseTheirs()
+        #expect(form.draft?.name == "Theirs" && form.draft?.notice == nil && form.leaving == nil)
+    }
+
+    /// One press after a refusal is enough: confirmed before their copy is read, Replace goes over the write the refusal told of.
+    /// Until it is read there is nothing of theirs to use.
+    @Test func replaceRightAfterARefusalGoesOverTheWriteItToldOf() async throws {
+        let desk = try await Desk(), form = desk.connectors.form, line = "PUT /v1/connectors/\(Self.stripe)"
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        form.submit()
+        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        await form.sending?.value
+        form.askUseTheirs()
+        #expect(desk.asked.isEmpty && form.draft?.name == "Mine", "the copy held is not theirs")
+        form.submit()
+        let sent = try await desk.bench.asked(line)
+        #expect(try Self.body(sent)["expected_updated_at"] as? String == "2026-11-12T10:00:00.001Z" && desk.asked.count == 1)
+    }
+
+    /// Replace says yes to the change it named: where another person's was read while it was asked, theirs is asked about in turn.
+    @Test func replaceIsAskedAgainWhereAnotherPersonsChangeWasReadMeanwhile() async throws {
+        let desk = try await Desk(), form = desk.connectors.form, line = "PUT /v1/connectors/\(Self.stripe)"
+        func changed(by: String, at: String) async throws {
+            try await desk.reread { list in
+                Self.change(&list, Self.stripe) { row in row.merge(["name": "By " + by, "updated_by": by, "updated_at": at]) { $1 } }
+            }
+        }
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        try await changed(by: "grace", at: "2026-11-13T09:00:00.656Z")
+        await desk.bench.until { form.draft?.notice != nil }
+        desk.confirms = nil
+        form.submit()
+        try await changed(by: "bob", at: "2026-11-14T09:00:00.656Z")
+        try #require(desk.answers.count == 1)
+        desk.answers[0](true)
+        #expect(desk.sent(line) == 0 && desk.asked.map(\.body).map { $0.prefix(5) } == ["grace", "bob c"], "their change moved: asked again")
+        try #require(desk.answers.count == 2)
+        desk.answers[1](true)
+        let sent = try await desk.bench.asked(line)
+        #expect(try Self.body(sent)["expected_updated_at"] as? String == "2026-11-14T09:00:00.656Z")
     }
 
     /// A connector deleted by someone else while its form is open says it is gone, and its form offers nothing to save.

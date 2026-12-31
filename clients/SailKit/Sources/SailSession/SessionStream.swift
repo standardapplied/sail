@@ -67,7 +67,7 @@ extension SessionStore {
         recent = [:]
         readChildrenAgain()
         readArtifactsAgain()
-        readFoundationsAgain()
+        readFoundationsAfterBreak()
         readChannelSetupsAgain()
         readUnreadAgain()
         for channel in shown {

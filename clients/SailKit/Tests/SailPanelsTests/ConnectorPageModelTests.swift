@@ -35,13 +35,13 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(page.state == .shown && page.title == "Company Google Workspace" && page.whose == "Company connector")
         #expect(page.needsYou && page.signsInAgain && page.manages)
         #expect(page.signedInAs == "ada@standardapplied.com" && page.foot == ConnectorWords.keptOnServerSignIn)
-        #expect(page.tools.count == 13 && page.othersSaid == nil)
+        #expect(page.tools.count == 20 && Set(page.tools.map(\.id)).count == 20 && page.othersSaid == nil)
         let read = try #require(page.tools.first { $0.id == "gmail.read" })
         #expect(read.title == "Read mail" && read.policy == .auto && read.said == "Without asking" && read.picks == [.auto, .askInbox, .deny])
         let send = try #require(page.tools.first { $0.id == "gmail.send" })
         #expect(send.policy == .deny && send.picks == [.askInbox, .deny], "send always asks: never Without asking")
         let draft = try #require(page.tools.first { $0.id == "gmail.draft" })
-        #expect(draft.policy == .askInbox && draft.said == "Asks in Inbox", "a tool named by no policy asks: the server fails closed")
+        #expect(draft.policy == .askInbox && draft.said == "Asks in Inbox", "a tool that writes, named by no policy, asks")
         let read0 = ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: member)
         #expect(read0.needsYou && !read0.signsInAgain && !read0.manages, "a member sees it needs someone, with nothing to press")
         let fine = try google(status: "connected")
@@ -70,12 +70,112 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(all.othersSaid == nil && all.tools.map(\.title) == ["Every other tool"])
     }
 
+    /// An MCP server tested: a row a tool it found, each saying what it does and what the server would do with it now; a `prefix*`
+    /// policy takes the tools it names, and what no policy names runs without asking only where the tool only reads.
+    @Test func aTestedMCPServersToolsEachHaveARow() throws {
+        func tested(_ policies: [String: String]) throws -> Connector {
+            try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next") { body in
+                var connector = body["connector"] as? [String: Any] ?? [:]
+                connector["tool_policies"] = policies
+                body["connector"] = connector
+            }.connector
+        }
+        func page(_ connector: Connector) -> ConnectorPageModel {
+            ConnectorPageModel(connector.id, read: .read([connector]), personal: .read([]), standing: admin)
+        }
+        let bare = page(try tested([:]))
+        #expect(bare.tools.map(\.title) == ["list_issues", "create_issue"] && bare.othersSaid == ConnectorWords.othersAsk)
+        #expect(bare.tools.map(\.detail) == ["Search issues in Linear", "Create a Linear issue"])
+        #expect(bare.tools.map(\.policy) == [.auto, .askInbox])
+        let starred = page(try tested(["*": "deny", "create_*": "auto"]))
+        #expect(starred.tools.map(\.id) == ["list_issues", "create_issue", "*", "create_*"] && starred.othersSaid == nil)
+        #expect(starred.tools.prefix(2).map(\.policy) == [.deny, .auto], "the longest prefix takes a tool")
+        let connector = try tested(["create_issue": "deny"])
+        let picked = page(connector).pick("list_issues", to: .askInbox, writing: false, fresh: nil)
+        let policies: [String: Open<ToolPolicy>] = ["create_issue": .known(.deny), "list_issues": .known(.askInbox)]
+        #expect(picked == .send(ConnectorChange(toolPolicies: policies, expectedUpdatedAt: connector.updatedAt)))
+    }
+
+    /// `connector`'s page as an admin sees it.
+    private func page(_ connector: Connector) -> ConnectorPageModel {
+        ConnectorPageModel(connector.id, read: .read([connector]), personal: .read([]), standing: admin)
+    }
+
+    private func google(_ policies: [String: String]) throws -> Connector {
+        try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete") { $0["tool_policies"] = policies }
+    }
+
+    private func tested(_ policies: [String: String], tools: [[String: Any]]? = nil) throws -> Connector {
+        try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next") { body in
+            var connector = body["connector"] as? [String: Any] ?? [:]
+            connector["tool_policies"] = policies
+            if let tools, var config = connector["config"] as? [String: Any] {
+                config["cached_tools"] = tools
+                connector["config"] = config
+            }
+            body["connector"] = connector
+        }.connector
+    }
+
+    private func http(_ policies: [String: String]) throws -> Connector {
+        try ConfigurePanelModelTests.read(try .createConnector(ConnectorCreate(slug: "s", name: "n", provider: .httpAPI), personal: false), "connector-company-created") { $0["tool_policies"] = policies }
+    }
+
+    /// What each tool's row says is what the server would do, whatever its provider: a tool named by nothing runs without asking
+    /// where it only reads and asks where it writes; `*` and a prefix take the tools they name; and send asks even where it is
+    /// let run.
+    @Test func everyProvidersToolsSayWhatTheServerWouldDo() throws {
+        func said(_ connector: Connector, _ tool: String) -> ToolPolicy? {
+            page(connector).tools.first { $0.id == tool }?.policy
+        }
+        let bare = try google([:])
+        #expect(said(bare, "gmail.read") == .auto && said(bare, "sheets.read") == .auto && said(bare, "sheets.write") == .askInbox && said(bare, "gmail.send") == .askInbox)
+        let starred = try google(["*": "deny", "gmail.*": "auto", "gmail.draft": "ask_inbox"])
+        #expect(said(starred, "sheets.read") == .deny && said(starred, "gmail.search") == .auto && said(starred, "gmail.draft") == .askInbox)
+        #expect(said(starred, "gmail.send") == .askInbox, "send always asks, let run or not")
+        let denied = try http(["*": "deny"]), run = try http(["*": "auto"]), reads = try http(["*": "deny", Connector.httpRead: "auto"])
+        #expect(said(denied, Connector.httpRead) == .deny && said(run, Connector.httpWrite) == .auto && said(reads, Connector.httpRead) == .auto)
+    }
+
+    /// Of two tools an MCP server lists under one name the first is the one the server judges by; and a default its policies hold
+    /// is what every other tool does, so nothing says they ask.
+    @Test func theFirstOfTwoToolsOfANameAndTheDefaultAreWhatTheServerGoesBy() throws {
+        let twice = [["name": "sync", "description": "Writes", "read_only": false], ["name": "sync", "description": "Reads", "read_only": true]] as [[String: Any]]
+        let doubled = page(try tested([:], tools: twice))
+        #expect(doubled.tools.map(\.policy) == [.askInbox])
+        let defaulted = page(try tested(["default": "deny"]))
+        #expect(defaulted.tools.map(\.policy) == [.deny, .deny, .deny] && defaulted.tools.last?.title == ConnectorWords.everyOtherTool && defaulted.othersSaid == nil)
+    }
+
+    /// A policy the server keeps for a tool's reads or writes alone goes before the tool's own name: the row says it, and a pick
+    /// takes its place, so what is picked is what the server does.
+    @Test func aPolicyOfAToolsReadsIsWhatItsRowSaysAndAPickTakesItsPlace() throws {
+        let connector = try tested(["list_issues:read": "deny", "list_issues": "auto"])
+        let page = page(connector)
+        #expect(page.tools.map(\.id) == ["list_issues", "create_issue"] && page.tools.first?.policy == .deny)
+        let picked = page.pick("list_issues", to: .askInbox, writing: false, fresh: nil)
+        #expect(picked == .send(ConnectorChange(toolPolicies: ["list_issues": .known(.askInbox)], expectedUpdatedAt: connector.updatedAt)))
+    }
+
+    /// A pick is judged against the policies as they are now: one a pattern gives already sends nothing, and one that says what the
+    /// page showed is still asked where someone else changed the pattern since.
+    @Test func aPickIsJudgedByWhatTheServerWouldDoNow() throws {
+        let drawn = try google(["gmail.*": "auto"]), page = page(drawn)
+        #expect(page.pick("gmail.search", to: .auto, writing: false, fresh: drawn) == nil, "the pattern lets it run already")
+        #expect(page.pick("gmail.search", to: .deny, writing: false, fresh: drawn) == .send(ConnectorChange(toolPolicies: ["gmail.*": .known(.auto), "gmail.search": .known(.deny)], expectedUpdatedAt: drawn.updatedAt)))
+        let fresh = try google(["gmail.*": "deny"])
+        let change = ConnectorChange(toolPolicies: ["gmail.*": .known(.deny), "gmail.search": .known(.auto)], expectedUpdatedAt: fresh.updatedAt)
+        #expect(page.pick("gmail.search", to: .auto, writing: false, fresh: fresh) == .asks("ada changed this connector.", change))
+        #expect(page.pick("gmail.search", to: .deny, writing: false, fresh: fresh) == nil, "theirs is what was picked")
+    }
+
     /// A pick sends the policies whole with that tool's set; while it goes the row says what was asked, busy; refused, its words.
     @Test func aPickSendsThePoliciesWholeAndShowsWhatItAsked() throws {
         let lapsed = try google()
         let page = ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: admin)
         let picked = page.pick("gmail.draft", to: .deny, writing: false, fresh: lapsed)
-        #expect(picked == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])))
+        let drafted: [String: Open<ToolPolicy>] = ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)]
+        #expect(picked == .send(ConnectorChange(toolPolicies: drafted, expectedUpdatedAt: lapsed.updatedAt)))
         #expect(page.pick("gmail.read", to: .auto, writing: false, fresh: nil) == nil, "what it holds already sends nothing")
         #expect(page.pick("gmail.send", to: .auto, writing: false, fresh: nil) == nil, "nor what it may not be")
         #expect(page.pick("gmail.draft", to: .deny, writing: true, fresh: nil) == nil, "nor while a write is on its way")
@@ -102,9 +202,9 @@ private let member = AgentsStanding(admin: false, writes: true)
             body["updated_by"] = "bob"
         }
         let other = page.pick("gmail.draft", to: .deny, writing: false, fresh: fresh)
-        #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])), "their tightening is kept")
+        #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)], expectedUpdatedAt: fresh.updatedAt)), "their tightening is kept")
         let same = page.pick("gmail.read", to: .askInbox, writing: false, fresh: fresh)
-        #expect(same == .asks("bob changed this connector.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)])))
+        #expect(same == .asks("bob changed this connector.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)], expectedUpdatedAt: fresh.updatedAt)))
         #expect(ConnectorWords.changedBy(nil) == "Someone changed this connector.")
     }
 
@@ -116,7 +216,7 @@ private let member = AgentsStanding(admin: false, writes: true)
         let page = ConnectorPageModel(odd.id, read: .read([odd]), personal: .read([]), standing: admin)
         let row = try #require(page.tools.first { $0.id == Connector.httpWrite })
         #expect(row.policy == nil && row.said == "Ask owner")
-        #expect(page.pick(Connector.httpWrite, to: .askInbox, writing: false, fresh: nil) == .send(ConnectorChange(toolPolicies: [Connector.httpWrite: .known(.askInbox)])))
+        #expect(page.pick(Connector.httpWrite, to: .askInbox, writing: false, fresh: nil) == .send(ConnectorChange(toolPolicies: [Connector.httpWrite: .known(.askInbox)], expectedUpdatedAt: odd.updatedAt)))
     }
 
     @Test func itIsReadFailedOrGoneAsItsListsAre() throws {

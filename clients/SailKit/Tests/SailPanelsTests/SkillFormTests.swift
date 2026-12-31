@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailKitTestSupport
 import SailPanels
 import SailSession
 import Testing
@@ -25,6 +26,11 @@ import Testing
 
     private static func open(_ skill: Skill = skill(), standing: AgentsStanding = admin, scope: SkillScope = .company) -> SkillForm {
         SkillForm(skill, scope: scope, may: SkillMay(scope, standing: standing))
+    }
+
+    /// The copy a change is sent over: the recorded skill's, or theirs a minute on.
+    private static func basis(later: TimeInterval = 0) -> SkillBasis {
+        SkillBasis(version: 4, updatedAt: then.addingTimeInterval(later))
     }
 
     // MARK: Who may
@@ -112,13 +118,13 @@ import Testing
     @Test func aChangeSendsOnlyThePartsChanged() {
         var form = Self.open()
         form.name = "Renewals"
-        #expect(form.save() == .change(SkillChange(name: "Renewals")))
+        #expect(form.save() == .change(SkillChange(name: "Renewals", basis: Self.basis())))
     }
 
     @Test func untouchedMarkdownIsNeverSentEvenWhereItsLineBreaksDiffer() {
         var form = Self.open()
         form.description = "Changed"
-        #expect(form.save() == .change(SkillChange(description: "Changed")), "the CRLF Markdown nobody touched is not sent")
+        #expect(form.save() == .change(SkillChange(description: "Changed", basis: Self.basis())), "the CRLF Markdown nobody touched is not sent")
     }
 
     @Test func markdownTouchedBackToItsOwnBytesLeavesNothingToSave() {
@@ -136,20 +142,20 @@ import Testing
         var form = Self.open()
         form.touch()
         form.typed("# Renewal\r\n\r\nStart from the last three quotes.\n")
-        #expect(form.save() == .change(SkillChange(content: "# Renewal\r\n\r\nStart from the last three quotes.\n")))
+        #expect(form.save() == .change(SkillChange(content: "# Renewal\r\n\r\nStart from the last three quotes.\n", basis: Self.basis())))
     }
 
     @Test func markdownTouchedButNotChangedIsNotSentAtASave() {
         var form = Self.open()
         form.name = "Renewals"
         form.touch()
-        #expect(form.save() == .change(SkillChange(name: "Renewals")))
+        #expect(form.save() == .change(SkillChange(name: "Renewals", basis: Self.basis())))
     }
 
     @Test func whetherEveryChannelTakesItIsSentByAnAdminAlone() {
         var form = Self.open()
         form.autoAttach = true
-        #expect(form.save() == .change(SkillChange(autoAttach: true)))
+        #expect(form.save() == .change(SkillChange(autoAttach: true, basis: Self.basis())))
         var own = Self.open(standing: Self.member, scope: .personal)
         own.autoAttach = true
         #expect(!own.changed, "a person's own skill is never every channel's")
@@ -248,6 +254,34 @@ import Testing
         #expect(made.refusal(on: nil) == FieldProblem("Sail could not reach the server: offline"))
     }
 
+    /// A save refused for someone else's write (the recorded `409`): who is said at once and the words stay; once their copy is
+    /// read the notice stands, even where they changed another part, and a save over it goes over their copy.
+    @Test func aSaveRefusedForTheirWriteSaysWhoAndKeepsTheWordsUntilTheirsIsRead() async throws {
+        let conflict = try await Self.conflict()
+        var form = Self.open()
+        form.name = "Mine"
+        _ = form.save()
+        form.refused(conflict)
+        #expect(form.refusal(on: nil) == FieldProblem("Ada Lovelace changed this skill.") && form.name == "Mine" && form.notice == nil && form.step == .editing)
+        form.heard(Self.skill(description: "Theirs", at: Self.then.addingTimeInterval(60)))
+        #expect(form.refusal == nil && form.notice?.words == "Ada Lovelace changed this skill." && form.replaces)
+        #expect(form.name == "Mine" && form.description == "Theirs")
+        #expect(form.save() == .change(SkillChange(name: "Mine", basis: Self.basis(later: 60))))
+        form.refused(conflict)
+        form.useTheirs()
+        #expect(form.name == "Renewal playbook" && !form.changed && form.notice == nil && form.refusal == nil)
+    }
+
+    private static func conflict() async throws -> SailError {
+        let client = SailClient(transport: RecordedServer([try Exchange("refusal-skill-conflict", in: "wire-next")]), token: "tok")
+        do throws(SailError) {
+            _ = try await client.send(try .changeSkill("00000000-0000-7000-8000-000000000230", SkillChange(description: "Stale edit"), in: .company))
+        } catch {
+            return error
+        }
+        throw GoldenError(reason: "the recorded conflict was answered")
+    }
+
     // MARK: Someone else's write
 
     @Test func anEarlierReadLandingLateIsIgnored() {
@@ -264,7 +298,7 @@ import Testing
         form.name = "Mine"
         form.heard(Self.skill(description: "Theirs", content: "their words", at: Self.then.addingTimeInterval(60)))
         #expect(form.name == "Mine" && form.description == "Theirs" && form.content == "their words" && form.notice == nil)
-        #expect(form.save() == .change(SkillChange(name: "Mine")), "nothing they wrote is sent back")
+        #expect(form.save() == .change(SkillChange(name: "Mine", basis: Self.basis(later: 60))), "nothing they wrote is sent back")
     }
 
     @Test func theirWriteOfAPartThePersonChangedIsNoticedAndTheirWordsStay() {
@@ -273,7 +307,7 @@ import Testing
         form.heard(Self.skill(name: "Theirs", at: Self.then.addingTimeInterval(60)))
         #expect(form.name == "Mine" && form.replaces)
         #expect(form.notice?.words == "Ada Lovelace changed this skill." && form.notice?.theirs.name == "Theirs")
-        #expect(form.save() == .change(SkillChange(name: "Mine")), "saved over theirs only once the person said so: the page asks first")
+        #expect(form.save() == .change(SkillChange(name: "Mine", basis: Self.basis(later: 60))), "saved over theirs only once the person said so: the page asks first")
     }
 
     @Test func theSameChangeOnBothSidesIsNoClash() {
@@ -341,10 +375,37 @@ import Testing
 
     @Test func aWriteOfThePersonsOwnFromAnotherDeviceIsToldAsTheirs() {
         var form = Self.open()
-        form.me = "fde_ada"
+        form.me = Myself(id: "fde_ada")
         form.name = "Mine"
         form.heard(Self.skill(name: "Elsewhere", at: Self.then.addingTimeInterval(60)))
         #expect(form.notice?.mine == true && form.notice?.words == "You changed this skill on another device.")
+    }
+
+    /// The server names who wrote a company skill by handle and a person's own by id (the recorded `409`, `skills`, `me-skills`):
+    /// either is the person.
+    @Test func thePersonIsKnownByTheirIDAndByTheirHandle() async throws {
+        var refused = Self.open()
+        refused.me = Myself(id: "fde_00000000000000000000000000000001", handle: "ada")
+        refused.name = "Mine"
+        _ = refused.save()
+        refused.refused(try await Self.conflict())
+        #expect(refused.refusal(on: nil) == FieldProblem("You changed this skill on another device."))
+        let company = try #require(try ConfigurePanelModelTests.read(.skills, "skills").skills.first)
+        let own = try #require(try ConfigurePanelModelTests.read(.personalSkills, "me-skills").skills.first)
+        let ada = Myself(id: "fde_00000000000000000000000000000001", handle: "ada"), bob = Myself(id: "fde_00000000000000000000000000000002", handle: "bob")
+        #expect(ada.wrote(company.updatedBy) && !bob.wrote(company.updatedBy) && bob.wrote(own.updatedBy) && !ada.wrote(own.updatedBy))
+        #expect(!Myself().wrote(nil) && !Myself().wrote("ada"), "one the sign-in does not name wrote nothing")
+        let standing = AgentsStanding(Whoami(fde: "ada", role: .known(.admin), capabilities: [.known(.write)]))
+        #expect(standing.handle == "ada" && AgentsStanding(nil).handle == nil)
+    }
+
+    /// A `409` that names no one, as where the server does not know their name.
+    @Test func aRefusalThatNamesNoOneSaysSomeone() throws {
+        var form = Self.open()
+        form.name = "Mine"
+        _ = form.save()
+        form.refused(.refused(Refusal(code: .known(.conflict), message: "Moved.", moved: RowMoved(updatedBy: "fde_gone", updatedAt: Self.then))))
+        #expect(form.refusal(on: nil) == FieldProblem("Someone changed this skill."))
     }
 
     @Test func thePersonsOwnRollBackBecomesTheBaseAndIsToldToNoOne() {

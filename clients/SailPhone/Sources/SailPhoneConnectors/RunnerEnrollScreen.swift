@@ -137,9 +137,9 @@ struct RunnerEnrollScreen: View {
 }
 
 /// A machine's token, shown once (drawing `AgentWebhook`'s sheet, for a machine): Machine enrolled, that the token is shown once, the
-/// token masked (``RunnerTokenShown/masked``) in the code face in a well with Copy, which takes it whole, the address it connects to
-/// where the server gave one, that it is a credential, what to do with it (WIRE.md 4o's words), and the ink Done. It is not swiped
-/// away: Done is the person's word that they have it. Copy is the only way to copy the token (it cannot be selected), and while Sail
+/// server's command where it gave one (the token in it masked, ``RunnerTokenShown/maskedCommand``), else the token masked
+/// (``RunnerTokenShown/masked``) and the address it connects to, each in the code face in a well with Copy, which takes it whole, that it is a credential, what to do with it (WIRE.md 4o's words), and the ink Done. It is not swiped
+/// away: Done is the person's word that they have it. Copy is the only way to copy what holds the token (it cannot be selected), and while Sail
 /// is not in front (the app switcher's snapshot) the token is covered.
 struct RunnerTokenSheet: View {
     let token: RunnerTokenShown
@@ -152,14 +152,18 @@ struct RunnerTokenSheet: View {
                 .sailTitle(.heading)
                 .foregroundStyle(Color(look.text))
                 .accessibilityAddTraits(.isHeader)
-            Text(ConnectorWords.tokenShownOnce)
+            Text(token.shownOnce)
                 .sailText(.body)
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Look.Space.xs)
-            tokenWell.padding(.top, Look.Space.l)
-            if let address = token.connectURL {
-                CopyWell(label: ConnectorWords.connectAddress, shown: address, value: address, secret: false, id: "enroll-address").padding(.top, Look.Space.l)
+            if let commandWell {
+                commandWell.padding(.top, Look.Space.l)
+            } else {
+                tokenWell.padding(.top, Look.Space.l)
+                if let address = token.connectURL {
+                    CopyWell(label: ConnectorWords.connectAddress, shown: address, value: address, secret: false, id: "enroll-address").padding(.top, Look.Space.l)
+                }
             }
             Text(ConnectorWords.tokenIsCredential + " " + token.use)
                 .sailText(.small)
@@ -176,6 +180,12 @@ struct RunnerTokenSheet: View {
         .sailSheet(.fitted(first: Look.Size.bar * 9), grabber: false)
         .interactiveDismissDisabled()
         .accessibilityIdentifier("enroll-token-sheet")
+    }
+
+    /// The command's well, where the server gave a command: what it draws, and what its Copy takes.
+    var commandWell: CopyWell? {
+        guard let command = token.command, let masked = token.maskedCommand else { return nil }
+        return CopyWell(label: ConnectorWords.command, shown: masked, value: command, secret: true, id: "enroll-command")
     }
 
     /// The token's well: what it draws, and what its Copy takes.

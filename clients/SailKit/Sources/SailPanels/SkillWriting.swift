@@ -47,21 +47,28 @@ public enum SkillWriting {
         }
     }
 
+    /// A form's save that landed: the key it was asked under, and whether the server took it.
+    public struct Landed: Equatable, Sendable {
+        public let key: SkillKey
+        public let took: Bool
+    }
+
     /// What the store now holds told to `form`: its save's answer (then `key` names the skill made); the person's own roll back, which
-    /// becomes the form's base; then the skill as the server holds it, or that it is gone. It answers the key of the save that landed,
-    /// for the screen to let go of once it has put `form` back where it keeps it: letting go tells the store's listeners, who would
-    /// else hear while the form is still being changed.
-    public static func heard(_ form: inout SkillForm, key: inout SkillKey, in store: SessionStore) -> SkillKey? {
-        var landed: SkillKey?
+    /// becomes the form's base; then the skill as the server holds it, or that it is gone. It answers the save that landed, for the
+    /// screen to let go of once it has put `form` back where it keeps it: letting go tells the store's listeners, who would else hear
+    /// while the form is still being changed. Whether it took is the write's own outcome: the form may hold no refusal of one that did
+    /// not, where someone else's change is told in its place.
+    public static func heard(_ form: inout SkillForm, key: inout SkillKey, in store: SessionStore) -> Landed? {
+        var landed: Landed?
         let asked = key
         if form.step == .saving, let write = store.skillWrites[asked], !write.underWay, isSave(write.kind) {
             switch write.outcome {
             case let .done(skill?):
                 form.saved(skill)
-                (landed, key) = (asked, SkillKey(form.scope, id: skill.id))
+                (landed, key) = (Landed(key: asked, took: true), SkillKey(form.scope, id: skill.id))
             case let .failed(error):
                 form.refused(error)
-                landed = asked
+                landed = Landed(key: asked, took: false)
             case .done(nil), .underWay, .already:
                 break
             }

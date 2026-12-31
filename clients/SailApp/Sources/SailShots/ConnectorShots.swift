@@ -8,8 +8,8 @@ import SailShell
 /// says through what the person would do: the list as an admin, with the person's own connector and one whose sign-in lapsed; the
 /// catalog; a connector's page as it opens, tested, its test failed, its sign-in lapsed and under way, and as one who does not
 /// manage it; a new connector's form for a preset API, the person's own API and an MCP server, each empty, filled, refused and with
-/// its save under way; a new OAuth connector before its sign-in, signing in, refused and not set up; an edit with a key set, and one
-/// that heard someone else's change; and a provider's OAuth app, none set, one set and one filled. Every key here is made up, and
+/// its save under way; a new OAuth connector before its sign-in, signing in, refused and not set up; a tested MCP server's page,
+/// its tools listed; an edit with a key set, one that heard someone else's change, and one refused for it; and a provider's OAuth app, none set, one set and one filled. Every key here is made up, and
 /// none is drawn.
 @MainActor
 enum ConnectorShots {
@@ -29,11 +29,11 @@ enum ConnectorShots {
 
     /// Where a shot stands.
     enum At: Equatable {
-        case shown, tested, testFailed, signingIn, signInRefused, changed
+        case shown, tested, testFailed, signingIn, signInRefused, changed, conflict
         case form(Step)
     }
 
-    static let stripe = "k1", mail = "k2", key = "not-a-real-key"
+    static let stripe = "k1", mail = "k2", mcp = "k5", key = "not-a-real-key"
 
     static var scenes: [Shots.Scene] {
         let scene = { (name: String, admin: Bool, open: ConfigureOpened?, at: At) in
@@ -50,6 +50,7 @@ enum ConnectorShots {
             scene("page-test-failed", true, .row(stripe), .testFailed),
             scene("page-member", false, .row(stripe), .shown),
             scene("page-lapsed", true, .row(mail), .shown),
+            scene("page-mcp", true, .row(mcp), .shown),
             scene("page-signing-in", true, .row(mail), .signingIn),
             scene("page-sign-in-refused", true, .row(mail), .signInRefused),
         ] + forms + [
@@ -60,6 +61,7 @@ enum ConnectorShots {
             scene("new-oauth-not-set-up", true, .adding("google-workspace"), .shown),
             scene("edit", true, .edit(stripe), .shown),
             scene("edit-changed", true, .edit(stripe), .changed),
+            scene("edit-conflict", true, .edit(stripe), .conflict),
             scene("oauth-app", true, .setup(.googleWorkspace), .shown),
             scene("oauth-app-set", true, .setup(.microsoft365), .shown),
             scene("oauth-app-filled", true, .setup(.googleWorkspace), .form(.filled)),
@@ -112,6 +114,10 @@ enum ConnectorShots {
         case .changed:
             connectors.form.draft?.hosts = "api.stripe.com, files.stripe.com"
             _ = await store.testConnector(stripe, personal: false)
+        case .conflict:
+            connectors.form.draft?.hosts = "api.stripe.com, files.stripe.com"
+            connectors.form.submit()
+            await connectors.form.sending?.value
         case let .form(step):
             await fill(connectors, step)
         }
@@ -191,6 +197,18 @@ struct ConnectorDesk: Transport {
             "config": ["allowed_hosts": ["api.linear.app"], "auth_header": "Authorization", "auth_scheme": ""], "credential_keys": ["token"],
             "tool_policies": [:] as [String: Any], "scopes": [] as [String],
         ],
+        [
+            "id": "k5", "slug": "linear-mcp", "name": "Linear MCP", "provider": "custom_mcp", "scope": "company", "status": "connected",
+            "config": [
+                "url": "https://mcp.linear.app/mcp",
+                "cached_tools": [
+                    ["name": "list_issues", "description": "Search issues in Linear", "read_only": true],
+                    ["name": "create_issue", "description": "Create a Linear issue", "read_only": false],
+                    ["name": "delete_comment", "description": "", "read_only": false],
+                ] as [[String: Any]],
+            ] as [String: Any],
+            "credential_keys": ["token"], "tool_policies": ["delete_*": "deny"], "scopes": [] as [String],
+        ],
     ] }
 
     static var own: [[String: Any]] { [[
@@ -265,6 +283,11 @@ struct ConnectorDesk: Transport {
             if failed { body["error"] = "api.stripe.com answered 401 Unauthorized. Check the key." }
             return Self.answer(body, seq: 2)
         case "POST /v1/connectors", "PUT /v1/connectors/k1":
+            if at == .conflict {
+                var moved = Self.refusal("conflict", "Connector 'stripe' was updated since it was read.")
+                moved.merge(["updated_by": "grace", "updated_by_name": "Grace Hopper", "updated_at": ConfigureDesk.at(-60)]) { _, new in new }
+                return Self.answer(moved, status: 409, seq: 2)
+            }
             return await saved(request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:])
         case "POST /v1/connectors/oauth:start":
             if at == .signInRefused { return Self.answer(Self.refusal("invalid_request", "Microsoft refused this server’s OAuth app. Check its client ID and secret."), status: 422, seq: 2) }

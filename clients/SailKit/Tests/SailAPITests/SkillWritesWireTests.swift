@@ -33,6 +33,16 @@ import Testing
         #expect(!change.isEmpty && SkillChange().isEmpty)
     }
 
+    @Test func aWriteNamesTheCopyItWasMadeOver() throws {
+        let basis = SkillBasis(version: 3, updatedAt: try instant("2026-11-12T10:00:00.001Z"))
+        let fields = #""expected_updated_at":"2026-11-12T10:00:00.001Z","expected_version":3"#
+        let change = SkillChange(content: "words", basis: basis)
+        let changed = try #require(try Endpoint<Skill>.changeSkill(skill, change, in: .company).request.body)
+        #expect(String(decoding: changed, as: UTF8.self) == #"{"content_md":"words",\#(fields)}"#)
+        let rolled = try #require(try Endpoint<Skill>.rollBackSkill(skill, to: 1, over: basis, in: .company).request.body)
+        #expect(String(decoding: rolled, as: UTF8.self) == "{\(fields)}")
+    }
+
     @Test func aChangedSkillIsAnsweredAtItsNewVersion() async throws {
         let change = SkillChange(name: "Release Checklist v2", content: "# Release Checklist\n\nVerify CI green and release notes before tagging.")
         let answer = try await client("skill-updated").send(try .changeSkill(skill, change, in: .company))
@@ -49,14 +59,14 @@ import Testing
     }
 
     @Test func aRollBackIsOnePastTheCurrentVersion() async throws {
-        let endpoint = Endpoint<Skill>.rollBackSkill(skill, to: 1, in: .company)
+        let endpoint = try Endpoint<Skill>.rollBackSkill(skill, to: 1, over: nil, in: .company)
         #expect(endpoint.request.route == "POST /v1/skills/\(skill)/versions/1:rollback" && endpoint.request.body == nil)
         let answer = try await client("skill-rolled-back").send(endpoint)
         #expect(answer.version == 3 && answer.content == "# Release Checklist\n\nVerify CI green before tagging.")
     }
 
     @Test func thePersonsOwnSkillsAreWrittenAtTheirOwnRoutes() async throws {
-        #expect(Endpoint<Skill>.rollBackSkill(mine, to: 1, in: .personal).request.route == "POST /v1/me/skills/\(mine)/versions/1:rollback")
+        #expect(try Endpoint<Skill>.rollBackSkill(mine, to: 1, over: nil, in: .personal).request.route == "POST /v1/me/skills/\(mine)/versions/1:rollback")
         #expect(Endpoint<NoContent>.deleteSkill(mine, in: .personal).request.route == "DELETE /v1/me/skills/\(mine)")
         #expect(Endpoint<SkillVersions>.skillVersions(mine, in: .personal).request.route == "GET /v1/me/skills/\(mine)/versions")
         let made = SkillMade(slug: "standup-notes", name: "Standup Notes", description: nil, content: "x", autoAttach: nil)

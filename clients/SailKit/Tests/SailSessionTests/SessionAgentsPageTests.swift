@@ -43,15 +43,6 @@ import Testing
         try Wire.frame("foundations-changed", id: event) { $0["object"] = ["kind": "routine", "id": id] }
     }
 
-    /// Waits until `count` reads wait out the floor (the stream's own waits sleep on the clock too).
-    private func floorsWaited(_ bench: Bench, _ count: Int) async -> Bool {
-        var seen = 0
-        while seen < count, let length = await bench.clock.sleeps.next() {
-            if length == SessionStore.agentsFloor { seen += 1 }
-        }
-        return seen == count
-    }
-
     private func runs(_ bench: Bench, _ routine: String) async throws {
         try await bench.asked(runsLine(routine)).answer(try Wire.answer("routine-runs-quiet", seq: 0))
         await bench.until { bench.store.routineRuns[routine]?.read.value != nil }
@@ -116,7 +107,7 @@ import Testing
     @Test func aPullEndsWhenItsReadLandsAndLeavesNoHold() async throws {
         let (bench, _, token) = try await page()
         let pull = Task { await bench.store.refreshAgents() }
-        #expect(await floorsWaited(bench, 2), "a pull is bounded by the floor")
+        #expect(await bench.floorsWaited(2), "a pull is bounded by the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
         let again = try await bench.asked(together: [agentsLine, routinesLine])
         again[routinesLine]?.answer(try Wire.answer("routines-with-triggers-and-spend", seq: 3))
@@ -136,7 +127,7 @@ import Testing
         try await runs(bench, deal)
         for event in 0 ..< 10 { stream.write(try changed("other-\(event)", at: 20 + event)) }
         await bench.until { bench.store.cursor == Cursor(29) }
-        #expect(await floorsWaited(bench, 2), "the lists wait out the floor")
+        #expect(await bench.floorsWaited(2), "the lists wait out the floor")
         #expect(bench.desk.asked.count == 0, "nothing is read before the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
         let reads = try await bench.asked(together: [agentsLine, routinesLine])
@@ -159,7 +150,7 @@ import Testing
         stream.write(try changed(chief, at: 30))
         await bench.until { bench.store.cursor == Cursor(30) }
         chiefRead.answer(try Wire.answer("routine-runs-quiet", seq: 0))
-        #expect(await floorsWaited(bench, 3), "heard while on its way: read again after the floor")
+        #expect(await bench.floorsWaited(3), "heard while on its way: read again after the floor")
         bench.store.hideRuns(of: chief, token: chiefs)
         #expect(bench.store.routineRuns[deal]?.read.value?.count == 2, "the page under it keeps its runs")
         #expect(bench.store.routineRuns[chief] == nil)
@@ -190,7 +181,7 @@ import Testing
         bench.store.pause(agent: deal)
         let pause = try await bench.asked("PUT /v1/routines/\(deal)")
         stream.write(try changed(deal, at: 60))
-        #expect(await floorsWaited(bench, 2), "the event's reads wait out the floor")
+        #expect(await bench.floorsWaited(2), "the event's reads wait out the floor")
         pause.answer(HTTPResponse(status: 200, headers: ["seq": "61"], body: Data(#"{"schema_version":1}"#.utf8)))
         try await bench.asked(agentsLine).answer(try Wire.answer("company-agents-harness-auth", seq: 61))
         await bench.until { bench.store.outcome(ofAgent: deal) == nil }
@@ -219,7 +210,7 @@ import Testing
     @Test func aSignInChangeWhileAReadWaitsOutTheFloorReadsAtOnce() async throws {
         let (bench, stream) = try await shown()
         stream.write(try changed("other", at: 70))
-        #expect(await floorsWaited(bench, 2), "the event's reads wait out the floor")
+        #expect(await bench.floorsWaited(2), "the event's reads wait out the floor")
         stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 71) { $0["object"] = ["harness": "codex", "signed_in": true] })
         _ = try await bench.asked(agentsLine)
     }

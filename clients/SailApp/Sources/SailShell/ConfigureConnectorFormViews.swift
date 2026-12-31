@@ -85,7 +85,12 @@ struct ConnectorFormView: View {
         let binding = Binding<ConnectorDraft>(get: { form.draft ?? draft }, set: { form.draft = $0 })
         FormPage(Self.title(draft, preset: form.preset), crumb: configure.crumb, parent: draft.editing.map { configure.editing($0.name) }, acts: acts, refusal: draft.refusal) {
             if let notice = draft.notice {
-                Kit.Banner(.warning, title: notice) {}.accessibilityIdentifier(ConnectorIDs.notice)
+                Kit.Banner(.warning, title: notice.words) {
+                    Kit.Button(ConnectorWords.useTheirs, size: .small, action: form.askUseTheirs)
+                        .disabled(!draft.usesTheirs)
+                        .accessibilityIdentifier(ConnectorIDs.useTheirs)
+                }
+                .accessibilityIdentifier(ConnectorIDs.notice)
             }
             if new, let description = form.preset?.description { ConnectorFormLead(words: description) }
             Kit.FormSection {

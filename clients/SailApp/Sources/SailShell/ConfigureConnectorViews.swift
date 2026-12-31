@@ -11,7 +11,7 @@ package enum ConnectorIDs {
     package static let facts = "configure.connector.facts", tested = "configure.connector.tested", refusal = "configure.connector.refusal"
     package static let needsYou = "configure.connector.needsYou", signIn = "configure.connector.signIn", signInCancel = "configure.connector.signIn.cancel"
     package static let signInRefusal = "configure.connector.signIn.refusal", setUp = "configure.connector.setUp"
-    package static let whose = "configure.connector.whose", channel = "configure.connector.channel", notice = "configure.connector.notice"
+    package static let whose = "configure.connector.whose", channel = "configure.connector.channel", notice = "configure.connector.notice", useTheirs = "configure.connector.theirs"
     package static let name = "configure.connector.name", address = "configure.connector.address", hosts = "configure.connector.hosts"
     package static let header = "configure.connector.header", scheme = "configure.connector.scheme", key = "configure.connector.key"
     package static let clientID = "configure.oauthApp.clientID", secret = "configure.oauthApp.secret", redirect = "configure.oauthApp.redirect"
@@ -109,7 +109,7 @@ struct ConnectorPageView: View {
                 } else {
                     PageSection(ConnectorWords.whatAgentsMay) {
                         ForEach(page.tools) { row in
-                            PageLine(title: row.title, failed: row.refusal) {
+                            PageLine(title: row.title, detail: row.detail, failed: row.refusal) {
                                 ToolPolicyPick(row: row, manages: page.manages, off: connectors.writing && !row.busy, opened: connectors.picks) { connectors.pick(row.id, to: $0) }
                             }
                         }

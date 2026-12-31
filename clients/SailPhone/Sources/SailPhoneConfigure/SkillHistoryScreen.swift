@@ -108,6 +108,8 @@ struct SkillVersionScreen: View {
     let launch: SkillLaunch
     @State private var holds: ConfigureHolds
     @State private var asks = false
+    /// The skill as it stood when the roll back was asked: what the roll back is written over.
+    @State private var basis: SkillBasis?
     @State private var launched = false
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
@@ -139,7 +141,7 @@ struct SkillVersionScreen: View {
                     }
                 }
                 .confirmationDialog(page?.ask ?? "", isPresented: $asks, titleVisibility: .visible) {
-                    Button(SkillFormWords.rollBack) { if let key, store.skillWrites[key]?.underWay != true { store.write(.rollBack(version), skill: key) } }
+                    Button(SkillFormWords.rollBack) { if let key, store.skillWrites[key]?.underWay != true { store.write(.rollBack(version, over: basis), skill: key) } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text(page?.note ?? "")
@@ -151,6 +153,7 @@ struct SkillVersionScreen: View {
                     if offered, launch.rollsBack, !launched { (launched, asks) = (true, true) }
                 }
                 .onChange(of: write) { _, write in landed(write) }
+                .onChange(of: asks) { _, asked in if asked { basis = held.map(SkillBasis.init) } }
                 .haptic(.refused, trigger: Self.refused(write)) { _, refused in refused }
         }
         .background(Color(look.ground).ignoresSafeArea())
@@ -199,7 +202,7 @@ struct SkillVersionScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MarkdownGap.block) {
                 if case let .failed(error)? = write?.outcome, case .rollBack = write?.kind {
-                    PageLine(words: SkillFormWords.refusal(error), error: true).accessibilityIdentifier("skill-roll-back-refused")
+                    PageLine(words: SkillFormWords.refusal(error, to: Myself(session.store, standing: standing())), error: true).accessibilityIdentifier("skill-roll-back-refused")
                 }
                 Group {
                     if let page {

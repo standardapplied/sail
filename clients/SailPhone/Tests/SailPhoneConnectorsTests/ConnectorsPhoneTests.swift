@@ -65,6 +65,29 @@ private final class Provider: WebSignInPresenter {
         #expect(ConnectorEditScreen.Mode.new(.httpAPI, preset: "github", home: "c").place == .addConnector("github", channel: "c"))
     }
 
+    /// Use theirs waits for a save on its way, and takes the connector as they left it once it may be pressed.
+    @Test func useTheirsWaitsForASaveOnItsWayAndTakesTheirs() throws {
+        let stripe = try #require(DemoConnectors.connectors.first { $0.slug == "stripe" })
+        func written(at seconds: TimeInterval, name: String) -> Connector {
+            Connector(
+                id: stripe.id, slug: stripe.slug, name: name, provider: stripe.provider, scope: stripe.scope, status: stripe.status, config: stripe.config,
+                credentialKeys: stripe.credentialKeys, updatedAt: Date(timeIntervalSince1970: seconds), updatedBy: "ada"
+            )
+        }
+        var draft = ConnectorDraft(editing: written(at: 0, name: "Stripe"), standing: AgentsStanding(admin: true, writes: true))
+        draft.name = "Mine"
+        #expect(!draft.usesTheirs)
+        draft.arrived(written(at: 60, name: "Theirs"))
+        #expect(draft.usesTheirs)
+        let sent = draft.save(replacing: draft.notice)
+        #expect(sent != nil && draft.notice != nil && !draft.usesTheirs)
+        draft.useTheirs()
+        #expect(draft.name == "Mine", "what is on its way is not let go under it")
+        draft.unsent()
+        draft.useTheirs()
+        #expect(draft.name == "Theirs" && draft.notice == nil && !draft.changed)
+    }
+
     /// Sign in again on the demo's server: the sign-in's page ends with its callback, and the connector it signed in to is held.
     @Test func signInAgainIsCarriedToItsEnd() async throws {
         let session = await started()
@@ -110,6 +133,9 @@ private final class Provider: WebSignInPresenter {
         let drawsMasked = well.shown == shown.masked && !well.shown.contains(shown.token), copiesWhole = well.value == shown.token
         #expect(drawsMasked, "the sheet draws the token masked")
         #expect(copiesWhole && well.secret, "and its Copy takes it whole")
+        let command = try #require(RunnerTokenSheet(token: shown, done: {}).commandWell)
+        let masked = command.shown == shown.maskedCommand && !command.shown.contains(shown.token), whole = command.value == shown.command
+        #expect(masked && whole && command.secret, "the server's command is drawn with the token masked, and copied whole")
         let again = draft.enroll()
         #expect(again == nil, "no second enrolment, so no second showing")
         holds.disappear()

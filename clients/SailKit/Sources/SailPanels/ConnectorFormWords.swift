@@ -55,6 +55,8 @@ public enum ConnectorWords {
     public static let tokenUse = "On that machine, connect it with sail runner connect, giving it this address and this token."
     public static let tokenUseNoAddress = "On that machine, connect it with sail runner connect, giving it this token."
     public static let token = "Token", connectAddress = "Address", done = "Done"
+    public static let command = "Command", commandShownOnce = "Copy the command now. Sail shows it once."
+    public static let commandUse = "Run it on that machine to connect it."
     public static let enrolled = "Machine enrolled"
     /// Leaving the page that shows a machine's token before Done: it is shown once, so it is asked first.
     public static let tokenLeave = FormLeaving(
@@ -62,13 +64,17 @@ public enum ConnectorWords {
         leave: "Leave", stay: "Stay"
     )
 
-    /// Someone else changed what the person changed too, as a skill's and an agent's say it: "ada changed this connector."; "Someone
-    /// changed this connector." where the server names nobody.
-    public static func changedBy(_ who: String?) -> String {
-        (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this connector."
+    public static let changedElsewhere = "You changed this connector on another device."
+
+    /// Someone else wrote the connector, as a skill's and an agent's say it: "ada changed this connector."; "Someone changed this
+    /// connector." where the server names nobody; the person's own write (`mine`), as made on another device.
+    public static func changedBy(_ who: String?, mine: Bool = false) -> String {
+        if mine { return changedElsewhere }
+        return (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this connector."
     }
 
     public static let replaceAsk = "Replace their change?", replace = "Replace"
+    public static let useTheirs = SkillFormWords.useTheirs, useTheirsNote = "Your changes to this connector go."
     public static let replaceSaid = "What you chose is saved over what they changed."
     public static let testFailed = "The test failed."
     public static let enterAddress = "Enter the address"
@@ -93,9 +99,11 @@ public enum ConnectorWords {
         return tools == 1 ? "It works. 1 tool found." : "It works. \(tools.formatted()) tools found."
     }
 
-    /// The server's words for a write that did not take.
-    public static func refusal(_ error: SailError) -> String {
-        ChatWords.refusal(error) ?? error.description
+    /// The server's words for a write that did not take; for one someone else's write got ahead of, who, or that it was the person's
+    /// own (`me`).
+    public static func refusal(_ error: SailError, to me: Myself = Myself()) -> String {
+        if let moved = error.moved { return changedBy(moved.updatedByName ?? moved.updatedBy, mine: me.wrote(moved.updatedBy)) }
+        return ChatWords.refusal(error) ?? error.description
     }
 
     /// Who may set up the OAuth app of a provider that is not set up: an admin, on its page; anyone else, by asking one.

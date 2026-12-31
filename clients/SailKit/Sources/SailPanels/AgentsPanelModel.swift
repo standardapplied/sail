@@ -122,11 +122,14 @@ public struct AgentsStanding: Equatable, Sendable {
     public var writes: Bool
     /// Why the sign-in's capabilities could not be read: nothing is offered, and the page says why.
     public var unread: String?
+    /// The person's handle, which the server names them by in some of what they wrote (``Myself``); nil where the sign-in gives none.
+    public var handle: String?
 
-    public init(admin: Bool, writes: Bool, unread: String? = nil) {
+    public init(admin: Bool, writes: Bool, unread: String? = nil, handle: String? = nil) {
         self.admin = admin
         self.writes = writes
         self.unread = unread
+        self.handle = handle
     }
 
     /// Of `whoami`: nothing it does not name; a person not read yet may do nothing.
@@ -134,6 +137,7 @@ public struct AgentsStanding: Equatable, Sendable {
         let capabilities = whoami?.capabilities ?? []
         admin = capabilities.contains(.known(.admin))
         writes = capabilities.contains(.known(.write))
+        handle = whoami?.fde
     }
 
     /// Of a sign-in whose capabilities could not be read, saying why in `words`.

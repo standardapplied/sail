@@ -65,6 +65,7 @@ package final class ConnectorFormModel: ConfigureForm {
         if page.state != reads { reads = page.state }
         guard let connector = page.connector else { return }
         var fresh = draft ?? ConnectorDraft(editing: connector, standing: standing())
+        fresh.me = Myself(store, standing: standing())
         fresh.arrived(connector)
         if fresh != draft { draft = fresh }
     }
@@ -82,20 +83,32 @@ package final class ConnectorFormModel: ConfigureForm {
         if case let .edit(id)? = place { .row(id) } else { nil }
     }
 
-    /// Save: sent as the form says it; past someone else's change to what the person changed too, asked first.
+    /// Save: sent as the form says it; past someone else's change it is asked first, and sent only where their change still stands as
+    /// it was asked over: one that moved meanwhile is asked again.
     package func submit() {
         guard let draft, draft.saves else { return }
-        guard let notice = draft.notice else { return send(replacing: false) }
+        guard let notice = draft.notice else { return send(replacing: nil) }
         let mine = hold.mine()
-        let ask = ConfigureAsk(title: ConnectorWords.replaceAsk, body: notice + " " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)
+        let ask = ConfigureAsk(title: ConnectorWords.replaceAsk, body: notice.words + " " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)
         asks(ask) { [weak self] confirmed in
             guard confirmed, let self, mine() else { return }
-            send(replacing: true)
+            if self.draft?.notice == notice { send(replacing: notice) } else { submit() }
         }
     }
 
-    private func send(replacing: Bool) {
-        guard var asked = draft, let store, let place, let write = asked.save(replacing: replacing) else { return }
+    /// Use theirs: asked first, then the form holds the connector as it was last read, what was typed gone.
+    package func askUseTheirs() {
+        guard let draft, draft.usesTheirs else { return }
+        let mine = hold.mine()
+        let ask = ConfigureAsk(title: ConnectorWords.useTheirs + "?", body: ConnectorWords.useTheirsNote, confirm: ConnectorWords.useTheirs, weight: .discards)
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine() else { return }
+            self.draft?.useTheirs()
+        }
+    }
+
+    private func send(replacing notice: ConnectorNotice?) {
+        guard var asked = draft, let store, let place, let write = asked.save(replacing: notice) else { return }
         draft = asked
         let mine = hold.mine()
         sending = Task { [weak self] in
@@ -107,7 +120,7 @@ package final class ConnectorFormModel: ConfigureForm {
             guard let self, mine() else { return }
             switch answer {
             case let .success(connector)?:
-                draft?.saved()
+                draft?.saved(connector)
                 goes(place, .row(connector.id))
             case let .failure(error)?: draft?.refused(error)
             case nil: draft?.unsent()

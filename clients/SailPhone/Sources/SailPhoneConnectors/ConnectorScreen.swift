@@ -66,7 +66,8 @@ struct ConnectorScreen: View {
         let names = Dictionary((store.me?.channels ?? []).map { (channel: Channel) in (channel.id, channel.name) }, uniquingKeysWith: { first, _ in first })
         let foundations = store.foundations
         return ConnectorPageModel(
-            id, read: foundations.connectors, personal: foundations.personalConnectors, standing: standing(), channelNames: names, policyWrite: policyWrite, test: test
+            id, read: foundations.connectors, personal: foundations.personalConnectors, standing: standing(), channelNames: names, policyWrite: policyWrite, test: test,
+            me: Myself(store, standing: standing())
         )
     }
 
@@ -159,7 +160,7 @@ struct ConnectorScreen: View {
     }
 
     @ViewBuilder private func toolRow(_ row: ConnectorPageModel.ToolRow, manages: Bool, writing: Bool) -> some View {
-        let label = TouchCardRow(row.title, value: row.busy ? nil : row.said, opens: manages) {
+        let label = TouchCardRow(row.title, detail: row.detail, value: row.busy ? nil : row.said, opens: manages) {
             EmptyView()
         }
         if manages {
@@ -244,7 +245,7 @@ struct ConnectorScreen: View {
             let answer = await session.store.changeConnector(id, change, personal: connector.personal)
             switch answer {
             case let .failure(error)?:
-                policyWrite?.refusal = ConnectorWords.refusal(error)
+                policyWrite?.refusal = ConnectorWords.refusal(error, to: Myself(session.store, standing: standing()))
                 Haptic.play(.refused)
             case .success?, nil:
                 policyWrite = nil

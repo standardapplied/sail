@@ -222,7 +222,7 @@ import Testing
         editor.name = "Release Notes v2"
         editor.submit()
         let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
-        #expect(try Rig.body(sent) == ["name": "Release Notes v2"] && editor.busy)
+        #expect(try Rig.body(sent) == ["name": "Release Notes v2", "expected_version": 1, "expected_updated_at": "2026-11-11T09:00:00.656Z"] && editor.busy)
         sent.answer(try Rig.answer("skill-updated") { $0["name"] = "Release Notes v2" })
         await rig.bench.until { !rig.saved.isEmpty }
         #expect(rig.saved == [id] && rig.configure.opened == .row(id) && editor.form == nil && rig.bench.pages.skill?.name == "Release Notes v2")
@@ -258,10 +258,26 @@ import Testing
         try #require(rig.answers.count == 3)
         rig.answers[2](true)
         let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
-        #expect(try Rig.body(sent) == ["content_md": "# Release Notes\n\nMine."] && editor.busy)
+        #expect(try Rig.body(sent) == ["content_md": "# Release Notes\n\nMine.", "expected_version": 3, "expected_updated_at": "2026-11-12T10:00:01.500Z"] && editor.busy)
         sent.answer(try Rig.answer("skill-updated") { $0.merge(["content_md": "# Release Notes\n\nMine.", "version": 4, "updated_at": "2026-11-12T10:00:02.000Z"]) { $1 } })
         await rig.bench.until { !rig.saved.isEmpty }
         #expect(rig.bench.pages.skill?.content == "# Release Notes\n\nMine." && rig.configure.opened == .row(id))
+    }
+
+    /// Their change is read while the save is on its way, before the server refuses the save for it: the save did not take, so the
+    /// form stays with every word typed, and says who wrote.
+    @Test func aSaveRefusedAfterTheirChangeWasReadKeepsTheFormAndItsWords() async throws {
+        let rig = try await Rig(), editor = rig.editor, id = Self.company
+        rig.configure.open(.edit(id))
+        editor.text = "# Release Notes\n\nMine."
+        editor.submit()
+        let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
+        try await rig.reread(Self.theirs("# Release Notes\n\nTheirs."))
+        await rig.bench.until { rig.store.skill(SkillKey(.company, id: id))?.version == 2 }
+        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        await rig.bench.until { !editor.busy }
+        #expect(rig.saved.isEmpty && rig.configure.opened == .edit(id) && editor.text == "# Release Notes\n\nMine." && editor.leaving == .unsaved)
+        #expect(editor.form?.notice?.words == "Grace Hopper changed this skill." && rig.store.skillWrites.isEmpty)
     }
 
     /// Use theirs is asked first; confirmed, the person's changes go for the skill as it now is, nothing is left to lose, and the
@@ -463,6 +479,23 @@ import Testing
         #expect(member.skills.version?.page?.rollsBack == false)
         member.skills.askRollBack()
         #expect(member.asked.isEmpty && member.store.skillWrites.isEmpty)
+    }
+
+    /// A roll back refused for someone else's write says who on the version's page, rolls nothing back, and may be asked again.
+    @Test func aRollBackSomeoneElseGotAheadOfSaysWhoAndRollsNothingBack() async throws {
+        let rig = try await Rig { $0.merging(["version": 2, "updated_at": "2026-11-11T12:00:00.657Z"]) { $1 } }, skills = rig.skills, id = Self.company
+        rig.configure.open(.row(id))
+        try await rig.bench.answer("GET /v1/skills/\(id)/versions", "skill-versions")
+        await rig.bench.until { skills.acts?.history.state == .listed }
+        skills.open(version: 1)
+        let text = rig.bench.pages.skill?.content
+        skills.askRollBack()
+        let sent = try await rig.bench.asked("POST /v1/skills/\(id)/versions/1:rollback")
+        #expect(try Rig.body(sent) == ["expected_version": 2, "expected_updated_at": "2026-11-11T12:00:00.657Z"])
+        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        await rig.bench.until { skills.version?.rolling == false }
+        #expect(skills.version?.refusal == "Ada Lovelace changed this skill." && skills.version?.number == 1 && rig.store.skillWrites.isEmpty)
+        #expect(rig.bench.pages.skill?.content == text && skills.version?.waits == false)
     }
 
     /// A company skill not every channel takes lists the person's channels it is attached to and offers the others; attached, the

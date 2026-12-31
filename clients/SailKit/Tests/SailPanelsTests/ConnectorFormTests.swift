@@ -58,7 +58,7 @@ private func mcpConnector() throws -> Connector {
         draft.unsent()
         #expect(draft.step == .editing && draft.key == " rk_test_1 ", "a save that could not go keeps what was typed")
         _ = draft.save()
-        draft.saved()
+        draft.saved(try mcpConnector())
         #expect(draft.step == .editing && draft.key.isEmpty, "the key is forgotten once sent")
         let masked = [String(describing: draft), String(reflecting: draft), String(describing: Mirror(reflecting: draft).children.map(\.value))]
         draft.key = "typed-secret"
@@ -67,7 +67,7 @@ private func mcpConnector() throws -> Connector {
         #expect(!leaked, "the form never describes its key")
         _ = draft.save()
         draft.key = "typed-meanwhile"
-        draft.saved()
+        draft.saved(try mcpConnector())
         #expect(draft.key == "typed-meanwhile", "a key typed while a save went stays, to be sent next")
     }
 
@@ -113,12 +113,11 @@ private func mcpConnector() throws -> Connector {
         #expect(!draft.changed && !draft.saves && !draft.holdsUnsaved)
         draft.name = "Linear Issues MCP"
         let renamed = draft.save()
-        #expect(renamed == .change(connector.id, ConnectorChange(name: "Linear Issues MCP"), personal: false))
-        draft.saved()
+        #expect(renamed == .change(connector.id, ConnectorChange(name: "Linear Issues MCP", expectedUpdatedAt: connector.updatedAt), personal: false))
         var keyed = ConnectorDraft(editing: connector, standing: admin)
         keyed.key = "new-key"
         let rekeyed = keyed.save()
-        #expect(rekeyed == .change(connector.id, ConnectorChange(credentials: ["token": "new-key"]), personal: false))
+        #expect(rekeyed == .change(connector.id, ConnectorChange(credentials: ["token": "new-key"], expectedUpdatedAt: connector.updatedAt), personal: false))
         var moved = ConnectorDraft(editing: connector, standing: admin)
         moved.address = "https://mcp.linear.app/v2"
         guard case let .change(_, change, _)? = moved.save() else { Issue.record("not a change"); return }
@@ -136,11 +135,11 @@ private func mcpConnector() throws -> Connector {
         var draft = ConnectorDraft(editing: renamed, standing: admin)
         draft.key = "k"
         let sent = draft.save()
-        #expect(sent == .change(held.id, ConnectorChange(credentials: ["api_key": "k"]), personal: false))
+        #expect(sent == .change(held.id, ConnectorChange(credentials: ["api_key": "k"], expectedUpdatedAt: held.updatedAt), personal: false))
     }
 
-    /// Someone else's change read while the form is open: what the person did not touch takes it; what they both changed is said, and
-    /// a save asks before replacing it.
+    /// Someone else's change read while the form holds one: what the person did not touch takes it, who wrote it is said, and a save
+    /// asks before going over it.
     @Test func someoneElsesChangeIsTakenOrSaidBeforeItIsReplaced() throws {
         let held = try mcpConnector()
         func changed(name: String, url: String) -> Connector {
@@ -153,22 +152,206 @@ private func mcpConnector() throws -> Connector {
         var draft = ConnectorDraft(editing: held, standing: admin)
         draft.name = "Mine"
         draft.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
-        #expect(draft.notice == nil && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
-        let sent = draft.save()
-        #expect(sent == .change(held.id, ConnectorChange(name: "Mine"), personal: false), "their address is not sent back")
-        draft.saved()
+        #expect(draft.notice?.words == "bob changed this connector." && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
+        let sent = draft.save(replacing: draft.notice)
+        #expect(sent == .change(held.id, ConnectorChange(name: "Mine", expectedUpdatedAt: Date(timeIntervalSince1970: 2_000_000_000)), personal: false), "their address is not sent back")
+        draft.saved(changed(name: "Mine", url: "https://theirs.example/sse"))
+        #expect(draft.notice == nil && !draft.changed, "saved over theirs, there is nothing to replace")
         var clash = ConnectorDraft(editing: held, standing: admin)
         clash.address = "https://mine.example/sse"
         clash.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
-        #expect(clash.notice == "bob changed this connector." && clash.address == "https://mine.example/sse")
+        #expect(clash.notice?.words == "bob changed this connector." && clash.address == "https://mine.example/sse")
         let held0 = clash.save()
         #expect(held0 == nil, "not without the person's word")
-        let replaced = clash.save(replacing: true)
+        let replaced = clash.save(replacing: clash.notice)
         guard case let .change(_, change, _)? = replaced else { Issue.record("not sent"); return }
-        #expect(change.config?.url == "https://mine.example/sse" && clash.notice == nil)
+        #expect(change.config?.url == "https://mine.example/sse")
+        var agreed = ConnectorDraft(editing: held, standing: admin)
+        agreed.address = "https://theirs.example/sse"
+        agreed.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(agreed.notice == nil && !agreed.changed, "the same change on both sides leaves nothing to save")
         var same = ConnectorDraft(editing: held, standing: admin)
         same.arrived(held)
         #expect(same.notice == nil && !same.changed, "the same read changes nothing")
+    }
+
+    /// A save refused for someone else's write (the recorded `409`): who is said, the typed words stay, a save asks first, and Use
+    /// theirs takes the connector as read since, whole.
+    @Test func aSaveRefusedForTheirWriteSaysWhoAndKeepsWhatWasTyped() async throws {
+        let held = try mcpConnector()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.key = "typed"
+        _ = draft.save()
+        draft.refused(try await recordedConflict())
+        #expect(draft.notice?.words == "Ada Lovelace changed this connector." && draft.refusal == nil && draft.step == .editing)
+        #expect(draft.name == "Mine" && draft.key == "typed" && draft.save() == nil, "kept, and not replaced without the person's word")
+        let fresh = Connector(
+            id: held.id, slug: held.slug, name: "Theirs", provider: held.provider, scope: held.scope, status: held.status, config: held.config,
+            credentialKeys: held.credentialKeys, updatedAt: Date(timeIntervalSince1970: 2_000_000_000), updatedBy: "ada"
+        )
+        draft.arrived(fresh)
+        #expect(draft.notice?.words == "Ada Lovelace changed this connector." && draft.name == "Mine", "named as the refusal named them")
+        var theirs = draft
+        theirs.useTheirs()
+        #expect(theirs.name == "Theirs" && theirs.key.isEmpty && theirs.notice == nil && !theirs.changed)
+        guard case let .change(_, change, _)? = draft.save(replacing: draft.notice) else { Issue.record("not sent"); return }
+        #expect(change.name == "Mine" && change.expectedUpdatedAt == fresh.updatedAt)
+    }
+
+    /// `held` as someone else left it `later` seconds on: at `url`, its key maybe another one, which nothing read says.
+    private func theirs(_ held: Connector, later: TimeInterval = 60, url: String? = nil, by: String = "bob") -> Connector {
+        var config = held.config
+        if let url { config.url = url }
+        return Connector(
+            id: held.id, slug: held.slug, name: held.name, provider: held.provider, scope: held.scope, status: held.status, config: config,
+            credentialKeys: held.credentialKeys, updatedAt: held.updatedAt?.addingTimeInterval(later), updatedBy: by
+        )
+    }
+
+    /// A key typed is a change too: their write told while one is typed is said, though nothing read says what they changed, and a
+    /// key is never sent to an address the person was not told of.
+    @Test func theirWriteWhileAKeyIsTypedIsSaidBeforeTheKeyGoes() throws {
+        let held = try mcpConnector()
+        var rotated = ConnectorDraft(editing: held, standing: admin)
+        rotated.key = "typed"
+        rotated.arrived(theirs(held))
+        #expect(rotated.notice != nil && rotated.key == "typed" && rotated.save() == nil, "their key is not replaced unsaid")
+        var moved = ConnectorDraft(editing: held, standing: admin)
+        moved.key = "typed"
+        moved.arrived(theirs(held, url: "https://theirs.example/sse"))
+        #expect(moved.notice != nil && moved.address == "https://theirs.example/sse" && moved.save() == nil, "not sent to their address unsaid")
+        var clean = ConnectorDraft(editing: held, standing: admin)
+        clean.arrived(theirs(held, url: "https://theirs.example/sse"))
+        #expect(clean.notice == nil && !clean.changed && clean.address == "https://theirs.example/sse", "a form with nothing typed takes theirs")
+    }
+
+    /// A save refused for a write not read yet: Replace at once goes over the write the refusal told of, a key with the address it was
+    /// typed under; there is nothing of theirs to use until it is read; and once read it is the same change, asked over already.
+    @Test func untilTheirsIsReadReplaceGoesOverWhatTheRefusalToldOfAndUseTheirsWaits() throws {
+        let held = try mcpConnector(), fresh = theirs(held, url: "https://theirs.example/sse", by: "ada")
+        let at = try #require(fresh.updatedAt)
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.key = "typed"
+        _ = draft.save()
+        draft.refused(Self.conflict(RowMoved(updatedBy: "ada", updatedByName: "Ada Lovelace", updatedAt: at)))
+        let told = try #require(draft.notice)
+        #expect(!draft.usesTheirs)
+        draft.useTheirs()
+        #expect(draft.key == "typed" && draft.notice == told, "the copy held is not theirs")
+        var now = draft
+        let sent = now.save(replacing: told)
+        let blind = ConnectorChange(config: held.config, credentials: ["token": "typed"], expectedUpdatedAt: at)
+        #expect(sent == .change(held.id, blind, personal: false), "never sent to an address the person has not seen")
+        draft.arrived(fresh)
+        #expect(draft.notice == told && draft.usesTheirs && draft.address == "https://theirs.example/sse")
+        let seen = draft.save(replacing: told)
+        #expect(seen == .change(held.id, ConnectorChange(credentials: ["token": "typed"], expectedUpdatedAt: at), personal: false))
+    }
+
+    /// Replace says yes to one change: another read since is not it, and nothing is sent.
+    @Test func replaceGoesOverOnlyTheChangeItWasAskedOver() throws {
+        let held = try mcpConnector()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.arrived(theirs(held, by: "ada"))
+        let asked = try #require(draft.notice)
+        draft.arrived(theirs(held, later: 120))
+        #expect(draft.save(replacing: asked) == nil && draft.step == .editing && draft.notice?.words == "bob changed this connector.")
+        #expect(draft.save(replacing: draft.notice) != nil)
+        draft.unsent()
+        #expect(draft.notice != nil, "a save that could not go is asked again")
+    }
+
+    /// A read landing while a save is on its way may be of that save: it waits for the answer, and is said only where the save did
+    /// not take.
+    @Test func whatIsReadWhileASaveIsOnItsWayWaitsForItsAnswer() throws {
+        let held = try mcpConnector(), fresh = theirs(held)
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        _ = draft.save()
+        draft.arrived(fresh)
+        #expect(draft.notice == nil && draft.editing == held)
+        var refused = draft
+        refused.refused(Self.conflict(RowMoved(updatedBy: "bob", updatedAt: try #require(fresh.updatedAt))))
+        #expect(refused.notice?.words == "bob changed this connector." && refused.editing == fresh && refused.usesTheirs && refused.name == "Mine")
+        draft.saved(theirs(held, later: 120))
+        #expect(draft.notice == nil && draft.editing?.updatedAt == held.updatedAt?.addingTimeInterval(120))
+    }
+
+    private static func conflict(_ moved: RowMoved) -> SailError {
+        .refused(Refusal(code: .known(.conflict), message: "Updated since.", moved: moved))
+    }
+
+    /// The person's own write from another device is told as theirs, read or refused for (the recorded `409`, by Ada).
+    @Test func thePersonsOwnWriteFromAnotherDeviceIsToldAsTheirs() async throws {
+        let held = try mcpConnector(), conflict = try await recordedConflict()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.me = Myself(id: "fde_00000000000000000000000000000001", handle: "ada")
+        draft.name = "Mine"
+        var read = draft
+        read.arrived(theirs(held, by: "ada"))
+        #expect(read.notice?.words == "You changed this connector on another device.")
+        _ = draft.save()
+        draft.refused(conflict)
+        #expect(draft.notice?.words == "You changed this connector on another device." && draft.notice?.mine == true)
+        #expect(ConnectorWords.refusal(conflict, to: draft.me) == ConnectorWords.changedElsewhere && ConnectorWords.refusal(conflict) == "Ada Lovelace changed this connector.")
+    }
+
+    /// A `409` that gives no name says the handle it names them by, as a read of the connector does: the same change, asked over once.
+    @Test func aRefusalWithNoNameSaysTheHandle() throws {
+        let held = try mcpConnector(), fresh = theirs(held)
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        _ = draft.save()
+        let conflict = Self.conflict(RowMoved(updatedBy: "bob", updatedAt: try #require(fresh.updatedAt)))
+        draft.refused(conflict)
+        let told = draft.notice
+        #expect(told?.words == "bob changed this connector." && ConnectorWords.refusal(conflict) == told?.words)
+        draft.arrived(fresh)
+        #expect(draft.notice == told)
+    }
+
+    /// The recorded `409` of a connector's save.
+    private func recordedConflict() async throws -> SailError {
+        let client = SailClient(transport: RecordedServer([try Exchange("refusal-connector-conflict", in: "wire-next")]), token: "tok")
+        do throws(SailError) {
+            _ = try await client.send(try .changeConnector("00000000-0000-7000-8000-000000000225", ConnectorChange(name: "Stale Name"), personal: false))
+        } catch {
+            return error
+        }
+        throw GoldenError(reason: "the recorded conflict was answered")
+    }
+
+    /// A read from before the person's own write, landing after it, is no one's change.
+    @Test func anEarlierCopyLandingLateIsIgnored() throws {
+        let held = try mcpConnector()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.arrived(theirs(held, later: -60, url: "https://old.example/sse"))
+        #expect(draft.notice == nil && draft.address == held.config.url && draft.editing?.updatedAt == held.updatedAt)
+    }
+
+    /// The tools a test found go back with a change of the header, leave with a change of address, and are no one's change.
+    @Test func theToolsATestFoundGoBackAsReadAndAreNobodysChange() throws {
+        let tested = try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next").connector
+        var draft = ConnectorDraft(editing: tested, standing: admin)
+        #expect(!draft.changed)
+        draft.header = "X-Key"
+        let found = Connector(
+            id: tested.id, slug: tested.slug, name: tested.name, provider: tested.provider, scope: tested.scope, status: tested.status,
+            config: ConnectorConfig(url: tested.config.url, authHeader: "Authorization", authScheme: "Bearer"), credentialKeys: tested.credentialKeys,
+            updatedAt: tested.updatedAt
+        )
+        var retested = draft
+        retested.arrived(found)
+        #expect(retested.notice == nil, "a test's tools are not someone's change")
+        guard case let .change(_, kept, _)? = draft.save() else { Issue.record("not sent"); return }
+        #expect(kept.config?.cachedTools == tested.config.cachedTools)
+        var moved = ConnectorDraft(editing: tested, standing: admin)
+        moved.address = "https://other.example/mcp"
+        guard case let .change(_, change, _)? = moved.save() else { Issue.record("not sent"); return }
+        #expect(change.config?.url == "https://other.example/mcp" && change.config?.cachedTools == nil)
     }
 
     @Test func anOAuthConnectorIsEditedByItsNameAlone() throws {
@@ -177,7 +360,7 @@ private func mcpConnector() throws -> Connector {
         #expect(draft.fields == [.name] && draft.valid)
         draft.name = "Google"
         let renamed = draft.save()
-        #expect(renamed == .change(google.id, ConnectorChange(name: "Google"), personal: false))
+        #expect(renamed == .change(google.id, ConnectorChange(name: "Google", expectedUpdatedAt: google.updatedAt), personal: false))
     }
 
     /// A refusal lands on the field it names, by its last part; one naming no field of the form, or none, is said under it.

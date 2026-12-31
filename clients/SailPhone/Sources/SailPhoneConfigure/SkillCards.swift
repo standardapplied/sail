@@ -52,7 +52,9 @@ struct SkillCards: View {
         if let notice = form.notice {
             TouchNotice(notice.words) {
                 NoticeAction(SkillFormWords.seeTheirs, action: see).accessibilityIdentifier("skill-see-theirs")
-                NoticeAction(SkillFormWords.useTheirs, quiet: true, action: useTheirs).accessibilityIdentifier("skill-use-theirs")
+                NoticeAction(SkillFormWords.useTheirs, quiet: true, action: useTheirs)
+                    .disabled(form.step == .saving)
+                    .accessibilityIdentifier("skill-use-theirs")
             }
             .padding(.top, Look.Space.s)
             .accessibilityIdentifier("skill-notice")

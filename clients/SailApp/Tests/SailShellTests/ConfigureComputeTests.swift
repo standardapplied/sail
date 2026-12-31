@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import SailAPI
-import SailControls
+@testable import SailControls
 import SailDesign
 import SailKitTestSupport
 import SailLook
@@ -157,7 +157,7 @@ import Testing
         sent.answer(try Wire.answer("runner-enrolled-cloud", seq: 2))
         await form.sending?.value
         let token = try #require(form.token)
-        let shown = token.name == "hetzner-eu-2" && token.connectURL == "wss://sail.example.com/v1/runner/connect" && !token.token.isEmpty
+        let shown = token.name == "hetzner-eu-2" && token.connectURL == "wss://sail.example.com/v1/runner/connect" && !token.token.isEmpty && token.command?.contains(token.token) == true
         #expect(shown && !form.busy && form.draft.name.isEmpty)
         #expect(bench.store.foundations.runners?.value?.contains { $0.id == token.id } == true, "the machine is listed as the store hears of it")
         #expect(bench.lines.filter { $0 == "POST /v1/runners/enroll" }.count == 1, "sent once")
@@ -168,6 +168,18 @@ import Testing
         form.done()
         #expect(configure.opened == nil && form.token == nil && asked.count == 1, "Done: the token is let go, and the list shows")
         #expect(bench.pages.shown?.open == nil)
+    }
+
+    /// The page of a machine just enrolled draws the server's command with the token masked, and its Copy takes it whole.
+    @Test func theCommandIsDrawnWithItsTokenMasked() throws {
+        let answer = try Wire.answer("runner-enrolled-cloud", seq: 1)
+        let token = RunnerTokenShown(try (try Endpoint<RunnerEnrolled>.enrollRunner(RunnerEnroll(name: "m", kind: .cloud))).decode(answer))
+        let row = try #require(EnrolledPageView(token: token, done: {}, configure: ConfigureModel(defaults: Support.defaults())).commandRow)
+        let masked = row.drawn == token.maskedCommand && row.secret, hidden = !row.drawn.contains(token.token)
+        let whole = row.value == token.command && row.value.contains(token.token)
+        #expect(masked, "drawn as the kit masks it")
+        #expect(hidden, "the token is not drawn")
+        #expect(whole, "and Copy takes it whole")
     }
 
     /// A refusal is said on the form in the server's words, with no token, and what was typed stays to be sent again; typing lets

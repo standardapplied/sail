@@ -54,9 +54,9 @@ import Testing
         }
 
         /// The next request that is not the stream's, answered with the golden `name` as `change` leaves it.
-        func answer(_ line: String, _ name: String, sourceLocation: SourceLocation = #_sourceLocation, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
+        func answer(_ line: String, _ name: String, seq: Int = 1, sourceLocation: SourceLocation = #_sourceLocation, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
             let asked = try await self.asked(line, sourceLocation: sourceLocation)
-            asked.answer(try Wire.answer(name, seq: 1, change))
+            asked.answer(try Wire.answer(name, seq: seq, change))
         }
 
         /// The requests asked that no test took yet, in the order they came.

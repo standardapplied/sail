@@ -60,12 +60,13 @@ private func served(_ name: String) throws -> SailClient {
         #expect(try await served("connector-oauth-apps-empty").send(.oauthApps).oauthApps.isEmpty)
     }
 
-    /// An HTTP API's reads run without asking where nothing is set; every other tool asks in the Inbox (the server fails closed).
-    @Test func aToolNamedNowhereAsksInTheInboxButAnHTTPAPIsReads() {
+    /// A tool no policy names runs without asking where it reads and asks in the Inbox where it writes.
+    @Test func aToolNamedNowhereRunsWhereItReadsAndAsksWhereItWrites() {
         let http = Connector(id: "h", slug: "h", name: "H", provider: .known(.httpAPI), scope: .known(.company), status: .known(.connected))
         let google = Connector(id: "g", slug: "g", name: "G", provider: .known(.googleWorkspace), scope: .known(.person), status: .known(.connected))
-        #expect(http.defaultPolicy(of: Connector.httpRead) == .auto && http.defaultPolicy(of: Connector.httpWrite) == .askInbox)
-        #expect(google.defaultPolicy(of: Connector.httpRead) == .askInbox && google.personal && !http.personal)
+        #expect(http.policy(of: Connector.httpRequest, reads: true) == .known(.auto) && http.policy(of: Connector.httpRequest, reads: false) == .known(.askInbox))
+        #expect(Connector.effectKey(of: Connector.httpRequest, reads: true) == Connector.httpRead && Connector.effectKey(of: Connector.httpRequest, reads: false) == Connector.httpWrite)
+        #expect(google.personal && !http.personal)
         #expect(Connector.Provider.allCases.filter(\.signsIn) == [.googleWorkspace, .microsoft365])
     }
 

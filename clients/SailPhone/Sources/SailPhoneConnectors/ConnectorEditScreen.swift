@@ -40,6 +40,9 @@ struct ConnectorEditScreen: View {
     @State private var choosing: Choosing?
     @State private var asksLeave = false
     @State private var asksReplace = false
+    /// Their change as it stood when Replace was asked: confirmed against another, it is asked again.
+    @State private var askedOver: ConnectorNotice?
+    @State private var asksUseTheirs = false
     @State private var watcher = EditWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -68,11 +71,17 @@ struct ConnectorEditScreen: View {
             Text(FormWords.leaveSaid)
         }
         .sheet(item: $choosing) { choosing in sheet(choosing) }
-        .confirmationDialog(draft?.notice ?? "", isPresented: $asksReplace, titleVisibility: .visible) {
-            Button(ConnectorWords.replace, role: .destructive) { send(replacing: true) }
+        .confirmationDialog(askedOver?.words ?? "", isPresented: $asksReplace, titleVisibility: .visible) {
+            Button(ConnectorWords.replace, role: .destructive, action: replace)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(ConnectorWords.replaceAsk + " " + ConnectorWords.replaceSaid)
+        }
+        .confirmationDialog(ConnectorWords.useTheirs + "?", isPresented: $asksUseTheirs, titleVisibility: .visible) {
+            Button(ConnectorWords.useTheirs, role: .destructive) { draft?.useTheirs() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ConnectorWords.useTheirsNote)
         }
         .onAppear {
             guardTyped()
@@ -117,6 +126,7 @@ struct ConnectorEditScreen: View {
         case .edit:
             guard let connector else { return }
             draft = ConnectorDraft(editing: connector, standing: standing())
+            draft?.me = Myself(session.store, standing: standing())
         case let .new(provider, _, home):
             var made = ConnectorDraft(new: provider, preset: preset, standing: standing(), home: home)
             if let typed = launch.typed {
@@ -163,7 +173,15 @@ struct ConnectorEditScreen: View {
         .onPage(top: draft.editing == nil ? Look.Space.xl : Look.Space.s)
         .disabled(draft.step == .saving)
         if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
-        if let notice = draft.notice { TouchNotice(notice).onPage().accessibilityIdentifier("connector-form-notice") }
+        if let notice = draft.notice {
+            TouchNotice(notice.words) {
+                NoticeAction(ConnectorWords.useTheirs, quiet: true) { asksUseTheirs = true }
+                    .disabled(!draft.usesTheirs)
+                    .accessibilityIdentifier("connector-form-use-theirs")
+            }
+            .onPage()
+            .accessibilityIdentifier("connector-form-notice")
+        }
         if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("connector-form-refused") }
     }
 
@@ -219,13 +237,19 @@ struct ConnectorEditScreen: View {
         }
     }
 
-    /// The check: past someone else's change to what the person changed too, asked first.
+    /// The check: past someone else's change, asked first.
     private func save() {
-        if draft?.notice != nil { asksReplace = true } else { send(replacing: false) }
+        guard let notice = draft?.notice else { return send(replacing: nil) }
+        (askedOver, asksReplace) = (notice, true)
     }
 
-    private func send(replacing: Bool) {
-        guard var held = draft, let write = held.save(replacing: replacing) else { return }
+    /// Replace: sent where their change still stands as it was asked over, else asked again.
+    private func replace() {
+        if draft?.notice == askedOver { send(replacing: askedOver) } else { Task { save() } }
+    }
+
+    private func send(replacing notice: ConnectorNotice?) {
+        guard var held = draft, let write = held.save(replacing: notice) else { return }
         draft = held
         Task {
             switch write {
@@ -248,7 +272,7 @@ struct ConnectorEditScreen: View {
     private func landed(_ answer: Result<Connector, SailError>?, then: (Connector) -> Void) {
         switch answer {
         case let .success(connector)?:
-            draft?.saved()
+            draft?.saved(connector)
             Haptic.play(.done)
             then(connector)
         case let .failure(error)?:

@@ -145,7 +145,7 @@ package enum ShellIDs {
     package static let configureMachineFacts = "configure.machine.facts", configureRevoke = "configure.machine.revoke", configureRevokeRefusal = "configure.machine.refusal"
     /// The enrolment's form: its kind, its name; and the page that shows its token once: the token, the address, Done.
     package static let enrollKind = "configure.enroll.kind", enrollName = "configure.enroll.name"
-    package static let enrollToken = "configure.enroll.token", enrollAddress = "configure.enroll.address"
+    package static let enrollToken = "configure.enroll.token", enrollAddress = "configure.enroll.address", enrollCommand = "configure.enroll.command"
 
     /// The page opened over a Configure page's list (an agent's, a skill's, a machine's, a form), and its crumb back to the list.
     package static func configureOpened(_ page: ConfigurePage) -> String {

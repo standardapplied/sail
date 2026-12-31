@@ -102,17 +102,19 @@ public struct RunnerEnroll: Encodable, Equatable, Sendable {
 }
 
 /// What an enrolment answers (WIRE.md AE6): the machine, its token (`sail_run_…`, a permanent credential shown once and never again,
-/// valid until the machine is revoked), and the address the machine connects to, where the server's tunnel is on. Its description never
-/// holds the token.
+/// valid until the machine is revoked), and, where the server's tunnel is on, the address the machine connects to and the command that
+/// connects it, the token in it (4zze AG8). Its description never holds the token.
 public struct RunnerEnrolled: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let runner: CompanyRunner
     public let runnerToken: String
     public let connectURL: String?
+    public let connectCommand: String?
 
-    public init(runner: CompanyRunner, runnerToken: String, connectURL: String? = nil) {
+    public init(runner: CompanyRunner, runnerToken: String, connectURL: String? = nil, connectCommand: String? = nil) {
         self.runner = runner
         self.runnerToken = runnerToken
         self.connectURL = connectURL
+        self.connectCommand = connectCommand
     }
 
     public var description: String {
@@ -127,6 +129,7 @@ public struct RunnerEnrolled: Codable, Equatable, Sendable, CustomStringConverti
         case runner
         case runnerToken = "runner_token"
         case connectURL = "connect_url"
+        case connectCommand = "connect_command"
     }
 }
 

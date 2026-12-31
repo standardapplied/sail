@@ -23,8 +23,7 @@ public struct Connectors: Codable, Equatable, Sendable {
 }
 
 /// What an agent may do with one of a connector's tools (WIRE.md 4p, 4y): use it without asking, ask in the Inbox first, or never.
-/// A tool a connector's `tool_policies` does not name asks in the Inbox (the server fails closed), but an HTTP API's reads, which run
-/// without asking (``Connector/defaultPolicy(of:)``).
+/// Which of them a connector's `tool_policies` gives a tool, and what one it does not name does, is ``Connector/policy(of:reads:)``.
 public enum ToolPolicy: String, CaseIterable, Sendable {
     case auto
     case askInbox = "ask_inbox"
@@ -139,12 +138,32 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         scope == .known(.person)
     }
 
-    /// What an agent may do with `tool` where its `tool_policies` names nothing for it: an HTTP API's reads run without asking, every
-    /// other tool asks in the Inbox first (WIRE.md 4y, 4zzc: the server fails closed).
-    public func defaultPolicy(of tool: String) -> ToolPolicy {
-        provider == .known(.httpAPI) && tool == Self.httpRead ? .auto : .askInbox
+    /// Whether this copy was written before `other`; one that gives no time is not known to be.
+    public func written(before other: Connector) -> Bool {
+        guard let updatedAt, let otherAt = other.updatedAt else { return false }
+        return updatedAt < otherAt
     }
 
+    /// What an agent may do with tool `tool` in a call that only reads (`reads`) or one that writes, as the server resolves
+    /// `tool_policies` for every provider (WIRE.md 4y, 4zze AG4): what is kept for the tool's reads or writes alone
+    /// (``effectKey(of:reads:)``), else under its own name, else the longest `prefix*` that takes it ("*" takes every tool), else
+    /// ``everyOther``. Where none names it, a read runs without asking and a write asks in the Inbox first.
+    public func policy(of tool: String, reads: Bool) -> Open<ToolPolicy> {
+        if let named = toolPolicies[Self.effectKey(of: tool, reads: reads)] ?? toolPolicies[tool] { return named }
+        let prefixes = toolPolicies.keys.filter { $0.hasSuffix("*") && tool.hasPrefix($0.dropLast()) }
+        let longest = prefixes.max { $0.count < $1.count }.flatMap { toolPolicies[$0] }
+        return longest ?? toolPolicies[Self.everyOther] ?? .known(reads ? .auto : .askInbox)
+    }
+
+    /// The name a policy of `tool`'s reads or writes alone is kept under: an HTTP API's `request:read`.
+    public static func effectKey(of tool: String, reads: Bool) -> String {
+        tool + (reads ? ":read" : ":write")
+    }
+
+    /// The name of the policy every tool no other names takes.
+    public static let everyOther = "default"
+    /// The one tool an HTTP API has, whose policies are kept by its reads and its writes.
+    public static let httpRequest = "request"
     /// An HTTP API's two tools: its reads (`GET`, `HEAD`) and its writes (`POST`, `PUT`, `PATCH`, `DELETE`), WIRE.md 4y.
     public static let httpRead = "request:read"
     public static let httpWrite = "request:write"
@@ -166,15 +185,21 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// A connector's recorded `config` (WIRE.md 4y, 4x): for an HTTP API the hosts it may reach and how its credential is sent, with any
-/// headers sent on every call; for a custom MCP server its address. Only the fields the server's goldens record.
+/// headers sent on every call; for a custom MCP server its address and the tools its last test found. Only the fields the server's
+/// goldens record. A change sends it whole, so what it holds goes back as read.
 public struct ConnectorConfig: Codable, Equatable, Sendable {
     public var url: String?
     public var allowedHosts: [String]?
     public var authHeader: String?
     public var authScheme: String?
     public var defaultHeaders: [String: String]?
+    public var cachedTools: [CachedTool]?
 
-    public init(url: String? = nil, allowedHosts: [String]? = nil, authHeader: String? = nil, authScheme: String? = nil, defaultHeaders: [String: String]? = nil) {
+    public init(
+        url: String? = nil, allowedHosts: [String]? = nil, authHeader: String? = nil, authScheme: String? = nil, defaultHeaders: [String: String]? = nil,
+        cachedTools: [CachedTool]? = nil
+    ) {
+        self.cachedTools = cachedTools
         self.url = url
         self.allowedHosts = allowedHosts
         self.authHeader = authHeader
@@ -189,10 +214,32 @@ public struct ConnectorConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case url
+        case cachedTools = "cached_tools"
         case allowedHosts = "allowed_hosts"
         case authHeader = "auth_header"
         case authScheme = "auth_scheme"
         case defaultHeaders = "default_headers"
+    }
+}
+
+/// One tool a custom MCP server listed when last tested (WIRE.md 4zze AG3): its name, what it says it does, whether it says it only
+/// reads, and its parameters where it has any.
+public struct CachedTool: Codable, Equatable, Sendable {
+    public let name: String
+    public let description: String
+    public let readOnly: Bool
+    public let parameters: [String: JSONValue]?
+
+    public init(name: String, description: String, readOnly: Bool, parameters: [String: JSONValue]? = nil) {
+        self.name = name
+        self.description = description
+        self.readOnly = readOnly
+        self.parameters = parameters
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, parameters
+        case readOnly = "read_only"
     }
 }
 
@@ -379,15 +426,21 @@ public struct ConnectorCreate: Encodable, Equatable, Sendable, CustomStringConve
 }
 
 /// A change to a connector (`PUT /v1/connectors/{id}`, `/v1/me/connectors/{id}`, WIRE.md 4y): only what changed. Its tools' policies
-/// are sent whole (they replace what it held; `{}` clears them, `null` is refused); a credential is only ever sent, never read. Its
-/// description never holds a credential.
+/// are sent whole (they replace what it held; `{}` clears them, `null` is refused); a credential is only ever sent, never read. It is
+/// refused (`409`) where the connector moved past ``expectedUpdatedAt`` (4zze AG10). Its description never holds a credential.
 public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var name: String?
     public var config: ConnectorConfig?
     public var credentials: [String: String]?
     public var toolPolicies: [String: Open<ToolPolicy>]?
+    /// The `updated_at` of the connector the change was made over.
+    public var expectedUpdatedAt: Date?
 
-    public init(name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: Open<ToolPolicy>]? = nil) {
+    public init(
+        name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: Open<ToolPolicy>]? = nil,
+        expectedUpdatedAt: Date? = nil
+    ) {
+        self.expectedUpdatedAt = expectedUpdatedAt
         self.name = name
         self.config = config
         self.credentials = credentials
@@ -396,7 +449,7 @@ public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConve
 
     /// Nothing changes.
     public var isEmpty: Bool {
-        self == ConnectorChange()
+        name == nil && config == nil && credentials == nil && toolPolicies == nil
     }
 
     public var description: String {
@@ -414,11 +467,13 @@ public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConve
         try fields.encodeIfPresent(config, forKey: .config)
         try fields.encodeIfPresent(credentials, forKey: .credentials)
         try fields.encodeIfPresent(toolPolicies?.mapValues(\.rawValue), forKey: .toolPolicies)
+        try fields.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, config, credentials
         case toolPolicies = "tool_policies"
+        case expectedUpdatedAt = "expected_updated_at"
     }
 }
 

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Everything a call to the server can end in other than its answer.
 public enum SailError: Error, Equatable, Sendable {
     /// The server said no, in its own words.
@@ -55,10 +57,13 @@ public struct Refusal: Codable, Equatable, Sendable {
     /// The seconds the answer's `Retry-After` header asked to be waited for, when it sent one: not part of the body, so nil from
     /// a decoded body alone and never encoded.
     public let retryAfter: Int?
+    /// Who moved the row a write was refused over, from beside the refusal in a `409` that says so (WIRE.md 4zze): nil from the
+    /// refusal's own body and never encoded in it.
+    public let moved: RowMoved?
 
     public init(
         code: Open<ErrorCode>, message: String, action: String? = nil, remedy: [RemedyPart] = [],
-        fieldErrors: [FieldError] = [], retryAfter: Int? = nil
+        fieldErrors: [FieldError] = [], retryAfter: Int? = nil, moved: RowMoved? = nil
     ) {
         self.code = code
         self.message = message
@@ -66,6 +71,7 @@ public struct Refusal: Codable, Equatable, Sendable {
         self.remedy = remedy
         self.fieldErrors = fieldErrors
         self.retryAfter = retryAfter
+        self.moved = moved
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,16 +82,45 @@ public struct Refusal: Codable, Equatable, Sendable {
         remedy = try fields.decodeIfPresent([RemedyPart].self, forKey: .remedy) ?? []
         fieldErrors = try fields.decodeIfPresent([FieldError].self, forKey: .fieldErrors) ?? []
         retryAfter = nil
+        moved = nil
     }
 
-    /// This refusal as the answer that carried it sent it, with its `Retry-After`.
-    func asked(toWait seconds: Int?) -> Self {
-        Self(code: code, message: message, action: action, remedy: remedy, fieldErrors: fieldErrors, retryAfter: seconds)
+    /// This refusal as the answer that carried it sent it, with its `Retry-After` and what it says beside the refusal.
+    func answered(toWait seconds: Int?, moved: RowMoved?) -> Self {
+        Self(code: code, message: message, action: action, remedy: remedy, fieldErrors: fieldErrors, retryAfter: seconds, moved: moved)
     }
 
     private enum CodingKeys: String, CodingKey {
         case code, message, action, remedy
         case fieldErrors = "field_errors"
+    }
+}
+
+/// Who last wrote a row a write was refused over, and when (WIRE.md 4zze, shared optimistic concurrency): by name where the
+/// server gives one.
+public struct RowMoved: Codable, Equatable, Sendable {
+    public let updatedBy: String
+    public let updatedByName: String?
+    public let updatedAt: Date
+
+    public init(updatedBy: String, updatedByName: String? = nil, updatedAt: Date) {
+        self.updatedBy = updatedBy
+        self.updatedByName = updatedByName
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case updatedBy = "updated_by"
+        case updatedByName = "updated_by_name"
+        case updatedAt = "updated_at"
+    }
+}
+
+extension SailError {
+    /// Who moved the row this write was refused over; nil for anything else.
+    public var moved: RowMoved? {
+        guard case let .refused(refusal) = self else { return nil }
+        return refusal.moved
     }
 }
 

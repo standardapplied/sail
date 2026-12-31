@@ -17,8 +17,23 @@ import UIKit
 @Suite(.timeLimit(.minutes(1))) struct SkillDraftTests {
     private static let admin = AgentsStanding(admin: true, writes: true)
 
-    private func started(_ skills: DemoSkills = DemoSkills()) async -> PhoneSession {
-        let server = DemoServer(goldens: Goldens.root, scripts: [skills, DemoFoundations()])
+    /// A change of a skill refused as someone else's write got ahead of it (the recorded `409`), once the test says so.
+    private struct HeldRefusal: DemoScript {
+        private let said = AsyncStream<Void>.makeStream()
+
+        func answer() {
+            said.continuation.finish()
+        }
+
+        func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
+            guard request.method == .put else { return nil }
+            for await _ in said.stream {}
+            return try? goldens.exchange("refusal-skill-conflict", in: "wire-next").response
+        }
+    }
+
+    private func started(_ skills: DemoSkills = DemoSkills(), before: (any DemoScript)? = nil) async -> PhoneSession {
+        let server = DemoServer(goldens: Goldens.root, scripts: [before, skills, DemoFoundations()].compactMap(\.self))
         let session = PhoneSession(client: SailClient(transport: server, token: "demo"))
         session.start()
         await ConfigureTests.until(session) { session.store.me != nil }
@@ -106,6 +121,34 @@ import UIKit
         #expect(draft.form.name == "Release notes for customers" && !draft.form.changed)
     }
 
+    /// Ada's change is read while the save is on its way, before the server refuses the save for it: it is felt as refused, never as
+    /// done, and the words typed stay.
+    @Test func aSaveRefusedAfterTheirChangeWasReadIsFeltRefusedAndKeepsTheWords() async throws {
+        let refusal = HeldRefusal()
+        let session = await started(DemoSkills(theirs: true), before: refusal)
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.form.name = "My release notes"
+        draft.save()
+        let going = draft.write
+        await ConfigureTests.until(session) { session.store.skill(draft.key)?.version == 3 }
+        refusal.answer()
+        await ConfigureTests.until(session) { draft.form.step == .editing }
+        #expect(ConfigureWrite.refused(going, draft.write) && !ConfigureWrite.took(going, draft.write))
+        #expect(draft.form.name == "My release notes" && draft.form.changed && draft.form.notice?.words == "Ada Lovelace changed this skill.")
+    }
+
+    /// Use theirs is let go while a save is on its way.
+    @Test func theirsIsNotTakenWhileASaveIsOnItsWay() async throws {
+        let session = await started(DemoSkills(save: .hangs, theirs: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.form.name = "My release notes"
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.notice != nil }
+        draft.save()
+        draft.useTheirs()
+        #expect(draft.form.step == .saving && draft.form.name == "My release notes" && draft.form.notice != nil)
+    }
+
     @Test func noSaveIsAskedWhileAnotherWriteOfTheSkillIsOnItsWay() async throws {
         let session = await started(DemoSkills(save: .hangs))
         let draft = try #require(SkillDrafts().draft(.open("skill_demo_3"), session: session, standing: Self.admin))
@@ -122,7 +165,7 @@ import UIKit
         session.store.readSkillVersions(key)
         await ConfigureTests.until(session) { session.store.skillVersions[key]?.read.value != nil }
         #expect(session.store.skillVersions[key]?.read.value?.map(\.version) == [4, 3, 2, 1])
-        session.store.write(.rollBack(2), skill: key)
+        session.store.write(.rollBack(2, over: nil), skill: key)
         await ConfigureTests.until(session) { session.store.skillWrites[key]?.underWay == false }
         #expect(session.store.skill(key)?.version == 5)
     }
@@ -189,7 +232,7 @@ import UIKit
         let session = await started()
         let draft = try #require(SkillDrafts().draft(.open("skill_demo_1"), session: session, standing: Self.admin))
         draft.form.name = "Mine"
-        session.store.write(.rollBack(2), skill: draft.key)
+        session.store.write(.rollBack(2, over: nil), skill: draft.key)
         await ConfigureTests.until(session) { draft.form.base.version == 5 }
         #expect(draft.form.notice == nil && draft.form.name == "Mine")
     }

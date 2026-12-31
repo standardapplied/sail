@@ -52,7 +52,10 @@ private let bob = "fde_00000000000000000000000000000002"
         let shown = try #require(draft.enrolled(.success(try enrolled("runner-enrolled-cloud"))))
         let prefixed = shown.token.hasPrefix("sail_run_")
         #expect(shown.name == "hetzner-eu-2" && prefixed && shown.connectURL == "wss://sail.example.com/v1/runner/connect")
-        #expect(shown.use == ConnectorWords.tokenUse && draft.name.isEmpty && draft.step == .editing)
+        #expect(shown.use == ConnectorWords.commandUse && shown.shownOnce == ConnectorWords.commandShownOnce && draft.name.isEmpty && draft.step == .editing)
+        let whole = shown.command == "SAIL_RUNNER_TOKEN='\(shown.token)' sail runner connect --url 'wss://sail.example.com/v1/runner/connect' --kind cloud_incus"
+        let drawn = shown.maskedCommand == "SAIL_RUNNER_TOKEN='\(shown.masked)' sail runner connect --url 'wss://sail.example.com/v1/runner/connect' --kind cloud_incus"
+        #expect(whole && drawn, "the server's command whole for its copy, the token masked where it is drawn")
         let kept = String(reflecting: draft).contains(shown.token) || String(describing: Mirror(reflecting: draft).children.map(\.value)).contains(shown.token)
         #expect(!kept, "the form keeps no token")
         let said = [String(describing: shown), String(reflecting: shown), String(describing: Mirror(reflecting: shown).children.map(\.value))]
@@ -62,7 +65,13 @@ private let bob = "fde_00000000000000000000000000000002"
         #expect(again == nil, "with no name typed again there is no second enrolment, so no second showing")
         var noAddress = try enrolled("runner-enrolled-mac")
         noAddress = RunnerEnrolled(runner: noAddress.runner, runnerToken: noAddress.runnerToken, connectURL: "")
-        #expect(RunnerTokenShown(noAddress).connectURL == nil && RunnerTokenShown(noAddress).use == ConnectorWords.tokenUseNoAddress)
+        let off = RunnerTokenShown(noAddress)
+        #expect(off.connectURL == nil && off.command == nil && off.maskedCommand == nil)
+        #expect(off.use == ConnectorWords.tokenUseNoAddress && off.shownOnce == ConnectorWords.tokenShownOnce)
+        let tunnelled = RunnerEnrolled(runner: noAddress.runner, runnerToken: noAddress.runnerToken, connectURL: "wss://a")
+        #expect(RunnerTokenShown(tunnelled).use == ConnectorWords.tokenUse)
+        let odd = RunnerEnrolled(runner: noAddress.runner, runnerToken: noAddress.runnerToken, connectCommand: "connect_it other-secret")
+        #expect(RunnerTokenShown(odd).maskedCommand?.contains("other-secret") == false, "a command not holding the token as sent is not drawn")
     }
 
     @Test func aRefusedEnrolmentIsTheServersWordsAndTheNameStays() {

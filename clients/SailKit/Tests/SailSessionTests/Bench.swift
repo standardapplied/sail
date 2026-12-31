@@ -45,6 +45,15 @@ final class Bench {
         }
     }
 
+    /// Waits until `count` reads wait out the floor (the stream's own waits sleep on the clock too).
+    func floorsWaited(_ count: Int) async -> Bool {
+        var seen = 0
+        while seen < count, let length = await clock.sleeps.next() {
+            if length == SessionStore.agentsFloor { seen += 1 }
+        }
+        return seen == count
+    }
+
     /// The next request, which must be `line`.
     func asked(_ line: String, sourceLocation: SourceLocation = #_sourceLocation) async throws -> StreamDesk.Asked {
         let asked = try #require(await desk.asked.next(), "nothing more was asked", sourceLocation: sourceLocation)

@@ -38,15 +38,37 @@ public struct SkillMade: Encodable, Equatable, Sendable {
     }
 }
 
-/// What a `PUT` of a skill changes (WIRE.md 4zzd AE4): only the fields named, each left as it is where nil. The server keeps the last
-/// write (it takes no `expected_version`), so nothing the person did not change is ever sent.
+/// The copy of a skill a write is made over (WIRE.md 4zze AH5): the server refuses the write (`409`) where the skill moved on. Both
+/// are sent, since a change of the name or the line alone makes no new version.
+public struct SkillBasis: Encodable, Equatable, Sendable {
+    public let version: Int?
+    public let updatedAt: Date?
+
+    public init(version: Int?, updatedAt: Date?) {
+        self.version = version
+        self.updatedAt = updatedAt
+    }
+
+    public init(_ skill: Skill) {
+        self.init(version: skill.version, updatedAt: skill.updatedAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version = "expected_version"
+        case updatedAt = "expected_updated_at"
+    }
+}
+
+/// What a `PUT` of a skill changes (WIRE.md 4zzd AE4): only the fields named, each left as it is where nil, over ``basis``.
 public struct SkillChange: Encodable, Equatable, Sendable {
     public var name: String?
     public var description: String?
     public var content: String?
     public var autoAttach: Bool?
+    public var basis: SkillBasis?
 
-    public init(name: String? = nil, description: String? = nil, content: String? = nil, autoAttach: Bool? = nil) {
+    public init(name: String? = nil, description: String? = nil, content: String? = nil, autoAttach: Bool? = nil, basis: SkillBasis? = nil) {
+        self.basis = basis
         self.name = name
         self.description = description
         self.content = content
@@ -56,6 +78,15 @@ public struct SkillChange: Encodable, Equatable, Sendable {
     /// Nothing is changed.
     public var isEmpty: Bool {
         name == nil && description == nil && content == nil && autoAttach == nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(name, forKey: .name)
+        try fields.encodeIfPresent(description, forKey: .description)
+        try fields.encodeIfPresent(content, forKey: .content)
+        try fields.encodeIfPresent(autoAttach, forKey: .autoAttach)
+        try basis?.encode(to: encoder)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -172,9 +203,11 @@ extension Endpoint where Response == Skill {
     }
 
     /// Writes version `version` of skill `id` back as its newest: its name, line and Markdown copied into a new version, one past the
-    /// current (WIRE.md 4x, AE4). It answers the skill as it now is.
-    public static func rollBackSkill(_ id: String, to version: Int, in scope: SkillScope) -> Self {
-        Self(.post, scope.route + [id, "versions", String(version)], action: "rollback")
+    /// current (WIRE.md 4x, AE4), over `basis` where given (4zze AH5). It answers the skill as it now is.
+    public static func rollBackSkill(_ id: String, to version: Int, over basis: SkillBasis?, in scope: SkillScope) throws(SailError) -> Self {
+        var body: Data?
+        if let basis { body = try SailJSON.encode(basis) }
+        return Self(.post, scope.route + [id, "versions", String(version)], action: "rollback", body: body)
     }
 
     /// Attaches company skill `id` to channel `channel` (WIRE.md 4p, AE4): it answers the skill as the channel holds it. Attached

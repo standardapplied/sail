@@ -96,6 +96,7 @@ struct FactRows: View {
 /// in the ink) and at its end its value or its control; under it, why the last thing asked of it was refused.
 struct PageLine<Trailing: View>: View {
     let title: String
+    var detail: String?
     var quiet = false
     var failed: String?
     @ViewBuilder let trailing: Trailing
@@ -104,12 +105,16 @@ struct PageLine<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Look.Space.m) {
-                Text(title).font(.interface(.label)).foregroundStyle(Color(quiet ? look.textSecondary : look.text)).layoutPriority(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.interface(.label)).foregroundStyle(Color(quiet ? look.textSecondary : look.text))
+                    if let detail { Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)) }
+                }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
                 trailing
             }
             .lineLimit(1)
-            .frame(minHeight: ListRowMeasure.mainOneLine)
+            .frame(minHeight: detail == nil ? ListRowMeasure.mainOneLine : ListRowMeasure.twoLine)
             if let failed { Kit.InlineError(failed).padding(.bottom, Look.Space.s) }
         }
         .padding(.horizontal, ListRowMeasure.mainInset)

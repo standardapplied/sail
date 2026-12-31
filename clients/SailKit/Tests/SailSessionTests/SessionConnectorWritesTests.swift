@@ -66,6 +66,49 @@ import Testing
         bench.store.hideFoundations(token)
     }
 
+    @Test func aChangeSomeoneElseGotAheadOfHasTheConnectorsReadAgain() async throws {
+        let (bench, token) = try await listed()
+        let change = ConnectorChange(name: "Stale Name", expectedUpdatedAt: Date(timeIntervalSince1970: 0))
+        let changed = Task { await bench.store.changeConnector(mcp, change, personal: false) }
+        let asked = try await bench.asked("PUT /v1/connectors/\(mcp)")
+        #expect(try object(asked.request.body)["expected_updated_at"] as? String == "1970-01-01T00:00:00.000Z")
+        asked.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        #expect(await bench.floorsWaited(2), "both lists are read again, no closer than the floor")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let reads = try await bench.asked(together: ["GET /v1/connectors", "GET /v1/me/connectors"])
+        reads["GET /v1/connectors"]?.answer(try Wire.answer("connectors-list", seq: 2))
+        reads["GET /v1/me/connectors"]?.answer(try Wire.answer("me-connectors", seq: 2))
+        guard case let .failure(error)? = await changed.value else { Issue.record("not refused"); return }
+        #expect(error.moved?.updatedByName == "Ada Lovelace")
+        bench.store.hideFoundations(token)
+    }
+
+    /// A read of the list the server answered before a write, landing after it, takes nothing the write placed back and is asked
+    /// again; one it answered after is held.
+    @Test func aReadTakenBeforeAWriteLandingAfterItIsAskedAgain() async throws {
+        let (bench, token) = try await listed()
+        let stripe = "00000000-0000-7000-8000-000000000095", linear = "00000000-0000-7000-8000-000000000096"
+        let named = { bench.store.foundations.connectors?.value?.map(\.name) }
+        bench.store.readFoundationsAgain()
+        #expect(await bench.floorsWaited(3))
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let early = try await bench.asked(together: ["GET /v1/connectors", "GET /v1/me/connectors", "GET /v1/runners"])
+        let changed = Task { await bench.store.changeConnector(stripe, ConnectorChange(name: "Stripe"), personal: false) }
+        try await bench.asked("PUT /v1/connectors/\(stripe)").answer(try Wire.answer("connector-company-created", seq: 5) { $0["name"] = "Stripe" })
+        _ = await changed.value
+        let deleted = Task { await bench.store.deleteConnector(linear, personal: false) }
+        try await bench.asked("DELETE /v1/connectors/\(linear)").answer(nothing(seq: 6))
+        _ = await deleted.value
+        #expect(named() == ["Stripe"])
+        early["GET /v1/connectors"]?.answer(try Wire.answer("connectors-list", seq: 4))
+        #expect(await bench.floorsWaited(1), "asked again, no closer than the floor")
+        #expect(named() == ["Stripe"], "a read from before the writes takes neither back")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.asked("GET /v1/connectors").answer(try Wire.answer("connectors-list", seq: 6))
+        await bench.until { named()?.count == 2 }
+        bench.store.hideFoundations(token)
+    }
+
     @Test func aDeletedConnectorLeavesItsListAndARefusalIsAnsweredInTheServersWords() async throws {
         let (bench, token) = try await listed()
         let deleted = Task { await bench.store.deleteConnector("00000000-0000-7000-8000-000000000096", personal: false) }
