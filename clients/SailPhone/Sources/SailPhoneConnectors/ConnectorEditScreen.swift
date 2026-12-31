@@ -172,7 +172,9 @@ struct ConnectorEditScreen: View {
         if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
         if let notice = draft.notice {
             TouchNotice(notice.words) {
-                NoticeAction(ConnectorWords.useTheirs, quiet: true) { asksUseTheirs = true }.accessibilityIdentifier("connector-form-use-theirs")
+                NoticeAction(ConnectorWords.useTheirs, quiet: true) { asksUseTheirs = true }
+                    .disabled(!draft.usesTheirs)
+                    .accessibilityIdentifier("connector-form-use-theirs")
             }
             .onPage()
             .accessibilityIdentifier("connector-form-notice")

@@ -434,8 +434,9 @@ public struct SkillForm: Equatable, Sendable {
         !same(theirs, was) && !same(mine, theirs)
     }
 
-    /// The person let their changes go for the skill as it now is.
+    /// The person let their changes go for the skill as it now is; never while a save of them is on its way.
     public mutating func useTheirs() {
+        guard step == .editing else { return }
         name = base.name
         description = base.description
         autoAttach = base.autoAttach

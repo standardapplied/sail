@@ -55,6 +55,29 @@ private final class Provider: WebSignInPresenter {
         #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil)
     }
 
+    /// Use theirs waits for a save on its way, and takes the connector as they left it once it may be pressed.
+    @Test func useTheirsWaitsForASaveOnItsWayAndTakesTheirs() throws {
+        let stripe = try #require(DemoConnectors.connectors.first { $0.slug == "stripe" })
+        func written(at seconds: TimeInterval, name: String) -> Connector {
+            Connector(
+                id: stripe.id, slug: stripe.slug, name: name, provider: stripe.provider, scope: stripe.scope, status: stripe.status, config: stripe.config,
+                credentialKeys: stripe.credentialKeys, updatedAt: Date(timeIntervalSince1970: seconds), updatedBy: "ada"
+            )
+        }
+        var draft = ConnectorDraft(editing: written(at: 0, name: "Stripe"), standing: AgentsStanding(admin: true, writes: true))
+        draft.name = "Mine"
+        #expect(!draft.usesTheirs)
+        draft.arrived(written(at: 60, name: "Theirs"))
+        #expect(draft.usesTheirs)
+        let sent = draft.save(replacing: draft.notice)
+        #expect(sent != nil && draft.notice != nil && !draft.usesTheirs)
+        draft.useTheirs()
+        #expect(draft.name == "Mine", "what is on its way is not let go under it")
+        draft.unsent()
+        draft.useTheirs()
+        #expect(draft.name == "Theirs" && draft.notice == nil && !draft.changed)
+    }
+
     /// Sign in again on the demo's server: the sign-in's page ends with its callback, and the connector it signed in to is held.
     @Test func signInAgainIsCarriedToItsEnd() async throws {
         let session = await started()

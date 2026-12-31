@@ -137,6 +137,18 @@ import UIKit
         #expect(draft.form.name == "My release notes" && draft.form.changed && draft.form.notice?.words == "Ada Lovelace changed this skill.")
     }
 
+    /// Use theirs is let go while a save is on its way.
+    @Test func theirsIsNotTakenWhileASaveIsOnItsWay() async throws {
+        let session = await started(DemoSkills(save: .hangs, theirs: true))
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.form.name = "My release notes"
+        session.store.readFoundationsAgain()
+        await ConfigureTests.until(session) { draft.form.notice != nil }
+        draft.save()
+        draft.useTheirs()
+        #expect(draft.form.step == .saving && draft.form.name == "My release notes" && draft.form.notice != nil)
+    }
+
     @Test func noSaveIsAskedWhileAnotherWriteOfTheSkillIsOnItsWay() async throws {
         let session = await started(DemoSkills(save: .hangs))
         let draft = try #require(SkillDrafts().draft(.open("skill_demo_3"), session: session, standing: Self.admin))
