@@ -555,14 +555,33 @@ public final class CloudTerminalsModel {
         switch answer {
         case let .success(said):
             answeredAt = max(answeredAt ?? said.at, said.at)
-            if let index = listed?.computers.firstIndex(where: { $0.threadID == thread }), listed?.at.map({ said.at > $0 }) ?? true {
-                listed?.computers[index].computer = ThreadSessions.Computer(state: said.state)
-                listed?.computers[index].kept = said.kept
-            }
+            if listed?.at.map({ said.at > $0 }) ?? true { place(said, of: thread) }
         case let .failure(error):
             if let words = ChatWords.refusal(error) { refusals[thread] = ActRefusal(act: ask.act, problem: FieldProblem(words, of: error)) }
         }
         draw()
+    }
+
+    /// Thread `thread`'s sandbox listed as `said`, where the server lists it as it stands now: ahead of every other of its rank, being
+    /// the last to change as far as the list says, which carries no time of a change. One that stands as it did stays where it is.
+    private func place(_ said: Answered, of thread: String) {
+        guard let index = listed?.computers.firstIndex(where: { $0.threadID == thread }), var computer = listed?.computers[index],
+              computer.computer.state != said.state || computer.kept != said.kept else { return }
+        listed?.computers.remove(at: index)
+        computer.computer = ThreadSessions.Computer(state: said.state)
+        computer.kept = said.kept
+        let rank = Self.rank(computer), others = listed?.computers ?? []
+        listed?.computers.insert(computer, at: others.firstIndex { rank <= Self.rank($0) } ?? others.count)
+    }
+
+    /// Where the server lists a sandbox, before when it last changed (`TerminalListings`): the kept first, then by how it stands.
+    private static func rank(_ computer: ThreadTerminals) -> (Int, Int) {
+        let stands = switch computer.computer.state {
+        case .known(.running): 0
+        case .known(.starting): 1
+        default: 2
+        }
+        return (computer.kept ? 0 : 1, stands)
     }
 
     /// Whether `computer` stands as `act` asked: an ask whose answer was lost may have been taken.

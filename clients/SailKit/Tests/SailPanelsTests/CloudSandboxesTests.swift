@@ -189,6 +189,30 @@ import Testing
         #expect(rig.model.group("a")?.kept == false && rig.model.group("a")?.refusal == .init(act: .keep, problem: FieldProblem(words)))
     }
 
+    /// A sandbox moves once: where its ask's answer places it is where the server lists it when it is read again.
+    @Test func anAskMovesASandboxOnceToWhereTheServerListsIt() async throws {
+        let rig = Rig()
+        var orders: [[String]] = []
+        rig.model.onChange = { [unowned model = rig.model] in
+            let order = model.sandboxes.map(\.id)
+            if orders.last != order { orders.append(order) }
+        }
+        let others = [Self.sandbox("k", "stopped", kept: true), Self.sandbox("r", "running"), Self.sandbox("s", "starting")]
+        try await rig.list(others[0], others[1], Self.sandbox("a", "running"), others[2])
+        let keeping = rig.model.keep(thread: "a")
+        try await rig.asked(Self.patch).answer(try Self.patched(kept: true, seq: 11))
+        await keeping?.value
+        try await rig.list(Self.sandbox("a", "running", kept: true), others[0], others[1], others[2], seq: 12)
+        #expect(orders == [["k", "r", "a", "s"], ["a", "k", "r", "s"]])
+        orders = []
+        try await rig.list(others[0], others[1], others[2], Self.sandbox("z", "stopped"), Self.sandbox("a", "stopped"), seq: 13)
+        let starting = rig.model.start(thread: "a")
+        try await rig.asked(Self.start).answer(try Self.started("starting", seq: 14))
+        await starting?.value
+        try await rig.list(others[0], others[1], Self.sandbox("a", "starting"), others[2], Self.sandbox("z", "stopped"), seq: 15)
+        #expect(orders == [["k", "r", "s", "z", "a"], ["k", "r", "a", "s", "z"]])
+    }
+
     // MARK: Races
 
     @Test func aReadFromBeforeAKeepTakesNothingBackAndIsAskedAgain() async throws {
