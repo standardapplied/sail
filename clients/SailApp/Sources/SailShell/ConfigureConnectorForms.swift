@@ -39,14 +39,16 @@ package final class ConnectorFormModel: ConfigureForm {
     }
 
     /// A new connector of `provider` from `preset`, opened as `place`: made for what the person may add now, unless the form holds
-    /// that place already, with what they typed.
-    func begin(_ place: ConfigureOpened, provider: Connector.Provider, preset: Plugin) {
+    /// that place already, with what they typed. `starts`: whose it starts as, among what is offered; nil, the first.
+    func begin(_ place: ConfigureOpened, provider: Connector.Provider, preset: Plugin, starts: ([ConnectorWhose]) -> ConnectorWhose? = { _ in nil }) {
         guard self.place != place || draft == nil else { return }
         discard()
         self.place = place
         self.preset = preset
         reads = .shown
-        draft = ConnectorDraft(new: provider, preset: preset, standing: standing())
+        var draft = ConnectorDraft(new: provider, preset: preset, standing: standing())
+        if let whose = starts(draft.offered) { draft.whose = whose }
+        self.draft = draft
     }
 
     /// Connector `id` edited: read from the store as soon as it holds it, unless the form edits it already.

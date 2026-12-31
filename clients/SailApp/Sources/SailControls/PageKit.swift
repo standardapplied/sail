@@ -136,15 +136,30 @@ public struct PageFrame<Trail: View, Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHead(title, detail: detail, crumb: crumb, parent: parent) { trail }
-            Scrolls(fills: fills) {
-                VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
-                    .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
-                    .padding(Look.Space.xxl)
-                    .frame(maxWidth: .infinity, alignment: .top)
-            }
+            PageColumn(fills: fills) { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(look.surface))
+    }
+}
+
+/// A page's sections under its head, or under a header that is not its own (a channel's): the column ``PageFrame`` says, scrolling.
+public struct PageColumn<Content: View>: View {
+    let fills: Bool
+    let content: Content
+
+    public init(fills: Bool = false, @ViewBuilder content: () -> Content) {
+        self.fills = fills
+        self.content = content()
+    }
+
+    public var body: some View {
+        Scrolls(fills: fills) {
+            VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
+                .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
+                .padding(Look.Space.xxl)
+                .frame(maxWidth: .infinity, alignment: .top)
+        }
     }
 }
 

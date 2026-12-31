@@ -34,6 +34,7 @@ extension ShellApp {
         showTheBadge(model.signedIn ? channels.store?.appBadge ?? 0 : 0)
         channels.channelsPanel.admin = model.admin
         settings.pages.standingChanged()
+        channels.setup.heard()
         settings.showTheTitle(company: model.company.name)
     }
 

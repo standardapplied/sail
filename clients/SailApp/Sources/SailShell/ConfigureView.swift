@@ -219,24 +219,28 @@ extension View {
     /// A page opened over a list holds the keys as it opens and each time it is given them: ↑ and ↓ move the row the keys stand on among
     /// `ids` (drawn chosen through `keyed`), Return does what that row does, Escape goes back (``ConfigureModel/back()``).
     func openedPageKeys(_ configure: ConfigureModel, ids: [String] = [], keyed: Binding<String?> = .constant(nil), open: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
-        modifier(OpenedPageKeys(configure: configure, ids: ids, keyed: keyed, open: open))
+        modifier(RestingKeys(asked: configure.pageKeysAsked, ids: ids, keyed: keyed, open: open) { configure.back() })
     }
 }
 
-/// What ``View/openedPageKeys(_:ids:keyed:open:)`` does. The keys rest behind the page, never round it: a control reads the focus of
-/// what stands round it as its own, so a page that held them itself drew the focus ring on every button in it.
-private struct OpenedPageKeys: ViewModifier {
-    let configure: ConfigureModel
+/// A page with controls of its own given the keys each time they are `asked` for, and as it appears where it takes them `atOnce`: ↑
+/// and ↓ move the row the keys stand on, Return does what it does, Escape leaves (`leave`: whether there was anywhere to). The keys
+/// rest behind the page, never round it: a control reads the focus of what stands round it as its own, so a page that held them
+/// itself drew the focus ring on every button in it.
+struct RestingKeys: ViewModifier {
+    let asked: Int
+    var atOnce = true
     let ids: [String]
     @Binding var keyed: String?
     let open: @MainActor (String) -> Void
+    let leave: @MainActor () -> Bool
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
         content
             .background { Color.clear.focusable().focusEffectDisabled().focused($focused).accessibilityHidden(true) }
-            .onAppear { focused = true }
-            .onChange(of: configure.pageKeysAsked) { focused = true }
+            .onAppear { if atOnce { focused = true } }
+            .onChange(of: asked) { focused = true }
             .onKeyPress(.upArrow) { step(-1) }
             .onKeyPress(.downArrow) { step(1) }
             .onKeyPress(.return) {
@@ -244,7 +248,7 @@ private struct OpenedPageKeys: ViewModifier {
                 open(keyed)
                 return .handled
             }
-            .onKeyPress(.escape) { configure.back() ? .handled : .ignored }
+            .onKeyPress(.escape) { leave() ? .handled : .ignored }
     }
 
     private func step(_ by: Int) -> KeyPress.Result {

@@ -415,7 +415,7 @@ private struct ChannelHeaderView: View {
     }
 
     private var chosen: Binding<String> {
-        Binding(get: { model.chosen.said }, set: { said in
+        Binding(get: { model.chosen.tab.said }, set: { said in
             guard let part = parts.first(where: { $0.said == said }), part != model.chosen else { return }
             onPart(part)
         })

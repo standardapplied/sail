@@ -68,6 +68,7 @@ package final class ConfigureConnectors {
             catalog = .reading
             offers = nil
             setup = nil
+            home = nil
             (readingCatalog, catalogStale) = (nil, false)
             person.letGo()
             remove.forget()
@@ -88,6 +89,8 @@ package final class ConfigureConnectors {
 
     /// The person's channels, which a channel's connector is named by and chosen among.
     @ObservationIgnored package var channels: @MainActor () -> [Channel] = { [] }
+    /// The channel the catalog was opened to add a connector to, chosen in what it opens until the person goes elsewhere.
+    @ObservationIgnored private var home: String?
     /// The time a sign-in's state is judged ended by.
     @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
     /// What shows a provider's sign-in page; none, no sign-in is offered.
@@ -146,7 +149,22 @@ package final class ConfigureConnectors {
         case let .setup(provider)?: app.begin(provider)
         case .row?, nil: break
         }
+        switch opened {
+        case .new?, .adding?, .setup?: break
+        case .row?, .edit?, nil: home = nil
+        }
         redraw()
+    }
+
+    /// The catalog shown adds a connector to `channel`: what it opens starts as that channel's, where one may be a channel's.
+    func begin(in channel: String) {
+        guard shown == .new else { return }
+        (home, setup) = (channel, nil)
+    }
+
+    /// Whose a new connector starts as, among what is `offered`, where the catalog was opened for a channel.
+    private func starts(_ offered: [ConnectorWhose]) -> ConnectorWhose? {
+        home.flatMap { offered.contains(.channel(nil)) ? .channel($0) : nil }
     }
 
     private static func refused(_ stage: ConnectorSignIn.Stage) -> Bool {
@@ -262,8 +280,9 @@ package final class ConfigureConnectors {
         guard case let .adding(id)? = shown, let catalog = catalog.held else { return }
         guard let plugin = catalog.plugins.first(where: { $0.id == id }), case let .known(provider) = plugin.provider else { return notOffered = true }
         notOffered = false
-        guard plugin.oauth else { return form.begin(.adding(id), provider: provider, preset: plugin) }
+        guard plugin.oauth else { return form.begin(.adding(id), provider: provider, preset: plugin, starts: starts) }
         var fresh = ConnectorSignInSetup(plugin, in: catalog, standing: standing())
+        if let whose = starts(fresh.offered) { fresh.whose = whose }
         if let chosen = setup?.whose, setup?.plugin.id == id, fresh.offered.contains(chosen.kind) {
             if case let .channel(named?) = chosen, !channels().contains(where: { $0.id == named }) { fresh.whose = .channel(nil) } else { fresh.whose = chosen }
         }

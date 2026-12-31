@@ -89,6 +89,24 @@ extension Kit {
         }
     }
 
+    /// What a row of the main surface offers in words at its end, in its accessory's place and always drawn (a skill's Detach): a
+    /// quiet S button, busy in place while what it asked is on its way, off while it may not be pressed.
+    public struct RowButton {
+        let title: String
+        let busy: Bool
+        let off: Bool
+        let identifier: String
+        let press: () -> Void
+
+        public init(_ title: String, busy: Bool = false, off: Bool = false, identifier: String, press: @escaping () -> Void) {
+            self.title = title
+            self.busy = busy
+            self.off = off
+            self.identifier = identifier
+            self.press = press
+        }
+    }
+
     /// A list row (DESIGN-SYSTEM.md section 6, ListRow): its tile 6 in from the panel's sides at a control's corner (the hover, the
     /// chosen and the pressed fills, the hover fill when chosen in a window in the back); its content 6 inside the tile; the glyph
     /// column 16 and 8 after it, each level 24 further in; its title cut at its end with the whole on its tooltip only while cut;
@@ -99,13 +117,16 @@ extension Kit {
     /// discloses (`disclosure`) has the section head's chevron 4 after its title, 10 in `ink-3`, pointing trailing closed and down
     /// open, turning over `Look.Timing.chevron`, drawn under the pointer and always where a click reaches it: a click on it opens or
     /// closes the row and chooses nothing. A row whose disclosure stands at its end (a thread with sub-threads) has that chevron
-    /// after its accessory, a row's gap apart, always drawn; its hover actions take the accessory's place, never the chevron's.
+    /// after its accessory, a row's gap apart, always drawn; its hover actions take the accessory's place, never the chevron's. What it
+    /// says past its detail (`more`: an agent's other triggers) stands under it a line each, the row that much taller.
     public struct ListRow: View {
         let title: String
         let detail: String?
+        let more: [String]
         let glyph: RowGlyph
         let accessory: RowAccessory
         let actions: [RowAction]
+        let button: RowButton?
         let level: Int
         let selected: Bool
         let emphasised: Bool
@@ -132,16 +153,19 @@ extension Kit {
         /// right-click menu where it is more than its ⋯ (each hover action, as DESIGN-SYSTEM.md section 5 asks). `again`: what a
         /// double-click does after its first click pressed it (a terminal's rename).
         public init(
-            _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
+            _ title: String, detail: String? = nil, more: [String] = [], glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [],
+            button: RowButton? = nil, level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
             mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, disclosure: Disclosure? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil, again: (() -> Void)? = nil,
             press: (() -> Void)? = {}
         ) {
             self.title = title
             self.detail = detail
+            self.more = more
             self.glyph = glyph
             self.accessory = accessory
             self.actions = actions
+            self.button = button
             self.level = min(level, ListRowMeasure.levels)
             self.selected = selected
             self.emphasised = emphasised
@@ -164,25 +188,10 @@ extension Kit {
 
         public var body: some View {
             let paint = RowLook(state, look: look)
-            HStack(alignment: detail == nil ? .center : .top, spacing: ListRowMeasure.glyphGap) {
-                if !(main && glyph == .none) {
-                    glyphView(paint).padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop / 2)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: ListRowMeasure.glyphGap) {
-                        titleView(paint).layoutPriority(yields ? 1 : 0)
-                        trailing(paint)
-                    }
-                    .frame(height: TextStyle.label.lineHeight)
-                    if let detail {
-                        Text(detail).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
-                    }
-                }
+            HStack(spacing: 0) {
+                content(paint)
+                if let button { rowButton(button) }
             }
-            .padding(.leading, (main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset) + Double(level) * ListRowMeasure.level)
-            .padding(.trailing, main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset)
-            .padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop)
-            .frame(height: detail != nil ? ListRowMeasure.twoLine : main ? ListRowMeasure.mainOneLine : ListRowMeasure.oneLine, alignment: detail == nil ? .center : .top)
             .background(tile(paint))
             .padding(.horizontal, main ? 0 : ListRowMeasure.tileInset)
             .opacity(paint.opacity)
@@ -195,7 +204,7 @@ extension Kit {
                 if let context { context.choose(id) } else { actions.last { $0.menu != nil }?.press(id) }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel([title, glyphSaid, detail].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel(([title, glyphSaid, detail].compactMap(\.self) + more).joined(separator: ", "))
             .accessibilityAddTraits(Self.traits(selected: selected, presses: press != nil))
             .modifier(PressAction(press: off ? nil : press))
             .accessibilityActions {
@@ -205,6 +214,42 @@ extension Kit {
                     }
                 }
             }
+        }
+
+        /// Its glyph, its words and what stands at their end, as tall as its lines.
+        private func content(_ paint: RowLook) -> some View {
+            HStack(alignment: detail == nil ? .center : .top, spacing: ListRowMeasure.glyphGap) {
+                if !(main && glyph == .none) {
+                    glyphView(paint).padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop / 2)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: ListRowMeasure.glyphGap) {
+                        titleView(paint).layoutPriority(yields ? 1 : 0)
+                        trailing(paint)
+                    }
+                    .frame(height: TextStyle.label.lineHeight)
+                    ForEach(Array(([detail].compactMap(\.self) + more).enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
+                            .frame(height: more.isEmpty ? nil : TextStyle.small.lineHeight)
+                    }
+                }
+            }
+            .padding(.leading, (main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset) + Double(level) * ListRowMeasure.level)
+            .padding(.trailing, main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset)
+            .padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop)
+            .frame(height: height, alignment: detail == nil ? .center : .top)
+        }
+
+        private var height: Double {
+            guard detail != nil else { return main ? ListRowMeasure.mainOneLine : ListRowMeasure.oneLine }
+            return ListRowMeasure.twoLine + Double(more.count) * TextStyle.small.lineHeight
+        }
+
+        private func rowButton(_ button: RowButton) -> some View {
+            Kit.Button(button.title, kind: .quiet, size: .small, busy: button.busy) { if !button.busy { button.press() } }
+                .disabled(button.off && !button.busy)
+                .accessibilityIdentifier(button.identifier)
+                .padding(.trailing, RowStyle.list.trailing)
         }
 
         /// A row is a button only where it does something; chosen, it says so.

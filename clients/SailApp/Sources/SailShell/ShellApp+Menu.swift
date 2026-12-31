@@ -363,14 +363,14 @@ extension ShellApp {
         switch siblings {
         case .terminals: terminals.step(by)
         case .inbox: channels.inboxPanel.choose(Self.stepped(channels.inboxPanel.tab, by: by))
-        case .channel: _ = channels.pick(Self.stepped(channels.part, by: by))
+        case .channel: _ = channels.pick(Self.stepped(channels.part.tab, by: by, among: ChannelPart.tabs))
         case nil: return
         }
     }
 
-    /// `value` stepped `by` among its cases, wrapping.
-    static func stepped<Value: CaseIterable & Equatable>(_ value: Value, by: Int) -> Value where Value.AllCases: RandomAccessCollection, Value.AllCases.Index == Int {
-        let all = Value.allCases, at = all.firstIndex(of: value) ?? 0
+    /// `value` stepped `by` among `all`, its cases where none are given, wrapping.
+    static func stepped<Value: CaseIterable & Equatable>(_ value: Value, by: Int, among all: [Value] = Array(Value.allCases)) -> Value {
+        let at = all.firstIndex(of: value) ?? 0
         return all[((at + by) % all.count + all.count) % all.count]
     }
 

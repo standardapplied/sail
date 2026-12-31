@@ -1,9 +1,10 @@
 import SailAPI
 import SailChat
+import SailDesign
 
 /// The words of a channel's Setup, each once: what the page says that Configure and the Environment page do not say already.
 public enum ChannelSetupWords {
-    public static let title = "Channel setup"
+    public static let title = ChannelPart.setup.said
     public static let template = FoundationWords.template, agents = FoundationWords.agents
     public static let skills = FoundationWords.skills, connectors = FoundationWords.connectors
     /// What each section offers: to a channel with no template and to one with one, and one more of each of the others.

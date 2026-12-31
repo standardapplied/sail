@@ -29,8 +29,8 @@ struct AgentsPageView: View {
             }
         } content: {
             CompanyAgentsSection(company: agents.company, agents: agents)
-            if let words = panel.standingUnread { AgentsNote(words: words) }
-            if let words = panel.routinesUnread { AgentsNote(words: AgentWords.routinesUnread + " " + words, again: agents.tryAgain) }
+            if let words = panel.standingUnread { PageNote(words: words) }
+            if let words = panel.routinesUnread { PageNote(words: AgentWords.routinesUnread + " " + words, again: agents.tryAgain) }
             switch panel.state {
             case .reading:
                 PageSection(AgentWords.title) {
@@ -50,7 +50,7 @@ struct AgentsPageView: View {
 
     @ViewBuilder private func listed(_ panel: AgentsPanelModel) -> some View {
         VStack(alignment: .leading, spacing: Look.Space.xxl) {
-            if panel.companyEmpty { AgentsNote(words: AgentWords.empty + ". " + AgentWords.emptySaid) }
+            if panel.companyEmpty { PageNote(words: AgentWords.empty + ". " + AgentWords.emptySaid) }
             ForEach(panel.sections) { section in
                 PageSection(section.group.title, count: section.count) {
                     ForEach(section.rows) { row in
@@ -178,22 +178,6 @@ private struct Meter: View {
                 }
             }
             .clipShape(Capsule())
-    }
-}
-
-/// A quiet line of a page over its list: why something is not said or offered, with Try again where asking again may mend it.
-private struct AgentsNote: View {
-    let words: String
-    var again: (() -> Void)?
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.m) {
-            Text(words).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let again { Kit.Button(AgentWords.tryAgain, size: .small, action: again) }
-        }
-        .accessibilityElement(children: .contain)
     }
 }
 

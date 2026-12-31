@@ -158,27 +158,27 @@ import Testing
     }
 
     /// A channel's ⋯ is the approved menu (the gallery's S3.5): New thread, Rename, Mark all read, Notifications ▸ with the level
-    /// in force checked; under Channel settings Add people, Environment, Pin to top or Unpin, Archive channel for an admin alone;
+    /// in force checked; under Channel settings Add people, Channel setup, Pin to top or Unpin, Archive channel for an admin alone;
     /// Leave channel in the danger's ink; each telling what it does to that channel, the writes as the store's kinds.
     @Test func aChannelsMenuActsOnItsChannel() throws {
         let (model, _) = Self.model()
         var told: [String] = []
         model.onNewThreadIn = { told.append("new \($0)") }
         model.onAddPeople = { told.append("add \($0)") }
-        model.onEnvironment = { told.append("environment \($0)") }
+        model.onSetup = { told.append("setup \($0)") }
         model.onWrite = { kind, id in told.append("\(kind) \(id)") }
         model.onArchive = { told.append("archive? \($0)") }
         model.offer(newThreadOff: nil, createsChannels: true)
         let pinned = SidebarChannel(id: Self.web, name: "web", unread: false, agentsPaused: false, notifications: .needsYou, pinned: true)
         model.show([Self.entries[0], .channel(pinned)], chosen: Self.app, open: nil, threads: [Self.app: Self.rows(1), Self.web: Self.rows(1)])
         let web = model.menu(Self.web).compactMap(\.choice)
-        #expect(web.map(\.id) == ["newThread", "rename", "readAll", "notifications", "addPeople", "environment", "pin", "leave"] && web.allSatisfy(\.enabled))
+        #expect(web.map(\.id) == ["newThread", "rename", "readAll", "notifications", "addPeople", "setup", "pin", "leave"] && web.allSatisfy(\.enabled))
         #expect(web[6].title == PanelWords.unpin && web[7].destructive && web[1].shortcut == "F2" && web[2].shortcut == "⇧⌘A")
         #expect(web[3].submenu?.compactMap(\.choice).map(\.checked) == [false, true, false] && model.menu(Self.app).compactMap(\.choice)[6].title == PanelWords.pin)
         for item in ChannelsPanelModel.ChannelItem.allCases { model.act(item, on: Self.web) }
         #expect(told == [
             "new \(Self.web)", "readAll \(Self.web)", "notify(SailAPI.Channel.Notifications.all) \(Self.web)", "notify(SailAPI.Channel.Notifications.needsYou) \(Self.web)",
-            "notify(SailAPI.Channel.Notifications.none) \(Self.web)", "add \(Self.web)", "environment \(Self.web)", "pin(false) \(Self.web)", "leave \(Self.web)",
+            "notify(SailAPI.Channel.Notifications.none) \(Self.web)", "add \(Self.web)", "setup \(Self.web)", "pin(false) \(Self.web)", "leave \(Self.web)",
         ], "Archive does nothing for one who is no admin")
         #expect(model.renaming == Self.web)
         model.admin = true
@@ -188,7 +188,7 @@ import Testing
         #expect(told == ["archive? \(Self.web)"], "an admin is asked first")
         model.offer(newThreadOff: PanelWords.notReached, createsChannels: false)
         let off = model.menu(Self.web).compactMap(\.choice)
-        #expect(off.filter { $0.id != "environment" && $0.id != "notifications" }.allSatisfy { $0.offBecause == PanelWords.notReached } && off[5].enabled)
+        #expect(off.filter { $0.id != "setup" && $0.id != "notifications" }.allSatisfy { $0.offBecause == PanelWords.notReached } && off[5].enabled)
     }
 
     /// Rename edits the name in its row: a name kept as it was, empty or no channel's asks nothing; another, trimmed, is asked.

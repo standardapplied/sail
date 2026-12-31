@@ -394,15 +394,15 @@ import Testing
         #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new"] && bench.view.channelsPanel.note() == nil)
     }
 
-    /// A channel's row writes a new thread in it, and its menu's Environment shows the channel's Environment.
-    @Test func aChannelsRowWritesANewThreadAndOpensItsEnvironment() async throws {
+    /// A channel's row writes a new thread in it, and its menu's Channel setup shows the channel's setup.
+    @Test func aChannelsRowWritesANewThreadAndOpensItsSetup() async throws {
         let bench = try Bench()
         try await bench.launch()
         try await bench.answerChannel()
         bench.view.channelsPanel.onNewThreadIn(Wire.channel)
         #expect(bench.view.pane.showing == .composing(channel: Wire.channel, sent: nil) && bench.view.part == .threads)
-        bench.view.channelsPanel.act(.environment, on: Wire.channel)
-        #expect(bench.view.part == .environment && bench.view.chosen == Wire.channel)
+        bench.view.channelsPanel.act(.setup, on: Wire.channel)
+        #expect(bench.view.part == .setup && bench.view.chosen == Wire.channel)
     }
 
     /// A person with no channel is told so in the one empty state. Regression cover: the first read tells the panel too, so this

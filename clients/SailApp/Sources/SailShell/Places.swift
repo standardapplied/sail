@@ -7,7 +7,7 @@ import SailPanels
 /// again says the names as they are now (``ShellApp/words(of:)``). Settings is a window of its own, and no place of this one.
 package enum WindowPlace: Hashable, Sendable {
     /// A channel by its id, the view its switch shows and, in its threads, the thread open; the
-    /// board and the Environment show no thread.
+    /// board, the setup and the Environment show no thread.
     case channel(String, part: ChannelPart, thread: String?)
     /// The Inbox and the thread an item of it opened in the main surface; none while no item is open.
     case inbox(InboxThread?)
@@ -18,7 +18,7 @@ package enum WindowPlace: Hashable, Sendable {
     /// Terminals with a Cloud session open in its main surface.
     case cloudTerminal(CloudSession)
 
-    /// A channel's place as the switch and the threads hold it: the board and the Environment keep
+    /// A channel's place as the switch and the threads hold it: its other views keep
     /// no thread.
     package static func channel(_ id: String, part: ChannelPart, open thread: String?) -> WindowPlace {
         .channel(id, part: part, thread: part == .threads ? thread : nil)

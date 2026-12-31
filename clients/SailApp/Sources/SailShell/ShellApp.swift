@@ -573,6 +573,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settings.pages.agents.editing.server = { [weak self] in self?.flow.standing?.controlPlane.url }
         settings.pages.onEnvironment = { [weak self] id in self?.show(fromSettings: .channel(id, part: .environment, thread: nil)) }
         settings.pages.agents.onThread = { [weak self] channel, thread in self?.show(fromSettings: .channel(channel, part: .threads, thread: thread)) }
+        channels.setup.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
+        channels.setup.onPlace = { [weak self] place in self?.settings.show(place) }
+        channels.setup.onNew = { [weak self] page, channel in self?.showNew(page, in: channel) }
         channels.onTold = { [weak self] changed in self?.settings.model.told(changed) }
         companies.onChange = { [weak self] in self?.showTheCompany() }
         logo.send = { [weak self] endpoint throws(SailError) in

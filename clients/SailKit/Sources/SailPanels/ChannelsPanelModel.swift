@@ -90,9 +90,9 @@ public final class ChannelsPanelModel {
 
     /// What a channel's ⋯ menu offers (DESIGN-SYSTEM.md section 6, Home; the gallery's S3.5), each a write the server takes (I20) or
     /// what the app does: New thread, Rename, Mark all read, Notifications ▸ (all messages, needs you only, nothing); under Channel
-    /// settings Add people, Environment, Pin to top, Archive channel (an admin's); Leave channel.
+    /// settings Add people, Channel setup, Pin to top, Archive channel (an admin's); Leave channel.
     public enum ChannelItem: String, CaseIterable, Sendable {
-        case newThread, rename, readAll, notifications, notifyAll, notifyNeedsYou, notifyNone, addPeople, environment, pin, archive, leave
+        case newThread, rename, readAll, notifications, notifyAll, notifyNeedsYou, notifyNone, addPeople, setup, pin, archive, leave
 
         /// The level a Notifications row sets.
         var level: Channel.Notifications? {
@@ -161,8 +161,8 @@ public final class ChannelsPanelModel {
     @ObservationIgnored public var onNewChannel: @MainActor () -> Void = {}
     /// Add people to channel `id`, from its row's menu.
     @ObservationIgnored public var onAddPeople: @MainActor (String) -> Void = { _ in }
-    /// Channel `id`'s Environment, from its row's menu.
-    @ObservationIgnored public var onEnvironment: @MainActor (String) -> Void = { _ in }
+    /// Channel `id`'s setup, from its row's menu.
+    @ObservationIgnored public var onSetup: @MainActor (String) -> Void = { _ in }
     /// A write to a channel the person asked for: its kind and the channel's id.
     @ObservationIgnored public var onWrite: @MainActor (ChannelWrite.Kind, String) -> Void = { _, _ in }
     /// Archive channel chosen: what the app asks first, for the channel's id.
@@ -361,7 +361,7 @@ public final class ChannelsPanelModel {
     }
 
     /// Channel `id`'s ⋯ menu: New thread, Rename (F2), Mark all read (⇧⌘A), Notifications ▸ with the level in force checked; under
-    /// Channel settings, Add people, Environment, Pin to top or Unpin, Archive channel for an admin alone (no one else ever may, so
+    /// Channel settings, Add people, Channel setup, Pin to top or Unpin, Archive channel for an admin alone (no one else ever may, so
     /// it is not offered); Leave channel in the danger's ink. The writes, New thread and Add people are off, saying why, while the
     /// store does not ask the server, and a write while one of the channel's is on its way. A key is named only where it fires:
     /// while the list holds the keys.
@@ -387,7 +387,7 @@ public final class ChannelsPanelModel {
             .separator,
             .head(PanelWords.channelSettings),
             row(.addPeople, ChannelWords.addPeople, .addPerson, off: off),
-            row(.environment, ChannelPart.environment.said, .configure),
+            row(.setup, ChannelPart.setup.said, .configure),
             row(.pin, channel?.pinned == true ? PanelWords.unpin : PanelWords.pin, .pin, off: writeOff),
         ] + (admin ? [row(.archive, PanelWords.archive, .archive, off: writeOff)] : []) + [
             .separator,
@@ -413,7 +413,7 @@ public final class ChannelsPanelModel {
         case .rename: beginRename(id)
         case .readAll: onWrite(.readAll, id)
         case .addPeople: onAddPeople(id)
-        case .environment: onEnvironment(id)
+        case .setup: onSetup(id)
         case .pin: onWrite(.pin(sidebarChannel(id)?.pinned != true), id)
         case .archive: if admin { onArchive(id) }
         case .leave: onWrite(.leave, id)

@@ -65,7 +65,7 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
   facts with `FactRows`.
 - `.kitMenu(isPresented:from:items:head:choose:)`, `.kitContextMenu(items:choose:)`; `MenuPresenter` opens the same
   menu from AppKit. Items are `MenuItem`s (`.row(MenuChoice)`, `.head`, `.separator`); placement is `MenuPlacement`.
-- `Kit.ListRow`, `Kit.Section`, `Kit.GroupHead` (the head of a short group that never folds), `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its
+- `Kit.ListRow` (in the main surface also `more:`, its lines past the detail, and `button:`, a word it offers at its end), `Kit.Section`, `Kit.GroupHead` (the head of a short group that never folds), `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its
   title), `Kit.RowNote` (`Show N more`, a list's loading or failure at a row's title column), `Kit.Count`, `Kit.Badge` and
   `.kitBadge(count)` (the rail's badge at its place), `Kit.StatusGlyph`, `Kit.Card`, `Kit.EmptyState`, `Kit.Banner`,
   `Kit.InlineError`, `Kit.Avatar`, `Kit.CompanyTile`, `Kit.Pressed` (an avatar or a tile that opens something), `Kit.Toast`,

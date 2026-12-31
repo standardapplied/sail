@@ -551,6 +551,15 @@ package final class ConfigurePages {
         }
     }
 
+    /// What makes a new one of `page` shows for `channel`, from its setup: an agent at home there, a connector of its own.
+    func begin(_ page: ConfigurePage, in channel: String) {
+        switch page {
+        case .agents: agents.editing.begin(in: channel)
+        case .connectors: connectors.begin(in: channel)
+        case .company, .skills, .environments, .compute, .account: break
+        }
+    }
+
     /// The form `opened` over `page`'s list is, where it is one: what Configure's guard on leaving and the form's keys act on.
     package func form(of page: ConfigurePage, _ opened: ConfigureOpened) -> (any ConfigureForm)? {
         switch (page, opened) {

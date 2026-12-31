@@ -22,9 +22,8 @@ extension ConfigureModel {
 /// `content`, fading in where the skeleton showed.
 struct OpenedRead<Content: View>: View {
     let state: OpenedPageState?
-    let page: ConfigurePage
-    /// What its list holds, as its loader and its failure name them.
-    let listed: String
+    /// What the drive finds its loader by, what VoiceOver hears of it, and what a failure is titled.
+    let loader: String, reading: String, unread: String
     let gone: (title: String, words: String)
     let again: @MainActor () -> Void
     @ViewBuilder let content: Content
@@ -33,16 +32,45 @@ struct OpenedRead<Content: View>: View {
     var body: some View {
         switch state {
         case .reading?, nil:
-            Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: FoundationWords.reading(listed), identifier: ShellIDs.configureLoader(page)) {
+            Kit.Loader(Array(repeating: .page(glyph: false), count: 3), waitsOn: FoundationWords.waitingOn, said: reading, identifier: loader) {
                 arrived = true
             }
         case let .failed(words, mayTryAgain)?:
-            PageNotice(title: FoundationWords.unread(listed), words: words, failed: true, action: mayTryAgain ? FoundationWords.tryAgain : nil, press: again)
+            PageNotice(title: unread, words: words, failed: true, action: mayTryAgain ? FoundationWords.tryAgain : nil, press: again)
         case .gone?:
             PageNotice(title: gone.title, words: gone.words)
         case .shown?:
             content.transition(Kit.arrival(arrived))
         }
+    }
+}
+
+extension OpenedRead {
+    /// Of a row of `page`, whose list holds `listed`.
+    init(
+        state: OpenedPageState?, page: ConfigurePage, listed: String, gone: (title: String, words: String), again: @escaping @MainActor () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            state: state, loader: ShellIDs.configureLoader(page), reading: FoundationWords.reading(listed), unread: FoundationWords.unread(listed), gone: gone, again: again,
+            content: content
+        )
+    }
+}
+
+/// A quiet line of a page over its list: why something is not said or offered, with Try again where asking again may mend it.
+struct PageNote: View {
+    let words: String
+    var again: (() -> Void)?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: Look.Space.m) {
+            Text(words).font(.interface(.small)).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let again { Kit.Button(FoundationWords.tryAgain, size: .small, action: again) }
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

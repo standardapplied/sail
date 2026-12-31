@@ -134,9 +134,19 @@ package final class ConfigureAgentEdit: ConfigureForm {
             editor?.heard()
             return settle()
         }
+        make(opened)
+    }
+
+    /// The new agent's form shown is one of `channel`'s, at home there from the start; one with something typed in it stands as it is.
+    func begin(in channel: String) {
+        guard shown, target == .new, leaving == nil, !busy else { return }
+        make(.new, home: channel)
+    }
+
+    private func make(_ opened: ConfigureOpened, home: String? = nil) {
         discard()
         guard let store else { return }
-        let made = AgentEditor(store: store, agent: opened.id, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, server: { [weak self] in self?.server() }, zone: zone, now: now)
+        let made = AgentEditor(store: store, agent: opened.id, home: home, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, server: { [weak self] in self?.server() }, zone: zone, now: now)
         (editor, target) = (made, opened)
         made.start()
     }
