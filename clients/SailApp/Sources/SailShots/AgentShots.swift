@@ -4,13 +4,14 @@ import SailPanels
 import SailShell
 
 /// A company agent's form drawn for its frames, over the shots' control plane: a new agent's form as it opens, filled, refused
-/// under a field and over the form, and its write under way; an agent's form with its triggers and grants, a trigger of each kind
+/// under a field (with what to do) and over the form, and its write under way; an agent's form with its triggers and grants, a trigger of each kind
 /// being entered and one of its own opened, Advanced open, another person's change told; and a webhook a save made, shown once.
 @MainActor
 enum AgentShots {
     /// Where the form stands in a shot.
     enum Stand: Equatable, Sendable {
         case empty, filled, refused, refusedForm, busy, webhook
+        case refusedTrigger
         case edit, advanced
         case entering(RoutineTrigger.Kind)
         case weekly, cron
@@ -26,7 +27,7 @@ enum AgentShots {
         Shots.Scene.configure(.agents, "list", admin: true, tall: 900), Shots.Scene.configure(.agents, "list-member", tall: 900),
         scene("new", .empty, tall: 1040), scene("new-filled", .filled, tall: 1360), scene("new-refused", .refused, tall: 1360),
         scene("new-refused-form", .refusedForm, tall: 1360), scene("new-busy", .busy, tall: 1360), scene("webhook", .webhook),
-        scene("edit", .edit, tall: 1560), scene("edit-advanced", .advanced, tall: 2040),
+        scene("edit", .edit, tall: 1560), scene("edit-trigger-refused", .refusedTrigger, tall: 1600), scene("edit-advanced", .advanced, tall: 2040),
         scene("trigger-schedule", .entering(.schedule), tall: 1900), scene("trigger-event", .entering(.event), tall: 1860),
         scene("trigger-webhook", .entering(.webhook), tall: 1700), scene("trigger-manual", .entering(.manual), tall: 1700),
         scene("trigger-weekly", .weekly, tall: 1860), scene("trigger-cron", .cron, tall: 1860), scene("trigger-own", .opened("own"), tall: 1860), scene("trigger-saved-webhook", .opened("t3"), tall: 1700),
@@ -40,6 +41,10 @@ enum AgentShots {
         switch stand {
         case .empty, .edit: break
         case .advanced: edit.advanced = true
+        case .refusedTrigger:
+            edit.turn(trigger: "t2", on: false)
+            edit.submit()
+            await edit.saving?.value
         case let .entering(kind):
             edit.enter(trigger: nil)
             edit.pick(kind)
@@ -111,8 +116,9 @@ enum AgentDesk {
         ["id": "g2", "routine_id": "a1", "channel_id": "c2", "channel_name": "infra", "action": "post_message", "granted_by": "p3", "created_at": ConfigureDesk.at(-86400)],
     ] }
 
-    private static func refusal(_ code: String, _ message: String, field: String? = nil) -> [String: Any] {
-        ["schema_version": 1, "error": ["code": code, "message": message, "field_errors": field.map { [["field": $0, "message": message]] } ?? []]]
+    private static func refusal(_ code: String, _ message: String, field: String? = nil, remedy: String? = nil) -> [String: Any] {
+        let fields = field.map { [["field": $0, "message": message].merging(remedy.map { ["remedy": $0] } ?? [:]) { _, new in new }] } ?? []
+        return ["schema_version": 1, "error": ["code": code, "message": message, "field_errors": fields] as [String: Any]]
     }
 
     /// The answer to `route` where it is one of the form's own, as `stand` says; nil for any other route. A create whose write is
@@ -128,7 +134,7 @@ enum AgentDesk {
             case .busy:
                 await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
                 return nil
-            case .refused: (status, body) = (409, refusal("conflict", "An agent named Deal desk exists already. Choose another name.", field: "slug"))
+            case .refused: (status, body) = (409, refusal("conflict", "Agent slug 'deal-desk' already exists.", field: "slug", remedy: "Try 'deal-desk-2'."))
             case .refusedForm: (status, body) = (403, refusal("forbidden", "Only a member of # sail may make an agent at home there."))
             default:
                 var made = routine
@@ -136,6 +142,8 @@ enum AgentDesk {
                 made["schedule_cron"] = nil
                 (status, body) = (201, made)
             }
+        case "PUT /v1/routines/a1/triggers/t2":
+            (status, body) = (422, refusal("invalid_request", "You are not a member of the channel this trigger watches.", field: "event_channel_id", remedy: "Join # sail, or pick a channel you are in."))
         case "POST /v1/routines/a9/triggers":
             (status, body) = (201, [
                 "schema_version": 1, "id": "t9", "routine_id": Self.made, "kind": "webhook", "enabled": true, "has_webhook_secret": true,
