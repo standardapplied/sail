@@ -421,7 +421,6 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "runners-with-local": ("runners", ["capabilities_json"]),
     "plugins-catalog": ("plugins", ["installed_connectors"]),
     "me-skills": ("skills", ["content_sha256", "created_by", "created_at", "scope", "person_id"]),
-    "terminals": ("terminals", ["template_name", "runner_id", "runner_name", "runner_kind", "keep_alive"]),
     "channel-skills": ("skills", ["content_sha256", "created_by", "created_at", "attached_at", "attached_by"]),
     "routine-triggers": ("triggers", ["prompt_override"]),
 ]

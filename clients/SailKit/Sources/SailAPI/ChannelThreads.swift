@@ -334,7 +334,8 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     /// `templateVersion` the version of the channel's template it was cloned from, once known; `templateCurrent` the version of
     /// that template new sandboxes are cloned from now, on a sandbox of the thread's own while the server knows it, told again
     /// (`computer.changed`) when a build or a save makes another current. `changedFiles` is how many files of its workspace differ
-    /// from its last checkpoint as the server last counted them (WIRE.md N5), absent at none.
+    /// from its last checkpoint as the server last counted them (WIRE.md N5), absent at none. `keepAlive` is sent only where its
+    /// owner keeps it (WIRE.md 4zza).
     public struct Computer: Codable, Equatable, Sendable {
         public let kind: Open<Kind>
         public let state: Open<State>
@@ -345,11 +346,12 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         public let runnerID: String?
         public let runnerName: String?
         public let runnerKind: String?
+        public let keepAlive: Bool?
 
         public init(
             kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil,
             templateCurrent: String? = nil, since: Date? = nil, changedFiles: Int? = nil,
-            runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil
+            runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil, keepAlive: Bool? = nil
         ) {
             self.kind = kind
             self.state = state
@@ -360,6 +362,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             self.runnerID = runnerID
             self.runnerName = runnerName
             self.runnerKind = runnerKind
+            self.keepAlive = keepAlive
         }
 
         public enum Kind: String, CaseIterable, Sendable {
@@ -379,6 +382,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case runnerID = "runner_id"
             case runnerName = "runner_name"
             case runnerKind = "runner_kind"
+            case keepAlive = "keep_alive"
         }
     }
 
@@ -429,6 +433,21 @@ extension Route {
     }
 }
 
+/// The sandbox a new thread is started with (WIRE.md 4zza, 4zzb): kept, so the server starts it as it makes the thread; from
+/// `template`, by its slug, in place of the channel's; and on `runner`, a machine of ``Runners`` by its id, in place of the server's
+/// own choice.
+public struct NewThreadSandbox: Equatable, Sendable {
+    public let kept: Bool
+    public let template: String?
+    public let runner: String?
+
+    public init(kept: Bool, template: String? = nil, runner: String? = nil) {
+        self.kept = kept
+        self.template = template
+        self.runner = runner
+    }
+}
+
 private struct NewThread: Encodable {
     let clientID: ClientID
     let title: String?
@@ -436,10 +455,16 @@ private struct NewThread: Encodable {
     let visibility: ChannelThread.Visibility?
     let mentions: [String]?
     let refs: [MessageRef]?
+    let agent: String?
+    let keepAlive: Bool?
+    let template: String?
+    let runnerID: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, text, visibility, mentions, refs
+        case title, text, visibility, mentions, refs, agent, template
         case clientID = "client_id"
+        case keepAlive = "keep_alive"
+        case runnerID = "runner_id"
     }
 }
 
@@ -510,15 +535,20 @@ extension Endpoint where Response == ChannelThread {
 
     /// A thread in `channel` that begins with `text`, naming `mentions` as a post does (an agent the person may add joins it), and
     /// referring to `refs` as a post does (WIRE.md 4zg; none sends no key). The agent a person asks for is named as a mention, which
-    /// answers in place of the channel's default (WIRE.md 4n). Sent again with the same `clientID` and body it answers the thread it
-    /// made, and refuses other refs under that `clientID` as a conflict.
+    /// answers in place of the channel's default (WIRE.md 4n); with `noAgent`, none answers, the channel's default neither. `sandbox`
+    /// is the one it is started with, none for one made when it is first needed. Sent again with the same `clientID` and body it
+    /// answers the thread it made, starting no sandbox, and refuses other refs or another template under that `clientID` as a
+    /// conflict.
     public static func startThread(
         channel id: String, clientID: ClientID, title: String? = nil, text: String, visibility: ChannelThread.Visibility? = nil,
-        mentions: [String] = [], refs: [MessageRef] = []
+        mentions: [String] = [], refs: [MessageRef] = [], noAgent: Bool = false, sandbox: NewThreadSandbox? = nil
     ) throws(SailError) -> Self {
         let named: [String]? = mentions.isEmpty ? nil : mentions
         let referred: [MessageRef]? = refs.isEmpty ? nil : refs
-        let thread = NewThread(clientID: clientID, title: title, text: text, visibility: visibility, mentions: named, refs: referred)
+        let thread = NewThread(
+            clientID: clientID, title: title, text: text, visibility: visibility, mentions: named, refs: referred, agent: noAgent ? "none" : nil,
+            keepAlive: sandbox?.kept == true ? true : nil, template: sandbox?.template, runnerID: sandbox?.runner
+        )
         return Self(.post, Route.threads(channel: id), body: try SailJSON.encode(thread))
     }
 
@@ -576,7 +606,8 @@ public struct ThreadPlace: Codable, Equatable, Sendable {
 }
 
 /// A thread's sandbox as its owner is told it (`GET /v1/threads/{t}/computer`): as the thread says it, which workspace it is, and
-/// `reason`, in words, why its last make or start failed, present only while it is `failed`.
+/// `reason`, in words, why its last make or start failed, present only while it is `failed`; `keepAlive` is sent only where they keep
+/// it. ``Endpoint/keepComputer(_:_:)`` answers the same.
 public struct ThreadComputer: Codable, Equatable, Sendable {
     public let kind: Open<ChannelThread.Computer.Kind>
     public let state: Open<ChannelThread.Computer.State>
@@ -590,12 +621,13 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
     public let runnerID: String?
     public let runnerName: String?
     public let runnerKind: String?
+    public let keepAlive: Bool?
 
     public init(
         kind: Open<ChannelThread.Computer.Kind>, state: Open<ChannelThread.Computer.State>,
         templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil,
         project: String, workspace: String, reason: String? = nil, ended: Ended? = nil,
-        runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil
+        runnerID: String? = nil, runnerName: String? = nil, runnerKind: String? = nil, keepAlive: Bool? = nil
     ) {
         self.kind = kind
         self.state = state
@@ -609,6 +641,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
         self.runnerID = runnerID
         self.runnerName = runnerName
         self.runnerKind = runnerKind
+        self.keepAlive = keepAlive
     }
 
     public struct Ended: Codable, Equatable, Sendable {
@@ -632,6 +665,7 @@ public struct ThreadComputer: Codable, Equatable, Sendable {
         case runnerID = "runner_id"
         case runnerName = "runner_name"
         case runnerKind = "runner_kind"
+        case keepAlive = "keep_alive"
     }
 }
 
@@ -742,6 +776,25 @@ public struct ComputerHoldings: Codable, Equatable, Sendable {
     }
 }
 
+/// What a start of a thread's sandbox sends where it says anything: the machine it is made on, and whether it is kept.
+private struct ComputerStartAsked: Encodable {
+    let runnerID: String?
+    let keepAlive: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case runnerID = "runner_id"
+        case keepAlive = "keep_alive"
+    }
+}
+
+private struct ComputerKept: Encodable {
+    let keepAlive: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case keepAlive = "keep_alive"
+    }
+}
+
 /// What a delete of a thread's sandbox sends: the word of the look its owner confirmed, nil for none.
 struct ComputerDeleteAsked: Encodable {
     let confirm: String?
@@ -826,12 +879,24 @@ extension Endpoint where Response == ThreadComputer {
     public static func threadComputer(_ id: String) -> Self {
         Self(.get, Route.thread(id) + ["computer"])
     }
+
+    /// Thread `id`'s sandbox kept, or kept no longer (WIRE.md 4zza): its owner's to ask (`403` otherwise), while it has one (`409`).
+    /// Kept already, or not, it changes nothing.
+    public static func keepComputer(_ id: String, _ kept: Bool) throws(SailError) -> Self {
+        Self(.patch, Route.thread(id) + ["computer"], body: try SailJSON.encode(ComputerKept(keepAlive: kept)))
+    }
 }
 
 extension Endpoint where Response == ComputerAnswer {
-    /// Thread `id`'s sandbox made or started: its owner's to ask. It names nothing, so asked again it makes nothing twice.
-    public static func startComputer(_ id: String) -> Self {
-        Self(.post, Route.thread(id) + ["computer"], action: "start")
+    /// Thread `id`'s sandbox made or started: its owner's to ask. The thread names what it makes, so asked again it makes nothing
+    /// twice. `runner` is the machine a new one is made on, by its id; one that lives on another is refused (`409`), as it is never
+    /// moved. `kept` keeps it, or no longer; nil leaves that as it is.
+    public static func startComputer(_ id: String, on runner: String? = nil, kept: Bool? = nil) throws(SailError) -> Self {
+        let asks = runner != nil || kept != nil
+        return Self(
+            .post, Route.thread(id) + ["computer"], action: "start",
+            body: asks ? try SailJSON.encode(ComputerStartAsked(runnerID: runner, keepAlive: kept)) : nil
+        )
     }
 
     /// Thread `id`'s running sandbox stopped, off the request: its owner's to ask. Asked again once stopped, it stops nothing.
