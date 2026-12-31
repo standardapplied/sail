@@ -147,9 +147,7 @@ public final class LocalHost: Sendable {
         }
         guard let copy else { throw copyFailure ?? .host("Nothing runs this Mac's terminals, and this build of Sail has nothing to start them with.") }
         stopped.withLock { $0 = nil }
-        if startedPID == nil {
-            try start(copy)
-        }
+        try start(copy)
         let deadline = ContinuousClock.now + startLimit
         while ContinuousClock.now < deadline {
             if await answers() {
@@ -341,15 +339,20 @@ public final class LocalHost: Sendable {
         case none, serving, otherVersion, silent
     }
 
+    /// Starts a host from `binary`, unless the one this app started still runs: callers that ask
+    /// at once (two panes, or one beside a restart) start one, so none goes untracked.
     func start(_ binary: String) throws(ShellError) {
-        let pid: pid_t
-        do {
-            pid = try Spawn.process(binary, ["_pty-host", "--local"], errors: .file(log), newSession: true)
-        } catch {
-            throw .host("\(binary) could not be started: \(error)")
+        try child.withLock { current throws(ShellError) in
+            guard current == nil else { return }
+            let pid: pid_t
+            do {
+                pid = try Spawn.process(binary, ["_pty-host", "--local"], errors: .file(log), newSession: true)
+            } catch {
+                throw .host("\(binary) could not be started: \(error)")
+            }
+            current = pid
+            watch(pid, binary: binary, since: ContinuousClock.now)
         }
-        child.withLock { $0 = pid }
-        watch(pid, binary: binary, since: ContinuousClock.now)
     }
 
     /// Whether a wait status is a host stopped by `SIGTERM`: the real host stops in its own time and
