@@ -115,6 +115,29 @@ import Testing
         #expect(rig.form.templates.isEmpty && rig.form.hosts.isEmpty, "the channel's own is the one template, the server the one machine")
     }
 
+    /// Choices that could not be read are said so, not hidden as nothing to choose, until they are read again; the form creates
+    /// all the same.
+    @Test func choicesThatCouldNotBeReadAreSaidAndReadAgain() async throws {
+        let rig = Rig(), setup = "GET /v1/channels/\(Self.ops)/setup"
+        try await rig.launch()
+        rig.form.start()
+        #expect(rig.form.unread.isEmpty, "being read is no failure")
+        try await rig.asked("GET /v1/runners").answer(try Self.refused("conflict", "The machines are away."))
+        try await rig.asked(setup).answer(try Self.refused("conflict", "The channel is away."))
+        try await rig.asked("GET /v1/templates").answer(try Wire.answer("templates", in: "wire-next", seq: 6))
+        try await rig.until { rig.form.unread.count == 2 && rig.store.channelSetups[Self.ops]?.templates.value != nil }
+        #expect(rig.form.unread[.host]?.words == "Sail can’t read the machines. The machines are away." && rig.form.unread[.host]?.again == true)
+        #expect(rig.form.unread[.template]?.words == "Sail can’t read the templates. The channel is away.")
+        rig.form.title = "Billing"
+        #expect(rig.form.creates && rig.form.hosts.isEmpty && rig.form.templates.isEmpty)
+        rig.clock.advance(by: SessionStore.agentsFloor)
+        rig.form.tryAgain(.host)
+        rig.form.tryAgain(.template)
+        #expect(rig.form.unread.isEmpty)
+        _ = try await rig.asked("GET /v1/runners")
+        _ = try await rig.asked(setup)
+    }
+
     @Test func aViewerCreatesNothing() async throws {
         let rig = Rig(writes: false)
         try await rig.shown()

@@ -12,7 +12,7 @@ import SwiftUI
 /// in both looks through what the person would do: a list of every kind of sandbox (kept and running with sessions, running, starting,
 /// stopped, kept and stopped); every head as it is under the pointer, a stopped one's Start showing, and one being started; a start refused; a
 /// head's menu, of a stopped one and of a running one; and the form empty, filled with every field, refused under a field and over the
-/// whole, and on its way. No window is ordered in, and each stands off every screen, as its menus float in panels of their own.
+/// whole, on its way, with its choices not read, and its machines' menu open, one draining. No window is ordered in, and each stands off every screen, as its menus float in panels of their own.
 @MainActor
 enum CloudShots {
     enum Stand: String, CaseIterable {
@@ -20,7 +20,7 @@ enum CloudShots {
     }
 
     enum Form: String, CaseIterable {
-        case empty, filled, field, refused, busy
+        case empty, filled, field, refused, busy, unread, machines
     }
 
     static func run(into folder: URL) async throws {
@@ -85,17 +85,31 @@ enum CloudShots {
         store.start()
         await ConfigureShots.until { store.me != nil }
         form.start()
-        await ConfigureShots.until { !form.templates.isEmpty && !form.hosts.isEmpty }
-        if stand != .empty {
+        await ConfigureShots.until { stand == .unread ? form.unread.count == 2 : !form.templates.isEmpty && !form.hosts.isEmpty }
+        if stand == .unread {
+            form.title = "Billing service"
+        } else if stand != .empty {
             form.title = "Billing service"
             (form.template, form.host) = ("data", "n1")
         }
-        let creating = [.empty, .filled].contains(stand) ? nil : form.create()
+        let creating = [.empty, .filled, .unread, .machines].contains(stand) ? nil : form.create()
         if stand != .busy { await creating?.value }
         let view = NewWorkspaceView(form: form) {}.environment(\.look, look).environment(\.mono, Shots.mono).environment(\.serif, Shots.serif)
-        try Shots.hosted(view, look: look, to: url)
+        if stand == .machines { try await drawMenu(of: form, over: view, look: look, to: url) } else { try Shots.hosted(view, look: look, to: url) }
         form.stop()
         store.stop()
+    }
+
+    /// The machines' menu over `view`, under its select, as pressing it opens it.
+    private static func drawMenu(of form: NewWorkspaceModel, over view: some View, look: Look, to url: URL) async throws {
+        let content = NSHostingView(rootView: view)
+        let window = window(view, size: content.fittingSize, look: look)
+        try await ChannelSetupShots.settle(window)
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApplication.shared.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        guard ShellIDs.element(NewWorkspaceIDs.host, in: window)?.accessibilityPerformPress?() == true else { throw CocoaError(.validationMissingMandatoryProperty) }
+        try await ChannelSetupShots.settle(window)
+        try ChannelSetupShots.write(window, to: url)
     }
 
     private static func window(_ view: some View, size: CGSize, look: Look) -> NSWindow {
@@ -124,8 +138,10 @@ struct SandboxDesk: Transport {
             switch form {
             case .field: return Self.answer(422, Self.refusal("Template Data pipelines sets no size, so no sandbox can be made from it.", remedy: "Set its size, or choose another.", field: "template"))
             case .refused: return Self.answer(409, Self.refusal("You have 4 sandboxes running.", remedy: "Stop one in its thread first."))
-            case .empty, .filled, .busy: return await Self.never()
+            case .empty, .filled, .busy, .unread, .machines: return await Self.never()
             }
+        case "GET /v1/channels/c2/setup" where form == .unread, "GET /v1/runners" where form == .unread:
+            return Self.answer(500, Self.refusal("The server could not read it.", remedy: ""))
         case "GET /v1/channels/c2/setup", "GET /v1/templates": return try await ChannelSetupDesk(stand: .full).send(request)
         default: return try await ConfigureDesk().send(request)
         }

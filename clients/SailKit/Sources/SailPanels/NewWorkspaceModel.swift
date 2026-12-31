@@ -24,6 +24,18 @@ public final class NewWorkspaceModel {
         public let detail: String?
     }
 
+    /// Why a field's choices could not be read, in words that name them and say why in the server's, and whether asking again may
+    /// help (``tryAgain(_:)``).
+    public struct Unread: Equatable, Sendable {
+        public let words: String
+        public let again: Bool
+
+        init?(_ field: Field, _ error: SailError?) {
+            guard let error, let why = ChatWords.refusal(error) else { return nil }
+            (words, again) = (NewWorkspaceWords.unread(field, why), error.mayTryAgain)
+        }
+    }
+
     /// The most UTF-16 units the server takes as a thread's title.
     public nonisolated static let longestTitle = 200
     /// The kinds of change ``heard()`` is told of.
@@ -45,10 +57,15 @@ public final class NewWorkspaceModel {
 
     /// The channels the person may post in, by name.
     public private(set) var channels: [Channel] = []
-    /// The channel's own template and the others the company has; empty, the field then hidden, where there is no other.
+    /// The channel's own template and the others the company has; empty, the field then hidden, where there is no other
+    /// or they could not be read (``unread``).
     public private(set) var templates: [Choice] = []
-    /// The server's own choice and each machine the person may use; empty, the field then hidden, of fewer than two.
+    /// The server's own choice and each machine the person may use; empty, the field then hidden, of fewer than two or
+    /// where they could not be read (``unread``).
     public private(set) var hosts: [Choice] = []
+    /// Why the choices of ``Field/template`` or ``Field/host`` could not be read, said in that field's place: the form creates all the
+    /// same, leaving them to the channel and the server.
+    public private(set) var unread: [Field: Unread] = [:]
     public private(set) var busy = false
     /// What was refused under a field, and over the whole form where no field is named.
     public private(set) var refusals: [Field: FieldProblem] = [:]
@@ -107,6 +124,17 @@ public final class NewWorkspaceModel {
         holdSetup(of: channel)
         templates = offeredTemplates
         hosts = offeredHosts
+        unread = failedReads
+    }
+
+    /// Try again where `field`'s choices could not be read: they are read again.
+    public func tryAgain(_ field: Field) {
+        guard shows, unread[field] != nil else { return }
+        switch field {
+        case .template: channel.map(store.readChannelSetupAgain)
+        case .host: store.readFoundationsAgain()
+        case .title, .channel: break
+        }
     }
 
     /// The channel it is created in, by its id; nil where the one picked is the person's no longer, or they have none.
@@ -207,6 +235,15 @@ public final class NewWorkspaceModel {
         return [Choice(id: nil, title: NewWorkspaceWords.anyHost, detail: nil)] + runners.map { runner in
             Choice(id: runner.id, title: runner.name, detail: runner.status == .known(.online) ? nil : FoundationWords.status(runner.status))
         }
+    }
+
+    /// The first reads that failed, by the field each is of.
+    private var failedReads: [Field: Unread] {
+        let setup = channel.flatMap { store.channelSetups[$0] }
+        var failed: [Field: Unread] = [:]
+        failed[.template] = Unread(.template, setup?.setup.failure ?? setup?.templates.failure)
+        failed[.host] = Unread(.host, store.foundations.runners?.failure)
+        return failed
     }
 
     /// Holds the machines, once. Holding tells the store's listeners, who come back here: it is marked held first, as a setup is.

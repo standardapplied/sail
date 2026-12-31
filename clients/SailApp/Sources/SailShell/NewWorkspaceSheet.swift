@@ -92,8 +92,9 @@ package enum NewWorkspaceIDs {
 
 /// New workspace's form as its sheet draws it: its head in the sheet's serif and the one line of what a workspace is; the title, which
 /// holds the keys, the channel, and, where there is anything to choose, the template and the machine, each saying more of what is
-/// chosen under it where the kit does; a refusal under the field it names, else over the buttons in a banner, as every form's; and the
-/// footer under a hairline, Cancel and Create workspace, busy in place while it is on its way, every field then off. Return creates.
+/// chosen under it where the kit does, or why its choices could not be read with Try again; a refusal under the field it names, else
+/// over the buttons in a banner, as every form's; and the footer under a hairline, Cancel and Create workspace, busy in place while it
+/// is on its way, every field then off. Return creates.
 package struct NewWorkspaceView: View {
     @Bindable var form: NewWorkspaceModel
     let cancel: @MainActor () -> Void
@@ -146,20 +147,45 @@ package struct NewWorkspaceView: View {
             )
         }
         if !form.templates.isEmpty {
-            choice(NewWorkspaceWords.template, form.templates, chosen: $form.template, error: form.refusals[.template], id: NewWorkspaceIDs.template)
+            choice(NewWorkspaceWords.template, of: form.templates, form.template, error: form.refusals[.template], templates)
+        } else if let unread = form.unread[.template] {
+            failed(NewWorkspaceWords.template, unread, of: .template, id: NewWorkspaceIDs.template)
         }
         if !form.hosts.isEmpty {
-            choice(NewWorkspaceWords.host, form.hosts, chosen: $form.host, error: form.refusals[.host], id: NewWorkspaceIDs.host)
+            choice(NewWorkspaceWords.host, of: form.hosts, form.host, error: form.refusals[.host], hosts)
+        } else if let unread = form.unread[.host] {
+            failed(NewWorkspaceWords.host, unread, of: .host, id: NewWorkspaceIDs.host)
         }
     }
 
-    /// A field of the kit's choices, the first of them the one that names none, with more of the one chosen under it.
-    private func choice(_ name: String, _ choices: [NewWorkspaceModel.Choice], chosen: Binding<String?>, error: FieldProblem?, id: String) -> some View {
-        Kit.FormField(name, helper: choices.first { $0.id == chosen.wrappedValue }?.detail, error: error) {
-            Kit.Select(
-                name, choices.map { (value: $0.id, title: $0.title) }, chosen: Binding<String??>(get: { chosen.wrappedValue }, set: { if let picked = $0 { chosen.wrappedValue = picked } }),
-                id: id
-            )
+    private var templates: Kit.Select<String?> {
+        select(NewWorkspaceWords.template, form.templates, chosen: $form.template, id: NewWorkspaceIDs.template)
+    }
+
+    /// The machines, each that is not online saying so after its name.
+    var hosts: Kit.Select<String?> {
+        select(NewWorkspaceWords.host, form.hosts, chosen: $form.host, id: NewWorkspaceIDs.host) { host in form.hosts.first { $0.id == host }?.detail }
+    }
+
+    /// The kit's choices, the first of them the one that names none, `detail` what the menu says after each.
+    private func select(
+        _ name: String, _ choices: [NewWorkspaceModel.Choice], chosen: Binding<String?>, id: String, detail: @escaping (String?) -> String? = { _ in nil }
+    ) -> Kit.Select<String?> {
+        Kit.Select(
+            name, choices.map { (value: $0.id, title: $0.title) }, chosen: Binding<String??>(get: { chosen.wrappedValue }, set: { if let picked = $0 { chosen.wrappedValue = picked } }),
+            id: id, detail: detail
+        )
+    }
+
+    /// `select`'s field, with more of the one `chosen` among `choices` under it.
+    private func choice(_ name: String, of choices: [NewWorkspaceModel.Choice], _ chosen: String?, error: FieldProblem?, _ select: Kit.Select<String?>) -> some View {
+        Kit.FormField(name, helper: choices.first { $0.id == chosen }?.detail, error: error) { select }
+    }
+
+    /// Field `name` whose choices could not be read: why, in their place, with Try again where that may help.
+    private func failed(_ name: String, _ unread: NewWorkspaceModel.Unread, of field: NewWorkspaceModel.Field, id: String) -> some View {
+        Kit.FormField(name) {
+            PageNote(words: unread.words, again: unread.again ? { form.tryAgain(field) } : nil).accessibilityIdentifier(id)
         }
     }
 }
