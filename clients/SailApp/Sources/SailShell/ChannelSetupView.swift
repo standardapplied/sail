@@ -302,6 +302,7 @@ private struct SetupRefusal: View {
         if let refusal = model.refusal, which(refusal.ask) {
             HStack(spacing: Look.Space.s) {
                 Kit.InlineError(refusal.problem)
+                Spacer(minLength: 0)
                 Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small, action: model.dismissRefusal)
             }
             .accessibilityElement(children: .contain)
