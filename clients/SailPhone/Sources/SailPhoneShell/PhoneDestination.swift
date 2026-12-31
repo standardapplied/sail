@@ -40,9 +40,13 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case agent(String)
     /// A company agent's edit page, by its routine's id, over its page; a new agent's (nil), over the Agents page.
     case agentEdit(String?)
+    /// A new agent's edit page at home in one channel, by the channel's id: pushed over that channel's Setup.
+    case newAgent(channel: String)
     /// Configure, from the drawer, and the pages it opens: the company's compute, skills and connectors.
     case configure(ConfigurePlace)
-    /// A channel's Environment, read-only, by the channel's id: pushed over its page.
+    /// What a channel is set up with (its template, agents, skills and connectors), by the channel's id: pushed over its page.
+    case channelSetup(String)
+    /// A channel's Environment, read-only, by the channel's id: pushed over its Setup.
     case environment(String)
     /// A thread's sandbox, by the thread's id: pushed over the thread from its More menu or its activity sheet.
     case sandbox(thread: String)
@@ -102,6 +106,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .agents: "Agents"
         case .agent: "Agent"
         case .agentEdit: "Edit agent"
+        case .newAgent: "New agent"
+        case .channelSetup: "Channel setup"
         case let .configure(place): place.title
         case .environment: "Environment"
         case .sandbox: "Sandbox"
@@ -129,7 +135,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .recent: .clock
         case .artifacts, .artifact: .document
         case .agents, .agent: .agent
-        case .agentEdit: .agent
+        case .agentEdit, .newAgent: .agent
+        case .channelSetup: .configure
         case let .configure(place): place.symbol
         case .environment: .environment
         case .sandbox: .computer

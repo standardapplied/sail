@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailPanels
 import SailDesign
 import Testing
 @testable import SailPhoneChannels
@@ -23,14 +24,15 @@ struct ChannelMenuTests {
         #expect(ChannelMenuFacts.detail(members: nil) == nil, "nothing is said while the members are read")
     }
 
-    @Test func theViewsStandFirstWithTheOneShownFilledThenItsPeopleAndItsEnvironment() {
+    @Test func theViewsStandFirstWithTheOneShownFilledThenItsPeopleAndItsSetup() {
         let facts = ChannelMenuFacts(name: "deals", members: Self.members, shown: .board, knowledge: false)
         #expect(facts.title == "# deals" && facts.actions.map(\.title) == ["Add", "Search"])
-        #expect(facts.groups.map { $0.map(\.id) } == [["threads", "board"], ["people", "environment"]])
+        #expect(facts.groups.map { $0.map(\.id) } == [["threads", "board"], ["people", "setup"]])
         #expect(facts.groups.map { $0.map(\.isCurrent) } == [[false, true], [false, false]])
         #expect(facts.groups.map { $0.map(\.value) } == [[nil, nil], ["4", nil]] && facts.groups.map { $0.map(\.goes) } == [[false, false], [true, true]])
         let wired = ChannelMenuFacts(name: "deals", members: nil, shown: .threads, knowledge: true)
-        #expect(wired.groups.map { $0.map(\.id) } == [["threads", "board", "knowledge"], ["people", "environment"]])
+        #expect(wired.groups.map { $0.map(\.id) } == [["threads", "board", "knowledge"], ["people", "setup"]])
+        #expect(wired.groups.last?.last?.title == ChannelSetupWords.title, "one way in: Environment is reached from there")
         #expect(wired.groups.map { $0.map(\.isCurrent) } == [[true, false, false], [false, false]])
         #expect(wired.groups.map { $0.map(\.value) } == [[nil, nil, nil], [nil, nil]], "no count while the members are read")
     }

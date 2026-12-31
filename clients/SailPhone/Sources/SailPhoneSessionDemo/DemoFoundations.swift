@@ -105,7 +105,7 @@ public struct DemoFoundations: DemoScript {
     }
 
     /// The recorded Environment as channel `channel`'s, with two repositories and the demo's size.
-    private static func sized(_ body: inout [String: Any]) {
+    static func sized(_ body: inout [String: Any]) {
         body["repositories"] = [["path": "app", "url": "https://github.com/demo/app.git"], ["path": "pricing", "url": "https://github.com/demo/pricing.git"]]
         body["computer"] = ["cpu": 4, "memory": "8GB", "disk": "40GB"]
     }

@@ -12,6 +12,8 @@ public struct ConfigureLaunch: Equatable, Sendable {
     public var pausesAll: Bool
     /// What a skill's pages open with.
     public var skill = SkillLaunch()
+    /// What a channel's Setup opens with.
+    public var setup = ChannelSetupLaunch()
 
     public init(finding: String? = nil, pausesAll: Bool = false) {
         self.finding = finding
@@ -20,7 +22,7 @@ public struct ConfigureLaunch: Equatable, Sendable {
 }
 
 /// What Configure hands the app: the closures of ``LiveScreens/Destinations`` for Configure and the pages it opens, and for a channel's
-/// Environment, which it sets on the value it is given. `standing` says what the person may do, as their sign-in says it.
+/// Setup and Environment, which it sets on the value it is given. `standing` says what the person may do, as their sign-in says it.
 public enum ConfigurePhone {
     @MainActor
     public static func install(
@@ -41,6 +43,10 @@ public enum ConfigurePhone {
                 AnyView(SkillVersionScreen(session: context.session, skill: id, version: version, standing: standing, launch: launch.skill))
             case .connector, .editConnector, .catalog, .addConnector, .oauthApp, .runner, .enroll: LiveScreens.Destinations.placeholder(.configure(place), context)
             }
+        }
+        destinations.channelSetup = { channel, context in
+            let name = context.me.channels.first { $0.id == channel }?.name
+            return AnyView(ChannelSetupScreen(session: context.session, channel: channel, name: name, standing: standing, launch: launch.setup))
         }
         destinations.environment = { channel, context in
             AnyView(EnvironmentScreen(session: context.session, channel: channel, name: context.me.channels.first { $0.id == channel }?.name))

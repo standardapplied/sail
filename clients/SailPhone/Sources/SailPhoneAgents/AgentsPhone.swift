@@ -43,5 +43,8 @@ public enum AgentsPhone {
         destinations.agentEdit = { id, context in
             AnyView(AgentEditScreen(session: context.session, agent: id, reading: reading, launch: launch.form))
         }
+        destinations.newAgent = { channel, context in
+            AnyView(AgentEditScreen(session: context.session, agent: nil, home: channel, reading: reading, launch: launch.form))
+        }
     }
 }

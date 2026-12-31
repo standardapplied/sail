@@ -1,16 +1,17 @@
 import SailAPI
 import SailDesign
+import SailPanels
 import SailPhoneSession
 import SailTouchLook
 import SwiftUI
 
 /// The channel's menu card, a pure function of what the channel holds (owner, 26 Dec, after Slack's): its name, and under it how many
 /// people and agents are in it (only the counts it has); Add and Search; its views, the one shown filled (Threads, Board, and Knowledge
-/// once it is wired); then its People and agents, counted, and its Environment, each a page of its own.
+/// once it is wired); then its People and agents, counted, and its Channel setup, each a page of its own.
 struct ChannelMenuFacts: Equatable {
     /// The ids the card's actions and rows go by.
     enum ID {
-        static let add = "add", search = "search", threads = "threads", board = "board", knowledge = "knowledge", people = "people", environment = "environment"
+        static let add = "add", search = "search", threads = "threads", board = "board", knowledge = "knowledge", people = "people", setup = "setup"
     }
 
     /// The view of the channel shown now.
@@ -42,7 +43,7 @@ struct ChannelMenuFacts: Equatable {
             views,
             [
                 TouchMenuItem(id: ID.people, symbol: .people, title: ThreadWords.members, value: count > 0 ? String(count) : nil, goes: true),
-                TouchMenuItem(id: ID.environment, symbol: .environment, title: "Environment", goes: true),
+                TouchMenuItem(id: ID.setup, symbol: .configure, title: ChannelSetupWords.title, goes: true),
             ],
         ]
     }

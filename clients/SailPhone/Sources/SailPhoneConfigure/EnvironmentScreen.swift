@@ -95,7 +95,7 @@ struct EnvironmentScreen: View {
         if let head = page.head { EnvironmentHead(head: head) }
         AgentsHead(title: EnvironmentWords.repositories, count: page.repositories.count)
         if page.repositories.isEmpty {
-            quiet(EnvironmentWords.noRepositories)
+            ConfigureQuiet(words: EnvironmentWords.noRepositories)
         }
         ForEach(Array(page.repositories.enumerated()), id: \.offset) { _, row in
             ConfigureRow(title: row.title, detail: row.detail, opens: false) { ConfigureSymbol(symbol: .folder) }
@@ -104,9 +104,9 @@ struct EnvironmentScreen: View {
         if let size = page.size {
             ConfigureRow(title: size.title, detail: size.detail, opens: false) { ConfigureSymbol(symbol: .computer) }
         } else {
-            quiet(EnvironmentWords.noSize)
+            ConfigureQuiet(words: EnvironmentWords.noSize)
         }
-        ForEach(page.sizeNotes, id: \.self) { note in quiet(note) }
+        ForEach(page.sizeNotes, id: \.self) { note in ConfigureQuiet(words: note) }
         if let template = page.template {
             AgentsHead(title: FoundationWords.template, count: nil)
             ConfigureRow(title: template.title, detail: template.detail, opens: false) { ConfigureSymbol(symbol: .environment) }
@@ -120,15 +120,6 @@ struct EnvironmentScreen: View {
                     .accessibilityLabel(EnvironmentWords.note + ", " + note)
             }
         }
-    }
-
-    private func quiet(_ words: String) -> some View {
-        Text(words)
-            .sailText(.small)
-            .foregroundStyle(Color(look.textTertiary))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, ConfigureMeasure.inset)
-            .padding(.vertical, Look.Space.xs)
     }
 }
 

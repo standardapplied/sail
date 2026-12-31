@@ -72,7 +72,7 @@ enum ChannelPageWords {
 /// starts a new thread in it.
 ///
 /// Its title, the view shown under it, opens the channel's menu card (owner, 26 Dec, after Slack's: no tab strip): Add and Search,
-/// its views (Threads, its Board, its Knowledge once wired), its People and agents and its Environment. The Board is the page's second
+/// its views (Threads, its Board, its Knowledge once wired), its People and agents and its Channel setup. The Board is the page's second
 /// view (``ChannelBoardView``), its bar the same title and a plus that starts a thread, which its menu then puts on the board.
 public struct ChannelScreenView: View {
     let session: PhoneSession
@@ -104,7 +104,7 @@ public struct ChannelScreenView: View {
 
     /// What the menu card's choice opens once the card is gone.
     private enum AfterMenu {
-        case people(adding: Bool), search, environment, knowledge
+        case people(adding: Bool), search, setup, knowledge
     }
 
     public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
@@ -218,7 +218,7 @@ public struct ChannelScreenView: View {
         case ID.add: afterMenu = .people(adding: true)
         case ID.search: afterMenu = .search
         case ID.people: afterMenu = .people(adding: false)
-        case ID.environment: afterMenu = .environment
+        case ID.setup: afterMenu = .setup
         case ID.knowledge: afterMenu = .knowledge
         default: break
         }
@@ -240,7 +240,7 @@ public struct ChannelScreenView: View {
             adding = adds
             people = true
         case .search: shell?.push(.search(channel: channel.id))
-        case .environment: shell?.push(.environment(channel.id))
+        case .setup: shell?.push(.channelSetup(channel.id))
         case .knowledge: shell?.push(.knowledge(.top(.channel(channel.id))))
         }
     }

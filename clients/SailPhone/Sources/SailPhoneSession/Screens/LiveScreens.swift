@@ -58,6 +58,10 @@ public struct LiveScreens: PhoneScreens {
         public var agentEdit: @MainActor (String?, Context) -> AnyView = { Self.placeholder(.agentEdit($0), $1) }
         /// Configure and the pages it opens.
         public var configure: @MainActor (ConfigurePlace, Context) -> AnyView = { Self.placeholder(.configure($0), $1) }
+        /// A new agent's edit page, at home in the channel named by its id.
+        public var newAgent: @MainActor (String, Context) -> AnyView = { Self.placeholder(.newAgent(channel: $0), $1) }
+        /// What a channel is set up with, by the channel's id.
+        public var channelSetup: @MainActor (String, Context) -> AnyView = { Self.placeholder(.channelSetup($0), $1) }
         /// A channel's Environment, by the channel's id.
         public var environment: @MainActor (String, Context) -> AnyView = { Self.placeholder(.environment($0), $1) }
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
@@ -123,7 +127,7 @@ public struct LiveScreens: PhoneScreens {
             AccountScreen(app: app)
         case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure,
              .environment, .sandbox, .threadFiles, .threadFile, .unread, .recent, .kept, .threadDiff, .keptChanges,
-             .knowledge, .agentEdit:
+             .knowledge, .agentEdit, .newAgent, .channelSetup:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
@@ -146,6 +150,8 @@ public struct LiveScreens: PhoneScreens {
                 case let .agent(id): destinations.agent(id, context)
                 case let .agentEdit(id): destinations.agentEdit(id, context)
                 case let .configure(place): destinations.configure(place, context)
+                case let .newAgent(channel): destinations.newAgent(channel, context)
+                case let .channelSetup(channel): destinations.channelSetup(channel, context)
                 case let .environment(channel): destinations.environment(channel, context)
                 case let .sandbox(thread): destinations.sandbox(thread, context)
                 case let .threadFiles(thread, folder): destinations.threadFiles(thread, folder, context)

@@ -26,6 +26,10 @@ struct DestinationTests {
         model.select(.environment("c"))
         #expect(!model.isListed(.configure(.home)) && model.firstPage == .environment("c"))
         #expect(PhoneDestination.configure(.skill("s")).title == "Skill" && PhoneDestination.environment("c").symbol == .environment)
+        model.select(.newAgent(channel: "gone"))
+        #expect(model.firstPage == .environment("c"), "no page of a channel the person is not in")
+        model.select(.channelSetup("c"))
+        #expect(model.firstPage == .channelSetup("c") && model.firstPage?.title == "Channel setup")
     }
 
     /// Search is a tab of its own: chosen, it shows its root; a channel's search is still a page over Home.
