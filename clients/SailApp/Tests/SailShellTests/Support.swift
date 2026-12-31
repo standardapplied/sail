@@ -50,6 +50,34 @@ enum Support {
         return try ShellApp(fonts: LookTests.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: defaults ?? Self.defaults())
     }
 
+    /// `shell`'s windows brought forward and put away by no one but the count kept: a test orders none in, and says what shows. What it
+    /// brought forward, in order: true for Settings, false for the main window.
+    @discardableResult
+    static func unshown(_ shell: ShellApp) -> Brought {
+        let brought = Brought()
+        shell.shown = { _ in true }
+        shell.bringForward = { _ in brought.came(settings: false) }
+        shell.settings.bringForward = { _ in brought.came(settings: true) }
+        shell.settings.putAway = { _ in brought.wentAway() }
+        shell.settings.isKey = { _ in brought.settingsKey }
+        return brought
+    }
+
+    final class Brought {
+        private(set) var windows: [Bool] = []
+        /// Settings holds the keys: the last one brought forward, and not put away since.
+        private(set) var settingsKey = false
+
+        func came(settings: Bool) {
+            windows.append(settings)
+            settingsKey = settings
+        }
+
+        func wentAway() {
+            settingsKey = false
+        }
+    }
+
     /// Defaults of a test's own, so no suite running beside it reads or overwrites what it keeps.
     static func defaults() -> UserDefaults {
         let name = "sail.tests.\(UUID().uuidString)"

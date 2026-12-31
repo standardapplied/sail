@@ -32,7 +32,7 @@ public enum ShellWords {
     /// What the search line is called to VoiceOver.
     public static let searchLine = "Search"
     /// Why ⌘\ does nothing where it is off.
-    public static let sheetOpen = "A sheet is open.", accountHasNoSidebar = "The account has no sidebar.", noSidebar = "This place has no sidebar."
+    public static let sheetOpen = "A sheet is open.", settingsInFront = "Settings is in front.", noSidebar = "This place has no sidebar."
     public static func hasNoSidebar(_ destination: String) -> String {
         "\(destination) has no sidebar."
     }

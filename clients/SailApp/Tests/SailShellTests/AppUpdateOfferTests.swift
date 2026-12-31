@@ -227,25 +227,25 @@ import Testing
     }
 
     /// Every launch opens on the side panel's place, where the launch's check stages the release: the toast says it there, in
-    /// Terminals and on Account, one toast wherever the person is, and its Restart and × work from there.
+    /// Terminals and in Tasks, one toast wherever the person is, and its Restart and × work from there.
     @Test func aReleaseTheLaunchStagesIsSaidWhereEveryLaunchOpens() async throws {
         let (shell, updates, _) = try await Self.launched(at: "0.81.0")
         defer { shell.window.orderOut(nil) }
         var quits = 0
         shell.terminateAgain = { quits += 1 }
-        #expect(updates.staged?.version == "0.81.0" && shell.section == .work && shell.welcome.isHidden)
+        #expect(updates.staged?.version == "0.81.0" && shell.welcome.isHidden)
         #expect(Self.seen(shell) == [Self.said], "where the launch landed the person sees \(Self.seen(shell))")
         shell.show(.terminals(nil))
         #expect(Self.seen(shell) == [Self.said] && shell.channels.terminalsChosen, "in Terminals the person sees \(Self.seen(shell))")
-        shell.show(.account)
-        #expect(Self.seen(shell) == [Self.said], "on Account the person sees \(Self.seen(shell))")
+        shell.show(.tasks)
+        #expect(Self.seen(shell) == [Self.said], "in Tasks the person sees \(Self.seen(shell))")
         try Self.press("Restart", on: shell)
         #expect(shell.restarting && quits == 1)
         try Self.press("Close", on: shell)
         shell.news.settle()
         #expect(Self.seen(shell).isEmpty && shell.updateReady == nil)
         shell.show(.terminals(nil))
-        #expect(Self.seen(shell).isEmpty, "a toast closed on Account came back in Terminals")
+        #expect(Self.seen(shell).isEmpty, "a toast closed in Tasks came back in Terminals")
     }
 
     /// While the app runs it checks again every six hours, a wait the test holds and ends: a
@@ -270,7 +270,7 @@ import Testing
     }
 
     /// Sail ▸ About Sail, then Check for Updates, first in the app's menu as on every Mac, with no
-    /// "…": About is always on; Check for Updates is off, saying why, for a build that is no release
+    /// "…" but Settings…'s: About is always on; Check for Updates is off, saying why, for a build that is no release
     /// (it never updates itself) and while no one is signed in (the app follows its control plane).
     @Test func aboutAndCheckForUpdatesLeadTheSailMenuAndCheckIsOffWhereNothingCanBeChecked() throws {
         let shell = try Support.shell(.light)
@@ -278,7 +278,7 @@ import Testing
         let about = app.items[0], check = app.items[1]
         #expect(about.title == "About Sail" && about.action == #selector(ShellApp.showAbout(_:)) && about.target === shell)
         #expect(check.title == "Check for Updates" && check.action == #selector(ShellApp.checkForUpdates(_:)) && check.target === shell && app.items[2].isSeparatorItem)
-        #expect(app.items.allSatisfy { !$0.title.contains("…") && !$0.title.contains("...") })
+        #expect(app.items.map(\.title).filter { $0.contains("…") || $0.contains("...") } == ["Settings…"], "macOS names Settings with one, and nothing else here has any")
         #expect(!shell.validateMenuItem(check) && check.toolTip == "This build of Sail is not a release, so it does not update itself.")
         let (installed, seams) = try Self.release()
         shell.follow(AppUpdate(own: "0.80.0", installed: installed, seams: seams))

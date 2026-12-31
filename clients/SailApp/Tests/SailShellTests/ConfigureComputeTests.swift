@@ -328,45 +328,31 @@ import Testing
         #expect(!host.performKeyEquivalent(with: commandS) && desk.form.submitted == 2, "no form shows: the key is the menu's")
     }
 
-    /// In the window: Back from a form that holds what was typed asks on a sheet, Keep editing its default; kept, the window stays
-    /// on the form and Back goes nowhere; discarded, the window goes back and the form opens empty next time. Leaving Configure
-    /// for another destination asks nothing and keeps the form as it was.
-    @Test func backFromAFormAsksOnASheetAndLeavingConfigureKeepsIt() async throws {
-        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: "Harbor Works")
-        let pages = shell.channels.configurePages, configure = shell.channels.configure, form = pages.compute.enrollment
-        pages.reach = { SailClient(transport: StreamDesk(), token: "test") }
-        pages.standing = { AgentsStanding(admin: true, writes: true) }
-        shell.showWork()
-        shell.choose(destination: .configure)
-        configure.choose(.compute)
-        shell.settle()
-        configure.open(.new)
-        shell.settle()
-        #expect(shell.currentPlace == .configure(.compute, open: .new) && shell.keyContexts.contains(.form))
+    /// In Settings' window: Back from a form that holds what was typed asks on a sheet, Keep editing its default; kept, Settings stays
+    /// on the form and Back goes nowhere; discarded, it goes back and the form opens empty next time. The main window going
+    /// elsewhere asks nothing and leaves the form as it stands, and opening Settings on a form gives its fields the keys, not the list.
+    @Test func backFromAFormAsksOnASheetAndTheMainWindowLeavesItAlone() async throws {
+        let (shell, _) = try await CompanyTests.reading(as: CompanyTests.admin, server: "Harbor Works"), settings = shell.settings
+        let brought = Support.unshown(shell), configure = settings.configure, form = settings.pages.compute.enrollment
+        settings.show(ConfigurePlace(.compute))
         let keys = configure.keysAsked
-        shell.channels.giveKeys()
-        #expect(configure.keysAsked == keys, "a form shows: its fields hold the keys, however they are given")
+        settings.show(ConfigurePlace(.compute, open: .new))
+        #expect(settings.model.place == ConfigurePlace(.compute, open: .new) && configure.keysAsked == keys && shell.keyContexts.contains(.form))
         form.draft.name = "studio"
-        shell.choose(destination: .home)
-        #expect(shell.channels.configureQuestion == nil && !shell.keyContexts.contains(.form), "leaving Configure asks nothing")
-        shell.settle()
-        shell.choose(destination: .configure)
-        shell.settle()
-        #expect(configure.opened == .new && form.draft.name == "studio", "and the form is there on return, as it was left")
+        shell.bringForward(shell.window)
+        shell.choose(destination: .tasks)
+        #expect(settings.question == nil && !shell.keyContexts.contains(.form) && configure.opened == .new && form.draft.name == "studio")
+        shell.showSettings(nil)
+        try #require(brought.settingsKey)
         shell.goBack(nil)
-        shell.goBack(nil)
-        #expect(shell.currentPlace == .configure(.compute, open: .new), "Home, then the form again: places as any")
-        shell.goBack(nil)
-        let asking = try #require(shell.channels.configureQuestion)
+        let asking = try #require(settings.question)
         #expect(asking.confirm.title == FormWords.discard && asking.cancel.title == FormWords.keepEditing && asking.confirm.kind == .destructive && asking.cancel.isDefault)
         Support.press(asking.cancel)
-        #expect(await Support.until { shell.channels.configureQuestion == nil })
-        shell.settle()
-        #expect(shell.currentPlace == .configure(.compute, open: .new) && form.draft.name == "studio" && shell.model.history.pending == nil)
+        #expect(await Support.until { settings.question == nil })
+        #expect(configure.opened == .new && form.draft.name == "studio" && settings.model.history.pending == nil && settings.model.canGoBack)
         shell.goBack(nil)
-        Support.press(try #require(shell.channels.configureQuestion).confirm)
-        #expect(await Support.until { shell.channels.configureQuestion == nil })
-        shell.settle()
-        #expect(shell.currentPlace == .configure(.compute) && form.draft.name.isEmpty && pages.shown?.open == nil)
+        Support.press(try #require(settings.question).confirm)
+        #expect(await Support.until { settings.question == nil })
+        #expect(settings.model.place == ConfigurePlace(.compute) && form.draft.name.isEmpty && settings.pages.shown?.open == nil && shell.channels.tasksChosen)
     }
 }

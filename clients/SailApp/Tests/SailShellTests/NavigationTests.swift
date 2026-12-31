@@ -14,11 +14,10 @@ import Testing
         ExitWatch.install()
     }
 
-    /// The shell signed in on a host the door plays, its terminals listed and `count` opened by File ▸ New Terminal, each
+    /// The shell signed in, the person read, on a host the door plays, its terminals listed and `count` opened by File ▸ New Terminal, each
     /// attached: their sessions, in the order they are listed.
     static func terminals(_ count: Int, at door: FakeRunnerDoor) async throws -> (ShellApp, [String]) {
-        let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
-        shell.flow.show(AccountModelTests.someone)
+        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: nil, host: TerminalsAtADoor.host(at: door))
         let terminals = shell.terminals
         terminals.restore()
         try #require(await Support.until(10) { terminals.listing == .listed }, "the host was never listed: \(terminals.listing)")
@@ -54,7 +53,7 @@ import Testing
         #expect(told == [true, false] && line.field.isHidden)
     }
 
-    /// Places visited, settled, are the history: Terminals with each terminal chosen, then the Account; Back and Forward walk them
+    /// Places visited, settled, are the history: Terminals with each terminal chosen, then Tasks; Back and Forward walk them
     /// through the side panel and the terminal's own choice, a terminal closed is passed; neither is offered at its end.
     @Test func backAndForwardWalkThePlacesAndTheTerminals() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
@@ -64,25 +63,25 @@ import Testing
         shell.settle()
         shell.channels.terminalsPanel.onChoose(sessions[0], false)
         shell.settle()
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
-        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "\(shell.history.entries)")
+        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .tasks], "\(shell.history.entries)")
         #expect(shell.model.canGoBack && !shell.model.canGoForward)
-        #expect(shell.words(of: shell.currentPlace ?? .inbox(nil)) == [RailWords.account] && shell.model.chosen == nil)
+        #expect(shell.words(of: shell.currentPlace ?? .inbox(nil)) == [BoardWords.tasks] && shell.model.chosen == .tasks)
         shell.goBack(nil)
         shell.settle()
         let first = try #require(shell.terminals.rows.first { $0.session == sessions[0] }).title
-        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox(nil)) == [TerminalsWords.terminals, first])
+        #expect(shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox(nil)) == [TerminalsWords.terminals, first])
         #expect(shell.model.chosen == .terminals && shell.model.showsSidePanel)
         shell.goBack(nil)
         shell.settle()
         #expect(shell.terminals.model.chosen == sessions[1] && shell.model.canGoForward)
-        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "walking pushed: \(shell.history.entries)")
+        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .tasks], "walking pushed: \(shell.history.entries)")
         TerminalsAtADoor.close(sessions[0], in: shell.terminals, window: shell.window)
         try #require(await Support.until(10) { shell.terminals.model.terminals.map(\.session) == [sessions[1]] }, "the terminal never closed")
         shell.goForward(nil)
         shell.settle()
-        #expect(shell.section == .account, "Forward did not pass the terminal closed: \(String(describing: shell.currentPlace))")
+        #expect(shell.currentPlace == .tasks, "Forward did not pass the terminal closed: \(String(describing: shell.currentPlace))")
         #expect(!shell.model.canGoForward)
     }
 
@@ -91,11 +90,10 @@ import Testing
     @Test func terminalsWithNoneOpenIsPassedOnceOneIs() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
-        let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
-        shell.flow.show(AccountModelTests.someone)
+        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: nil, host: TerminalsAtADoor.host(at: door))
         shell.terminals.restore()
         try #require(await Support.until(10) { shell.terminals.listing == .listed })
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
         shell.showTerminals(nil)
         shell.settle()
@@ -106,14 +104,14 @@ import Testing
         #expect(shell.history.current == .terminals(session) && shell.restorable(.terminals(nil)) == nil)
         shell.goBack(nil)
         shell.settle()
-        #expect(shell.section == .account, "Back stopped on Terminals with none open: \(String(describing: shell.currentPlace))")
+        #expect(shell.currentPlace == .tasks, "Back stopped on Terminals with none open: \(String(describing: shell.currentPlace))")
     }
 
     /// A check that finds the same person again keeps the places; signing out forgets them.
     @Test func theHistoryIsThePersonsAcrossChecks() throws {
         let shell = try Support.shell(.light)
         shell.flow.show(AccountModelTests.someone)
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
         shell.showTerminals(nil)
         shell.settle()
@@ -122,7 +120,7 @@ import Testing
         shell.settle()
         #expect(Array(shell.history.entries.prefix(kept.count)) == kept, "a check of the same person forgot \(kept)")
         shell.flow.show(nil)
-        #expect(!shell.history.entries.contains(.account), "signing out kept the places: \(shell.history.entries)")
+        #expect(shell.history.entries.isEmpty, "signing out kept the places: \(shell.history.entries)")
     }
 
     /// With nothing visited the jump field opens with no list, and still watches what leaves it, while it is open and only then:
@@ -149,10 +147,10 @@ import Testing
     }
 
     /// The window moving on while the jump field is open shuts it, so nothing is left editing and the terminals take the keys
-    /// again: View ▸ Show Terminals (⇧⌘T), Account (⌘,), View ▸ Show Inbox (⇧⌘I) from Terminals, View ▸ Show Board (⌥⌘2), the
+    /// again: View ▸ Show Terminals, View ▸ Show Inbox (⇧⌘I) from Terminals, View ▸ Show Board (⌥⌘2), the
     /// sidebar toggle (⌘\), Window ▸ Show Previous and Show Next Terminal, and signing out, from a channel's place or from
     /// Terminals.
-    @Test(arguments: ["terminals", "account", "inbox", "board", "sidebar", "previous", "next", "signOut", "signOutInTerminals"])
+    @Test(arguments: ["terminals", "inbox", "board", "sidebar", "previous", "next", "signOut", "signOutInTerminals"])
     func theWindowMovingOnShutsTheJumpField(_ move: String) throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountModelTests.someone)
@@ -162,7 +160,6 @@ import Testing
         try #require(shell.jumpField.isOpen && shell.terminals.keysElsewhere())
         switch move {
         case "terminals": shell.showTerminals(nil)
-        case "account": shell.showAccount(nil)
         case "inbox": shell.showInbox(nil)
         case "board": shell.showNextView(nil)
         case "sidebar": shell.toggleSidebar(nil)
@@ -183,9 +180,9 @@ import Testing
 
     /// Go ▸ Back and Forward hold ⌘[ and ⌘] wherever the window is, on only where they lead somewhere; Jump to Place holds ⌘K,
     /// and Go comes before Window.
-    @Test func theGoMenuHoldsItsKeys() throws {
-        let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountModelTests.someone)
+    @Test func theGoMenuHoldsItsKeys() async throws {
+        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: nil)
+        shell.model.history.clear()
         shell.shown = { _ in true }
         let menu = shell.menu()
         let go = try #require(menu.items.first { $0.title == ShellWords.go }?.submenu)
@@ -194,7 +191,7 @@ import Testing
         #expect(jump.keyEquivalent == "k" && jump.keyEquivalentModifierMask == .command && shell.validateMenuItem(jump))
         let titles = menu.items.map(\.title)
         #expect(titles.firstIndex(of: ShellWords.go).map { $0 < (titles.firstIndex(of: "Window") ?? 0) } == true, "Go does not come before Window")
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
         #expect(!shell.validateMenuItem(back) && back.keyEquivalent == "[" && !shell.validateMenuItem(forward) && forward.keyEquivalent == "]")
         shell.showTerminals(nil)
@@ -202,11 +199,11 @@ import Testing
         #expect(shell.validateMenuItem(back) && back.keyEquivalent == "[" && !shell.validateMenuItem(forward) && forward.keyEquivalent == "]", "in Terminals Back lost ⌘[")
         shell.goBack(back)
         shell.settle()
-        #expect(shell.section == .account && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
+        #expect(shell.currentPlace == .tasks && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
     }
 
     /// ⌘\ and the band's toggle: Home hides its side panel and shows it again, the toggle saying what it will do; the Inbox
-    /// lays its own; in the account it is off with why, and so while a sheet asks.
+    /// lays its own; while Settings is in front, or a sheet asks, it is off with why.
     @Test func theSidebarToggleHidesTheSidePanelAndSaysWhatItWillDo() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountModelTests.someone)
@@ -221,9 +218,12 @@ import Testing
         shell.show(.inbox)
         shell.settle()
         #expect(shell.sidebarCommand == ShellModel.SidebarCommand(hides: true, reason: nil) && model.chosen == .inbox && model.showsSidePanel, "the Inbox lays its side panel")
-        shell.show(.account)
-        shell.settle()
-        #expect(shell.sidebarCommand == .off(ShellWords.accountHasNoSidebar))
+        Support.unshown(shell)
+        shell.showSettings(nil)
+        #expect(shell.sidebarCommand == .off(ShellWords.settingsInFront))
+        shell.toggleSidebar(nil)
+        #expect(!model.sidePanelHidden, "⌘\\ acted on the window behind Settings")
+        _ = shell.settings.windowShouldClose(shell.settings.window)
         shell.show(.home)
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
         shell.window.beginSheet(sheet)
@@ -248,9 +248,9 @@ import Testing
         let items = JumpField.items(ranked, recent: false)
         #expect(items.first?.head == ShellWords.terminals && items.first?.row.title == title && items.first?.row.lead == .icon(.terminal))
         shell.settle()
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
-        #expect(shell.recentTargets().map(\.place) == [.terminals(sessions[0])], "\(shell.recentTargets())")
+        #expect(shell.recentTargets().first?.place == .terminals(sessions[0]) && !shell.recentTargets().contains { $0.place == .tasks }, "\(shell.recentTargets())")
         #expect(JumpField.items(shell.recentTargets(), recent: true).first?.head == ShellWords.recent)
         #expect(JumpField.nothing.title == ShellWords.nothingMatches && JumpField.nothing.about == ShellWords.searchLater && JumpField.nothing.dimmed)
     }
@@ -262,11 +262,11 @@ import Testing
         defer { door.stop() }
         let (shell, sessions) = try await Self.terminals(2, at: door)
         let titles = shell.terminals.rows.map(\.title)
-        shell.show(.account)
+        shell.show(.tasks)
         shell.settle()
         shell.jumpField.onGo(JumpTarget(.terminal, titles[0], context: TerminalsWords.terminals, place: .terminals(sessions[0])))
         shell.settle()
-        #expect(shell.section == .work && shell.channels.terminalsChosen && shell.terminals.model.chosen == sessions[0] && shell.history.current == .terminals(sessions[0]))
+        #expect(shell.channels.terminalsChosen && shell.terminals.model.chosen == sessions[0] && shell.history.current == .terminals(sessions[0]))
         let closed = JumpTarget(.terminal, titles[1], context: TerminalsWords.terminals, place: .terminals(sessions[1]))
         TerminalsAtADoor.close(sessions[1], in: shell.terminals, window: shell.window)
         try #require(await Support.until(10) { shell.terminals.model.terminals.map(\.session) == [sessions[0]] }, "the terminal never closed")

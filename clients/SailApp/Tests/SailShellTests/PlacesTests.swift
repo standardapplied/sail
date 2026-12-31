@@ -151,7 +151,7 @@ import Testing
         let history = Self.walked([Self.app, Self.tide, Self.app, .inbox(nil), Self.tab])
         #expect(history.recent(8) == [.inbox(nil), Self.app, Self.tide])
         #expect(history.recent(2) == [.inbox(nil), Self.app])
-        #expect(history.age(of: Self.app) == 2 && history.age(of: .account) == nil)
+        #expect(history.age(of: Self.app) == 2 && history.age(of: .tasks) == nil)
     }
 
     @Test func clearingForgetsEverything() {

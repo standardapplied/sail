@@ -4,7 +4,7 @@ import SailDesign
 import SailPanels
 
 /// Where the window is: a section and what is chosen in it. It carries no words, so a place said
-/// again says the names as they are now (``ShellApp/words(of:)``).
+/// again says the names as they are now (``ShellApp/words(of:)``). Settings is a window of its own, and no place of this one.
 package enum WindowPlace: Hashable, Sendable {
     /// A channel by its id, the view its switch shows and, in its threads, the thread open; the
     /// board and the Environment show no thread.
@@ -17,9 +17,6 @@ package enum WindowPlace: Hashable, Sendable {
     case terminals(String?)
     /// Terminals with a Cloud session open in its main surface.
     case cloudTerminal(CloudSession)
-    /// Configure and its page chosen, and what is opened over its list: a row's page (an agent's, a skill's, a machine's) or a form.
-    case configure(ConfigurePage, open: ConfigureOpened? = nil)
-    case account
 
     /// A channel's place as the switch and the threads hold it: the board and the Environment keep
     /// no thread.
@@ -64,11 +61,13 @@ package struct CloudSession: Hashable, Sendable {
 /// pushed. Settling anywhere else is a visit like any other; settling nowhere new while a question is
 /// still open, whose answer may move the window there later, keeps it pending, and the question
 /// answered by keeping the place in force ends it (``cancelPending(_:)``). Going never goes again, so
-/// it cannot loop.
-package struct History: Equatable, Sendable {
-    package static let cap = 50
+/// it cannot loop. Each window keeps its own: the main window's of its places (``History``), Settings' of its pages.
+package struct Visits<Place: Hashable & Sendable>: Equatable, Sendable {
+    package static var cap: Int {
+        50
+    }
 
-    package private(set) var entries: [WindowPlace] = []
+    package private(set) var entries: [Place] = []
     /// The place in force, by its index; nil while nothing was visited.
     package private(set) var cursor: Int?
     /// The place being gone to, by its index, until the window settles.
@@ -77,12 +76,12 @@ package struct History: Equatable, Sendable {
     package init() {}
 
     /// The place in force.
-    package var current: WindowPlace? {
+    package var current: Place? {
         cursor.map { entries[$0] }
     }
 
     /// The window settled on `place`.
-    package mutating func visit(_ place: WindowPlace) {
+    package mutating func visit(_ place: Place) {
         if let pending, entries.indices.contains(pending), entries[pending] == place {
             cursor = pending
             self.pending = nil
@@ -97,7 +96,7 @@ package struct History: Equatable, Sendable {
 
     /// The window moved to `place` by itself (the Inbox's next item opening as the one open left): it takes the place in force,
     /// as a browser's replaced entry does, so Back returns to where the person last chose to go; with none in force, a visit.
-    package mutating func replace(_ place: WindowPlace) {
+    package mutating func replace(_ place: Place) {
         guard let cursor, pending == nil else { return visit(place) }
         guard place != current else { return }
         if cursor > 0, entries[cursor - 1] == place {
@@ -110,7 +109,7 @@ package struct History: Equatable, Sendable {
 
     /// Whether a place the window can still show lies `step` (−1 back, +1 forward) from the one in
     /// force, other than it; `restorable` says what of a place can be shown now.
-    package func can(_ step: Int, _ restorable: (WindowPlace) -> WindowPlace?) -> Bool {
+    package func can(_ step: Int, _ restorable: (Place) -> Place?) -> Bool {
         guard let cursor else { return false }
         var index = cursor + step
         while entries.indices.contains(index) {
@@ -124,7 +123,7 @@ package struct History: Equatable, Sendable {
     /// as it can be shown now (a thread gone, its channel), left pending; the places passed that it
     /// cannot show, or that would show the place in force again, are dropped. Nil where there is
     /// none, the history unchanged.
-    package mutating func go(_ step: Int, _ restorable: (WindowPlace) -> WindowPlace?) -> WindowPlace? {
+    package mutating func go(_ step: Int, _ restorable: (Place) -> Place?) -> Place? {
         guard can(step, restorable), var cursor else { return nil }
         var index = cursor + step
         while let found = entries.indices.contains(index) ? entries[index] : nil {
@@ -152,43 +151,63 @@ package struct History: Equatable, Sendable {
 
     /// The places newest first, the one in force left out, each once: what the jump field offers
     /// before anything is typed.
-    package func recent(_ most: Int) -> [WindowPlace] {
-        var seen: Set<WindowPlace> = current.map { [$0] } ?? []
+    package func recent(_ most: Int) -> [Place] {
+        var seen: Set<Place> = current.map { [$0] } ?? []
         return entries.reversed().filter { seen.insert($0).inserted }.prefix(most).map(\.self)
     }
 
     /// How recently `place` was visited: 0 for the newest entry, nil for one never visited.
-    package func age(of place: WindowPlace) -> Int? {
+    package func age(of place: Place) -> Int? {
         entries.lastIndex(of: place).map { entries.count - 1 - $0 }
     }
 
     /// Nothing visited: another person's places are not theirs.
     package mutating func clear() {
-        self = History()
+        self = Visits()
     }
 }
 
+/// The main window's places.
+package typealias History = Visits<WindowPlace>
+
 /// A place the jump field offers: its kind, what it is called, where it lies (a thread's channel)
-/// and the place it goes to.
+/// and where it goes: a place of the window's, or a page of Settings, in its own.
 package struct JumpTarget: Equatable, Sendable {
     package enum Kind: Int, CaseIterable, Comparable, Sendable {
-        case channel, thread, terminal
+        case channel, thread, terminal, settings
 
         package static func < (one: Kind, other: Kind) -> Bool {
             one.rawValue < other.rawValue
         }
     }
 
+    package enum Goal: Hashable, Sendable {
+        case place(WindowPlace)
+        case settings(ConfigurePage)
+    }
+
     package let kind: Kind
     package let title: String
     package let context: String?
-    package let place: WindowPlace
+    package let goal: Goal
 
     package init(_ kind: Kind, _ title: String, context: String? = nil, place: WindowPlace) {
         self.kind = kind
         self.title = title
         self.context = context
-        self.place = place
+        goal = .place(place)
+    }
+
+    package init(_ page: ConfigurePage) {
+        kind = .settings
+        title = page.title
+        context = nil
+        goal = .settings(page)
+    }
+
+    /// The place of the window it goes to; nil for a page of Settings.
+    package var place: WindowPlace? {
+        if case let .place(place) = goal { place } else { nil }
     }
 }
 
@@ -221,14 +240,14 @@ package enum Jump {
     /// how well it matches, then how recently it was visited (`age`), then its title; at most
     /// ``perKind`` a kind, each place once.
     package static func rank(_ targets: [JumpTarget], _ query: String, age: (WindowPlace) -> Int?) -> [JumpTarget] {
-        var seen: Set<WindowPlace> = []
-        let scored = targets.compactMap { target in match(target.title, query).map { (target, $0, age(target.place) ?? .max) } }
+        var seen: Set<JumpTarget.Goal> = []
+        let scored = targets.compactMap { target in match(target.title, query).map { (target, $0, target.place.flatMap(age) ?? .max) } }
         let ordered = scored.sorted { one, other in
             if one.0.kind != other.0.kind { return one.0.kind < other.0.kind }
             if one.1 != other.1 { return one.1 < other.1 }
             if one.2 != other.2 { return one.2 < other.2 }
             return one.0.title.localizedStandardCompare(other.0.title) == .orderedAscending
-        }.map(\.0).filter { seen.insert($0.place).inserted }
+        }.map(\.0).filter { seen.insert($0.goal).inserted }
         return JumpTarget.Kind.allCases.flatMap { kind in ordered.filter { $0.kind == kind }.prefix(perKind) }
     }
 }

@@ -11,7 +11,7 @@ import Testing
     @Test func signedInAndConnectedItSaysWhoAndWhereAndOffersAccountChangeServerAndSignOut() {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, server: Self.server, unreachable: false, refreshing: false)
         #expect(menu.name == "Uday Chandra" && menu.disc == .initial("U") && menu.role == "Admin" && menu.plane == .connected)
-        #expect(menu.server == Self.server && menu.items == [.account, .changeServer, .signOut])
+        #expect(menu.server == Self.server && menu.items == [.settings, .account, .changeServer, .signOut])
     }
 
     @Test func withNoNameFromTheServerTheHandleIsTheName() {
@@ -53,21 +53,21 @@ import Testing
     @Test(arguments: [(false, false), (false, true), (true, false), (true, true)])
     func whateverTheControlPlaneAnswersItOffersChangeServer(_ unreachable: Bool, _ refreshing: Bool) {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, server: Self.server, unreachable: unreachable, refreshing: refreshing)
-        #expect(menu.items == [.account, .changeServer, .signOut])
+        #expect(menu.items == [.settings, .account, .changeServer, .signOut])
     }
 
     @Test func theItemsThatLeaveAreChangeServerAndSignOut() {
-        #expect(UserMenuContent.Item.allCases.map(\.leaves) == [false, true, true, false])
+        #expect(UserMenuContent.Item.allCases.map(\.leaves) == [false, false, true, true, false])
     }
 
     /// The menu says the handle and the role in one line, the handle alone while the role is not
-    /// known; Account alone has a key.
+    /// known; Settings alone has a key.
     @Test func theMenuSaysTheHandleAndTheRole() {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, server: Self.server, unreachable: false, refreshing: false)
         #expect(menu.role == "Admin")
         let unknown = UserMenuContent.signedIn(handle: "ana", whoami: nil, server: Self.server, unreachable: false, refreshing: false)
         #expect(unknown.role == nil)
-        #expect(UserMenuContent.Item.allCases.map(\.key) == [",", nil, nil, nil])
+        #expect(UserMenuContent.Item.allCases.map(\.key) == [",", nil, nil, nil, nil])
     }
 
     /// On the main actor, as ``SignInMemoryTests`` are: Foundation's `UserDefaults` on Linux is not

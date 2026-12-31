@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 import SailPanels
 
-/// The Account page's sheets, over the window: the question a removal asks (DESIGN-SYSTEM.md section 5, Button: Remove the
+/// The Account page's sheets, over Settings' window: the question a removal asks (DESIGN-SYSTEM.md section 5, Button: Remove the
 /// destructive primary of a sheet whose purpose is to remove, Cancel the default), and the Store a Key sheet of Add key and Replace,
 /// which tells the model what it stored and when it went. Each takes the look the window is drawn in, up or not.
 @MainActor
@@ -36,6 +36,12 @@ final class AccountSheets {
             return self.store(store, by: client, for: model)
         }
         model.clearClipboard = { [weak self] in self?.pasteboard.clearContents() }
+    }
+
+    /// The sheet up now ended as its Cancel ends it: the person it asked is signed in no longer.
+    func withdraw() {
+        question?.withdraw()
+        loginSheet?.withdraw()
     }
 
     private func ask(_ asked: AccountPage.Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool {

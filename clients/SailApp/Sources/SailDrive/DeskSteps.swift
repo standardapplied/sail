@@ -315,7 +315,7 @@ extension Driver {
             return await sheet(answer, asking: step.asking, within: step.seconds ?? 5)
         }
         if let name = step.shot {
-            return await framesInBothLooks(name) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }
+            return await framesInBothLooks(name) { file in await self.capture(.window(self.front.windowNumber), to: file) }
         }
         if let name = step.shotScreen {
             return await framesInBothLooks(name) { file in await self.capture(.screen, to: file) }
@@ -332,7 +332,7 @@ extension Driver {
         let now = shell.window.frame.size
         let wanted = [size[0], min(size[1], Double(shell.window.screen?.visibleFrame.height ?? 0))]
         let reached = abs(Double(now.width) - wanted[0]) < 0.5 && abs(Double(now.height) - wanted[1]) < 0.5
-        let parts: [(String, NSView)] = [("the welcome", shell.welcome), ("Account", shell.accountPane), ("Channels", shell.channels)]
+        let parts: [(String, NSView)] = [("the welcome", shell.welcome), ("Channels", shell.channels)]
         let least = parts.map { "\($0.0) \($0.1.fittingSize.width) × \($0.1.fittingSize.height)" }.joined(separator: ", ")
         let short = wanted == size ? "" : "; the screen leaves \(wanted[1]) of the \(size[1]) high, so the window takes all it leaves"
         let screen = shell.window.screen.map { "the screen \($0.frame), leaving \($0.visibleFrame)" } ?? "the window has no screen"
@@ -365,14 +365,14 @@ extension Driver {
 
     /// Answers the sheet the window shows: its button named `answer`; or, for "none", no sheet comes.
     private func sheet(_ answer: String, asking: String?, within seconds: Double) async -> (Bool, String) {
-        let asked = await waitUntil(answer == "none" ? 1 : seconds) { self.shell.window.attachedSheet != nil }
+        let asked = await waitUntil(answer == "none" ? 1 : seconds) { self.front.attachedSheet != nil }
         if answer == "none" { return (!asked, asked ? "a sheet asked" : "no sheet asked") }
-        guard asked, let sheet = shell.window.attachedSheet else { return (false, "no sheet asked") }
+        guard asked, let sheet = front.attachedSheet else { return (false, "no sheet asked") }
         let words = Self.texts(sheet.contentView).joined(separator: " ")
         if let asking, !words.contains(asking) { return (false, "the sheet says '\(words)', not '\(asking)'") }
         guard let button = Self.button(answer, in: sheet.contentView) else { return (false, "the sheet has no \(answer): '\(words)'") }
         button.performClick(nil)
-        let gone = await waitUntil(5) { self.shell.window.attachedSheet !== sheet }
+        let gone = await waitUntil(5) { sheet.sheetParent == nil }
         return (gone, "the sheet said '\(words)'; \(answer)")
     }
 

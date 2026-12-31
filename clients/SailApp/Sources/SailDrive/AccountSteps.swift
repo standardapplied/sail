@@ -48,13 +48,14 @@ extension Driver {
         return nil
     }
 
-    /// `place` shown as a person shows it: "account" as the account's menu shows it, a destination ("home", "inbox", "terminals") by
+    /// `place` shown as a person shows it: "account" as the account's menu shows it, in Settings, a destination ("home", "inbox", "terminals") by
     /// its control on the rail, pressed; signed out, "welcome" shows the welcome again, as the account's menu's Sign in does.
     private func show(_ place: String) async -> (Bool, String) {
         let channels = shell.channels
         if place == "account" {
             shell.account(.account)
-            return (shell.section == .account, "the window shows \(placeSaid)")
+            let shown = await waitUntil(5) { self.settingsParts == [ConfigurePage.account.title] }
+            return (shown, "Settings is at \(settingsParts)")
         }
         if place == "welcome" {
             channels.showWelcome()
@@ -148,7 +149,7 @@ extension Driver {
 
     /// The window's content as a PNG, for the owner to judge the look and for a failed step.
     func windowImage() -> Data? {
-        guard let content = shell.window.contentView, let image = Self.drawn(content)?.makeImage() else { return nil }
+        guard let content = front.contentView, let image = Self.drawn(content)?.makeImage() else { return nil }
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 }

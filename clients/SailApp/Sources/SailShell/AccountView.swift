@@ -4,42 +4,25 @@ import SailLook
 import SailPanels
 import SwiftUI
 
-/// The Account page as the card's main surface hosts it, in the look the window is drawn in.
-package struct AccountSurface: View {
-    let shell: ShellModel
-    let account: AccountModel
-    let alerts: TerminalAlerts
-    let mono: MonoFaces
-
-    package init(shell: ShellModel, account: AccountModel, alerts: TerminalAlerts, mono: MonoFaces) {
-        self.shell = shell
-        self.account = account
-        self.alerts = alerts
-        self.mono = mono
-    }
-
-    package var body: some View {
-        AccountPageView(shell: shell, account: account, alerts: alerts)
-            .environment(\.look, shell.look)
-            .environment(\.mono, mono)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(ShellIDs.accountPage)
-    }
-}
-
-/// The Account page, the page kit's: its head with Sign out at its end, who is signed in, then the control plane, the passkeys,
+/// Settings' Account page, under You, the page kit's: its head with Sign out at its end, who is signed in, then the control plane, the passkeys,
 /// the keys, and this Mac's settings (its theme, and what a terminal that wants the person does), each a section drawn from ``AccountModel``. No button here is primary; each Remove is the
 /// destructive one and asks first in its sheet. Signed out it is the bare surface.
-struct AccountPageView: View {
+package struct AccountPageView: View {
     let shell: ShellModel
     let account: AccountModel
     let alerts: TerminalAlerts
     @Environment(\.look) private var look
 
-    var body: some View {
+    package init(shell: ShellModel, account: AccountModel, alerts: TerminalAlerts) {
+        self.shell = shell
+        self.account = account
+        self.alerts = alerts
+    }
+
+    package var body: some View {
         if account.standing != nil {
             PageFrame(AccountWords.account) {
-                Kit.Button(UserMenuContent.Item.signOut.rawValue, icon: .line(.out)) { account.signOut() }
+                Kit.Button(UserMenuContent.Item.signOut.rawValue, size: .small) { account.signOut() }
                     .disabled(account.flowActing)
                     .accessibilityIdentifier(ShellIDs.accountSignOut)
             } content: {
@@ -166,7 +149,7 @@ private struct AccountRow: View {
         PageRow(row.title, detail: row.detail, failed: row.refused?.joined(separator: " "), glyph: glyph) {
             HStack(spacing: Look.Space.s) {
                 if let store = row.store {
-                    Kit.Button(store, size: .small, icon: store == AccountWords.addKey ? .symbol(.plus) : nil) { account.store(row.id) }
+                    Kit.Button(store, size: .small) { account.store(row.id) }
                         .accessibilityLabel("\(store), \(row.title)")
                         .accessibilityIdentifier(ShellIDs.accountStore(row.id))
                 }

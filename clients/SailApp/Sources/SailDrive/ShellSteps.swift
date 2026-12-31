@@ -14,6 +14,15 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 5) { self.placeParts == parts }
             return (says, "the window is at \(placeParts); \(parts) wanted")
         }
+        if let parts = step.settingsPlace {
+            let says = await waitUntil(step.seconds ?? 5) { self.settingsParts == parts }
+            return (says, "Settings is at \(settingsParts); \(parts) wanted")
+        }
+        if step.settingsClose == true {
+            shell.settings.window.performClose(nil)
+            let closed = await waitUntil(step.seconds ?? 5) { !self.shell.settings.model.isOpen && !self.shell.settings.window.isVisible && self.shell.window.isKeyWindow }
+            return (closed, "Settings is \(shell.settings.model.isOpen ? "open, at \(settingsParts)" : "closed"); \(whereKeysGo)")
+        }
         if let name = step.railChosen {
             let chosen = { self.shell.model.chosen?.rawValue ?? "none" }
             let says = await waitUntil(step.seconds ?? 5) { chosen() == name }
@@ -59,7 +68,7 @@ extension Driver {
             return await rightClickUntilMenu(on: id, within: step.seconds ?? 5)
         }
         if let id = step.axRightClickOpensNothing {
-            guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
+            guard let (content, point) = await rowPoint(of: id, within: step.seconds ?? 5) else { return (false, "no row \(id) in the window") }
             guard rightClick(point, in: content) else { return (false, "no right-click could be made on \(id)") }
             _ = await waitUntil(1) { MenuPresenter.shown?.isShowing == true }
             guard let menu = MenuPresenter.shown, menu.isShowing else { return (true, "right-clicked \(id); no menu opened") }
@@ -244,7 +253,7 @@ extension Driver {
         let began = Date()
         var clicks = 0
         repeat {
-            guard let point = await rowPoint(of: id, within: seconds), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
+            guard let (content, point) = await rowPoint(of: id, within: seconds) else { return (false, "no row \(id) in the window") }
             guard rightClick(point, in: content) else { return (false, "no right-click could be made on \(id)") }
             clicks += 1
             if await waitUntil(1, { MenuPresenter.shown?.isShowing == true }) { return (true, "right-clicked \(id); its menu opened after \(clicks) click\(clicks == 1 ? "" : "s")") }
@@ -306,18 +315,18 @@ extension Driver {
         return (content, NSPoint(x: x, y: content.isFlipped ? Double(local.minY) + half : Double(local.maxY) - half))
     }
 
-    /// Where a person clicks the row whose accessibility identifier is `id`, in the window's content view: 24 pt in from its leading
+    /// Where a person clicks the row whose accessibility identifier is `id`, in the content view of the window that holds it (``holding(_:)``): 24 pt in from its leading
     /// edge and half a one-line row's height down from its top, as ``clickRow(_:in:)`` clicks a list's; its element's frame may
     /// reach past the row's own.
-    func rowPoint(of id: String, within seconds: Double) async -> NSPoint? {
-        var found: AnyObject?
+    func rowPoint(of id: String, within seconds: Double) async -> (content: NSView, point: NSPoint)? {
+        var found: (window: NSWindow, element: AnyObject)?
         guard await waitUntil(seconds, {
-            found = self.element(id)
+            found = self.holding(id)
             return found != nil
-        }), let frame = found?.accessibilityFrame?(), let content = shell.window.contentView else { return nil }
-        let local = content.convert(shell.window.convertFromScreen(frame), from: nil), half = ListRowMeasure.oneLine / 2
+        }), let found, let frame = found.element.accessibilityFrame?(), let content = found.window.contentView else { return nil }
+        let local = content.convert(found.window.convertFromScreen(frame), from: nil), half = ListRowMeasure.oneLine / 2
         let x = content.userInterfaceLayoutDirection == .rightToLeft ? Double(local.maxX) - 24 : Double(local.minX) + 24
-        return NSPoint(x: x, y: content.isFlipped ? Double(local.minY) + half : Double(local.maxY) - half)
+        return (content, NSPoint(x: x, y: content.isFlipped ? Double(local.minY) + half : Double(local.maxY) - half))
     }
 
     /// ``Step/terminalRightClicks``: each right-click reaches this Mac's terminal shown, whose own menu opens (put away unchosen),
@@ -346,11 +355,27 @@ extension Driver {
         return (missed.isEmpty, missed.isEmpty ? "\(tops.count) right-clicks each opened the terminal's own menu" : missed.joined(separator: "; "))
     }
 
-    /// The element of the window's accessibility tree whose identifier is `id`, as VoiceOver finds it, the drive saying first that
-    /// it is an assistive app.
+    /// The element of the accessibility tree of the app's windows whose identifier is `id`, as VoiceOver finds it, the drive saying
+    /// first that it is an assistive app.
     func element(_ id: String) -> AnyObject? {
+        holding(id)?.element
+    }
+
+    /// The element `id` and the window that holds it: Settings while it is open, else the main window.
+    private func holding(_ id: String) -> (window: NSWindow, element: AnyObject)? {
         NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
-        return ShellIDs.element(id, in: shell.window)
+        let windows = shell.settings.model.isOpen ? [shell.settings.window, shell.window] : [shell.window]
+        return windows.lazy.compactMap { window in ShellIDs.element(id, in: window).map { (window, $0) } }.first
+    }
+
+    /// The window a step that shoots one, or answers its sheet, means: Settings while it is open, else the main window.
+    var front: NSWindow {
+        shell.settings.model.isOpen ? shell.settings.window : shell.window
+    }
+
+    /// Where Settings is, as its page's head says it: "Agents", "Deal desk"; none while it is closed.
+    var settingsParts: [String] {
+        shell.settings.model.isOpen && shell.settings.window.isVisible ? shell.settings.model.words : []
     }
 
     /// Where the window is, as its place's words: "# app", "Fix the flaky upload test"; none while the welcome shows.

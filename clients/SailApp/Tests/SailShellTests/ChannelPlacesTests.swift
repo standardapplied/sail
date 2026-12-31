@@ -168,18 +168,18 @@ import Testing
         #expect(shell.currentPlace == board && shell.history.entries == visited, "\(shell.history.entries)")
     }
 
-    /// Quitting from the Account with the thread's file unsaved shows it in its thread to ask, and Cancel shows the Account again.
-    @Test func quittingShowsTheThreadsFileThenTheSectionAgain() async throws {
+    /// Quitting from Tasks with the thread's file unsaved shows it in its thread to ask, and Cancel shows Tasks again.
+    @Test func quittingShowsTheThreadsFileThenThePlaceAgain() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, files, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.answerTerminate = { _ in }
-        shell.show(.account)
+        shell.show(.tasks)
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        #expect(shell.section == .work && !files.isHiddenOrHasHiddenAncestor, "the file asked about is not in sight")
+        #expect(!shell.channels.tasksChosen && !files.isHiddenOrHasHiddenAncestor, "the file asked about is not in sight")
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await Support.until { bench.window.attachedSheet == nil } && shell.section == .account && pane.unsaved)
+        #expect(await Support.until { bench.window.attachedSheet == nil } && shell.channels.tasksChosen && pane.unsaved)
     }
 
     /// The Environment is a place: the line names it, Back from it returns to the thread, Forward and
@@ -190,7 +190,7 @@ import Testing
         shell.settle()
         shell.show(Self.place(nil, part: .environment))
         shell.settle()
-        #expect(shell.channels.part == .environment && shell.words(of: shell.currentPlace ?? .account) == ["# app", ChannelPart.environment.said])
+        #expect(shell.channels.part == .environment && shell.words(of: shell.currentPlace ?? .tasks) == ["# app", ChannelPart.environment.said])
         shell.goBack(nil)
         shell.settle()
         #expect(shell.currentPlace == Self.place(Self.plan) && shell.channels.part == .threads)

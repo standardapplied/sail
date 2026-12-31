@@ -278,13 +278,12 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
 extension JumpTarget {
     /// The kit's icon its row leads with.
     var icon: LineIcon {
-        switch place {
+        guard let place else { return .sliders }
+        return switch place {
         case let .inbox(open): open == nil ? InboxWords.icon : .chat
         case let .channel(_, _, thread): thread == nil ? .channel : .chat
         case .tasks: .layers
-        case .configure: .sliders
         case .terminals, .cloudTerminal: .terminal
-        case .account: .out
         }
     }
 }
@@ -296,6 +295,7 @@ extension JumpTarget.Kind {
         case .channel: ShellWords.channels
         case .thread: ShellWords.threads
         case .terminal: ShellWords.terminals
+        case .settings: SettingsWords.settings
         }
     }
 }

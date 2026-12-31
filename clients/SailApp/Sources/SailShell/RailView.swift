@@ -7,8 +7,7 @@ import SwiftUI
 /// only, each named by its tooltip and to VoiceOver. At its top the company's tile, while someone is signed in; under it the
 /// destinations offered, the chosen one on the chosen fill, the Inbox's open count in a badge at its icon's corner, and in a quiet
 /// one at Terminals' how many terminals want the person. At its foot
-/// Configure, a destination too, signed in, then the account's avatar, whose menu holds who is signed in, the control plane's address, Theme,
-/// Account, Change server and Sign out.
+/// the account's avatar, whose menu holds who is signed in, Theme, Settings, Account, Change server and Sign out.
 package struct RailView: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -23,7 +22,7 @@ package struct RailView: View {
             CompanyTile(shell: shell, actions: actions)
             Destinations(shell: shell, actions: actions)
             Spacer(minLength: 0)
-            RailFoot(shell: shell, actions: actions)
+            AccountMenu(shell: shell, actions: actions)
         }
         .padding(.top, RailMeasure.top)
         .padding(.bottom, RailMeasure.bottom)
@@ -59,7 +58,7 @@ private struct LogoFace: View {
     }
 }
 
-/// The company's face where Configure's Company shows it: the rail's tile, still.
+/// The company's face where Settings' Company shows it: the rail's tile, still.
 struct CompanyFace: View {
     let company: Company
     let logo: NSImage?
@@ -83,7 +82,7 @@ private struct Destinations: View {
     }
 
     var body: some View {
-        ForEach(shell.offered.filter { !$0.atFoot }, id: \.self) { destination in
+        ForEach(shell.offered, id: \.self) { destination in
             DestinationButton(destination: destination, chosen: shell.chosen == destination, count: count(of: destination)) {
                 actions.choose(destination: destination)
             }
@@ -105,21 +104,6 @@ private struct DestinationButton: View {
             .kitBadge(count, quiet: destination == .terminals)
             .accessibilityValue(count == 0 ? "" : destination == .terminals ? AttentionWords.want(count) : ShellWords.open(count))
             .accessibilityIdentifier(ShellIDs.destination(destination))
-    }
-}
-
-/// The rail's foot: Configure, signed in, then the account's avatar and its menu.
-private struct RailFoot: View {
-    let shell: ShellModel
-    let actions: any ShellActions
-
-    var body: some View {
-        ForEach(shell.offered.filter(\.atFoot), id: \.self) { destination in
-            DestinationButton(destination: destination, chosen: shell.chosen == destination, count: 0) {
-                actions.choose(destination: destination)
-            }
-        }
-        AccountMenu(shell: shell, actions: actions)
     }
 }
 
@@ -146,7 +130,7 @@ private struct AccountMenu: View {
 
     /// The menu's rows: the items that stay, a separator, then those that leave.
     static func items(_ content: UserMenuContent) -> [MenuItem] {
-        let row = { (item: UserMenuContent.Item) in MenuItem.row(MenuChoice(item.rawValue, item.rawValue, shortcut: item == .account ? Keys.said(.account) : nil)) }
+        let row = { (item: UserMenuContent.Item) in MenuItem.row(MenuChoice(item.rawValue, item.rawValue, shortcut: item == .settings ? Keys.said(.settings) : nil)) }
         let leaving = content.items.filter(\.leaves).map(row)
         return content.items.filter { !$0.leaves }.map(row) + (leaving.isEmpty ? [] : [.separator] + leaving)
     }

@@ -25,8 +25,8 @@ import Testing
     }
 
     /// ``read(as:server:inbox:)``, and the desk the store asks.
-    static func reading(as who: SignedIn, server name: String?, inbox: Int = 0) async throws -> (shell: ShellApp, desk: StreamDesk) {
-        let (shell, desk, _) = try ChannelsViewTests.shell()
+    static func reading(as who: SignedIn, server name: String?, inbox: Int = 0, host: LocalHost? = nil) async throws -> (shell: ShellApp, desk: StreamDesk) {
+        let (shell, desk, _) = try ChannelsViewTests.shell(host: host)
         shell.flow.show(who)
         let me = try #require(await desk.asked.next())
         try #require(me.line == "GET /v1/me")
@@ -45,7 +45,7 @@ import Testing
         return (shell, desk)
     }
 
-    /// Signed out, the rail offers no company, no Configure and Terminals alone; signed in, the company the server names, its
+    /// Signed out, the rail offers no company and Terminals alone; signed in, the company the server names, its
     /// monogram, every destination, the Inbox's count of what needs the person (I19, not every open item) and the person's initial;
     /// signed out again, all of it goes.
     @Test func theCompanyIsTheServersAndShowsOnlyWhileSomeoneIsSignedIn() async throws {
@@ -106,17 +106,15 @@ import Testing
         #expect(shell.model.railCompany == .unnamed && shell.model.company.monogram == "S" && shell.model.namesCompany == admin)
     }
 
-    /// The company's tile shows the side panel and its place, from the Account.
+    /// The company's tile shows the side panel and its place.
     @Test func theTileShowsTheWork() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountModelTests.someone)
-        shell.show(.account)
-        try #require(shell.section == .account && shell.channels.isHidden && shell.model.chosen == nil)
         shell.showCompany()
-        #expect(shell.section == .work && !shell.channels.isHidden && shell.accountPane.isHidden && shell.model.chosen != nil)
+        #expect(!shell.channels.isHidden && shell.model.chosen != nil)
     }
 
-    /// The account's menu offers, signed out, Sign in; signed in, Account, Change server and Sign out. Choosing a theme keeps it,
+    /// The account's menu offers, signed out, Sign in; signed in, Settings, Account, Change server and Sign out. Choosing a theme keeps it,
     /// says it chosen and gives it to the app.
     @Test func theThemeIsTheAccountMenus() throws {
         let shell = try Support.shell(.light)
@@ -126,7 +124,7 @@ import Testing
         shell.theme(.dark)
         #expect(Appearance.stored(in: shell.defaults) == .dark && shell.model.theme == .dark && set.count == 1)
         shell.flow.show(AccountModelTests.someone)
-        #expect(shell.model.account.items == [.account, .changeServer, .signOut])
+        #expect(shell.model.account.items == [.settings, .account, .changeServer, .signOut])
         shell.theme(.auto)
         #expect(Appearance.stored(in: shell.defaults) == .auto && shell.model.theme == .auto && set.count == 2 && set.last.map { $0 == nil } == true)
     }
@@ -153,13 +151,16 @@ import Testing
         return (shell, desk, writes)
     }
 
-    /// Name this company, in Home's title, opens Configure on the company, its name's field taking the keys.
-    @Test func nameThisCompanyOpensConfiguresCompany() async throws {
+    /// Name this company, in Home's title, opens Settings on the company, its name's field taking the keys.
+    @Test func nameThisCompanyOpensSettingsOnTheCompany() async throws {
         let shell = try await Self.read(as: Self.admin, server: nil)
         shell.showWork()
         try #require(shell.model.namesCompany)
+        let brought = Support.unshown(shell)
         shell.nameCompany()
-        #expect(shell.model.chosen == .configure && shell.currentPlace == .configure(.company) && shell.channels.configurePages.company.renaming)
+        let settings = shell.settings
+        #expect(brought.windows == [true] && settings.model.isOpen && settings.model.place == ConfigurePlace(.company) && settings.pages.company.renaming)
+        #expect(settings.configure.keysAsked == 0, "the list took the keys from the name's field")
     }
 
     /// The name typed is sent trimmed, and the server's answer names the company at once, though the read of the person is older, and
@@ -167,7 +168,7 @@ import Testing
     /// words under the name, which stays; Escape and the name it has send nothing.
     @Test func renamingTheCompanySendsItAndSaysARefusal() async throws {
         let (shell, desk, writes) = try await Self.writing()
-        let page = shell.channels.configurePages.company
+        let page = shell.settings.pages.company
         page.beginRename()
         page.rename(nil)
         page.beginRename()
@@ -208,7 +209,7 @@ import Testing
     /// write of the logo is not begun while a naming is on its way, nor a naming while the logo is written.
     @Test func aNameFieldLetGoSendsNothingAndWritesGoOneAtATime() async throws {
         let (shell, _, writes) = try await Self.writing()
-        let page = shell.channels.configurePages.company
+        let page = shell.settings.pages.company
         page.beginRename()
         page.forget()
         page.rename("Typed before")
@@ -236,7 +237,7 @@ import Testing
             logoReads += 1
             return png
         }
-        let page = shell.channels.configurePages.company
+        let page = shell.settings.pages.company
         page.setLogo(try LogoImageTests.png(width: 900, height: 600))
         #expect(page.logoWrite == .setting)
         var asked = try #require(await writes.asked.next())
@@ -258,7 +259,7 @@ import Testing
     /// logo is refused before anything is sent.
     @Test func aLogoRefusedIsSaid() async throws {
         let (shell, _, writes) = try await Self.writing()
-        let page = shell.channels.configurePages.company
+        let page = shell.settings.pages.company
         page.setLogo(Data("not an image".utf8))
         #expect(page.logoWrite == .setting, "the logo is not under way from the press")
         await page.logoSent?.value
@@ -281,7 +282,7 @@ import Testing
     @Test func anAnswerForAPersonGoneChangesNothing() async throws {
         let (shell, desk, writes) = try await Self.writing()
         writes.deaf.withLock { $0 = true }
-        let page = shell.channels.configurePages.company
+        let page = shell.settings.pages.company
         page.beginRename()
         page.rename("Late")
         let asked = try #require(await writes.asked.next())

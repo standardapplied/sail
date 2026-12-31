@@ -26,24 +26,21 @@ import Testing
         model.company = Company.named("Harbor Works")
         #expect(model.offered == [.terminals] && model.railCompany == nil)
         model.signedIn = true
-        #expect(model.offered == [.home, .inbox, .tasks, .terminals, .configure] && model.railCompany == Company.named("Harbor Works"))
+        #expect(model.offered == [.home, .inbox, .tasks, .terminals] && model.railCompany == Company.named("Harbor Works"))
     }
 
-    /// Each destination lays its side panel but Tasks, whose board takes the whole card; the Account and the welcome none, the rail
+    /// Each destination lays its side panel but Tasks, whose board takes the whole card; the welcome none, the rail
     /// choosing nothing there.
     @Test(arguments: Destination.allCases)
     func eachDestinationLaysItsOwnSidePanel(_ destination: Destination) {
         let (model, _) = Self.model()
         model.destination = destination
         #expect(model.chosen == destination && model.showsSidePanel == (destination != .tasks))
-        model.section = .account
-        #expect(model.chosen == nil && !model.showsSidePanel)
-        model.section = .work
         model.welcoming = true
         #expect(model.welcomes == (destination != .terminals) && model.chosen == (destination == .terminals ? .terminals : nil))
     }
 
-    /// ⌘\ hides the side panel and shows it again where one shows; off, with why, under the welcome, in the account and while a sheet asks,
+    /// ⌘\ hides the side panel and shows it again where one shows; off, with why, under the welcome and while a sheet asks,
     /// where it changes nothing.
     @Test func sidebarCommandRules() {
         let (model, _) = Self.model()
@@ -62,10 +59,6 @@ import Testing
         #expect(model.sidebarCommand == .off(ShellWords.noSidebar))
         model.toggleSidePanel()
         #expect(!model.sidePanelHidden, "⌘\\ acted under the welcome")
-        model.welcoming = false
-        model.destination = .terminals
-        model.section = .account
-        #expect(model.sidebarCommand == .off(ShellWords.accountHasNoSidebar))
     }
 
     /// In Tasks ⌘\ is off, saying why, and changes nothing: no side panel shows, and the one put away elsewhere stays put away.
@@ -116,10 +109,10 @@ import Testing
     /// Every value a part of the SwiftUI shell reads: the rail's, the band's, the card's and the side panels'.
     static func readEverything(_ shell: ShellApp) {
         let model = shell.model, channels = shell.channels.channelsPanel, terminals = shell.channels.terminalsPanel
-        _ = (model.look, model.destination, model.section, model.welcoming, model.signedIn, model.company, model.namesCompany, model.inboxCount)
+        _ = (model.look, model.destination, model.welcoming, model.signedIn, model.company, model.namesCompany, model.inboxCount)
         _ = (model.account, model.theme, model.admin, model.logo, model.canGoBack, model.canGoForward, model.sidePanelHidden, model.sidePanelWidth)
         _ = (model.sheetUp, channels.rows, channels.chosen, channels.newThreadOff, channels.createsChannels, terminals.mac, terminals.rows, terminals.chosen)
-        _ = (channels.keysAsked, terminals.keysAsked, shell.channels.configure.chosen, shell.channels.configure.keysAsked, shell.channels.configurePages.channels)
+        _ = (channels.keysAsked, terminals.keysAsked, shell.settings.configure.chosen, shell.settings.configure.keysAsked, shell.settings.pages.channels, shell.settings.model.canGoBack)
     }
 
     /// The performance rule: an agent's streaming words, written to the channels' stream, reach the shell by the store and the
@@ -223,7 +216,7 @@ import Testing
         #expect(shell.model.account == .checking, "during the first check the menu says \(shell.model.account)")
         transport.answer()
         await check.value
-        #expect(shell.model.account.plane == .unreachable && shell.model.account.items == [.account, .changeServer, .signOut] && shell.model.account == shell.flow.menuContent)
+        #expect(shell.model.account.plane == .unreachable && shell.model.account.items == [.settings, .account, .changeServer, .signOut] && shell.model.account == shell.flow.menuContent)
         let again = Task { await shell.flow.refresh() }
         await transport.arrived(2, during: again)
         #expect(shell.model.account.plane == .reconnecting && shell.model.account == shell.flow.menuContent)

@@ -18,11 +18,11 @@ public struct UserMenuContent: Equatable, Sendable {
 
     /// What the menu offers, in its order; Appearance is offered whoever is signed in.
     public enum Item: String, Equatable, Sendable, CaseIterable {
-        case account = "Account", changeServer = "Change server", signOut = "Sign out", signIn = "Sign in"
+        case settings = "Settings", account = "Account", changeServer = "Change server", signOut = "Sign out", signIn = "Sign in"
 
         /// The key that chooses it with ⌘ from anywhere.
         public var key: String? {
-            self == .account ? "," : nil
+            self == .settings ? "," : nil
         }
 
         /// Whether choosing it leaves the control plane: such items stand together, apart, at the
@@ -64,7 +64,7 @@ public struct UserMenuContent: Equatable, Sendable {
         let plane = Plane(unreachable: unreachable, refreshing: refreshing)
         return Self(
             name: name, disc: name.first.map { .initial(String($0).uppercased()) },
-            role: role, server: server, plane: plane, items: [.account, .changeServer, .signOut]
+            role: role, server: server, plane: plane, items: [.settings, .account, .changeServer, .signOut]
         )
     }
 }

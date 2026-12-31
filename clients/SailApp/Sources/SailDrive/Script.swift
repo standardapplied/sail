@@ -68,6 +68,11 @@ struct Step: Decodable {
     /// The window is at the place these parts say, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
     /// default).
     var place: [String]?
+    /// Settings is open at the page these parts say, outermost first ("Agents", "Deal desk"), within `seconds` (5 by default);
+    /// with none, it is closed.
+    var settingsPlace: [String]?
+    /// Settings closed by its close button's action, the main window key again, within `seconds` (5 by default).
+    var settingsClose: Bool?
     /// The window's title, as Mission Control, ⌘` and the Window menu name it.
     var windowTitle: String?
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
@@ -130,7 +135,7 @@ struct Step: Decodable {
     /// The window holds the element whose accessibility identifier is this ("tasks.card.<thread>"), within `seconds` (5 by default).
     var axFinds: String?
     /// The element whose accessibility identifier is `[0]` says `[1]` to VoiceOver (its label), within `seconds`
-    /// (5 by default): Configure ▸ Company's name ("configure.company.name").
+    /// (5 by default): Settings ▸ Company's name ("configure.company.name").
     var axSays: [String]?
     /// The custom action named `[1]` of the control whose accessibility identifier is `[0]` performed as VoiceOver performs it
     /// ("Rename" on "panel.cloud.<thread>/<session>"), once the window holds it within `seconds` (5 by default).
@@ -147,7 +152,7 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
-    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", "configure", or "none".
+    /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", or "none".
     var railChosen: String?
     /// The pointer put on this destination's rail icon ("home", "terminals"), as SwiftUI's hover tells it, until its tooltip, the
     /// app's card, saying the destination's name, is up within `seconds` (5 by default); "" takes it off every icon and puts the
@@ -202,7 +207,7 @@ struct Step: Decodable {
     var floodFile: Bool?
     /// Waits until the session is attached; false, until it is not.
     var attached: Bool?
-    /// The place shown as a person shows it: "account" (through the user menu), "home", "inbox" or "terminals" (clicked on the
+    /// The place shown as a person shows it: "account" (Settings' Account, through the user menu), "home", "inbox" or "terminals" (clicked on the
     /// rail), or, signed out, "welcome" (the welcome shown again).
     var select: String?
     /// The control plane's address, typed into the welcome's field (Change pressed first when
@@ -212,7 +217,7 @@ struct Step: Decodable {
     /// and nothing pressed: a made-up ticket the goldens answer, never one the server minted.
     var typeTicket: String?
     /// The rail offers these controls, by their accessibility identifiers' last part ("company", "home", "inbox", "terminals",
-    /// "configure", "account"), in the rail's order.
+    /// "account"), in the rail's order.
     var rail: [String]?
     /// The welcome in a state as the page draws it, for its frames: "welcome", "connecting",
     /// "unreachable", "enroll", "creating", "signing-after-enrolling", "ticket-refused", "back",

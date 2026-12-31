@@ -533,7 +533,7 @@ final class Reached: Sendable {
     @Test func aFreshLaunchOpensOnTheWelcome() throws {
         let shell = try Support.shell(.light)
         shell.land()
-        #expect(shell.section == .work && !shell.welcome.isHidden && !shell.channels.isHidden && shell.channels.welcomes && shell.welcome.text == "Welcome to Sail")
+        #expect(!shell.welcome.isHidden && !shell.channels.isHidden && shell.channels.welcomes && shell.welcome.text == "Welcome to Sail")
     }
 
     /// With a session held for the control plane last reached, the launch asks who is signed in itself, the welcome hidden and the
@@ -547,7 +547,7 @@ final class Reached: Sendable {
             host: ChannelsViewTests.noHost()
         )
         shell.land()
-        #expect(shell.section == .work && shell.welcome.isHidden && !shell.channels.isHidden && shell.waiting && shell.landing && shell.channels.inboxChosen)
+        #expect(shell.welcome.isHidden && !shell.channels.isHidden && shell.waiting && shell.landing && shell.channels.inboxChosen)
         await transport.arrived(during: shell.checking)
         #expect(transport.routes == ["GET /v1/whoami"], "the launch waits while nothing is asked: \(transport.routes)")
         transport.release()
@@ -565,16 +565,19 @@ final class Reached: Sendable {
             fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in server }, vault: MemoryVaultOf(), defaults: defaults,
             host: ChannelsViewTests.noHost()
         )
-        shell.show(.account)
+        shell.show(.terminals)
         _ = await AccountFlowTests.signIn(shell.flow)
-        #expect(shell.flow.standing?.fde == "uday" && shell.section == .work && shell.welcome.isHidden && shell.landing && shell.channels.inboxChosen, "signed in, the window shows \(shell.section)")
+        #expect(shell.flow.standing?.fde == "uday" && shell.welcome.isHidden && shell.landing && shell.channels.inboxChosen, "signed in, the window is at \(String(describing: shell.currentPlace))")
     }
 
-    /// Account with no one signed in is the welcome, in the canvas beside the side panel.
-    @Test func theAccountSignedOutIsTheWelcome() throws {
-        let shell = try Support.shell(.light)
-        shell.show(.account)
-        #expect(shell.section == .work && !shell.welcome.isHidden && shell.accountPane.isHidden && shell.channels.welcomes)
+    /// Settings asked for with no one signed in opens nothing: the welcome stays, and its menu item is off, saying to sign in.
+    @Test func settingsSignedOutIsTheWelcome() throws {
+        let shell = try Support.shell(.light), brought = Support.unshown(shell)
+        shell.showWork()
+        shell.showSettings(nil)
+        #expect(brought.windows.isEmpty && !shell.settings.model.isOpen && !shell.welcome.isHidden && shell.channels.welcomes)
+        let item = try #require(shell.menu().items.first?.submenu?.items.first { $0.action == #selector(ShellApp.showSettings(_:)) })
+        #expect(item.title == "Settings…" && !shell.validateMenuItem(item) && item.toolTip == SettingsWords.signInFirst)
     }
 
     /// A relaunch holding no session, after a sign-in, is Welcome back by name: a second shell over
@@ -585,6 +588,6 @@ final class Reached: Sendable {
         _ = await AccountFlowTests.signIn(first.flow)
         try #require(first.flow.standing?.fde == "uday")
         let again = try WelcomeViewTests.shell(RecordedServer([]), defaults: defaults)
-        #expect(again.section == .work && !again.welcome.isHidden && again.welcome.text == "Welcome back, Uday\n127.0.0.1:7979", "the relaunch shows \(again.welcome.text)")
+        #expect(!again.welcome.isHidden && again.welcome.text == "Welcome back, Uday\n127.0.0.1:7979", "the relaunch shows \(again.welcome.text)")
     }
 }

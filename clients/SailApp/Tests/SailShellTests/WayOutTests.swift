@@ -162,16 +162,17 @@ struct StubbornVault: TokenVault {
         await shell.flow.underWay?.value
     }
 
-    @Test func aRefusedSignOutWhereSomeoneStandsShowsTheAccountPaneSayingWhy() async throws {
+    @Test func aRefusedSignOutWhereSomeoneStandsShowsSettingsAccountSayingWhy() async throws {
         let shell = try Self.launched(Held(RecordedServer([]), holding: "never"), vault: StubbornVault())
         defer { shell.window.orderOut(nil) }
         shell.flow.show(AccountModelTests.someone)
         shell.showWork()
+        let brought = Support.unshown(shell), account = ConfigurePlace(.account)
         shell.signOut(nil)
-        #expect(shell.section == .account && shell.flow.standing != nil && !shell.account.signOutLines.isEmpty && shell.told == nil, "the window shows \(shell.section)")
-        shell.showWork()
+        #expect(brought.windows == [true] && shell.settings.model.place == account && shell.flow.standing != nil && !shell.account.signOutLines.isEmpty && shell.told == nil)
+        shell.settings.configure.choose(.agents)
         shell.changeServer(nil)
-        #expect(shell.section == .account && shell.flow.standing != nil && shell.welcome.isHidden)
+        #expect(brought.windows == [true, true] && shell.settings.model.place == account && shell.flow.standing != nil && shell.welcome.isHidden)
     }
 
     @Test(arguments: ["Sign out", "Change server"])
@@ -182,7 +183,7 @@ struct StubbornVault: TokenVault {
         if title == "Sign out" { shell.signOut(nil) } else { shell.changeServer(nil) }
         let said = try #require(await AppUpdateOfferTests.sheetSays(shell), "no sheet told it")
         #expect(said[0] == "Sail could not sign out" && said[1].contains("User interaction is not allowed"), "\(said)")
-        #expect(shell.waiting && shell.welcome.welcome.screen == screen && shell.section == .work)
+        #expect(shell.waiting && shell.welcome.welcome.screen == screen)
         transport.release()
         await shell.checking?.value
     }

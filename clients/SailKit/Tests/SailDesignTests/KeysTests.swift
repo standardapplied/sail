@@ -16,7 +16,7 @@ import Testing
         #expect(Set(Keys.all.map(\.action)).count == Keys.all.count, "an action is declared twice")
     }
 
-    /// Each context resolves its own keys: the destinations on ⌥⌘1 to ⌥⌘5 everywhere, ⌘1 to ⌘9 only in Terminals, the drawers in
+    /// Each context resolves its own keys: the destinations on ⌥⌘1 to ⌥⌘4 everywhere, ⌘1 to ⌘9 only in Terminals, the drawers in
     /// a thread (Files in Terminals too), the sibling views where there are any, F2 in a list, ⌘S on an open file.
     @Test func eachContextResolvesItsKeys() {
         let window: Set<KeyContext> = [.everywhere]
@@ -30,7 +30,8 @@ import Testing
         #expect(Keys.resolve(KeyChord("s"), in: [.fileOpen]) == .save && Keys.resolve(KeyChord("s"), in: window) == nil)
         #expect(Keys.resolve(KeyChord("n"), in: window) == .newThread && Keys.resolve(KeyChord("n", control: true), in: window) == .newChannel)
         #expect(Keys.resolve(KeyChord("n", option: true), in: [.filesList]) == .newFile && Keys.resolve(KeyChord("w"), in: window) == .closeTab)
-        #expect(Keys.resolve(KeyChord("s", control: true), in: window) == .sidebarAlias && Keys.resolve(KeyChord(","), in: window) == .account)
+        #expect(Keys.resolve(KeyChord("s", control: true), in: window) == .sidebarAlias && Keys.resolve(KeyChord(","), in: window) == .settings)
+        #expect(Keys.resolve(KeyChord("5", option: true), in: window) == nil, "Settings is a window, on ⌘, alone")
     }
 
     /// While a terminal holds the keys only a ⌘ chord fires: F2, a ⌃-only or ⌥-only chord and Return go to the shell, even where

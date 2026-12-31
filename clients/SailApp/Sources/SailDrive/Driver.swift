@@ -278,7 +278,7 @@ final class Driver {
     }
 
     private func perform(_ step: Step, name: String) async -> (Bool, String) {
-        if let sheet = shell.window.attachedSheet {
+        if let sheet = shell.window.attachedSheet ?? front.attachedSheet {
             let stray = Self.keys(of: step).subtracting(Self.underASheet)
             if !stray.isEmpty {
                 let words = Self.words(in: sheet.contentView).joined(separator: " ")

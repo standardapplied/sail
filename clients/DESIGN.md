@@ -12,6 +12,14 @@ hosted in SwiftUI. New product UI is SwiftUI over `@Observable` models, built fr
 own right to left, Reduce Motion, focus and VoiceOver, and names every control the drive presses by an accessibility
 identifier (`ShellIDs`).
 
+There are two windows. The main one is the shell: the rail, a side panel and the main surface. Settings (`SettingsWindow`, ⌘,) is the
+other, and the company's pages (`ConfigurePage`) and the person's Account are its alone: no place of the main window is one
+(`WindowPlace`), and every way to one opens it there (`settings.show(ConfigurePlace(.agents, open: .row(id)))`). Where it stands is
+`ConfigureModel`'s, its history, its sidebar and what its pages hold `SettingsModel`'s, and the window, its sheets and its closing
+`SettingsWindow`'s. A page's head is its top bar, so `PageHead` carries Back and Forward there (`\.pagePlaces`); a new page of it is
+a case of `ConfigurePage` and its view in `ConfigurePageView`. What would lose something typed as Settings closes, the person signs
+out or the app quits is asked through `ConfigureModel.leave(then:otherwise:)`, never beside it.
+
 ## Where things are
 
 | What | File |
@@ -57,7 +65,7 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
   facts with `FactRows`.
 - `.kitMenu(isPresented:from:items:head:choose:)`, `.kitContextMenu(items:choose:)`; `MenuPresenter` opens the same
   menu from AppKit. Items are `MenuItem`s (`.row(MenuChoice)`, `.head`, `.separator`); placement is `MenuPlacement`.
-- `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its
+- `Kit.ListRow`, `Kit.Section`, `Kit.GroupHead` (the head of a short group that never folds), `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its
   title), `Kit.RowNote` (`Show N more`, a list's loading or failure at a row's title column), `Kit.Count`, `Kit.Badge` and
   `.kitBadge(count)` (the rail's badge at its place), `Kit.StatusGlyph`, `Kit.Card`, `Kit.EmptyState`, `Kit.Banner`,
   `Kit.InlineError`, `Kit.Avatar`, `Kit.CompanyTile`, `Kit.Pressed` (an avatar or a tile that opens something), `Kit.Toast`,

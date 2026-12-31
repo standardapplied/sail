@@ -38,7 +38,7 @@ import Testing
         init(width: Double = ChannelsViewTests.card, look: Look = .light, view made: ChannelsView? = nil) throws {
             let clock = clock
             store = SessionStore(client: SailClient(transport: desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
-            view = try made ?? ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(look), defaults: Support.defaults(), company: CompanyServer())
+            view = try made ?? ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(look), defaults: Support.defaults())
             view.now = { ChannelsViewTests.now }
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view
@@ -120,16 +120,16 @@ import Testing
 
     /// The Inbox is a destination of the rail's: signed out, showing it leaves the welcome and the rail offers Terminals alone;
     /// signed in, it shows in a channel's place, chosen on the rail, and the rail's Terminals, Inbox and Home each move the place,
-    /// each chosen in its turn; the account chooses none.
+    /// each chosen in its turn.
     @Test func theInboxIsTheRailsAndItsButtonChoosesIt() throws {
         let (shell, _, _) = try Self.shell()
         shell.show(.inbox)
         #expect(!shell.welcome.isHidden && shell.channels.welcomes && !shell.channels.inboxChosen && shell.currentPlace == nil, "signed out, the Inbox is not the welcome")
         #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil)
         shell.flow.show(AccountModelTests.someone)
-        #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals, .configure])
+        #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals])
         shell.show(.inbox)
-        #expect(shell.section == .work && shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox(nil))
+        #expect(shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox(nil))
         #expect(shell.model.chosen == .inbox)
         shell.choose(destination: .terminals)
         #expect(!shell.channels.inboxChosen && shell.channels.terminalsChosen && shell.channels.place == .terminals(nil) && shell.model.chosen == .terminals)
@@ -137,8 +137,6 @@ import Testing
         #expect(shell.channels.inboxChosen && !shell.channels.terminalsChosen && shell.channels.place == .inbox(nil) && shell.model.chosen == .inbox)
         shell.choose(destination: .home)
         #expect(shell.channels.destination == .home && shell.model.chosen == .home)
-        shell.show(.account)
-        #expect(shell.section == .account && shell.channels.isHidden && !shell.accountPane.isHidden && shell.model.chosen == nil)
     }
 
     /// Signed in, the store starts and reads the person; signed out while it waits to connect
@@ -205,8 +203,9 @@ import Testing
         #expect(panel.said(of: shell.channels.chosen ?? "") == [PanelWords.cannotList] && shell.channels.header?.connection == nil)
         let signIn = try #require(panel.note())
         #expect(signIn.action == "Sign in again" && signIn.press == .signInAgain)
+        let brought = Support.unshown(shell)
         panel.press(signIn)
-        #expect(shell.section == .account)
+        #expect(brought.windows == [true] && shell.settings.model.place == ConfigurePlace(.account))
         await shell.flow.underWay?.value
         let new = try #require(shell.sessions)
         try #require(new !== old, "the new sign-in kept the signed-out store")
@@ -470,7 +469,7 @@ import Testing
         #expect(bench.view.ages == nil && !ticking.isValid)
         weak var gone: ChannelsView?
         let orphan = try autoreleasepool {
-            let view = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try Self.terminals(.light), defaults: Support.defaults(), company: CompanyServer())
+            let view = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try Self.terminals(.light), defaults: Support.defaults())
             view.shown()
             gone = view
             return try #require(view.ages)

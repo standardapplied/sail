@@ -17,8 +17,8 @@ import Testing
         return ids.filter { ShellIDs.element($0, in: shell.window) != nil }
     }
 
-    /// Signed out: Terminals and the account on the rail, and the band's controls; signed in, the company, every destination,
-    /// Configure and the account, and Home's side panel's actions.
+    /// Signed out: Terminals and the account on the rail, and the band's controls; signed in, the company, every destination
+    /// and the account, and Home's side panel's actions.
     @Test func theShellsControlsAreElements() throws {
         let shell = try Support.shell(.light)
         shell.showWork()
@@ -31,7 +31,7 @@ import Testing
     }
 
     /// Home's title is the company's name as plain text, Sail while it has none, and New thread beside it; Name this company is a
-    /// line of its own under them, for an admin of a company with no name alone, which a press of it opens Configure's Company on.
+    /// line of its own under them, for an admin of a company with no name alone, which a press of it opens Settings' Company on.
     @Test(arguments: [(true, nil), (false, nil), (true, "Harbor Works")] as [(Bool, String?)])
     func nameThisCompanyIsALineUnderTheTitleForAnAdminOfAnUnnamedCompany(admin: Bool, name: String?) async throws {
         let shell = try await CompanyTests.read(as: admin ? CompanyTests.admin : AccountModelTests.someone, server: name)
@@ -46,8 +46,28 @@ import Testing
         let said = title.accessibilityLabel?() ?? nil
         #expect(said == name ?? "Sail", "Home's title says \(said ?? "nothing")")
         guard offered else { return }
-        let line = try #require(ShellIDs.element(ShellIDs.nameCompany, in: shell.window))
-        #expect(line.accessibilityLabel?() == CompanyWords.nameCompany && line.accessibilityPerformPress?() == true && shell.currentPlace == .configure(.company))
+        let line = try #require(ShellIDs.element(ShellIDs.nameCompany, in: shell.window)), brought = Support.unshown(shell)
+        #expect(line.accessibilityLabel?() == CompanyWords.nameCompany && line.accessibilityPerformPress?() == true && brought.windows == [true] && shell.settings.model.place == ConfigurePlace(.company))
+    }
+
+    /// Settings' controls are elements of its window: the search field, a row a page and, in the page's head, Back and Forward; a row
+    /// pressed shows its page, and Back pressed the one before.
+    @Test func settingsControlsAreElements() async throws {
+        let shell = try await CompanyTests.read(as: CompanyTests.admin, server: "Harbor Works"), settings = shell.settings
+        Support.unshown(shell)
+        shell.showSettings(nil)
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        let element = { (id: String) -> AnyObject? in
+            settings.window.displayIfNeeded()
+            return ShellIDs.element(id, in: settings.window)
+        }
+        let ids = [ShellIDs.settingsSidebar, ShellIDs.settingsSearch] + ConfigurePage.allCases.map(ShellIDs.settingsPage) + [ShellIDs.settingsBack, ShellIDs.settingsForward, ShellIDs.companyName]
+        #expect(ids.filter { element($0) == nil } == [], "Settings lacks these")
+        #expect(element(ShellIDs.settingsPage(.account))?.accessibilityPerformPress?() == true && settings.model.place == ConfigurePlace(.account))
+        #expect(await Support.until { element(ShellIDs.accountSignOut) != nil })
+        #expect(await Support.until { element(ShellIDs.settingsBack)?.isAccessibilityEnabled?() == true })
+        #expect(element(ShellIDs.settingsBack)?.accessibilityPerformPress?() == true && settings.model.place == ConfigurePlace(.company))
     }
 
     /// The rail's Inbox pressed as VoiceOver presses it shows the Inbox.
@@ -63,8 +83,8 @@ import Testing
     }
 
     /// The account's menu opened from the rail's avatar takes a click on each of its rows, under a head whose Theme switch the
-    /// keys reach: what stands under the row asks its box for no keys and takes the first click. Its Account, chosen, shows the
-    /// Account.
+    /// keys reach: what stands under the row asks its box for no keys and takes the first click. Its Account, chosen, shows
+    /// Settings on the Account.
     @Test func theAccountsMenusRowsTakeAClickAndAccountShowsTheAccount() async throws {
         let shell = try Support.shell(.light)
         shell.flow.show(AccountModelTests.someone)
@@ -86,7 +106,8 @@ import Testing
             let under = try #require(panel.contentView?.hitTest(panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))))
             #expect(!under.needsPanelToBecomeKey && under.acceptsFirstMouse(for: nil), "a click on \(item.rawValue) is not handed to it")
         }
+        let brought = Support.unshown(shell)
         menu.pick(UserMenuContent.Item.account.rawValue)
-        #expect(shell.section == .account, "Account chosen left the window on \(shell.section)")
+        #expect(brought.windows == [true] && shell.settings.model.place == ConfigurePlace(.account), "Account chosen left Settings at \(shell.settings.model.place)")
     }
 }

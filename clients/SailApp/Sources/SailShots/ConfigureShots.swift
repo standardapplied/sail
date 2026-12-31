@@ -58,7 +58,7 @@ enum ConfigureShots {
     /// Whether what `page` draws is read whole.
     static func drawn(_ page: ConfigurePage, open: ConfigureOpened?, _ pages: ConfigurePages) -> Bool {
         switch page {
-        case .company, .environments: true
+        case .company, .environments, .account: true
         case .agents where open.map(ConfigureAgentEdit.isForm) == true: pages.agents.editing.editor?.state == .shown
         case .agents:
             pages.store?.routines?.value != nil && (open == nil ? pages.agents.panel.state == .listed : pages.agents.agent?.state == .shown && pages.agents.agent?.runs != .reading)
@@ -211,6 +211,7 @@ struct ConfigureDesk: Transport {
             "schema_version": 1,
             "skills": [["id": "s3", "slug": "pr-checklist", "name": "PR checklist", "description": "Personal review checks before merging.", "auto_attach": false, "version": 1]],
         ],
+        "GET /v1/me/connectors": ["schema_version": 1, "connectors": [] as [Any]],
         "GET /v1/connectors": [
             "schema_version": 1,
             "connectors": [

@@ -15,7 +15,7 @@ package protocol ShellActions: AnyObject {
     func account(_ item: UserMenuContent.Item)
     /// A theme chosen in the account's menu.
     func theme(_ appearance: Appearance)
-    /// Name this company, in Home's title: Configure's Company, its name typed over.
+    /// Name this company, in Home's title: Settings' Company, its name typed over.
     func nameCompany()
     /// The band's Back, Forward and sidebar toggle.
     func back()
@@ -78,7 +78,9 @@ package enum ShellIDs {
     package static let channelsPanel = "panel.channels", channelsHead = "panel.channels.head", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
     /// Home's side panel's title, the company's name.
     package static let homeTitle = "panel.home.title"
-    package static let configurePanel = "panel.configure", configureSurface = "configure.page"
+    /// Settings: its sidebar, the search field in it, the line saying nothing matches, its page, and Back and Forward in the page's head.
+    package static let settingsSidebar = "settings.sidebar", settingsSearch = "settings.search", settingsNoMatch = "settings.noMatch"
+    package static let configureSurface = "configure.page", settingsBack = "settings.back", settingsForward = "settings.forward"
     /// Configure ▸ Company's name, the field it is typed in, Rename, Choose image and Remove.
     package static let companyName = "configure.company.name", companyNameField = "configure.company.field", companyRename = "configure.company.rename"
     package static let companyChooseLogo = "configure.company.chooseLogo", companyRemoveLogo = "configure.company.removeLogo"
@@ -87,8 +89,8 @@ package enum ShellIDs {
     /// Tasks' board, its line saying a later read failed, and its Show more.
     package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more", tasksLoader = "tasks.loader"
     package static let newThread = "panel.newThread", nameCompany = "panel.nameCompany"
-    /// The Account page, its Sign out, its control plane's row, Sign in again, the banner under it and its Try again, and Theme.
-    package static let accountPage = "account.page", accountSignOut = "account.signOut", accountPlane = "account.plane"
+    /// The Account page's Sign out, its control plane's row, Sign in again, the banner under it and its Try again, and Theme.
+    package static let accountSignOut = "account.signOut", accountPlane = "account.plane"
     package static let accountSignInAgain = "account.signInAgain", accountBanner = "account.banner", accountTryAgain = "account.tryAgain"
     package static let accountTheme = "account.theme", menuTheme = "rail.account.theme"
     package static let accountTerminalSound = "account.terminal-sound", accountTerminalNotices = "account.terminal-notices"
@@ -115,9 +117,9 @@ package enum ShellIDs {
         "rail.\(destination.rawValue)"
     }
 
-    /// A page's row in Configure's side panel.
-    package static func configurePage(_ page: ConfigurePage) -> String {
-        "panel.configure.\(page.rawValue)"
+    /// A page's row in Settings' sidebar.
+    package static func settingsPage(_ page: ConfigurePage) -> String {
+        "settings.page.\(page.rawValue)"
     }
 
     /// A row of a Configure page's list, by what it lists' id, and the line saying a later read of the page failed.
@@ -288,20 +290,18 @@ package struct ShellView<Main: View>: View {
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
     let inbox: InboxPanelModel
-    let configure: ConfigureModel
     let actions: any ShellActions
     let mono: MonoFaces
     let main: Main
 
     package init(
-        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, configure: ConfigureModel, actions: any ShellActions,
+        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, actions: any ShellActions,
         mono: MonoFaces, @ViewBuilder main: () -> Main
     ) {
         self.shell = shell
         self.channels = channels
         self.terminals = terminals
         self.inbox = inbox
-        self.configure = configure
         self.actions = actions
         self.mono = mono
         self.main = main()
@@ -310,7 +310,7 @@ package struct ShellView<Main: View>: View {
     package var body: some View {
         HStack(spacing: 0) {
             RailView(shell: shell, actions: actions)
-            Card(shell: shell, channels: channels, terminals: terminals, inbox: inbox, configure: configure, actions: actions, main: main)
+            Card(shell: shell, channels: channels, terminals: terminals, inbox: inbox, actions: actions, main: main)
         }
         .background(Chrome())
         .environment(\.look, shell.look)
@@ -341,7 +341,6 @@ private struct Card<Main: View>: View {
     let channels: ChannelsPanelModel
     let terminals: TerminalsPanelModel
     let inbox: InboxPanelModel
-    let configure: ConfigureModel
     let actions: any ShellActions
     let main: Main
     @Environment(\.look) private var look
@@ -355,7 +354,6 @@ private struct Card<Main: View>: View {
                     ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(standing == .home, live: shown == .home, width: width)
                     InboxPanel(panel: inbox).standing(standing == .inbox, live: shown == .inbox, width: width)
                     TerminalsPanel(panel: terminals).standing(standing == .terminals, live: shown == .terminals, width: width)
-                    ConfigurePanel(panel: configure).standing(standing == .configure, live: shown == .configure, width: width)
                 }
                 .frame(width: width, alignment: .leading)
                 .overlay(alignment: .trailing) {

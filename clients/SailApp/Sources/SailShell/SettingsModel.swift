@@ -1,0 +1,270 @@
+import Foundation
+import Observation
+import SailControls
+import SailDesign
+import SailLook
+import SailPanels
+import SailSession
+
+/// Where Settings is: a page and what is opened over its list, a row's page or a form. It carries no words, as a window's place
+/// (``WindowPlace``) carries none.
+package struct ConfigurePlace: Hashable, Sendable {
+    package let page: ConfigurePage
+    package let opened: ConfigureOpened?
+
+    package init(_ page: ConfigurePage, open opened: ConfigureOpened? = nil) {
+        self.page = page
+        self.opened = opened
+    }
+
+    /// It is a form, which something is made or changed in and which ends: not a list, a row's page or the connectors' catalog.
+    var isForm: Bool {
+        switch (page, opened) {
+        case (_, nil), (_, .row?), (.connectors, .new?): false
+        case (_, .new?), (_, .edit?), (_, .adding?), (_, .setup?): true
+        }
+    }
+}
+
+/// A group of Settings' sidebar: the company's pages under its name, or the person's own under You.
+package struct SettingsGroup: Equatable, Identifiable {
+    package let title: String
+    package let pages: [ConfigurePage]
+
+    package var id: ConfigurePage? {
+        pages.first
+    }
+}
+
+/// Settings' window as a model, with no window: the pages in its sidebar and what is typed to find one, the places it showed
+/// (``Visits``) with Back and Forward through them, and what its page holds while it is seen. Where it stands is Configure's own
+/// (``ConfigureModel``), which every way of moving goes through, so a form with something to lose asks first whoever moves it; this
+/// model hears each move once it is made.
+///
+/// Its history is its own, and none of the main window's. A form is a place while it stands; once it did what it was for, or was
+/// left for its row's page or its list, that takes its place there, so Back never opens a form that is done. A row destroyed leads
+/// to its list. Another person or another company starts it afresh.
+@Observable
+@MainActor
+package final class SettingsModel {
+    package let configure: ConfigureModel
+    package let pages: ConfigurePages
+    /// What is typed in the sidebar's search field.
+    package var query = ""
+    package private(set) var canGoBack = false
+    package private(set) var canGoForward = false
+
+    @ObservationIgnored package private(set) var history = Visits<ConfigurePlace>()
+    /// The window is open, on screen or covered: the Account page keeps what it says until it is left or the window closes.
+    @ObservationIgnored package private(set) var isOpen = false
+    /// It is seen: open, and some of it on screen. Only then do the pages hold what they show.
+    @ObservationIgnored package private(set) var isSeen = false
+    /// The Account page shows, or no longer does.
+    @ObservationIgnored var onAccount: @MainActor (Bool) -> Void = { _ in }
+    /// It moved, or what its place is called may have changed.
+    @ObservationIgnored var onPlace: @MainActor () -> Void = {}
+    /// The rows destroyed from here, whose pages are gone.
+    @ObservationIgnored private var destroyed: Set<ConfigurePlace> = []
+    /// Whose places the history holds.
+    @ObservationIgnored private var whose: String?
+    @ObservationIgnored private var accountShows = false
+
+    package init(configure: ConfigureModel, pages: ConfigurePages) {
+        self.configure = configure
+        self.pages = pages
+        configure.form = { [weak pages] page, opened in pages?.form(of: page, opened) }
+        configure.onChoose = { [weak self] _ in self?.moved() }
+        pages.compute.onRevoked = { [weak self] id in self?.wentAway(id, on: .compute) }
+        pages.compute.enrollment.onDone = { [weak configure] in configure?.finish() }
+        pages.agents.editing.onDone = { [weak self] agent in self?.agentDone(agent) }
+        pages.skills.onDeleted = { [weak self] id in self?.wentAway(id, on: .skills) }
+        pages.skills.editor.onSaved = { [weak configure, weak pages] id in
+            guard let configure, let pages, configure.chosen == .skills, configure.formShown === pages.skills.editor else { return }
+            configure.finish(showing: .row(id))
+        }
+        pages.connectors.goes = { [weak self] from, to in
+            if case let .row(id) = from, to == nil { return self?.wentAway(id, on: .connectors) ?? () }
+            self?.configure.moves(on: .connectors, from: from, to: to)
+        }
+    }
+
+    /// Where it stands.
+    package var place: ConfigurePlace {
+        ConfigurePlace(configure.chosen, open: configure.opened)
+    }
+
+    // MARK: The sidebar
+
+    /// The sidebar's groups for what is typed: the company's pages under its name, then the person's under You, each page whose
+    /// name matches as the jump field matches one (``Jump/match(_:_:)``), in its order; a group with none is not listed.
+    package func groups(company: String) -> [SettingsGroup] {
+        let typed = Jump.typed(query), found = configure.pages.filter { typed.isEmpty || Jump.match($0.title, typed) != nil }
+        return [SettingsGroup(title: company, pages: found.filter { !$0.yours }), SettingsGroup(title: SettingsWords.you, pages: found.filter(\.yours))]
+            .filter { !$0.pages.isEmpty }
+    }
+
+    /// Return in the search field: the first page listed shown, what was typed let go and the list given the keys.
+    package func chooseFirstFound() {
+        guard !Jump.typed(query).isEmpty, let first = groups(company: "").first?.pages.first else { return }
+        query = ""
+        configure.choose(first)
+        configure.takeKeys()
+    }
+
+    /// Escape in the search field: what is typed let go; with nothing typed, the list given the keys.
+    package func leaveSearch() {
+        if query.isEmpty { configure.takeKeys() } else { query = "" }
+    }
+
+    // MARK: Moving
+
+    /// `place` shown, once a form with something to lose may be left; kept, nothing moves.
+    package func go(to place: ConfigurePlace) {
+        configure.show(place.page, open: place.opened)
+        moved()
+    }
+
+    package func goBack() {
+        step(-1)
+    }
+
+    package func goForward() {
+        step(1)
+    }
+
+    /// The nearest place `by` away it can still show; nothing while the form shown is asked about on the way to another.
+    private func step(_ by: Int) {
+        guard history.pending == nil, let place = history.go(by, restorable) else { return }
+        let going = history.pending
+        configure.show(place.page, open: place.opened, otherwise: { [weak self] in
+            self?.history.cancelPending(going)
+            self?.tell()
+        })
+        moved()
+    }
+
+    /// What of `place` it can show now: a row destroyed, and the form that edited it, their list.
+    private func restorable(_ place: ConfigurePlace) -> ConfigurePlace? {
+        let row = place.opened?.id.map { ConfigurePlace(place.page, open: .row($0)) }
+        return row.map(destroyed.contains) == true ? ConfigurePlace(place.page) : place
+    }
+
+    /// The row `id` of `page` was destroyed: its list shows where its page did.
+    private func wentAway(_ id: String, on page: ConfigurePage) {
+        destroyed.insert(ConfigurePlace(page, open: .row(id)))
+        if place == ConfigurePlace(page, open: .row(id)) { configure.backToList() } else { tell() }
+    }
+
+    /// An agent's form did what it was for: the agent made or changed shows its page; one deleted, its list.
+    private func agentDone(_ agent: String?) {
+        if agent == nil, let id = configure.opened?.id { destroyed.insert(ConfigurePlace(.agents, open: .row(id))) }
+        configure.finish(showing: agent.map(ConfigureOpened.row))
+    }
+
+    /// It stands where it was moved to: what its page shows is held, and the place visited. Read once what is held had its say, as
+    /// a form that finished while its page was away moves on by itself as it shows.
+    private func moved() {
+        hold()
+        let place = place
+        if let last = history.current, last.isForm, last.page == place.page, !place.isForm || isBefore(place) {
+            history.replace(place)
+        } else {
+            history.visit(place)
+        }
+        tell()
+    }
+
+    /// `place` is the one before the place in force: a form gone back from to the form it was opened from.
+    private func isBefore(_ place: ConfigurePlace) -> Bool {
+        guard let cursor = history.cursor, cursor > 0 else { return false }
+        return history.entries[cursor - 1] == place
+    }
+
+    private func tell() {
+        let back = history.can(-1, restorable), forward = history.can(1, restorable)
+        if back != canGoBack { canGoBack = back }
+        if forward != canGoForward { canGoForward = forward }
+        onPlace()
+    }
+
+    /// What it is called, outermost first, as its page's head says it: "Agents", "Deal desk".
+    package var words: [String] {
+        [configure.chosen.title] + [configure.opened.flatMap { pages.title(of: configure.chosen, open: $0) }].compactMap(\.self)
+    }
+
+    /// Back and Forward as each page's head carries them.
+    package var places: PagePlaces {
+        PagePlaces(
+            back: PagePlaces.Step(goes: canGoBack ? { [weak self] in self?.goBack() } : nil, identifier: ShellIDs.settingsBack),
+            forward: PagePlaces.Step(goes: canGoForward ? { [weak self] in self?.goForward() } : nil, identifier: ShellIDs.settingsForward)
+        )
+    }
+
+    // MARK: Seen, and whose
+
+    /// The window opened at `place`, else where it stood.
+    package func opened(at place: ConfigurePlace?) {
+        (isOpen, isSeen) = (true, true)
+        if let place { go(to: place) } else { moved() }
+    }
+
+    /// The window closed: its pages hold nothing, what was typed to find a page is let go, and a form whose write is under way
+    /// stands, for its answer to be read when Settings opens again.
+    package func closed() {
+        (isOpen, isSeen) = (false, false)
+        query = ""
+        hold()
+    }
+
+    /// The window covered, in the Dock, or back.
+    package func seen(_ seen: Bool) {
+        guard isOpen, seen != isSeen else { return }
+        isSeen = seen
+        if seen { moved() } else { hold() }
+    }
+
+    /// The pages hold what they show while it is seen, else nothing; the Account page shows while the window is open on it.
+    private func hold() {
+        pages.show(isSeen ? configure.chosen : nil, open: configure.opened)
+        let shows = isOpen && configure.chosen == .account
+        guard shows != accountShows else { return }
+        accountShows = shows
+        onAccount(shows)
+    }
+
+    /// The store of the person signed in, or none, and whose it is: the company switched, another person's sign-in, or theirs again
+    /// with a new session. What was opened is closed and every page forgets what it held; the page chosen stays, read from the new
+    /// store where it is seen. Another's places are not theirs.
+    package func use(_ store: SessionStore?, of whose: String?) {
+        configure.closeOpened()
+        pages.use(store)
+        if whose != self.whose || store == nil {
+            self.whose = whose
+            history.clear()
+            destroyed = []
+            query = ""
+        }
+        if isOpen, store != nil { moved() } else { tell() }
+    }
+
+    /// What the store told.
+    package func told(_ changed: SessionStore.Changed) {
+        if changed.contains(.me) { pages.told(pages.store?.me) }
+        pages.told(changed)
+        onPlace()
+    }
+}
+
+/// What Settings says beyond its pages' own words, each once.
+package enum SettingsWords {
+    package static let settings = "Settings", you = "You", search = "Search"
+    /// What the sidebar and its search field are called to VoiceOver.
+    package static let sidebar = "Settings pages", searchSettings = "Search settings"
+    /// Settings asked for with no one signed in.
+    package static let signInFirst = "Sign in to open Settings."
+
+    /// No page's name matches what is typed.
+    package static func noMatch(_ typed: String) -> String {
+        "No settings match “\(typed)”."
+    }
+}

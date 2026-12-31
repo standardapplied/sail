@@ -168,7 +168,7 @@ final class WakingVault: TokenVault, Sendable {
         let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountModelTests.month))
         await desk.arrived(during: shell.checking)
         try #require(shell.channels.pane.machine).onSignIn()
-        #expect(shell.section == .work && shell.welcome.isHidden && shell.flow.underWay == nil)
+        #expect(shell.welcome.isHidden && shell.flow.underWay == nil)
         await desk.release()
         await shell.checking?.value
         let signingIn = try #require(shell.flow.underWay, "the check answered and nothing signed in")

@@ -11,8 +11,8 @@ import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
-/// Terminals with its Cloud computers, Terminals signed out, and Configure's Company, with its people, as an admin and as anyone else, its Agents and an
-/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``). The AppKit
+/// Terminals with its Cloud computers, Terminals signed out, and Settings' Company, with its people, as an admin and as anyone else, its Agents and an
+/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); and Settings' own window (``SettingsShots``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -47,9 +47,9 @@ enum Shots {
         /// How tall its frame is where the page is longer than the window.
         var tall: Double?
 
-        /// A signed-in scene of Configure's `page`, named for it: `configure-<page>`, then `name`.
+        /// A signed-in scene of Settings on `page`, its content in Settings' window with no title bar, named for it: `configure-<page>`, then `name`.
         static func configure(_ page: ConfigurePage, _ name: String? = nil, admin: Bool = false, open: ConfigureOpened? = nil, stand: Stand = .plain, tall: Double? = nil) -> Scene {
-            Scene(name: "configure-\(page.rawValue)" + (name.map { "-" + $0 } ?? ""), destination: .configure, signedIn: true, admin: admin, page: page, open: open, stand: stand, tall: tall)
+            Scene(name: "configure-\(page.rawValue)" + (name.map { "-" + $0 } ?? ""), destination: .home, signedIn: true, admin: admin, page: page, open: open, stand: stand, tall: tall)
         }
     }
 
@@ -280,8 +280,19 @@ enum Shots {
         }
     }
 
+    /// Settings on the scene's page: its sidebar, and the page with Back and Forward in its head, which stands where the window's
+    /// buttons, not drawn here, would be level with it.
+    static func settings(_ scene: Scene, look: Look) async -> some View {
+        let (shell, _, _, configure, pages) = await models(scene, look: look), settings = SettingsModel(configure: configure, pages: pages)
+        return SettingsView(shell: shell, settings: settings, mono: mono, headAbove: SettingsWindow.headAbove(in: SettingsWindow.made())) {
+            ConfigurePageView(configure: configure, shell: shell, pages: pages).environment(\.pagePlaces, settings.places)
+        }
+        .environment(\.drawsOffscreen, true)
+        .frame(width: SettingsWindow.standard.width, height: scene.tall ?? SettingsWindow.standard.height)
+    }
+
     static func window(_ scene: Scene, look: Look, direction: LayoutDirection) async -> some View {
-        let (shell, channels, terminals, configure, pages) = await models(scene, look: look)
+        let (shell, channels, terminals, _, _) = await models(scene, look: look)
         let actions = NoActions()
         let pane = switch (scene.signedIn || scene.destination == .terminals, scene.destination) {
         case (false, _): "The welcome: the AppKit pane, hosted"
@@ -298,10 +309,8 @@ enum Shots {
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)
-            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), configure: configure, actions: actions, mono: mono) {
-                if scene.destination == .configure {
-                    ConfigurePageView(configure: configure, shell: shell, pages: pages)
-                } else if scene.destination == .tasks {
+            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), actions: actions, mono: mono) {
+                if scene.destination == .tasks {
                     ZStack {
                         TasksBoard(model: tasks(scene))
                         Pane(words: pane)
@@ -354,9 +363,15 @@ enum Shots {
         try await signIn(into: folder)
         try SkillShots.asks(into: folder)
         try await SkillShots.windowed(into: folder)
+        try await SettingsShots.run(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
-                try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))
+                let url = folder.appending(path: "\(scene.name)-\(lookName).png")
+                if scene.page == nil {
+                    try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: url)
+                } else {
+                    try write(await settings(scene, look: look), scale: 1, to: url)
+                }
             }
             try write(await rail(look: look), scale: 3, to: folder.appending(path: "rail-\(lookName).png"))
         }

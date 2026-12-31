@@ -74,7 +74,7 @@ public enum KeyContext: String, CaseIterable, Sendable {
 /// What a shortcut does: one case an action, the terminals' picks by their place in the list.
 public enum KeyAction: Hashable, Sendable {
     case jump, back, forward, sidebar, sidebarAlias
-    case home, inbox, tasks, terminals, configure, account
+    case home, inbox, tasks, terminals, settings
     case quit, hide, minimize
     case closeTab, closeWindow
     case newThread, newChannel, newTerminal
@@ -123,7 +123,7 @@ public enum Keys {
     }
 
     /// The destinations in the rail's order, each on ⌥⌘ and its place, from 1.
-    public static let destinations: [KeyAction] = [.home, .inbox, .tasks, .terminals, .configure]
+    public static let destinations: [KeyAction] = [.home, .inbox, .tasks, .terminals]
 
     public static let all: [KeyBinding] = [
         bound(.jump, "Jump to…", KeyChord("k")),
@@ -135,8 +135,7 @@ public enum Keys {
         bound(.inbox, "Show Inbox", KeyChord("2", option: true)),
         bound(.tasks, "Show Tasks", KeyChord("3", option: true)),
         bound(.terminals, "Show Terminals", KeyChord("4", option: true)),
-        bound(.configure, "Show Configure", KeyChord("5", option: true)),
-        bound(.account, "Account", KeyChord(",")),
+        bound(.settings, "Settings…", KeyChord(",")),
         bound(.quit, "Quit", KeyChord("q")),
         bound(.hide, "Hide", KeyChord("h")),
         bound(.minimize, "Minimize", KeyChord("m")),

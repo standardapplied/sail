@@ -8,11 +8,18 @@ import SailPanels
 import SailSession
 
 /// A page of Configure (GREENFIELD-UNIFICATION section 2): the company, its agents, its skills, its connectors, each channel's
-/// Environment and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same.
+/// Environment and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same; then
+/// what is the person's own, their Account.
 package enum ConfigurePage: String, CaseIterable, Sendable {
     case company, agents, skills, connectors, environments, compute
+    case account
 
-    /// Its row's icon in the side panel.
+    /// It is the person's own, listed under You, apart from the company's.
+    package var yours: Bool {
+        self == .account
+    }
+
+    /// Its row's icon in the sidebar.
     package var icon: KitIcon {
         switch self {
         case .company: .symbol(.company)
@@ -21,10 +28,11 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .connectors: .symbol(.connector)
         case .environments: .symbol(.environment)
         case .compute: .symbol(.computer)
+        case .account: .symbol(.person)
         }
     }
 
-    /// Its name, its row's in the side panel and its page's title.
+    /// Its name, its row's in the sidebar and its page's title.
     package var title: String {
         switch self {
         case .company: FoundationWords.company
@@ -33,6 +41,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .connectors: FoundationWords.connectors
         case .environments: FoundationWords.environments
         case .compute: FoundationWords.compute
+        case .account: AccountWords.account
         }
     }
 
@@ -42,7 +51,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .skills: .skills
         case .connectors: .connectors
         case .compute: .compute
-        case .company, .agents, .environments: nil
+        case .company, .agents, .environments, .account: nil
         }
     }
 
@@ -132,16 +141,17 @@ extension ConfigureForm {
     }
 }
 
-/// Configure's side panel (DESIGN-SYSTEM.md section 4): its pages, the one chosen, which shows in the main surface and is kept on
-/// this Mac, so Configure opens on the page last chosen, and what is opened over its list (``ConfigureOpened``: a row's page, a form)
-/// until the person goes back to the list. ↑ and ↓ walk the pages, each chosen as the keys reach it; entering Configure gives its list
+/// Where Settings stands (``SettingsModel``), the one place Configure's is kept: its pages, the one chosen, which shows in the main surface and is kept on
+/// this Mac, so Settings opens on the page last chosen, and what is opened over its list (``ConfigureOpened``: a row's page, a form)
+/// until the person goes back to the list. ↑ and ↓ walk the pages, each chosen as the keys reach it; opening Settings gives its list
 /// the keys (``takeKeys()``), and Escape there gives them to the page (``pageKeysAsked``). A form that holds something to lose is left
 /// only once the person says so (``asks``, the one asker every model of Configure is made with): every way of showing anything else of Configure goes through that one question, and one
-/// kept leaves everything where it was. Leaving Configure itself asks nothing: the form stands as it was left, and is there on return.
+/// kept leaves everything where it was. Leaving Configure itself (its window closed, the person signing out, the app quitting) asks the same
+/// question (``leave(then:otherwise:)``).
 @Observable
 @MainActor
 package final class ConfigureModel {
-    /// The pages listed, in the side panel's order.
+    /// The pages listed, in the sidebar's order.
     package let pages = ConfigurePage.allCases
     /// Each page by its title, which typing chooses by.
     package var titles: [String: String] {
@@ -159,7 +169,7 @@ package final class ConfigureModel {
     /// How many times the page shown was given the keys: each time its list or its page takes them.
     package private(set) var pageKeysAsked = 0
 
-    /// A page chosen by the person, in the side panel, or something of it opened or gone back from.
+    /// A page chosen by the person, in the sidebar, or something of it opened or gone back from.
     @ObservationIgnored var onChoose: @MainActor (ConfigurePage) -> Void = { _ in }
     /// The form `opened` over `page`'s list is, where it is one (``ConfigurePages/form(of:_:)``).
     @ObservationIgnored package var form: @MainActor (ConfigurePage, ConfigureOpened) -> (any ConfigureForm)? = { _, _ in nil }
@@ -254,6 +264,27 @@ package final class ConfigureModel {
         if !asked { kept() }
     }
 
+    /// `go`, which leaves Configure itself: at once where nothing typed or shown once would be lost, else once the person says so, by
+    /// the question leaving the form for another page asks. The form is let go first, and where back from it is shows in its place,
+    /// so it opens empty next time. Kept, or not asked (a sheet is up), `kept` is told and the form stands. Its write under way is no
+    /// reason to keep the person: what they typed is on its way, and is asked about as before it was sent.
+    package func leave(then go: @escaping @MainActor () -> Void, otherwise kept: @escaping @MainActor () -> Void = {}) {
+        guard let form = formShown else { return go() }
+        let letGo = { [self] in
+            guard formShown === form else { return go() }
+            let back = form.back
+            form.discard()
+            place(chosen, back.flatMap { chosen.opens($0) ? $0 : nil })
+            onChoose(chosen)
+            go()
+        }
+        guard let leaving = form.leaving else { return letGo() }
+        let asked = asks(ConfigureAsk(leaving)) { confirmed in
+            if confirmed { letGo() } else { kept() }
+        }
+        if !asked { kept() }
+    }
+
     private func place(_ page: ConfigurePage, _ open: ConfigureOpened?) {
         if page != chosen {
             chosen = page
@@ -280,7 +311,7 @@ package final class ConfigureModel {
         keysAsked += 1
     }
 
-    /// Escape in the side panel's list: the page shown takes the keys.
+    /// Escape in the sidebar's list: the page shown takes the keys.
     package func givePageKeys() {
         pageKeysAsked += 1
     }
@@ -516,7 +547,7 @@ package final class ConfigurePages {
         case .agents: agents.adds
         case .skills: skills.makes ? SkillFormWords.newSkill : nil
         case .connectors: connectors.adds ? ConnectorWords.addConnector : nil
-        case .company, .environments: nil
+        case .company, .environments, .account: nil
         }
     }
 

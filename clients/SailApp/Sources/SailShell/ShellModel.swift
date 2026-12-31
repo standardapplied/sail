@@ -4,7 +4,7 @@ import Observation
 import SailAPI
 import SailLook
 
-/// The window's state, its one source of truth (DESIGN-SYSTEM.md section 4): the destination the rail chose and the section shown,
+/// The window's state, its one source of truth (DESIGN-SYSTEM.md section 4): the destination the rail chose,
 /// the places visited (``History``), the company, the Inbox's count, who is signed in, whether the side panel is put away and how
 /// wide it is. The SwiftUI shell reads it; the AppKit panes are driven from it and write to it what a click in them changes.
 ///
@@ -13,11 +13,6 @@ import SailLook
 @Observable
 @MainActor
 package final class ShellModel {
-    /// What the card shows: the destination's side panel and main surface, or the Account.
-    package enum Section: Equatable, Sendable {
-        case work, account
-    }
-
     /// What ⌘\ says and does now: whether it hides the side panel (else shows it), and why it does nothing where it is off.
     package struct SidebarCommand: Equatable, Sendable {
         package let hides: Bool
@@ -36,7 +31,6 @@ package final class ShellModel {
     package var look = Look.light
     /// The destination the rail chose last: Channels at first.
     package var destination = Destination.home
-    package var section = Section.work
     /// No one is signed in and no held session is being checked: the rail offers Terminals alone, and the card shows the welcome
     /// while Terminals is not chosen.
     package var welcoming = false
@@ -46,7 +40,7 @@ package final class ShellModel {
     package var company = Company.unnamed
     /// The company's logo, once read: the rail's tile shows its monogram while there is none.
     package var logo: NSImage?
-    /// Whether the server names a logo, read or not: Configure's Company offers to remove it.
+    /// Whether the server names a logo, read or not: Settings' Company offers to remove it.
     package var logoSet = false
     /// Whether the person signed in is an admin, who names the company and sets its logo.
     package var admin = false
@@ -104,9 +98,9 @@ package final class ShellModel {
         welcoming && destination != .terminals
     }
 
-    /// The destination the rail shows chosen: none while the Account or the welcome shows.
+    /// The destination the rail shows chosen: none while the welcome shows.
     package var chosen: Destination? {
-        section == .work && !welcomes ? destination : nil
+        welcomes ? nil : destination
     }
 
     /// The side panel shows: a destination is chosen that lays one beside its main surface, and it is not put away.
@@ -114,11 +108,10 @@ package final class ShellModel {
         chosen?.hasSidePanel == true && !sidePanelHidden
     }
 
-    /// What ⌘\ does now: nothing, with its reason, over a sheet, in the Account, where no destination shows or one with no side
+    /// What ⌘\ does now: nothing, with its reason, over a sheet, where no destination shows or one with no side
     /// panel does.
     package var sidebarCommand: SidebarCommand {
         if sheetUp { return .off(ShellWords.sheetOpen) }
-        if section != .work { return .off(ShellWords.accountHasNoSidebar) }
         guard let chosen else { return .off(ShellWords.noSidebar) }
         guard chosen.hasSidePanel else { return .off(ShellWords.hasNoSidebar(chosen.title)) }
         return SidebarCommand(hides: !sidePanelHidden, reason: nil)

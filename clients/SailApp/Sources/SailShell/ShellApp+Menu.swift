@@ -24,7 +24,7 @@ extension ShellApp {
         let app: [NSMenuItem] = [
             plain("About \(Self.title)", #selector(ShellApp.showAbout(_:)), target: self),
             plain("Check for Updates", #selector(ShellApp.checkForUpdates(_:)), target: self), .separator(),
-            keyed(.account, #selector(ShellApp.showAccount(_:)), target: self),
+            keyed(.settings, #selector(ShellApp.showSettings(_:)), target: self),
             plain("Change Server", #selector(ShellApp.changeServer(_:)), target: self),
             plain("Sign Out", #selector(ShellApp.signOut(_:)), target: self), .separator(),
             SystemMenu.item(.hide, title: "Hide \(Self.title)", selector: #selector(NSApplication.hide(_:))),
@@ -224,6 +224,7 @@ extension ShellApp {
     /// A terminal of the Window menu's: Terminals shown with it chosen, this Mac's or a Cloud session.
     @objc func chooseTerminal(_ sender: NSMenuItem) {
         guard let opens = sender.representedObject as? ListedTerminal.Opens else { return }
+        comeForward()
         jumpField.shut()
         switch opens {
         case let .mac(session): show(.terminals(session))
@@ -235,18 +236,21 @@ extension ShellApp {
 
     /// File ▸ New Thread: Home shown, a new thread written in the channel chosen, as Home's compose button does.
     @objc func newThread(_: Any?) {
+        comeForward()
         show(Destination.home)
         channels.channelsPanel.onNewThread()
     }
 
     /// File ▸ New Channel: Home shown, New Channel asked, as the Channels head's `+` does.
     @objc func newChannel(_: Any?) {
+        comeForward()
         show(Destination.home)
         channels.channelsPanel.onNewChannel()
     }
 
     /// File ▸ New Terminal: Terminals shown, a terminal opened in it, as the side panel's `+` there opens one.
     @objc func newTerminal(_: Any?) {
+        comeForward()
         jumpField.shut()
         showWork()
         channels.newTerminal()
@@ -255,6 +259,7 @@ extension ShellApp {
     /// File ▸ New Terminal in Folder…: Terminals shown, the system's folder chooser asked, a terminal opened in the folder chosen,
     /// as This Mac's `+` menu's New terminal in folder… does. No key: ⌘T makes a plain terminal in one.
     @objc func newTerminalInFolder(_: Any?) {
+        comeForward()
         jumpField.shut()
         showWork()
         channels.newTerminalInFolder()
@@ -264,23 +269,24 @@ extension ShellApp {
     /// the keys, in it or in its tree, closed as its × does (an unsaved one asks first); else the terminal in front, closed as its
     /// own Close does (this Mac's ended, asking first where a program runs; a Cloud session in Terminals put away, the place
     /// showing its neighbour; a thread's Terminal drawer closed, its session living on); else nothing while a company or
-    /// Terminals show; else the window.
+    /// Terminals show; else the window. Settings, while it holds the keys, is a window of no tabs: it closes.
     @objc func closeTab(_: Any?) {
         switch closing {
         case .file: _ = filesHoldingKeys?.closeFile()
         case .terminal where inTerminals: terminals.closeShown()
         case .terminal: channels.pane.close(.terminal)
-        case .window: window.performClose(nil)
+        case .window: (settings.holdsKeys ? settings.window : window).performClose(nil)
         case .nothing: break
         }
     }
 
     /// What ⌘W closes now (``Closing``).
     var closing: Closing {
-        let drawer = section == .work && !channels.terminalsChosen && shown(window) && channels.pane.shows(.terminal) && !channels.pane.isHiddenOrHasHiddenAncestor
+        guard !settings.holdsKeys else { return .window }
+        let drawer = !channels.terminalsChosen && shown(window) && channels.pane.shows(.terminal) && !channels.pane.isHiddenOrHasHiddenAncestor
         return Closing.of(
             fileHoldsKeys: filesHoldingKeys?.filePaneShown != nil, terminalInFront: inTerminals && terminals.shownID != nil || drawer,
-            workShows: section == .work && (inTerminals || !welcoming)
+            workShows: inTerminals || !welcoming
         )
     }
 
@@ -303,9 +309,19 @@ extension ShellApp {
         channels.terminalsPanel.beginRename(row)
     }
 
+    /// The window shows and Settings is not in front of it: what the keys and the menus do to a place of it, they do now.
+    var inFront: Bool {
+        shown(window) && !settings.holdsKeys
+    }
+
+    /// A command that shows something in the window, chosen while Settings holds the keys: the window comes forward to show it.
+    private func comeForward() {
+        if settings.holdsKeys { bringForward(window) }
+    }
+
     /// Terminals shows in the window shown.
     var inTerminals: Bool {
-        section == .work && channels.terminalsChosen && shown(window)
+        channels.terminalsChosen && inFront
     }
 
     /// View ▸ Show Terminals and Terminals from the welcome: Terminals shown, as its row in the side panel does.
@@ -315,9 +331,10 @@ extension ShellApp {
         channels.showTerminals()
     }
 
-    /// View ▸ Show Home, Inbox, Tasks, Terminals and Configure (⌥⌘1 to ⌥⌘5): the destination shown, as the rail's does.
+    /// View ▸ Show Home, Inbox, Tasks and Terminals (⌥⌘1 to ⌥⌘4): the destination shown, as the rail's does.
     @objc func showDestination(_ sender: Any?) {
         guard let destination = Self.destination(of: sender as? NSMenuItem) else { return }
+        comeForward()
         show(destination)
     }
 
@@ -363,7 +380,7 @@ extension ShellApp {
     }
 
     var siblings: Siblings? {
-        guard section == .work, shown(window), window.attachedSheet == nil else { return nil }
+        guard inFront, window.attachedSheet == nil else { return nil }
         if channels.terminalsChosen { return terminals.model.terminals.count > 1 ? .terminals : nil }
         if channels.inboxChosen { return .inbox }
         return !channels.elsewhere && channels.header != nil ? .channel : nil
@@ -399,14 +416,14 @@ extension ShellApp {
         item.flatMap { ComposerFormat.allCases.indices.contains($0.tag) ? ComposerFormat.allCases[$0.tag] : nil }
     }
 
-    /// Where the keys fire now (``KeyContext``): the window always; Terminals, a thread, the place's sibling views, a form of
-    /// Configure, and what holds the keys: an open file, the Files list, a terminal, the composer.
+    /// Where the keys fire now (``KeyContext``): the window always; Terminals, a thread, the place's sibling views, and what holds
+    /// the keys: an open file, the Files list, a terminal, the composer. While Settings holds them, a form of it alone.
     var keyContexts: Set<KeyContext> {
         var active: Set<KeyContext> = [.everywhere]
+        guard !settings.holdsKeys else { return settings.configure.formShown == nil ? active : active.union([.form]) }
         if inTerminals { active.insert(.terminals) }
-        if section == .work, shown(window), !channels.pane.isHiddenOrHasHiddenAncestor { active.insert(.thread) }
+        if shown(window), !channels.pane.isHiddenOrHasHiddenAncestor { active.insert(.thread) }
         if siblings != nil { active.insert(.siblings) }
-        if section == .work, channels.configureChosen, channels.configure.formShown != nil { active.insert(.form) }
         let held = (window.firstResponder as? NSView).map { Array(sequence(first: $0, next: \.superview)) } ?? []
         if held.contains(where: { $0 is FilePane }) { active.insert(.fileOpen) }
         if held.contains(where: { $0 is FilesPanel }) { active.formUnion([.filesList, .list]) }
@@ -417,7 +434,7 @@ extension ShellApp {
 
     /// View ▸ Show Files acts on the Files beside a Cloud session, not a thread's: Terminals shows in the window shown.
     var filesInTerminals: Bool {
-        section == .work && channels.terminalsChosen && shown(window)
+        inTerminals
     }
 
     /// The thread's part a View item opens, by its place among them.
@@ -442,7 +459,7 @@ extension ShellApp {
 
     /// What ⌘\ says and does now: whether it hides the sidebar, not shows it, and the true reason when it does nothing.
     var sidebarCommand: ShellModel.SidebarCommand {
-        model.sidebarCommand
+        settings.holdsKeys ? .off(ShellWords.settingsInFront) : model.sidebarCommand
     }
 }
 
@@ -458,14 +475,19 @@ extension ShellApp: NSMenuItemValidation {
     /// Format's items are on while a composer holds the keys and its words are the person's to change, each ticked while the
     /// selection has its format and off, saying why, where it can do nothing;
     /// Window's terminals (⌘1 to ⌘9, Terminals only) and Show Previous and Next View while there are sibling views to go to. Sail
-    /// ▸ Check for Updates is off, with its reason, for a build that is no release or while no one is signed in; Change Server and
-    /// Sign Out are off where there is no session to forget or a person's action is under way.
+    /// ▸ Settings… is off, with its reason, while no one is signed in; Check for Updates is off, with its reason, for a build that is no release or while no one is signed in; Change Server and
+    /// Sign Out are off where there is no session to forget or a person's action is under way. While Settings holds the keys, Back and
+    /// Forward are its own, what acts on a place of the window is off, and nothing acts under a sheet of either's.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         SystemMenu.keyed(item, fires: keyContexts)
-        let free = window.attachedSheet == nil, signedIn = !welcoming && flow.standing != nil
+        let settled = !settings.holdsKeys || settings.window.attachedSheet == nil
+        let free = window.attachedSheet == nil && settled, signedIn = !welcoming && flow.standing != nil
         switch item.action {
         case #selector(changeServer(_:)), #selector(signOut(_:)):
             return flow.canSignOut
+        case #selector(showSettings(_:)):
+            item.toolTip = flow.standing == nil ? SettingsWords.signInFirst : nil
+            return flow.standing != nil
         case #selector(checkForUpdates(_:)):
             item.toolTip = updatesOff
             return updatesOff == nil
@@ -474,16 +496,18 @@ extension ShellApp: NSMenuItemValidation {
             return false
         case #selector(showDestination(_:)):
             guard let destination = Self.destination(of: item) else { return false }
-            item.state = section == .work && channels.destination == destination ? .on : .off
+            item.state = channels.destination == destination ? .on : .off
             let offered = destination == .terminals || (signedIn && channels.store?.me != nil)
             return offered && shown(window) && free
         case #selector(showThreadPart(_:)):
             return validateThreadPart(item, free: free)
         case #selector(expandTerminal(_:)):
             item.title = channels.pane.expands.expanded ? "Collapse Terminal" : "Expand Terminal"
-            return channels.pane.expands.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && free
+            return channels.pane.expands.enabled && inFront && !channels.pane.isHiddenOrHasHiddenAncestor && free
         case #selector(goBack(_:)), #selector(goForward(_:)):
-            return free && !asking && history.can(item.action == #selector(goBack(_:)) ? -1 : 1, restorable)
+            let back = item.action == #selector(goBack(_:))
+            if settings.holdsKeys { return settled && (back ? settings.model.canGoBack : settings.model.canGoForward) }
+            return free && !asking && history.can(back ? -1 : 1, restorable)
         case #selector(jump(_:)):
             return shown(window) && free
         case #selector(newThread(_:)):
@@ -498,7 +522,7 @@ extension ShellApp: NSMenuItemValidation {
         case #selector(closeTab(_:)):
             let closing = closing
             item.title = closing.title
-            return closing.acts && free
+            return closing.acts && (settings.holdsKeys ? settled : free)
         case #selector(renameTerminal(_:)):
             return inTerminals && free && channels.terminalsPanel.renamable != nil
         case #selector(rename(_:)):
@@ -546,7 +570,7 @@ extension ShellApp: NSMenuItemValidation {
             return on
         }
         let offered = channels.pane.offers(part)
-        let on = offered.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && free
+        let on = offered.enabled && inFront && !channels.pane.isHiddenOrHasHiddenAncestor && free
         item.title = "\(offered.open ? "Hide" : "Show") \(part.said)"
         item.toolTip = offered.why
         item.keyEquivalent = on ? chord : ""

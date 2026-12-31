@@ -11,8 +11,8 @@ import SailTerminal
 import SailTerminalView
 
 
-/// Where the window is and how it moves: the section and the destination shown, landing, the places visited and Back and Forward
-/// through them, the jump field's places, and the keys' resting place.
+/// Where the window is and how it moves: the destination shown, landing, the places visited and Back and Forward
+/// through them, the jump field's places, the keys' resting place, and the way to Settings.
 extension ShellApp {
     /// Whether no one is signed in and no held session is being checked: the side panel offers Terminals alone, and the welcome
     /// shows in the canvas while Terminals is not chosen.
@@ -20,31 +20,15 @@ extension ShellApp {
         flow.standing == nil && !waiting
     }
 
-    /// The side panel and its place shown, or the Account: the jump field shut first when that changes, so what shows takes the
-    /// keys as it would. Signed out, the side panel and its place: the welcome takes the keys while it shows.
-    package func show(_ section: Section) {
-        let section = welcoming ? .work : section
-        if section != self.section { jumpField.shut() }
-        model.section = section
+    /// The side panel and the place chosen in it shown, the keys given to what shows; signed out, the welcome takes them while it
+    /// shows.
+    package func showWork() {
         channels.signedOut = welcoming
-        channels.isHidden = section != .work
-        accountPane.isHidden = section != .account
-        account.shows(section == .account)
+        channels.isHidden = false
         sayNews(atOnce: true)
-        if channels.welcomes {
-            welcome.claimKeys()
-        } else if section == .account {
-            account.shown()
-        } else {
-            channels.shown()
-        }
+        if channels.welcomes { welcome.claimKeys() } else { channels.shown() }
         placeChanged()
         reportViewedThread()
-    }
-
-    /// The side panel and the place chosen in it shown.
-    package func showWork() {
-        show(.work)
     }
 
     /// A destination chosen on the rail, shown in the card, the jump field shut first.
@@ -81,7 +65,7 @@ extension ShellApp {
     func landWhenRead() {
         guard landing, !welcoming, let me = sessions?.me else { return }
         landing = false
-        guard section == .work, channels.inboxChosen else { return }
+        guard channels.inboxChosen else { return }
         show(Self.landing(last: lastChannel, channels: me.channels.map(\.id)))
     }
 
@@ -100,9 +84,9 @@ extension ShellApp {
         lastChannelKey.flatMap(defaults.string(forKey:))
     }
 
-    /// Where the window is now: the Account, or the place the side panel chose; nil while the welcome shows.
+    /// Where the window is now: the place the side panel chose; nil while the welcome shows.
     package var currentPlace: WindowPlace? {
-        section == .account ? .account : channels.place
+        channels.place
     }
 
     /// The place shown read on the next turn, once the action that moved it is done: so a choice
@@ -171,7 +155,7 @@ extension ShellApp {
         switch place {
         case let .channel(id, _, thread?): (id, thread)
         case let .inbox(open?): (open.channel, open.thread)
-        case .channel, .inbox, .tasks, .terminals, .cloudTerminal, .configure, .account: nil
+        case .channel, .inbox, .tasks, .terminals, .cloudTerminal: nil
         }
     }
 
@@ -205,8 +189,8 @@ extension ShellApp {
 
     /// What of `place` the window can show now (``History/go(_:_:)``): a terminal still open (Terminals with none only while none
     /// is), whoever is signed in; and only while someone is, a channel still the person's (a thread of it the store knows gone, the
-    /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone), Tasks
-    /// and Configure once the person is read, and the account.
+    /// channel alone), their inbox (a thread an item opened that is gone or of a channel no longer theirs, the Inbox alone) and Tasks
+    /// once the person is read.
     package func restorable(_ place: WindowPlace) -> WindowPlace? {
         if case .terminals = place {} else if flow.standing == nil { return nil }
         switch place {
@@ -217,15 +201,13 @@ extension ShellApp {
             guard let me = channels.store?.me else { return nil }
             guard let open, me.channels.contains(where: { $0.id == open.channel }), !gone(place) else { return .inbox(nil) }
             return place
-        case .tasks, .configure:
+        case .tasks:
             return channels.store?.me == nil ? nil : place
         case let .terminals(session):
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
             return terminals.model.terminal(session) != nil ? place : nil
         case let .cloudTerminal(session):
             return channels.store?.me != nil && channels.terminalsPanel.cloudRow(session.id) != nil ? place : nil
-        case .account:
-            return place
         }
     }
 
@@ -235,19 +217,11 @@ extension ShellApp {
     package func show(_ place: WindowPlace, otherwise kept: @escaping @MainActor () -> Void = {}) {
         switch place {
         case let .channel(id, part, thread):
-            let before = section
             showWork()
-            channels.go(to: id, part: part, thread: thread, otherwise: { [weak self] in
-                if let self, before != section { show(before) }
-                kept()
-            })
+            channels.go(to: id, part: part, thread: thread, otherwise: kept)
         case let .inbox(open):
-            let before = section
             showWork()
-            channels.showInbox(open, otherwise: { [weak self] in
-                if let self, before != section { show(before) }
-                kept()
-            })
+            channels.showInbox(open, otherwise: kept)
         case .tasks:
             showWork()
             channels.showTasks()
@@ -258,11 +232,6 @@ extension ShellApp {
         case let .cloudTerminal(session):
             showWork()
             channels.openTerminal(session)
-        case let .configure(page, open):
-            showWork()
-            channels.showConfigure(page, open: open, otherwise: kept)
-        case .account:
-            show(.account)
         }
     }
 
@@ -298,12 +267,12 @@ extension ShellApp {
 
     /// Go ▸ Back (⌘[) and the band's Back.
     @objc func goBack(_: Any?) {
-        go(-1)
+        if settings.holdsKeys { settings.model.goBack() } else { go(-1) }
     }
 
     /// Go ▸ Forward (⌘]) and the band's Forward.
     @objc func goForward(_: Any?) {
-        go(1)
+        if settings.holdsKeys { settings.model.goForward() } else { go(1) }
     }
 
     /// The nearest place `step` away the window can show, shown, once what was shown last has
@@ -332,15 +301,10 @@ extension ShellApp {
             return [InboxWords.inbox] + (title(of: place).map { [$0] } ?? [])
         case .tasks:
             return [BoardWords.tasks]
-        case let .configure(page, open):
-            let opened = open.flatMap { channels.configurePages.title(of: page, open: $0) ?? called[place]?.words.last }
-            return [FoundationWords.configure, page.title] + (opened.map { [$0] } ?? [])
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case let .cloudTerminal(session):
             return [TerminalsWords.terminals] + (channels.terminalsPanel.cloudRow(session.id).map { [$0.title] } ?? [])
-        case .account:
-            return [RailWords.account]
         }
     }
 
@@ -354,11 +318,12 @@ extension ShellApp {
     /// or, open already, its words chosen to be typed over.
     @objc func jump(_: Any?) {
         guard window.attachedSheet == nil else { return }
+        if settings.holdsKeys { bringForward(window) }
         if settling { settle() }
         jumpField.open()
     }
 
-    /// Every place the jump field can list, as the app holds them now: the person's channels, their inbox, Tasks and Configure's
+    /// Every place the jump field can list, as the app holds them now: the person's channels, their inbox, Tasks and Settings'
     /// pages, the threads held of the open channel, then the threads visited, and this Mac's terminals, which need no sign-in. No search of the server: none
     /// exists yet.
     package func jumpTargets() -> [JumpTarget] {
@@ -367,7 +332,7 @@ extension ShellApp {
             targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
             targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox(nil)))
             targets.append(JumpTarget(.channel, BoardWords.tasks, place: .tasks))
-            targets += ConfigurePage.allCases.map { JumpTarget(.channel, $0.title, context: FoundationWords.configure, place: .configure($0)) }
+            targets += ConfigurePage.allCases.map(JumpTarget.init)
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
                 targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, ThreadWords.title($0.title), context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
             }
@@ -392,37 +357,49 @@ extension ShellApp {
             return switch place {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
             case let .inbox(open): JumpTarget(open == nil ? .channel : .thread, title, context: context, place: place)
-            case .tasks, .configure: JumpTarget(.channel, title, context: context, place: place)
+            case .tasks: JumpTarget(.channel, title, context: context, place: place)
             case .terminals, .cloudTerminal: JumpTarget(.terminal, title, context: context, place: place)
-            case .account: nil
             }
         }
     }
 
-    /// A place the jump field listed, gone to: exactly that place, by the paths Back takes.
+    /// What the jump field listed, gone to: exactly that place, by the paths Back takes; a page of Settings, in its window.
     package func jump(to target: JumpTarget) {
-        show(target.place)
-        settleSoon()
+        switch target.goal {
+        case let .place(place):
+            show(place)
+            settleSoon()
+        case let .settings(page): settings.show(ConfigurePlace(page))
+        }
     }
 
     /// Whether the window can still show exactly `target`'s place: not a channel left, a thread
-    /// gone or a terminal closed since it was listed.
+    /// gone or a terminal closed since it was listed. Settings, while someone is signed in.
     package func shows(_ target: JumpTarget) -> Bool {
-        restorable(target.place) == target.place
+        target.place.map { restorable($0) == $0 } ?? (flow.standing != nil)
     }
 
     /// Where the keys rest in what shows: the chosen terminal in Terminals, Tasks' board, the welcome's field.
     var restingResponder: NSResponder? {
-        guard section == .work else { return nil }
         if channels.welcomes { return welcome.field?.field }
         if channels.tasksChosen { return channels.tasksPane }
         guard channels.terminalsChosen else { return nil }
         return terminals.chosen?.terminal
     }
 
-    /// Account (⌘,), from the app's menu or the user menu: the Account pane.
-    @objc public func showAccount(_: Any?) {
-        show(.account)
+    /// Settings… (⌘,), from the app's menu or the account's: its window where it stood last, brought forward where it is open.
+    /// Nothing with no one signed in, whose settings there are none.
+    @objc public func showSettings(_: Any?) {
+        guard flow.standing != nil else { return }
+        settings.show()
+    }
+
+    /// `place` of the main window shown for something pressed in Settings (a channel's Environment, an agent's thread): the window
+    /// brought forward to show it, Settings left as it stands behind it.
+    func show(fromSettings place: WindowPlace) {
+        bringForward(window)
+        show(place)
+        settleSoon()
     }
 
     /// The Appearance chosen last, taken before the window shows, so it opens in that look.
@@ -442,9 +419,10 @@ extension ShellApp {
 
     func chose(_ item: UserMenuContent.Item) {
         switch item {
-        case .account: show(.account)
+        case .settings: showSettings(nil)
+        case .account: settings.show(ConfigurePlace(.account))
         case .signIn:
-            show(.work)
+            showWork()
             channels.showWelcome()
             welcome.claimKeys()
         case .changeServer: changeServer(nil)

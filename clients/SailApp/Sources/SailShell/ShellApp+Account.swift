@@ -21,7 +21,7 @@ extension ShellApp {
     }
 
     /// The company where it is said: the rail's tile, its logo where the server names one, Home's title, the search line and
-    /// Configure's Company; whether the person is an admin, who names it and archives a channel; who is signed in, the Inbox's
+    /// Settings' Company; whether the person is an admin, who names it and archives a channel; who is signed in, the Inbox's
     /// count (what needs the person there, I19) and the Dock's (what needs them in the inbox and in terminals).
     func showTheCompany() {
         model.admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
@@ -33,10 +33,11 @@ extension ShellApp {
         model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
         showTheBadge(model.signedIn ? channels.store?.appBadge ?? 0 : 0)
         channels.channelsPanel.admin = model.admin
-        channels.configurePages.standingChanged()
+        settings.pages.standingChanged()
+        settings.showTheTitle(company: model.company.name)
     }
 
-    /// What the person may do on Configure ▸ Agents, as their sign-in's `whoami` says it, read each time the pages draw; where it
+    /// What the person may do in Settings, as their sign-in's `whoami` says it, read each time the pages draw; where it
     /// could not be read, nothing is offered and the refusal's words say why. As the phone reads it.
     func agentsStanding() -> AgentsStanding {
         guard let standing = flow.standing else { return AgentsStanding(nil) }
@@ -55,19 +56,21 @@ extension ShellApp {
     }
 
     /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's
-    /// Sign In Again while someone is signed in here, else as the welcome's Sign In with Passkey. While the launch's check is still
+    /// Sign In Again in Settings while someone is signed in here (once a form open there may be left, as the new session starts its pages afresh), else as the welcome's Sign In with Passkey. While the launch's check is still
     /// out, the welcome's sign-in runs once it answers and leaves no one signed in.
     func signInAgain() {
         guard flow.standing == nil else {
-            show(.account)
-            return account.signInAgainNow()
+            return settings.leave(then: { [weak self] in
+                self?.settings.show(ConfigurePlace(.account))
+                self?.account.signInAgainNow()
+            }, otherwise: {})
         }
         if welcoming { welcome.signInWithPasskey(nil) } else { signInOnceChecked = true }
     }
 
     /// Sign Out, from the menu bar, the user menu or a card: the open thread's unsaved file asks
-    /// first (``ThreadPane/askToLeave(then:otherwise:)``), then the account forgets the session at
-    /// once. A refusal is seen: in the Account pane where someone still stands, else in a sheet, as
+    /// first (``ThreadPane/askToLeave(then:otherwise:)``), as a form in Settings does, then the account forgets the session at
+    /// once. A refusal is seen: in Settings' Account where someone still stands, else in a sheet, as
     /// the check that lands would clear what the pane says.
     @objc func signOut(_: Any?) {
         signOut(then: {})
@@ -80,7 +83,7 @@ extension ShellApp {
             guard let self else { return }
             let lines = account.signOutRefusal()
             guard !lines.isEmpty else { return after() }
-            if flow.standing != nil { show(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
+            if flow.standing != nil { settings.show(ConfigurePlace(.account)) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
         }, otherwise: {})
     }
 
@@ -123,7 +126,7 @@ extension ShellApp {
             channels.signedOut = false
             channels.showInbox(movingKeys: false)
         }
-        show(byAPerson ? .work : section)
+        showWork()
     }
 
     /// The channels of `signedIn` held: theirs kept while they stay signed in, as each check finds them; stopped, nothing asked
@@ -141,6 +144,7 @@ extension ShellApp {
             sessionsOf = holder
             store.start()
         }
+        settings.use(sessions, of: historyOf)
         channels.store = sessions
         companies.store = sessions
     }
@@ -151,7 +155,7 @@ extension ShellApp {
         welcome.checked(answer, endedOn: endedOn)
         let waited = waiting
         waiting = false
-        if waited || endedOn != nil { show(section) }
+        if waited || endedOn != nil { showWork() }
         if signInOnceChecked {
             signInOnceChecked = false
             if welcoming { welcome.signInWithPasskey(nil) }
@@ -219,19 +223,20 @@ extension ShellApp: ShellActions {
     }
 
     package func nameCompany() {
-        channels.configurePages.company.beginRename()
-        show(.configure(.company))
+        settings.pages.company.beginRename()
+        settings.show(ConfigurePlace(.company))
     }
 
     package func back() {
-        goBack(nil)
+        go(-1)
     }
 
     package func forward() {
-        goForward(nil)
+        go(1)
     }
 
     package func sidebar() {
+        if settings.holdsKeys { bringForward(window) }
         toggleSidebar(nil)
     }
 

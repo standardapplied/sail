@@ -481,12 +481,12 @@ extension Driver {
                 return (false, "the members' list did not open")
             }
             let place = header.superview, siblings = place?.subviews ?? [], below = siblings.firstIndex(of: header).flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
-            if how == "removed" { header.removeFromSuperview() } else { shell.show(.account) }
+            if how == "removed" { header.removeFromSuperview() } else { shell.show(Destination.tasks) }
             let closed = await waitUntil(step.seconds ?? 5) { !open() && !header.model.membersOpen }
             if how == "removed" {
                 place?.addSubview(header, positioned: below == nil ? .below : .above, relativeTo: below)
             } else {
-                shell.showWork()
+                shell.show(Destination.home)
             }
             return (closed, "the members' list is \(closed ? "closed" : "still open") once the section is \(how)")
         }

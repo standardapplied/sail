@@ -180,19 +180,18 @@ import Testing
     }
 
     /// M3: a pane hidden at a change of look does no work for it, however many changes come; shown again, it paints once, in the
-    /// look now. The Account, SwiftUI's, is drawn from the shell's look as it shows.
+    /// look now. Settings, open or not, takes each look, as its window is AppKit's.
     @Test func aHiddenPanePaintsNothingAtASwitchAndOnceWhenShownInTheLookNow() throws {
         let shell = try Support.shell(.light)
         shell.flow.show(AccountModelTests.someone)
-        #expect(shell.accountPane.isHidden && shell.welcome.isHidden && !shell.channels.isHidden)
+        #expect(shell.welcome.isHidden && !shell.channels.isHidden)
         let welcome = shell.welcome.lookPaints
         for look in [Look.dark, .light, .dark, .light, .dark] {
             shell.apply(look)
         }
         #expect(shell.welcome.lookPaints == welcome, "the hidden welcome painted \(shell.welcome.lookPaints - welcome) times")
         let canvas = NSColor(Look.dark.canvas).cgColor
-        shell.show(.account)
-        #expect(!shell.accountPane.isHidden && shell.model.look == .dark && shell.accountSheets.look == .dark, "shown, the Account is not in the look now")
+        #expect(shell.settings.look == .dark && shell.settings.window.backgroundColor == NSColor(Look.dark.surface), "Settings is not in the look now")
         shell.flow.show(nil)
         #expect(shell.welcome.lookPaints == welcome + 1 && shell.welcome.layer?.backgroundColor == canvas, "shown, the welcome paints once, in the look now")
     }

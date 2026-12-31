@@ -8,11 +8,10 @@ import SailSession
 @testable import SailShell
 import Testing
 
-/// Configure as a destination, with no window: its pages in the phone's order and the one chosen kept on this Mac, a row of Agents
+/// Configure, with no window: its pages in the phone's order and the one chosen kept on this Mac, a row of Agents
 /// or Skills opened over its list and gone back from; each page drawn from the store and the kit's shared models (the foundations held
 /// while their page shows and let go as it goes, the agents and their runs, a skill), the company's people read apart; the writes of
-/// the agents' pages, Run now and Pause all agents asked first; and the window's place, Back, the jump field and the keys as it is
-/// entered. The answers are the server's recorded ones.
+/// the agents' pages, Run now and Pause all agents asked first. The window it stands in is ``SettingsTests``'. The answers are the server's recorded ones.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ConfigureTests {
     static let cloud = "run_00000000000070008000000000000001"
@@ -95,10 +94,10 @@ import Testing
         let model = ConfigureModel(defaults: defaults)
         var told: [ConfigurePage] = []
         model.onChoose = { told.append($0) }
-        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .environments, .compute])
-        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Environments", "Compute"])
-        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.environment), .symbol(.computer)])
-        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, .compute])
+        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .environments, .compute, .account])
+        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Environments", "Compute", "Account"])
+        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.environment), .symbol(.computer), .symbol(.person)])
+        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, .compute, nil])
         model.choose(.skills)
         model.show(.compute)
         #expect(model.chosen == .compute && told == [.skills] && ConfigureModel(defaults: defaults).chosen == .compute)
@@ -448,75 +447,8 @@ import Testing
         #expect(agents.whole == [.coding])
     }
 
-    /// Configure, entered on the rail, shows the page chosen last (Company, which reads the people) and gives its list the keys; a
-    /// page chosen is a place of the window, which Back returns from; an agent opened over Agents is a place too, said with its name
-    /// once held; each page is a place the jump field offers; an Environment chosen opens in its channel; signed out, no page of it
-    /// can be gone back to.
-    @Test func configureIsAPlaceOfTheWindow() async throws {
-        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: "Harbor Works")
-        let reads = StreamDesk(), pages = shell.channels.configurePages
-        pages.reach = { SailClient(transport: reads, token: "test") }
-        shell.showWork()
-        shell.settle()
-        shell.choose(destination: .configure)
-        #expect(shell.model.chosen == .configure && shell.model.showsSidePanel && shell.currentPlace == .configure(.company))
-        #expect(shell.words(of: .configure(.company)) == ["Configure", "Company"] && shell.channels.configure.keysAsked == 1)
-        let people = try #require(await reads.asked.next())
-        #expect(people.line == "GET /v1/people", "Company reads the company's people")
-        people.answer(try Wire.answer("people", seq: 0))
-        shell.settle()
-        shell.channels.configure.choose(.compute)
-        #expect(shell.currentPlace == .configure(.compute) && pages.shown?.page == .compute)
-        shell.settle()
-        shell.channels.configure.choose(.agents)
-        shell.settle()
-        shell.channels.configure.open(.row("a1"))
-        #expect(shell.currentPlace == .configure(.agents, open: .row("a1")) && pages.agents.page == "a1")
-        #expect(shell.words(of: .configure(.agents, open: .row("a1"))) == ["Configure", "Agents"], "an agent not held is not named")
-        #expect(shell.words(of: .configure(.compute, open: .new)) == ["Configure", "Compute", "Enroll a machine"], "a form is named by what it does")
-        shell.settle()
-        shell.goBack(nil)
-        #expect(shell.currentPlace == .configure(.agents) && shell.channels.configure.opened == nil)
-        shell.goBack(nil)
-        #expect(shell.currentPlace == .configure(.compute))
-        #expect(shell.jumpTargets().contains(JumpTarget(.channel, "Connectors", context: "Configure", place: .configure(.connectors))))
-        #expect(!shell.jumpTargets().contains { $0.title == "Routines" || $0.title == "Integrations" || $0.title == "Computers" })
-        shell.choose(destination: .home)
-        #expect(pages.shown == nil, "Configure left holds nothing")
-        let channel = try #require(pages.channels.first?.id)
-        pages.onEnvironment(channel)
-        #expect(shell.currentPlace == .channel(channel, part: .environment, thread: nil) && shell.model.chosen == .home)
-        shell.flow.show(nil)
-        #expect(shell.restorable(.configure(.company)) == nil && pages.channels.isEmpty)
-    }
-
-    /// Configure holds what its page shows only while it is seen: the window away, or the Account page in the card, it gives every
-    /// hold back, and takes them again for the page and the agent opened as it is seen again; another person's store closes the agent
-    /// opened, so nothing of the last company's opens again.
-    @Test func configureHoldsNothingWhileNothingShowsIt() async throws {
-        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: "Harbor Works")
-        let pages = shell.channels.configurePages, configure = shell.channels.configure
-        pages.reach = { SailClient(transport: StreamDesk(), token: "test") }
-        shell.showWork()
-        shell.settle()
-        shell.choose(destination: .configure)
-        configure.choose(.agents)
-        configure.open(.row("a1"))
-        #expect(pages.shown?.page == .agents && pages.shown?.open == .row("a1") && pages.agents.shows)
-        shell.channels.away(true)
-        #expect(pages.shown == nil && !pages.agents.shows, "the window away holds nothing")
-        shell.channels.away(false)
-        #expect(pages.shown?.page == .agents && pages.shown?.open == .row("a1") && pages.agents.page == "a1", "back, it holds again")
-        shell.show(WindowPlace.account)
-        #expect(pages.shown == nil && !pages.agents.shows, "the Account page in the card holds nothing")
-        shell.showWork()
-        #expect(pages.shown?.open == .row("a1") && pages.agents.shows, "Configure seen again holds again")
-        shell.channels.store = SessionStore(client: SailClient(transport: StreamDesk(), token: "another"))
-        #expect(configure.opened == nil && pages.shown?.page == .agents && pages.shown?.open == nil, "another store shows the list, not the last one's agent")
-    }
-
-    /// Entering any destination gives what it shows the keys, by the one mechanism: Home's, Terminals' with no terminal, and
-    /// Configure's lists theirs, again each time; the Inbox's and Tasks' as before.
+    /// Entering any destination gives what it shows the keys, by the one mechanism: Home's and Terminals' with no terminal
+    /// their lists, again each time; the Inbox's and Tasks' as before.
     @Test func enteringADestinationGivesItsListTheKeys() async throws {
         let shell = try await CompanyTests.read(as: AccountModelTests.someone, server: nil)
         let channels = shell.channels
@@ -528,7 +460,6 @@ import Testing
         #expect(channels.terminalsPanel.keysAsked == 1)
         shell.choose(destination: .inbox)
         shell.choose(destination: .tasks)
-        shell.choose(destination: .configure)
-        #expect(channels.inboxPanel.keysAsked == 1 && channels.tasks.keysAsked == 1 && channels.configure.keysAsked == 1)
+        #expect(channels.inboxPanel.keysAsked == 1 && channels.tasks.keysAsked == 1)
     }
 }

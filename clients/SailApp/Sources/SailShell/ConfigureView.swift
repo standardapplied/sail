@@ -6,45 +6,20 @@ import SailLook
 import SailPanels
 import SwiftUI
 
-/// Configure's side panel (DESIGN-SYSTEM.md section 6, Configure), the kit's: its title row with no action, and a one-line row a page
-/// with its icon, the one chosen on the chosen fill; ↑ and ↓ walk them, each page shown as the keys reach it, and entering Configure
-/// gives the list the keys.
-struct ConfigurePanel: View {
-    let panel: ConfigureModel
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Kit.PanelTitleRow(FoundationWords.configure)
-            Scrolls {
-                VStack(spacing: 0) {
-                    ForEach(panel.pages, id: \.self) { page in
-                        Kit.ListRow(page.title, glyph: .icon(page.icon), selected: page == panel.chosen, press: { panel.choose(page) })
-                            .accessibilityIdentifier(ShellIDs.configurePage(page))
-                    }
-                }
-                .listKeys(panel.pages.map(\.rawValue), chosen: panel.chosen.rawValue, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave) { id in
-                    if let page = ConfigurePage(rawValue: id) { panel.choose(page) }
-                }
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(look.panel))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(ShellIDs.configurePanel)
-    }
-}
-
-/// Configure's main surface: the page chosen, or what is opened over its list, each its own view over its own model, in the look the
-/// window is drawn in. What ``ChannelsView`` hosts, in a ``ConfigureHost``.
+/// Settings' main surface: the page chosen, or what is opened over its list, each its own view over its own model, in the look the
+/// window is drawn in, its head the window's top bar with Back and Forward (`settings`). What ``SettingsWindow`` hosts, in a
+/// ``ConfigureHost``.
 struct ConfigureSurface: View {
     let shell: ShellModel
     let configure: ConfigureModel
     let pages: ConfigurePages
     let mono: MonoFaces
+    var account: AccountPageView?
+    var settings: SettingsModel?
 
     var body: some View {
-        ConfigurePageView(configure: configure, shell: shell, pages: pages)
+        ConfigurePageView(configure: configure, shell: shell, pages: pages, account: account)
+            .environment(\.pagePlaces, settings?.places)
             .environment(\.look, shell.look)
             .environment(\.mono, mono)
             .accessibilityElement(children: .contain)
@@ -93,11 +68,13 @@ package struct ConfigurePageView: View {
     let configure: ConfigureModel
     let shell: ShellModel
     let pages: ConfigurePages
+    let account: AccountPageView?
 
-    package init(configure: ConfigureModel, shell: ShellModel, pages: ConfigurePages) {
+    package init(configure: ConfigureModel, shell: ShellModel, pages: ConfigurePages, account: AccountPageView? = nil) {
         self.configure = configure
         self.shell = shell
         self.pages = pages
+        self.account = account
     }
 
     package var body: some View {
@@ -114,12 +91,13 @@ package struct ConfigurePageView: View {
         case let (.connectors, opened?): ConnectorOpenedView(opened: opened, pages: pages, configure: configure)
         case (.skills, _), (.connectors, _), (.compute, _): FoundationPageView(page: page, pages: pages, configure: configure)
         case (.environments, _): EnvironmentsPage(pages: pages)
+        case (.account, _): account
         }
     }
 }
 
 /// A page's rows walked by the keys in the main surface (DESIGN-SYSTEM.md section 6a, principle 3): ↑ and ↓ move the row the keys
-/// stand on, which is drawn chosen, Return opens it, Escape gives the keys back to the side panel's list. Each new ask gives the list
+/// stand on, which is drawn chosen, Return opens it, Escape gives the keys back to the sidebar's list. Each new ask gives the list
 /// the keys.
 struct PageKeys: ViewModifier {
     let ids: [String]
@@ -245,7 +223,8 @@ extension View {
     }
 }
 
-/// What ``View/openedPageKeys(_:ids:keyed:open:)`` does.
+/// What ``View/openedPageKeys(_:ids:keyed:open:)`` does. The keys rest behind the page, never round it: a control reads the focus of
+/// what stands round it as its own, so a page that held them itself drew the focus ring on every button in it.
 private struct OpenedPageKeys: ViewModifier {
     let configure: ConfigureModel
     let ids: [String]
@@ -255,9 +234,7 @@ private struct OpenedPageKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .focusable()
-            .focusEffectDisabled()
-            .focused($focused)
+            .background { Color.clear.focusable().focusEffectDisabled().focused($focused).accessibilityHidden(true) }
             .onAppear { focused = true }
             .onChange(of: configure.pageKeysAsked) { focused = true }
             .onKeyPress(.upArrow) { step(-1) }
@@ -301,7 +278,7 @@ struct EnvironmentsPage: View {
 }
 
 extension ConfigureModel {
-    /// Escape in a page's list: the keys back to the side panel's list.
+    /// Escape in a page's list: the keys back to the sidebar's list.
     func giveListKeys() {
         takeKeys()
     }

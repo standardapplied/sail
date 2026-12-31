@@ -11,11 +11,11 @@ import SailTerminal
 import SailTerminalView
 import SwiftUI
 
-/// "Sail": one window, 1180 by 800 and no smaller than ``least`` (DESIGN-SYSTEM.md section 4). AppKit owns the application and the
+/// "Sail": its window, 1180 by 800 and no smaller than ``least`` (DESIGN-SYSTEM.md section 4). AppKit owns the application and the
 /// window: its title bar, the band in it (``Band``, the window's toolbar), full screen, the main menu and its validation, and the
 /// keys. Its content is the SwiftUI shell (``ShellView``): the rail and one card on the chrome, the destination's side panel in the
-/// card, and beside it the AppKit panes, hosted: the place chosen (``ChannelsView``: Home's channels, the Inbox, or Terminals), the
-/// Account, and the news over them. One model (``ShellModel``) is the window's state; the SwiftUI views read it and the panes are
+/// card, and beside it the AppKit panes, hosted: the place chosen (``ChannelsView``: Home's channels, the Inbox, or Terminals) and
+/// the news over it. The company's settings and the person's stand in a window of their own (``SettingsWindow``). One model (``ShellModel``) is the window's state; the SwiftUI views read it and the panes are
 /// driven from it. Signed out, the rail offers this Mac's terminals alone, which need no sign-in, and the card shows the welcome
 /// while Terminals is not chosen. The look follows the appearance while the app runs. It opens, at launch and at a person's sign-in,
 /// on the channel the person last had open on this Mac, else their Inbox (``landing(last:channels:)``), and asks the control plane
@@ -28,11 +28,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package let model: ShellModel
     /// Who is signed in, and every action that changes it.
     public let flow: AccountFlow
-    /// The Account page's state, and the page as the card's main surface hosts it.
+    /// The Account page's state, which Settings shows.
     package let account: AccountModel
-    package let accountPane: NSHostingView<AccountSurface>
-    /// The Account page's sheets over the window.
-    let accountSheets: AccountSheets
+    /// Settings, the window ⌘, opens: the company's pages and the person's.
+    package let settings: SettingsWindow
     /// The signed-out welcome, enroll and sign in, in the canvas while Terminals is not chosen.
     public let welcome: WelcomeView
     /// Where the app keeps what a person chose: the Appearance among it.
@@ -57,12 +56,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What the app gives every files stage: the wall clock, Downloads, Finder; a test's or the drive's own.
     package var filesSupply = FilesSupply.standard
     public private(set) var look: Look
-
-    package typealias Section = ShellModel.Section
-    /// What the card shows: the side panel and its place, or the Account. Signed out, the welcome stands over both.
-    package var section: Section {
-        model.section
-    }
 
     /// The company signed in to, and every write of it.
     package let companies: CompanyServer
@@ -185,6 +178,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         self.window = window
+        let settingsWindow = SettingsWindow.made()
         let title: TitleFont
         let mono: TerminalFonts
         let labels: LabelFont
@@ -209,22 +203,23 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model = ShellModel(defaults: defaults)
         model.look = look
         model.theme = Appearance.stored(in: defaults)
-        flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
+        flow = AccountFlow(account: Account(authenticator: passkeys { [weak window, weak settingsWindow] in settingsWindow?.isKeyWindow == true ? settingsWindow : window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountModel(flow: flow)
         alerts = TerminalAlerts(defaults: defaults)
-        accountPane = NSHostingView(rootView: AccountSurface(shell: model, account: account, alerts: alerts, mono: MonoFaces(labels)))
-        accountPane.sizingOptions = []
-        accountSheets = AccountSheets(model: account, look: look, titleFont: title, labels: labels) { [weak window] in window }
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         terminals = TerminalsView(host: local, fonts: mono, look: look, mono: labels, titleFont: title, defaults: defaults, home: home)
         companies = CompanyServer()
-        channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults, company: companies)
+        settings = SettingsWindow(
+            window: settingsWindow, shell: model, company: companies, account: account, alerts: alerts, defaults: defaults, look: look, labels: labels, titleFont: title,
+            bringForward: Self.bringForward
+        )
+        channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults)
         line = SearchLine(look: look)
         jumpField = JumpField(line: line, look: look, mono: labels)
         self.labels = labels
         news = ToastStack(look: look)
         self.defaults = defaults
-        panes = HostedPanes([channels, accountPane, news])
+        panes = HostedPanes([channels, news])
         super.init()
         compose()
         channels.pane.machine = ThreadMachine(
@@ -259,6 +254,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reach = Reach { [weak self] in self?.reached() }
         if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { window.setFrame(Self.fitted(window.frame, in: visible), display: false) }
         window.center()
+        settings.remembersItsFrame()
         window.makeKeyAndOrderFront(nil)
         land()
         terminals.restore()
@@ -311,8 +307,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
+    /// The Dock's icon brings the window back where it is not on screen, Settings standing alone or not.
     public func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
-        if !visible {
+        if !visible || !shown(window) {
             bringForward(window)
             away(false)
         }
@@ -368,7 +365,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Brings the window forward, as the Dock's reopen does and a question about unsaved text asked while it is off screen must be
     /// seen: what a test, which orders no window in, does in its place.
-    package var bringForward: @MainActor (NSWindow) -> Void = { window in
+    package var bringForward: @MainActor (NSWindow) -> Void = ShellApp.bringForward
+
+    static func bringForward(_ window: NSWindow) {
         NSApp.unhide(nil)
         window.makeKeyAndOrderFront(nil)
     }
@@ -377,7 +376,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var answerTerminate: @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
     var terminateAgain: @MainActor () -> Void = { NSApp.terminate(nil) }
 
-    /// Quitting asks about the open thread's unsaved file first, Save, Discard or Cancel, shown; a Cancel, a conflict, a refusal
+    /// Quitting asks about a form of Settings with something to lose, then the open thread's unsaved file, Save, Discard or Cancel, each shown; a Cancel, a conflict, a refusal
     /// or no connection keeps the app open (M52). AppKit's deferred terminate is answered on every path, or it keeps its run loop in
     /// the modal mode.
     public func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
@@ -385,7 +384,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             restarting = false
             return .terminateCancel
         }
-        guard channels.unsavedFile == nil else {
+        guard channels.unsavedFile == nil, !settings.unsaved else {
             askAboutUnsaved(then: { [weak self] in
                 self?.answerTerminate(false)
                 self?.terminateAgain()
@@ -404,40 +403,42 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         askingAboutUnsaved || channels.askingToLeave
     }
 
-    /// The open thread's unsaved file asked about, over the window brought forward where it was off screen (a quit from the Dock
-    /// with the window closed), Save, Discard or Cancel, shown in its channel's threads, what showed before shown again on Cancel
-    /// (one that cannot be saved now, Discard or Cancel, shown only to its owner); `then` once it is saved or discarded, at once with
-    /// none, `otherwise` when it is kept or not saved. What quitting, signing out and changing server ask. With unsaved text and a
-    /// sheet asking over the window (a template's Save with its note), nothing is asked and `otherwise` is told at once: the
-    /// question would wait behind the sheet, whose words the quit would lose.
+    /// What the person would lose asked about, one at a time: a form of Settings with something to lose, over its window, then the
+    /// open thread's unsaved file; `then` once each is let go, at once with none, `otherwise` when either is kept. What quitting,
+    /// signing out and changing server ask.
     func askAboutUnsaved(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
-        let unsaved = channels.unsavedFile != nil
-        if unsaved, [window, channels.window].contains(where: { $0?.attachedSheet != nil }) { return otherwise() }
-        if offScreen, unsaved {
-            bringForward(window)
-            away(false)
+        let ended = { [weak self] in
+            self?.askingAboutUnsaved = false
+            self?.showTheBand()
+        }
+        let kept: @MainActor () -> Void = {
+            ended()
+            otherwise()
         }
         askingAboutUnsaved = true
         showTheBand()
-        ask(then: { [weak self] in
-            self?.askingAboutUnsaved = false
-            self?.showTheBand()
-            then()
-        }, otherwise: { [weak self] in
-            self?.askingAboutUnsaved = false
-            self?.showTheBand()
-            otherwise()
-        })
+        settings.leave(then: { [weak self] in
+            self?.askAboutTheFile(then: {
+                ended()
+                then()
+            }, otherwise: kept)
+        }, otherwise: kept)
     }
 
-    private func ask(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+    /// The open thread's unsaved file asked about, over the window brought forward where it was off screen (a quit from the Dock
+    /// with the window closed), Save, Discard or Cancel, shown in its channel's threads, what showed before shown again on Cancel
+    /// (one that cannot be saved now, Discard or Cancel, shown only to its owner); `then` once it is saved or discarded, at once with
+    /// none, `otherwise` when it is kept or not saved. With a sheet asking over the window (a template's Save with its note),
+    /// nothing is asked and `otherwise` is told at once: the question would wait behind the sheet, whose words the quit would lose.
+    private func askAboutTheFile(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         guard channels.unsavedFile != nil else { return then() }
-        let before = section
+        if [window, channels.window].contains(where: { $0?.attachedSheet != nil }) { return otherwise() }
+        if offScreen || settings.holdsKeys {
+            bringForward(window)
+            away(false)
+        }
         if channels.pane.kept == nil || channels.pane.keptShows { showWork() }
-        channels.askToLeave(then: then, otherwise: { [weak self] in
-            if let self, before != section { show(before) }
-            otherwise()
-        })
+        channels.askToLeave(then: then, otherwise: otherwise)
     }
 
     /// Quitting detaches every terminal and asks nothing: each session lives on at its host. The open thread's drops and downloads
@@ -462,7 +463,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.backgroundColor = NSColor(look.chrome)
         (window as? ShellWindow)?.scrimInk = NSColor(look.scrim)
         paintFieldEditor()
-        accountSheets.look = look
+        settings.look = look
         welcome.look = look
         channels.look = look
         news.look = look
@@ -497,8 +498,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The window's field editor, under every field and selectable label: AppKit sets it up in the
     /// system's selection colours each time a field takes the keys, so it is painted once it has.
     private func paintFieldEditor() {
-        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
-        editor.paintSelection(look)
+        ShellWindow.paintFieldEditor(of: window, look)
     }
 
     /// Runs the app, `configure` given it before it launches; a bundle missing its fonts or host
@@ -543,10 +543,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.toolbar = band.toolbar
         window.toolbarStyle = .unifiedCompact
         channels.welcome = welcome
-        accountPane.isHidden = true
         channels.isHidden = true
         let content = NSHostingView(rootView: ShellView(
-            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, configure: channels.configure, actions: actions,
+            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, actions: actions,
             mono: MonoFaces(labels)
         ) { Hosted(view: panes) })
         content.sizingOptions = []
@@ -556,10 +555,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         news.onLeft = { [weak self] id in if id == UpdateNews.copyToast { self?.unsay(id) } }
         welcome.onTerminals = { [weak self] in self?.showTerminals(nil) }
         companies.reach = { [weak self] in self?.client() }
-        channels.configurePages.reach = { [weak self] in self?.client() }
-        channels.configurePages.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
-        channels.configurePages.agents.refreshStanding = { [weak self] in await self?.flow.refresh() }
-        channels.configurePages.agents.editing.server = { [weak self] in self?.flow.standing?.controlPlane.url }
+        settings.pages.reach = { [weak self] in self?.client() }
+        settings.pages.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
+        settings.pages.agents.refreshStanding = { [weak self] in await self?.flow.refresh() }
+        settings.pages.agents.editing.server = { [weak self] in self?.flow.standing?.controlPlane.url }
+        settings.pages.onEnvironment = { [weak self] id in self?.show(fromSettings: .channel(id, part: .environment, thread: nil)) }
+        settings.pages.agents.onThread = { [weak self] channel, thread in self?.show(fromSettings: .channel(channel, part: .threads, thread: thread)) }
+        channels.onTold = { [weak self] changed in self?.settings.model.told(changed) }
         companies.onChange = { [weak self] in self?.showTheCompany() }
         logo.send = { [weak self] endpoint throws(SailError) in
             guard let client = self?.client() else { throw .signIn(.signedOut) }
@@ -613,7 +615,7 @@ public enum ShellError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// The window, whose toolbar is the band and nothing else: it cannot be hidden, and offers no display modes. A sheet over it lays the
+/// A window of the app's, the main one or Settings, whose toolbar is its own and nothing else: it cannot be hidden, and offers no display modes. A sheet over it lays the
 /// look's scrim over its content (DESIGN-SYSTEM.md section 3.6): fading in over `sheetIn` on the mechanical curve as the sheet
 /// begins, and out over `sheetOut`, linear, as it ends; where the person asked for less motion the same fades, which move nothing.
 final class ShellWindow: NSWindow {
@@ -640,6 +642,13 @@ final class ShellWindow: NSWindow {
                 MainActor.assumeIsolated { self?.scrimmed(self?.attachedSheet != nil) }
             },
         ]
+    }
+
+    /// The field editor of `window`, under every field and selectable label, painted in `look`'s selection, where it is the one
+    /// that holds the keys.
+    static func paintFieldEditor(of window: NSWindow, _ look: Look) {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        editor.paintSelection(look)
     }
 
     override func toggleToolbarShown(_: Any?) {}
@@ -681,7 +690,7 @@ final class Scrim: NSView {
     }
 }
 
-/// The AppKit panes the card's main surface holds, each filling it: the place chosen, the Account, and the news over them. Hosted
+/// The AppKit panes the card's main surface holds, each filling it: the place chosen, and the news over it. Hosted
 /// in the SwiftUI shell as one view, so each keeps its own layout, drawing and keys.
 ///
 /// As ⌘\ moves the side panel (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then move"), the main surface is laid out once at

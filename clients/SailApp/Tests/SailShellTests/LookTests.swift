@@ -292,7 +292,7 @@ import Testing
             ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
         }
         var walked = 0
-        for pane in [shell.accountPane, shell.channels, shell.welcome] as [NSView] {
+        for pane in [shell.settings.window.contentView, shell.channels, shell.welcome].compactMap(\.self) {
             for button in buttons(pane) {
                 walked += 1
                 #expect(button.keyEquivalent != "\r" || button is SailButton, "\(name): \(button.title) is the system-drawn default")
