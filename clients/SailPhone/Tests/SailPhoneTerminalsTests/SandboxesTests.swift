@@ -1,0 +1,114 @@
+import Foundation
+import SailAPI
+import SailKitTestSupport
+import SailPanels
+import SailPhoneSessionDemo
+import SailPhoneTerminalsDemo
+import Testing
+@testable import SailPhoneTerminals
+
+/// The Terminals' list of sandboxes: every one in the kit's order with its quiet line, what its head and its menu offer, and what is
+/// asked of one from the ask to its answer or its refusal.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct SandboxesTests {
+    /// A hub whose list asks `transport`, for a person standing as `standing`.
+    private static func hub(_ transport: any Transport, standing: AgentsStanding = AgentsStanding(admin: false, writes: true)) -> TerminalsHub {
+        let client = SailClient(transport: transport, token: "t")
+        let hub = TerminalsHub(links: FakeLinks(), reach: { Reach(handle: "sam", client: client) }, holds: Holds())
+        hub.list.standing = { standing }
+        return hub
+    }
+
+    private static func demo(_ write: TerminalsScript.Write = .ok) async throws -> TerminalsHub {
+        let hub = hub(DemoServer(goldens: DemoTests.goldens, scripts: [TerminalsScript(mode: .every, write: write)]))
+        await hub.list.refresh()?.value
+        try #require(hub.list.sandboxes.count == 5)
+        return hub
+    }
+
+    private static func facts(_ hub: TerminalsHub, _ thread: String) throws -> SandboxFacts {
+        SandboxFacts(try #require(hub.list.group(thread)), acts: hub.list.acts(of: thread))
+    }
+
+    private static let kept = "00000000-0000-7000-8000-000000000046", running = "00000000-0000-7000-8000-000000000056"
+    private static let stopped = DemoThreads.Known.launchChecklist, keptStopped = DemoThreads.Known.darkMode, starting = DemoThreads.Known.backups
+
+    @Test func everySandboxIsListedInTheKitsOrderWithWhatAppliesToItInItsLine() async throws {
+        let hub = try await Self.demo()
+        #expect(hub.list.sandboxes.map(\.id) == [Self.kept, Self.keptStopped, Self.running, Self.starting, Self.stopped])
+        #expect(hub.list.sandboxes.map(\.rows.count) == [3, 0, 2, 0, 0])
+        #expect(try hub.list.sandboxes.map { try Self.facts(hub, $0.id).line } == [
+            "Kept · acme · This server", "Kept · Stopped · data · This server", "acme · cloud-eu-1", "Starting… · acme · This server", "Stopped · acme · This server",
+        ])
+    }
+
+    @Test func aRunningSandboxOfWhichNothingIsKnownHasNoLine() async throws {
+        let (bench, _) = await Bench.make([])
+        let group = try #require(bench.hub.list.sandboxes.first)
+        #expect(group.rows.isEmpty && SandboxFacts(group, acts: []).line == nil)
+    }
+
+    @Test func startStandsAtAStoppedSandboxsHeadAloneAndTheMenuOffersWhatTheKitDoes() async throws {
+        let hub = try await Self.demo()
+        #expect(try hub.list.sandboxes.map { try Self.facts(hub, $0.id).starts } == [false, true, false, false, true])
+        #expect(try hub.list.sandboxes.map { try Self.facts(hub, $0.id).acts } == [[.stopKeeping], [.start, .stopKeeping], [.keep], [.keep], [.start, .keep]])
+        for group in hub.list.sandboxes { #expect(try Self.facts(hub, group.id).acts == hub.list.acts(of: group.id)) }
+    }
+
+    @Test func aViewerIsOfferedNothingOfASandboxNorAWorkspace() async throws {
+        let server = DemoServer(goldens: DemoTests.goldens, scripts: [TerminalsScript(mode: .every)])
+        for standing in [AgentsStanding(admin: false, writes: false), .unread("Not reachable.")] {
+            let hub = Self.hub(server, standing: standing)
+            await hub.list.refresh()?.value
+            #expect(hub.list.sandboxes.count == 5 && !hub.createsWorkspaces)
+            #expect(try hub.list.sandboxes.allSatisfy { try Self.facts(hub, $0.id).acts.isEmpty })
+        }
+        #expect(Self.hub(server).createsWorkspaces)
+    }
+
+    @Test func aStartOnItsWayStandsOffAndSaysSoUntilTheServerAnswers() async throws {
+        let desk = StreamDesk()
+        let hub = Self.hub(desk)
+        let read = hub.list.refresh()
+        try #require(await desk.asked.next()).answer(try Self.listing)
+        await read?.value
+        #expect(try Self.facts(hub, "a") == .init(line: "Stopped", acts: [.start, .keep], busy: false))
+        hub.ask(.start, of: "a")
+        #expect(try Self.facts(hub, "a") == .init(line: "Starting…", acts: [.start, .keep], busy: true), "Start stays, standing off")
+        hub.ask(.keep, of: "a")
+        let asked = try #require(await desk.asked.next())
+        #expect(asked.line == "POST /v1/threads/a/computer:start")
+        asked.answer(try DemoTests.goldens.exchange("thread-computer-start").response)
+        #expect(await Wait.until { hub.list.group("a")?.busy == nil })
+        #expect(try Self.facts(hub, "a") == .init(line: "Starting…", acts: [.keep], busy: false))
+        #expect(desk.requests.withLock { $0 } == ["GET /v1/terminals", "POST /v1/threads/a/computer:start"], "one ask of a sandbox at a time")
+    }
+
+    private static var listing: HTTPResponse {
+        get throws {
+            let sandbox: [String: Any] = ["thread_id": "a", "channel_id": "c1", "title": "A", "thread_state": "quiet", "computer": ["state": "stopped"], "sessions": []]
+            return HTTPResponse(status: 200, headers: ["seq": "10"], body: try JSONSerialization.data(withJSONObject: ["terminals": [sandbox], "schema_version": 1]))
+        }
+    }
+
+    @Test func aSandboxKeptStandsFirstAndIsThenOfferedToBeKeptNoLonger() async throws {
+        let hub = try await Self.demo()
+        hub.ask(.keep, of: Self.stopped)
+        #expect(await Wait.until { hub.list.group(Self.stopped)?.kept == true })
+        #expect(try Self.facts(hub, Self.stopped) == .init(line: "Kept · Stopped · acme · This server", acts: [.start, .stopKeeping], busy: false))
+        #expect(hub.list.sandboxes.prefix(3).map(\.id) == [Self.kept, Self.keptStopped, Self.stopped])
+        hub.ask(.stopKeeping, of: Self.stopped)
+        #expect(await Wait.until { hub.list.group(Self.stopped)?.kept == false })
+    }
+
+    @Test func aRefusedStartIsSaidInTheServersWordsUntilDismissed() async throws {
+        let hub = try await Self.demo(.refused)
+        hub.ask(.start, of: Self.stopped)
+        #expect(await Wait.until { hub.list.group(Self.stopped)?.refusal != nil })
+        let refusal = try #require(hub.list.group(Self.stopped)?.refusal)
+        #expect(refusal.act == .start && refusal.problem.said.hasPrefix("You have 4 computers running"))
+        #expect(try Self.facts(hub, Self.stopped) == .init(line: "Stopped · acme · This server", acts: [.start, .keep], busy: false), "it may be asked again")
+        hub.list.dismissRefusal(thread: Self.stopped)
+        #expect(hub.list.group(Self.stopped)?.refusal == nil)
+    }
+}

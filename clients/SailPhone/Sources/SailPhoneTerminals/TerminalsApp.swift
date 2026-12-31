@@ -31,6 +31,11 @@ public extension TerminalsHub {
         AnyView(TerminalPage(hub: self, id: id, keyboardUp: launch.keyboard))
     }
 
+    /// A new workspace's form, a page the shell pushes over the list, which becomes the workspace's terminal.
+    func newWorkspace(_ session: PhoneSession, launch: TerminalsLaunch = TerminalsLaunch()) -> AnyView {
+        AnyView(NewWorkspaceScreen(session: session, hub: self, launch: launch.workspace))
+    }
+
     private func follow(_ app: PhoneApp) {
         bind(app.session)
         withObservationTracking {

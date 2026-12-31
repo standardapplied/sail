@@ -1,5 +1,6 @@
 import SailDesign
 import SailPanels
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -112,38 +113,106 @@ struct AttentionLine: View {
     }
 }
 
+/// What a sandbox's head says and offers beside its title, as the kit has it: the quiet line under it, and what may be asked of it.
+struct SandboxFacts: Equatable {
+    /// Whether it is kept, where it stands while it does not run, and what it was made from and where it is; nil where none applies.
+    let line: String?
+    /// What the person may ask of it, in the kit's order.
+    let acts: [CloudTerminalsModel.Act]
+    /// An ask of it is on its way: every other waits.
+    let busy: Bool
+
+    init(line: String?, acts: [CloudTerminalsModel.Act], busy: Bool) {
+        self.line = line
+        self.acts = acts
+        self.busy = busy
+    }
+
+    init(_ group: CloudTerminalsModel.Group, acts: [CloudTerminalsModel.Act]) {
+        let said = [group.kept ? CloudTerminalsWords.kept : nil, group.standing, group.place].compactMap(\.self)
+        self.init(line: said.isEmpty ? nil : said.joined(separator: FoundationWords.between), acts: acts, busy: group.busy != nil)
+    }
+
+    /// Start stands at the head's end, apart from its menu.
+    var starts: Bool {
+        acts.contains(.start)
+    }
+}
+
 /// A sandbox's head, as Home's sections' heads are drawn: its thread's title in the strong label on the rows' words' line, its channel
-/// quiet after it, a section head's height, on the page's ground.
+/// quiet after it, a section head's height, on the page's ground; under them the quiet line of how it stands (``SandboxFacts``); at its
+/// end, for one that is stopped, Start. At an accessibility size the channel and Start each go under its words, so none is cut to
+/// nothing. A long press offers what may be asked of it, and its thread.
 struct SandboxHead: View {
     let group: CloudTerminalsModel.Group
+    let facts: SandboxFacts
+    let ask: (CloudTerminalsModel.Act) -> Void
+    let openThread: () -> Void
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var dynamicType
     @ScaledMetric(relativeTo: .body) private var slot = ThreadRowMeasure.markSlot
     @ScaledMetric(relativeTo: .body) private var height = ThreadRowMeasure.sectionHead
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
-            Text(group.title)
-                .sailText(.labelStrong)
-                .foregroundStyle(Color(look.text))
-                .lineLimit(dynamicType.isAccessibilitySize ? 3 : 1)
-            if let channel = group.channelSaid {
-                Text(channel)
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Look.Space.xs)) : AnyLayout(HStackLayout(spacing: Look.Space.s))
+        layout {
+            words
+            if facts.starts {
+                RowButton(CloudTerminalsWords.start) { ask(.start) }
+                    .disabled(facts.busy)
+                    .accessibilityIdentifier("sandbox-start-" + group.id)
             }
-            Spacer(minLength: 0)
         }
         .textCase(nil)
         .padding(.leading, ThreadRowMeasure.words(slot: slot))
         .padding(.trailing, ThreadRowMeasure.inset)
+        .padding(.vertical, Look.Space.xs)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .background(Color(look.ground))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(group.said)
+        .contentShape(Rectangle())
+        .contextMenu {
+            ForEach(facts.acts, id: \.self) { act in
+                Button(CloudTerminalsWords.said(act)) { ask(act) }.disabled(facts.busy)
+            }
+            Button(Self.openThread, action: openThread)
+        }
+    }
+
+    static let openThread = "Open thread"
+
+    private var large: Bool {
+        dynamicType.isAccessibilitySize
+    }
+
+    private var words: some View {
+        let title = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Look.Size.touchLineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Look.Space.s))
+        return VStack(alignment: .leading, spacing: Look.Size.touchLineGap) {
+            title {
+                Text(group.title)
+                    .sailText(.labelStrong)
+                    .foregroundStyle(Color(look.text))
+                    .lineLimit(large ? 3 : 1)
+                if let channel = group.channelSaid {
+                    Text(channel)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                }
+            }
+            if let line = facts.line {
+                Text(line)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textTertiary))
+                    .lineLimit(large ? 3 : 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([group.said, facts.line].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("sandbox-" + group.id)
     }
 }
 

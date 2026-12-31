@@ -109,7 +109,7 @@ public final class ChannelsFeed {
         switch destination {
         case let .channel(id), let .channelSetup(id), let .environment(id): (id, nil)
         case let .thread(id), let .subthread(id), let .artifacts(thread: id?): (store.held(thread: id)?.channelID, id)
-        case .home, .inbox, .terminals, .terminal, .settings, .account, .newThread, .search, .working, .artifact, .agents, .agent, .configure: (nil, nil)
+        case .home, .inbox, .terminals, .terminal, .newWorkspace, .settings, .account, .newThread, .search, .working, .artifact, .agents, .agent, .configure: (nil, nil)
         case .unread, .recent, .artifacts(thread: nil), .knowledge: (nil, nil)
         case .agentEdit, .newAgent: (nil, nil)
         case let .sandbox(thread: id), let .threadFiles(thread: id, _), let .threadFile(thread: id, _): (store.held(thread: id)?.channelID, id)

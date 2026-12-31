@@ -32,6 +32,17 @@ struct DestinationTests {
         #expect(model.firstPage == .channelSetup("c") && model.firstPage?.title == "Channel setup")
     }
 
+    /// A new workspace is written over Terminals, and becomes its terminal in place, so Back goes to the list.
+    @MainActor
+    @Test func aNewWorkspaceIsAPageOfTerminalsThatItsTerminalReplaces() {
+        let me = Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [], inboxOpen: 0)
+        let model = PhoneShellModel(phase: .signedIn(me))
+        model.select(.newWorkspace)
+        #expect(model.tab == .terminals && model.path(of: .terminals) == [.newWorkspace] && model.title == "New workspace")
+        model.replace(.newWorkspace, with: .terminal("t/app"))
+        #expect(model.path(of: .terminals) == [.terminal("t/app")])
+    }
+
     /// Search is a tab of its own: chosen, it shows its root; a channel's search is still a page over Home.
     @MainActor
     @Test func searchIsATabAndAChannelsSearchIsAPageOverHome() {

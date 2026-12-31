@@ -18,10 +18,10 @@ struct TerminalsLoading: View {
     }
 }
 
-/// No terminal runs: what a Cloud terminal is, in a line, and a way to start one where a sandbox runs.
+/// No sandbox at all: what a Cloud terminal is, in a line, and a workspace of the person's own to have one in, where they may.
 struct EmptyList: View {
-    let canStart: Bool
-    let start: () -> Void
+    let creates: Bool
+    let create: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
@@ -34,8 +34,8 @@ struct EmptyList: View {
                 .sailText(.body)
                 .foregroundStyle(Color(look.textSecondary))
                 .multilineTextAlignment(.center)
-            if canStart {
-                Button("New terminal", action: start)
+            if creates {
+                Button(NewWorkspaceWords.newWorkspace, action: create)
                     .buttonStyle(.dim)
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.onInverse))

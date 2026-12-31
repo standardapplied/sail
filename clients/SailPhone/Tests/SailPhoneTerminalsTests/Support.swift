@@ -69,7 +69,7 @@ final class FakeLinks: TerminalLinks {
     var nextOpened = "app-new"
     var running: Set<String> = []
     var woken: Set<String> = []
-    /// With `gated`, an attach waits until the test answers it, in the order they came: nil answers with a session, an error refuses.
+    /// With `gated`, an attach, a new session and a sign-in wait until the test answers it, in the order they came: nil answers with a session, an error refuses.
     var gated = false
     private var waiting: [CheckedContinuation<SailError?, Never>] = []
 
@@ -89,6 +89,7 @@ final class FakeLinks: TerminalLinks {
     }
 
     func open(thread _: String, reach _: Reach) async throws(SailError) -> (session: String, link: any SessionLink) {
+        if gated, let error = await withCheckedContinuation({ (wait: CheckedContinuation<SailError?, Never>) in waiting.append(wait) }) { throw error }
         if let refuse { throw refuse }
         let link = try Self.session()
         made[nextOpened, default: []].append(link)

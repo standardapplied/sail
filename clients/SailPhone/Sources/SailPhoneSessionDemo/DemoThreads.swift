@@ -46,6 +46,8 @@ public struct DemoThreads: Sendable {
         public static let signedOut = id(716), signedOutElsewhere = id(703)
         /// A thread of the person's, quiet, with no agent: one a launch may hold untitled (`-rename-untitled`).
         public static let launchChecklist = id(704)
+        /// Quiet threads whose sandboxes the Terminals list.
+        public static let backups = id(733), darkMode = id(742)
     }
 
     static func id(_ number: Int) -> String {
@@ -444,9 +446,9 @@ public struct DemoThreads: Sendable {
             extra: Spec(seq: 2, agents: [codex], done: true, parent: Known.shipHeader, made: "spec.md"))
         add(id(731), infra, "Disk alerts on node 4", minutes: 4, text: "Looking at the smart data.", author: codex, extra: Spec(seq: 3, agents: [codex], working: codex, doing: "Reading the drive's health data", words: "Reading smart data"))
         add(id(732), infra, "Rotate the API keys", minutes: 55, text: "Keys rotated in staging.", read: false)
-        add(id(733), infra, "Backups", minutes: 600, text: "Last night’s backup verified.")
+        add(Known.backups, infra, "Backups", minutes: 600, text: "Last night’s backup verified.")
         add(id(741), design, "Icon set review", minutes: 140, text: "Stroke weights match now.")
-        add(id(742), design, "Dark mode tokens", minutes: 45, text: "Contrast checked on the panel.", read: false)
+        add(Known.darkMode, design, "Dark mode tokens", minutes: 45, text: "Contrast checked on the panel.", read: false)
         add(id(751), notes, "0.84.18 notes", minutes: 300, text: "Draft is in the doc.")
         add(Known.outreach, notes, "Icon set sign-off", minutes: 3, text: "Reply in Icon set review?", author: claude, read: false, extra: Spec(seq: 3, agents: [claude], ask: me, asks: "Reply in Icon set review"))
         add(id(761), lab, "Paused experiment", minutes: 1500, text: "Waiting on the new rig.")

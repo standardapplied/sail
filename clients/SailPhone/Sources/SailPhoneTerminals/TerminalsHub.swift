@@ -120,6 +120,12 @@ public final class TerminalsHub {
         if case .listed = list.state { true } else { false }
     }
 
+    /// Whether the person may start a workspace of their own: they may write, as their sign-in says.
+    var createsWorkspaces: Bool {
+        let standing = list.standing()
+        return standing.writes && standing.unread == nil
+    }
+
     // MARK: Opening
 
     /// Row `id` chosen: its terminal shown, the session attached where this app does not hold it, and what it asked of the person
@@ -176,7 +182,8 @@ public final class TerminalsHub {
 
     /// A new shell started in thread `thread`'s sandbox; `shown` is told its row's id once it is started and held, parked: the page
     /// that shows it asks for it shown, so a session started while the person is on another tab is not shown on a tab they cannot see.
-    public func startSession(in thread: String, shown: (@MainActor (String) -> Void)? = nil) {
+    /// Why it could not be is told `refused`, by a page that says it itself, else said by the list (``creationFailure``).
+    public func startSession(in thread: String, shown: (@MainActor (String) -> Void)? = nil, refused: (@MainActor (String) -> Void)? = nil) {
         guard creating == nil, let signed = reach() else { return }
         creating = thread
         Task { [weak self, links] in
@@ -186,11 +193,13 @@ public final class TerminalsHub {
             } catch {
                 made = .failure(error)
             }
-            self?.opened(made, thread: thread, shown: shown)
+            self?.opened(made, thread: thread, shown: shown, refused: refused)
         }
     }
 
-    private func opened(_ made: Result<(session: String, link: any SessionLink), SailError>, thread: String, shown: (@MainActor (String) -> Void)?) {
+    private func opened(
+        _ made: Result<(session: String, link: any SessionLink), SailError>, thread: String, shown: (@MainActor (String) -> Void)?, refused: (@MainActor (String) -> Void)?
+    ) {
         let wanted = creating == thread
         creating = nil
         switch made {
@@ -204,7 +213,16 @@ public final class TerminalsHub {
             list.refresh()
             shown?(id)
         case let .failure(error):
-            creationFailure = Self.words(error)
+            if let refused { refused(Self.words(error)) } else { creationFailure = Self.words(error) }
+        }
+    }
+
+    /// `act` asked of thread `thread`'s sandbox, where the list offers it.
+    func ask(_ act: CloudTerminalsModel.Act, of thread: String) {
+        switch act {
+        case .start: list.start(thread: thread)
+        case .keep: list.keep(thread: thread)
+        case .stopKeeping: list.stopKeeping(thread: thread)
         }
     }
 

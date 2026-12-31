@@ -36,6 +36,7 @@ public struct PlaceholderScreens: PhoneScreens {
         case .account: "Your account, devices and sign-out."
         case .thread, .subthread: "The conversation of this thread."
         case .terminal: "One terminal session."
+        case .newWorkspace: "A thread and a sandbox of your own."
         case .newThread: "The first message of a new thread."
         case .search: "Threads, messages and people."
         case .working: "Every thread at work."

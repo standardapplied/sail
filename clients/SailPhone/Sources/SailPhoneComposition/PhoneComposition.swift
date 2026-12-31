@@ -85,6 +85,8 @@ public struct PhoneComposition {
             }
         }
         destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
+        terminals.list.standing = { [weak app] in Self.standing(app) }
+        destinations.newWorkspace = { place in terminals.newWorkspace(place.session, launch: launch.terminals) }
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
         AgentsPhone.install(
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() },
