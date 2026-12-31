@@ -23,8 +23,7 @@ public struct Connectors: Codable, Equatable, Sendable {
 }
 
 /// What an agent may do with one of a connector's tools (WIRE.md 4p, 4y): use it without asking, ask in the Inbox first, or never.
-/// A tool a connector's `tool_policies` does not name asks in the Inbox (the server fails closed), but an HTTP API's reads, which run
-/// without asking (``Connector/defaultPolicy(of:)``).
+/// Which of them a connector's `tool_policies` gives a tool, and what one it does not name does, is ``Connector/policy(of:reads:)``.
 public enum ToolPolicy: String, CaseIterable, Sendable {
     case auto
     case askInbox = "ask_inbox"
@@ -145,25 +144,26 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         return updatedAt < otherAt
     }
 
-    /// What `tool_policies` says of `tool`: its own name's; for an MCP server's tool also the longest `prefix*` that takes it, then
-    /// `default`, as the server resolves them.
-    public func setPolicy(of tool: String) -> Open<ToolPolicy>? {
-        if let named = toolPolicies[tool] { return named }
-        guard provider == .known(.customMCP) else { return nil }
-        let patterns = toolPolicies.keys.filter { $0.hasSuffix("*") && tool.hasPrefix($0.dropLast()) }
-        return patterns.max { $0.count < $1.count }.flatMap { toolPolicies[$0] } ?? toolPolicies["default"]
+    /// What an agent may do with tool `tool` in a call that only reads (`reads`) or one that writes, as the server resolves
+    /// `tool_policies` for every provider (WIRE.md 4y, 4zze AG4): what is kept for the tool's reads or writes alone
+    /// (``effectKey(of:reads:)``), else under its own name, else the longest `prefix*` that takes it ("*" takes every tool), else
+    /// ``everyOther``. Where none names it, a read runs without asking and a write asks in the Inbox first.
+    public func policy(of tool: String, reads: Bool) -> Open<ToolPolicy> {
+        if let named = toolPolicies[Self.effectKey(of: tool, reads: reads)] ?? toolPolicies[tool] { return named }
+        let prefixes = toolPolicies.keys.filter { $0.hasSuffix("*") && tool.hasPrefix($0.dropLast()) }
+        let longest = prefixes.max { $0.count < $1.count }.flatMap { toolPolicies[$0] }
+        return longest ?? toolPolicies[Self.everyOther] ?? .known(reads ? .auto : .askInbox)
     }
 
-    /// What an agent may do with `tool` where its `tool_policies` names nothing for it: an HTTP API's reads and an MCP server's tools
-    /// it says only read run without asking, every other tool asks in the Inbox first (WIRE.md 4y, 4zze AG3: the server fails closed).
-    public func defaultPolicy(of tool: String) -> ToolPolicy {
-        switch provider {
-        case .known(.httpAPI): tool == Self.httpRead ? .auto : .askInbox
-        case .known(.customMCP): config.cachedTools?.contains { $0.name == tool && $0.readOnly } == true ? .auto : .askInbox
-        default: .askInbox
-        }
+    /// The name a policy of `tool`'s reads or writes alone is kept under: an HTTP API's `request:read`.
+    public static func effectKey(of tool: String, reads: Bool) -> String {
+        tool + (reads ? ":read" : ":write")
     }
 
+    /// The name of the policy every tool no other names takes.
+    public static let everyOther = "default"
+    /// The one tool an HTTP API has, whose policies are kept by its reads and its writes.
+    public static let httpRequest = "request"
     /// An HTTP API's two tools: its reads (`GET`, `HEAD`) and its writes (`POST`, `PUT`, `PATCH`, `DELETE`), WIRE.md 4y.
     public static let httpRead = "request:read"
     public static let httpWrite = "request:write"
