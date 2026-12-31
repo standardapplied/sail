@@ -43,6 +43,8 @@ final class SkillDraft {
     var editing: MarkdownEditing?
     /// The editor's reopening on words the form took, while it runs (a test waits on it).
     @ObservationIgnored private(set) var reopening: Task<Void, Never>?
+    /// The last save that landed was refused.
+    private var refused = false
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private var listening: Subscription?
 
@@ -62,6 +64,11 @@ final class SkillDraft {
     /// Whether the check may be pressed: the form may be saved and no other write of the skill (an attach, a delete) is on its way.
     var saves: Bool {
         SkillWriting.saves(form, key: key, in: store)
+    }
+
+    /// How the form's save stands, as it is felt.
+    var write: ConfigureWrite {
+        ConfigureWrite(underWay: form.step == .saving, refused: refused)
     }
 
     /// The editor's words given to the form where the person touched them, so a save or the page reads what they typed.
@@ -91,7 +98,10 @@ final class SkillDraft {
         var (told, named) = (form, key)
         let landed = SkillWriting.heard(&told, key: &named, in: store)
         (form, key) = (told, named)
-        if let landed { store.letGo(skillWrite: landed) }
+        if let landed {
+            refused = !landed.took
+            store.letGo(skillWrite: landed.key)
+        }
         syncEditor()
     }
 

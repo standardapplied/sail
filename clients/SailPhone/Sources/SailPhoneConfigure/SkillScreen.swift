@@ -68,7 +68,7 @@ struct SkillScreen: View {
         .navigationBarBackButtonHidden(true)
         .toolbar { bar }
         .easesSteps(on: draft?.form.notice)
-        .feels(ConfigureWrite(underWay: draft?.form.step == .saving, refused: draft?.form.refusal != nil))
+        .feels(draft?.write ?? ConfigureWrite(underWay: false, refused: false))
         .onChange(of: draft?.form.notice != nil) { _, told in if told, launch.replaces { save() } }
         .onChange(of: draft?.form.step) { _, step in if step == .editing, leaving { landedLeaving() } }
         .modifier(SkillAsks(asked: $asked, draft: draft, act: act))

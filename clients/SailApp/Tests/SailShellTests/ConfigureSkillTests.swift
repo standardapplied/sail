@@ -264,6 +264,22 @@ import Testing
         #expect(rig.bench.pages.skill?.content == "# Release Notes\n\nMine." && rig.configure.opened == .row(id))
     }
 
+    /// Their change is read while the save is on its way, before the server refuses the save for it: the save did not take, so the
+    /// form stays with every word typed, and says who wrote.
+    @Test func aSaveRefusedAfterTheirChangeWasReadKeepsTheFormAndItsWords() async throws {
+        let rig = try await Rig(), editor = rig.editor, id = Self.company
+        rig.configure.open(.edit(id))
+        editor.text = "# Release Notes\n\nMine."
+        editor.submit()
+        let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
+        try await rig.reread(Self.theirs("# Release Notes\n\nTheirs."))
+        await rig.bench.until { rig.store.skill(SkillKey(.company, id: id))?.version == 2 }
+        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        await rig.bench.until { !editor.busy }
+        #expect(rig.saved.isEmpty && rig.configure.opened == .edit(id) && editor.text == "# Release Notes\n\nMine." && editor.leaving == .unsaved)
+        #expect(editor.form?.notice?.words == "Grace Hopper changed this skill." && rig.store.skillWrites.isEmpty)
+    }
+
     /// Use theirs is asked first; confirmed, the person's changes go for the skill as it now is, nothing is left to lose, and the
     /// form shows its own text again.
     @Test func useTheirsLetsThePersonsChangesGoAskedFirst() async throws {

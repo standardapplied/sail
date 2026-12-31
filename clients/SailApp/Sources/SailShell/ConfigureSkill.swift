@@ -476,8 +476,8 @@ package final class SkillEditor: ConfigureForm {
         key = named
         guard let landed else { return begin() }
         if let id = told.id { target = .edit(id) }
-        store.letGo(skillWrite: landed)
-        if told.refusal == nil, let id = told.id { onSaved(id) }
+        store.letGo(skillWrite: landed.key)
+        if landed.took, let id = told.id { onSaved(id) }
     }
 
     package func discard() {

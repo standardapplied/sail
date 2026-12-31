@@ -17,8 +17,23 @@ import UIKit
 @Suite(.timeLimit(.minutes(1))) struct SkillDraftTests {
     private static let admin = AgentsStanding(admin: true, writes: true)
 
-    private func started(_ skills: DemoSkills = DemoSkills()) async -> PhoneSession {
-        let server = DemoServer(goldens: Goldens.root, scripts: [skills, DemoFoundations()])
+    /// A change of a skill refused as someone else's write got ahead of it (the recorded `409`), once the test says so.
+    private struct HeldRefusal: DemoScript {
+        private let said = AsyncStream<Void>.makeStream()
+
+        func answer() {
+            said.continuation.finish()
+        }
+
+        func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
+            guard request.method == .put else { return nil }
+            for await _ in said.stream {}
+            return try? goldens.exchange("refusal-skill-conflict", in: "wire-next").response
+        }
+    }
+
+    private func started(_ skills: DemoSkills = DemoSkills(), before: (any DemoScript)? = nil) async -> PhoneSession {
+        let server = DemoServer(goldens: Goldens.root, scripts: [before, skills, DemoFoundations()].compactMap(\.self))
         let session = PhoneSession(client: SailClient(transport: server, token: "demo"))
         session.start()
         await ConfigureTests.until(session) { session.store.me != nil }
@@ -104,6 +119,22 @@ import UIKit
         #expect(draft.form.content.hasSuffix("Link each to its pull request."), "the Markdown the person did not touch takes theirs")
         draft.useTheirs()
         #expect(draft.form.name == "Release notes for customers" && !draft.form.changed)
+    }
+
+    /// Ada's change is read while the save is on its way, before the server refuses the save for it: it is felt as refused, never as
+    /// done, and the words typed stay.
+    @Test func aSaveRefusedAfterTheirChangeWasReadIsFeltRefusedAndKeepsTheWords() async throws {
+        let refusal = HeldRefusal()
+        let session = await started(DemoSkills(theirs: true), before: refusal)
+        let draft = try #require(SkillDrafts().draft(.open(DemoSkills.changed), session: session, standing: Self.admin))
+        draft.form.name = "My release notes"
+        draft.save()
+        let going = draft.write
+        await ConfigureTests.until(session) { session.store.skill(draft.key)?.version == 3 }
+        refusal.answer()
+        await ConfigureTests.until(session) { draft.form.step == .editing }
+        #expect(ConfigureWrite.refused(going, draft.write) && !ConfigureWrite.took(going, draft.write))
+        #expect(draft.form.name == "My release notes" && draft.form.changed && draft.form.notice?.words == "Ada Lovelace changed this skill.")
     }
 
     @Test func noSaveIsAskedWhileAnotherWriteOfTheSkillIsOnItsWay() async throws {
