@@ -204,7 +204,7 @@
   {"name": "k-its-sheet-shown", "shot": "account-remove-sheet"},
   {"name": "k-its-sheet-cancelled", "sheet": "Cancel", "asking": "Remove the passkey"},
   {"name": "k-settings-closed", "settingsClose": true},
-  {"name": "k-to-the-inbox", "axPress": "rail.inbox"},
+  {"name": "k-to-terminals", "axPress": "rail.terminals"},
   {"name": "k-hidden-terminal-holds-no-keys", "threadKeys": "neither"},
   {"name": "k-back-to-channels", "axPress": "rail.home"},
   {"name": "k-terminal-still-no-keys", "threadKeys": "neither"},

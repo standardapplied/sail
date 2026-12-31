@@ -531,6 +531,46 @@ import Testing
         #expect(form.draft.name == "hetzner-3" && shell.flow.underWay == nil && shell.settings.model.place == ConfigurePlace(.compute, open: .new))
     }
 
+    /// Going to Settings and back is no return to the app: with the Inbox shown, or Tasks' board, Settings opened over the main window
+    /// and closed, each window told of the keys it lost and took, asks the server for nothing the main window shows.
+    @Test(arguments: [Destination.inbox, .tasks, .home]) func goingToSettingsAndBackReadsNothingAgain(_ destination: Destination) async throws {
+        let (shell, desk, _) = try ChannelsViewTests.shell(inbox: true)
+        shell.flow.show(CompanyTests.admin)
+        try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0))
+        try #require(await Support.until { shell.sessions?.me != nil })
+        Support.unshown(shell)
+        shell.show(destination)
+        shell.settle()
+        for _ in 0 ..< 20 { await Support.turn() }
+        let asked = { desk.requests.withLock { $0 } }, before = asked(), held = shell.sessions?.inbox != nil
+        #expect(held == (destination == .inbox))
+        let tell = { (name: Notification.Name, window: NSWindow) in NotificationCenter.default.post(name: name, object: window) }
+        for _ in 0 ..< 2 {
+            shell.showSettings(nil)
+            tell(NSWindow.didResignKeyNotification, shell.window)
+            tell(NSWindow.didBecomeKeyNotification, shell.settings.window)
+            _ = shell.settings.windowShouldClose(shell.settings.window)
+            tell(NSWindow.didResignKeyNotification, shell.settings.window)
+            tell(NSWindow.didBecomeKeyNotification, shell.window)
+            for _ in 0 ..< 20 { await Support.turn() }
+        }
+        #expect(asked() == before && !shell.offScreen && (shell.sessions?.inbox != nil) == held, "asked again: \(asked().dropFirst(before.count))")
+    }
+
+    /// The channels drive counts the Inbox's reads from its landing on: no step before the first count opens the Inbox again, which
+    /// reads it, as a step that only wanted the thread's terminal out of sight did.
+    @Test func theChannelsDriveOpensNoInboxBeforeItsFirstCount() throws {
+        let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../Drive/channels.json").standardized
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: script)) as? [String: Any])
+        let steps = try #require(body["steps"] as? [[String: Any]])
+        let count = try #require(steps.firstIndex { $0["name"] as? String == "i-read-once-as-the-window-landed" })
+        let opens = steps[..<count].filter { step in
+            ["axPress", "axClick", "select"].contains { ["rail.inbox", "inbox"].contains(step[$0] as? String) } || step["chooseInbox"] != nil
+                || step["press"] as? String == "2" && step["modifiers"] as? [String] == ["option", "command"]
+        }
+        #expect(opens.compactMap { $0["name"] as? String } == [])
+    }
+
     /// The Dock's icon brings the main window back where Settings alone is on screen.
     @Test func theDockBringsTheMainWindowBackFromBehindSettings() async throws {
         let (shell, brought) = try await Self.shell()
