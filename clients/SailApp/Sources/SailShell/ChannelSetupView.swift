@@ -59,7 +59,7 @@ struct ChannelSetupView: View {
                 }
             }
         }
-        .modifier(RestingKeys(asked: place.keysAsked, atOnce: false, ids: Self.opened(page), keyed: $keyed, open: open) {
+        .modifier(RestingKeys(asked: place.keysAsked, takes: place.takeAsked, ids: Self.opened(page), keyed: $keyed, open: open) {
             place.onLeave()
             return true
         })

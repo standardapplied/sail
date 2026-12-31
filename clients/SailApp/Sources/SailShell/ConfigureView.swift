@@ -223,13 +223,13 @@ extension View {
     }
 }
 
-/// A page with controls of its own given the keys each time they are `asked` for, and as it appears where it takes them `atOnce`: ↑
-/// and ↓ move the row the keys stand on, Return does what it does, Escape leaves (`leave`: whether there was anywhere to). The keys
+/// A page with controls of its own given the keys as it appears and each time they are `asked` for, where it `takes` them then: ↑ and
+/// ↓ move the row the keys stand on, Return does what it does, Escape leaves (`leave`: whether there was anywhere to). The keys
 /// rest behind the page, never round it: a control reads the focus of what stands round it as its own, so a page that held them
 /// itself drew the focus ring on every button in it.
 struct RestingKeys: ViewModifier {
     let asked: Int
-    var atOnce = true
+    var takes: @MainActor () -> Bool = { true }
     let ids: [String]
     @Binding var keyed: String?
     let open: @MainActor (String) -> Void
@@ -239,8 +239,8 @@ struct RestingKeys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background { Color.clear.focusable().focusEffectDisabled().focused($focused).accessibilityHidden(true) }
-            .onAppear { if atOnce { focused = true } }
-            .onChange(of: asked) { focused = true }
+            .onAppear { if takes() { focused = true } }
+            .onChange(of: asked) { if takes() { focused = true } }
             .onKeyPress(.upArrow) { step(-1) }
             .onKeyPress(.downArrow) { step(1) }
             .onKeyPress(.return) {

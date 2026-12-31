@@ -16,6 +16,8 @@ package final class ChannelSetupPlace {
     package private(set) var model: ChannelSetupModel?
     /// How many times the page was given the keys.
     package private(set) var keysAsked = 0
+    /// The keys were given to the page and it has not taken them: one still to appear takes them as it does.
+    @ObservationIgnored private var keysWait = false
 
     /// What the person may do, as their sign-in says it.
     @ObservationIgnored package var standing: @MainActor () -> AgentsStanding = { AgentsStanding(nil) }
@@ -36,7 +38,7 @@ package final class ChannelSetupPlace {
     package func show(_ channel: String?, of store: SessionStore?) {
         guard channel != model?.channel || store !== self.store else { return }
         let left = model
-        (model, self.store) = (nil, store)
+        (model, self.store, keysWait) = (nil, store, false)
         left?.stop()
         guard let channel, let store else { return }
         let made = ChannelSetupModel(store: store, channel: channel, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, now: { [weak self] in self?.now() ?? Date() })
@@ -55,8 +57,16 @@ package final class ChannelSetupPlace {
         model?.heard()
     }
 
+    /// The page is given the keys, which it takes once: now, or as it appears where it does not show yet.
     func takeKeys() {
+        keysWait = true
         keysAsked += 1
+    }
+
+    /// Whether the page was given keys it has not taken, which it now has.
+    func takeAsked() -> Bool {
+        defer { keysWait = false }
+        return keysWait
     }
 }
 

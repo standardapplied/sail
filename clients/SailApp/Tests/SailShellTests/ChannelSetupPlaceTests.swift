@@ -56,6 +56,22 @@ import Testing
         #expect(ShellApp.stepped(ChannelPart.threads, by: -1, among: ChannelPart.tabs) == .setup)
     }
 
+    /// The keys the header's tab moves to the setup wait for its page, which appears after, and are taken once; shown from its
+    /// channel's menu, whose list holds them, it is given none.
+    @Test func theKeysWaitForThePageThatIsStillToAppear() async throws {
+        let bench = try Bench(), view = bench.view
+        try await Self.launched(bench)
+        #expect(view.pick(.threads) && bench.window.makeFirstResponder(nil))
+        #expect(view.pick(.setup) && view.setup.takeAsked() && !view.setup.takeAsked())
+        view.setup.model?.onEnvironment(Wire.channel)
+        #expect(view.pick(.setup) && view.setup.takeAsked())
+        view.giveKeys()
+        #expect(view.pick(.threads) && bench.window.makeFirstResponder(bench.elsewhere))
+        view.channelsPanel.act(.setup, on: Wire.channel)
+        #expect(view.part == .setup && !view.setup.takeAsked(), "the menu's way gives it none, nor what a page before it never took")
+        #expect(bench.window.firstResponder === bench.elsewhere)
+    }
+
     /// It is read once as it shows and drawn as the store tells it; its window off screen, or another view chosen, lets it go, and it
     /// is read again when it shows again.
     @Test func itIsHeldOnlyWhileItShows() async throws {
