@@ -70,19 +70,21 @@ import Testing
 
     /// What the stream tells of a part of a channel's setup.
     enum Told: String, CaseIterable, Sendable {
-        case routine, skill, connector, template, environment
+        case routine, skill, connector, template, environment, person
 
-        func frame(_ id: Int, channel: String) throws -> [UInt8] {
+        func frame(_ id: Int, channel: String, me: String) throws -> [UInt8] {
             switch self {
             case .routine, .skill, .connector, .template: try Wire.frame("foundations-changed", id: id) { $0["object"] = ["kind": rawValue, "id": "one"] }
             case .environment: try Wire.frame("environment-changed", id: id) { $0["channel_id"] = channel }
+            case .person: try Wire.frame("person-changed", id: id) { $0["object"] = ["person": ["id": me, "name": "Bob", "handle": "bob", "role": "member", "active": true]] }
             }
         }
     }
 
     @Test(arguments: Told.allCases) func eachPartToldChangedReadsItAgainOnceAfterTheFloor(_ told: Told) async throws {
         let (bench, stream, _) = try await shown()
-        for id in [20, 21] { stream.write(try told.frame(id, channel: ops)) }
+        let me = try #require(bench.store.me?.person.id)
+        for id in [20, 21] { stream.write(try told.frame(id, channel: ops, me: me)) }
         await bench.until { bench.store.cursor == Cursor(21) }
         try #require(bench.store.running == 2, "a read waits for the floor")
         await floorWaited(bench)
@@ -91,6 +93,13 @@ import Testing
         try await answerRead(bench, seq: 21) { $0["skills"] = [Any]() }
         await bench.until { bench.store.running == 1 }
         #expect(held(bench)?.skills.isEmpty == true && bench.desk.gets.filter { $0 == setupLine }.count == 2)
+    }
+
+    @Test func someoneElsesRoleReadsNothing() async throws {
+        let (bench, stream, _) = try await shown()
+        stream.write(try Wire.frame("person-changed", id: 20))
+        await bench.until { bench.store.cursor == Cursor(20) }
+        #expect(bench.store.running == 1 && bench.desk.asked.count == 0)
     }
 
     @Test func anotherChannelsEnvironmentReadsNothing() async throws {

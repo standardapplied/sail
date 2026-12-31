@@ -147,16 +147,22 @@ extension SessionStore {
     }
 
     /// The stream told `change`, which touched `changed`: a setup shown is read again where its own channel's Environment changed, or
-    /// where an agent, a skill, a connector or a template did, which does not say whose; and one that was gone, once its channel is the
-    /// person's again.
+    /// where an agent, a skill, a connector or a template did, which does not say whose; one that was gone, once its channel is the
+    /// person's again; and every one where the person's own role changed, as what they may do is in it.
     func channelSetupsTold(_ change: Change, _ changed: Changed) {
         if change.type == "environment.changed" {
             if let channel = change.channelID { readChannelSetup(channel) }
         } else if change.type == "channel.added" {
             if let channel = change.channelID, channelSetups[channel]?.setup.failure?.isNotFound == true { readChannelSetupAgain(channel) }
-        } else if !changed.isDisjoint(with: [.routines, .skills, .connectors, .templates]) {
+        } else if !changed.isDisjoint(with: [.routines, .skills, .connectors, .templates]) || isMine(change) {
             for channel in channelSetups.keys.sorted() { readChannelSetup(channel) }
         }
+    }
+
+    /// Whether `change` tells of the person themselves among the company's people.
+    private func isMine(_ change: Change) -> Bool {
+        guard change.type == "person.changed", let told = try? change.object(PersonChange.self) else { return false }
+        return told.person.id == me?.person.id
     }
 
     /// Channel `channel` is gone for the person: its setup says so, in the words the server refuses it in.

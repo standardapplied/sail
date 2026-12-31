@@ -497,6 +497,15 @@ public struct FoundationChange: Codable, Equatable, Sendable {
     }
 }
 
+/// Whom a `person.changed` tells of (WIRE.md 4n): one of the company's people who joined, left or changed role.
+public struct PersonChange: Decodable, Equatable, Sendable {
+    public struct Person: Decodable, Equatable, Sendable {
+        public let id: String
+    }
+
+    public let person: Person
+}
+
 extension Endpoint where Response == People {
     public static var people: Self {
         Self(.get, Route.people)
