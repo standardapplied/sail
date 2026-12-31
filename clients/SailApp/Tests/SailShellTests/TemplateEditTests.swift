@@ -340,8 +340,7 @@ import Testing
         Support.press(session.save)
         let edit = bench.view.environment.edit, sheet = try #require(edit.saveSheet), field = try #require(sheet.field)
         field.field.stringValue = "Added the toolchain."
-        #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        #expect(await Support.until { replies == [false] }, "the quit was answered \(replies)")
+        #expect(shell.applicationShouldTerminate(NSApp) == .terminateCancel && replies.isEmpty, "the quit was answered \(replies)")
         #expect(edit.saveSheet === sheet && bench.window.attachedSheet === sheet.window && field.field.stringValue == "Added the toolchain." && edit.session === session)
         #expect(bench.view.part == .environment && pane.unsaved)
         sheet.withdraw()
