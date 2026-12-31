@@ -38,6 +38,8 @@ public struct SkillWrite: Equatable, Sendable {
     public let key: SkillKey
     public let kind: Kind
     public internal(set) var outcome = Outcome.underWay
+    /// Its page went while it was on its way: nobody is left to act on its outcome.
+    var left = false
 
     /// Whether it is on its way.
     public var underWay: Bool {
@@ -66,6 +68,11 @@ extension SessionStore {
         guard let write = skillWrites[key], !write.underWay else { return }
         skillWrites[key] = nil
         onChange(.skills)
+    }
+
+    /// The page that asked the write of skill `key` went: the write is let go, once it lands where it is on its way.
+    public func leave(skillWrite key: SkillKey) {
+        if skillWrites[key]?.underWay == true { skillWrites[key]?.left = true } else { letGo(skillWrite: key) }
     }
 
     /// Reads skill `key`'s versions, newest first, held for its history (``skillVersions``): what was read kept meanwhile, and only
@@ -118,7 +125,7 @@ extension SessionStore {
                 guard !Task.isCancelled, !ends(error) else { return }
                 outcome = .failed(error)
             }
-            skillWrites[key]?.outcome = outcome
+            if skillWrites[key]?.left == true { skillWrites[key] = nil } else { skillWrites[key]?.outcome = outcome }
             onChange(.skills)
         }
     }
@@ -127,7 +134,9 @@ extension SessionStore {
     /// made it, so an Undo of it would take away an attachment someone else made.
     private func attachedAlready(_ write: SkillWrite) async throws(SailError) -> Bool {
         guard case let .attach(channel) = write.kind, let id = write.key.id else { return false }
-        return try await answered(.channelSkills(channel)).0.skills.contains { $0.id == id }
+        let already = try await answered(.channelSkills(channel)).0.skills.contains { $0.id == id }
+        if already { readChannelSetupAgain(channel) }
+        return already
     }
 
     /// Sends `write` and holds what it answered: a skill placed among those held, one deleted taken out of them.
@@ -139,11 +148,13 @@ extension SessionStore {
         case let .change(change): return hold(try await answered(.changeSkill(id, change, in: scope)).0, in: scope, versionsOf: write.key)
         case let .rollBack(version): return hold(try await answered(.rollBackSkill(id, to: version, in: scope)).0, in: scope, versionsOf: write.key)
         case let .attach(channel):
-            let skill = try await answered(.attachSkill(id, channel: channel)).0
+            let (skill, at) = try await answered(.attachSkill(id, channel: channel))
+            placeSetup(of: channel, at: at) { $0.attach(skill) }
             list(channel: channel, attached: true, on: id)
             return skill
         case let .detach(channel):
-            _ = try await answered(.detachSkill(id, channel: channel))
+            let (_, at) = try await answered(.detachSkill(id, channel: channel))
+            placeSetup(of: channel, at: at) { $0.detach(skill: id) }
             list(channel: channel, attached: false, on: id)
             return nil
         case .delete:

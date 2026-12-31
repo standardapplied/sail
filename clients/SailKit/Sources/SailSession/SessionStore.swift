@@ -144,6 +144,8 @@ public final class SessionStore {
         /// A knowledge file written, moved or put in the trash (`knowledge.changed`, WIRE.md 4zu): apart, so the knowledge pages that show
         /// it read again and nothing else redraws.
         public static let knowledge = Self(rawValue: 16_777_216)
+        /// What a channel a page shows is set up with, and the person's assignments of a template (``channelSetups``).
+        public static let channelSetup = Self(rawValue: 33_554_432)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 
@@ -408,6 +410,11 @@ public final class SessionStore {
     public internal(set) var foundations = Foundations()
     /// The pages that show them, and each kind's reads in flight.
     var foundationsHold = FoundationsHold()
+    /// What each channel whose setup a page shows is set up with (``showChannelSetup(_:)``), and how many tokens were given to pages.
+    public internal(set) var channelSetups: [String: HeldChannelSetup] = [:]
+    var channelSetupTokens = 0
+    /// The person's assignments of a template, by channel: one a channel at a time, on its way or failed.
+    public internal(set) var templateAssigns: [String: TemplateAssign] = [:]
     /// The person's writes of skills, by skill: one a skill at a time, kept until its page lets it go (``write(_:skill:)``).
     public internal(set) var skillWrites: [SkillKey: SkillWrite] = [:]
     /// Skills' versions their histories read, by skill (``readSkillVersions(_:)``).
@@ -594,6 +601,7 @@ public final class SessionStore {
         (routines, routineRuns, agentWrites, companyHold, agentsPage) = (nil, [:], [:], nil, AgentsPageHold())
         agentEdits = AgentEdits()
         (foundations, foundationsHold) = (Foundations(), FoundationsHold())
+        (channelSetups, templateAssigns) = ([:], [:])
         (skillWrites, skillVersions) = ([:], [:])
         refreshed(sent: .max)
         letGoMembersRead()

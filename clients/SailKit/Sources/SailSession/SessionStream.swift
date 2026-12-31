@@ -68,6 +68,7 @@ extension SessionStore {
         readChildrenAgain()
         readArtifactsAgain()
         readFoundationsAgain()
+        readChannelSetupsAgain()
         readUnreadAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
@@ -259,6 +260,7 @@ extension SessionStore {
                 if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { routineTold(told.id) }
                 if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { agentEditTold(told.id) }
                 foundationsChanged(changed)
+                channelSetupsTold(change, changed)
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break
@@ -405,6 +407,7 @@ extension SessionStore {
         if let open = thread, open.channelID == id { letGo(thread: open.id, because: .threadGone) }
         if board?.scope == .channel(id) { letGoBoard() }
         if environment?.channel == id { letGoEnvironment() }
+        forgetSetup(of: id)
         for thread in held { forgotten[thread] = id }
     }
 

@@ -178,9 +178,10 @@ extension SessionStore {
     }
 }
 
-private extension SailError {
-    /// Whether the server answered that what was asked of is not there: for a `:done`, the item is out of the inbox already.
-    var isNotFound: Bool {
+extension SailError {
+    /// Whether the server answered that what was asked of is not there: for a `:done`, the item is out of the inbox already; for a
+    /// channel's setup, the channel is gone for the person.
+    public var isNotFound: Bool {
         if case let .refused(refusal) = self { refusal.code == .known(.notFound) } else { false }
     }
 }
