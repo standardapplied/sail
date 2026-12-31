@@ -74,7 +74,7 @@ private let bob = "fde_00000000000000000000000000000002"
         #expect(draft.step == .editing && draft.enrolls)
         _ = draft.enroll()
         let shown = draft.enrolled(.failure(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people."))))
-        #expect(shown == nil && draft.refusal == "Only an admin may manage people." && draft.name == "unauthorized-cloud")
+        #expect(shown == nil && draft.refusal == FieldProblem("Only an admin may manage people.") && draft.name == "unauthorized-cloud")
         draft.name = "other"
         #expect(draft.refusal == nil, "typing lets the refusal go")
     }

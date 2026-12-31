@@ -13,14 +13,16 @@ import Testing
 /// a field typed in as a person would with none of AppKit's own tracking, and where a view draws ink.
 @MainActor
 enum Support {
-    /// Whether `condition` holds within `seconds` of waiting, asked again after each turn of the main queue. The seconds are the
+    /// Whether `condition` holds before a wait of two bounds ends, asked again after each turn of the main queue. `seconds` is the
     /// wait's own: every suite's tests share the main actor, and a turn the main queue took longer than ``slice`` to come round to
-    /// was spent in other tests' work, so it counts as one slice. A wait that had one turn in five seconds was once judged as if it
-    /// had waited five (a sheet's close, two hops of the main queue away, read as never coming).
-    static func until(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+    /// was spent in other tests' work, so it counts as one slice, and load alone does not fail a wait. A wait that had one turn in
+    /// five seconds was once judged as if it had waited five (a sheet's close, two hops of the main queue away, read as never
+    /// coming). `ceiling` is the clock's, whoever the turns were spent on: what never comes is not waited for past it.
+    static func until(_ seconds: Double = 5, ceiling: Duration = ceiling, _ condition: () -> Bool) async -> Bool {
         var left = Duration.seconds(seconds)
+        let end = ContinuousClock.now + ceiling
         while !condition() {
-            guard left > .zero else { return false }
+            guard left > .zero, ContinuousClock.now < end else { return false }
             let began = ContinuousClock.now
             await turn()
             left -= min(ContinuousClock.now - began, slice)
@@ -30,6 +32,9 @@ enum Support {
 
     /// The most of one turn of the main queue that a wait counts as its own.
     static let slice = Duration.milliseconds(100)
+
+    /// The longest any wait lasts by the clock, far past what a loaded machine takes to give a wait its own seconds.
+    static let ceiling = Duration.seconds(60)
 
     /// Returns once every block already on the main queue has run, main actor jobs among them.
     static func turn() async {

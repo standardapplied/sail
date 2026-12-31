@@ -12,14 +12,16 @@ public struct TouchNotice<Actions: View>: View {
 
     let words: String
     let tone: Tone
+    let remedy: String?
     let detail: String?
     let close: (() -> Void)?
     let actions: Actions
     @Environment(\.look) private var look
 
-    public init(_ words: String, tone: Tone = .quiet, detail: String? = nil, close: (() -> Void)? = nil, @ViewBuilder actions: () -> Actions) {
+    public init(_ words: String, tone: Tone = .quiet, remedy: String? = nil, detail: String? = nil, close: (() -> Void)? = nil, @ViewBuilder actions: () -> Actions) {
         self.words = words
         self.tone = tone
+        self.remedy = remedy
         self.detail = detail
         self.close = close
         self.actions = actions()
@@ -29,10 +31,14 @@ public struct TouchNotice<Actions: View>: View {
         let acts = Actions.self != EmptyView.self
         HStack(alignment: .firstTextBaseline, spacing: Look.Space.xs) {
             VStack(alignment: .leading, spacing: Look.Space.xs) {
-                Text(words)
-                    .sailText(.small)
-                    .foregroundStyle(tone == .quiet ? Color(look.textSecondary) : Color(look.error))
-                    .fixedSize(horizontal: false, vertical: true)
+                if tone == .refused {
+                    TouchProblem(words, remedy: remedy)
+                } else {
+                    Text(words)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let detail {
                     Text(detail)
                         .sailText(.small.weighted(.medium))
@@ -74,8 +80,8 @@ public struct TouchNotice<Actions: View>: View {
 
 public extension TouchNotice where Actions == EmptyView {
     /// A notice with no way on but its close, where it has one.
-    init(_ words: String, tone: Tone = .quiet, detail: String? = nil, close: (() -> Void)? = nil) {
-        self.init(words, tone: tone, detail: detail, close: close) { EmptyView() }
+    init(_ words: String, tone: Tone = .quiet, remedy: String? = nil, detail: String? = nil, close: (() -> Void)? = nil) {
+        self.init(words, tone: tone, remedy: remedy, detail: detail, close: close) { EmptyView() }
     }
 }
 

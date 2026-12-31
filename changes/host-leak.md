@@ -1,0 +1,1 @@
+- **This Mac’s terminal host is not started twice.** Two panes asking at once start one, and a host that answers and leaves as Sail connects is still heard, so no second host is started beside it.

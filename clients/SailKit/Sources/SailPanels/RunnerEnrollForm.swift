@@ -54,7 +54,7 @@ public struct RunnerEnrollDraft: Equatable, Sendable {
     public var kind: CompanyRunner.Kind { didSet { if kind != oldValue { refusal = nil } } }
     public var name: String { didSet { if name != oldValue { refusal = nil } } }
     public private(set) var step = Step.editing
-    public private(set) var refusal: String?
+    public private(set) var refusal: FieldProblem?
 
     /// For one standing as `standing`: a Mac for any member who writes, a cloud server too for an admin.
     public init(standing: AgentsStanding) {
@@ -128,7 +128,7 @@ public struct RunnerEnrollDraft: Equatable, Sendable {
             name = ""
             return RunnerTokenShown(enrolled)
         case let .failure(error):
-            refusal = ConnectorWords.refusal(error)
+            refusal = FieldProblem(ConnectorWords.refusal(error), of: error)
             return nil
         }
     }

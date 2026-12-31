@@ -1,3 +1,4 @@
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -45,7 +46,7 @@ extension Kit {
     }
 
     /// What was wrong, under the field or row it is about (DESIGN-SYSTEM.md section 5, Inline error): a 12 error icon and `small`
-    /// words in the danger, the remedy under them in `ink-2`.
+    /// words in the danger, the remedy under them in `ink-2`, both wrapping in one column beside the icon.
     public struct InlineError: View {
         let words: String
         let remedy: String?
@@ -56,14 +57,23 @@ extension Kit {
             self.remedy = remedy
         }
 
+        public init(_ problem: FieldProblem) {
+            self.init(problem.said, remedy: problem.remedy)
+        }
+
         public var body: some View {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: FieldSize.gap) {
-                    Kit.Icon(.line(.error), side: FieldSize.errorMark)
-                    Text(words)
+            HStack(alignment: .top, spacing: FieldSize.gap) {
+                // As tall as one line of the words, so the mark stands beside the first however far they wrap.
+                Text(verbatim: " ")
+                    .hidden()
+                    .frame(width: FieldSize.errorMark)
+                    .overlay { Kit.Icon(.line(.error), side: FieldSize.errorMark).foregroundStyle(Color(look.error)) }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(words).foregroundStyle(Color(look.error))
+                    if let remedy { Text(remedy).foregroundStyle(Color(look.textSecondary)) }
                 }
-                .foregroundStyle(Color(look.error))
-                if let remedy { Text(remedy).foregroundStyle(Color(look.textSecondary)) }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .font(.interface(.small))
             .accessibilityElement(children: .combine)

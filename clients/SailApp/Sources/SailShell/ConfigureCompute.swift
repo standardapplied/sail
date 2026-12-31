@@ -47,7 +47,7 @@ package final class ConfigureCompute {
     /// Compute shows `opened` over its list, or its list (nil): a machine's page drawn, the enrolment's form made ready.
     func show(_ opened: ConfigureOpened?) {
         let shown: String? = if case let .row(id)? = opened { id } else { nil }
-        if shown != page { revoke.pageLeft() }
+        if shown != page { revoke.pageLeft(page) }
         page = shown
         if opened == .new { enrollment.begin() }
         redraw()

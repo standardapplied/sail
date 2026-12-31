@@ -270,7 +270,7 @@ struct SkillFormView: View {
             new ? SkillFormWords.createSkill : SkillFormWords.save, busy: editor.busy ? (new ? SkillFormWords.creating : SkillFormWords.saving) : nil,
             enabled: form.saves, cancel: FormWords.cancel, submit: editor.submit, cancelled: { configure.back() }
         )
-        let refusal = form.gone ? SkillFormWords.deletedElsewhere : form.refusal(on: nil)
+        let refusal = form.gone ? FieldProblem(SkillFormWords.deletedElsewhere) : form.refusal(on: nil)
         return FormPage(
             new ? SkillFormWords.newSkill : SkillFormWords.edit, crumb: configure.crumb, parent: new ? nil : configure.editing(form.base.name), acts: acts, refusal: refusal,
             fills: true
@@ -318,7 +318,7 @@ struct SkillFormView: View {
         case .theirs: read(form.notice?.theirs.content ?? "")
         case .raw:
             Kit.TextArea(
-                text: $editor.text, placeholder: SkillFormWords.write, helper: form.lengthSaid, error: form.refusal(on: .content) ?? form.textSaid, code: true,
+                text: $editor.text, placeholder: SkillFormWords.write, helper: form.lengthSaid, error: form.refusal(on: .content) ?? form.textSaid.map { FieldProblem($0) }, code: true,
                 fills: true, id: SkillIDs.text
             )
             .disabled(!form.may.writes)

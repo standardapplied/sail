@@ -1,3 +1,4 @@
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -12,8 +13,7 @@ extension Kit {
         @Binding var text: String
         let placeholder: String
         let helper: String?
-        let error: String?
-        let remedy: String?
+        let error: FieldProblem?
         let code: Bool
         let fills: Bool
         let id: String?
@@ -26,7 +26,7 @@ extension Kit {
         @Environment(\.drawsOffscreen) private var offscreen
 
         public init(
-            _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: String? = nil, remedy: String? = nil, code: Bool = false,
+            _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: FieldProblem? = nil, code: Bool = false,
             fills: Bool = false, id: String? = nil
         ) {
             self.label = label
@@ -34,7 +34,6 @@ extension Kit {
             self.placeholder = placeholder
             self.helper = helper
             self.error = error
-            self.remedy = remedy
             self.code = code
             self.fills = fills
             self.id = id
@@ -49,7 +48,7 @@ extension Kit {
         }
 
         public var body: some View {
-            Kit.FormField(label, helper: helper, error: error, remedy: remedy) {
+            Kit.FormField(label, helper: helper, error: error) {
                 Kit.FieldStill(text: Self.measured(text), placeholder: placeholder, font: font, lines: lines)
                     .opacity((offscreen && !fills) || text.isEmpty ? 1 : 0)
                     .accessibilityHidden(true)
@@ -78,8 +77,13 @@ extension Kit {
                 .padding(.horizontal, -FormMeasure.editorSides)
                 .focused($focused)
                 .accessibilityLabel(label ?? placeholder)
-                .accessibilityHint(error ?? helper ?? "")
+                .accessibilityHint(hint)
                 .accessibilityIdentifier(id ?? "")
+        }
+
+        /// What VoiceOver says of the text view after its name: what is wrong, the sentence then what to do, else its helper.
+        private var hint: String {
+            error?.lines.joined(separator: " ") ?? helper ?? ""
         }
 
         /// What measures the box for `text`: a line that ends in a line break counts the empty line after it, as the text view shows it.

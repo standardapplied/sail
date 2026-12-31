@@ -90,14 +90,62 @@ public struct Refusal: Codable, Equatable, Sendable {
 }
 
 /// One thing a refusal is about: a field of the request, or a fact the server names (the node a
-/// run executed on, say), and what the server says of it.
+/// run executed on, say), what the server says of it, and what to do where it knows (WIRE.md 4zzf,
+/// omitted where it does not; a blank one is none).
 public struct FieldError: Codable, Equatable, Sendable {
     public let field: String
     public let message: String
+    public let remedy: String?
 
-    public init(field: String, message: String) {
+    public init(field: String, message: String, remedy: String? = nil) {
         self.field = field
         self.message = message
+        self.remedy = remedy.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            field: try fields.decode(String.self, forKey: .field), message: try fields.decode(String.self, forKey: .message),
+            remedy: try fields.decodeIfPresent(String.self, forKey: .remedy)
+        )
+    }
+}
+
+/// What a form says where something is wrong or was refused, under a field or for the whole of it: the sentence, and what to do
+/// where there is something to do. The one value every form keeps and every surface draws, sentence first.
+public struct FieldProblem: Equatable, Sendable {
+    public let said: String
+    public let remedy: String?
+
+    public init(_ said: String, remedy: String? = nil) {
+        self.said = said
+        self.remedy = remedy
+    }
+
+    /// What the server says of one field.
+    public init(_ error: FieldError) {
+        self.init(error.message, remedy: error.remedy)
+    }
+
+    /// `said` of `error`, with the remedy of the first of its field errors that `about` takes and that has one: the fields a form
+    /// says `said` under, or, for words over the whole form, any.
+    public init(_ said: String, of error: SailError, about: (String) -> Bool = { _ in true }) {
+        let fields: [FieldError] = if case let .refused(refusal) = error { refusal.fieldErrors } else { [] }
+        self.init(said, remedy: fields.first { $0.remedy != nil && about($0.field) }?.remedy)
+    }
+
+    /// Several said as one: their sentences in order, and each remedy once; nil of none.
+    public static func joined(_ problems: [Self]) -> Self? {
+        guard !problems.isEmpty else { return nil }
+        var seen: Set<String> = []
+        let remedies = problems.compactMap(\.remedy).filter { seen.insert($0).inserted }
+        return Self(problems.map(\.said).joined(separator: " "), remedy: remedies.isEmpty ? nil : remedies.joined(separator: " "))
+    }
+
+    /// Sentence, then remedy: a line each, as it is drawn and read aloud.
+    public var lines: [String] {
+        [said] + (remedy.map { [$0] } ?? [])
     }
 }
 

@@ -244,8 +244,8 @@ struct ConnectorDesk: Transport {
         ]
     }
 
-    static func refusal(_ code: String, _ message: String, field: String? = nil) -> [String: Any] {
-        let fields: [[String: String]] = field.map { [["field": $0, "message": message]] } ?? []
+    static func refusal(_ code: String, _ message: String, field: String? = nil, remedy: String? = nil) -> [String: Any] {
+        let fields: [[String: String]] = field.map { [["field": $0, "message": message].merging(remedy.map { ["remedy": $0] } ?? [:]) { _, new in new }] } ?? []
         return ["schema_version": 1, "error": ["code": code, "message": field == nil ? message : "The connector was not saved.", "field_errors": fields] as [String: Any]]
     }
 
@@ -281,7 +281,10 @@ struct ConnectorDesk: Transport {
         guard let host = ((asked["config"] as? [String: Any])?["allowed_hosts"] as? [String])?.last else {
             return Self.answer(Self.refusal("conflict", "A connector named \(asked["name"] as? String ?? "") exists already. Choose another name."), status: 409, seq: 2)
         }
-        let refusal = Self.refusal("invalid_request", "\(host) is not a public host. Sail reaches public HTTPS hosts only.", field: "config.allowed_hosts")
+        let refusal = Self.refusal(
+            "invalid_request", "\(host) is not a public host. Sail reaches public HTTPS hosts only.", field: "config.allowed_hosts",
+            remedy: "Use bare public hostnames or *.domain patterns (for example, 'api.github.com' or '*.example.com'), without https:// or paths."
+        )
         return Self.answer(refusal, status: 422, seq: 2)
     }
 

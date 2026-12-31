@@ -91,7 +91,7 @@ import UIKit
         draft.form.typed("x")
         draft.save()
         await ConfigureTests.until(session) { draft.form.step == .editing }
-        #expect(draft.form.refusal(on: .slug) == "Skill slug 'release-checklist' already exists." && session.store.skillWrites.isEmpty)
+        #expect(draft.form.refusal(on: .slug) == FieldProblem("Skill slug 'release-checklist' already exists.", remedy: "Try 'release-checklist-2'.") && session.store.skillWrites.isEmpty)
     }
 
     @Test func theirWriteWhileThePageIsOpenIsNoticedAndUntouchedMarkdownTakesTheirs() async throws {

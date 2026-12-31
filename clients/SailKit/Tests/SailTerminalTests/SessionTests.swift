@@ -735,6 +735,25 @@ import Testing
         #expect(throws: TerminalError.otherProtocol) { try connection.admit(token: "") }
     }
 
+    /// A peer that leaves while its unix socket is still being connected leaves a socket macOS
+    /// refuses a write timeout; what it wrote is read all the same.
+    @Test func aPeerThatLeftBeforeItsSocketWasConfiguredIsStillHeard() throws {
+        var ends: [Int32] = [0, 0]
+        #if canImport(Glibc)
+        let made = socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &ends)
+        #else
+        let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &ends)
+        #endif
+        try #require(made == 0)
+        ends.forEach { Descriptors.adopt($0, as: "socketpair") }
+        let socket = Socket(descriptor: ends[0])
+        let wrote = Array("SAILPTY3".utf8).withUnsafeBytes { write(ends[1], $0.baseAddress, $0.count) }
+        try #require(wrote == 8)
+        Descriptors.close(ends[1], as: "the peer that left")
+        try socket.configure(tcp: false)
+        #expect(throws: TerminalError.otherProtocol) { try Connection(socket: socket).admit(token: "") }
+    }
+
     /// A runner whose host speaks another protocol is said as that runner being another version of
     /// Sail, at once: no wait, no retry.
     @Test func aRunnerOfAnotherProtocolEndsTheSessionAsAnotherVersion() async throws {

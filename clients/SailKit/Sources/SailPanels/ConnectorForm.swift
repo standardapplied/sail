@@ -81,9 +81,9 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The name it opened with: a preset's, where it names an API.
     private let startedName: String
     public private(set) var step = Step.editing
-    public private(set) var refusals: [Field: String] = [:]
+    public private(set) var refusals: [Field: FieldProblem] = [:]
     /// The server's words for a save that did not take, where no field is named.
-    public private(set) var refusal: String?
+    public private(set) var refusal: FieldProblem?
     /// Someone else changed what the person changed too, since the form was read: said, and a save asks before it replaces theirs.
     public private(set) var notice: String?
     /// The key a save on its way sent: one typed again meanwhile stays to be sent next.
@@ -316,16 +316,16 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     public mutating func refused(_ error: SailError) {
         step = .editing
         guard case let .refused(refusal) = error, !refusal.fieldErrors.isEmpty else {
-            self.refusal = ConnectorWords.refusal(error)
+            self.refusal = FieldProblem(ConnectorWords.refusal(error))
             return
         }
-        var placed: [Field: String] = [:]
-        var rest: [String] = []
+        var placed: [Field: FieldProblem] = [:]
+        var rest: [FieldError] = []
         for fieldError in refusal.fieldErrors {
-            if let field = Self.field(fieldError.field) { placed[field] = fieldError.message } else { rest.append(fieldError.message) }
+            if let field = Self.field(fieldError.field) { placed[field] = FieldProblem(fieldError) } else { rest.append(fieldError) }
         }
         refusals = placed
-        self.refusal = rest.isEmpty ? (placed.isEmpty ? refusal.message : nil) : rest.joined(separator: " ")
+        self.refusal = rest.isEmpty ? (placed.isEmpty ? FieldProblem(refusal.message) : nil) : FieldProblem.joined(rest.map { FieldProblem($0) })
     }
 
     /// The form's field the server's `field` names: its last part (`config.allowed_hosts` is the hosts).

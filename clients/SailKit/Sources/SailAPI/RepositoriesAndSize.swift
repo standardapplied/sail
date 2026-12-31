@@ -42,17 +42,6 @@ public struct RepositoriesAndSize: Equatable, Sendable {
         fileprivate var pathTyped = false
     }
 
-    /// The server's refusal of a field: its sentence, and what to do.
-    public struct Refused: Equatable, Sendable {
-        public let said: String
-        public let remedy: String?
-
-        public init(said: String, remedy: String?) {
-            self.said = said
-            self.remedy = remedy
-        }
-    }
-
     /// Where every repository's folder is, which its path field shows before the folder.
     public static let folder = "~/workspace/"
 
@@ -62,10 +51,10 @@ public struct RepositoriesAndSize: Equatable, Sendable {
     public private(set) var custom: [Part: String] = [.cores: "4", .memory: "8", .disk: "50"]
     /// The server's refusals of repositories' URLs and paths, by row, each said under its field until that row is edited, or any
     /// row removed.
-    public internal(set) var urlsRefused: [Int: Refused] = [:]
-    public internal(set) var pathsRefused: [Int: Refused] = [:]
+    public internal(set) var urlsRefused: [Int: FieldProblem] = [:]
+    public internal(set) var pathsRefused: [Int: FieldProblem] = [:]
     /// The server's refusals of Custom's fields, each said under its field until the size is edited.
-    public internal(set) var customRefused: [Part: Refused] = [:]
+    public internal(set) var customRefused: [Part: FieldProblem] = [:]
     /// A refusal that names no field of the sheet, said over its foot, a line each, until an edit.
     public internal(set) var refused: [String] = []
 
@@ -171,7 +160,7 @@ public struct RepositoriesAndSize: Equatable, Sendable {
     /// The server's refusal of `field`, said as `said`, under the field it names: a repository's URL or path, as
     /// `<repositories>[i].url` or `.path` names the i-th repository sent, or one of Custom's fields, as `<computer>.cpu`, `.memory`
     /// or `.disk` names it while Custom is chosen; a part not sent (nil) names none. Whether it names one.
-    mutating func refuse(_ field: String, _ said: Refused, repositories: String?, computer: String?) -> Bool {
+    mutating func refuse(_ field: String, _ said: FieldProblem, repositories: String?, computer: String?) -> Bool {
         if let repositories, field.hasPrefix(repositories + "["), let close = field.firstIndex(of: "]"), let at = Int(field[field.index(field.startIndex, offsetBy: repositories.count + 1) ..< close]),
            sent.indices.contains(at) {
             switch field[close...] {

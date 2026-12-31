@@ -41,7 +41,7 @@ struct RunnerEnrollScreen: View {
                 if draft.offered.count == 1 { PageNote(words: RunnerEnrollDraft.said(draft.kind)) }
                 PagePrimary(words: ConnectorWords.enroll, busy: draft.step == .enrolling, busyWords: ConnectorWords.enrolling, enabled: draft.enrolls, id: "enroll-enroll", action: enroll)
                     .onPage(top: Look.Space.xl)
-                if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("enroll-refused") }
+                if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("enroll-refused") }
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: draft.refusal)
@@ -137,10 +137,10 @@ struct RunnerEnrollScreen: View {
 }
 
 /// A machine's token, shown once (drawing `AgentWebhook`'s sheet, for a machine): Machine enrolled, that the token is shown once, the
-/// token in the code face in a well with Copy, the address it connects to where the server gave one, that it is a credential, what to
-/// do with it (WIRE.md 4o's words), and the ink Done. It is not swiped away: Done is the person's word that they have it. Copy is the
-/// only way to copy the token (it cannot be selected), and while Sail is not in front (the app switcher's snapshot) the token is
-/// covered.
+/// token masked (``RunnerTokenShown/masked``) in the code face in a well with Copy, which takes it whole, the address it connects to
+/// where the server gave one, that it is a credential, what to do with it (WIRE.md 4o's words), and the ink Done. It is not swiped
+/// away: Done is the person's word that they have it. Copy is the only way to copy the token (it cannot be selected), and while Sail
+/// is not in front (the app switcher's snapshot) the token is covered.
 struct RunnerTokenSheet: View {
     let token: RunnerTokenShown
     let done: () -> Void
@@ -157,8 +157,10 @@ struct RunnerTokenSheet: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Look.Space.xs)
-            well(ConnectorWords.token, token.token, secret: true, id: "enroll-token")
-            if let address = token.connectURL { well(ConnectorWords.connectAddress, address, secret: false, id: "enroll-address") }
+            tokenWell.padding(.top, Look.Space.l)
+            if let address = token.connectURL {
+                CopyWell(label: ConnectorWords.connectAddress, shown: address, value: address, secret: false, id: "enroll-address").padding(.top, Look.Space.l)
+            }
             Text(ConnectorWords.tokenIsCredential + " " + token.use)
                 .sailText(.small)
                 .foregroundStyle(Color(look.textTertiary))
@@ -176,7 +178,8 @@ struct RunnerTokenSheet: View {
         .accessibilityIdentifier("enroll-token-sheet")
     }
 
-    private func well(_ label: String, _ value: String, secret: Bool, id: String) -> some View {
-        CopyWell(label: label, shown: value, value: value, secret: secret, id: id).padding(.top, Look.Space.l)
+    /// The token's well: what it draws, and what its Copy takes.
+    var tokenWell: CopyWell {
+        CopyWell(label: ConnectorWords.token, shown: token.masked, value: token.token, secret: true, id: "enroll-token")
     }
 }

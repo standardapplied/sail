@@ -1,3 +1,4 @@
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -225,7 +226,7 @@ public struct PageSection<Content: View>: View {
 public struct PageRow<Trailing: View>: View {
     let title: String
     let detail: String?
-    let failed: String?
+    let failed: FieldProblem?
     let glyph: KitIcon?
     let address: Bool
     let warns: Bool
@@ -235,7 +236,7 @@ public struct PageRow<Trailing: View>: View {
     @Environment(\.mono) private var mono
 
     public init(
-        _ title: String, detail: String? = nil, failed: String? = nil, glyph: KitIcon? = nil, address: Bool = false, warns: Bool = false, detailTip: String? = nil,
+        _ title: String, detail: String? = nil, failed: FieldProblem? = nil, glyph: KitIcon? = nil, address: Bool = false, warns: Bool = false, detailTip: String? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title
@@ -266,7 +267,7 @@ public struct PageRow<Trailing: View>: View {
 }
 
 public extension PageRow where Trailing == EmptyView {
-    init(_ title: String, detail: String? = nil, failed: String? = nil, glyph: KitIcon? = nil) {
+    init(_ title: String, detail: String? = nil, failed: FieldProblem? = nil, glyph: KitIcon? = nil) {
         self.init(title, detail: detail, failed: failed, glyph: glyph) { EmptyView() }
     }
 }
@@ -274,13 +275,13 @@ public extension PageRow where Trailing == EmptyView {
 /// A row's frame: its icon where it has one, its words, cut at their end on one line each, and what it offers at its end, the list
 /// row's sides and least height; under its words, in the error's ink, why the last thing asked of it was refused.
 public struct PageRowFrame<Words: View, Trailing: View>: View {
-    let failed: String?
+    let failed: FieldProblem?
     let glyph: KitIcon?
     let words: Words
     let trailing: Trailing
     @Environment(\.look) private var look
 
-    public init(failed: String? = nil, glyph: KitIcon? = nil, @ViewBuilder words: () -> Words, @ViewBuilder trailing: () -> Trailing) {
+    public init(failed: FieldProblem? = nil, glyph: KitIcon? = nil, @ViewBuilder words: () -> Words, @ViewBuilder trailing: () -> Trailing) {
         self.failed = failed
         self.glyph = glyph
         self.words = words()
@@ -301,12 +302,15 @@ public struct PageRowFrame<Words: View, Trailing: View>: View {
             }
             .frame(minHeight: RowStyle.list.height)
             if let failed {
-                Text(failed)
-                    .font(.interface(.small))
-                    .foregroundStyle(Color(look.error))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, glyph == nil ? 0 : ListRowMeasure.glyph + Look.Space.m)
-                    .padding(.bottom, Look.Space.m)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(failed.said).foregroundStyle(Color(look.error))
+                    if let remedy = failed.remedy { Text(remedy).foregroundStyle(Color(look.textSecondary)) }
+                }
+                .font(.interface(.small))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .padding(.leading, glyph == nil ? 0 : ListRowMeasure.glyph + Look.Space.m)
+                .padding(.bottom, Look.Space.m)
             }
         }
         .padding(.leading, RowStyle.list.leading)
@@ -455,13 +459,13 @@ public struct FormPage<Content: View>: View {
     let crumb: Kit.PlaceLine.Crumb
     let parent: Kit.PlaceLine.Crumb?
     let acts: FormActs
-    let refusal: String?
+    let refusal: FieldProblem?
     let fills: Bool
     let content: Content
 
     /// `crumb`: the list it is a page over; `parent`: the row it edits, between the two, where it edits one.
     public init(
-        _ title: String, crumb: Kit.PlaceLine.Crumb, parent: Kit.PlaceLine.Crumb? = nil, acts: FormActs, refusal: String? = nil, fills: Bool = false,
+        _ title: String, crumb: Kit.PlaceLine.Crumb, parent: Kit.PlaceLine.Crumb? = nil, acts: FormActs, refusal: FieldProblem? = nil, fills: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -488,7 +492,7 @@ public struct FormPage<Content: View>: View {
         } content: {
             VStack(alignment: .leading, spacing: Look.Space.xl) {
                 if let refusal {
-                    Kit.Banner(.error, title: refusal) {}.accessibilityIdentifier(FormIDs.refusal)
+                    Kit.Banner(.error, title: refusal.said, sentence: refusal.remedy) {}.accessibilityIdentifier(FormIDs.refusal)
                 }
                 VStack(alignment: .leading, spacing: FormMeasure.sections) { content }
             }

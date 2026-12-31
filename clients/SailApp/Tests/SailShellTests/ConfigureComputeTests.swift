@@ -182,7 +182,7 @@ import Testing
         try await bench.answer("POST /v1/runners/enroll", "refusal-runner-enroll-not-admin")
         await form.sending?.value
         let refusal = try #require(form.draft.refusal)
-        #expect(!refusal.isEmpty && form.token == nil && form.draft.name == "eu" && !form.busy && form.leaving == .unsaved)
+        #expect(!refusal.said.isEmpty && form.token == nil && form.draft.name == "eu" && !form.busy && form.leaving == .unsaved)
         form.draft.name = "eu-2"
         #expect(form.draft.refusal == nil)
         form.discard()
@@ -300,6 +300,25 @@ import Testing
         #expect(viewer.pages.compute.machine?.revocable == false)
         viewer.pages.compute.askRevoke()
         #expect(viewer.asked.isEmpty && viewer.pages.compute.revoke.sending == nil, "who may not revoke is asked nothing")
+    }
+
+    /// While one machine's revoke is under way another's may not be asked, and the model says so.
+    @Test func aRevokeUnderWayHoldsOffEveryOtherRevoke() async throws {
+        let bench = try await Bench()
+        let compute = bench.pages.compute
+        bench.pages.show(.compute, open: .row(ConfigureTests.cloud))
+        try await bench.answer("GET /v1/runners", "runners")
+        await bench.until { compute.machine?.state == .shown }
+        compute.askRevoke()
+        let sent = try await bench.asked("DELETE /v1/runners/\(ConfigureTests.cloud)")
+        bench.pages.show(.compute, open: .row("run_00000000000070008000000000000002"))
+        #expect(compute.revoke.busy && compute.machine?.revocable == true && compute.machine?.revoking == false)
+        compute.askRevoke()
+        #expect(bench.asked.count == 1, "one at a time")
+        let revoking = try #require(compute.revoke.sending)
+        sent.answer(try Wire.answer("refusal-runner-delete-not-found", seq: 2))
+        await revoking.value
+        #expect(!compute.revoke.busy)
     }
 
     /// A form's keys, as the window gives them to Configure's host: the registry's key for a form's primary and Save press it, and

@@ -1,4 +1,5 @@
 import SailControls
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -16,7 +17,7 @@ struct TextAreaPage: View {
                 area("Focus · ink edge + 20% halo", shows: KitShows(focused: true)) { Kit.TextArea("Instructions", text: $brief) }
             }
             HStack(alignment: .top, spacing: Look.Space.xxl) {
-                area("Error · remedy under it") { Kit.TextArea("Instructions", text: $brief, error: "Instructions are at most 8,000 characters", remedy: "This is 212 over") }
+                area("Error · remedy under it") { Kit.TextArea("Instructions", text: $brief, error: FieldProblem("Instructions are at most 8,000 characters", remedy: "This is 212 over")) }
                 area("Disabled · label stays readable") { Kit.TextArea("Instructions", text: $brief, helper: "Only its owner changes them").disabled(true) }
                 area("Grows with its lines, to 12, then scrolls") { Kit.TextArea("Checklist", text: $long, code: true) }
             }
@@ -124,11 +125,11 @@ struct FormSheetPage: View {
 
     private func page(_ caption: String, acts: FormActs, refusal: String?, failed: Bool = false, short: Bool = false) -> some View {
         Specimen(caption) {
-            FormPage("New agent", crumb: Kit.PlaceLine.Crumb("Agents", identifier: "") {}, acts: acts, refusal: refusal) {
+            FormPage("New agent", crumb: Kit.PlaceLine.Crumb("Agents", identifier: "") {}, acts: acts, refusal: refusal.map { FieldProblem($0) }) {
                 Kit.FormSection("Identity") {
                     Kit.TextField("Name", text: short ? .constant("") : $name, placeholder: "Release captain")
                     if !short {
-                        Kit.TextField("Short name", text: $slug, helper: "Lowercase, no spaces", error: failed ? "Short names are lowercase with no spaces" : nil, remedy: failed ? "Try release-captain" : nil)
+                        Kit.TextField("Short name", text: $slug, helper: "Lowercase, no spaces", error: failed ? FieldProblem("Short names are lowercase with no spaces", remedy: "Try release-captain") : nil)
                         Kit.FormField("Kind", helper: "Runs sandboxes for everyone.") { Kit.Segmented("Kind", Self.kinds, chosen: $kind) }
                         Kit.FormField("Home channel") { Kit.Select("Home channel", Self.channels, chosen: $channel) }
                     }

@@ -6,6 +6,7 @@ import SailPanels
 @testable import SailPhoneSession
 @testable import SailPhoneSessionDemo
 import SailSession
+@testable import SailTouchChat
 import Testing
 
 /// A presenter that ends its page with the callback the demo's provider would send: a code for the state the page names.
@@ -95,6 +96,10 @@ private final class Provider: WebSignInPresenter {
         #expect(session.store.foundations.runners?.value?.contains { $0.name == "Studio Mac" } == true)
         let held = String(reflecting: draft).contains(shown.token) || String(reflecting: session.store.foundations).contains(shown.token)
         #expect(!held, "only the sheet holds it")
+        let well = RunnerTokenSheet(token: shown, done: {}).tokenWell
+        let drawsMasked = well.shown == shown.masked && !well.shown.contains(shown.token), copiesWhole = well.value == shown.token
+        #expect(drawsMasked, "the sheet draws the token masked")
+        #expect(copiesWhole && well.secret, "and its Copy takes it whole")
         let again = draft.enroll()
         #expect(again == nil, "no second enrolment, so no second showing")
         holds.disappear()
@@ -109,7 +114,7 @@ private final class Provider: WebSignInPresenter {
         let enroll = try #require(sent)
         let answer = try #require(await session.store.enrollRunner(enroll))
         let landed = draft.enrolled(answer)
-        #expect(landed == nil && draft.refusal == "Only an admin may manage people. Ask an admin to do it.")
+        #expect(landed == nil && draft.refusal == FieldProblem("Only an admin may manage people. Ask an admin to do it."))
     }
 
     static func until(_ session: PhoneSession, _ holds: @escaping @MainActor () -> Bool) async {

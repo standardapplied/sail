@@ -95,7 +95,7 @@ import Testing
         #expect(configure.formShown === edit && edit.form?.id == nil && edit.leaving == nil && !edit.busy && !edit.saves)
         #expect(desk.bench.pages.title(of: .agents, open: .new) == AgentFormWords.newAgent && edit.problem(.name) == nil)
         edit.submit()
-        #expect(edit.saving == nil && edit.problem(.name) == AgentFormWords.nameNeeded && edit.problem(.channel) == AgentFormWords.homeNeeded, "asked to save: what it needs is said")
+        #expect(edit.saving == nil && edit.problem(.name) == FieldProblem(AgentFormWords.nameNeeded) && edit.problem(.channel) == FieldProblem(AgentFormWords.homeNeeded), "asked to save: what it needs is said")
         desk.filled()
         #expect(edit.leaving == .unsaved && edit.saves && edit.problem(.name) == nil)
         edit.submit()
@@ -128,16 +128,16 @@ import Testing
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
         await edit.saving?.value
-        #expect(edit.problem(.name) == "Routine slug 'morning-triage' already exists." && edit.form?.refusal == nil && desk.done.isEmpty)
+        #expect(edit.problem(.name) == FieldProblem("Agent slug 'morning-triage' already exists.", remedy: "Try 'morning-triage-2'.") && edit.form?.refusal == nil && desk.done.isEmpty)
         #expect(desk.configure.opened == .new && edit.values.name == "Morning Triage" && edit.leaving == .unsaved && !edit.busy)
         edit.values.name = "Morning Triage 2"
         #expect(edit.problem(.name) == nil && edit.saves)
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await edit.saving?.value
-        #expect(edit.form?.refusal == "Only the routine owner or an admin may manage this routine." && edit.problem(.name) == nil && desk.done.isEmpty)
+        #expect(edit.form?.refusal == FieldProblem("Only the agent owner or an admin may manage this agent.") && edit.problem(.name) == nil && desk.done.isEmpty)
         edit.type(.daily, "abc")
-        #expect(edit.amount(.daily) == "abc" && edit.amountProblem(.daily) == AgentFormWords.notAnAmount && !edit.saves && edit.values.dailyBudgetCents == 0)
+        #expect(edit.amount(.daily) == "abc" && edit.amountProblem(.daily) == FieldProblem(AgentFormWords.notAnAmount) && !edit.saves && edit.values.dailyBudgetCents == 0)
         edit.submit()
         #expect(edit.saving == nil, "a budget that does not read holds the save")
         edit.type(.daily, "12.50")
@@ -289,6 +289,15 @@ import Testing
         #expect(desk.bench.lines.allSatisfy { !$0.hasPrefix("PUT") && !$0.hasPrefix("POST") && !$0.hasPrefix("DELETE") }, "nothing is sent until the form is saved")
     }
 
+    /// Back from an agent's edit is its page, whether its form is read yet or not.
+    @Test func backFromAnEditNotYetReadGoesToTheAgentsPage() async throws {
+        let desk = try await Desk()
+        desk.configure.open(.edit(Self.held))
+        #expect(desk.edit.form == nil)
+        desk.configure.back()
+        #expect(desk.configure.opened == .row(Self.held))
+    }
+
     /// The channels the agent may post in are those granted, one more chosen among the person's channels not granted yet; one
     /// taken off before it was saved just goes.
     @Test func aChannelIsGrantedFromThoseNotGrantedYet() async throws {
@@ -322,7 +331,7 @@ import Testing
         #expect(desk.answers.count == 2 && edit.saving == nil, "one at a time")
         refused.answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await edit.deleting?.value
-        #expect(edit.editor?.deleteRefusal == "Only the routine owner or an admin may manage this routine." && desk.done.isEmpty && configure.opened == .edit(Self.held))
+        #expect(edit.editor?.deleteRefusal == "Only the agent owner or an admin may manage this agent." && desk.done.isEmpty && configure.opened == .edit(Self.held))
         edit.askDelete()
         try #require(desk.answers.count == 3)
         desk.answers[2](true)

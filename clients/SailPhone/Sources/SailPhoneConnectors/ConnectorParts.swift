@@ -1,3 +1,4 @@
+import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneShell
@@ -12,7 +13,7 @@ struct FormField: View {
     let prompt: String
     var secret = false
     var mono = false
-    var refusal: String?
+    var refusal: FieldProblem?
     var id: String
     @Environment(\.look) private var look
 
@@ -33,9 +34,7 @@ struct FormField: View {
             .textInputAutocapitalization(.never)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
-            if let refusal {
-                Text(refusal).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-            }
+            if let refusal { TouchProblem(refusal.said, remedy: refusal.remedy) }
         }
         .padding(.horizontal, TouchCard.lead)
         .padding(.vertical, Look.Space.m)
@@ -47,16 +46,27 @@ struct FormField: View {
 struct PageNote: View {
     let words: String
     var error = false
+    var remedy: String?
     @Environment(\.look) private var look
 
     var body: some View {
-        Text(words)
-            .sailText(.small)
-            .foregroundStyle(error ? Color(look.error) : Color(look.textTertiary))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, TouchCard.side + TouchCard.lead)
-            .padding(.top, Look.Space.s)
+        Group {
+            if error {
+                TouchProblem(words, remedy: remedy)
+            } else {
+                Text(words).sailText(.small).foregroundStyle(Color(look.textTertiary)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, TouchCard.side + TouchCard.lead)
+        .padding(.top, Look.Space.s)
+    }
+}
+
+extension PageNote {
+    /// What was refused, over a page.
+    init(_ problem: FieldProblem) {
+        self.init(words: problem.said, error: true, remedy: problem.remedy)
     }
 }
 

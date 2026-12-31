@@ -159,19 +159,24 @@ struct RowWord: View {
 public struct PageLine: View {
     let words: String
     var error = false
+    var remedy: String?
     @Environment(\.look) private var look
 
-    public init(words: String, error: Bool = false) {
+    public init(words: String, error: Bool = false, remedy: String? = nil) {
         self.words = words
         self.error = error
+        self.remedy = remedy
     }
 
     public var body: some View {
-        Text(words)
-            .sailText(.small)
-            .foregroundStyle(error ? Color(look.error) : Color(look.textSecondary))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if error {
+                TouchProblem(words, remedy: remedy)
+            } else {
+                Text(words).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Look.Space.xl)
             .padding(.top, Look.Space.m)
     }

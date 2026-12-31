@@ -85,18 +85,17 @@ struct AgentTriggerRowView: View {
 
 /// The server's words for what it refused, each in the error ink, lined up with a card's words under it.
 struct AgentRefusals: View {
-    let lines: [String]
-    @Environment(\.look) private var look
+    let problems: [FieldProblem]
 
-    init(_ lines: [String]) {
-        self.lines = lines
+    init(_ problems: [FieldProblem]) {
+        self.problems = problems
     }
 
     var body: some View {
-        if !lines.isEmpty {
+        if !problems.isEmpty {
             VStack(alignment: .leading, spacing: TouchCard.between) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, words in
-                    Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
+                    TouchProblem(problem.said, remedy: problem.remedy)
                 }
             }
             .padding(.horizontal, TouchCard.lead)

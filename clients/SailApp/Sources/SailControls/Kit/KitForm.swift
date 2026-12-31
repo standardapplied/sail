@@ -1,24 +1,23 @@
+import SailAPI
 import SailLook
 import SwiftUI
 
 extension Kit {
     /// A form's row (DESIGN-SYSTEM.md section 5, TextField): its label above (`small` 500 `ink-2`, 6 over its control), the control, and
-    /// a helper line under it, or in its place why the server refused what it holds (12 error icon and `danger` words) with the remedy
-    /// under that in `ink-2`. Every control of a form stands in one: a text field and a text area are one themselves; a select, a
+    /// a helper line under it, or in its place what is wrong with what it holds (``FieldProblem``: 12 error icon and `danger` words, with
+    /// the remedy under them in `ink-2` where there is one). Every control of a form stands in one: a text field and a text area are one themselves; a select, a
     /// segmented value or anything else is given as `control`. Disabled, its label and helper stay readable.
     public struct FormField<Control: View>: View {
         let label: String?
         let helper: String?
-        let error: String?
-        let remedy: String?
+        let error: FieldProblem?
         let control: Control
         @Environment(\.look) private var look
 
-        public init(_ label: String? = nil, helper: String? = nil, error: String? = nil, remedy: String? = nil, @ViewBuilder control: () -> Control) {
+        public init(_ label: String? = nil, helper: String? = nil, error: FieldProblem? = nil, @ViewBuilder control: () -> Control) {
             self.label = label
             self.helper = helper
             self.error = error
-            self.remedy = remedy
             self.control = control()
         }
 
@@ -29,7 +28,7 @@ extension Kit {
                 }
                 control
                 if let error {
-                    Kit.InlineError(error, remedy: remedy)
+                    Kit.InlineError(error)
                 } else if let helper {
                     Text(helper).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).fixedSize(horizontal: false, vertical: true)
                 }

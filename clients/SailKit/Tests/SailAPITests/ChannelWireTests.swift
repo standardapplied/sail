@@ -645,7 +645,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             let said = try #require(try json(exchange.body)?["error"] as? [String: Any])
             #expect(refusal.code == .known(expected.code))
             #expect(refusal.message == said["message"] as? String)
-            let fields = (said["field_errors"] as? [[String: String]] ?? []).map { FieldError(field: $0["field"] ?? "", message: $0["message"] ?? "") }
+            let fields = (said["field_errors"] as? [[String: String]] ?? []).map { FieldError(field: $0["field"] ?? "", message: $0["message"] ?? "", remedy: $0["remedy"]) }
             #expect(refusal.fieldErrors == fields)
         }
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SailAPI
 import SailControls
 import SailKitTestSupport
@@ -6,6 +7,7 @@ import SailLook
 import SailPanels
 import SailSession
 @testable import SailShell
+import Synchronization
 import Testing
 
 /// Configure ▸ Connectors' writes on the Mac, with no window and no browser: the catalog, a connector's page with its test, its
@@ -387,17 +389,17 @@ import Testing
         form.draft?.key = Self.key
         form.submit()
         try await desk.bench.asked("POST /v1/connectors").answer(try Self.refusal(seq: 2, fields: [
-            ["field": "config.allowed_hosts", "message": "pricing.internal is not a public host."], ["field": "plan", "message": "This plan holds no more connectors."],
+            ["field": "config.allowed_hosts", "message": "pricing.internal is not a public host.", "remedy": "Use a public host."], ["field": "plan", "message": "This plan holds no more connectors."],
         ]))
         await form.sending?.value
-        #expect(form.draft?.refusals == [.hosts: "pricing.internal is not a public host."] && form.draft?.refusal == "This plan holds no more connectors.")
+        #expect(form.draft?.refusals == [.hosts: FieldProblem("pricing.internal is not a public host.", remedy: "Use a public host.")] && form.draft?.refusal == FieldProblem("This plan holds no more connectors."))
         #expect(!form.busy && form.draft?.key == Self.key && form.draft?.name == "Pricing" && desk.configure.opened == .adding("custom-http-api") && desk.went.isEmpty)
         form.draft?.hosts = "api.pricing.example"
         #expect(form.draft?.refusals.isEmpty == true)
         form.submit()
         try await desk.bench.asked("POST /v1/connectors").answer(try Self.refusal(seq: 3))
         await form.sending?.value
-        #expect(form.draft?.refusal?.isEmpty == false && form.draft?.refusals.isEmpty == true && form.leaving == .unsaved)
+        #expect(form.draft?.refusal?.said.isEmpty == false && form.draft?.refusals.isEmpty == true && form.leaving == .unsaved)
         let member = try await Desk(admin: false, member: true), own = member.connectors.form
         try await member.list()
         try await member.catalog()
@@ -639,6 +641,87 @@ import Testing
         #expect(connectors.setup?.whose == .company && connectors.setup?.plugin.id == "google-workspace", "another plugin's is its own")
     }
 
+    /// A sign-in that ends while another new connector's page shows lets go only of its own plugin's setup: the page shown keeps
+    /// its setup and whose the person chose there, and the window stays on it.
+    @Test func aSignInsEndLeavesAnotherPluginsPageAsItWas() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        try await desk.open(.adding("google-workspace"))
+        connectors.signInNew()
+        try await desk.bench.asked("POST /v1/connectors/oauth:start").answer(try Wire.answer("connector-oauth-start-native", seq: 2))
+        let turn = try #require(await desk.presenter.shown.next())
+        try await desk.open(.adding("microsoft-365"))
+        connectors.setup?.whose = .yours
+        desk.presenter.wait.ended(turn, callback: Self.callback(Self.newState), failure: nil)
+        try await desk.bench.asked("POST /v1/connectors/oauth:complete").answer(try Wire.answer("connector-oauth-complete", seq: 3))
+        await connectors.signingIn?.value
+        #expect(connectors.setup?.plugin.id == "microsoft-365" && connectors.setup?.whose == .yours, "the page shown keeps its setup and what was chosen on it")
+        #expect(desk.configure.opened == .adding("microsoft-365") && desk.went == [.row(Self.google)], "the window stays where the person is")
+    }
+
+    /// A channel chosen for a new signed-in connector is kept while the person is in it, and let go once they no longer are: the
+    /// page asks for a channel again.
+    @Test func aChosenChannelThePersonHasLeftIsLetGo() async throws {
+        let desk = try await Desk(), connectors = desk.connectors, pages = desk.bench.pages
+        try await desk.list()
+        try await desk.open(.adding("google-workspace"))
+        let held = connectors.channels()
+        let left = try #require(held.first).id
+        connectors.setup?.whose = .channel(left)
+        pages.show(nil)
+        pages.show(.connectors, open: desk.configure.opened)
+        #expect(connectors.setup?.whose == .channel(left), "still in it: kept")
+        connectors.channels = { held.filter { $0.id != left } }
+        pages.show(nil)
+        pages.show(.connectors, open: desk.configure.opened)
+        #expect(connectors.setup?.whose == .channel(nil), "left it: let go")
+    }
+
+    /// A delete refused after its page was left is said on that page when it shows again, on no other, and let go only once its
+    /// own page showed it and is left.
+    @Test func aDeleteRefusedWhileItsPageIsAwayIsSaidOnceItShowsAgain() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        connectors.askDelete()
+        let sent = try await desk.bench.asked("DELETE /v1/connectors/\(Self.stripe)")
+        let removing = try #require(connectors.remove.sending)
+        desk.configure.open(.row(Self.linear))
+        sent.answer(try Self.refusal(seq: 2))
+        await removing.value
+        #expect(connectors.refusal == nil, "said on no other page")
+        desk.configure.backToList()
+        desk.configure.open(.row(Self.stripe))
+        #expect(connectors.refusal?.isEmpty == false, "said once its page shows again")
+        desk.configure.backToList()
+        desk.configure.open(.row(Self.stripe))
+        #expect(connectors.refusal == nil, "its page showed it: left, it is let go")
+    }
+
+    /// While one connector's delete is under way another's may not be asked, the model says so and tells who reads it once it ends.
+    @Test func aDeleteUnderWayHoldsOffEveryOtherDelete() async throws {
+        let desk = try await Desk(), connectors = desk.connectors
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        #expect(!connectors.remove.busy)
+        connectors.askDelete()
+        let sent = try await desk.bench.asked("DELETE /v1/connectors/\(Self.stripe)")
+        desk.configure.open(.row(Self.linear))
+        #expect(connectors.remove.busy && !connectors.deleting, "another's page: its Delete is held off, and says nothing is being deleted")
+        connectors.askDelete()
+        #expect(desk.asked.count == 1, "one at a time")
+        let told = Mutex(false)
+        withObservationTracking {
+            _ = connectors.remove.busy
+        } onChange: {
+            told.withLock { $0 = true }
+        }
+        let removing = try #require(connectors.remove.sending)
+        sent.answer(try Self.refusal(seq: 2))
+        await removing.value
+        #expect(!connectors.remove.busy && told.withLock { $0 }, "ended: who reads it is told")
+    }
+
     /// A sign-in the provider's page refused while its own page was away is said on that page once it shows again, and let go
     /// only once it was: the person back from the browser reads why.
     @Test func aSignInRefusedWhileItsPageIsAwayIsSaidOnceItShowsAgain() async throws {
@@ -672,7 +755,7 @@ import Testing
         let first = try await desk.bench.asked("GET /v1/plugins/catalog")
         first.answer(try Wire.answer("plugins-catalog", seq: 1))
         try await desk.bench.answer("GET /v1/plugins/catalog", "plugins-catalog")
-        while let reading = connectors.readingCatalog { await reading.value }
+        #expect(await Support.until { connectors.readingCatalog == nil }, "a read of the catalog is still waiting for an answer: more were asked than one, then one more")
         #expect(desk.sent("GET /v1/plugins/catalog") == 2 && connectors.offers != nil, "shown three times while one read was out: one read, then one more")
     }
 
@@ -703,7 +786,7 @@ import Testing
         app.submit()
         try await desk.bench.asked("PUT /v1/connectors/oauth-apps/google_workspace").answer(try Self.refusal(seq: 2))
         await app.sending?.value
-        #expect(app.draft?.refusal?.isEmpty == false && app.draft?.secret == Self.secret && desk.configure.opened == .setup(.googleWorkspace) && desk.went.isEmpty)
+        #expect(app.draft?.refusal?.said.isEmpty == false && app.draft?.secret == Self.secret && desk.configure.opened == .setup(.googleWorkspace) && desk.went.isEmpty)
         app.draft?.secret = ""
         desk.confirms = false
         app.askDelete()

@@ -51,42 +51,77 @@ import Testing
             binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
             copies: folder.appending(path: "copies"), shortestLife: .zero
         )
-        try host.start(binary.path)
-        let first = try #require(host.startedPID)
-        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
-        kill(first, SIGKILL)
-        #expect(await Self.until { host.startedPID.map { $0 != first } ?? false }, "a killed host was not started again")
-        #expect(host.endedBy == nil)
-        let second = try #require(host.startedPID)
-        kill(second, SIGTERM)
-        #expect(await Self.until { host.endedBy != nil }, "a stopped host said nothing")
-        #expect(host.endedBy == LocalHost.stoppedSentence)
-        #expect(host.startedPID == nil, "a stopped host was started again")
-        #expect(kill(second, 0) == -1, "the stopped host still runs")
+        try await Self.stopping(host) {
+            try host.start(binary.path)
+            let first = try #require(host.startedPID)
+            kill(first, SIGKILL)
+            #expect(await Self.until { host.startedPID.map { $0 != first } ?? false }, "a killed host was not started again")
+            #expect(host.endedBy == nil)
+            let second = try #require(host.startedPID)
+            kill(second, SIGTERM)
+            #expect(await Self.until { host.endedBy != nil }, "a stopped host said nothing")
+            #expect(host.endedBy == LocalHost.stoppedSentence)
+            #expect(host.startedPID == nil, "a stopped host was started again")
+            #expect(kill(second, 0) == -1, "the stopped host still runs")
+        }
+    }
+
+    /// A host already started is not started over: a second would be the only one remembered, and
+    /// the first neither watched as this app's nor ever stopped by it.
+    @Test func aHostThatRunsIsNotStartedASecondTime() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-once-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let binary = folder.appending(path: "sail")
+        try "#!/bin/sh\nexec tail -f /dev/null\n".write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let host = LocalHost(
+            binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
+            copies: folder.appending(path: "copies")
+        )
+        try await Self.stopping(host) {
+            try host.start(binary.path)
+            let first = try #require(host.startedPID)
+            try host.start(binary.path)
+            #expect(host.startedPID == first, "a second host was started beside the first")
+        }
     }
 
     /// The real host stops in its own time on `SIGTERM` and then exits with status 143, which is a
-    /// stop as much as dying of the signal is: it is not started again, and its panes say so.
+    /// stop as much as dying of the signal is: it is not started again, and its panes say so. The
+    /// stand-in is one process that holds `SIGTERM` blocked until it waits for it: a shell that
+    /// traps it and kills a child it put in the background loses the signal, and leaves the child
+    /// running, when it arrives before the child has become that program.
     @Test func aHostThatExitsWith143OnSIGTERMWasStoppedAndIsNotStartedAgain() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-term-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let binary = folder.appending(path: "sail")
         let ready = folder.appending(path: "ready").path
-        try "#!/bin/sh\ntrap 'kill $!; exit 143' TERM\ntail -f /dev/null &\ntouch '\(ready)'\nwait\n".write(to: binary, atomically: true, encoding: .utf8)
+        let script = """
+        #!/usr/bin/perl
+        use POSIX;
+        $SIG{TERM} = sub { exit 143 };
+        sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGTERM)) or exit 1;
+        open(my $ready, '>', '\(ready)') or exit 1;
+        sigsuspend(POSIX::SigSet->new);
+
+        """
+        try script.write(to: binary, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
         let host = LocalHost(
             binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
             copies: folder.appending(path: "copies"), shortestLife: .zero
         )
-        try host.start(binary.path)
-        let pid = try #require(host.startedPID)
-        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
-        #expect(await Self.until { FileManager.default.fileExists(atPath: ready) }, "the host never set its trap")
-        kill(pid, SIGTERM)
-        #expect(await Self.until { host.endedBy != nil }, "a host that exited with 143 said nothing")
-        #expect(host.endedBy == LocalHost.stoppedSentence)
-        #expect(host.startedPID == nil, "a stopped host was started again")
+        try await Self.stopping(host) {
+            try host.start(binary.path)
+            let pid = try #require(host.startedPID)
+            #expect(await Self.until { FileManager.default.fileExists(atPath: ready) }, "the host never set its handler")
+            kill(pid, SIGTERM)
+            #expect(await Self.until { host.endedBy != nil }, "a host that exited with 143 said nothing")
+            #expect(host.endedBy == LocalHost.stoppedSentence)
+            #expect(host.startedPID == nil, "a stopped host was started again")
+        }
         #expect(LocalHost.stoppedByTerm(143 << 8) && LocalHost.stoppedByTerm(SIGTERM))
         #expect(!LocalHost.stoppedByTerm(0) && !LocalHost.stoppedByTerm(1 << 8) && !LocalHost.stoppedByTerm(SIGKILL))
     }
@@ -105,11 +140,12 @@ import Testing
             binary: binary.path, address: try HostAddress.local(home: folder.path), log: folder.appending(path: "host.log").path,
             copies: folder.appending(path: "copies"), shortestLife: .zero
         )
-        try host.start(binary.path)
-        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
-        #expect(await Self.until { host.startedPID == nil }, "a host that exited with status 0 was started again")
-        #expect(FileManager.default.fileExists(atPath: ran))
-        #expect(host.endedBy == nil)
+        try await Self.stopping(host) {
+            try host.start(binary.path)
+            #expect(await Self.until { host.startedPID == nil }, "a host that exited with status 0 was started again")
+            #expect(FileManager.default.fileExists(atPath: ran))
+            #expect(host.endedBy == nil)
+        }
     }
 
     /// R2-M1: a host that comes to serve while this build's own is starting, from another
@@ -126,20 +162,38 @@ import Testing
             binary: binary.path, address: .unix(path: path), log: folder.appending(path: "host.log").path,
             copies: folder.appending(path: "copies"), shortestLife: .seconds(60)
         )
-        defer { if let pid = host.startedPID { kill(pid, SIGTERM) } }
-        let serving = Task { () -> ShellError? in
-            do throws(ShellError) {
-                try await host.ensureServing()
-                return nil
-            } catch {
-                return error
+        try await Self.stopping(host) {
+            let serving = Task { () -> ShellError? in
+                do throws(ShellError) {
+                    try await host.ensureServing()
+                    return nil
+                } catch {
+                    return error
+                }
             }
+            #expect(await Self.until { host.startedPID != nil }, "this build's host was not started")
+            let stop = try Self.answeringHost(at: path)
+            defer { stop() }
+            #expect(await serving.value == .host(LocalHost.startedElsewhere))
+            #expect(host.startedPID != nil, "nothing is ended: this build's own host still runs")
         }
-        #expect(await Self.until { host.startedPID != nil }, "this build's host was not started")
-        let stop = try Self.answeringHost(at: path)
-        defer { stop() }
-        #expect(await serving.value == .host(LocalHost.startedElsewhere))
-        #expect(host.startedPID != nil, "nothing is ended: this build's own host still runs")
+    }
+
+    /// Runs `body`, then stops whatever `host` still runs and waits until it has exited and been
+    /// collected, however `body` ended.
+    static func stopping(_ host: LocalHost, after body: () async throws -> Void) async throws {
+        let outcome: Result<Void, any Error>
+        do {
+            try await body()
+            outcome = .success(())
+        } catch {
+            outcome = .failure(error)
+        }
+        if let pid = host.startedPID {
+            kill(pid, SIGTERM)
+            #expect(await until { kill(pid, 0) == -1 }, "the stand-in host outlived its test")
+        }
+        try outcome.get()
     }
 
     /// A host in this process at `path` that admits any client and lists no session, as another

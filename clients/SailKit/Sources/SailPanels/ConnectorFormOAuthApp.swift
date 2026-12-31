@@ -23,7 +23,7 @@ public struct OAuthAppDraft: Equatable, Sendable, CustomStringConvertible, Custo
     public var secret: String { didSet { if secret != oldValue { refusal = nil } } }
     public var redirect: String { didSet { if redirect != oldValue { refusal = nil } } }
     public private(set) var step = Step.reading
-    public private(set) var refusal: String?
+    public private(set) var refusal: FieldProblem?
     /// The apps could not be read: why, in the server's words.
     public private(set) var unread: String?
 
@@ -150,6 +150,6 @@ public struct OAuthAppDraft: Equatable, Sendable, CustomStringConvertible, Custo
 
     private mutating func failed(_ error: SailError) {
         step = .editing
-        refusal = ConnectorWords.refusal(error)
+        refusal = FieldProblem(ConnectorWords.refusal(error), of: error)
     }
 }

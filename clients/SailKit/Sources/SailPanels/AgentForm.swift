@@ -19,7 +19,7 @@ public struct AgentTriggerRow: Identifiable, Equatable, Sendable {
     public internal(set) var deleting = false
     public internal(set) var nextRunAt: Date?
     public internal(set) var busy = false
-    public internal(set) var refusal: String?
+    public internal(set) var refusal: FieldProblem?
     /// Its create was sent and its answer never came: it may be on the server. It is not sent again until the agent is read again,
     /// which either finds it (it is taken as made) or does not (it is sent with the next save).
     public internal(set) var unconfirmed = false
@@ -41,7 +41,7 @@ public struct AgentGrantRow: Identifiable, Equatable, Sendable {
     public internal(set) var channelName: String?
     public internal(set) var wanted: Bool
     public internal(set) var busy = false
-    public internal(set) var refusal: String?
+    public internal(set) var refusal: FieldProblem?
 
     public var id: String {
         action.rawValue + ":" + channelID
@@ -107,8 +107,8 @@ public struct AgentForm: Equatable, Sendable {
     public private(set) var saving = false
     public private(set) var routineBusy = false
     /// The server's refusal of the routine's write, on the field it is about, or said for the page where it is about none.
-    public private(set) var refusals: [AgentField: String] = [:]
-    public private(set) var refusal: String?
+    public private(set) var refusals: [AgentField: FieldProblem] = [:]
+    public private(set) var refusal: FieldProblem?
     /// Another person's change read while the page was open: what is said, until the person saves or lets it go.
     public private(set) var notice: String?
     /// The person may change this agent: a new one where they write; else its owner or an admin who writes (WIRE.md 4p).
@@ -433,28 +433,33 @@ extension AgentForm {
     public mutating func refused(_ ask: AgentAsk, _ error: SailError) {
         mark(ask, busy: false)
         let words = Self.words(error)
+        // Over the whole page or a row, what any field error says to do; under a field, what the ones it says say.
+        let whole = FieldProblem(words, of: error)
+        func under(_ field: AgentField) -> FieldProblem {
+            FieldProblem(words, of: error) { Self.wired[$0] == field }
+        }
         switch ask {
         case let .create(fields):
             halted = true
             if !error.tookNothing {
                 createUnconfirmed = fields.slug
-                refusal = AgentFormWords.createNotKnown
+                refusal = FieldProblem(AgentFormWords.createNotKnown)
             } else if let field = Self.field(of: error, creating: true) {
-                refusals[field] = words
+                refusals[field] = under(field)
             } else {
-                refusal = words
+                refusal = whole
             }
         case .change:
             halted = true
-            if let field = Self.field(of: error, creating: false) { refusals[field] = words } else { refusal = words }
+            if let field = Self.field(of: error, creating: false) { refusals[field] = under(field) } else { refusal = whole }
         case let .addTrigger(row, _, _):
             guard let index = triggers.firstIndex(where: { $0.id == row }) else { return }
             triggers[index].unconfirmed = !error.tookNothing
-            triggers[index].refusal = error.tookNothing ? words : nil
+            triggers[index].refusal = error.tookNothing ? whole : nil
         case let .changeTrigger(row, _, _, _), let .deleteTrigger(row, _, _):
-            if let index = triggers.firstIndex(where: { $0.id == row }) { triggers[index].refusal = words }
+            if let index = triggers.firstIndex(where: { $0.id == row }) { triggers[index].refusal = whole }
         case let .grant(row, _, _, _), let .revoke(row, _, _):
-            if let index = grants.firstIndex(where: { $0.id == row }) { grants[index].refusal = words }
+            if let index = grants.firstIndex(where: { $0.id == row }) { grants[index].refusal = whole }
         }
     }
 
