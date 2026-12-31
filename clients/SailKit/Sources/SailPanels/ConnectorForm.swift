@@ -40,6 +40,18 @@ public enum ConnectorWhose: Equatable, Hashable, Sendable {
     }
 }
 
+/// Someone else's write of the connector the person has open, over what they typed or a save refused for it (WIRE.md 4zze AG10): who
+/// wrote it, by name where the server gives one, and when, which tells one write from the next.
+public struct ConnectorNotice: Equatable, Sendable {
+    public let who: String?
+    public let at: Date?
+
+    /// "Ada Lovelace changed this connector."
+    public var words: String {
+        ConnectorWords.changedBy(who)
+    }
+}
+
 /// The form of an HTTP API or a custom MCP server's connector (WIRE.md 4y, 4x), made new from a preset of the catalog or edited: its
 /// name (its slug made from the name, once, when it is made: the wire never changes a slug), whose it is (made new only), its recorded
 /// `config` (an HTTP API's hosts, header and scheme; an MCP server's address) and its key, which is write-only: an edit says one is
@@ -86,9 +98,11 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     public private(set) var refusal: FieldProblem?
     /// Someone else wrote the connector while the person holds something not saved, or a save was refused for their write: said, and
     /// a save asks before it goes over theirs.
-    public private(set) var notice: String?
-    /// Who the last refused save says wrote the connector.
+    public private(set) var notice: ConnectorNotice?
+    /// Who the last refused save says wrote the connector, and when.
     private var movedBy: RowMoved?
+    /// The connector read while a save was on its way: heard once the save is answered, which may be what it shows.
+    private var waiting: Connector?
     /// The key a save on its way sent: one typed again meanwhile stays to be sent next.
     private var sentKey: String?
 
@@ -247,24 +261,35 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         editing?.credentialKeys.first ?? "token"
     }
 
-    /// A save asked: what it sends, or nil where none may be (or where someone else's change is said and the person has not chosen
-    /// to replace it). A new connector sends its whole form; an edit only what changed.
-    public mutating func save(replacing: Bool = false) -> Write? {
-        guard saves, notice == nil || replacing else { return nil }
+    /// The write a refused save told of is not read yet: what the form holds is the connector before it.
+    private var behind: Bool {
+        guard let told = movedBy?.updatedAt, let held = editing?.updatedAt else { return false }
+        return held < told
+    }
+
+    /// Whether Use theirs may be pressed: theirs is said and read, and no save is on its way.
+    public var usesTheirs: Bool {
+        notice != nil && step == .editing && !behind
+    }
+
+    /// A save asked: what it sends, or nil where none may be, or where someone else's change is said and `replaced`, the one the
+    /// person chose to replace, is not it. A new connector sends its whole form; an edit only what changed, over the latest write the
+    /// form was told of. A key typed goes with the address it was typed under where theirs is not read yet, never to one unseen.
+    public mutating func save(replacing replaced: ConnectorNotice? = nil) -> Write? {
+        guard saves, notice == replaced else { return nil }
         refusal = nil
         refusals = [:]
         step = .saving
         let credentials = typedKey.isEmpty ? nil : [credentialKey: typedKey]
         sentKey = key
-        notice = nil
         guard let editing else {
             let channel: String? = if case let .channel(id) = whose { id } else { nil }
             let create = ConnectorCreate(channel: channel, slug: slug, name: trimmedName, provider: provider, config: config, credentials: credentials)
             return .create(create, personal: whose.personal)
         }
-        var change = ConnectorChange(expectedUpdatedAt: editing.updatedAt)
+        var change = ConnectorChange(expectedUpdatedAt: [editing.updatedAt, movedBy?.updatedAt].compactMap(\.self).max())
         if trimmedName != editing.name { change.name = trimmedName }
-        if config != editing.config { change.config = config }
+        if config != editing.config || (behind && credentials != nil) { change.config = config }
         change.credentials = credentials
         return .change(editing.id, change, personal: editing.personal)
     }
@@ -272,22 +297,27 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The save could not be sent (the session ended, or another write of it is on its way): back to editing, nothing said.
     public mutating func unsent() {
         step = .editing
+        hearWaiting()
     }
 
-    /// The save took.
-    public mutating func saved() {
+    /// The save took: an edit's form is of `connector`, as the server answered it, from here on.
+    public mutating func saved(_ connector: Connector) {
         step = .editing
         if key == sentKey { key = "" }
-        sentKey = nil
+        (sentKey, notice, movedBy, waiting) = (nil, nil, nil, nil)
+        guard editing != nil else { return }
+        editing = connector
+        base = connector.config
     }
 
     /// The connector as the store holds it now. What the person did not change takes the new values. Where someone wrote it since the
     /// form was read (its `updated_at` moved) and the person holds anything not saved, a key typed too, the notice says who, and a
     /// save asks before it goes over their write: what changed may be a key, which no read says, or where the typed key would be sent.
     /// A save goes over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone unseen. The tools a test found are the server's, never the person's change or anyone's. A copy written before the one held (an
-    /// earlier read landing late) is ignored.
+    /// earlier read landing late) is ignored; one read while a save is on its way waits for the save's answer.
     public mutating func arrived(_ fresh: Connector) {
         guard let held = editing, fresh.id == held.id, fresh != held, !fresh.written(before: held) else { return }
+        guard step == .editing else { return waiting = fresh }
         let mineName = trimmedName != held.name, mineConfig = config.settings != held.config.settings
         editing = fresh
         base = fresh.config
@@ -296,13 +326,24 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         if !changed {
             notice = nil
         } else if fresh.updatedAt != held.updatedAt {
-            notice = ConnectorWords.changedBy(movedBy.flatMap { $0.updatedBy == fresh.updatedBy ? $0.updatedByName : nil } ?? fresh.updatedBy)
+            notice = notice(by: fresh.updatedBy, at: fresh.updatedAt)
         }
     }
 
-    /// The person let their changes go for the connector as last read; one read newer after this is taken whole.
+    private mutating func hearWaiting() {
+        guard let fresh = waiting else { return }
+        waiting = nil
+        arrived(fresh)
+    }
+
+    /// A write by `by` at `at`, whoever made it named as the last refusal named them.
+    private func notice(by: String?, at: Date?) -> ConnectorNotice {
+        ConnectorNotice(who: movedBy.flatMap { $0.updatedBy == by ? $0.updatedByName : nil } ?? by, at: at)
+    }
+
+    /// The person let their changes go for the connector as last read (``usesTheirs``); one read newer after this is taken whole.
     public mutating func useTheirs() {
-        guard let editing else { return }
+        guard let editing, usesTheirs else { return }
         name = editing.name
         fill(from: editing.config)
         key = ""
@@ -331,13 +372,14 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         Mirror(self, children: ["provider": provider, "slug": slug, "step": step], displayStyle: .struct)
     }
 
-    /// The save was refused: where someone else wrote the connector since, said in the notice; else on the field it names where the server names one this form shows, else under the form; the typed key
-    /// stays, to be sent again.
+    /// The save was refused: where someone else wrote the connector since, said in the notice; else on the field it names where the
+    /// server names one this form shows, else under the form; the typed key stays, to be sent again.
     public mutating func refused(_ error: SailError) {
         step = .editing
+        if let moved = error.moved { movedBy = moved }
+        hearWaiting()
         if let moved = error.moved {
-            movedBy = moved
-            notice = ConnectorWords.changedBy(moved.updatedByName)
+            if changed, notice == nil || behind { notice = notice(by: moved.updatedBy, at: moved.updatedAt) }
             return
         }
         guard case let .refused(refusal) = error, !refusal.fieldErrors.isEmpty else {

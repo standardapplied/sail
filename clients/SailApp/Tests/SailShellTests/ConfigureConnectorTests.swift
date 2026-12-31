@@ -58,7 +58,9 @@ import Testing
         let configure = ConfigureModel(defaults: Support.defaults())
         let presenter = Presenter()
         var asked: [ConfigureAsk] = []
-        var confirms = true
+        /// What a question is answered at once; nil, it is held for the test to answer.
+        var confirms: Bool? = true
+        var answers: [@MainActor (Bool) -> Void] = []
         var went: [ConfigureOpened?] = []
         private var rereads = 0
 
@@ -75,7 +77,7 @@ import Testing
             let asks: @MainActor (ConfigureAsk, @escaping @MainActor (Bool) -> Void) -> Bool = { [weak self] ask, answer in
                 guard let self else { return false }
                 asked.append(ask)
-                answer(confirms)
+                if let confirms { answer(confirms) } else { answers.append(answer) }
                 return true
             }
             configure.asks.shows = asks
@@ -119,6 +121,17 @@ import Testing
             bench.clock.advance(by: SessionStore.agentsFloor)
             try await lists(change, own: name)
             await bench.until { self.bench.store.foundations.personalConnectors?.value?.first?.name == name }
+        }
+
+        /// The lists read again as a save refused for someone else's write has them, no closer than the floor, and both answered.
+        func rereadAfterRefusal(_ change: @escaping (inout [[String: Any]]) -> Void) async throws {
+            var waited = 0
+            while waited < 2, let length = await bench.clock.sleeps.next() {
+                if length == SessionStore.agentsFloor { waited += 1 }
+            }
+            bench.clock.advance(by: SessionStore.agentsFloor)
+            rereads += 1
+            try await lists(change)
         }
 
         /// The catalog opened from the list and read.
@@ -446,7 +459,7 @@ import Testing
             }
         }
         await desk.bench.until { form.draft?.name == "Stripe (EU)" }
-        #expect(form.draft?.notice == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
+        #expect(form.draft?.notice?.words == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
         try await desk.reread { list in
             Self.change(&list, Self.stripe) { row in
                 row["name"] = "Stripe (EU)"
@@ -456,7 +469,7 @@ import Testing
             }
         }
         await desk.bench.until { form.draft?.editing?.config.allowedHosts?.count == 2 }
-        #expect(form.draft?.notice == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com")
+        #expect(form.draft?.notice?.words == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com")
         desk.confirms = false
         form.submit()
         #expect(desk.asked == [ConfigureAsk(title: ConnectorWords.replaceAsk, body: "bob changed this connector. " + ConnectorWords.replaceSaid, confirm: ConnectorWords.replace, weight: .discards)])
@@ -481,13 +494,60 @@ import Testing
         #expect(try Self.body(sent)["expected_updated_at"] != nil)
         sent.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
         await form.sending?.value
-        #expect(form.draft?.notice == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
+        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
+        try await desk.rereadAfterRefusal { list in
+            Self.change(&list, Self.stripe) { row in row.merge(["name": "Theirs", "updated_by": "ada", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 } }
+        }
+        await desk.bench.until { form.draft?.usesTheirs == true }
+        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine")
         desk.confirms = false
         form.askUseTheirs()
         #expect(desk.asked.map(\.body) == [ConnectorWords.useTheirsNote] && form.draft?.name == "Mine")
         desk.confirms = true
         form.askUseTheirs()
-        #expect(form.draft?.name == "Company Stripe" && form.draft?.notice == nil && form.leaving == nil)
+        #expect(form.draft?.name == "Theirs" && form.draft?.notice == nil && form.leaving == nil)
+    }
+
+    /// One press after a refusal is enough: confirmed before their copy is read, Replace goes over the write the refusal told of.
+    /// Until it is read there is nothing of theirs to use.
+    @Test func replaceRightAfterARefusalGoesOverTheWriteItToldOf() async throws {
+        let desk = try await Desk(), form = desk.connectors.form, line = "PUT /v1/connectors/\(Self.stripe)"
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        form.submit()
+        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        await form.sending?.value
+        form.askUseTheirs()
+        #expect(desk.asked.isEmpty && form.draft?.name == "Mine", "the copy held is not theirs")
+        form.submit()
+        let sent = try await desk.bench.asked(line)
+        #expect(try Self.body(sent)["expected_updated_at"] as? String == "2026-11-12T10:00:00.001Z" && desk.asked.count == 1)
+    }
+
+    /// Replace says yes to the change it named: where another person's was read while it was asked, theirs is asked about in turn.
+    @Test func replaceIsAskedAgainWhereAnotherPersonsChangeWasReadMeanwhile() async throws {
+        let desk = try await Desk(), form = desk.connectors.form, line = "PUT /v1/connectors/\(Self.stripe)"
+        func changed(by: String, at: String) async throws {
+            try await desk.reread { list in
+                Self.change(&list, Self.stripe) { row in row.merge(["name": "By " + by, "updated_by": by, "updated_at": at]) { $1 } }
+            }
+        }
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        try await changed(by: "grace", at: "2026-11-13T09:00:00.656Z")
+        await desk.bench.until { form.draft?.notice != nil }
+        desk.confirms = nil
+        form.submit()
+        try await changed(by: "bob", at: "2026-11-14T09:00:00.656Z")
+        try #require(desk.answers.count == 1)
+        desk.answers[0](true)
+        #expect(desk.sent(line) == 0 && desk.asked.map(\.body).map { $0.prefix(5) } == ["grace", "bob c"], "their change moved: asked again")
+        try #require(desk.answers.count == 2)
+        desk.answers[1](true)
+        let sent = try await desk.bench.asked(line)
+        #expect(try Self.body(sent)["expected_updated_at"] as? String == "2026-11-14T09:00:00.656Z")
     }
 
     /// A connector deleted by someone else while its form is open says it is gone, and its form offers nothing to save.
