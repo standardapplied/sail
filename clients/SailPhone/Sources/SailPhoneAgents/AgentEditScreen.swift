@@ -51,10 +51,11 @@ struct AgentEditScreen: View {
     @Environment(\.toasts) private var toasts
     @Environment(\.dismiss) private var dismiss
 
-    init(session: PhoneSession, agent: String?, reading: AgentsReading, launch: AgentFormLaunch) {
+    /// `home` is the channel a new agent starts at home in.
+    init(session: PhoneSession, agent: String?, home: String? = nil, reading: AgentsReading, launch: AgentFormLaunch) {
         let shown = launch.hidesAddress ? AgentsReading(standing: reading.standing, refresh: reading.refresh, server: { nil }) : reading
-        _held = State(initialValue: HeldAgentEdit { AgentEditFeed(session: session, agent: agent, reading: shown) })
-        page = .agentEdit(agent)
+        _held = State(initialValue: HeldAgentEdit { AgentEditFeed(session: session, agent: agent, home: home, reading: shown) })
+        page = home.map { .newAgent(channel: $0) } ?? .agentEdit(agent)
         self.launch = launch
     }
 

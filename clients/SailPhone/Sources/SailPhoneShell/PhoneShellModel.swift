@@ -229,10 +229,10 @@ public final class PhoneShellModel {
         case .home, .inbox, .terminals, .search(channel: nil):
             // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
             if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
-        case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure, .environment: show(.home, over: [destination])
+        case .channel, .thread, .subthread, .newThread, .search, .working, .artifacts, .artifact, .agents, .agent, .configure, .channelSetup, .environment: show(.home, over: [destination])
         case .sandbox, .threadFiles, .threadFile: show(.home, over: [destination])
         case .kept, .threadDiff, .keptChanges: show(.home, over: [destination])
-        case .agentEdit: show(.home, over: [destination])
+        case .agentEdit, .newAgent: show(.home, over: [destination])
         case .knowledge: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
@@ -447,7 +447,8 @@ public final class PhoneShellModel {
     private func exists(_ destination: PhoneDestination) -> Bool {
         guard let me else { return false }
         switch destination {
-        case let .channel(id), let .newThread(channel: id?), let .search(channel: id?), let .environment(id): return me.channels.contains { $0.id == id }
+        case let .channel(id), let .newThread(channel: id?), let .search(channel: id?), let .channelSetup(id), let .environment(id),
+             let .newAgent(channel: id): return me.channels.contains { $0.id == id }
         default: return true
         }
     }

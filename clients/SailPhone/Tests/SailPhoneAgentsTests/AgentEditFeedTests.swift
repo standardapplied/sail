@@ -34,6 +34,13 @@ import Testing
         #expect(session.store.heldAgent(DemoAgentWrites.deal) == nil, "gone, it lets go of what it held")
     }
 
+    @Test func aNewAgentOfAChannelStartsAtHomeThereWithNothingToDiscard() async {
+        let session = await started()
+        let feed = AgentEditFeed(session: session, agent: nil, home: DemoCompany.recordedChannel, reading: reading)
+        feed.start()
+        #expect(feed.editor.form?.values.channelID == DemoCompany.recordedChannel && feed.editor.form?.changed == false)
+    }
+
     @Test func aNewAgentFilledByTheLaunchIsSavedAndItsWebhookShownOnce() async {
         let session = await started()
         let feed = AgentEditFeed(session: session, agent: nil, reading: reading)

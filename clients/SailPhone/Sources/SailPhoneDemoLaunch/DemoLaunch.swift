@@ -131,6 +131,12 @@ import SailTouchChat
 ///                                 never answered (default full)
 ///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
+///     -place setup                the first channel's Channel setup over its page
+///     -fake-setup full|template|empty|loading|failed   what every channel is set up with: template, agents, skills and connectors;
+///                                 its template alone; nothing, to one who may only read; never answered; refused (``DemoChannelSetup``)
+///     -setup-write ok|hangs|refused   how a template's assignment and a skill's attach and detach answer on it
+///     -setup-pick template|skill  the page opens with that pick up; -setup-assign SLUG it assigns that template as it opens;
+///                                 -setup-scrolled it starts at its end
 ///     -fake-spend capped|open     the person's server spent $41.80 today, of a $120.00 cap or with none; with neither (or any
 ///                                 other word), the day's spend as the server recorded it
 ///     -configure-find TEXT        Skills opens with TEXT in its find field
@@ -297,6 +303,9 @@ public struct DemoLaunch: Equatable, Sendable {
     public var foundations = DemoFoundations.Mode.full
     public var environments = DemoFoundations.Environment.current
     public var spend = DemoFoundations.Spend.recorded
+    /// `-fake-setup`, `-setup-write`: what a channel is set up with, and how its writes answer.
+    public var setup = DemoChannelSetup.Mode.full
+    public var setupWrite = DemoChannelSetup.Write.ok
     /// `-fake-personal-skills none`: the person has no skills of their own.
     public var personalSkills = true
     /// `-skill-save`, `-skill-theirs`: how a skill's save answers, and whether Ada changes one while its page is open.
@@ -439,6 +448,11 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-environment": environments = arguments.next().flatMap(DemoFoundations.Environment.init(rawValue:)) ?? .current
             case "-fake-spend": spend = arguments.next().flatMap(DemoFoundations.Spend.init(rawValue:)) ?? .recorded
             case "-fake-personal-skills": personalSkills = arguments.next() != "none"
+            case "-fake-setup": setup = arguments.next().flatMap(DemoChannelSetup.Mode.init(rawValue:)) ?? .full
+            case "-setup-write": setupWrite = arguments.next().flatMap(DemoChannelSetup.Write.init(rawValue:)) ?? .ok
+            case "-setup-pick": app.configure.setup.picks = arguments.next()
+            case "-setup-assign": app.configure.setup.assigns = arguments.next()
+            case "-setup-scrolled": app.configure.setup.scrolled = true
             case "-configure-find": app.configure.finding = arguments.next()
             case "-configure-pause-all": app.configure.pausesAll = true
             case "-skill-save": skillSave = arguments.next().flatMap(DemoSkills.Save.init(rawValue:)) ?? .ok
@@ -625,6 +639,7 @@ public struct DemoLaunch: Equatable, Sendable {
         case _ where name == "configure" || name.hasPrefix("configure:"): configure(String(name.dropFirst("configure".count)))
         case _ where name.hasPrefix("knowledge"): knowledge(name)
         case "environment": .over(.channel(DemoCompany.recordedChannel), .environment(DemoCompany.recordedChannel))
+        case "setup": .over(.channel(DemoCompany.recordedChannel), .channelSetup(DemoCompany.recordedChannel))
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
@@ -799,6 +814,7 @@ public struct DemoLaunch: Equatable, Sendable {
         scripts.append(DemoComputer(mode: sandbox, kept: kept, restore: restore, changes: changes))
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
         scripts.insert(DemoAgentWrites(mode: agentWrites), at: 0)
+        scripts.insert(DemoChannelSetup(mode: setup, write: setupWrite), at: 0)
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

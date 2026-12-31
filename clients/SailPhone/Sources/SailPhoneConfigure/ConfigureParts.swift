@@ -17,12 +17,13 @@ enum ConfigureMeasure {
     static let meter = MeterMeasure.height
 }
 
-/// A row of Configure: its glyph in a tile's square (a symbol or a state), its name over its one line, and at its end the quiet word
+/// A row of Configure: its glyph in a tile's square (a symbol or a state), its name over its one line (or, on a channel's Setup, a
+/// line for each thing it says of itself, which may wrap once), and at its end the quiet word
 /// or count and a chevron where it opens a page; the whole row the target, one element to VoiceOver, a button where it opens. A row
 /// that needs the person (`needsYou`) says Needs you in flare in place of its note.
 struct ConfigureRow<Lead: View>: View {
     let title: String
-    let detail: String?
+    let lines: [String]
     let note: String?
     let needsYou: Bool
     let opens: Bool
@@ -31,8 +32,12 @@ struct ConfigureRow<Lead: View>: View {
     @Environment(\.look) private var look
 
     init(title: String, detail: String? = nil, note: String? = nil, needsYou: Bool = false, opens: Bool, open: @escaping () -> Void = {}, @ViewBuilder lead: () -> Lead) {
+        self.init(title: title, lines: [detail].compactMap(\.self), note: note, needsYou: needsYou, opens: opens, open: open, lead: lead)
+    }
+
+    init(title: String, lines: [String], note: String? = nil, needsYou: Bool = false, opens: Bool, open: @escaping () -> Void = {}, @ViewBuilder lead: () -> Lead) {
         self.title = title
-        self.detail = detail
+        self.lines = lines
         self.note = note
         self.needsYou = needsYou
         self.opens = opens
@@ -45,7 +50,9 @@ struct ConfigureRow<Lead: View>: View {
             lead.frame(width: ConfigureMeasure.tile, height: ConfigureMeasure.tile)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).sailText(.label.weighted(.medium)).foregroundStyle(Color(look.text)).lineLimit(2)
-                if let detail { Text(detail).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(1) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line).sailText(.small).foregroundStyle(Color(look.textSecondary)).lineLimit(lines.count == 1 ? 1 : 2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if needsYou {
@@ -67,7 +74,7 @@ struct ConfigureRow<Lead: View>: View {
         .rowPress(opens: opens)
         .onTapGesture { if opens { open() } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, detail, note].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel(([title] + lines + [note].compactMap(\.self)).joined(separator: ", "))
         .accessibilityAddTraits(opens ? .isButton : [])
         .accessibilityAction { if opens { open() } }
     }
@@ -83,6 +90,21 @@ struct ConfigureSymbol: View {
             .sailSymbol(.l)
             .symbolInk(symbol, Color(look.textSecondary))
             .accessibilityHidden(true)
+    }
+}
+
+/// A quiet line a page says of what it holds, at its rows' inset.
+struct ConfigureQuiet: View {
+    let words: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Text(words)
+            .sailText(.small)
+            .foregroundStyle(Color(look.textTertiary))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, ConfigureMeasure.inset)
+            .padding(.vertical, Look.Space.xs)
     }
 }
 

@@ -16,9 +16,9 @@ final class AgentEditFeed {
 
     static let kinds: SessionStore.Changed = [.routines, .agents, .me]
 
-    init(session: PhoneSession, agent: String?, reading: AgentsReading) {
+    init(session: PhoneSession, agent: String?, home: String? = nil, reading: AgentsReading) {
         self.session = session
-        editor = AgentEditor(store: session.store, agent: agent, standing: reading.standing, server: reading.server)
+        editor = AgentEditor(store: session.store, agent: agent, home: home, standing: reading.standing, server: reading.server)
     }
 
     func start() {
