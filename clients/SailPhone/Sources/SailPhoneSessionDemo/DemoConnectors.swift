@@ -143,6 +143,11 @@ public struct DemoConnectors: DemoScript {
         ),
     ]
 
+    /// The machine named `id`, for the demo's sandboxes made on it.
+    public static func machine(_ id: String) -> CompanyRunner? {
+        runners.first { $0.id == id }
+    }
+
     private static let googleTools: [String: Open<ToolPolicy>] = [
         "gmail.read": .known(.auto), "gmail.search": .known(.auto), "gmail.send": .known(.askInbox), "drive.search": .known(.auto), "docs.create": .known(.deny),
     ]

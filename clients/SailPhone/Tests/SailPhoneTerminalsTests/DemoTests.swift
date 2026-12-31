@@ -40,6 +40,17 @@ import SailPhoneTerminalsDemo
         #expect(listed.last?.computer.state == .known(.starting))
     }
 
+    @Test func aWorkspaceMadeIsOfTheTemplateAndOnTheMachinePicked() async throws {
+        let client = SailClient(transport: DemoServer(goldens: Self.goldens, scripts: [TerminalsScript(mode: .every, write: .starting)]), token: "t")
+        _ = try await client.send(.terminals)
+        _ = try await client.send(try .startThread(
+            channel: DemoCompany.recordedChannel, clientID: ClientID(), title: "Billing", text: "Billing", visibility: .restricted, noAgent: true,
+            sandbox: NewThreadSandbox(kept: true, template: "data", runner: "run_demo_1")
+        ))
+        let made = try #require(try await client.send(.terminals).terminals.first)
+        #expect(made.title == "Billing" && made.templateName == "data" && made.runnerID == "run_demo_1" && made.runnerName == "cloud-eu-1")
+    }
+
     @Test func theOtherLaunchStatesAreTheRecordedEmptyListAndRefusal() async throws {
         #expect(try await Self.list(.empty).terminals.isEmpty)
         #expect(try await Self.list(.one).terminals.count == 1)

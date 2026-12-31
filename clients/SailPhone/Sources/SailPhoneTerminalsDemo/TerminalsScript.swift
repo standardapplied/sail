@@ -64,8 +64,7 @@ public struct TerminalsScript: DemoScript {
     }
 
     public func told(after request: HTTPRequest) -> [[UInt8]] {
-        guard write == .ok || write == .fails, let thread = Asked(request)?.started, let channel = held.sandbox(thread)?["channel_id"], let seq = held.told else { return [] }
-        let state = write == .ok ? "running" : "failed"
+        guard let state = Self.told[write], let thread = Asked(request)?.started, let channel = held.sandbox(thread)?["channel_id"], let seq = held.told else { return [] }
         held.alter(thread) { $0["computer"] = ["state": state] }
         let data: [String: Any] = [
             "type": "computer.changed", "thread_id": thread, "channel_id": channel, "schema_version": 1,
@@ -74,13 +73,16 @@ public struct TerminalsScript: DemoScript {
         return [DemoServer.sse("change", id: seq, data)]
     }
 
+    /// Where a sandbox started stands as the stream tells it, a moment later.
+    private static let told: [Write: String] = [.ok: "running", .starting: "starting", .fails: "failed"]
+
     // MARK: What is asked of a sandbox
 
     /// A write the script takes: a sandbox started, one kept or kept no longer, a workspace made.
     enum Asked {
         case start(thread: String)
         case keep(thread: String, Bool)
-        case create(channel: String, title: String, client: Any?)
+        case create(channel: String, title: String, client: Any?, template: String?, runner: String?)
 
         init?(_ request: HTTPRequest) {
             let parts = request.path.replacingOccurrences(of: "%3A", with: ":").split(separator: "/").map(String.init)
@@ -90,7 +92,7 @@ public struct TerminalsScript: DemoScript {
             case (.post, "threads", "computer:start"): self = .start(thread: parts[2])
             case (.patch, "threads", "computer"): self = .keep(thread: parts[2], body["keep_alive"] as? Bool == true)
             case (.post, "channels", "threads") where body["keep_alive"] as? Bool == true:
-                self = .create(channel: parts[2], title: body["title"] as? String ?? "", client: body["client_id"])
+                self = .create(channel: parts[2], title: body["title"] as? String ?? "", client: body["client_id"], template: body["template"] as? String, runner: body["runner_id"] as? String)
             default: return nil
             }
         }
@@ -121,7 +123,7 @@ public struct TerminalsScript: DemoScript {
             body["keep_alive"] = kept ? true : nil
             body["state"] = held.sandbox(thread).flatMap(Self.state)
             return try Self.answered(recorded, body, seq: seq)
-        case let .create(channel, title, client):
+        case let .create(channel, title, client, template, runner):
             let recorded = try goldens.exchange("thread-created")
             var body = try recorded.object(), listed = try stopped(goldens)
             (body["id"], body["channel_id"], body["title"], body["client_id"]) = (Self.made, channel, title, client)
@@ -129,6 +131,10 @@ public struct TerminalsScript: DemoScript {
             body["computer"] = ["kind": "workspace", "since": Self.format.format(now()), "state": "starting"]
             (listed["thread_id"], listed["channel_id"], listed["title"], listed["keep_alive"]) = (Self.made, channel, title, true)
             listed["computer"] = ["state": "starting"]
+            if let template { listed["template_name"] = template }
+            if let machine = runner.flatMap(DemoConnectors.machine) {
+                (listed["runner_id"], listed["runner_name"], listed["runner_kind"]) = (machine.id, machine.name, machine.kind.rawValue)
+            }
             held.add(listed)
             return try Self.answered(recorded, body, seq: seq)
         }
