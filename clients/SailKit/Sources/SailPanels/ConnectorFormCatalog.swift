@@ -55,10 +55,11 @@ public struct ConnectorSignInSetup: Equatable, Sendable {
     /// Its OAuth app may be set by the person (an admin), on its page.
     public let setsUp: Bool
 
-    public init(_ plugin: Plugin, in catalog: PluginCatalog, standing: AgentsStanding) {
+    /// `home`: the channel it is added from, whose it starts as.
+    public init(_ plugin: Plugin, in catalog: PluginCatalog, standing: AgentsStanding, home: String? = nil) {
         self.plugin = plugin
         offered = ConnectorWhose.offered(plugin.supportedScopes, standing: standing)
-        whose = offered.first ?? .yours
+        whose = ConnectorWhose.starting(offered, home: home)
         configured = ConnectorCatalogModel.configured(plugin, in: catalog)
         setsUp = !configured && standing.admin && standing.writes && standing.unread == nil
     }

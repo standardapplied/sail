@@ -771,9 +771,9 @@ public struct DemoLaunch: Equatable, Sendable {
         switch parts.first {
         case "connector": return .pages(home, [connectors, .configure(.connector(arg))])
         case "edit-connector": return .pages(home, [connectors, .configure(.connector(arg)), .configure(.editConnector(arg))])
-        case "catalog": return .pages(home, [connectors, .configure(.catalog)])
-        case "add": return .pages(home, [connectors, .configure(.catalog), .configure(.addConnector(arg))])
-        case "oauth-app": return .pages(home, [connectors, .configure(.catalog), .configure(.oauthApp(arg))])
+        case "catalog": return .pages(home, [connectors, .configure(.catalog())])
+        case "add": return .pages(home, [connectors, .configure(.catalog()), .configure(.addConnector(arg))])
+        case "oauth-app": return .pages(home, [connectors, .configure(.catalog()), .configure(.oauthApp(arg))])
         case "runner": return .pages(home, [compute, .configure(.runner(arg))])
         case "enroll": return .pages(home, [compute, .configure(.enroll)])
         default: return nil

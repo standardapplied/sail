@@ -237,9 +237,10 @@ public enum ConfigurePlace: Hashable, Sendable {
     /// One connector's page, by its id; its form, to edit it.
     case connector(String)
     case editConnector(String)
-    /// What can be connected, from Connectors' "+"; a new connector of one of it, by the plugin's id (its sign-in or its form).
-    case catalog
-    case addConnector(String)
+    /// What can be connected, from Connectors' "+" or a channel's Setup; a new connector of one of it, by the plugin's id (its sign-in
+    /// or its form). `channel`: the channel it is added from, whose it starts as.
+    case catalog(channel: String? = nil)
+    case addConnector(String, channel: String? = nil)
     /// The server's OAuth app of a provider, by its wire name.
     case oauthApp(String)
     /// One machine's page, by its id; a machine enrolled, from Compute's "+".

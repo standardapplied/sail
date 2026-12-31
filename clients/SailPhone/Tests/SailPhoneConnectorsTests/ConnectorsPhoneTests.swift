@@ -40,7 +40,7 @@ private final class Provider: WebSignInPresenter {
         #expect(ConfigurePanelModel.Page.compute.opened("r1") == .runner("r1") && ConfigurePanelModel.Page.connectors.opened("c1") == .connector("c1"))
         #expect(ConfigurePanelModel.Page.skills.opened("s1") == .skill("s1"))
         let member = AgentsStanding(admin: false, writes: true)
-        #expect(ConfigurePanelModel.Page.compute.adds(member) == .enroll && ConfigurePanelModel.Page.connectors.adds(member) == .catalog)
+        #expect(ConfigurePanelModel.Page.compute.adds(member) == .enroll && ConfigurePanelModel.Page.connectors.adds(member) == .catalog())
         #expect(ConfigurePanelModel.Page.skills.adds(member) == nil)
         #expect(ConfigurePanelModel.Page.connectors.adds(AgentsStanding(admin: true, writes: false)) == nil && ConfigurePanelModel.Page.compute.adds(.unread("down")) == nil)
         #expect(FoundationScreen.addSaid(.compute) == ConnectorWords.enrollMachine && FoundationScreen.addSaid(.connectors) == ConnectorWords.addConnector)
@@ -53,6 +53,16 @@ private final class Provider: WebSignInPresenter {
         let new = ConnectorDraft(new: .httpAPI, standing: AgentsStanding(admin: true, writes: true))
         #expect(new.keyPrompt == ConnectorWords.keyPrompt)
         #expect(ConnectorEditScreen.channel(.channel("c")) == "c" && ConnectorEditScreen.channel(.yours) == nil)
+    }
+
+    /// Added from a channel's Setup, a connector keeps that channel from the catalog to its form, which starts as the channel's; added
+    /// from the company's list, it names none.
+    @Test func aConnectorAddedFromAChannelStaysThatChannels() async {
+        let session = await started()
+        let catalog = { (home: String?) in ConnectorCatalogScreen(session: session, hub: ConnectorsHub(), home: home, standing: { AgentsStanding(admin: true, writes: true) }) }
+        #expect(catalog("c").adds("github") == .configure(.addConnector("github", channel: "c")))
+        #expect(catalog(nil).adds("github") == .configure(.addConnector("github")))
+        #expect(ConnectorEditScreen.Mode.new(.httpAPI, preset: "github", home: "c").place == .addConnector("github", channel: "c"))
     }
 
     /// Sign in again on the demo's server: the sign-in's page ends with its callback, and the connector it signed in to is held.

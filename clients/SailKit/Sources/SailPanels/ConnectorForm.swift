@@ -25,6 +25,13 @@ public enum ConnectorWhose: Equatable, Hashable, Sendable {
         return whose
     }
 
+    /// Whose a new one starts as, of `offered`: channel `home`'s, where it is added from that channel and one may be a channel's, else
+    /// the first.
+    static func starting(_ offered: [ConnectorWhose], home: String?) -> ConnectorWhose {
+        if let home, offered.contains(.channel(nil)) { return .channel(home) }
+        return offered.first ?? .yours
+    }
+
     /// The same choice, its channel aside: what a pick list compares.
     public var kind: Self {
         if case .channel = self { return .channel(nil) }
@@ -89,13 +96,14 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The key a save on its way sent: one typed again meanwhile stays to be sent next.
     private var sentKey: String?
 
-    /// A new connector of `provider`, from `preset` (its name and `config`) where one was chosen, for one standing as `standing`.
-    public init(new provider: Connector.Provider, preset: Plugin? = nil, standing: AgentsStanding) {
+    /// A new connector of `provider`, from `preset` (its name and `config`) where one was chosen, for one standing as `standing`;
+    /// `home`: the channel it is added from, whose it starts as.
+    public init(new provider: Connector.Provider, preset: Plugin? = nil, standing: AgentsStanding, home: String? = nil) {
         self.provider = provider
         editing = nil
         base = preset?.defaultConfig ?? ConnectorConfig()
         offered = ConnectorWhose.offered(preset?.supportedScopes, standing: standing)
-        whose = offered.first ?? .yours
+        whose = ConnectorWhose.starting(offered, home: home)
         name = preset.map { Self.presetName($0) } ?? ""
         startedName = name
         hosts = (base.allowedHosts ?? []).joined(separator: ", ")

@@ -17,7 +17,16 @@ import SwiftUI
 struct ConnectorEditScreen: View {
     enum Mode: Hashable {
         case edit(String)
-        case new(Connector.Provider, preset: String?)
+        /// `home`: the channel it is added from, whose it starts as.
+        case new(Connector.Provider, preset: String?, home: String? = nil)
+
+        /// Where the form stands.
+        var place: ConfigurePlace {
+            switch self {
+            case let .edit(id): .editConnector(id)
+            case let .new(_, preset, home): .addConnector(preset ?? "", channel: home)
+            }
+        }
     }
 
     let session: PhoneSession
@@ -42,13 +51,6 @@ struct ConnectorEditScreen: View {
 
         var id: String {
             rawValue
-        }
-    }
-
-    private var place: ConfigurePlace {
-        switch mode {
-        case let .edit(id): .editConnector(id)
-        case let .new(_, preset): .addConnector(preset ?? "")
         }
     }
 
@@ -115,8 +117,8 @@ struct ConnectorEditScreen: View {
         case .edit:
             guard let connector else { return }
             draft = ConnectorDraft(editing: connector, standing: standing())
-        case let .new(provider, _):
-            var made = ConnectorDraft(new: provider, preset: preset, standing: standing())
+        case let .new(provider, _, home):
+            var made = ConnectorDraft(new: provider, preset: preset, standing: standing(), home: home)
             if let typed = launch.typed {
                 made.name = typed
                 if provider == .customMCP { made.address = "https://mcp.example.com/sse" }
@@ -231,7 +233,7 @@ struct ConnectorEditScreen: View {
                 let answer = await session.store.createConnector(create, personal: personal)
                 landed(answer) { made in
                     shell?.releaseUnsaved(watcher)
-                    shell?.replace(.configure(place), with: .configure(.connector(made.id)))
+                    shell?.replace(.configure(mode.place), with: .configure(.connector(made.id)))
                 }
             case let .change(id, change, personal):
                 let answer = await session.store.changeConnector(id, change, personal: personal)
@@ -257,7 +259,7 @@ struct ConnectorEditScreen: View {
     }
 
     private func guardTyped() {
-        watcher.page = .configure(place)
+        watcher.page = .configure(mode.place)
         watcher.holds = { [draft = $draft] in draft.wrappedValue?.holdsUnsaved == true && draft.wrappedValue?.step == .editing }
         watcher.ask = { [asks = $asksLeave] in
             asks.wrappedValue = true

@@ -56,10 +56,10 @@ public enum ConnectorsPhone {
                 return AnyView(ConnectorScreen(session: session, id: id, standing: standing, presenter: presenter, launch: launch))
             case let .editConnector(id):
                 return AnyView(ConnectorEditScreen(session: session, mode: .edit(id), standing: standing, launch: launch))
-            case .catalog:
-                return AnyView(ConnectorCatalogScreen(session: session, hub: hub, standing: standing))
-            case let .addConnector(plugin):
-                return AnyView(ConnectorAddScreen(session: session, hub: hub, plugin: plugin, standing: standing, presenter: presenter, launch: launch))
+            case let .catalog(channel):
+                return AnyView(ConnectorCatalogScreen(session: session, hub: hub, home: channel, standing: standing))
+            case let .addConnector(plugin, channel):
+                return AnyView(ConnectorAddScreen(session: session, hub: hub, plugin: plugin, home: channel, standing: standing, presenter: presenter, launch: launch))
             case let .oauthApp(provider):
                 return AnyView(OAuthAppScreen(session: session, provider: Connector.Provider(rawValue: provider) ?? .googleWorkspace, standing: standing))
             case let .runner(id):

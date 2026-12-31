@@ -162,11 +162,6 @@ package final class ConfigureConnectors {
         (home, setup) = (channel, nil)
     }
 
-    /// Whose a new connector starts as, among what is `offered`, where the catalog was opened for a channel.
-    private func starts(_ offered: [ConnectorWhose]) -> ConnectorWhose? {
-        home.flatMap { offered.contains(.channel(nil)) ? .channel($0) : nil }
-    }
-
     private static func refused(_ stage: ConnectorSignIn.Stage) -> Bool {
         if case .refused = stage { true } else { false }
     }
@@ -280,9 +275,8 @@ package final class ConfigureConnectors {
         guard case let .adding(id)? = shown, let catalog = catalog.held else { return }
         guard let plugin = catalog.plugins.first(where: { $0.id == id }), case let .known(provider) = plugin.provider else { return notOffered = true }
         notOffered = false
-        guard plugin.oauth else { return form.begin(.adding(id), provider: provider, preset: plugin, starts: starts) }
-        var fresh = ConnectorSignInSetup(plugin, in: catalog, standing: standing())
-        if let whose = starts(fresh.offered) { fresh.whose = whose }
+        guard plugin.oauth else { return form.begin(.adding(id), provider: provider, preset: plugin, home: home) }
+        var fresh = ConnectorSignInSetup(plugin, in: catalog, standing: standing(), home: home)
         if let chosen = setup?.whose, setup?.plugin.id == id, fresh.offered.contains(chosen.kind) {
             if case let .channel(named?) = chosen, !channels().contains(where: { $0.id == named }) { fresh.whose = .channel(nil) } else { fresh.whose = chosen }
         }

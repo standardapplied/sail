@@ -201,7 +201,7 @@ import Testing
         model.onNewConnector(Self.channel)
         model.onEnvironment(Self.channel)
         #expect(led == [
-            .agent("a"), .configure(.skill("s")), .configure(.connector("c")), .newAgent(channel: Self.channel), .configure(.catalog),
+            .agent("a"), .configure(.skill("s")), .configure(.connector("c")), .newAgent(channel: Self.channel), .configure(.catalog(channel: Self.channel)),
             .environment(Self.channel),
         ])
     }

@@ -37,7 +37,7 @@ final class ChannelSetupFeed {
         model.onSkill = { push(.configure(.skill($0))) }
         model.onConnector = { push(.configure(.connector($0))) }
         model.onNewAgent = { push(.newAgent(channel: $0)) }
-        model.onNewConnector = { _ in push(.configure(.catalog)) }
+        model.onNewConnector = { push(.configure(.catalog(channel: $0))) }
         model.onEnvironment = { push(.environment($0)) }
     }
 

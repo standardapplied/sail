@@ -101,6 +101,7 @@ private func mcpConnector() throws -> Connector {
         guard case let .create(create, _)? = mcp.save() else { Issue.record("not a create"); return }
         #expect(create.config == ConnectorConfig(url: "https://mcp.example.com/sse", authHeader: "Authorization", authScheme: "Bearer") && create.credentials == nil)
         let bare = ConnectorDraft(new: .httpAPI, standing: viewer)
+        #expect(ConnectorDraft(new: .httpAPI, standing: admin, home: "c1").whose == .channel("c1") && ConnectorDraft(new: .httpAPI, standing: member, home: "c1").whose == .yours)
         #expect(!bare.allowed && bare.offered.isEmpty)
     }
 

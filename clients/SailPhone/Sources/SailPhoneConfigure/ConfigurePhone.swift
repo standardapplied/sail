@@ -79,7 +79,7 @@ extension ConfigurePanelModel.Page {
         guard standing.writes, standing.unread == nil else { return nil }
         switch self {
         case .compute: return .enroll
-        case .connectors: return .catalog
+        case .connectors: return .catalog()
         case .skills: return nil
         }
     }

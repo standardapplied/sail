@@ -9,12 +9,14 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// What can be connected (``ConnectorCatalogModel``), from Connectors' "+": read once as it shows (its skeleton meanwhile, the server's
+/// What can be connected (``ConnectorCatalogModel``), from Connectors' "+" or a channel's Setup: read once as it shows (its skeleton meanwhile, the server's
 /// words with Try again where it could not be), then in three cards, each row by its name and what it does, Not set up where its OAuth
 /// app is not; a row opens its sign-in or its form.
 struct ConnectorCatalogScreen: View {
     let session: PhoneSession
     let hub: ConnectorsHub
+    /// The channel a connector is added to from its Setup; nil from the company's list.
+    let home: String?
     let standing: @MainActor () -> AgentsStanding
     @State private var failure: SailError?
     @Environment(\.look) private var look
@@ -40,12 +42,17 @@ struct ConnectorCatalogScreen: View {
         .accessibilityIdentifier("connector-catalog")
     }
 
+    /// Where a row goes: a new connector of its plugin, by the plugin's id.
+    func adds(_ plugin: String) -> PhoneDestination {
+        .configure(.addConnector(plugin, channel: home))
+    }
+
     private func listed(_ model: ConnectorCatalogModel) -> some View {
         ForEach(model.sections) { section in
             TouchCardHead(section.title).padding(.horizontal, TouchCard.side)
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 ForEach(section.rows) { row in
-                    Button { shell?.push(.configure(.addConnector(row.id))) } label: {
+                    Button { shell?.push(adds(row.id)) } label: {
                         TouchCardRow(row.title, detail: row.detail, value: row.note, valueTone: .quiet, opens: true)
                     }
                     .buttonStyle(.row(.card))
@@ -74,6 +81,8 @@ struct ConnectorAddScreen: View {
     let session: PhoneSession
     let hub: ConnectorsHub
     let plugin: String
+    /// The channel it is added from, whose it starts as.
+    let home: String?
     let standing: @MainActor () -> AgentsStanding
     let launch: ConnectorsLaunch
     @State private var signIn: ConnectorSignIn
@@ -87,12 +96,13 @@ struct ConnectorAddScreen: View {
     @Environment(\.phoneShell) private var shell
 
     init(
-        session: PhoneSession, hub: ConnectorsHub, plugin: String, standing: @escaping @MainActor () -> AgentsStanding,
+        session: PhoneSession, hub: ConnectorsHub, plugin: String, home: String?, standing: @escaping @MainActor () -> AgentsStanding,
         presenter: @MainActor () -> any WebSignInPresenter, launch: ConnectorsLaunch
     ) {
         self.session = session
         self.hub = hub
         self.plugin = plugin
+        self.home = home
         self.standing = standing
         self.launch = launch
         _signIn = State(initialValue: ConnectorSignIn(door: .store(session.store), presenter: presenter()))
@@ -105,7 +115,7 @@ struct ConnectorAddScreen: View {
                     if found.oauth {
                         signInPage(found)
                     } else if case let .known(provider) = found.provider {
-                        ConnectorEditScreen(session: session, mode: .new(provider, preset: plugin), standing: standing, launch: launch, preset: found)
+                        ConnectorEditScreen(session: session, mode: .new(provider, preset: plugin, home: home), standing: standing, launch: launch, preset: found)
                     }
                 }
                 .transition(TouchLoader.arrival(arrived))
@@ -147,10 +157,10 @@ struct ConnectorAddScreen: View {
         .barTitle(plugin.name, detail: ConnectorWords.newConnector)
         .sheet(item: $choosing) { choosing in sheet(choosing) }
         .onAppear {
-            if setup == nil, let catalog = hub.catalog { setup = ConnectorSignInSetup(plugin, in: catalog, standing: standing()) }
+            if setup == nil, let catalog = hub.catalog { setup = ConnectorSignInSetup(plugin, in: catalog, standing: standing(), home: home) }
         }
         .onChange(of: signIn.stage) { _, stage in
-            if case let .done(connector) = stage { shell?.replace(.configure(.addConnector(self.plugin)), with: .configure(.connector(connector.id))) }
+            if case let .done(connector) = stage { shell?.replace(.configure(.addConnector(self.plugin, channel: home)), with: .configure(.connector(connector.id))) }
         }
         .feels(signIn.stage)
         .onChange(of: setup?.starts == true, initial: true) { _, starts in
