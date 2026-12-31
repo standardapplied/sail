@@ -39,6 +39,8 @@ public final class AgentEditor {
 
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private var agent: String?
+    /// The channel a new agent starts at home in.
+    @ObservationIgnored private let home: String?
     @ObservationIgnored private let standing: @MainActor () -> AgentsStanding
     @ObservationIgnored private let server: @MainActor () -> URL?
     @ObservationIgnored private let zone: String
@@ -53,14 +55,16 @@ public final class AgentEditor {
     @ObservationIgnored private let opened: Date
 
     /// The page of company agent `agent`, or of a new one (nil); `standing` says what the person may do, `server` where the server
-    /// is (a webhook's address), `zone` the zone a new schedule is read in.
+    /// is (a webhook's address), `zone` the zone a new schedule is read in, `home` the channel a new one starts at home in.
     public init(
-        store: SessionStore, agent: String?, standing: @escaping @MainActor () -> AgentsStanding, server: @escaping @MainActor () -> URL?,
+        store: SessionStore, agent: String?, home: String? = nil, standing: @escaping @MainActor () -> AgentsStanding,
+        server: @escaping @MainActor () -> URL?,
         zone: String = TimeZone.current.identifier, now: @MainActor () -> Date = { Date() }
     ) {
         opened = now()
         self.store = store
         self.agent = agent
+        self.home = home
         self.standing = standing
         self.server = server
         self.zone = zone
@@ -80,7 +84,7 @@ public final class AgentEditor {
             heard()
         } else {
             let first = harnesses.first?.id
-            form = AgentForm(writes: standing().writes, channel: nil, agent: first, zone: zone, channels: channelNames)
+            form = AgentForm(writes: standing().writes, channel: home, agent: first, zone: zone, channels: channelNames)
             state = .shown
         }
     }
