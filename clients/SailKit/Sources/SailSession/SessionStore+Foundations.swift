@@ -84,8 +84,9 @@ enum FoundationRead: Sendable {
     case runners([CompanyRunner])
     case skills([Skill])
     case personalSkills([Skill])
-    case connectors([Connector])
-    case personalConnectors([Connector])
+    /// Connectors carry the cursor they were read at: a write's answer placed in their list may be later.
+    case connectors([Connector], at: Cursor)
+    case personalConnectors([Connector], at: Cursor)
 
     var kind: Foundation {
         switch self {
@@ -98,11 +99,32 @@ enum FoundationRead: Sendable {
     }
 }
 
-/// The pages that hold the foundations, by the token each was given and the kinds it shows, and each kind's reads.
+/// Where a list a write's answer is placed in is true: the cursor of its last read, and that of the latest answer placed since.
+struct FoundationAt: Equatable {
+    private var read: Cursor?
+    private var placed: Cursor?
+
+    /// Whether a read at `cursor` is held: not one from before an answer placed, which it would take back.
+    mutating func take(_ cursor: Cursor) -> Bool {
+        if let placed, cursor < placed { return false }
+        read = cursor
+        return true
+    }
+
+    /// Whether what a write answered at `cursor` is placed: not where a read as late already shows it.
+    mutating func place(_ cursor: Cursor) -> Bool {
+        if let read, cursor <= read { return false }
+        placed = max(placed ?? cursor, cursor)
+        return true
+    }
+}
+
+/// The pages that hold the foundations, by the token each was given and the kinds it shows, each kind's reads, and where it is true.
 struct FoundationsHold: Equatable {
     var holders: [Int: Set<Foundation>] = [:]
     var tokens = 0
     var reads: [Foundation: Floored] = [:]
+    var at: [Foundation: FoundationAt] = [:]
 
     /// The kinds some page shows now.
     var shown: Set<Foundation> {
@@ -131,6 +153,14 @@ extension SessionStore {
         guard let token, let kinds = foundationsHold.holders.removeValue(forKey: token) else { return }
         for kind in kinds.subtracting(foundationsHold.shown) { foundationsHold.reads[kind]?.letGo() }
         settlePulls()
+    }
+
+    /// The stream came back after a break: the server may be at any cursor now, so a read asked before it is let go where its cursor
+    /// would be judged, and every kind a page shows is read again.
+    func readFoundationsAfterBreak() {
+        for kind in foundationsHold.at.keys { foundationsHold.reads[kind]?.letGo() }
+        foundationsHold.at = [:]
+        readFoundationsAgain()
     }
 
     /// The person asked (Try again, a pull) or the stream came back after a break: every kind a page shows is read again, one read of
@@ -165,34 +195,45 @@ extension SessionStore {
                 read = .failure(error)
             }
             guard !Task.isCancelled, let landed = foundationsHold.reads[kind]?.landed(number), landed.newest else { return }
+            var overtaken = false
             switch read {
-            case let .success(list): holdFoundation(list)
+            case let .success(list): overtaken = !holdFoundation(list)
             case let .failure(error): failedFoundation(kind, error)
             }
-            if landed.again { readFoundation(kind, saying: false) }
+            if landed.again || overtaken { readFoundation(kind, saying: false) }
         }
     }
 
     private func askFoundation(_ kind: Foundation) async throws(SailError) -> FoundationRead {
         switch kind {
-        case .runners: .runners(try await client.send(.runners).runners)
-        case .skills: .skills(try await client.send(.skills).skills)
-        case .personalSkills: .personalSkills(try await client.send(.personalSkills).skills)
-        case .connectors: .connectors(try await client.send(.connectors).connectors)
-        case .personalConnectors: .personalConnectors(try await client.send(.personalConnectors).connectors)
+        case .runners: return .runners(try await client.send(.runners).runners)
+        case .skills: return .skills(try await client.send(.skills).skills)
+        case .personalSkills: return .personalSkills(try await client.send(.personalSkills).skills)
+        case .connectors:
+            let (read, at) = try await client.read(.connectors)
+            return .connectors(read.connectors, at: at)
+        case .personalConnectors:
+            let (read, at) = try await client.read(.personalConnectors)
+            return .personalConnectors(read.connectors, at: at)
         }
     }
 
-    /// A read that is the newest of its kind, held in place of what was, and told.
-    private func holdFoundation(_ list: FoundationRead) {
+    /// A read that is the newest of its kind, held in place of what was, and told; false where a write's answer placed since overtook
+    /// it, and nothing is held.
+    private func holdFoundation(_ list: FoundationRead) -> Bool {
         switch list {
         case let .runners(runners): foundations.runners = .read(runners)
         case let .skills(skills): foundations.skills = .read(skills)
         case let .personalSkills(skills): foundations.personalSkills = .read(skills)
-        case let .connectors(connectors): foundations.connectors = .read(connectors)
-        case let .personalConnectors(connectors): foundations.personalConnectors = .read(connectors)
+        case let .connectors(connectors, at):
+            guard foundationsHold.at[.connectors, default: FoundationAt()].take(at) else { return false }
+            foundations.connectors = .read(connectors)
+        case let .personalConnectors(connectors, at):
+            guard foundationsHold.at[.personalConnectors, default: FoundationAt()].take(at) else { return false }
+            foundations.personalConnectors = .read(connectors)
         }
         onChange(list.kind.changed)
+        return true
     }
 
     /// `kind` could not be read: said so where nothing of it is held.

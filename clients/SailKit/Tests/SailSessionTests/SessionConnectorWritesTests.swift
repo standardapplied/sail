@@ -83,6 +83,32 @@ import Testing
         bench.store.hideFoundations(token)
     }
 
+    /// A read of the list the server answered before a write, landing after it, takes nothing the write placed back and is asked
+    /// again; one it answered after is held.
+    @Test func aReadTakenBeforeAWriteLandingAfterItIsAskedAgain() async throws {
+        let (bench, token) = try await listed()
+        let stripe = "00000000-0000-7000-8000-000000000095", linear = "00000000-0000-7000-8000-000000000096"
+        let named = { bench.store.foundations.connectors?.value?.map(\.name) }
+        bench.store.readFoundationsAgain()
+        #expect(await bench.floorsWaited(3))
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let early = try await bench.asked(together: ["GET /v1/connectors", "GET /v1/me/connectors", "GET /v1/runners"])
+        let changed = Task { await bench.store.changeConnector(stripe, ConnectorChange(name: "Stripe"), personal: false) }
+        try await bench.asked("PUT /v1/connectors/\(stripe)").answer(try Wire.answer("connector-company-created", seq: 5) { $0["name"] = "Stripe" })
+        _ = await changed.value
+        let deleted = Task { await bench.store.deleteConnector(linear, personal: false) }
+        try await bench.asked("DELETE /v1/connectors/\(linear)").answer(nothing(seq: 6))
+        _ = await deleted.value
+        #expect(named() == ["Stripe"])
+        early["GET /v1/connectors"]?.answer(try Wire.answer("connectors-list", seq: 4))
+        #expect(await bench.floorsWaited(1), "asked again, no closer than the floor")
+        #expect(named() == ["Stripe"], "a read from before the writes takes neither back")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.asked("GET /v1/connectors").answer(try Wire.answer("connectors-list", seq: 6))
+        await bench.until { named()?.count == 2 }
+        bench.store.hideFoundations(token)
+    }
+
     @Test func aDeletedConnectorLeavesItsListAndARefusalIsAnsweredInTheServersWords() async throws {
         let (bench, token) = try await listed()
         let deleted = Task { await bench.store.deleteConnector("00000000-0000-7000-8000-000000000096", personal: false) }

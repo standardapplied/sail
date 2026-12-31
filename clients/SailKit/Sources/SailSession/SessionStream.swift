@@ -67,7 +67,7 @@ extension SessionStore {
         recent = [:]
         readChildrenAgain()
         readArtifactsAgain()
-        readFoundationsAgain()
+        readFoundationsAfterBreak()
         readUnreadAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]

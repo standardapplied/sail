@@ -95,14 +95,15 @@ import Testing
             await bench.until { self.bench.pages.foundation?.state == .listed }
         }
 
-        /// The two lists' reads answered, the company's as `change` leaves them, the person's own named `own` where it is given.
+        /// The two lists' reads answered, each read's later than the last's, the company's as `change` leaves them, the person's own
+        /// named `own` where it is given.
         func lists(_ change: @escaping (inout [[String: Any]]) -> Void = { _ in }, own: String? = nil) async throws {
-            try await bench.answer("GET /v1/connectors", "connectors-list") { body in
+            try await bench.answer("GET /v1/connectors", "connectors-list", seq: 1 + rereads) { body in
                 var list = body["connectors"] as? [[String: Any]] ?? []
                 change(&list)
                 body["connectors"] = list
             }
-            try await bench.answer("GET /v1/me/connectors", "me-connectors") { body in
+            try await bench.answer("GET /v1/me/connectors", "me-connectors", seq: 1 + rereads) { body in
                 guard let own, var list = body["connectors"] as? [[String: Any]], !list.isEmpty else { return }
                 list[0]["name"] = own
                 body["connectors"] = list

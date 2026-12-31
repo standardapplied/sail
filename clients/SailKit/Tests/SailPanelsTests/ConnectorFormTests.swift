@@ -201,6 +201,25 @@ private func mcpConnector() throws -> Connector {
         #expect(change.name == "Mine" && change.expectedUpdatedAt == fresh.updatedAt)
     }
 
+    /// `held` as someone else left it `later` seconds on: at `url`, its key maybe another one, which nothing read says.
+    private func theirs(_ held: Connector, later: TimeInterval = 60, url: String? = nil, by: String = "bob") -> Connector {
+        var config = held.config
+        if let url { config.url = url }
+        return Connector(
+            id: held.id, slug: held.slug, name: held.name, provider: held.provider, scope: held.scope, status: held.status, config: config,
+            credentialKeys: held.credentialKeys, updatedAt: held.updatedAt?.addingTimeInterval(later), updatedBy: by
+        )
+    }
+
+    /// A read from before the person's own write, landing after it, is no one's change.
+    @Test func anEarlierCopyLandingLateIsIgnored() throws {
+        let held = try mcpConnector()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        draft.arrived(theirs(held, later: -60, url: "https://old.example/sse"))
+        #expect(draft.notice == nil && draft.address == held.config.url && draft.editing?.updatedAt == held.updatedAt)
+    }
+
     /// The tools a test found go back with a change of the header, leave with a change of address, and are no one's change.
     @Test func theToolsATestFoundGoBackAsReadAndAreNobodysChange() throws {
         let tested = try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next").connector

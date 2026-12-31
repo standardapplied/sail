@@ -139,6 +139,12 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         scope == .known(.person)
     }
 
+    /// Whether this copy was written before `other`; one that gives no time is not known to be.
+    public func written(before other: Connector) -> Bool {
+        guard let updatedAt, let otherAt = other.updatedAt else { return false }
+        return updatedAt < otherAt
+    }
+
     /// What `tool_policies` says of `tool`: its own name's; for an MCP server's tool also the longest `prefix*` that takes it, then
     /// `default`, as the server resolves them.
     public func setPolicy(of tool: String) -> Open<ToolPolicy>? {

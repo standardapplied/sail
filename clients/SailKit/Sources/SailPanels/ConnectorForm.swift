@@ -284,9 +284,10 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The connector as the store holds it now. Read anew since the form was (its `updated_at` moved): what the person did not change
     /// takes the new values; where they changed what someone else changed too, the notice says who, and a save asks before it
     /// replaces it. A `PUT` sends `config` whole, over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone
-    /// unseen. The tools a test found are the server's, never the person's change or anyone's.
+    /// unseen. The tools a test found are the server's, never the person's change or anyone's. A copy written before the one held (an
+    /// earlier read landing late) is ignored.
     public mutating func arrived(_ fresh: Connector) {
-        guard let held = editing, fresh.id == held.id, fresh.updatedAt != held.updatedAt || fresh != held else { return }
+        guard let held = editing, fresh.id == held.id, fresh != held, !fresh.written(before: held) else { return }
         let mineName = trimmedName != held.name, mineConfig = config.settings != held.config.settings
         let theirName = fresh.name != held.name, theirConfig = fresh.config.settings != held.config.settings
         if (mineName && theirName) || (mineConfig && theirConfig) {
