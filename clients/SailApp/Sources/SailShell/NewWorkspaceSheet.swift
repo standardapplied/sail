@@ -131,6 +131,7 @@ package struct NewWorkspaceView: View {
         }
         .frame(width: Sheet.width)
         .background(Color(look.surfacePop))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(NewWorkspaceIDs.sheet)
     }
 

@@ -202,6 +202,30 @@ import Testing
         #expect(Kit.Select.items(select.values, chosen: nil, detail: select.detail).map { $0.choice?.detail } == [nil, nil, "Offline"])
     }
 
+    /// Each control of the sheet is found by its own identifier, as VoiceOver finds it and the drive presses it: its fields, Cancel and
+    /// Create workspace, and the refusal over them; and the sheet by its own. Create workspace, pressed so, creates.
+    @Test func everyControlOfTheSheetIsFoundByItsOwnIdentifier() async throws {
+        let bench = try await Self.launched(), sheet = try await Self.asked(bench)
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApplication.shared.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        sheet.form.title = "Billing"
+        let found = { (id: String) in await Turns.until { ShellIDs.element(id, in: sheet.panel) != nil } }
+        for id in [NewWorkspaceIDs.sheet, NewWorkspaceIDs.title, NewWorkspaceIDs.channel, FormIDs.cancel, FormIDs.primary] {
+            #expect(await found(id), "\(id) is not found")
+        }
+        var create: AnyObject?
+        let on = await Turns.until {
+            create = ShellIDs.element(FormIDs.primary, in: sheet.panel)
+            return create?.isAccessibilityEnabled?() == true
+        }
+        try #require(on, "Create workspace is off with a title typed")
+        try #require(create?.accessibilityPerformPress?() == true)
+        try await bench.asked(Self.create).answer(try Self.refused("You have 4 sandboxes running."))
+        for id in [FormIDs.refusal, FormIDs.cancel, FormIDs.primary] {
+            #expect(await found(id), "\(id) is not found once it was refused")
+        }
+    }
+
     static func refused(_ message: String) throws -> HTTPResponse {
         let error: [String: Any] = ["code": "conflict", "message": message, "field_errors": [] as [Any]]
         return HTTPResponse(status: 409, body: try JSONSerialization.data(withJSONObject: ["schema_version": 1, "error": error]))
