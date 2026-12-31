@@ -36,15 +36,6 @@ import Testing
         return (bench, stream, token)
     }
 
-    /// Waits until `count` reads wait out the floor.
-    private func floorsWaited(_ bench: Bench, _ count: Int) async -> Bool {
-        var seen = 0
-        while seen < count, let length = await bench.clock.sleeps.next() {
-            if length == SessionStore.agentsFloor { seen += 1 }
-        }
-        return seen == count
-    }
-
     @Test func eachKindIsReadOnceAsAPageShowsItAndKeptAfterTheLastGoes() async throws {
         let (bench, _, configure) = try await shown()
         #expect(bench.store.foundations.runners?.value?.map(\.name) == ["cloud-eu-1", "ada-macbook"])
@@ -61,7 +52,7 @@ import Testing
         #expect(bench.store.foundations.skills?.value?.count == 1, "what was read is kept for the next page")
         let again = bench.store.showFoundations([.skills])
         #expect(bench.store.foundations.skills?.value?.count == 1, "a page shown again paints what is held at once")
-        #expect(await floorsWaited(bench, 1), "and reads it again behind it, no closer than the floor")
+        #expect(await bench.floorsWaited(1), "and reads it again behind it, no closer than the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
         try await bench.asked(skillsLine).answer(try Wire.answer("skills-empty", seq: 2))
         await bench.until { bench.store.foundations.skills?.value?.isEmpty == true }
@@ -79,7 +70,7 @@ import Testing
         stream.write(try Wire.frame("runner-changed", id: 20))
         for event in 0 ..< 5 { stream.write(try Wire.frame("foundations-changed", id: 21 + event)) }
         await bench.until { bench.store.cursor == Cursor(25) }
-        #expect(await floorsWaited(bench, 3), "each kind waits out the floor")
+        #expect(await bench.floorsWaited(3), "each kind waits out the floor")
         #expect(bench.desk.asked.count == 0, "nothing is read before the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
         let reads = try await bench.asked(together: [runnersLine, skillsLine, mineLine])
@@ -169,7 +160,7 @@ import Testing
         let (bench, stream, token) = try await shown()
         stream.write(try Wire.frame("foundations-changed-connector", id: 50))
         await bench.until { bench.store.cursor == Cursor(50) }
-        #expect(await floorsWaited(bench, 2))
+        #expect(await bench.floorsWaited(2))
         bench.clock.advance(by: SessionStore.agentsFloor)
         let reads = try await bench.asked(together: [connectorsLine, myConnectorsLine])
         reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 51) { $0["connectors"] = [] })
@@ -186,7 +177,7 @@ import Testing
         stream.write(try Wire.frame("foundations-changed-connector", id: 50) { (data: inout [String: Any]) in data["object"] = ["id": "00000000-0000-7000-8000-000000000163", "kind": "integration"] })
         stream.write(try Wire.frame("foundations-changed-connector", id: 51))
         await bench.until { bench.store.cursor == Cursor(51) }
-        #expect(await floorsWaited(bench, 2), "the connector's change alone waits out the floor, for both lists of connectors")
+        #expect(await bench.floorsWaited(2), "the connector's change alone waits out the floor, for both lists of connectors")
         bench.clock.advance(by: SessionStore.agentsFloor)
         let reads = try await bench.asked(together: [connectorsLine, myConnectorsLine])
         reads[connectorsLine]?.answer(try Wire.answer("connectors-list", seq: 52))

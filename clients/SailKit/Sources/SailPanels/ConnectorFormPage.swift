@@ -137,15 +137,15 @@ public struct ConnectorPageModel: Equatable, Sendable {
     }
 
     /// What a pick of `policy` for `tool` sends, the page drawn from ``connector`` and the store holding `fresh` now: the policies
-    /// whole (the wire replaces them, with no precondition yet), read from `fresh`, that tool's set, so nobody's change to another tool
-    /// is undone; asked first where someone else changed this same tool since. Nil where it is what the tool holds already, a write of
+    /// whole (the wire replaces them), read from `fresh` and sent over its `updated_at`, that tool's set, so nobody's change to another
+    /// tool is undone; asked first where someone else changed this same tool since. Nil where it is what the tool holds already, a write of
     /// the page is on its way, the person does not manage it, or the tool may not be that.
     public func pick(_ tool: String, to policy: ToolPolicy, writing: Bool, fresh: Connector?) -> PolicyPick? {
         guard manages, !writing, let drawn = connector, let row = tools.first(where: { $0.id == tool }), row.policy != policy, row.picks.contains(policy) else { return nil }
         let latest = fresh.flatMap { $0.id == drawn.id ? $0 : nil } ?? drawn
         var policies = latest.toolPolicies
         policies[tool] = .known(policy)
-        let change = ConnectorChange(toolPolicies: policies)
+        let change = ConnectorChange(toolPolicies: policies, expectedUpdatedAt: latest.updatedAt)
         guard latest.toolPolicies[tool] != drawn.toolPolicies[tool] else { return .send(change) }
         return .asks(ConnectorWords.changedBy(latest.updatedBy), change)
     }

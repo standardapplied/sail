@@ -73,9 +73,9 @@ public struct SkillValues: Equatable, Sendable {
     }
 }
 
-/// Someone else's write of the skill the person has open with changes of their own to the same parts (WIRE.md 4zzd AE4: the server
-/// keeps the last write, so the form notices and asks): who wrote it, by name where the server gives one, and the skill as they left
-/// it, to look at before the person saves over it.
+/// Someone else's write of the skill the person has open, over changes of their own to the same parts or a save refused for it
+/// (WIRE.md 4zze AH5): who wrote it, by name where the server gives one, and the skill as they left it, to look at before the person
+/// saves over it.
 public struct SkillNotice: Equatable, Sendable {
     public let who: String?
     public let theirs: SkillValues
@@ -84,7 +84,7 @@ public struct SkillNotice: Equatable, Sendable {
 
     /// "Ada Lovelace changed this skill."; "You changed this skill on another device." for the person's own.
     public var words: String {
-        mine ? SkillFormWords.changedElsewhere : SkillFormWords.changed(by: who)
+        SkillForm.words(by: who, mine: mine)
     }
 }
 
@@ -93,7 +93,7 @@ public struct SkillNotice: Equatable, Sendable {
 ///
 /// Its Markdown is kept as the editor gives it: typing marks it touched (a flag, never a compare of the whole text), and a save sends it
 /// only where it is not the skill's own bytes, so nothing the person did not touch changes. A change of an open skill sends only the
-/// parts changed (the server keeps the last write). A slug is made from the name of a new skill and never changed after (WIRE.md does
+/// parts changed, over the version it last read, so the server refuses it (`409`) where someone else wrote since. A slug is made from the name of a new skill and never changed after (WIRE.md does
 /// not say it may be). Where someone else wrote the skill meanwhile, what the person did not change takes their write at once, and
 /// where they changed the same part the notice says who and the person's words stay; a save then replaces their change only once the
 /// person says so (``replaces``).
@@ -154,6 +154,8 @@ public struct SkillForm: Equatable, Sendable {
     }
 
     private var refused: Refused?
+    /// A save was refused for someone else's write, not read yet: the notice stands once it is.
+    private var overtaken = false
     /// How many times the Markdown was touched: a save remembers the count it sent at, so words typed while it is on its way stay
     /// unsaved when it lands.
     private var edits = 0
@@ -268,11 +270,12 @@ public struct SkillForm: Equatable, Sendable {
             )
             write = .create(made)
         } else {
-            let change = change(over: base)
+            var change = change(over: base)
             guard !change.isEmpty else {
                 touched = false
                 return nil
             }
+            change.basis = SkillBasis(version: base.version, updatedAt: base.updatedAt)
             write = .change(change)
         }
         step = .saving
@@ -311,7 +314,7 @@ public struct SkillForm: Equatable, Sendable {
         let made = id == nil
         id = skill.id
         base = SkillValues(skill)
-        (step, notice, sent) = (.editing, nil, nil)
+        (step, notice, sent, overtaken) = (.editing, nil, nil, false)
         touched = edits != held
         if !touched { content = base.content }
         told = SkillFormWords.saved(made: made, version: skill.version, before: before)
@@ -323,6 +326,11 @@ public struct SkillForm: Equatable, Sendable {
     public mutating func refused(_ error: SailError) {
         step = .editing
         sent = nil
+        if let moved = error.moved {
+            overtaken = true
+            refused = Refused(field: nil, problem: FieldProblem(Self.words(by: moved.updatedByName, mine: me == moved.updatedBy)))
+            return
+        }
         let field = Self.field(of: error, made: id == nil)
         refused = Refused(field: field, problem: FieldProblem(SkillFormWords.refusal(error), of: error) { Self.field(named: $0) == field })
     }
@@ -378,7 +386,8 @@ public struct SkillForm: Equatable, Sendable {
         if autoAttach == was.autoAttach { autoAttach = theirs.autoAttach }
         if !touched { content = theirs.content } else if !Self.same(theirs.content, was.content) { clashes = true }
         base = theirs
-        if clashes || notice != nil { notice = notice(theirs) }
+        if clashes || overtaken || notice != nil { notice = notice(theirs) }
+        if overtaken { (overtaken, refused) = (false, nil) }
     }
 
     private func notice(_ theirs: SkillValues) -> SkillNotice {
@@ -434,9 +443,14 @@ public struct SkillForm: Equatable, Sendable {
         touched = false
         notice = nil
         refused = nil
+        overtaken = false
     }
 
     // MARK: Rules
+
+    static func words(by who: String?, mine: Bool) -> String {
+        mine ? SkillFormWords.changedElsewhere : SkillFormWords.changed(by: who)
+    }
 
     /// The longest Markdown the server takes, in code points: said by the recorded refusal `refusal-skill-content-too-large`.
     public static let contentLimit = 32000

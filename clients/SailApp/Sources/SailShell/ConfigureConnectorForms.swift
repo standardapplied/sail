@@ -94,6 +94,17 @@ package final class ConnectorFormModel: ConfigureForm {
         }
     }
 
+    /// Use theirs: asked first, then the form holds the connector as it was last read, what was typed gone.
+    package func askUseTheirs() {
+        guard let draft, draft.notice != nil, draft.step == .editing else { return }
+        let mine = hold.mine()
+        let ask = ConfigureAsk(title: ConnectorWords.useTheirs + "?", body: ConnectorWords.useTheirsNote, confirm: ConnectorWords.useTheirs, weight: .discards)
+        asks(ask) { [weak self] confirmed in
+            guard confirmed, let self, mine() else { return }
+            self.draft?.useTheirs()
+        }
+    }
+
     private func send(replacing: Bool) {
         guard var asked = draft, let store, let place, let write = asked.save(replacing: replacing) else { return }
         draft = asked

@@ -30,12 +30,15 @@ extension SessionStore {
         } landed: { made in self.hold(made) }
     }
 
-    /// Changes connector `id` by `change`, only what changed; nothing where nothing did.
+    /// Changes connector `id` by `change`, only what changed; nothing where nothing did. One refused because someone else wrote the
+    /// connector since (WIRE.md 4zze AG10) has the connectors a page shows read again.
     public func changeConnector(_ id: String, _ change: ConnectorChange, personal: Bool) async -> Result<Connector, SailError>? {
         guard !change.isEmpty else { return nil }
-        return await connectorWrite(id) { [client] () async throws(SailError) -> Connector in
+        let answer = await connectorWrite(id) { [client] () async throws(SailError) -> Connector in
             try await client.send(try .changeConnector(id, change, personal: personal))
         } landed: { changed in self.hold(changed) }
+        if case let .failure(error)? = answer, error.moved != nil { foundationsChanged(.connectors) }
+        return answer
     }
 
     /// Deletes connector `id`.

@@ -84,8 +84,11 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     public private(set) var refusals: [Field: FieldProblem] = [:]
     /// The server's words for a save that did not take, where no field is named.
     public private(set) var refusal: FieldProblem?
-    /// Someone else changed what the person changed too, since the form was read: said, and a save asks before it replaces theirs.
+    /// Someone else changed what the person changed too, since the form was read, or a save was refused for their write: said, and
+    /// a save asks before it replaces theirs.
     public private(set) var notice: String?
+    /// Who the last refused save says wrote the connector.
+    private var movedBy: RowMoved?
     /// The key a save on its way sent: one typed again meanwhile stays to be sent next.
     private var sentKey: String?
 
@@ -258,7 +261,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
             let create = ConnectorCreate(channel: channel, slug: slug, name: trimmedName, provider: provider, config: config, credentials: credentials)
             return .create(create, personal: whose.personal)
         }
-        var change = ConnectorChange()
+        var change = ConnectorChange(expectedUpdatedAt: editing.updatedAt)
         if trimmedName != editing.name { change.name = trimmedName }
         if config != editing.config { change.config = config }
         change.credentials = credentials
@@ -279,16 +282,30 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
 
     /// The connector as the store holds it now. Read anew since the form was (its `updated_at` moved): what the person did not change
     /// takes the new values; where they changed what someone else changed too, the notice says who, and a save asks before it
-    /// replaces it. A `PUT` sends `config` whole (WIRE.md 4y, no precondition), so nobody's change is undone unseen.
+    /// replaces it. A `PUT` sends `config` whole, over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone
+    /// unseen.
     public mutating func arrived(_ fresh: Connector) {
         guard let held = editing, fresh.id == held.id, fresh.updatedAt != held.updatedAt || fresh != held else { return }
         let mineName = trimmedName != held.name, mineConfig = config != held.config
         let theirName = fresh.name != held.name, theirConfig = fresh.config != held.config
-        if (mineName && theirName) || (mineConfig && theirConfig) { notice = ConnectorWords.changedBy(fresh.updatedBy) }
+        if (mineName && theirName) || (mineConfig && theirConfig) {
+            notice = ConnectorWords.changedBy(movedBy.flatMap { $0.updatedBy == fresh.updatedBy ? $0.updatedByName : nil } ?? fresh.updatedBy)
+        }
         editing = fresh
         base = fresh.config
         if !mineName { name = fresh.name }
         if !mineConfig { fill(from: fresh.config) }
+    }
+
+    /// The person let their changes go for the connector as last read; one read newer after this is taken whole.
+    public mutating func useTheirs() {
+        guard let editing else { return }
+        name = editing.name
+        fill(from: editing.config)
+        key = ""
+        notice = nil
+        refusal = nil
+        refusals = [:]
     }
 
     private mutating func fill(from config: ConnectorConfig) {
@@ -311,10 +328,15 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         Mirror(self, children: ["provider": provider, "slug": slug, "step": step], displayStyle: .struct)
     }
 
-    /// The save was refused: on the field it names where the server names one this form shows, else under the form; the typed key
+    /// The save was refused: where someone else wrote the connector since, said in the notice; else on the field it names where the server names one this form shows, else under the form; the typed key
     /// stays, to be sent again.
     public mutating func refused(_ error: SailError) {
         step = .editing
+        if let moved = error.moved {
+            movedBy = moved
+            notice = ConnectorWords.changedBy(moved.updatedByName)
+            return
+        }
         guard case let .refused(refusal) = error, !refusal.fieldErrors.isEmpty else {
             self.refusal = FieldProblem(ConnectorWords.refusal(error))
             return

@@ -303,7 +303,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
         return try wrote(try await $0.send(try .changeSkill(skilled, change, in: .company)))
     },
     "skill-versions": { try wrote(try await $0.send(.skillVersions(skilled, in: .company))) },
-    "skill-rolled-back": { try wrote(try await $0.send(.rollBackSkill(skilled, to: 1, in: .company))) },
+    "skill-rolled-back": { try wrote(try await $0.send(try .rollBackSkill(skilled, to: 1, over: nil, in: .company))) },
     "skill-deleted": { _ = try await $0.send(.deleteSkill(skilled, in: .company)); return Data() },
     "me-skill-created": {
         let made = SkillMade(slug: "standup-notes", name: "Standup Notes", description: "My personal standup template.", content: try sent("me-skill-created", "content_md"), autoAttach: nil)
@@ -311,7 +311,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     },
     "me-skill-updated": { try wrote(try await $0.send(try .changeSkill(mySkill, SkillChange(content: try sent("me-skill-updated", "content_md")), in: .personal))) },
     "me-skill-versions": { try wrote(try await $0.send(.skillVersions(mySkill, in: .personal))) },
-    "me-skill-rolled-back": { try wrote(try await $0.send(.rollBackSkill(mySkill, to: 1, in: .personal))) },
+    "me-skill-rolled-back": { try wrote(try await $0.send(try .rollBackSkill(mySkill, to: 1, over: nil, in: .personal))) },
     "me-skill-deleted": { _ = try await $0.send(.deleteSkill(mySkill, in: .personal)); return Data() },
     "channel-skill-attached": { try wrote(try await $0.send(.attachSkill(skilled, channel: skillChannel))) },
     "channel-skill-detached": { _ = try await $0.send(.detachSkill(skilled, channel: skillChannel)); return Data() },

@@ -379,15 +379,21 @@ public struct ConnectorCreate: Encodable, Equatable, Sendable, CustomStringConve
 }
 
 /// A change to a connector (`PUT /v1/connectors/{id}`, `/v1/me/connectors/{id}`, WIRE.md 4y): only what changed. Its tools' policies
-/// are sent whole (they replace what it held; `{}` clears them, `null` is refused); a credential is only ever sent, never read. Its
-/// description never holds a credential.
+/// are sent whole (they replace what it held; `{}` clears them, `null` is refused); a credential is only ever sent, never read. It is
+/// refused (`409`) where the connector moved past ``expectedUpdatedAt`` (4zze AG10). Its description never holds a credential.
 public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var name: String?
     public var config: ConnectorConfig?
     public var credentials: [String: String]?
     public var toolPolicies: [String: Open<ToolPolicy>]?
+    /// The `updated_at` of the connector the change was made over.
+    public var expectedUpdatedAt: Date?
 
-    public init(name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: Open<ToolPolicy>]? = nil) {
+    public init(
+        name: String? = nil, config: ConnectorConfig? = nil, credentials: [String: String]? = nil, toolPolicies: [String: Open<ToolPolicy>]? = nil,
+        expectedUpdatedAt: Date? = nil
+    ) {
+        self.expectedUpdatedAt = expectedUpdatedAt
         self.name = name
         self.config = config
         self.credentials = credentials
@@ -396,7 +402,7 @@ public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConve
 
     /// Nothing changes.
     public var isEmpty: Bool {
-        self == ConnectorChange()
+        name == nil && config == nil && credentials == nil && toolPolicies == nil
     }
 
     public var description: String {
@@ -414,11 +420,13 @@ public struct ConnectorChange: Encodable, Equatable, Sendable, CustomStringConve
         try fields.encodeIfPresent(config, forKey: .config)
         try fields.encodeIfPresent(credentials, forKey: .credentials)
         try fields.encodeIfPresent(toolPolicies?.mapValues(\.rawValue), forKey: .toolPolicies)
+        try fields.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, config, credentials
         case toolPolicies = "tool_policies"
+        case expectedUpdatedAt = "expected_updated_at"
     }
 }
 

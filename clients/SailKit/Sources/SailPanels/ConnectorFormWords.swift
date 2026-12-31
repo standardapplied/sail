@@ -71,6 +71,7 @@ public enum ConnectorWords {
     }
 
     public static let replaceAsk = "Replace their change?", replace = "Replace"
+    public static let useTheirs = SkillFormWords.useTheirs, useTheirsNote = "Your changes to this connector go."
     public static let replaceSaid = "What you chose is saved over what they changed."
     public static let testFailed = "The test failed."
     public static let enterAddress = "Enter the address"
@@ -95,9 +96,10 @@ public enum ConnectorWords {
         return tools == 1 ? "It works. 1 tool found." : "It works. \(tools.formatted()) tools found."
     }
 
-    /// The server's words for a write that did not take.
+    /// The server's words for a write that did not take; for one someone else's write got ahead of, who.
     public static func refusal(_ error: SailError) -> String {
-        ChatWords.refusal(error) ?? error.description
+        if let moved = error.moved { return changedBy(moved.updatedByName) }
+        return ChatWords.refusal(error) ?? error.description
     }
 
     /// Who may set up the OAuth app of a provider that is not set up: an admin, on its page; anyone else, by asking one.

@@ -86,7 +86,8 @@ package enum SailJSON {
         guard let envelope = try? decoder().decode(Envelope.self, from: response.body) else {
             return .unexpected(route: route, status: response.status)
         }
-        return .refused(envelope.error.asked(toWait: RetryAfter.seconds(response.headers["retry-after"])))
+        let moved = response.status == 409 ? try? decoder().decode(RowMoved.self, from: response.body) : nil
+        return .refused(envelope.error.answered(toWait: RetryAfter.seconds(response.headers["retry-after"]), moved: moved))
     }
 
     private struct NewerWire: Error {

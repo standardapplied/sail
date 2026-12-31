@@ -31,6 +31,7 @@ struct ConnectorEditScreen: View {
     @State private var choosing: Choosing?
     @State private var asksLeave = false
     @State private var asksReplace = false
+    @State private var asksUseTheirs = false
     @State private var watcher = EditWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
@@ -71,6 +72,12 @@ struct ConnectorEditScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(ConnectorWords.replaceAsk + " " + ConnectorWords.replaceSaid)
+        }
+        .confirmationDialog(ConnectorWords.useTheirs + "?", isPresented: $asksUseTheirs, titleVisibility: .visible) {
+            Button(ConnectorWords.useTheirs, role: .destructive) { draft?.useTheirs() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ConnectorWords.useTheirsNote)
         }
         .onAppear {
             guardTyped()
@@ -161,7 +168,13 @@ struct ConnectorEditScreen: View {
         .onPage(top: draft.editing == nil ? Look.Space.xl : Look.Space.s)
         .disabled(draft.step == .saving)
         if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
-        if let notice = draft.notice { TouchNotice(notice).onPage().accessibilityIdentifier("connector-form-notice") }
+        if let notice = draft.notice {
+            TouchNotice(notice) {
+                NoticeAction(ConnectorWords.useTheirs, quiet: true) { asksUseTheirs = true }.accessibilityIdentifier("connector-form-use-theirs")
+            }
+            .onPage()
+            .accessibilityIdentifier("connector-form-notice")
+        }
         if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("connector-form-refused") }
     }
 

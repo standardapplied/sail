@@ -222,7 +222,7 @@ import Testing
         editor.name = "Release Notes v2"
         editor.submit()
         let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
-        #expect(try Rig.body(sent) == ["name": "Release Notes v2"] && editor.busy)
+        #expect(try Rig.body(sent) == ["name": "Release Notes v2", "expected_version": 1, "expected_updated_at": "2026-11-11T09:00:00.656Z"] && editor.busy)
         sent.answer(try Rig.answer("skill-updated") { $0["name"] = "Release Notes v2" })
         await rig.bench.until { !rig.saved.isEmpty }
         #expect(rig.saved == [id] && rig.configure.opened == .row(id) && editor.form == nil && rig.bench.pages.skill?.name == "Release Notes v2")
@@ -258,7 +258,7 @@ import Testing
         try #require(rig.answers.count == 3)
         rig.answers[2](true)
         let sent = try await rig.bench.asked("PUT /v1/skills/\(id)")
-        #expect(try Rig.body(sent) == ["content_md": "# Release Notes\n\nMine."] && editor.busy)
+        #expect(try Rig.body(sent) == ["content_md": "# Release Notes\n\nMine.", "expected_version": 3, "expected_updated_at": "2026-11-12T10:00:01.500Z"] && editor.busy)
         sent.answer(try Rig.answer("skill-updated") { $0.merge(["content_md": "# Release Notes\n\nMine.", "version": 4, "updated_at": "2026-11-12T10:00:02.000Z"]) { $1 } })
         await rig.bench.until { !rig.saved.isEmpty }
         #expect(rig.bench.pages.skill?.content == "# Release Notes\n\nMine." && rig.configure.opened == .row(id))

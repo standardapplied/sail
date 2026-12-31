@@ -122,7 +122,7 @@ import UIKit
         session.store.readSkillVersions(key)
         await ConfigureTests.until(session) { session.store.skillVersions[key]?.read.value != nil }
         #expect(session.store.skillVersions[key]?.read.value?.map(\.version) == [4, 3, 2, 1])
-        session.store.write(.rollBack(2), skill: key)
+        session.store.write(.rollBack(2, over: nil), skill: key)
         await ConfigureTests.until(session) { session.store.skillWrites[key]?.underWay == false }
         #expect(session.store.skill(key)?.version == 5)
     }
@@ -189,7 +189,7 @@ import UIKit
         let session = await started()
         let draft = try #require(SkillDrafts().draft(.open("skill_demo_1"), session: session, standing: Self.admin))
         draft.form.name = "Mine"
-        session.store.write(.rollBack(2), skill: draft.key)
+        session.store.write(.rollBack(2, over: nil), skill: draft.key)
         await ConfigureTests.until(session) { draft.form.base.version == 5 }
         #expect(draft.form.notice == nil && draft.form.name == "Mine")
     }

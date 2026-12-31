@@ -197,7 +197,7 @@ package final class ConfigureSkills {
             if let opened, versions?.value == nil || versions?.value?.contains(where: { $0.version == opened }) == true {
                 let found = versions?.value?.first { $0.version == opened }
                 let page = found.map { SkillVersionPage($0, current: skill.version, may: may, authors: authors, now: now()) }
-                let rolling = waits && write?.kind == .rollBack(opened)
+                let rolling: Bool = if case .rollBack(opened, _)? = write?.kind { waits } else { false }
                 shown = SkillVersionShown(number: opened, skill: skill.name, page: page, rolling: rolling, waits: waits, refusal: refusal)
             } else {
                 opened = nil
@@ -278,13 +278,13 @@ package final class ConfigureSkills {
     }
 
     /// Roll back to the version opened: asked first, in words that say the version it becomes, then sent to the store it was
-    /// asked of, for the skill and the version it was asked of.
+    /// asked of, for the skill as it stood when asked and the version it was asked of.
     package func askRollBack() {
-        guard let version, let page = version.page, page.rollsBack, !version.waits else { return }
-        let number = version.number, mine = hold.mine()
+        guard let version, let page = version.page, page.rollsBack, !version.waits, let store, let key, let skill = store.skill(key) else { return }
+        let number = version.number, mine = hold.mine(), basis = SkillBasis(skill)
         asks(ConfigureAsk(title: page.ask, body: page.note, confirm: SkillFormWords.rollBack)) { [weak self] confirmed in
             guard confirmed, let self, mine(), opened == number else { return }
-            write(.rollBack(number))
+            write(.rollBack(number, over: basis))
         }
     }
 }

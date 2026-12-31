@@ -75,7 +75,8 @@ private let member = AgentsStanding(admin: false, writes: true)
         let lapsed = try google()
         let page = ConnectorPageModel(lapsed.id, read: .read([lapsed]), personal: .read([]), standing: admin)
         let picked = page.pick("gmail.draft", to: .deny, writing: false, fresh: lapsed)
-        #expect(picked == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])))
+        let drafted: [String: Open<ToolPolicy>] = ["gmail.read": .known(.auto), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)]
+        #expect(picked == .send(ConnectorChange(toolPolicies: drafted, expectedUpdatedAt: lapsed.updatedAt)))
         #expect(page.pick("gmail.read", to: .auto, writing: false, fresh: nil) == nil, "what it holds already sends nothing")
         #expect(page.pick("gmail.send", to: .auto, writing: false, fresh: nil) == nil, "nor what it may not be")
         #expect(page.pick("gmail.draft", to: .deny, writing: true, fresh: nil) == nil, "nor while a write is on its way")
@@ -102,9 +103,9 @@ private let member = AgentsStanding(admin: false, writes: true)
             body["updated_by"] = "bob"
         }
         let other = page.pick("gmail.draft", to: .deny, writing: false, fresh: fresh)
-        #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)])), "their tightening is kept")
+        #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)], expectedUpdatedAt: fresh.updatedAt)), "their tightening is kept")
         let same = page.pick("gmail.read", to: .askInbox, writing: false, fresh: fresh)
-        #expect(same == .asks("bob changed this connector.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)])))
+        #expect(same == .asks("bob changed this connector.", ConnectorChange(toolPolicies: ["gmail.read": .known(.askInbox), "gmail.send": .known(.deny)], expectedUpdatedAt: fresh.updatedAt)))
         #expect(ConnectorWords.changedBy(nil) == "Someone changed this connector.")
     }
 
@@ -116,7 +117,7 @@ private let member = AgentsStanding(admin: false, writes: true)
         let page = ConnectorPageModel(odd.id, read: .read([odd]), personal: .read([]), standing: admin)
         let row = try #require(page.tools.first { $0.id == Connector.httpWrite })
         #expect(row.policy == nil && row.said == "Ask owner")
-        #expect(page.pick(Connector.httpWrite, to: .askInbox, writing: false, fresh: nil) == .send(ConnectorChange(toolPolicies: [Connector.httpWrite: .known(.askInbox)])))
+        #expect(page.pick(Connector.httpWrite, to: .askInbox, writing: false, fresh: nil) == .send(ConnectorChange(toolPolicies: [Connector.httpWrite: .known(.askInbox)], expectedUpdatedAt: odd.updatedAt)))
     }
 
     @Test func itIsReadFailedOrGoneAsItsListsAre() throws {

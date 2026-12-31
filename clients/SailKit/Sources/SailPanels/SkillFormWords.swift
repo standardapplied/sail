@@ -70,7 +70,8 @@ public enum SkillFormWords {
 
     /// The server's words for a refusal, with what to do where it says: "Only an admin may manage people. Ask an admin to do it."
     public static func refusal(_ error: SailError) -> String {
-        ChatWords.refusal(error) ?? error.description
+        if let moved = error.moved { return changed(by: moved.updatedByName) }
+        return ChatWords.refusal(error) ?? error.description
     }
 
     /// The Markdown past its limit: "32,400 characters: the most is 32,000."

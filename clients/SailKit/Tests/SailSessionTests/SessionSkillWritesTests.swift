@@ -85,11 +85,30 @@ import Testing
         #expect(bench.store.skillVersions[key]?.read.value?.map(\.version) == [2, 1], "what was read is kept while it is read again")
         try await bench.asked("GET /v1/skills/\(skill)/versions").answer(try Wire.answer("skill-versions", seq: 4))
         bench.store.letGo(skillWrite: key)
-        bench.store.write(.rollBack(1), skill: key)
+        bench.store.write(.rollBack(1, over: SkillBasis(version: 2, updatedAt: nil)), skill: key)
         let rolled = try await bench.asked("POST /v1/skills/\(skill)/versions/1:rollback")
+        #expect(try object(rolled.request.body)["expected_version"] as? Int == 2)
         rolled.answer(try Wire.answer("skill-rolled-back", seq: 4))
         #expect(await done(bench, key)?.version == 3 && bench.store.skill(key)?.version == 3)
         try await bench.asked("GET /v1/skills/\(skill)/versions").answer(try Wire.answer("skill-versions", seq: 5))
+    }
+
+    @Test func aWriteSomeoneElseGotAheadOfHasTheSkillsReadAgain() async throws {
+        let bench = try await shown()
+        let key = SkillKey(.company, id: skill)
+        bench.store.write(.change(SkillChange(description: "Stale edit", basis: SkillBasis(version: 1, updatedAt: nil))), skill: key)
+        try await bench.asked("PUT /v1/skills/\(skill)").answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        #expect(await bench.floorsWaited(2), "both kinds of skill are read again, no closer than the floor")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let reads = try await bench.asked(together: [skillsLine, mineLine])
+        reads[skillsLine]?.answer(try Wire.answer("skills", seq: 4))
+        reads[mineLine]?.answer(try Wire.answer("me-skills", seq: 4))
+        await bench.until { bench.store.skillWrites[key]?.underWay == false }
+        guard case let .failed(error)? = bench.store.skillWrites[key]?.outcome else {
+            Issue.record("a refusal is a failure")
+            return
+        }
+        #expect(error.moved?.updatedByName == "Ada Lovelace")
     }
 
     @Test func aSkillDeletedIsTakenOutOfThoseHeld() async throws {

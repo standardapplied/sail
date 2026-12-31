@@ -428,7 +428,7 @@ import Testing
         form.draft?.name = "Stripe"
         form.submit()
         var sent = try await desk.bench.asked(line)
-        #expect(try Self.body(sent).keys.sorted() == ["name"])
+        #expect(try Self.body(sent).keys.sorted() == ["expected_updated_at", "name"])
         sent.answer(try Wire.answer("connector-company-created", seq: 2) { body in
             body["name"] = "Stripe"
             body["updated_at"] = "2026-11-12T09:00:00.656Z"
@@ -467,6 +467,26 @@ import Testing
         #expect(config["allowed_hosts"] as? [String] == ["api.stripe.com", "files.stripe.com"])
         desk.configure.open(.edit("no-such-connector"))
         #expect(desk.configure.opened == .edit(Self.stripe), "not left while its save is under way")
+    }
+
+    /// A save refused for someone else's write says who and keeps what was typed; Use theirs, asked first, takes theirs.
+    @Test func aSaveRefusedForSomeoneElsesWriteSaysWhoAndOffersTheirs() async throws {
+        let desk = try await Desk(), form = desk.connectors.form
+        try await desk.list()
+        desk.configure.open(.edit(Self.stripe))
+        form.draft?.name = "Mine"
+        form.submit()
+        let sent = try await desk.bench.asked("PUT /v1/connectors/\(Self.stripe)")
+        #expect(try Self.body(sent)["expected_updated_at"] != nil)
+        sent.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        await form.sending?.value
+        #expect(form.draft?.notice == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
+        desk.confirms = false
+        form.askUseTheirs()
+        #expect(desk.asked.map(\.body) == [ConnectorWords.useTheirsNote] && form.draft?.name == "Mine")
+        desk.confirms = true
+        form.askUseTheirs()
+        #expect(form.draft?.name == "Company Stripe" && form.draft?.notice == nil && form.leaving == nil)
     }
 
     /// A connector deleted by someone else while its form is open says it is gone, and its form offers nothing to save.

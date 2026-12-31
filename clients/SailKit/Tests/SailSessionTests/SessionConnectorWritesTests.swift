@@ -66,6 +66,23 @@ import Testing
         bench.store.hideFoundations(token)
     }
 
+    @Test func aChangeSomeoneElseGotAheadOfHasTheConnectorsReadAgain() async throws {
+        let (bench, token) = try await listed()
+        let change = ConnectorChange(name: "Stale Name", expectedUpdatedAt: Date(timeIntervalSince1970: 0))
+        let changed = Task { await bench.store.changeConnector(mcp, change, personal: false) }
+        let asked = try await bench.asked("PUT /v1/connectors/\(mcp)")
+        #expect(try object(asked.request.body)["expected_updated_at"] as? String == "1970-01-01T00:00:00.000Z")
+        asked.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        #expect(await bench.floorsWaited(2), "both lists are read again, no closer than the floor")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        let reads = try await bench.asked(together: ["GET /v1/connectors", "GET /v1/me/connectors"])
+        reads["GET /v1/connectors"]?.answer(try Wire.answer("connectors-list", seq: 2))
+        reads["GET /v1/me/connectors"]?.answer(try Wire.answer("me-connectors", seq: 2))
+        guard case let .failure(error)? = await changed.value else { Issue.record("not refused"); return }
+        #expect(error.moved?.updatedByName == "Ada Lovelace")
+        bench.store.hideFoundations(token)
+    }
+
     @Test func aDeletedConnectorLeavesItsListAndARefusalIsAnsweredInTheServersWords() async throws {
         let (bench, token) = try await listed()
         let deleted = Task { await bench.store.deleteConnector("00000000-0000-7000-8000-000000000096", personal: false) }
