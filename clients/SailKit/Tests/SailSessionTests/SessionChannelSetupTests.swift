@@ -68,17 +68,27 @@ import Testing
         #expect(bench.store.channelSetups.isEmpty && bench.store.templateAssigns.isEmpty)
     }
 
-    @Test func eachPartToldChangedReadsItAgainOnceAfterTheFloor() async throws {
+    /// What the stream tells of a part of a channel's setup.
+    enum Told: String, CaseIterable, Sendable {
+        case routine, skill, connector, template, environment
+
+        func frame(_ id: Int, channel: String) throws -> [UInt8] {
+            switch self {
+            case .routine, .skill, .connector, .template: try Wire.frame("foundations-changed", id: id) { $0["object"] = ["kind": rawValue, "id": "one"] }
+            case .environment: try Wire.frame("environment-changed", id: id) { $0["channel_id"] = channel }
+            }
+        }
+    }
+
+    @Test(arguments: Told.allCases) func eachPartToldChangedReadsItAgainOnceAfterTheFloor(_ told: Told) async throws {
         let (bench, stream, _) = try await shown()
-        stream.write(try Wire.frame("foundations-changed", id: 20) { $0["object"] = ["kind": "routine", "id": "r"] })
-        stream.write(try Wire.frame("foundations-changed", id: 21))
-        stream.write(try Wire.frame("foundations-changed-connector", id: 22))
-        stream.write(try Wire.frame("environment-changed", id: 23) { $0["channel_id"] = ops })
-        await bench.until { bench.store.cursor == Cursor(23) }
+        for id in [20, 21] { stream.write(try told.frame(id, channel: ops)) }
+        await bench.until { bench.store.cursor == Cursor(21) }
+        try #require(bench.store.running == 2, "a read waits for the floor")
         await floorWaited(bench)
         #expect(bench.desk.asked.count == 0, "nothing is read before the floor")
         bench.clock.advance(by: SessionStore.agentsFloor)
-        try await answerRead(bench, seq: 23) { $0["skills"] = [Any]() }
+        try await answerRead(bench, seq: 21) { $0["skills"] = [Any]() }
         await bench.until { bench.store.running == 1 }
         #expect(held(bench)?.skills.isEmpty == true && bench.desk.gets.filter { $0 == setupLine }.count == 2)
     }
