@@ -110,7 +110,7 @@ import Testing
         hub.ask(.keep, of: Self.stopped)
         #expect(await Wait.until { hub.list.group(Self.stopped)?.kept == true })
         #expect(try Self.facts(hub, Self.stopped) == .init(line: "Kept · Stopped · acme · This server", acts: [.start, .stopKeeping], busy: false))
-        #expect(hub.list.sandboxes.prefix(3).map(\.id) == [Self.kept, Self.keptStopped, Self.stopped])
+        #expect(hub.list.sandboxes.prefix(3).map(\.id) == [Self.kept, Self.stopped, Self.keptStopped], "among the kept and stopped, the one changed last stands first, as the server lists them")
         hub.ask(.stopKeeping, of: Self.stopped)
         #expect(await Wait.until { hub.list.group(Self.stopped)?.kept == false })
     }
