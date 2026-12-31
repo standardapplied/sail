@@ -201,6 +201,28 @@ private func mcpConnector() throws -> Connector {
         #expect(change.name == "Mine" && change.expectedUpdatedAt == fresh.updatedAt)
     }
 
+    /// The tools a test found go back with a change of the header, leave with a change of address, and are no one's change.
+    @Test func theToolsATestFoundGoBackAsReadAndAreNobodysChange() throws {
+        let tested = try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next").connector
+        var draft = ConnectorDraft(editing: tested, standing: admin)
+        #expect(!draft.changed)
+        draft.header = "X-Key"
+        let found = Connector(
+            id: tested.id, slug: tested.slug, name: tested.name, provider: tested.provider, scope: tested.scope, status: tested.status,
+            config: ConnectorConfig(url: tested.config.url, authHeader: "Authorization", authScheme: "Bearer"), credentialKeys: tested.credentialKeys,
+            updatedAt: tested.updatedAt
+        )
+        var retested = draft
+        retested.arrived(found)
+        #expect(retested.notice == nil, "a test's tools are not someone's change")
+        guard case let .change(_, kept, _)? = draft.save() else { Issue.record("not sent"); return }
+        #expect(kept.config?.cachedTools == tested.config.cachedTools)
+        var moved = ConnectorDraft(editing: tested, standing: admin)
+        moved.address = "https://other.example/mcp"
+        guard case let .change(_, change, _)? = moved.save() else { Issue.record("not sent"); return }
+        #expect(change.config?.url == "https://other.example/mcp" && change.config?.cachedTools == nil)
+    }
+
     @Test func anOAuthConnectorIsEditedByItsNameAlone() throws {
         let google = try ConfigurePanelModelTests.read(try .completeOAuth(OAuthCompletion(state: "s", code: "c"), personal: false), "connector-oauth-complete")
         var draft = ConnectorDraft(editing: google, standing: admin)

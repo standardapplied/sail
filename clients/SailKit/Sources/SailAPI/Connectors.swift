@@ -139,10 +139,23 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         scope == .known(.person)
     }
 
-    /// What an agent may do with `tool` where its `tool_policies` names nothing for it: an HTTP API's reads run without asking, every
-    /// other tool asks in the Inbox first (WIRE.md 4y, 4zzc: the server fails closed).
+    /// What `tool_policies` says of `tool`: its own name's; for an MCP server's tool also the longest `prefix*` that takes it, then
+    /// `default`, as the server resolves them.
+    public func setPolicy(of tool: String) -> Open<ToolPolicy>? {
+        if let named = toolPolicies[tool] { return named }
+        guard provider == .known(.customMCP) else { return nil }
+        let patterns = toolPolicies.keys.filter { $0.hasSuffix("*") && tool.hasPrefix($0.dropLast()) }
+        return patterns.max { $0.count < $1.count }.flatMap { toolPolicies[$0] } ?? toolPolicies["default"]
+    }
+
+    /// What an agent may do with `tool` where its `tool_policies` names nothing for it: an HTTP API's reads and an MCP server's tools
+    /// it says only read run without asking, every other tool asks in the Inbox first (WIRE.md 4y, 4zze AG3: the server fails closed).
     public func defaultPolicy(of tool: String) -> ToolPolicy {
-        provider == .known(.httpAPI) && tool == Self.httpRead ? .auto : .askInbox
+        switch provider {
+        case .known(.httpAPI): tool == Self.httpRead ? .auto : .askInbox
+        case .known(.customMCP): config.cachedTools?.contains { $0.name == tool && $0.readOnly } == true ? .auto : .askInbox
+        default: .askInbox
+        }
     }
 
     /// An HTTP API's two tools: its reads (`GET`, `HEAD`) and its writes (`POST`, `PUT`, `PATCH`, `DELETE`), WIRE.md 4y.
@@ -166,15 +179,21 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// A connector's recorded `config` (WIRE.md 4y, 4x): for an HTTP API the hosts it may reach and how its credential is sent, with any
-/// headers sent on every call; for a custom MCP server its address. Only the fields the server's goldens record.
+/// headers sent on every call; for a custom MCP server its address and the tools its last test found. Only the fields the server's
+/// goldens record. A change sends it whole, so what it holds goes back as read.
 public struct ConnectorConfig: Codable, Equatable, Sendable {
     public var url: String?
     public var allowedHosts: [String]?
     public var authHeader: String?
     public var authScheme: String?
     public var defaultHeaders: [String: String]?
+    public var cachedTools: [CachedTool]?
 
-    public init(url: String? = nil, allowedHosts: [String]? = nil, authHeader: String? = nil, authScheme: String? = nil, defaultHeaders: [String: String]? = nil) {
+    public init(
+        url: String? = nil, allowedHosts: [String]? = nil, authHeader: String? = nil, authScheme: String? = nil, defaultHeaders: [String: String]? = nil,
+        cachedTools: [CachedTool]? = nil
+    ) {
+        self.cachedTools = cachedTools
         self.url = url
         self.allowedHosts = allowedHosts
         self.authHeader = authHeader
@@ -189,10 +208,32 @@ public struct ConnectorConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case url
+        case cachedTools = "cached_tools"
         case allowedHosts = "allowed_hosts"
         case authHeader = "auth_header"
         case authScheme = "auth_scheme"
         case defaultHeaders = "default_headers"
+    }
+}
+
+/// One tool a custom MCP server listed when last tested (WIRE.md 4zze AG3): its name, what it says it does, whether it says it only
+/// reads, and its parameters where it has any.
+public struct CachedTool: Codable, Equatable, Sendable {
+    public let name: String
+    public let description: String
+    public let readOnly: Bool
+    public let parameters: [String: JSONValue]?
+
+    public init(name: String, description: String, readOnly: Bool, parameters: [String: JSONValue]? = nil) {
+        self.name = name
+        self.description = description
+        self.readOnly = readOnly
+        self.parameters = parameters
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, parameters
+        case readOnly = "read_only"
     }
 }
 

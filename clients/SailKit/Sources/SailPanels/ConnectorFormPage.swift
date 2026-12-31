@@ -64,6 +64,8 @@ public struct ConnectorPageModel: Equatable, Sendable {
     public struct ToolRow: Equatable, Sendable, Identifiable {
         public let id: String
         public let title: String
+        /// What the tool says it does; nil where it says nothing.
+        public let detail: String?
         public let policy: ToolPolicy?
         public let said: String
         public let picks: [ToolPolicy]
@@ -127,12 +129,12 @@ public struct ConnectorPageModel: Equatable, Sendable {
     static func rows(_ connector: Connector, write: ToolPolicyWrite?) -> [ToolRow] {
         ConnectorTools.of(connector).map { (tool: ConnectorTool) -> ToolRow in
             let mine = write?.tool == tool.id ? write : nil
-            let set = connector.toolPolicies[tool.id]
+            let set = connector.setPolicy(of: tool.id)
             let held: ToolPolicy? = if let set { set.known } else { connector.defaultPolicy(of: tool.id) }
             let busy = mine != nil && mine?.refusal == nil
             let policy: ToolPolicy? = busy ? mine?.policy : held
             let said = policy.map(ConnectorWords.said) ?? FoundationWords.told(set?.rawValue ?? "")
-            return ToolRow(id: tool.id, title: tool.title, policy: policy, said: said, picks: tool.picks, busy: busy, refusal: mine?.refusal)
+            return ToolRow(id: tool.id, title: tool.title, detail: tool.detail, policy: policy, said: said, picks: tool.picks, busy: busy, refusal: mine?.refusal)
         }
     }
 
@@ -146,7 +148,7 @@ public struct ConnectorPageModel: Equatable, Sendable {
         var policies = latest.toolPolicies
         policies[tool] = .known(policy)
         let change = ConnectorChange(toolPolicies: policies, expectedUpdatedAt: latest.updatedAt)
-        guard latest.toolPolicies[tool] != drawn.toolPolicies[tool] else { return .send(change) }
+        guard latest.setPolicy(of: tool) != drawn.setPolicy(of: tool) else { return .send(change) }
         return .asks(ConnectorWords.changedBy(latest.updatedBy), change)
     }
 }

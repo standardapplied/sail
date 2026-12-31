@@ -70,6 +70,32 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(all.othersSaid == nil && all.tools.map(\.title) == ["Every other tool"])
     }
 
+    /// An MCP server tested: a row a tool it found, each saying what it does and what the server would do with it now; a `prefix*`
+    /// policy takes the tools it names, and what no policy names runs without asking only where the tool only reads.
+    @Test func aTestedMCPServersToolsEachHaveARow() throws {
+        func tested(_ policies: [String: String]) throws -> Connector {
+            try ConfigurePanelModelTests.read(.testConnector("c", personal: false), "connector-mcp-tested-ok", in: "wire-next") { body in
+                var connector = body["connector"] as? [String: Any] ?? [:]
+                connector["tool_policies"] = policies
+                body["connector"] = connector
+            }.connector
+        }
+        func page(_ connector: Connector) -> ConnectorPageModel {
+            ConnectorPageModel(connector.id, read: .read([connector]), personal: .read([]), standing: admin)
+        }
+        let bare = page(try tested([:]))
+        #expect(bare.tools.map(\.title) == ["list_issues", "create_issue"] && bare.othersSaid == ConnectorWords.othersAsk)
+        #expect(bare.tools.map(\.detail) == ["Search issues in Linear", "Create a Linear issue"])
+        #expect(bare.tools.map(\.policy) == [.auto, .askInbox])
+        let starred = page(try tested(["*": "deny", "create_*": "auto"]))
+        #expect(starred.tools.map(\.id) == ["list_issues", "create_issue", "*", "create_*"] && starred.othersSaid == nil)
+        #expect(starred.tools.prefix(2).map(\.policy) == [.deny, .auto], "the longest prefix takes a tool")
+        let connector = try tested(["create_issue": "deny"])
+        let picked = page(connector).pick("list_issues", to: .askInbox, writing: false, fresh: nil)
+        let policies: [String: Open<ToolPolicy>] = ["create_issue": .known(.deny), "list_issues": .known(.askInbox)]
+        #expect(picked == .send(ConnectorChange(toolPolicies: policies, expectedUpdatedAt: connector.updatedAt)))
+    }
+
     /// A pick sends the policies whole with that tool's set; while it goes the row says what was asked, busy; refused, its words.
     @Test func aPickSendsThePoliciesWholeAndShowsWhatItAsked() throws {
         let lapsed = try google()

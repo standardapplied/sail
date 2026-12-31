@@ -8,9 +8,9 @@ import SailShell
 /// says through what the person would do: the list as an admin, with the person's own connector and one whose sign-in lapsed; the
 /// catalog; a connector's page as it opens, tested, its test failed, its sign-in lapsed and under way, and as one who does not
 /// manage it; a new connector's form for a preset API, the person's own API and an MCP server, each empty, filled, refused and with
-/// its save under way; a new OAuth connector before its sign-in, signing in, refused and not set up; an edit with a key
-/// set, one that heard someone else's change, and one refused for it; and a provider's OAuth app, none set, one set and
-/// one filled. Every key here is made up, and none is drawn.
+/// its save under way; a new OAuth connector before its sign-in, signing in, refused and not set up; a tested MCP server's page,
+/// its tools listed; an edit with a key set, one that heard someone else's change, and one refused for it; and a provider's OAuth app, none set, one set and one filled. Every key here is made up, and
+/// none is drawn.
 @MainActor
 enum ConnectorShots {
     /// Where a form stands in a shot: as it opens, filled, the server's refusal on it, its write under way.
@@ -33,7 +33,7 @@ enum ConnectorShots {
         case form(Step)
     }
 
-    static let stripe = "k1", mail = "k2", key = "not-a-real-key"
+    static let stripe = "k1", mail = "k2", mcp = "k5", key = "not-a-real-key"
 
     static var scenes: [Shots.Scene] {
         let scene = { (name: String, admin: Bool, open: ConfigureOpened?, at: At) in
@@ -50,6 +50,7 @@ enum ConnectorShots {
             scene("page-test-failed", true, .row(stripe), .testFailed),
             scene("page-member", false, .row(stripe), .shown),
             scene("page-lapsed", true, .row(mail), .shown),
+            scene("page-mcp", true, .row(mcp), .shown),
             scene("page-signing-in", true, .row(mail), .signingIn),
             scene("page-sign-in-refused", true, .row(mail), .signInRefused),
         ] + forms + [
@@ -195,6 +196,18 @@ struct ConnectorDesk: Transport {
             "id": "k3", "slug": "linear", "name": "Ops Linear", "provider": "http_api", "scope": "channel", "channel_id": "c2", "status": "connected",
             "config": ["allowed_hosts": ["api.linear.app"], "auth_header": "Authorization", "auth_scheme": ""], "credential_keys": ["token"],
             "tool_policies": [:] as [String: Any], "scopes": [] as [String],
+        ],
+        [
+            "id": "k5", "slug": "linear-mcp", "name": "Linear MCP", "provider": "custom_mcp", "scope": "company", "status": "connected",
+            "config": [
+                "url": "https://mcp.linear.app/mcp",
+                "cached_tools": [
+                    ["name": "list_issues", "description": "Search issues in Linear", "read_only": true],
+                    ["name": "create_issue", "description": "Create a Linear issue", "read_only": false],
+                    ["name": "delete_comment", "description": "", "read_only": false],
+                ] as [[String: Any]],
+            ] as [String: Any],
+            "credential_keys": ["token"], "tool_policies": ["delete_*": "deny"], "scopes": [] as [String],
         ],
     ] }
 

@@ -161,7 +161,14 @@ public struct DemoConnectors: DemoScript {
         ),
         Connector(
             id: "con_demo_5", slug: "linear-mcp", name: "Linear MCP", provider: .known(.customMCP), scope: .known(.company), status: .known(.connected),
-            config: ConnectorConfig(url: "https://mcp.linear.app/sse", authHeader: "Authorization", authScheme: "Bearer"), credentialKeys: ["token"],
+            config: ConnectorConfig(
+                url: "https://mcp.linear.app/sse", authHeader: "Authorization", authScheme: "Bearer",
+                cachedTools: [
+                    CachedTool(name: "list_issues", description: "Search issues in Linear", readOnly: true),
+                    CachedTool(name: "create_issue", description: "Create a Linear issue", readOnly: false),
+                ]
+            ),
+            credentialKeys: ["token"],
             toolPolicies: ["list_*": .known(.auto), "create_*": .known(.askInbox)]
         ),
         Connector(

@@ -6,11 +6,13 @@ import SailAPI
 public struct ConnectorTool: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
+    public let detail: String?
     public let alwaysAsks: Bool
 
-    init(_ id: String, _ title: String, alwaysAsks: Bool = false) {
+    init(_ id: String, _ title: String, detail: String? = nil, alwaysAsks: Bool = false) {
         self.id = id
         self.title = title
+        self.detail = detail
         self.alwaysAsks = alwaysAsks
     }
 
@@ -21,8 +23,8 @@ public struct ConnectorTool: Equatable, Sendable, Identifiable {
 }
 
 /// The tools of each provider, as WIRE.md names them (4y: an HTTP API's reads and writes; 4z: Google Workspace's thirteen, Microsoft
-/// 365's eleven), each in plain words. A custom MCP server's tools are its own and the wire does not record their list, so its page
-/// lists the names its policies hold; any name a policy holds that is not one of these is listed after them as it is.
+/// 365's eleven), each in plain words. A custom MCP server's tools are those its last test found (4zze AG3), each under its own
+/// name, none before a test. Any name a policy holds that is not one of these is listed after them as it is.
 public enum ConnectorTools {
     static let http = [ConnectorTool(Connector.httpRead, ConnectorWords.read), ConnectorTool(Connector.httpWrite, ConnectorWords.change)]
 
@@ -41,13 +43,21 @@ public enum ConnectorTools {
         ConnectorTool("calendar.list", "Read the calendar"), ConnectorTool("calendar.create", "Add to the calendar"),
     ]
 
+    private static func discovered(_ config: ConnectorConfig) -> [ConnectorTool] {
+        var seen: Set<String> = []
+        return (config.cachedTools ?? []).filter { seen.insert($0.name).inserted }.map { (tool: CachedTool) -> ConnectorTool in
+            ConnectorTool(tool.name, tool.name, detail: tool.description.isEmpty ? nil : tool.description)
+        }
+    }
+
     /// `connector`'s tools: its provider's, then every other name its policies hold, in name order ("*" as every other tool).
     public static func of(_ connector: Connector) -> [ConnectorTool] {
         let known: [ConnectorTool] = switch connector.provider {
         case .known(.httpAPI): http
         case .known(.googleWorkspace): google
         case .known(.microsoft365): microsoft
-        case .known(.customMCP), .unknown: []
+        case .known(.customMCP): discovered(connector.config)
+        case .unknown: []
         }
         let named = Set(known.map(\.id))
         let others = connector.toolPolicies.keys.filter { !named.contains($0) }.sorted()
@@ -55,8 +65,8 @@ public enum ConnectorTools {
         return known + rest
     }
 
-    /// Whether some of `connector`'s tools are named by no policy of its own and no row of its page: a custom MCP server's (its list
-    /// unknown here) unless a policy holds "*".
+    /// Whether some of `connector`'s tools may be named by no policy of its own and no row of its page: a custom MCP server's (it
+    /// may offer more than its last test found) unless a policy holds "*".
     public static func leavesSomeUnnamed(_ connector: Connector) -> Bool {
         let fixed: [Open<Connector.Provider>] = [.known(.httpAPI), .known(.googleWorkspace), .known(.microsoft365)]
         return !fixed.contains(connector.provider) && connector.toolPolicies["*"] == nil

@@ -109,7 +109,7 @@ struct ConnectorPageView: View {
                 } else {
                     PageSection(ConnectorWords.whatAgentsMay) {
                         ForEach(page.tools) { row in
-                            PageLine(title: row.title, failed: row.refusal) {
+                            PageLine(title: row.title, detail: row.detail, failed: row.refusal) {
                                 ToolPolicyPick(row: row, manages: page.manages, off: connectors.writing && !row.busy, opened: connectors.picks) { connectors.pick(row.id, to: $0) }
                             }
                         }

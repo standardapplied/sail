@@ -159,7 +159,7 @@ struct ConnectorScreen: View {
     }
 
     @ViewBuilder private func toolRow(_ row: ConnectorPageModel.ToolRow, manages: Bool, writing: Bool) -> some View {
-        let label = TouchCardRow(row.title, value: row.busy ? nil : row.said, opens: manages) {
+        let label = TouchCardRow(row.title, detail: row.detail, value: row.busy ? nil : row.said, opens: manages) {
             EmptyView()
         }
         if manages {

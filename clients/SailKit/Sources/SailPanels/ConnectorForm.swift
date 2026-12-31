@@ -226,6 +226,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         case .httpAPI: config.allowedHosts = hostList
         case .googleWorkspace, .microsoft365: return base
         }
+        if config.url != base.url { config.cachedTools = nil }
         config.authHeader = Self.kept(header, started: base.authHeader)
         config.authScheme = Self.kept(scheme, started: base.authScheme)
         return config
@@ -283,11 +284,11 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The connector as the store holds it now. Read anew since the form was (its `updated_at` moved): what the person did not change
     /// takes the new values; where they changed what someone else changed too, the notice says who, and a save asks before it
     /// replaces it. A `PUT` sends `config` whole, over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone
-    /// unseen.
+    /// unseen. The tools a test found are the server's, never the person's change or anyone's.
     public mutating func arrived(_ fresh: Connector) {
         guard let held = editing, fresh.id == held.id, fresh.updatedAt != held.updatedAt || fresh != held else { return }
-        let mineName = trimmedName != held.name, mineConfig = config != held.config
-        let theirName = fresh.name != held.name, theirConfig = fresh.config != held.config
+        let mineName = trimmedName != held.name, mineConfig = config.settings != held.config.settings
+        let theirName = fresh.name != held.name, theirConfig = fresh.config.settings != held.config.settings
         if (mineName && theirName) || (mineConfig && theirConfig) {
             notice = ConnectorWords.changedBy(movedBy.flatMap { $0.updatedBy == fresh.updatedBy ? $0.updatedByName : nil } ?? fresh.updatedBy)
         }
@@ -369,5 +370,14 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// The person typed into `fields` again: what was refused of them goes.
     private mutating func letGo(_ fields: Field...) {
         for field in fields { refusals[field] = nil }
+    }
+}
+
+extension ConnectorConfig {
+    /// What a person sets of it: the tools a test found aside.
+    fileprivate var settings: Self {
+        var settings = self
+        settings.cachedTools = nil
+        return settings
     }
 }
