@@ -5,9 +5,10 @@ import SailAPI
 /// templates, from the server's goldens (`wire-next/channel-setup`, `wire-next/templates`) with a second template and a connector
 /// whose sign-in ended, and what a write of them answers.
 public struct DemoChannelSetup: DemoScript {
-    /// What a channel is set up with: all four; its template alone; nothing, to one who may only read; never answered; refused.
+    /// What a channel is set up with: all four; its template alone; nothing, to one who may only read; never answered; refused;
+    /// gone for the person.
     public enum Mode: String, Sendable {
-        case full, template, empty, loading, failed
+        case full, template, empty, loading, failed, gone
     }
 
     /// How an assignment, an attach and a detach answer: taken, never, or refused in the recorded words.
@@ -49,6 +50,7 @@ public struct DemoChannelSetup: DemoScript {
             try? await Task.sleep(for: .seconds(3600))
             return nil
         case .failed: return DemoFoundations.refused(503, code: "unavailable", "The server could not read this channel. Try again in a moment.")
+        case .gone: return DemoFoundations.refused(404, code: "not_found", "Channel not found.")
         case .full, .template, .empty: return try? recorded(goldens, channel: channel)
         }
     }

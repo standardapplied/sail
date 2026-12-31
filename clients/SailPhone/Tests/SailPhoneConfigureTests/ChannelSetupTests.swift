@@ -118,6 +118,14 @@ import Testing
         failed.feed.disappear(covered: false)
     }
 
+    @Test func aChannelGoneForThePersonSaysSo() async {
+        let rig = await rig(.gone)
+        rig.feed.appear()
+        await ConfigureTests.until(rig.session) { rig.session.store.channelSetups[Self.channel]?.setup.failure != nil }
+        #expect(rig.page.state == .gone)
+        rig.feed.disappear(covered: false)
+    }
+
     @Test func oneWriteAtATimeAndTheOthersWait() async {
         let rig = await shown(write: .hangs)
         rig.feed.model.assign(template: "data")
