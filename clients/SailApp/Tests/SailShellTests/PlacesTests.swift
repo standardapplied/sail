@@ -147,6 +147,21 @@ import Testing
         #expect(history.cursor == History.cap - 1)
     }
 
+    /// A place left and gone is no longer among them: gone back from, it is not ahead; left for another, that takes its place, once.
+    @Test func aPlaceLeftAndGoneIsNoLongerThere() {
+        var visits = Visits<String>()
+        for place in ["list", "row", "form"] { visits.visit(place) }
+        #expect(visits.go(-1) { $0 } == "row")
+        visits.leave(for: "row")
+        #expect(visits.entries == ["list", "row"] && visits.current == "row" && visits.pending == nil)
+        visits.visit("form")
+        visits.leave(for: "other")
+        #expect(visits.entries == ["list", "row", "other"] && visits.current == "other")
+        visits.visit("form")
+        visits.leave(for: "other")
+        #expect(visits.entries == ["list", "row", "other"], "left for the place before it, that is not there twice")
+    }
+
     @Test func recentIsNewestFirstEachOnceWithoutThePlaceInForce() {
         let history = Self.walked([Self.app, Self.tide, Self.app, .inbox(nil), Self.tab])
         #expect(history.recent(8) == [.inbox(nil), Self.app, Self.tide])

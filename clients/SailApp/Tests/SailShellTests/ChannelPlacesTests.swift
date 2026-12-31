@@ -206,6 +206,18 @@ import Testing
         #expect(shell.currentPlace == Self.place(nil, part: .environment))
     }
 
+    /// The members' menu open over a channel's header goes as what holds the header is hidden, and showing the work puts the header
+    /// back with it closed: what the drive's `membersListLetGo` does in the real window.
+    @Test func theMembersMenuGoesWithWhatHoldsItsHeader() async throws {
+        let (shell, _) = try await Self.shell()
+        let header = try #require(shell.channels.header)
+        header.model.membersOpen = true
+        shell.channels.isHidden = true
+        #expect(!header.model.membersOpen)
+        shell.showWork()
+        #expect(!shell.channels.isHidden && !header.model.membersOpen)
+    }
+
     /// Closing the window, which only hides it, lets the board go and stops saying the rows' times, as hiding the section does; the
     /// window back opens the board again and says them again.
     @Test func closingTheWindowLetsTheBoardGoUntilItIsBack() async throws {

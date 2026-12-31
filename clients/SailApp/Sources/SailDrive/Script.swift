@@ -617,7 +617,7 @@ struct Step: Decodable {
     var addPeopleIs: [String]?
     /// The channel's members button counts so many people.
     var membersSay: String?
-    /// The members' list opened by a click, then let go of without one: `hidden`, the section hidden as another rail item hides it, or
+    /// The members' list opened by a click, then let go of without one: `hidden`, what holds its header hidden, or
     /// `removed`, its header taken out of its place; the list is closed, and the section as it was.
     var membersListLetGo: String?
     /// The open thread's `terminal` or `files` button clicked in its header: the pane beside the conversation opens on it, or

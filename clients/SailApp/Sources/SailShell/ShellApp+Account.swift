@@ -56,14 +56,11 @@ extension ShellApp {
     }
 
     /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's
-    /// Sign In Again in Settings while someone is signed in here (once a form open there may be left, as the new session starts its pages afresh), else as the welcome's Sign In with Passkey. While the launch's check is still
+    /// Sign In Again in Settings while someone is signed in here (once Account shows there: a form open may be kept, or wait on its write, and the new session would start its pages afresh), else as the welcome's Sign In with Passkey. While the launch's check is still
     /// out, the welcome's sign-in runs once it answers and leaves no one signed in.
     func signInAgain() {
         guard flow.standing == nil else {
-            return settings.leave(then: { [weak self] in
-                self?.settings.show(ConfigurePlace(.account))
-                self?.account.signInAgainNow()
-            }, otherwise: {})
+            return settings.show(ConfigurePlace(.account), landed: { [weak self] in self?.account.signInAgainNow() })
         }
         if welcoming { welcome.signInWithPasskey(nil) } else { signInOnceChecked = true }
     }
@@ -223,8 +220,7 @@ extension ShellApp: ShellActions {
     }
 
     package func nameCompany() {
-        settings.pages.company.beginRename()
-        settings.show(ConfigurePlace(.company))
+        settings.show(ConfigurePlace(.company), landed: { [weak self] in self?.settings.pages.company.beginRename() })
     }
 
     package func back() {

@@ -62,8 +62,8 @@ import Testing
         #expect(SettingsWords.noMatch("tax") == "No settings match “tax”.")
     }
 
-    /// A list, its row and the row's form are each a place; Back and Forward walk them, and are off at their ends; a page chosen
-    /// after going back drops what was ahead.
+    /// A list and its row are each a place, and the row's form is while it stands; Back and Forward walk them, and are off at their
+    /// ends; the form gone back from is no longer ahead; a page chosen after going back drops what was ahead.
     @Test func backAndForwardWalkListRowAndForm() async throws {
         let rig = try await Rig(at: ConfigurePlace(.skills)), settings = rig.settings
         let list = ConfigurePlace(.skills), row = ConfigurePlace(.skills, open: .row("s1")), edit = ConfigurePlace(.skills, open: .edit("s1"))
@@ -72,22 +72,20 @@ import Testing
         rig.configure.open(.edit("s1"))
         #expect(settings.history.entries == [list, row, edit] && settings.canGoBack && !settings.canGoForward)
         settings.goBack()
-        #expect(settings.place == row && settings.canGoBack && settings.canGoForward)
+        #expect(settings.place == row && settings.canGoBack && !settings.canGoForward && settings.history.entries == [list, row], "Forward would open the form afresh")
         settings.goBack()
         #expect(settings.place == list && !settings.canGoBack)
         settings.goBack()
         #expect(settings.place == list, "nowhere to go back to")
         settings.goForward()
-        settings.goForward()
-        #expect(settings.place == edit && !settings.canGoForward && settings.history.entries == [list, row, edit], "walking pushed nothing")
-        settings.goBack()
+        #expect(settings.place == row && !settings.canGoForward && settings.history.entries == [list, row], "walking pushed nothing")
         rig.configure.choose(.agents)
         #expect(settings.history.entries == [list, row, ConfigurePlace(.agents)] && !settings.canGoForward)
         #expect(settings.words == ["Agents"])
     }
 
-    /// A form gives its place up to what it is left for on its own page: Cancel from an edit goes back to the row, not on to it
-    /// again, and a form that is done is never gone back to. Left for another page, it is a place Back opens again.
+    /// A form gives its place up to what it is left for, done, cancelled or left for another page, so neither Back nor Forward opens
+    /// it afresh; a new connector's page stays under the OAuth app it is set up from, which comes back to it.
     @Test func aFormDoneOrCancelledIsNoPlaceToGoBackTo() async throws {
         let rig = try await Rig(at: ConfigurePlace(.connectors)), settings = rig.settings, configure = rig.configure
         let list = ConfigurePlace(.connectors), catalog = ConfigurePlace(.connectors, open: .new)
@@ -106,7 +104,12 @@ import Testing
         configure.open(.new)
         configure.choose(.company)
         settings.goBack()
-        #expect(settings.place == ConfigurePlace(.compute, open: .new), "left for another page, it is gone back to")
+        #expect(settings.place == ConfigurePlace(.compute), "left for another page, the form is no place either: \(settings.history.entries)")
+        configure.choose(.connectors)
+        configure.open(.adding("microsoft-365"))
+        configure.open(.setup(.microsoft365))
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.connectors, open: .adding("microsoft-365")) && !settings.canGoForward)
     }
 
     /// A row destroyed from its page shows its list, and neither Back nor Forward opens its page or its form again.
@@ -124,6 +127,50 @@ import Testing
         #expect(settings.place == ConfigurePlace(.compute), "Back passed the agent deleted: \(settings.history.entries)")
     }
 
+    /// A row someone else removed is no place once the store's list is read without it: Back passes its page for its list, on Compute,
+    /// Skills, with the person's own read too, and Agents; one whose list is not read is offered, and its page says it is gone.
+    @Test func aRowSomeoneElseRemovedIsPassed() async throws {
+        let rig = try await Rig(), settings = rig.settings, bench = rig.bench
+        rig.configure.open(.row("gone"))
+        rig.configure.choose(.environments)
+        #expect(settings.canGoBack)
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.compute, open: .row("gone")), "its list is not read yet: it may be there")
+        try await bench.answer("GET /v1/runners", "runners-empty")
+        await bench.until { bench.store.foundations.runners?.value != nil }
+        settings.told(.runners)
+        #expect(rig.pages.compute.machine?.state == .gone, "its page says so where it stands")
+        rig.configure.choose(.environments)
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.compute) && !settings.canGoBack, "\(settings.history.entries)")
+        rig.configure.choose(.skills)
+        rig.configure.open(.row("gone"))
+        try await bench.answer("GET /v1/skills", "skills")
+        await bench.until { bench.store.foundations.skills?.value != nil }
+        rig.configure.choose(.environments)
+        _ = try await bench.asked("GET /v1/me/skills")
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.skills, open: .row("gone")), "the person's own are not read: it may be theirs")
+        bench.clock.advance(by: SessionStore.agentsFloor)
+        try await bench.answer("GET /v1/me/skills", "me-skills")
+        await bench.until { bench.store.foundations.personalSkills?.value != nil }
+        rig.configure.choose(.environments)
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.skills), "\(settings.history.entries)")
+    }
+
+    /// An agent someone else deleted while its page is gone on from within Agents is passed as well.
+    @Test func anAgentSomeoneElseDeletedIsPassed() async throws {
+        let rig = try await Rig(at: ConfigurePlace(.agents)), settings = rig.settings, bench = rig.bench
+        rig.configure.open(.row("gone"))
+        rig.configure.open(.row(ConfigureTests.chief))
+        try await bench.answer("GET /v1/company/agents", "company-agents-harness-auth")
+        await bench.until { bench.store.companyAgents?.list != nil }
+        settings.told(.agents)
+        settings.goBack()
+        #expect(settings.place == ConfigurePlace(.agents) && !settings.canGoBack, "\(settings.history.entries)")
+    }
+
     /// Back from a form with something to lose asks first: kept, it stands and Back is there to press again; let go, the place it
     /// was pressed for shows, with nothing pushed.
     @Test func backFromAFormWithSomethingToLoseAsks() async throws {
@@ -139,21 +186,21 @@ import Testing
         settings.goBack()
         try #require(rig.bench.held.count == 2)
         rig.bench.held[1](true)
-        #expect(settings.place == ConfigurePlace(.compute) && settings.canGoForward && settings.history.entries.count == 2 && rig.enrollment.draft.name.isEmpty)
+        #expect(settings.place == ConfigurePlace(.compute) && !settings.canGoForward && settings.history.entries == [ConfigurePlace(.compute)] && rig.enrollment.draft.name.isEmpty)
     }
 
-    /// The pages hold what they show only while Settings is seen: covered or closed, nothing; back, the same page and row again.
-    /// The Account page shows for as long as the window is open on it, covered or not.
+    /// The pages hold what they show only while Settings is open and out of the Dock: in it or closed, nothing; back, the same page
+    /// and row again. The Account page shows for as long as the window is open on it, in the Dock or not.
     @Test func thePagesHoldOnlyWhileSettingsIsSeen() async throws {
         let rig = try await Rig(at: ConfigurePlace(.agents, open: .row("a1"))), settings = rig.settings, pages = rig.pages
         #expect(pages.shown?.page == .agents && pages.agents.page == "a1")
         settings.seen(false)
-        #expect(pages.shown == nil && !pages.agents.shows, "covered, it holds nothing")
+        #expect(pages.shown == nil && !pages.agents.shows, "in the Dock, it holds nothing")
         settings.seen(true)
         #expect(pages.shown?.open == .row("a1") && pages.agents.shows)
         rig.configure.choose(.account)
         settings.seen(false)
-        #expect(rig.account == [true], "covered, the Account page keeps what it says")
+        #expect(rig.account == [true], "in the Dock, the Account page keeps what it says")
         settings.closed()
         #expect(rig.account == [true, false] && pages.shown == nil)
         settings.seen(true)
@@ -253,6 +300,112 @@ import Testing
         #expect(!settings.model.isOpen && !brought.settingsKey && form.draft.name.isEmpty)
         shell.showSettings(nil)
         #expect(settings.model.place == ConfigurePlace(.compute))
+    }
+
+    /// Quitting while Settings already asks about its form is refused at once, Settings brought forward, and AppKit is answered
+    /// nothing: a reply before it was told to wait for one would leave it in the quit's modal mode.
+    @Test func quittingUnderSettingsQuestionIsRefusedAtOnce() async throws {
+        let (shell, brought) = try await Self.shell(), settings = shell.settings
+        var replies: [Bool] = []
+        shell.answerTerminate = { replies.append($0) }
+        let form = Self.typed(in: shell)
+        _ = settings.windowShouldClose(settings.window)
+        try #require(settings.question != nil)
+        shell.bringForward(shell.window)
+        #expect(shell.applicationShouldTerminate(NSApp) == .terminateCancel && replies.isEmpty && brought.settingsKey, "replied \(replies)")
+        #expect(!shell.asking && form.draft.name == "hetzner-3")
+        try await Self.answer(FormWords.keepEditing, in: shell)
+        #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater && replies.isEmpty)
+        try await Self.answer(FormWords.keepEditing, in: shell)
+        #expect(replies == [false])
+    }
+
+    /// Quitting asks where something would be lost, at once refused where the window that must ask has a sheet up already, that window
+    /// the one brought forward; with nothing to lose a sheet holds nothing back.
+    @Test func whatQuittingDoesFollowsWhatWouldBeLostAndWhoAsks() {
+        let clean = Quit.Window(unsaved: false, asks: false), sheet = Quit.Window(unsaved: false, asks: true)
+        let typed = Quit.Window(unsaved: true, asks: false), blocked = Quit.Window(unsaved: true, asks: true)
+        #expect(Quit.of(asking: false, settings: clean, main: clean) == .now && Quit.of(asking: false, settings: sheet, main: sheet) == .now)
+        #expect(Quit.of(asking: false, settings: typed, main: sheet) == .ask && Quit.of(asking: false, settings: sheet, main: typed) == .ask)
+        #expect(Quit.of(asking: false, settings: blocked, main: typed) == .refused(.settings) && Quit.of(asking: false, settings: typed, main: blocked) == .refused(.main))
+        #expect(Quit.of(asking: true, settings: blocked, main: clean) == .refused(.settings) && Quit.of(asking: true, settings: clean, main: blocked) == .refused(.main))
+    }
+
+    /// Settings covered by another window keeps what its pages hold, so nothing is read again as it is uncovered; in the Dock it
+    /// lets go, and holds again as it is back.
+    @Test func coveredSettingsKeepsItsHolds() async throws {
+        let (shell, _) = try await Self.shell(), settings = shell.settings
+        settings.show(ConfigurePlace(.compute))
+        let tell = { (name: Notification.Name) in NotificationCenter.default.post(name: name, object: settings.window) }
+        tell(NSWindow.didChangeOcclusionStateNotification)
+        #expect(settings.pages.shown?.page == .compute, "covered, it let its page go")
+        tell(NSWindow.didMiniaturizeNotification)
+        #expect(settings.pages.shown == nil)
+        tell(NSWindow.didDeminiaturizeNotification)
+        #expect(settings.pages.shown?.page == .compute)
+    }
+
+    /// Name this company over a form with something to lose: kept, the name is not being typed anywhere; let go, Company shows
+    /// with its name typed over.
+    @Test func namingTheCompanyWaitsForTheForm() async throws {
+        let (shell, _) = try await Self.shell(), settings = shell.settings
+        _ = Self.typed(in: shell)
+        shell.nameCompany()
+        try await Self.answer(FormWords.keepEditing, in: shell)
+        #expect(!settings.pages.company.renaming && settings.model.place == ConfigurePlace(.compute, open: .new))
+        settings.configure.finish()
+        #expect(!settings.pages.company.renaming)
+        settings.configure.choose(.company)
+        #expect(!settings.pages.company.renaming, "a naming given up on began later")
+        _ = Self.typed(in: shell)
+        shell.nameCompany()
+        try await Self.answer(FormWords.discard, in: shell)
+        #expect(settings.pages.company.renaming && settings.model.place == ConfigurePlace(.company))
+    }
+
+    /// Sign in again while a form's write is under way, with nothing to lose, begins no ceremony: its new session would let the
+    /// write's answer go unread. The write done, it begins, on Account.
+    @Test func signingInAgainWaitsForAWriteUnderWay() async throws {
+        let (shell, _) = try await Self.shell(), settings = shell.settings, form = ConfigureComputeTests.Form()
+        settings.show(ConfigurePlace(.compute, open: .new))
+        form.busy = true
+        settings.configure.form = { page, opened in page == .compute && opened == .new ? form : nil }
+        shell.signInAgain()
+        #expect(shell.flow.underWay == nil && settings.model.place == ConfigurePlace(.compute, open: .new), "a ceremony began over the write")
+        form.busy = false
+        shell.signInAgain()
+        #expect(shell.flow.underWay != nil && settings.model.place == ConfigurePlace(.account))
+        await shell.flow.underWay?.value
+    }
+
+    /// A passkey's own sheet stands over Settings while Settings or a sheet of it holds the keys, else over the main window.
+    @Test func aPasskeysSheetStandsOverTheWindowWithTheKeys() throws {
+        var anchor: @MainActor @Sendable () -> NSWindow? = { nil }
+        let shell = try ShellApp(
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { anchor = $0; return Signs() }, defaults: Support.defaults(), host: ChannelsViewTests.noHost()
+        )
+        var keys = false
+        shell.settings.isKey = { _ in keys }
+        #expect(anchor() === shell.window)
+        keys = true
+        #expect(anchor() === shell.settings.window)
+    }
+
+    /// The company switched, as a switcher switches it: what would be lost is asked first (``ShellApp/askAboutUnsaved(then:otherwise:)``),
+    /// kept, the company stays; let go, the other's store is under the same open window, on its page's list, with no place of the last
+    /// one's.
+    @Test func aCompanySwitchedAsksThenRepointsSettings() async throws {
+        let (shell, _) = try await Self.shell(), settings = shell.settings, form = Self.typed(in: shell), before = shell.sessions
+        let other = SignedIn(controlPlane: try ControlPlane(address: "https://globex.example.com"), fde: "uday", until: Date(timeIntervalSinceNow: 3600), whoami: CompanyTests.admin.whoami)
+        let switches = { shell.askAboutUnsaved(then: { shell.flow.show(other) }, otherwise: {}) }
+        switches()
+        try await Self.answer(FormWords.keepEditing, in: shell)
+        #expect(shell.sessions === before && form.draft.name == "hetzner-3")
+        switches()
+        try await Self.answer(FormWords.discard, in: shell)
+        let now = try #require(shell.sessions)
+        #expect(now !== before && settings.pages.store === now && settings.model.isOpen && settings.model.history.entries == [ConfigurePlace(.compute)])
+        #expect(form.draft.name.isEmpty && settings.pages.shown?.page == .compute && settings.pages.shown?.open == nil)
     }
 
     /// Closed while its form's write is under way, Settings asks nothing and goes; the answer brings no window forward and moves

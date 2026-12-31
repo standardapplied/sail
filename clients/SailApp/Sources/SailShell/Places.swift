@@ -107,6 +107,18 @@ package struct Visits<Place: Hashable & Sendable>: Equatable, Sendable {
         }
     }
 
+    /// The window left the place in force for `place`, and it is a place no longer (a form of Settings, let go as it is left): `place`
+    /// takes its place, or, gone back or forward to, stands where it stood with the one left dropped.
+    package mutating func leave(for place: Place) {
+        guard let left = cursor, let going = pending, entries[going] == place else {
+            pending = nil
+            return replace(place)
+        }
+        entries.remove(at: left)
+        cursor = going > left ? going - 1 : going
+        pending = nil
+    }
+
     /// Whether a place the window can still show lies `step` (−1 back, +1 forward) from the one in
     /// force, other than it; `restorable` says what of a place can be shown now.
     package func can(_ step: Int, _ restorable: (Place) -> Place?) -> Bool {

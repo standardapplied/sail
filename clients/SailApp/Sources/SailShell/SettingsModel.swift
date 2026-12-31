@@ -24,6 +24,11 @@ package struct ConfigurePlace: Hashable, Sendable {
         case (_, .new?), (_, .edit?), (_, .adding?), (_, .setup?): true
         }
     }
+
+    /// Left for `next`, it stays a place: a new connector's page, whose OAuth app is set up over it and which that comes back to.
+    func stays(under next: ConfigurePlace) -> Bool {
+        if case (.adding?, .setup?) = (opened, next.opened) { true } else { false }
+    }
 }
 
 /// A group of Settings' sidebar: the company's pages under its name, or the person's own under You.
@@ -37,13 +42,13 @@ package struct SettingsGroup: Equatable, Identifiable {
 }
 
 /// Settings' window as a model, with no window: the pages in its sidebar and what is typed to find one, the places it showed
-/// (``Visits``) with Back and Forward through them, and what its page holds while it is seen. Where it stands is Configure's own
+/// (``Visits``) with Back and Forward through them, and what its page holds while it is seen (open, and not in the Dock). Where it stands is Configure's own
 /// (``ConfigureModel``), which every way of moving goes through, so a form with something to lose asks first whoever moves it; this
 /// model hears each move once it is made.
 ///
-/// Its history is its own, and none of the main window's. A form is a place while it stands; once it did what it was for, or was
-/// left for its row's page or its list, that takes its place there, so Back never opens a form that is done. A row destroyed leads
-/// to its list. Another person or another company starts it afresh.
+/// Its history is its own, and none of the main window's. A form is a place only while it stands: done, cancelled or
+/// left for another page, it is let go, and what it was left for takes its place, so neither Back nor Forward ever opens one afresh.
+/// A row gone, destroyed from here or by someone else, leads to its list. Another person or another company starts it afresh.
 @Observable
 @MainActor
 package final class SettingsModel {
@@ -55,19 +60,22 @@ package final class SettingsModel {
     package private(set) var canGoForward = false
 
     @ObservationIgnored package private(set) var history = Visits<ConfigurePlace>()
-    /// The window is open, on screen or covered: the Account page keeps what it says until it is left or the window closes.
+    /// The window is open, in the Dock or not: the Account page keeps what it says until it is left or the window closes.
     @ObservationIgnored package private(set) var isOpen = false
-    /// It is seen: open, and some of it on screen. Only then do the pages hold what they show.
+    /// It is open and not in the Dock. Only then do the pages hold what they show; covered by another window they hold it still, so
+    /// nothing is read again as it is uncovered.
     @ObservationIgnored package private(set) var isSeen = false
     /// The Account page shows, or no longer does.
     @ObservationIgnored var onAccount: @MainActor (Bool) -> Void = { _ in }
     /// It moved, or what its place is called may have changed.
     @ObservationIgnored var onPlace: @MainActor () -> Void = {}
-    /// The rows destroyed from here, whose pages are gone.
+    /// The rows destroyed from here, gone whether or not their list was read since.
     @ObservationIgnored private var destroyed: Set<ConfigurePlace> = []
     /// Whose places the history holds.
     @ObservationIgnored private var whose: String?
     @ObservationIgnored private var accountShows = false
+    /// The place asked for, and what to do once it shows: a form's question may stand between.
+    @ObservationIgnored private var awaited: (place: ConfigurePlace, landed: @MainActor () -> Void)?
 
     package init(configure: ConfigureModel, pages: ConfigurePages) {
         self.configure = configure
@@ -118,9 +126,11 @@ package final class SettingsModel {
 
     // MARK: Moving
 
-    /// `place` shown, once a form with something to lose may be left; kept, nothing moves.
-    package func go(to place: ConfigurePlace) {
-        configure.show(place.page, open: place.opened)
+    /// `place` shown, once a form with something to lose may be left, then `landed`; kept, or its write under way, nothing moves and
+    /// `landed` is never told.
+    package func go(to place: ConfigurePlace, landed: @escaping @MainActor () -> Void = {}) {
+        awaited = (place, landed)
+        configure.show(place.page, open: place.opened, otherwise: { [weak self] in self?.awaited = nil })
         moved()
     }
 
@@ -143,10 +153,11 @@ package final class SettingsModel {
         moved()
     }
 
-    /// What of `place` it can show now: a row destroyed, and the form that edited it, their list.
+    /// What of `place` it can show now: a row gone, destroyed from here or no longer in its list as the store read it, its list; one
+    /// whose list is not read is offered, and its page says it is gone where it is.
     private func restorable(_ place: ConfigurePlace) -> ConfigurePlace? {
-        let row = place.opened?.id.map { ConfigurePlace(place.page, open: .row($0)) }
-        return row.map(destroyed.contains) == true ? ConfigurePlace(place.page) : place
+        guard case let .row(id)? = place.opened, destroyed.contains(place) || pages.gone(id, from: place.page) else { return place }
+        return ConfigurePlace(place.page)
     }
 
     /// The row `id` of `page` was destroyed: its list shows where its page did.
@@ -166,18 +177,15 @@ package final class SettingsModel {
     private func moved() {
         hold()
         let place = place
-        if let last = history.current, last.isForm, last.page == place.page, !place.isForm || isBefore(place) {
-            history.replace(place)
+        if let last = history.current, last != place, last.isForm, !last.stays(under: place) {
+            history.leave(for: place)
         } else {
             history.visit(place)
         }
         tell()
-    }
-
-    /// `place` is the one before the place in force: a form gone back from to the form it was opened from.
-    private func isBefore(_ place: ConfigurePlace) -> Bool {
-        guard let cursor = history.cursor, cursor > 0 else { return false }
-        return history.entries[cursor - 1] == place
+        guard let awaited, awaited.place == place else { return }
+        self.awaited = nil
+        awaited.landed()
     }
 
     private func tell() {
@@ -202,10 +210,10 @@ package final class SettingsModel {
 
     // MARK: Seen, and whose
 
-    /// The window opened at `place`, else where it stood.
-    package func opened(at place: ConfigurePlace?) {
+    /// The window opened at `place`, else where it stood; `landed`, once it shows (``go(to:landed:)``).
+    package func opened(at place: ConfigurePlace?, landed: @escaping @MainActor () -> Void = {}) {
         (isOpen, isSeen) = (true, true)
-        if let place { go(to: place) } else { moved() }
+        if let place { go(to: place, landed: landed) } else { moved() }
     }
 
     /// The window closed: its pages hold nothing, what was typed to find a page is let go, and a form whose write is under way
@@ -216,7 +224,7 @@ package final class SettingsModel {
         hold()
     }
 
-    /// The window covered, in the Dock, or back.
+    /// The window put in the Dock, or back.
     package func seen(_ seen: Bool) {
         guard isOpen, seen != isSeen else { return }
         isSeen = seen
@@ -236,6 +244,7 @@ package final class SettingsModel {
     /// with a new session. What was opened is closed and every page forgets what it held; the page chosen stays, read from the new
     /// store where it is seen. Another's places are not theirs.
     package func use(_ store: SessionStore?, of whose: String?) {
+        awaited = nil
         configure.closeOpened()
         pages.use(store)
         if whose != self.whose || store == nil {
@@ -251,7 +260,7 @@ package final class SettingsModel {
     package func told(_ changed: SessionStore.Changed) {
         if changed.contains(.me) { pages.told(pages.store?.me) }
         pages.told(changed)
-        onPlace()
+        if changed.isDisjoint(with: [.runners, .skills, .connectors, .agents]) { onPlace() } else { tell() }
     }
 }
 

@@ -36,9 +36,7 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
     /// It stands where the person left it, or where it first opened.
     private var stands = false
 
-    /// Whether some of the window is on screen; brought to the front with the keys; put away. A test, which orders no window in,
-    /// says or records them in their place.
-    package var onScreen: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }
+    /// The window brought to the front with the keys; put away. A test, which orders no window in, records them in their place.
     package var bringForward: @MainActor (NSWindow) -> Void
     package var putAway: @MainActor (NSWindow) -> Void = { $0.orderOut(nil) }
     /// Whether `window`, or the sheet over it, holds the keys: a menu's command then acts on Settings, or on nothing.
@@ -136,15 +134,16 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
     private static let frameName = "sail.settings"
 
     /// Opened at `place`, else where it stood, over the other windows with the keys: its list takes them where no form nor field
-    /// of the page's does. Open already and asked for no place, it comes forward and what holds its keys keeps them.
-    package func show(_ place: ConfigurePlace? = nil) {
+    /// of the page's does. Open already and asked for no place, it comes forward and what holds its keys keeps them. `landed`, once
+    /// `place` shows: at once, or once a form's question is answered by leaving it; never where the form is kept.
+    package func show(_ place: ConfigurePlace? = nil, landed: @escaping @MainActor () -> Void = {}) {
         let arrives = !model.isOpen || place != nil
         if !stands {
             stands = true
             window.center()
         }
         bringForward(window)
-        model.opened(at: place)
+        model.opened(at: place, landed: landed)
         if arrives, !pages.company.renaming, configure.formShown == nil { configure.takeKeys() }
     }
 
@@ -171,6 +170,11 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
         configure.formShown?.leaving != nil
     }
 
+    /// It asks something now: a question of a page's, a key being stored, a picker.
+    var asks: Bool {
+        window.attachedSheet != nil || question != nil
+    }
+
     /// `go`, which ends what Settings holds, once a form with something to lose may be left, asked where the person sees it; kept,
     /// `kept` is told.
     func leave(then go: @escaping @MainActor () -> Void, otherwise kept: @escaping @MainActor () -> Void) {
@@ -189,10 +193,6 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
             if model.isOpen { close() }
         }
         model.use(store, of: whose)
-    }
-
-    package func windowDidChangeOcclusionState(_: Notification) {
-        model.seen(onScreen(window))
     }
 
     package func windowDidMiniaturize(_: Notification) {

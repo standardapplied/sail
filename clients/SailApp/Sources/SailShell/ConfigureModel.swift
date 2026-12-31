@@ -578,6 +578,19 @@ package final class ConfigurePages {
         Dictionary(channels.map { (channel: Channel) in (channel.id, channel.name) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Whether row `id` of `page` is known gone: its list, both of them where the page has the person's own too, is read without it.
+    package func gone(_ id: String, from page: ConfigurePage) -> Bool {
+        let foundations = store?.foundations
+        let lists: [[String]?] = switch page {
+        case .agents: [store?.companyAgents?.list?.companyAgents?.map(\.id)]
+        case .skills: [foundations?.skills?.value?.map(\.id), foundations?.personalSkills?.value?.map(\.id)]
+        case .connectors: [foundations?.connectors?.value?.map(\.id), foundations?.personalConnectors?.value?.map(\.id)]
+        case .compute: [foundations?.runners?.value?.map(\.id)]
+        case .company, .environments, .account: [nil]
+        }
+        return lists.allSatisfy { $0?.contains(id) == false }
+    }
+
     /// What `open` over page `page`'s list is called, where it is held: an agent's name, a skill's, a machine's; a form by what it
     /// does.
     package func title(of page: ConfigurePage, open: ConfigureOpened) -> String? {

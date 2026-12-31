@@ -178,7 +178,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         self.window = window
-        let settingsWindow = SettingsWindow.made()
+        let settingsWindow = SettingsWindow.made(), anchor = PasskeyAnchor(window)
         let title: TitleFont
         let mono: TerminalFonts
         let labels: LabelFont
@@ -203,7 +203,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model = ShellModel(defaults: defaults)
         model.look = look
         model.theme = Appearance.stored(in: defaults)
-        flow = AccountFlow(account: Account(authenticator: passkeys { [weak window, weak settingsWindow] in settingsWindow?.isKeyWindow == true ? settingsWindow : window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
+        flow = AccountFlow(account: Account(authenticator: passkeys { anchor.window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountModel(flow: flow)
         alerts = TerminalAlerts(defaults: defaults)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
@@ -213,6 +213,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window: settingsWindow, shell: model, company: companies, account: account, alerts: alerts, defaults: defaults, look: look, labels: labels, titleFont: title,
             bringForward: Self.bringForward
         )
+        anchor.settings = settings
         channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults)
         line = SearchLine(look: look)
         jumpField = JumpField(line: line, look: look, mono: labels)
@@ -380,21 +381,32 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// or no connection keeps the app open (M52). AppKit's deferred terminate is answered on every path, or it keeps its run loop in
     /// the modal mode.
     public func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard !asking else {
+        let main = Quit.Window(unsaved: channels.unsavedFile != nil, asks: [window, channels.window].contains { $0?.attachedSheet != nil })
+        switch Quit.of(asking: asking, settings: Quit.Window(unsaved: settings.unsaved, asks: settings.asks), main: main) {
+        case .now: return .terminateNow
+        case let .refused(front):
             restarting = false
+            if front == .settings { settings.show() } else { bringForward(window) }
             return .terminateCancel
+        case .ask: return askToQuit()
         }
-        guard channels.unsavedFile == nil, !settings.unsaved else {
-            askAboutUnsaved(then: { [weak self] in
-                self?.answerTerminate(false)
-                self?.terminateAgain()
-            }, otherwise: { [weak self] in
-                self?.restarting = false
-                self?.answerTerminate(false)
-            })
-            return .terminateLater
-        }
-        return .terminateNow
+    }
+
+    /// What would be lost asked about before the app quits. AppKit is answered only once it was told to wait for one: an answer that
+    /// comes while it is still being told is the reply itself.
+    private func askToQuit() -> NSApplication.TerminateReply {
+        var told = false, atOnce: NSApplication.TerminateReply?
+        askAboutUnsaved(then: { [weak self] in
+            guard told else { return atOnce = .terminateNow }
+            self?.answerTerminate(false)
+            self?.terminateAgain()
+        }, otherwise: { [weak self] in
+            self?.restarting = false
+            guard told else { return atOnce = .terminateCancel }
+            self?.answerTerminate(false)
+        })
+        told = true
+        return atOnce ?? .terminateLater
     }
 
     /// A question about unsaved text is up (a quit's, a sign-out's, or a thread left): a second quit or sign-out asks nothing over
@@ -595,6 +607,48 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             askAboutUnsaved(then: signOut, otherwise: {})
         }
         updateMenu()
+    }
+}
+
+/// What quitting does now, from what each window would lose and whether it already asks something.
+enum Quit: Equatable {
+    enum Front: Equatable {
+        case settings, main
+    }
+
+    struct Window: Equatable {
+        /// Something typed in it would be lost.
+        let unsaved: Bool
+        /// A sheet is up over it, which a question about that would wait behind.
+        let asks: Bool
+    }
+
+    case now, ask
+    /// The app stays, the window whose sheet must be answered first brought forward.
+    case refused(Front)
+
+    /// `asking`: a question about unsaved text is up already. Where nothing would be lost, a sheet holds no quit back.
+    static func of(asking: Bool, settings: Window, main: Window) -> Quit {
+        if asking { return .refused(settings.asks ? .settings : .main) }
+        if settings.unsaved, settings.asks { return .refused(.settings) }
+        if main.unsaved, main.asks { return .refused(.main) }
+        return settings.unsaved || main.unsaved ? .ask : .now
+    }
+}
+
+/// The window a passkey's own sheet stands over: Settings while it, or a sheet of it, holds the keys, else the main window. Made
+/// before Settings, whose Account asks by it.
+@MainActor
+final class PasskeyAnchor {
+    private weak var main: NSWindow?
+    weak var settings: SettingsWindow?
+
+    init(_ main: NSWindow) {
+        self.main = main
+    }
+
+    var window: NSWindow? {
+        settings?.holdsKeys == true ? settings?.window : main
     }
 }
 
