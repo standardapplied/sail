@@ -55,7 +55,8 @@ package struct SkillVersionShown: Equatable, Sendable {
 /// Delete, asked first on a sheet whose purpose is to destroy; its versions, each opening what it said, with the roll back asked
 /// first; and its channels, attached and taken off. Every write is the store's, one a skill at a time, asked only of the store the
 /// person was looking at when they asked; what came of it is read from that store as it tells, so an answer for a store left behind
-/// is never drawn. A write that ended is let go here, whichever page shows, so its refusal never comes back on a later visit.
+/// is never drawn. A write of a skill's page that ended is let go here, whichever page shows, so its refusal never comes back on a
+/// later visit; one a channel's Setup asked is that page's to act on.
 @Observable
 @MainActor
 package final class ConfigureSkills {
@@ -122,8 +123,8 @@ package final class ConfigureSkills {
         heard()
     }
 
-    /// The store as it now stands: the form told of its save and of the skill, every other write that ended acted on and let go,
-    /// the history of the skill shown read where it is not, and the page drawn again.
+    /// The store as it now stands: the form told of its save and of the skill, every other write of these pages that ended acted on
+    /// and let go, the history of the skill shown read where it is not, and the page drawn again.
     private func heard() {
         editor.heard()
         settle()
@@ -139,7 +140,7 @@ package final class ConfigureSkills {
 
     private func settle() {
         guard let store else { return }
-        for (key, write) in store.skillWrites where !write.underWay && store.skillWrites[key] == write {
+        for (key, write) in store.skillWrites where write.asker == .page && !write.underWay && store.skillWrites[key] == write {
             if SkillWriting.isSave(write.kind), editor.sent(key) { continue }
             store.letGo(skillWrite: key)
             landed(write)

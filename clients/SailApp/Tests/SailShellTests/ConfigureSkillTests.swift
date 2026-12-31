@@ -510,4 +510,36 @@ import Testing
         viewer.skills.detach(Self.acme)
         #expect(viewer.store.skillWrites.isEmpty)
     }
+
+    /// A refusal is said by whoever asked the write, whichever of them the store tells first: a channel's setup open beside Settings
+    /// says that of its own detach, not the skill's page there; and the skill's page that of its own, not the setup.
+    @Test(arguments: [true, false]) func aRefusalIsSaidWhereItsWriteWasAsked(settingsFirst: Bool) async throws {
+        let rig = try await Rig { $0.merging(["auto_attach": false, "channels": [["id": Self.acme, "name": "acme"]]]) { $1 } }
+        let store = rig.store, settings = store.onChange
+        let setup = ChannelSetupModel(store: store, channel: Self.acme, standing: { AgentsStanding(admin: true, writes: true) })
+        store.onChange = { changed in
+            if !settingsFirst { setup.heard() }
+            settings(changed)
+            if settingsFirst { setup.heard() }
+        }
+        rig.configure.open(.row(Self.company))
+        setup.start()
+        try await rig.bench.asked("GET /v1/channels/\(Self.acme)/setup").answer(try Wire.answer("channel-setup", in: "wire-next", seq: 1) { body in
+            body["channel_id"] = Self.acme
+            body["skills"] = (body["skills"] as? [[String: Any]] ?? []).map { $0.merging(["id": Self.company]) { $1 } }
+        })
+        await rig.bench.until { setup.page.skills.content?.contains { $0.id == Self.company && $0.detaches } == true && rig.skills.acts != nil }
+        let refused = { try await rig.bench.asked("DELETE /v1/channels/\(Self.acme)/skills/\(Self.company)").answer(try Wire.answer("refusal-environment-not-yours", seq: 0)) }
+        setup.detach(skill: Self.company)
+        #expect(setup.busy == .detach(Self.company) && rig.skills.acts?.waits == true)
+        try await refused()
+        await rig.bench.until { store.skillWrites.isEmpty }
+        #expect(setup.refusal?.ask == .detach(Self.company) && rig.skills.acts?.refusal == nil)
+        setup.dismissRefusal()
+        rig.skills.detach(Self.acme)
+        #expect(setup.busy == .detach(Self.company))
+        try await refused()
+        await rig.bench.until { store.skillWrites.isEmpty }
+        #expect(setup.refusal == nil && rig.skills.acts?.refusal != nil)
+    }
 }

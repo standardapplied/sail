@@ -35,8 +35,14 @@ public struct SkillWrite: Equatable, Sendable {
         case failed(SailError)
     }
 
+    /// Who asked it, who alone acts on its outcome and lets it go: the skill's own page, or the Setup of the channel it is about.
+    public enum Asker: Equatable, Sendable {
+        case page, setup
+    }
+
     public let key: SkillKey
     public let kind: Kind
+    public let asker: Asker
     public internal(set) var outcome = Outcome.underWay
     /// Its page went while it was on its way: nobody is left to act on its outcome.
     var left = false
@@ -55,12 +61,12 @@ public struct SkillVersionsRead: Equatable, Sendable {
 }
 
 extension SessionStore {
-    /// Asks the server for `kind` of skill `key`. Nothing is sent while another write of that skill is on its way, unless the store
-    /// ``asks``, or where the write needs a skill made and `key` names none.
-    public func write(_ kind: SkillWrite.Kind, skill key: SkillKey) {
+    /// Asks the server for `kind` of skill `key`, for `asker`. Nothing is sent while another write of that skill is on its way, unless
+    /// the store ``asks``, or where the write needs a skill made and `key` names none.
+    public func write(_ kind: SkillWrite.Kind, skill key: SkillKey, asker: SkillWrite.Asker = .page) {
         guard asks, skillWrites[key]?.underWay != true else { return }
         if case .create = kind { guard key.id == nil else { return } } else { guard key.id != nil else { return } }
-        send(SkillWrite(key: key, kind: kind))
+        send(SkillWrite(key: key, kind: kind, asker: asker))
     }
 
     /// Lets go of the write of skill `key` that is done or failed: the page that asked has acted on it.

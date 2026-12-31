@@ -129,8 +129,8 @@ public final class ChannelSetupModel {
         guard underWay == nil, asked == nil else { return }
         (asked, refusal) = (ask, nil)
         switch ask {
-        case let .attach(id): store.write(.attach(channel: channel), skill: SkillKey(.company, id: id))
-        case let .detach(id): store.write(.detach(channel: channel), skill: SkillKey(.company, id: id))
+        case let .attach(id): store.write(.attach(channel: channel), skill: SkillKey(.company, id: id), asker: .setup)
+        case let .detach(id): store.write(.detach(channel: channel), skill: SkillKey(.company, id: id), asker: .setup)
         case let .assign(slug): store.assign(template: slug, to: channel)
         }
         heard()
@@ -167,7 +167,7 @@ public final class ChannelSetupModel {
         guard let asked else { return }
         let failed: SailError?
         if let key = asked.skill {
-            let write = store.skillWrites[key].flatMap { ask(of: $0) == asked ? $0 : nil }
+            let write = store.skillWrites[key].flatMap { $0.asker == .setup && ask(of: $0) == asked ? $0 : nil }
             guard write?.underWay != true else { return }
             failed = if case let .failed(error)? = write?.outcome { error } else { nil }
             self.asked = nil
