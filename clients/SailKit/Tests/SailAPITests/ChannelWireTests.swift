@@ -402,8 +402,6 @@ private let unkept: [String: [String]] = [
     "routine-get": ["last_run", "daily_spent_cents", "channel_name", "updated_by", "updated_by_name"],
     "routine-updated": ["channel_name", "updated_by", "updated_by_name"],
     "routine-trigger-manual-created": ["prompt_override"],
-    "runner-enrolled-cloud": ["connect_command"],
-    "runner-enrolled-mac": ["connect_command"],
 ]
 
 /// What a skill's page and form do not say of a skill a write answers: its Markdown's hash, who made it and when, and, attached, who

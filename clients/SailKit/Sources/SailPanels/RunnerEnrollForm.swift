@@ -2,29 +2,43 @@ import Foundation
 import SailAPI
 import SailSession
 
-/// A machine's token as its sheet shows it once (WIRE.md AE6): the machine's name, the token, and the address it connects to where the
-/// server's tunnel is on. The sheet's alone: when it closes, nothing holds it. It never says the token in what it describes.
+/// A machine's token as its sheet shows it once (WIRE.md AE6): the machine's name, the token, and, where the server's tunnel is on, the
+/// address it connects to and the server's command that connects it (4zze AG8), which holds the token and is as secret. The sheet's
+/// alone: when it closes, nothing holds it. It never says the token in what it describes.
 public struct RunnerTokenShown: Equatable, Sendable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public let id: String
     public let name: String
     public let token: String
     public let connectURL: String?
+    public let command: String?
 
     public init(_ enrolled: RunnerEnrolled) {
         id = enrolled.runner.id
         name = enrolled.runner.name
         token = enrolled.runnerToken
         connectURL = enrolled.connectURL.flatMap { $0.isEmpty ? nil : $0 }
+        command = enrolled.connectCommand.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Said over what is to be copied: the command where there is one, else the token.
+    public var shownOnce: String {
+        command == nil ? ConnectorWords.tokenShownOnce : ConnectorWords.commandShownOnce
     }
 
     /// What the person does with it, in WIRE.md 4o's words.
     public var use: String {
-        connectURL == nil ? ConnectorWords.tokenUseNoAddress : ConnectorWords.tokenUse
+        if command != nil { return ConnectorWords.commandUse }
+        return connectURL == nil ? ConnectorWords.tokenUseNoAddress : ConnectorWords.tokenUse
     }
 
     /// The token as its page draws it (``FormWords/masked(_:)``): its copy takes it whole.
     public var masked: String {
         FormWords.masked(token)
+    }
+
+    /// The command as its page draws it, the token in it masked; one that does not hold the token as sent is not drawn at all.
+    public var maskedCommand: String? {
+        command.map { $0.contains(token) ? $0.replacingOccurrences(of: token, with: masked) : FormWords.masked($0) }
     }
 
     public var description: String {

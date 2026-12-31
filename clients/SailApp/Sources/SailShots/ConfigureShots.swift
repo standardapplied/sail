@@ -85,6 +85,7 @@ struct ConfigureDesk: Transport {
     /// What an enrolment is answered with: the machine and its token, shown once.
     static var enrolled: [String: Any] { [
         "schema_version": 1, "runner_token": "sail_run_shown0once0in0this0shot0only0", "connect_url": "wss://sail.standardapplied.com/v1/runner/connect",
+        "connect_command": "SAIL_RUNNER_TOKEN='sail_run_shown0once0in0this0shot0only0' sail runner connect --url 'wss://sail.standardapplied.com/v1/runner/connect' --kind cloud_incus",
         "runner": ["id": "n4", "name": "hetzner-3", "kind": "cloud_incus", "status": "offline", "active_computers": 0, "max_computers": 16],
     ] }
 

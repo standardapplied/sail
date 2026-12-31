@@ -100,6 +100,9 @@ private final class Provider: WebSignInPresenter {
         let drawsMasked = well.shown == shown.masked && !well.shown.contains(shown.token), copiesWhole = well.value == shown.token
         #expect(drawsMasked, "the sheet draws the token masked")
         #expect(copiesWhole && well.secret, "and its Copy takes it whole")
+        let command = try #require(RunnerTokenSheet(token: shown, done: {}).commandWell)
+        let masked = command.shown == shown.maskedCommand && !command.shown.contains(shown.token), whole = command.value == shown.command
+        #expect(masked && whole && command.secret, "the server's command is drawn with the token masked, and copied whole")
         let again = draft.enroll()
         #expect(again == nil, "no second enrolment, so no second showing")
         holds.disappear()

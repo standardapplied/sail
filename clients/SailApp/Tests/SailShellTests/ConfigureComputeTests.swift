@@ -157,7 +157,7 @@ import Testing
         sent.answer(try Wire.answer("runner-enrolled-cloud", seq: 2))
         await form.sending?.value
         let token = try #require(form.token)
-        let shown = token.name == "hetzner-eu-2" && token.connectURL == "wss://sail.example.com/v1/runner/connect" && !token.token.isEmpty
+        let shown = token.name == "hetzner-eu-2" && token.connectURL == "wss://sail.example.com/v1/runner/connect" && !token.token.isEmpty && token.command?.contains(token.token) == true
         #expect(shown && !form.busy && form.draft.name.isEmpty)
         #expect(bench.store.foundations.runners?.value?.contains { $0.id == token.id } == true, "the machine is listed as the store hears of it")
         #expect(bench.lines.filter { $0 == "POST /v1/runners/enroll" }.count == 1, "sent once")

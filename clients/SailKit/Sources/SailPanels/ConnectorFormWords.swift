@@ -55,6 +55,8 @@ public enum ConnectorWords {
     public static let tokenUse = "On that machine, connect it with sail runner connect, giving it this address and this token."
     public static let tokenUseNoAddress = "On that machine, connect it with sail runner connect, giving it this token."
     public static let token = "Token", connectAddress = "Address", done = "Done"
+    public static let command = "Command", commandShownOnce = "Copy the command now. Sail shows it once."
+    public static let commandUse = "Run it on that machine to connect it."
     public static let enrolled = "Machine enrolled"
     /// Leaving the page that shows a machine's token before Done: it is shown once, so it is asked first.
     public static let tokenLeave = FormLeaving(
