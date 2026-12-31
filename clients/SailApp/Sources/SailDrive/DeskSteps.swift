@@ -16,7 +16,8 @@ import Synchronization
 /// recorded examples of the wire (``wire``), a channel's first two pages of threads by its recorded two pages, each asked a page of
 /// 50, the person as the one the recorded threads are owned by and asked of; a step answers other routes with other recorded
 /// examples (``answerWire(_:)``); its one stream is the steps' to write recorded frames to and to end. A thread's terminal and files
-/// tickets, and a template's terminal's, carry a ticket of the drive's ``FakeRunnerDoor`` and its address, and a thread's terminal sessions are those the door
+/// tickets, and a template's terminal's, carry a ticket of the drive's ``FakeRunnerDoor`` and its address, a terminal's of a sandbox
+/// the Cloud's list says is starting refused, and a thread's terminal sessions are those the door
 /// holds. A step can put a
 /// proxy's 502 in front of one route, or hold a route's answers. A command that names what it makes (`client_id`) is answered under
 /// that name, as the server answers it. No other answer is written here.
@@ -142,6 +143,7 @@ actor GoldenDesk: Transport {
             return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door, in: Self.templatePlace)))
         }
         if request.method == .post, request.path.hasSuffix("/terminal:ticket"), let door = Self.door {
+            if starts(String(request.path.dropFirst("/v1/threads/".count).dropLast("/terminal:ticket".count))) { return try Self.startingRefusal() }
             return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door)))
         }
         if request.method == .get, request.path.hasSuffix("/terminal/sessions"), let door = Self.door {
@@ -157,6 +159,21 @@ actor GoldenDesk: Transport {
             throw .unreachable("no golden answers \(request.route)")
         }
         return request.method == .post ? Self.named(found, as: request) : found
+    }
+
+    /// Whether the sandbox of thread `id` is starting, as the Cloud's list now answers it.
+    private func starts(_ id: String) -> Bool {
+        let body = answers["GET /v1/terminals"].flatMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }
+        let listed = (body?["terminals"] as? [[String: Any]])?.first { $0["thread_id"] as? String == id }
+        return (listed?["computer"] as? [String: Any])?["state"] as? String == "starting"
+    }
+
+    /// A ticket to a starting sandbox refused as the server refuses it (`ThreadComputers.terminal`): a recorded conflict in its words.
+    private static func startingRefusal() throws(SailError) -> HTTPResponse {
+        guard let refusal = try? Exchange("refusal-computer-start-over-cap", in: "wire").altered(at: ["error", "message"], to: "This thread's computer is starting.") else {
+            throw .unreachable("no golden refuses a ticket to a starting sandbox")
+        }
+        return HTTPResponse(status: refusal.status, headers: refusal.headers, body: refusal.body)
     }
 
     /// Where the recorded threads' computer is, as the recorded `thread-computer` says it.
