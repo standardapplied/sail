@@ -66,13 +66,15 @@ public final class ChannelSetupModel {
         heard()
     }
 
-    /// The page is gone: what it held is let go, and a write still on its way is acted on by no one.
+    /// The page is gone: what it held is let go, and a write still on its way is acted on by no one, unless the channel's Setup shows
+    /// again before it lands.
     public func stop() {
-        (shows, holds) = (false, false)
+        let left = asked
+        (shows, holds, asked, refusal) = (false, false, nil, nil)
         store.hideChannelSetup(channel, token: hold)
         store.hideFoundations(skillsHold)
-        if let key = asked?.skill { store.leave(skillWrite: key) }
-        (hold, skillsHold, asked, refusal) = (nil, nil, nil, nil)
+        (hold, skillsHold) = (nil, nil)
+        if let key = left?.skill { store.leave(skillWrite: key) } else if left != nil { store.leave(templateAssign: channel) }
     }
 
     /// The store, or what the person may do, changed: the page is drawn again where anything it says did, and this page's write settled
@@ -139,12 +141,20 @@ public final class ChannelSetupModel {
     // MARK: The store
 
     /// Holds what the page shows, once the person is read: a setup read before them could miss what changed until the stream opened,
-    /// so the store would read it twice. Holding tells the store's listeners, who come back here: it is marked taken first.
+    /// so the store would read it twice. A write the channel's Setup left on its way is this page's again. Holding tells the store's
+    /// listeners, who come back here: it is marked taken first.
     private func take() {
         guard shows, !holds, store.asks, store.me != nil else { return }
         holds = true
+        if asked == nil { asked = claimed() }
         hold = store.showChannelSetup(channel)
         skillsHold = store.showFoundations([.skills])
+    }
+
+    /// The write a Setup of the channel left on its way, claimed; nil where none was.
+    private func claimed() -> ChannelSetupAsk? {
+        if let assign = store.templateAssigns[channel], store.claim(templateAssign: channel) { return .assign(assign.template) }
+        return store.skillWrites.values.lazy.filter { $0.asker == .setup }.first { ask(of: $0) != nil && store.claim(skillWrite: $0.key) }.flatMap(ask(of:))
     }
 
     /// The write on its way to the channel, whichever page asked it.

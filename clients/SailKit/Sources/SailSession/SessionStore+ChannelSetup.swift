@@ -38,6 +38,8 @@ public struct HeldChannelSetup: Equatable, Sendable {
 public struct TemplateAssign: Equatable, Sendable {
     public let template: String
     public internal(set) var failed: SailError?
+    /// Its page went while it was on its way: nobody is left to say it failed, unless that page shows again before it lands.
+    var left = false
 
     public var underWay: Bool {
         failed == nil
@@ -64,12 +66,10 @@ extension SessionStore {
         return channelSetupTokens
     }
 
-    /// The page given `token` is gone: once none shows `channel`'s setup, it is let go, an answer on its way is not held, and nothing
-    /// more is said of an assignment that failed.
+    /// The page given `token` is gone: once none shows `channel`'s setup, it is let go, and an answer on its way is not held.
     public func hideChannelSetup(_ channel: String, token: Int?) {
         guard let token, channelSetups[channel]?.holders.remove(token) != nil, channelSetups[channel]?.holders.isEmpty == true else { return }
         channelSetups[channel] = nil
-        letGo(templateAssign: channel)
         settlePulls()
     }
 
@@ -104,7 +104,7 @@ extension SessionStore {
                 placeSetup(of: channel, at: at) { $0.take(assigned) }
             } catch {
                 guard !Task.isCancelled, !ends(error) else { return }
-                templateAssigns[channel] = channelSetups[channel] == nil ? nil : TemplateAssign(template: slug, failed: error)
+                if templateAssigns[channel]?.left == true { templateAssigns[channel] = nil } else { templateAssigns[channel]?.failed = error }
             }
             onChange(.channelSetup)
         }
@@ -115,6 +115,18 @@ extension SessionStore {
         guard templateAssigns[channel]?.underWay == false else { return }
         templateAssigns[channel] = nil
         onChange(.channelSetup)
+    }
+
+    /// The page that asked `channel`'s assignment went: it is let go, once it lands where it is on its way.
+    public func leave(templateAssign channel: String) {
+        if templateAssigns[channel]?.underWay == true { templateAssigns[channel]?.left = true } else { letGo(templateAssign: channel) }
+    }
+
+    /// The page that left `channel`'s assignment on its way shows again: whether it was left, and is that page's to act on again.
+    public func claim(templateAssign channel: String) -> Bool {
+        guard templateAssigns[channel]?.left == true else { return false }
+        templateAssigns[channel]?.left = false
+        return true
     }
 
     /// What a write answered at `cursor` placed in `channel`'s setup, where it is held.

@@ -152,6 +152,7 @@ import Testing
         bench.store.assign(template: "backend", to: ops)
         let late = try await bench.asked("PUT /v1/channels/\(ops)/template")
         bench.store.hideChannelSetup(ops, token: token)
+        bench.store.leave(templateAssign: ops)
         #expect(bench.store.templateAssigns[ops]?.underWay == true, "one on its way is not let go")
         late.answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
         await bench.until { bench.store.templateAssigns.isEmpty }

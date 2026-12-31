@@ -44,7 +44,7 @@ public struct SkillWrite: Equatable, Sendable {
     public let kind: Kind
     public let asker: Asker
     public internal(set) var outcome = Outcome.underWay
-    /// Its page went while it was on its way: nobody is left to act on its outcome.
+    /// Its page went while it was on its way: nobody is left to act on its outcome, unless that page shows again before it lands.
     var left = false
 
     /// Whether it is on its way.
@@ -79,6 +79,13 @@ extension SessionStore {
     /// The page that asked the write of skill `key` went: the write is let go, once it lands where it is on its way.
     public func leave(skillWrite key: SkillKey) {
         if skillWrites[key]?.underWay == true { skillWrites[key]?.left = true } else { letGo(skillWrite: key) }
+    }
+
+    /// The page that left the write of skill `key` on its way shows again: whether it was left, and is that page's to act on again.
+    public func claim(skillWrite key: SkillKey) -> Bool {
+        guard skillWrites[key]?.left == true else { return false }
+        skillWrites[key]?.left = false
+        return true
     }
 
     /// Reads skill `key`'s versions, newest first, held for its history (``skillVersions``): what was read kept meanwhile, and only

@@ -223,6 +223,33 @@ import Testing
         #expect(rig.page.refusal == nil && rig.page.busy == nil)
     }
 
+    @Test(arguments: [true, false]) func aPageOpenedAgainSaysTheRefusalOfAWriteStillOnItsWay(template: Bool) async throws {
+        let rig = Rig()
+        try await rig.shown()
+        if template { rig.page.assign(template: "backend") } else { rig.page.detach(skill: Self.runbook) }
+        let write = try await rig.asked(template ? Self.assignLine : Self.detachLine)
+        rig.page.stop()
+        rig.page.start()
+        #expect(rig.page.busy == (template ? .assign("backend") : .detach(Self.runbook)))
+        try await rig.answerSetup(seq: 11)
+        write.answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
+        try await rig.until { rig.page.page.state == .shown && rig.page.busy == nil }
+        #expect(rig.page.refusal?.ask == (template ? .assign("backend") : .detach(Self.runbook)))
+        #expect(rig.store.skillWrites.isEmpty && rig.store.templateAssigns.isEmpty, "nothing is left in the store")
+    }
+
+    @Test func aRefusalThatLandsWithThePageGoneIsLeftNowhere() async throws {
+        let rig = Rig()
+        try await rig.shown()
+        rig.page.assign(template: "backend")
+        let write = try await rig.asked(Self.assignLine)
+        rig.page.stop()
+        write.answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
+        try await rig.until { rig.store.templateAssigns.isEmpty }
+        rig.page.start()
+        #expect(rig.page.refusal == nil && rig.page.busy == nil)
+    }
+
     @Test func whatIsOfferedFollowsWhatThePersonMayDo() async throws {
         let rig = Rig()
         try await rig.shown()
