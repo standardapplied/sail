@@ -222,10 +222,10 @@ struct SkillScreen: View {
         session.store.write(.attach(channel: channel.id), skill: draft.key)
     }
 
-    /// A write of this skill that landed: a delete takes the page away; an attach is said by a toast with Undo; a detach is let go; one
+    /// A write of this page's that landed: a delete takes the page away; an attach is said by a toast with Undo; a detach is let go; one
     /// of them refused is felt as its words appear.
     private func landed(_ write: SkillWrite?) {
-        guard let write, !write.underWay, let draft else { return }
+        guard let write, write.asker == .page, !write.underWay, let draft else { return }
         switch (write.kind, write.outcome) {
         case (.delete, .done):
             session.store.letGo(skillWrite: write.key)
