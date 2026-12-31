@@ -180,7 +180,7 @@ package final class ConfigureConnectors {
             store.map { store in
                 ConnectorPageModel(
                     id, read: store.foundations.connectors, personal: store.foundations.personalConnectors, standing: standing, channelNames: channelNames,
-                    policyWrite: policyWrite, test: test
+                    policyWrite: policyWrite, test: test, me: Myself(store, standing: standing)
                 )
             }
         }
@@ -329,7 +329,7 @@ package final class ConfigureConnectors {
         picking = Task { [weak self] in
             let answer = await store.changeConnector(id, change, personal: connector.personal)
             guard let self, mine(), policyWrite == write else { return }
-            if case let .failure(error)? = answer { policyWrite?.refusal = ConnectorWords.refusal(error) } else { policyWrite = nil }
+            if case let .failure(error)? = answer { policyWrite?.refusal = ConnectorWords.refusal(error, to: Myself(store, standing: standing())) } else { policyWrite = nil }
             redraw()
         }
         redraw()

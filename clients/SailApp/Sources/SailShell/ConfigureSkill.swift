@@ -158,7 +158,7 @@ package final class ConfigureSkills {
         case let (.delete, .failed(error)):
             if shown { refusal = SkillFormWords.deleteFailed + " " + SkillFormWords.refusal(error) }
         case let (kind, .failed(error)):
-            if shown, !SkillWriting.isSave(kind) { refusal = SkillFormWords.refusal(error) }
+            if shown, !SkillWriting.isSave(kind) { refusal = SkillFormWords.refusal(error, to: Myself(store, standing: standing())) }
         default:
             break
         }
@@ -364,7 +364,7 @@ package final class SkillEditor: ConfigureForm {
         case .row, .adding, .setup:
             return
         }
-        made?.me = store.me?.person.id
+        made?.me = Myself(store, standing: standing)
         if made != form { form = made }
         key = SkillKey(made?.scope ?? .personal, id: made?.id)
     }

@@ -64,10 +64,13 @@ public enum ConnectorWords {
         leave: "Leave", stay: "Stay"
     )
 
-    /// Someone else changed what the person changed too, as a skill's and an agent's say it: "ada changed this connector."; "Someone
-    /// changed this connector." where the server names nobody.
-    public static func changedBy(_ who: String?) -> String {
-        (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this connector."
+    public static let changedElsewhere = "You changed this connector on another device."
+
+    /// Someone else wrote the connector, as a skill's and an agent's say it: "ada changed this connector."; "Someone changed this
+    /// connector." where the server names nobody; the person's own write (`mine`), as made on another device.
+    public static func changedBy(_ who: String?, mine: Bool = false) -> String {
+        if mine { return changedElsewhere }
+        return (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this connector."
     }
 
     public static let replaceAsk = "Replace their change?", replace = "Replace"
@@ -96,9 +99,10 @@ public enum ConnectorWords {
         return tools == 1 ? "It works. 1 tool found." : "It works. \(tools.formatted()) tools found."
     }
 
-    /// The server's words for a write that did not take; for one someone else's write got ahead of, who.
-    public static func refusal(_ error: SailError) -> String {
-        if let moved = error.moved { return changedBy(moved.updatedByName) }
+    /// The server's words for a write that did not take; for one someone else's write got ahead of, who, or that it was the person's
+    /// own (`me`).
+    public static func refusal(_ error: SailError, to me: Myself = Myself()) -> String {
+        if let moved = error.moved { return changedBy(moved.updatedByName ?? moved.updatedBy, mine: me.wrote(moved.updatedBy)) }
         return ChatWords.refusal(error) ?? error.description
     }
 

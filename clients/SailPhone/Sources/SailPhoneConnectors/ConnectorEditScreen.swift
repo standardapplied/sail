@@ -124,6 +124,7 @@ struct ConnectorEditScreen: View {
         case .edit:
             guard let connector else { return }
             draft = ConnectorDraft(editing: connector, standing: standing())
+            draft?.me = Myself(session.store, standing: standing())
         case let .new(provider, _):
             var made = ConnectorDraft(new: provider, preset: preset, standing: standing())
             if let typed = launch.typed {

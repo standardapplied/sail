@@ -75,6 +75,7 @@ public struct ConnectorPageModel: Equatable, Sendable {
 
     public let state: OpenedPageState
     public let connector: Connector?
+    private let me: Myself
     public let title: String
     public let whose: String
     public let needsYou: Bool
@@ -93,8 +94,9 @@ public struct ConnectorPageModel: Equatable, Sendable {
     /// either is, failed where either failed, and gone once both are read without it.
     public init(
         _ id: String, read: PageRead<[Connector]>?, personal: PageRead<[Connector]>?, standing: AgentsStanding, channelNames: [String: String] = [:],
-        policyWrite: ToolPolicyWrite? = nil, test: ConnectorTestState = .idle
+        policyWrite: ToolPolicyWrite? = nil, test: ConnectorTestState = .idle, me: Myself = Myself()
     ) {
+        self.me = me
         let found = read?.value?.first { $0.id == id } ?? personal?.value?.first { $0.id == id }
         connector = found
         if found != nil {
@@ -149,7 +151,7 @@ public struct ConnectorPageModel: Equatable, Sendable {
         policies[tool] = .known(policy)
         let change = ConnectorChange(toolPolicies: policies, expectedUpdatedAt: latest.updatedAt)
         guard latest.setPolicy(of: tool) != drawn.setPolicy(of: tool) else { return .send(change) }
-        return .asks(ConnectorWords.changedBy(latest.updatedBy), change)
+        return .asks(ConnectorWords.changedBy(latest.updatedBy, mine: me.wrote(latest.updatedBy)), change)
     }
 }
 

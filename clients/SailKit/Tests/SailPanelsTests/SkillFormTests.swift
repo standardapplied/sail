@@ -375,10 +375,37 @@ import Testing
 
     @Test func aWriteOfThePersonsOwnFromAnotherDeviceIsToldAsTheirs() {
         var form = Self.open()
-        form.me = "fde_ada"
+        form.me = Myself(id: "fde_ada")
         form.name = "Mine"
         form.heard(Self.skill(name: "Elsewhere", at: Self.then.addingTimeInterval(60)))
         #expect(form.notice?.mine == true && form.notice?.words == "You changed this skill on another device.")
+    }
+
+    /// The server names who wrote a company skill by handle and a person's own by id (the recorded `409`, `skills`, `me-skills`):
+    /// either is the person.
+    @Test func thePersonIsKnownByTheirIDAndByTheirHandle() async throws {
+        var refused = Self.open()
+        refused.me = Myself(id: "fde_00000000000000000000000000000001", handle: "ada")
+        refused.name = "Mine"
+        _ = refused.save()
+        refused.refused(try await Self.conflict())
+        #expect(refused.refusal(on: nil) == FieldProblem("You changed this skill on another device."))
+        let company = try #require(try ConfigurePanelModelTests.read(.skills, "skills").skills.first)
+        let own = try #require(try ConfigurePanelModelTests.read(.personalSkills, "me-skills").skills.first)
+        let ada = Myself(id: "fde_00000000000000000000000000000001", handle: "ada"), bob = Myself(id: "fde_00000000000000000000000000000002", handle: "bob")
+        #expect(ada.wrote(company.updatedBy) && !bob.wrote(company.updatedBy) && bob.wrote(own.updatedBy) && !ada.wrote(own.updatedBy))
+        #expect(!Myself().wrote(nil) && !Myself().wrote("ada"), "one the sign-in does not name wrote nothing")
+        let standing = AgentsStanding(Whoami(fde: "ada", role: .known(.admin), capabilities: [.known(.write)]))
+        #expect(standing.handle == "ada" && AgentsStanding(nil).handle == nil)
+    }
+
+    /// A `409` that names no one, as where the server does not know their name.
+    @Test func aRefusalThatNamesNoOneSaysSomeone() throws {
+        var form = Self.open()
+        form.name = "Mine"
+        _ = form.save()
+        form.refused(.refused(Refusal(code: .known(.conflict), message: "Moved.", moved: RowMoved(updatedBy: "fde_gone", updatedAt: Self.then))))
+        #expect(form.refusal(on: nil) == FieldProblem("Someone changed this skill."))
     }
 
     @Test func thePersonsOwnRollBackBecomesTheBaseAndIsToldToNoOne() {

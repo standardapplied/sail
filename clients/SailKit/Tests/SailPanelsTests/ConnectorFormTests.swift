@@ -178,18 +178,11 @@ private func mcpConnector() throws -> Connector {
     /// theirs takes the connector as read since, whole.
     @Test func aSaveRefusedForTheirWriteSaysWhoAndKeepsWhatWasTyped() async throws {
         let held = try mcpConnector()
-        let client = SailClient(transport: RecordedServer([try Exchange("refusal-connector-conflict", in: "wire-next")]), token: "tok")
         var draft = ConnectorDraft(editing: held, standing: admin)
         draft.name = "Mine"
         draft.key = "typed"
         _ = draft.save()
-        do throws(SailError) {
-            let stale = ConnectorChange(name: "Stale Name")
-            _ = try await client.send(try .changeConnector("00000000-0000-7000-8000-000000000225", stale, personal: false))
-            Issue.record("not refused")
-        } catch {
-            draft.refused(error)
-        }
+        draft.refused(try await recordedConflict())
         #expect(draft.notice?.words == "Ada Lovelace changed this connector." && draft.refusal == nil && draft.step == .editing)
         #expect(draft.name == "Mine" && draft.key == "typed" && draft.save() == nil, "kept, and not replaced without the person's word")
         let fresh = Connector(
@@ -287,6 +280,46 @@ private func mcpConnector() throws -> Connector {
 
     private static func conflict(_ moved: RowMoved) -> SailError {
         .refused(Refusal(code: .known(.conflict), message: "Updated since.", moved: moved))
+    }
+
+    /// The person's own write from another device is told as theirs, read or refused for (the recorded `409`, by Ada).
+    @Test func thePersonsOwnWriteFromAnotherDeviceIsToldAsTheirs() async throws {
+        let held = try mcpConnector(), conflict = try await recordedConflict()
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.me = Myself(id: "fde_00000000000000000000000000000001", handle: "ada")
+        draft.name = "Mine"
+        var read = draft
+        read.arrived(theirs(held, by: "ada"))
+        #expect(read.notice?.words == "You changed this connector on another device.")
+        _ = draft.save()
+        draft.refused(conflict)
+        #expect(draft.notice?.words == "You changed this connector on another device." && draft.notice?.mine == true)
+        #expect(ConnectorWords.refusal(conflict, to: draft.me) == ConnectorWords.changedElsewhere && ConnectorWords.refusal(conflict) == "Ada Lovelace changed this connector.")
+    }
+
+    /// A `409` that gives no name says the handle it names them by, as a read of the connector does: the same change, asked over once.
+    @Test func aRefusalWithNoNameSaysTheHandle() throws {
+        let held = try mcpConnector(), fresh = theirs(held)
+        var draft = ConnectorDraft(editing: held, standing: admin)
+        draft.name = "Mine"
+        _ = draft.save()
+        let conflict = Self.conflict(RowMoved(updatedBy: "bob", updatedAt: try #require(fresh.updatedAt)))
+        draft.refused(conflict)
+        let told = draft.notice
+        #expect(told?.words == "bob changed this connector." && ConnectorWords.refusal(conflict) == told?.words)
+        draft.arrived(fresh)
+        #expect(draft.notice == told)
+    }
+
+    /// The recorded `409` of a connector's save.
+    private func recordedConflict() async throws -> SailError {
+        let client = SailClient(transport: RecordedServer([try Exchange("refusal-connector-conflict", in: "wire-next")]), token: "tok")
+        do throws(SailError) {
+            _ = try await client.send(try .changeConnector("00000000-0000-7000-8000-000000000225", ConnectorChange(name: "Stale Name"), personal: false))
+        } catch {
+            return error
+        }
+        throw GoldenError(reason: "the recorded conflict was answered")
     }
 
     /// A read from before the person's own write, landing after it, is no one's change.

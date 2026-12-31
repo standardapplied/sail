@@ -65,6 +65,7 @@ package final class ConnectorFormModel: ConfigureForm {
         if page.state != reads { reads = page.state }
         guard let connector = page.connector else { return }
         var fresh = draft ?? ConnectorDraft(editing: connector, standing: standing())
+        fresh.me = Myself(store, standing: standing())
         fresh.arrived(connector)
         if fresh != draft { draft = fresh }
     }

@@ -50,9 +50,11 @@ public enum SkillFormWords {
         return version.map { kind + between + "version \($0)" } ?? kind
     }
 
-    /// "Ada Lovelace changed this skill."; "Someone changed this skill." where the server names no one.
-    public static func changed(by who: String?) -> String {
-        (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this skill."
+    /// "Ada Lovelace changed this skill."; "Someone changed this skill." where the server names no one; the person's own write
+    /// (`mine`), as made on another device.
+    public static func changed(by who: String?, mine: Bool = false) -> String {
+        if mine { return changedElsewhere }
+        return (who.flatMap { $0.isEmpty ? nil : $0 } ?? "Someone") + " changed this skill."
     }
 
     /// The check's ask past a notice: "Replace Ada Lovelace’s change?"; "Replace their change?" where no one is named.
@@ -68,9 +70,10 @@ public enum SkillFormWords {
         return "Saved as version \(version)."
     }
 
-    /// The server's words for a refusal, with what to do where it says: "Only an admin may manage people. Ask an admin to do it."
-    public static func refusal(_ error: SailError) -> String {
-        if let moved = error.moved { return changed(by: moved.updatedByName) }
+    /// The server's words for a refusal, with what to do where it says: "Only an admin may manage people. Ask an admin to do it."; for
+    /// one someone else's write got ahead of, who, or that it was the person's own (`me`).
+    public static func refusal(_ error: SailError, to me: Myself = Myself()) -> String {
+        if let moved = error.moved { return changed(by: moved.updatedByName, mine: me.wrote(moved.updatedBy)) }
         return ChatWords.refusal(error) ?? error.description
     }
 

@@ -202,7 +202,7 @@ struct SkillVersionScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MarkdownGap.block) {
                 if case let .failed(error)? = write?.outcome, case .rollBack = write?.kind {
-                    PageLine(words: SkillFormWords.refusal(error), error: true).accessibilityIdentifier("skill-roll-back-refused")
+                    PageLine(words: SkillFormWords.refusal(error, to: Myself(session.store, standing: standing())), error: true).accessibilityIdentifier("skill-roll-back-refused")
                 }
                 Group {
                     if let page {

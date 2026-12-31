@@ -84,7 +84,7 @@ public struct SkillNotice: Equatable, Sendable {
 
     /// "Ada Lovelace changed this skill."; "You changed this skill on another device." for the person's own.
     public var words: String {
-        SkillForm.words(by: who, mine: mine)
+        SkillFormWords.changed(by: who, mine: mine)
     }
 }
 
@@ -165,8 +165,8 @@ public struct SkillForm: Equatable, Sendable {
         let edits: Int
     }
 
-    /// The person, by id: a write of theirs from another device is told as theirs.
-    public var me: String?
+    /// The person: a write of theirs from another device is told as theirs.
+    public var me = Myself()
     /// The skill was deleted on the server while the form was open: nothing may be saved, the words stay to be copied.
     public private(set) var gone = false
 
@@ -328,7 +328,7 @@ public struct SkillForm: Equatable, Sendable {
         sent = nil
         if let moved = error.moved {
             overtaken = true
-            refused = Refused(field: nil, problem: FieldProblem(Self.words(by: moved.updatedByName, mine: me == moved.updatedBy)))
+            refused = Refused(field: nil, problem: FieldProblem(SkillFormWords.changed(by: moved.updatedByName, mine: me.wrote(moved.updatedBy))))
             return
         }
         let field = Self.field(of: error, made: id == nil)
@@ -391,8 +391,7 @@ public struct SkillForm: Equatable, Sendable {
     }
 
     private func notice(_ theirs: SkillValues) -> SkillNotice {
-        let mine = me != nil && theirs.updatedBy == me
-        return SkillNotice(who: theirs.updatedByName, theirs: theirs, mine: mine)
+        SkillNotice(who: theirs.updatedByName, theirs: theirs, mine: me.wrote(theirs.updatedBy))
     }
 
     /// The person's own write of the skill from this device that the form did not send (a roll back from its history): it becomes the
@@ -448,10 +447,6 @@ public struct SkillForm: Equatable, Sendable {
     }
 
     // MARK: Rules
-
-    static func words(by who: String?, mine: Bool) -> String {
-        mine ? SkillFormWords.changedElsewhere : SkillFormWords.changed(by: who)
-    }
 
     /// The longest Markdown the server takes, in code points: said by the recorded refusal `refusal-skill-content-too-large`.
     public static let contentLimit = 32000

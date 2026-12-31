@@ -45,10 +45,12 @@ public enum ConnectorWhose: Equatable, Hashable, Sendable {
 public struct ConnectorNotice: Equatable, Sendable {
     public let who: String?
     public let at: Date?
+    /// The write was the person's own, from another device.
+    public let mine: Bool
 
-    /// "Ada Lovelace changed this connector."
+    /// "Ada Lovelace changed this connector."; "You changed this connector on another device." for the person's own.
     public var words: String {
-        ConnectorWords.changedBy(who)
+        ConnectorWords.changedBy(who, mine: mine)
     }
 }
 
@@ -99,6 +101,8 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     /// Someone else wrote the connector while the person holds something not saved, or a save was refused for their write: said, and
     /// a save asks before it goes over theirs.
     public private(set) var notice: ConnectorNotice?
+    /// The person: a write of theirs from another device is told as theirs.
+    public var me = Myself()
     /// Who the last refused save says wrote the connector, and when.
     private var movedBy: RowMoved?
     /// The connector read while a save was on its way: heard once the save is answered, which may be what it shows.
@@ -338,7 +342,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
 
     /// A write by `by` at `at`, whoever made it named as the last refusal named them.
     private func notice(by: String?, at: Date?) -> ConnectorNotice {
-        ConnectorNotice(who: movedBy.flatMap { $0.updatedBy == by ? $0.updatedByName : nil } ?? by, at: at)
+        ConnectorNotice(who: movedBy.flatMap { $0.updatedBy == by ? $0.updatedByName : nil } ?? by, at: at, mine: me.wrote(by))
     }
 
     /// The person let their changes go for the connector as last read (``usesTheirs``); one read newer after this is taken whole.
