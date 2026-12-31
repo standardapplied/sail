@@ -8,6 +8,8 @@ import SwiftUI
 /// The accessibility identifiers the drive finds a channel's setup by.
 package enum ChannelSetupIDs {
     package static let page = "channel.setup", loader = "channel.setup.loader", environment = "channel.setup.environment"
+    /// Why what the person may do could not be read.
+    package static let standing = "channel.setup.standing"
 
     /// A section, by its page of Settings; the template's is ``template``.
     package static func section(_ page: ConfigurePage) -> String {
@@ -52,10 +54,13 @@ struct ChannelSetupView: View {
                 state: page.state, loader: ChannelSetupIDs.loader, reading: ChannelSetupWords.reading, unread: ChannelSetupWords.unread,
                 gone: (ChannelSetupWords.gone, ChannelSetupWords.goneSaid), again: model.tryAgain
             ) {
-                if page.isEmpty {
-                    PageNotice(title: ChannelSetupWords.empty, action: ChannelSetupWords.openEnvironment) { model.onEnvironment(model.channel) }
-                } else {
-                    VStack(alignment: .leading, spacing: Look.Space.xxl) { sections(page) }
+                VStack(alignment: .leading, spacing: Look.Space.xxl) {
+                    if let words = page.standingUnread { PageNote(words: words).accessibilityIdentifier(ChannelSetupIDs.standing) }
+                    if page.isEmpty {
+                        PageNotice(title: ChannelSetupWords.empty, action: ChannelSetupWords.openEnvironment) { model.onEnvironment(model.channel) }
+                    } else {
+                        sections(page)
+                    }
                 }
             }
         }
@@ -68,7 +73,6 @@ struct ChannelSetupView: View {
     }
 
     @ViewBuilder private func sections(_ page: ChannelSetupPage) -> some View {
-        if let words = page.standingUnread { PageNote(words: words) }
         ForEach(page.unread, id: \.self) { words in
             PageNote(words: words) { refresh() }
         }

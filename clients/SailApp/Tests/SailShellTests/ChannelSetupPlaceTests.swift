@@ -99,6 +99,29 @@ import Testing
         #expect(setup.model?.page.agents.offer == nil && setup.model?.page.template.offer == nil && setup.model?.page.skills.content?.contains(where: \.detaches) == false)
     }
 
+    /// Where what the person may do could not be read, the page says why, though the channel holds nothing and nothing is offered.
+    @Test func anEmptySetupSaysWhyNothingIsOffered() async throws {
+        let bench = try Bench()
+        try await Self.launched(bench)
+        bench.view.setup.standing = { .unread("Sail can’t read what you may do.") }
+        let asked = try await bench.asked(together: [Self.skills, Self.setup])
+        asked[Self.skills]?.answer(try Wire.answer("skills-empty", seq: 5))
+        asked[Self.setup]?.answer(try Wire.answer("channel-setup", in: "wire-next", seq: 5) { body in
+            for list in ["agents", "skills", "auto_attached_skills", "connectors"] { body[list] = [Any]() }
+            var environment = body["environment"] as? [String: Any] ?? [:]
+            for part in ["template", "computer"] { environment[part] = nil }
+            (environment["set_up"], environment["repositories"]) = (false, [Any]())
+            (body["channel_id"], body["template"], body["environment"]) = (Wire.channel, nil, environment)
+        })
+        await bench.until { bench.view.setup.model?.page.isEmpty == true }
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        #expect(await Support.until {
+            bench.window.displayIfNeeded()
+            return ShellIDs.element(ChannelSetupIDs.standing, in: bench.window) != nil
+        })
+    }
+
     /// Detach pressed says so in place and turns every other write off until it is answered; what only opens something stays on.
     @Test func everyOtherWriteIsOffWhileOneIsUnderWay() async throws {
         let bench = try Bench()
