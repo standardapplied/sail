@@ -240,7 +240,7 @@ private struct CompanyNameRow: View {
 
     var body: some View {
         let company = shell.company
-        PageRowFrame(failed: model.nameRefused) {
+        PageRowFrame(failed: model.nameRefused.map { FieldProblem($0) }) {
             if model.renaming {
                 Kit.RenameField(company.named ? company.name : "") { model.rename($0) }
                     .accessibilityIdentifier(ShellIDs.companyNameField)
@@ -278,7 +278,7 @@ private struct CompanyLogoRow: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        PageRowFrame(failed: model.logoRefused) {
+        PageRowFrame(failed: model.logoRefused.map { FieldProblem($0) }) {
             HStack(spacing: Look.Space.m) {
                 CompanyFace(company: shell.company, logo: shell.logo)
                 Text(shell.logoSet ? CompanyWords.logoSet : CompanyWords.monogram)

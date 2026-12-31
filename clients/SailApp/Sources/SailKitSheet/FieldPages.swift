@@ -1,4 +1,5 @@
 import SailControls
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -16,7 +17,7 @@ struct FieldPage: View {
                     field("Live · rest") { Kit.TextField("Channel name", text: $empty, placeholder: "design-review", helper: "Lowercase, no spaces") }
                     field("Hover · line-3", shows: KitShows(hovered: true)) { Kit.TextField("Channel name", text: $empty, placeholder: "design-review", helper: "Lowercase, no spaces") }
                     field("Focus · ink edge + 20% halo", shows: KitShows(focused: true)) { Kit.TextField("Channel name", text: $infra, helper: "Lowercase, no spaces") }
-                    field("Error · remedy under it") { Kit.TextField("Channel name", text: $wrong, error: "Names are lowercase with no spaces", remedy: "Try design-review") }
+                    field("Error · remedy under it") { Kit.TextField("Channel name", text: $wrong, error: FieldProblem("Names are lowercase with no spaces", remedy: "Try design-review")) }
                 }
                 HStack(alignment: .top, spacing: Look.Space.xxl) {
                     field("Disabled · label stays readable") { Kit.TextField("Channel name", text: .constant("sail"), helper: "Only an admin can rename it").disabled(true) }

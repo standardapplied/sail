@@ -199,7 +199,7 @@ import Testing
         form.typed("x")
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.conflict), message: "Skill slug 'release-checklist' already exists.")))
-        #expect(form.refusal(on: .slug) == "Skill slug 'release-checklist' already exists." && form.refusal(on: nil) == nil && form.step == .editing)
+        #expect(form.refusal(on: .slug) == FieldProblem("Skill slug 'release-checklist' already exists.") && form.refusal(on: nil) == nil && form.step == .editing)
         form.name = "Release Checklist Two"
         #expect(form.refusal == nil)
     }
@@ -210,7 +210,7 @@ import Testing
         form.typed("long")
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.invalidRequest), message: "content_md exceeds maximum length of 32000 code points.")))
-        #expect(form.refusal(on: .content) == "content_md exceeds maximum length of 32000 code points.")
+        #expect(form.refusal(on: .content) == FieldProblem("content_md exceeds maximum length of 32000 code points."))
         form.touch()
         #expect(form.refusal == nil)
     }
@@ -220,7 +220,7 @@ import Testing
         form.name = "Renewals"
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Bad.")))
-        #expect(form.refusal(on: nil) == "Bad.")
+        #expect(form.refusal(on: nil) == FieldProblem("Bad."))
     }
 
     @Test func aFieldTheServerNamesIsWhereItsRefusalIsSaid() {
@@ -228,7 +228,7 @@ import Testing
         form.description = "x"
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Bad.", fieldErrors: [FieldError(field: "description", message: "Too long.")])))
-        #expect(form.refusal(on: .description) == "Bad.")
+        #expect(form.refusal(on: .description) == FieldProblem("Bad."))
         form.description = "y"
         #expect(form.refusal == nil)
     }
@@ -238,14 +238,14 @@ import Testing
         form.name = "x"
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people.", action: "Ask an admin to do it.")))
-        #expect(form.refusal(on: nil) == "Only an admin may manage people. Ask an admin to do it.")
+        #expect(form.refusal(on: nil) == FieldProblem("Only an admin may manage people. Ask an admin to do it."))
         var made = SkillForm(new: .company, may: SkillMay(.company, standing: Self.admin))
         made.name = "x"
         made.touch()
         made.typed("y")
         _ = made.save()
         made.refused(.unreachable("offline"))
-        #expect(made.refusal(on: nil) == "Sail could not reach the server: offline")
+        #expect(made.refusal(on: nil) == FieldProblem("Sail could not reach the server: offline"))
     }
 
     // MARK: Someone else's write
@@ -397,7 +397,7 @@ import Testing
         form.typed("new")
         _ = form.save()
         form.refused(.refused(Refusal(code: .known(.invalidRequest), message: "name exceeds maximum length.")))
-        #expect(form.refusal(on: nil) == "name exceeds maximum length." && form.refusal(on: .content) == nil)
+        #expect(form.refusal(on: nil) == FieldProblem("name exceeds maximum length.") && form.refusal(on: .content) == nil)
     }
 
     // MARK: Words

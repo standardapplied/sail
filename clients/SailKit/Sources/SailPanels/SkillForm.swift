@@ -141,8 +141,8 @@ public struct SkillForm: Equatable, Sendable {
     public private(set) var step = Step.editing
     public private(set) var notice: SkillNotice?
     /// The server's words, or the form's, for a save that did not take, and the part they are about.
-    public var refusal: (field: Field?, words: String)? {
-        refused.map { (held: Refused) -> (field: Field?, words: String) in (field: held.field, words: held.words) }
+    public var refusal: (field: Field?, problem: FieldProblem)? {
+        refused.map { (held: Refused) -> (field: Field?, problem: FieldProblem) in (field: held.field, problem: held.problem) }
     }
 
     /// What the last save made, said once: "Saved as version 5." where it made a new version, nothing where it changed no Markdown.
@@ -150,7 +150,7 @@ public struct SkillForm: Equatable, Sendable {
 
     private struct Refused: Equatable, Sendable {
         let field: Field?
-        let words: String
+        let problem: FieldProblem
     }
 
     private var refused: Refused?
@@ -323,7 +323,8 @@ public struct SkillForm: Equatable, Sendable {
     public mutating func refused(_ error: SailError) {
         step = .editing
         sent = nil
-        refused = Refused(field: Self.field(of: error, made: id == nil), words: SkillFormWords.refusal(error))
+        let field = Self.field(of: error, made: id == nil)
+        refused = Refused(field: field, problem: FieldProblem(SkillFormWords.refusal(error), of: error) { Self.field(named: $0) == field })
     }
 
     static func field(of error: SailError, made: Bool) -> Field? {
@@ -347,8 +348,8 @@ public struct SkillForm: Equatable, Sendable {
     }
 
     /// The refusal said under `field`.
-    public func refusal(on field: Field?) -> String? {
-        refused.flatMap { $0.field == field ? $0.words : nil }
+    public func refusal(on field: Field?) -> FieldProblem? {
+        refused.flatMap { $0.field == field ? $0.problem : nil }
     }
 
     private mutating func letGo(_ field: Field) {

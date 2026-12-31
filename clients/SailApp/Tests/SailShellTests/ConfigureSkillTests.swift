@@ -188,7 +188,7 @@ import Testing
         try await rig.bench.answer("POST /v1/skills", "refusal-skill-slug-taken")
         await rig.bench.until { !editor.busy }
         var form = try #require(editor.form)
-        #expect(form.refusal(on: .slug)?.isEmpty == false && form.refusal(on: nil) == nil && form.refusal(on: .content) == nil)
+        #expect(form.refusal(on: .slug)?.said.isEmpty == false && form.refusal(on: nil) == nil && form.refusal(on: .content) == nil)
         #expect(editor.name == "Release Checklist" && editor.text == "Verify." && editor.leaving == .unsaved && rig.saved.isEmpty && rig.configure.opened == .new)
         #expect(rig.store.skillWrites.isEmpty, "the refused save is let go")
         editor.name = "Release Checklist 2"
@@ -197,13 +197,13 @@ import Testing
         try await rig.bench.answer("POST /v1/skills", "refusal-skill-content-too-large")
         await rig.bench.until { !editor.busy }
         form = try #require(editor.form)
-        #expect(form.refusal(on: .content)?.isEmpty == false && form.refusal(on: nil) == nil)
+        #expect(form.refusal(on: .content)?.said.isEmpty == false && form.refusal(on: nil) == nil)
         editor.text = "Verify twice."
         #expect(editor.form?.refusal(on: .content) == nil)
         editor.submit()
         try await rig.bench.answer("POST /v1/skills", "refusal-skill-not-admin")
         await rig.bench.until { !editor.busy }
-        #expect(editor.form?.refusal(on: nil)?.isEmpty == false && editor.text == "Verify twice." && editor.form?.saves == true)
+        #expect(editor.form?.refusal(on: nil)?.said.isEmpty == false && editor.text == "Verify twice." && editor.form?.saves == true)
     }
 
     /// An open skill's form sends only what the person changed; saved, the skill's page shows it as it now is. Words typed back

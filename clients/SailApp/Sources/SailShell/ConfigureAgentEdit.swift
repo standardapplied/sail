@@ -200,11 +200,11 @@ package final class ConfigureAgentEdit: ConfigureForm {
 
     /// Why `field` cannot be saved as it is: the server's refusal of it, what the kit says is wrong with what was typed, and, once
     /// the person asked to save, what it still needs.
-    package func problem(_ field: AgentField) -> String? {
+    package func problem(_ field: AgentField) -> FieldProblem? {
         guard let form else { return nil }
         if let refusal = form.refusals[field] { return refusal }
         guard let problem = form.problems[field] else { return nil }
-        return tried || Self.typedProblems.contains(problem) ? problem : nil
+        return tried || Self.typedProblems.contains(problem) ? FieldProblem(problem) : nil
     }
 
     /// What is wrong only once something was typed, so it is said at once.
@@ -241,8 +241,8 @@ package final class ConfigureAgentEdit: ConfigureForm {
     }
 
     /// Why a budget cannot be taken: what the kit says of what was typed, else the server's refusal of it.
-    package func amountProblem(_ which: Amount) -> String? {
-        read(which).problem ?? form?.refusals[which == .daily ? .dailyBudget : .budget]
+    package func amountProblem(_ which: Amount) -> FieldProblem? {
+        read(which).problem.map { FieldProblem($0) } ?? form?.refusals[which == .daily ? .dailyBudget : .budget]
     }
 
     /// A trigger's row opened to change, or (nil) a new one begun; one at a time.

@@ -182,7 +182,7 @@ import Testing
         try await bench.answer("POST /v1/runners/enroll", "refusal-runner-enroll-not-admin")
         await form.sending?.value
         let refusal = try #require(form.draft.refusal)
-        #expect(!refusal.isEmpty && form.token == nil && form.draft.name == "eu" && !form.busy && form.leaving == .unsaved)
+        #expect(!refusal.said.isEmpty && form.token == nil && form.draft.name == "eu" && !form.busy && form.leaving == .unsaved)
         form.draft.name = "eu-2"
         #expect(form.draft.refusal == nil)
         form.discard()

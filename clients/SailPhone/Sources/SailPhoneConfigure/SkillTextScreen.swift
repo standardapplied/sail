@@ -69,14 +69,14 @@ struct SkillTextScreen: View {
 
     /// Under the bar: their write, the text's refusal or rule broken, or how much of the length it uses.
     @ViewBuilder private var told: some View {
-        let words = [draft.form.refusal(on: .content), draft.form.invalid?.field == .content && draft.form.contentLength > 0 ? draft.form.invalid?.words : nil]
+        let broken = draft.form.invalid?.field == .content && draft.form.contentLength > 0 ? draft.form.invalid?.words : nil
         if let notice = draft.form.notice {
             TouchNotice(notice.words)
                 .padding(.horizontal, Look.Space.l)
                 .padding(.top, Look.Space.xs)
                 .accessibilityIdentifier("skill-text-notice")
-        } else if let said = words.compactMap(\.self).first {
-            PageLine(words: said, error: true).accessibilityIdentifier("skill-text-refused")
+        } else if let said = draft.form.refusal(on: .content) ?? broken.map({ FieldProblem($0) }) {
+            PageLine(words: said.said, error: true, remedy: said.remedy).accessibilityIdentifier("skill-text-refused")
         } else if let length {
             PageLine(words: length).accessibilityIdentifier("skill-text-length")
         }

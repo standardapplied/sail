@@ -94,9 +94,9 @@ import Testing
             ("repositories[2].url", "This is not a repository address."), ("repositories[1].path", "Two repositories cannot share the folder site."),
             ("computer.memory", "Memory is at most 64 GB on this server."),
         ]), at: "sail.example.com")
-        #expect(sheet.fields.urlsRefused == [3: .init(said: "This is not a repository address.", remedy: nil)])
-        #expect(sheet.fields.pathsRefused == [1: .init(said: "Two repositories cannot share the folder site.", remedy: nil)])
-        #expect(sheet.fields.customRefused == [.memory: .init(said: "Memory is at most 64 GB on this server.", remedy: nil)] && sheet.fields.refused.isEmpty)
+        #expect(sheet.fields.urlsRefused == [3: .init("This is not a repository address.")])
+        #expect(sheet.fields.pathsRefused == [1: .init("Two repositories cannot share the folder site.")])
+        #expect(sheet.fields.customRefused == [.memory: .init("Memory is at most 64 GB on this server.")] && sheet.fields.refused.isEmpty)
         sheet.fields.typeCustom(.memory, "64")
         sheet.fields.typePath("docs", row: 1)
         #expect(sheet.fields.customRefused.isEmpty && sheet.fields.pathsRefused.isEmpty && sheet.fields.urlsRefused.count == 1)
@@ -129,7 +129,16 @@ import Testing
         let exchange = try Exchange("refusal-environment-invalid", in: "wire")
         let said = "More than one repository is cloned to app: give each its own path."
         sheet.refuse(SailJSON.refusal(HTTPResponse(status: exchange.status, body: exchange.body), route: "PUT /v1/channels/{c}/environment"), at: "")
-        #expect(sheet.fields.pathsRefused == [0: .init(said: said, remedy: nil), 1: .init(said: said, remedy: nil)] && sheet.fields.refused.isEmpty)
+        #expect(sheet.fields.pathsRefused == [0: .init(said), 1: .init(said)] && sheet.fields.refused.isEmpty)
+    }
+
+    /// A field's own remedy is what is said under it, over the refusal's.
+    @Test func aFieldsOwnRemedyStandsUnderIt() {
+        var sheet = ChangeEnvironment(Self.environment())
+        sheet.fields.typePath("app", row: 1)
+        _ = sheet.send()
+        sheet.refuse(.refused(Refusal(code: .known(.invalidRequest), message: "No.", action: "Ask.", fieldErrors: [FieldError(field: "repositories[0].path", message: "Taken.", remedy: "Try app-2.")])), at: "")
+        #expect(sheet.fields.pathsRefused == [0: FieldProblem("Taken.", remedy: "Try app-2.")])
     }
 
     @Test func aPathWithNoURLSavesNothing() {

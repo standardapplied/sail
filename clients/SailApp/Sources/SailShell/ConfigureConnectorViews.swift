@@ -273,7 +273,7 @@ struct ConnectorAddView: View {
             cancel: FormWords.cancel, submit: connectors.signInNew, cancelled: { configure.back() }
         )
         let whose = Binding<ConnectorWhose>(get: { connectors.setup?.whose ?? setup.whose }, set: { connectors.setup?.whose = $0 })
-        return FormPage(setup.plugin.name, crumb: configure.crumb, acts: acts, refusal: refusal) {
+        return FormPage(setup.plugin.name, crumb: configure.crumb, acts: acts, refusal: refusal.map { FieldProblem($0) }) {
             if let notSetUp = setup.notSetUpSaid {
                 Kit.Banner(.info, title: notSetUp) {
                     if setup.setsUp {

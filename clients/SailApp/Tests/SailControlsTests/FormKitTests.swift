@@ -1,6 +1,8 @@
 import AppKit
+import SailAPI
 @testable import SailControls
 import SailLook
+import SwiftUI
 import Testing
 
 /// The form kit's decisions that are no drawing: what a select says and offers, what the value picked is; what a text area is
@@ -53,5 +55,34 @@ import Testing
         plain.take()
         let marks = pasteboard.pasteboardItems?.first?.types ?? []
         #expect(!marks.contains(CredentialCopy.concealed) && pasteboard.string(forType: .string) == "wss://an.address")
+    }
+
+    /// What VoiceOver finds in a form's field and a page's row as each says what is wrong: its words, in order.
+    private static func spoken(_ view: some View) -> [String] {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view.frame(width: 320).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        NSApp.accessibilitySetValue(true, forAttribute: SectionHeadMenuTests.assistive)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: SectionHeadMenuTests.assistive) }
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        var found: [String] = []
+        func walk(_ node: AnyObject, _ depth: Int) {
+            guard depth < 64 else { return }
+            let value = node.accessibilityRole?() == .staticText ? node.perform(#selector(NSAccessibilityProtocol.accessibilityValue))?.takeUnretainedValue() as? String : nil
+            if let words = [node.accessibilityLabel?(), value].compactMap({ $0 }).first(where: { !$0.isEmpty }), node.accessibilityRole?() != .window { found.append(words) }
+            for child in node.accessibilityChildren?() ?? [] { walk(child as AnyObject, depth + 1) }
+        }
+        walk(window, 0)
+        return found
+    }
+
+    @Test func aRefusedFieldSaysItsSentenceThenWhatToDo() {
+        let problem = FieldProblem("That slug is taken.", remedy: "Try ops-2.")
+        let field = Self.spoken(Kit.FormField(error: problem) { EmptyView() })
+        #expect(field.joined(separator: " ").contains("That slug is taken., Try ops-2."), "\(field)")
+        let row = Self.spoken(PageRow("Every weekday", failed: problem))
+        #expect(row.contains { $0.contains("That slug is taken., Try ops-2.") }, "\(row)")
+        let alone = Self.spoken(Kit.FormField(error: FieldProblem("That slug is taken.")) { EmptyView() })
+        #expect(alone.contains { $0.hasSuffix("That slug is taken.") } && !alone.joined().contains("Try"), "\(alone)")
     }
 }

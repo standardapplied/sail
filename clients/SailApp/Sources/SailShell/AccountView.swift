@@ -163,7 +163,7 @@ private struct AccountRow: View {
     let account: AccountModel
 
     var body: some View {
-        PageRow(row.title, detail: row.detail, failed: row.refused?.joined(separator: " "), glyph: glyph) {
+        PageRow(row.title, detail: row.detail, failed: row.refused.map { FieldProblem($0.joined(separator: " ")) }, glyph: glyph) {
             HStack(spacing: Look.Space.s) {
                 if let store = row.store {
                     Kit.Button(store, size: .small, icon: store == AccountWords.addKey ? .symbol(.plus) : nil) { account.store(row.id) }

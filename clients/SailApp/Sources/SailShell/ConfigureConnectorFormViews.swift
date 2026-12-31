@@ -21,7 +21,7 @@ struct ConnectorWhoseFields: View {
     let offered: [ConnectorWhose]
     @Binding var whose: ConnectorWhose
     let channels: [Channel]
-    var refusal: String?
+    var refusal: FieldProblem?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -173,7 +173,7 @@ struct OAuthAppPageView: View {
                 Kit.TextField(ConnectorWords.clientID, text: binding.clientID, placeholder: ConnectorWords.clientID, code: true, takesKeys: true, id: ConnectorIDs.clientID)
                 Kit.TextField(ConnectorWords.clientSecret, text: binding.secret, placeholder: draft.secretPrompt, secure: true, id: ConnectorIDs.secret)
                 Kit.TextField(
-                    ConnectorWords.redirect, text: binding.redirect, placeholder: ConnectorWords.redirectPrompt, error: draft.redirectRefusal, code: true,
+                    ConnectorWords.redirect, text: binding.redirect, placeholder: ConnectorWords.redirectPrompt, error: draft.redirectRefusal.map { FieldProblem($0) }, code: true,
                     id: ConnectorIDs.redirect
                 )
             }

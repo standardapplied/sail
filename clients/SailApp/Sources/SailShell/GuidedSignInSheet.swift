@@ -1,4 +1,5 @@
 import SailControls
+import SailAPI
 import SailLook
 import SailPanels
 import SwiftUI
@@ -214,7 +215,7 @@ package struct GuidedSheetView: View {
         case let .paste(instruction, hint, codeHint, error, checking, takesKeys):
             words(instruction, hint: hint)
             if let browser = face.browser { button(browser) }
-            Kit.TextField(text: $code, placeholder: GuidedSignInWords.codePlaceholder, helper: codeHint, error: error, code: true, id: "guided-field")
+            Kit.TextField(text: $code, placeholder: GuidedSignInWords.codePlaceholder, helper: codeHint, error: error.map { FieldProblem($0) }, code: true, id: "guided-field")
                 .disabled(!takesKeys)
                 .onSubmit { press(face.trailing.last?.press ?? .submit) }
             if checking { working(GuidedSignInWords.checking).accessibilityIdentifier("guided-checking") }

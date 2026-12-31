@@ -95,7 +95,7 @@ import Testing
         #expect(configure.formShown === edit && edit.form?.id == nil && edit.leaving == nil && !edit.busy && !edit.saves)
         #expect(desk.bench.pages.title(of: .agents, open: .new) == AgentFormWords.newAgent && edit.problem(.name) == nil)
         edit.submit()
-        #expect(edit.saving == nil && edit.problem(.name) == AgentFormWords.nameNeeded && edit.problem(.channel) == AgentFormWords.homeNeeded, "asked to save: what it needs is said")
+        #expect(edit.saving == nil && edit.problem(.name) == FieldProblem(AgentFormWords.nameNeeded) && edit.problem(.channel) == FieldProblem(AgentFormWords.homeNeeded), "asked to save: what it needs is said")
         desk.filled()
         #expect(edit.leaving == .unsaved && edit.saves && edit.problem(.name) == nil)
         edit.submit()
@@ -128,16 +128,16 @@ import Testing
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
         await edit.saving?.value
-        #expect(edit.problem(.name) == "Agent slug 'morning-triage' already exists." && edit.form?.refusal == nil && desk.done.isEmpty)
+        #expect(edit.problem(.name) == FieldProblem("Agent slug 'morning-triage' already exists.", remedy: "Try 'morning-triage-2'.") && edit.form?.refusal == nil && desk.done.isEmpty)
         #expect(desk.configure.opened == .new && edit.values.name == "Morning Triage" && edit.leaving == .unsaved && !edit.busy)
         edit.values.name = "Morning Triage 2"
         #expect(edit.problem(.name) == nil && edit.saves)
         edit.submit()
         try await desk.bench.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-not-owner", seq: 0))
         await edit.saving?.value
-        #expect(edit.form?.refusal == "Only the agent owner or an admin may manage this agent." && edit.problem(.name) == nil && desk.done.isEmpty)
+        #expect(edit.form?.refusal == FieldProblem("Only the agent owner or an admin may manage this agent.") && edit.problem(.name) == nil && desk.done.isEmpty)
         edit.type(.daily, "abc")
-        #expect(edit.amount(.daily) == "abc" && edit.amountProblem(.daily) == AgentFormWords.notAnAmount && !edit.saves && edit.values.dailyBudgetCents == 0)
+        #expect(edit.amount(.daily) == "abc" && edit.amountProblem(.daily) == FieldProblem(AgentFormWords.notAnAmount) && !edit.saves && edit.values.dailyBudgetCents == 0)
         edit.submit()
         #expect(edit.saving == nil, "a budget that does not read holds the save")
         edit.type(.daily, "12.50")

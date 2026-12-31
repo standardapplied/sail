@@ -143,14 +143,14 @@ struct ConnectorEditScreen: View {
                 }
             }
             .onPage()
-            if let refused = draft.refusals[.channel] { PageNote(words: refused, error: true) }
+            if let refused = draft.refusals[.channel] { PageNote(refused) }
         }
         TouchCardGroup(ruleInset: TouchCard.lead) {
             FormField(label: ConnectorWords.name, text: binding.name, prompt: ConnectorWords.newConnector, refusal: draft.refusals[.name], id: "connector-form-name")
             if !draft.slug.isEmpty || draft.refusals[.slug] != nil {
                 VStack(alignment: .leading, spacing: TouchCard.between) {
                     Text(draft.slug).sailMono(.code).foregroundStyle(Color(look.textTertiary))
-                    if let refused = draft.refusals[.slug] { Text(refused).sailText(.small).foregroundStyle(Color(look.error)) }
+                    if let refused = draft.refusals[.slug] { TouchProblem(refused.said, remedy: refused.remedy) }
                 }
                 .padding(.horizontal, TouchCard.lead)
                 .padding(.vertical, Look.Space.s)
@@ -162,7 +162,7 @@ struct ConnectorEditScreen: View {
         .disabled(draft.step == .saving)
         if draft.fields.count > 1 { fields(draft, binding: binding).disabled(draft.step == .saving) }
         if let notice = draft.notice { TouchNotice(notice).onPage().accessibilityIdentifier("connector-form-notice") }
-        if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("connector-form-refused") }
+        if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("connector-form-refused") }
     }
 
     private func fields(_ draft: ConnectorDraft, binding: Binding<ConnectorDraft>) -> some View {

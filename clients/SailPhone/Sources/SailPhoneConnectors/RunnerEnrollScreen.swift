@@ -41,7 +41,7 @@ struct RunnerEnrollScreen: View {
                 if draft.offered.count == 1 { PageNote(words: RunnerEnrollDraft.said(draft.kind)) }
                 PagePrimary(words: ConnectorWords.enroll, busy: draft.step == .enrolling, busyWords: ConnectorWords.enrolling, enabled: draft.enrolls, id: "enroll-enroll", action: enroll)
                     .onPage(top: Look.Space.xl)
-                if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("enroll-refused") }
+                if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("enroll-refused") }
             }
             .padding(.bottom, Look.Space.xxl)
             .easesSteps(on: draft.refusal)

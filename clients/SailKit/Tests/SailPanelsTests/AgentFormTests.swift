@@ -173,7 +173,7 @@ import Testing
         form.refused(create, Self.refusal(.conflict, "Routine slug 'deal-desk' already exists."))
         let last = form.next()
         #expect(last == nil, "a create refused stops the save: nothing else can be sent")
-        #expect(form.id == nil && form.refusals == [.name: "Routine slug 'deal-desk' already exists."] && form.triggers.count == 1)
+        #expect(form.id == nil && form.refusals == [.name: FieldProblem("Routine slug 'deal-desk' already exists.")] && form.triggers.count == 1)
         form.values.name = "Deal Desk 2"
         #expect(form.refusals.isEmpty, "typed again, the refusal goes")
     }
@@ -205,7 +205,7 @@ import Testing
         let last = form.next()
         #expect(last == nil)
         #expect(form.id == "r1" && form.changed && form.saves)
-        #expect(form.triggers.map(\.refusal) == ["Value 99 out of range [0, 59] in cron minute field."])
+        #expect(form.triggers.map(\.refusal) == [FieldProblem("Value 99 out of range [0, 59] in cron minute field.")])
         try Self.saving(&form)
         guard case .addTrigger? = form.next() else { Issue.record("the trigger is sent again"); return }
     }
@@ -308,7 +308,7 @@ import Testing
         form.refused(add, Self.refusal(.forbidden, "You must be an active member of the target channel to grant access."))
         let last = form.next()
         #expect(last == nil)
-        #expect(form.grants.map(\.refusal) == ["Grant not found.", "You must be an active member of the target channel to grant access."])
+        #expect(form.grants.map(\.refusal) == [FieldProblem("Grant not found."), FieldProblem("You must be an active member of the target channel to grant access.")])
         form.grant(.knowledgeRead, in: Self.deals, false)
         #expect(form.grants.map(\.id) == ["post_message:" + Self.sales], "a grant never made and unwanted just goes")
     }
@@ -365,7 +365,7 @@ import Testing
         let last = form.next()
         #expect(last == nil && !form.changed && form.base.name == "Deals")
         form.refused(.change(routine: "r1", RoutineFields()), Self.refusal(.forbidden, "Only the routine owner or an admin may manage this routine."))
-        #expect(form.refusal == "Only the routine owner or an admin may manage this routine.")
+        #expect(form.refusal == FieldProblem("Only the routine owner or an admin may manage this routine."))
     }
 
     // MARK: Answers that never came
@@ -377,7 +377,7 @@ import Testing
         form.refused(create, .unreachable("The network connection was lost."))
         let over = form.next()
         #expect(over == nil && !form.saving)
-        #expect(form.createUnconfirmed == "deal-desk" && form.refusal == AgentFormWords.createNotKnown && form.refusals.isEmpty)
+        #expect(form.createUnconfirmed == "deal-desk" && form.refusal == FieldProblem(AgentFormWords.createNotKnown) && form.refusals.isEmpty)
         form.values.name = "Renewals"
         try Self.saving(&form)
         guard case let .create(fields) = try Self.ask(&form) else { Issue.record("no create"); return }

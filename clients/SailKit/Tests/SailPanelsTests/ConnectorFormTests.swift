@@ -185,20 +185,20 @@ private func mcpConnector() throws -> Connector {
         _ = draft.save()
         let fields = [FieldError(field: "config.allowed_hosts", message: "Not a public host."), FieldError(field: "slug", message: "Taken.")]
         draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Invalid.", fieldErrors: fields)))
-        #expect(draft.refusals == [.hosts: "Not a public host.", .slug: "Taken."] && draft.refusal == nil && draft.step == .editing)
+        #expect(draft.refusals == [.hosts: FieldProblem("Not a public host."), .slug: FieldProblem("Taken.")] && draft.refusal == nil && draft.step == .editing)
         draft.hosts = "api.stripe.com, files.stripe.com"
-        #expect(draft.refusals == [.slug: "Taken."], "typing in a field lets its refusal go")
+        #expect(draft.refusals == [.slug: FieldProblem("Taken.")], "typing in a field lets its refusal go")
         draft.name = "Stripe two"
         #expect(draft.refusals.isEmpty, "the name makes the slug")
         _ = draft.save()
         draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Invalid.", fieldErrors: [FieldError(field: "weird", message: "Odd.")])))
-        #expect(draft.refusal == "Odd." && draft.refusals.isEmpty)
+        #expect(draft.refusal == FieldProblem("Odd.") && draft.refusals.isEmpty)
         _ = draft.save()
         draft.refused(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people.")))
-        #expect(draft.refusal == "Only an admin may manage people.")
+        #expect(draft.refusal == FieldProblem("Only an admin may manage people."))
         _ = draft.save()
         draft.refused(.refused(Refusal(code: .known(.invalidRequest), message: "Whole.", fieldErrors: [FieldError(field: "url", message: "Bad address.")])))
-        #expect(draft.refusals == [.address: "Bad address."] && draft.refusal == nil)
+        #expect(draft.refusals == [.address: FieldProblem("Bad address.")] && draft.refusal == nil)
         #expect(["auth_header": ConnectorDraft.Field.header, "auth_scheme": .scheme, "credentials.token": .key, "channel_id": .channel, "name": .name].allSatisfy { ConnectorDraftFieldProbe.field($0.key) == $0.value })
     }
 
@@ -216,7 +216,7 @@ private func mcpConnector() throws -> Connector {
         let set = draft.save()
         #expect(set == OAuthAppChange(clientID: "sail-google-client-id", clientSecret: "new-secret", redirectBaseURL: "https://sail.example.com"))
         draft.saved(.failure(.refused(Refusal(code: .known(.invalidRequest), message: "No."))))
-        #expect(draft.refusal == "No." && draft.step == .editing && draft.secret == "new-secret")
+        #expect(draft.refusal == FieldProblem("No.") && draft.step == .editing && draft.secret == "new-secret")
         _ = draft.save()
         draft.unsent()
         #expect(draft.step == .editing && draft.secret == "new-secret")
@@ -246,7 +246,7 @@ private func mcpConnector() throws -> Connector {
         let set = draft.save()
         #expect(set == OAuthAppChange(clientID: "ms-client", clientSecret: "s"))
         draft.deleted(.failure(.unreachable("down")))
-        #expect(draft.refusal == SailError.unreachable("down").description)
+        #expect(draft.refusal == FieldProblem(SailError.unreachable("down").description))
         var unread = OAuthAppDraft(provider: .googleWorkspace, standing: member)
         unread.read(.failure(.refused(Refusal(code: .known(.forbiddenAdminOnly), message: "Only an admin may manage people."))))
         #expect(unread.unread == "Only an admin may manage people." && !unread.allowed)

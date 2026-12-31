@@ -307,7 +307,7 @@ import Testing
         try await rig.asked("POST /v1/routines").answer(try Wire.answer("refusal-routine-slug-taken", seq: 0))
         try await rig.asked("GET /v1/routines/morning-triage").answer(try Wire.answer("routine-get", seq: 10))
         await again.value
-        #expect(page.id == nil && page.form?.refusals[.name] == "Agent slug 'morning-triage' already exists.", "made before this page opened: not this page's")
+        #expect(page.id == nil && page.form?.refusals[.name] == FieldProblem("Agent slug 'morning-triage' already exists.", remedy: "Try 'morning-triage-2'."), "made before this page opened: not this page's")
         page.stop()
     }
 

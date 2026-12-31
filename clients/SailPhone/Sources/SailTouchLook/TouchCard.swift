@@ -243,6 +243,28 @@ public struct TouchCardHead: View {
     }
 }
 
+/// What is wrong, as the phone draws it wherever it is said under or over what it is about: the sentence in the error ink, what to
+/// do under it in the secondary ink where there is something to do; read aloud as one, the sentence first.
+public struct TouchProblem: View {
+    let said: String
+    let remedy: String?
+    @Environment(\.look) private var look
+
+    public init(_ said: String, remedy: String?) {
+        self.said = said
+        self.remedy = remedy
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(said).sailText(.small).foregroundStyle(Color(look.error))
+            if let remedy { Text(remedy).sailText(.small).foregroundStyle(Color(look.textSecondary)) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// What a card's act said back, under its card: the first line in the error ink, the rest in the secondary, lined up with the card's
 /// words.
 public struct TouchCardLines: View {

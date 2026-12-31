@@ -135,15 +135,15 @@ private struct AgentTriggerEntryView: View {
         }
         if draft.preset == .custom {
             Kit.TextField(
-                AgentFormWords.cron, text: $entry.draft.cron, placeholder: AgentFormWords.cronPrompt, error: entry.problem, code: true, id: ShellIDs.agentField("trigger.cron")
+                AgentFormWords.cron, text: $entry.draft.cron, placeholder: AgentFormWords.cronPrompt, error: entry.problem.map { FieldProblem($0) }, code: true, id: ShellIDs.agentField("trigger.cron")
             )
         }
         HStack(alignment: .top, spacing: Look.Space.l) {
             if draft.preset.asksTime {
-                Kit.TextField(AgentFormWords.at, text: $entry.time, helper: AgentFormWords.atSaid, error: entry.timeProblem, id: ShellIDs.agentField("trigger.at"))
+                Kit.TextField(AgentFormWords.at, text: $entry.time, helper: AgentFormWords.atSaid, error: entry.timeProblem.map { FieldProblem($0) }, id: ShellIDs.agentField("trigger.at"))
             }
             Kit.TextField(
-                AgentFormWords.zone, text: $entry.draft.zone, helper: AgentFormWords.zoneSaid, error: entry.zoneProblem, code: true, id: ShellIDs.agentField("trigger.zone")
+                AgentFormWords.zone, text: $entry.draft.zone, helper: AgentFormWords.zoneSaid, error: entry.zoneProblem.map { FieldProblem($0) }, code: true, id: ShellIDs.agentField("trigger.zone")
             )
         }
     }
@@ -168,7 +168,7 @@ private struct AgentTriggerEntryView: View {
             )
         }
         if draft.event == .known(.taskChanged) {
-            Kit.FormField(AgentFormWords.stage, error: entry.problem) {
+            Kit.FormField(AgentFormWords.stage, error: entry.problem.map { FieldProblem($0) }) {
                 Kit.Select(
                     AgentFormWords.stage, AgentFormWords.stages, chosen: Binding(get: { entry.draft.stage }, set: { if let stage = $0 { entry.draft.stage = stage } }),
                     placeholder: AgentFormWords.stageSaid(draft.stage), id: ShellIDs.agentField("trigger.stage")

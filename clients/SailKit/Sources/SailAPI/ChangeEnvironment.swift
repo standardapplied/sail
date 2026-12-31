@@ -75,7 +75,7 @@ public struct ChangeEnvironment: Equatable, Sendable {
         let sent = change
         var named = false
         for field in refusal.fieldErrors {
-            let said = RepositoriesAndSize.Refused(said: field.message, remedy: Said.fix(refusal.remedy, otherwise: refusal.action))
+            let said = FieldProblem(field.message, remedy: field.remedy ?? Said.fix(refusal.remedy, otherwise: refusal.action))
             if fields.refuse(field.field, said, repositories: sent.repositories == nil ? nil : "repositories", computer: sent.computer == nil ? nil : "computer") { named = true }
         }
         if !named { fields.refused = refusal.lines }

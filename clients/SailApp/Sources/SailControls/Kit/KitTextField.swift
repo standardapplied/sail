@@ -1,11 +1,11 @@
 import AppKit
+import SailAPI
 import SailLook
 import SwiftUI
 
 extension Kit {
     /// The one text field (DESIGN-SYSTEM.md section 5, TextField): a label above (`small` 500 `ink-2`, 6 over the box), the box, and
-    /// a helper line under it, or in its place an error line (12 error icon and `danger` words) and the remedy under that in
-    /// `ink-2`. The box (``FieldBox``) takes the edge of each state; an optional leading icon 14 in `ink-3` at the inset, and a
+    /// a helper line under it, or in its place what is wrong with it (``FieldProblem``, as ``FormField`` draws it). The box (``FieldBox``) takes the edge of each state; an optional leading icon 14 in `ink-3` at the inset, and a
     /// trailing clear while it holds the keys and text. Disabled dims the box alone; read-only shows the value on the well. Drawn
     /// offscreen, where no AppKit field stands, its words are drawn still (``FieldStill``). `code`:
     /// what is typed is set in the mono `code` face (a code pasted from a page), its placeholder still in the interface's, drawn under
@@ -16,8 +16,7 @@ extension Kit {
         @Binding var text: String
         let placeholder: String
         let helper: String?
-        let error: String?
-        let remedy: String?
+        let error: FieldProblem?
         let size: FieldSize
         let icon: KitIcon?
         let secure: Bool
@@ -34,7 +33,7 @@ extension Kit {
         @Environment(\.drawsOffscreen) private var offscreen
 
         public init(
-            _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: String? = nil, remedy: String? = nil,
+            _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: FieldProblem? = nil,
             size: FieldSize = .regular, icon: KitIcon? = nil, secure: Bool = false, readOnly: Bool = false, code: Bool = false, takesKeys: Bool = false,
             id: String? = nil
         ) {
@@ -43,7 +42,6 @@ extension Kit {
             self.placeholder = placeholder
             self.helper = helper
             self.error = error
-            self.remedy = remedy
             self.size = size
             self.icon = icon
             self.secure = secure
@@ -54,7 +52,7 @@ extension Kit {
         }
 
         public var body: some View {
-            Kit.FormField(label, helper: helper, error: error, remedy: remedy) {
+            Kit.FormField(label, helper: helper, error: error) {
                 HStack(spacing: FieldSize.gap) {
                     if let icon { Kit.Icon(icon, side: FieldSize.mark).foregroundStyle(Color(look.textTertiary)) }
                     entry
@@ -68,6 +66,11 @@ extension Kit {
                 .fieldBox(size, FieldState(enabled: enabled, hovered: hovering || shows.hovered, editing: focused || shows.focused, failed: error != nil, readOnly: readOnly))
                 .onHover { hovering = $0 }
             }
+        }
+
+        /// What VoiceOver says of the field after its name: what is wrong, the sentence then what to do, else its helper.
+        private var hint: String {
+            error?.lines.joined(separator: " ") ?? helper ?? ""
         }
 
         @ViewBuilder private var entry: some View {
@@ -97,7 +100,7 @@ extension Kit {
                 .task { if takesKeys { focused = true } }
                 .onChange(of: enabled) { _, on in if on, takesKeys { focused = true } }
                 .accessibilityLabel(label ?? placeholder)
-                .accessibilityHint(error ?? helper ?? "")
+                .accessibilityHint(hint)
                 .accessibilityIdentifier(id ?? "")
             }
         }

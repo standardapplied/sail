@@ -270,7 +270,7 @@ private struct AgentEditCards: View {
                 .accessibilityIdentifier("agent-conflict")
         }
         if let refusal = form.refusal {
-            TouchNotice(refusal, tone: .refused)
+            TouchNotice(refusal.said, tone: .refused, remedy: refusal.remedy)
                 .padding(.bottom, Look.Space.s)
                 .accessibilityIdentifier("agent-save-refused")
         }
@@ -311,9 +311,9 @@ private struct AgentEditCards: View {
     }
 
     /// Each trigger's refusal, said with the trigger it is about.
-    private var triggerRefusals: [String] {
+    private var triggerRefusals: [FieldProblem] {
         form.triggers.compactMap { row in
-            row.refusal.map { form.line(row, calendar: calendar, now: Date()).title + ": " + $0 }
+            row.refusal.map { FieldProblem(form.line(row, calendar: calendar, now: Date()).title + ": " + $0.said, remedy: $0.remedy) }
         }
     }
 
@@ -340,9 +340,9 @@ private struct AgentEditCards: View {
         form.grants.contains { $0.action == action && $0.busy }
     }
 
-    private var grantRefusals: [String] {
+    private var grantRefusals: [FieldProblem] {
         form.grants.compactMap { row in
-            row.refusal.map { FoundationWords.channel(row.channelName ?? form.channelNames[row.channelID] ?? "") + ": " + $0 }
+            row.refusal.map { FieldProblem(FoundationWords.channel(row.channelName ?? form.channelNames[row.channelID] ?? "") + ": " + $0.said, remedy: $0.remedy) }
         }
     }
 
@@ -358,7 +358,7 @@ private struct AgentEditCards: View {
         }
     }
 
-    private func refused(_ fields: [AgentField]) -> [String] {
+    private func refused(_ fields: [AgentField]) -> [FieldProblem] {
         fields.compactMap { form.refusals[$0] }
     }
 }

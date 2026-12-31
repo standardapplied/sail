@@ -58,7 +58,7 @@ struct SkillCards: View {
             .accessibilityIdentifier("skill-notice")
         }
         if let words = form.refusal(on: nil) {
-            TouchCardLines([words]).accessibilityIdentifier("skill-refused")
+            TouchCardLines(words.lines).accessibilityIdentifier("skill-refused")
         }
         if let told = form.told {
             Text(told)
@@ -69,7 +69,8 @@ struct SkillCards: View {
                 .accessibilityIdentifier("skill-told")
         }
         details.padding(.top, Look.Space.l)
-        TouchCardLines([form.refusal(on: .name), form.refusal(on: .slug), form.refusal(on: .description)].compactMap(\.self))
+        // The form holds one refusal at a time: its sentence, then what to do.
+        TouchCardLines([form.refusal(on: .name), form.refusal(on: .slug), form.refusal(on: .description)].compactMap(\.self).flatMap(\.lines))
             .accessibilityIdentifier("skill-field-refused")
         spacer
         attached
@@ -186,7 +187,7 @@ struct SkillCards: View {
                 .disabled(!form.may.writes)
                 .accessibilityIdentifier("skill-text")
             }
-            let lines = [form.refusal(on: .content), form.textSaid].compactMap(\.self)
+            let lines = (form.refusal(on: .content)?.lines ?? []) + [form.textSaid].compactMap(\.self)
             TouchCardLines(lines).accessibilityIdentifier("skill-text-said")
             if form.refusal(on: .content) == nil, let length = form.lengthSaid, form.invalid?.field != .content {
                 Text(length)

@@ -61,7 +61,7 @@ import Testing
         var advanced = false, asks = false
         launch.apply(to: feed.editor, sheet: &sheet, advanced: &advanced, asksDelete: &asks)
         await feed.editor.save()
-        #expect(feed.editor.id == nil && feed.editor.form?.refusals[.name] == "Agent slug 'morning-triage' already exists.")
+        #expect(feed.editor.id == nil && feed.editor.form?.refusals[.name] == FieldProblem("Agent slug 'morning-triage' already exists.", remedy: "Try 'morning-triage-2'."))
     }
 
     @Test func theLaunchOpensWhatEachFrameShows() {

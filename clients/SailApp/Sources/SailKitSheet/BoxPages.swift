@@ -1,4 +1,5 @@
 import SailControls
+import SailAPI
 import SailLook
 import SwiftUI
 
@@ -73,7 +74,7 @@ struct BannerPage: View {
                     Kit.Button("Try again", size: .small) {}
                 }
                 VStack(alignment: .leading, spacing: FieldSize.gap) {
-                    Kit.TextField("Snapshot name", text: $name, error: "A snapshot named pre resize exists").frame(width: 320)
+                    Kit.TextField("Snapshot name", text: $name, error: FieldProblem("A snapshot named pre resize exists")).frame(width: 320)
                     Kit.Button("Use pre-resize-2", kind: .quiet, size: .small) {}
                 }
                 .padding(.top, Look.Space.s)

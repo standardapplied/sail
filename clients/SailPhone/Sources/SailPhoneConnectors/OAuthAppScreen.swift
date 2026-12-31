@@ -81,7 +81,7 @@ struct OAuthAppScreen: View {
             }
             .onPage()
             .disabled(!draft.allowed)
-            if let refusal = draft.refusal { PageNote(words: refusal, error: true).accessibilityIdentifier("oauth-app-refused") }
+            if let refusal = draft.refusal { PageNote(refusal).accessibilityIdentifier("oauth-app-refused") }
         }
     }
 

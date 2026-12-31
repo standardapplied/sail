@@ -114,7 +114,7 @@ private final class Provider: WebSignInPresenter {
         let enroll = try #require(sent)
         let answer = try #require(await session.store.enrollRunner(enroll))
         let landed = draft.enrolled(answer)
-        #expect(landed == nil && draft.refusal == "Only an admin may manage people. Ask an admin to do it.")
+        #expect(landed == nil && draft.refusal == FieldProblem("Only an admin may manage people. Ask an admin to do it."))
     }
 
     static func until(_ session: PhoneSession, _ holds: @escaping @MainActor () -> Bool) async {
