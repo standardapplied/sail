@@ -305,8 +305,7 @@ package final class TerminalsPanelModel {
             if trimmed != own.title { onRename(id, typed) }
             return nil
         }
-        guard trimmed != cloud.row(id)?.listedTitle else { return nil }
-        return cloud.rename(id, to: typed)
+        return cloud.rename(id, to: typed, shown: cloud.row(id)?.listedTitle)
     }
 }
 

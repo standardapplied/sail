@@ -156,6 +156,21 @@ import Testing
         #expect(panel.cloud.row(Self.id("app-shell"))?.given == "Build" && held.routes.last == Self.patch + "app-shell")
     }
 
+    /// The second of two shells nobody named, which this Mac lists as Shell and the kit counts as Shell 2, renamed Shell 2: sent, as it
+    /// is not what its row showed.
+    @Test func aShellNamedByTheNumberItsRowDoesNotShowIsSent() async throws {
+        let answer = try Exchange("thread-terminal-session-renamed", in: "wire").altered(at: ["session"], to: "app-shell").altered(at: ["title"], to: "Shell 2")
+        let titled = Exchange(method: "PATCH", path: "/v1/threads/\(Self.thread)/terminal/sessions/app-shell", status: 200, body: answer.body)
+        let panel = Self.panel(RecordedServer([try Exchange("terminals", in: "wire"), titled])), shell = Self.id("app-shell")
+        await panel.refresh()?.value
+        #expect(panel.cloud.row(shell)?.listedTitle == "Shell" && panel.cloud.row(shell)?.title == "Shell 2")
+        panel.beginRename(shell)
+        #expect(panel.endRename(shell, typed: "Shell") == nil)
+        panel.beginRename(shell)
+        await panel.endRename(shell, typed: "Shell 2")?.value
+        #expect(panel.cloud.row(shell)?.given == "Shell 2" && panel.cloud.row(shell)?.listedTitle == "Shell 2")
+    }
+
     /// Refused, the title read is shown again and the refusal said under its row, until the next rename begins.
     @Test func aRefusedTitleIsTakenBackAndSaid() async throws {
         let refusal = try Exchange("refusal-terminals-forbidden", in: "wire")

@@ -435,12 +435,13 @@ public final class CloudTerminalsModel {
 
     /// Row `id` titled `typed`, the spaces round it left out and none clearing the name given; nil sends nothing. The title shows at
     /// once and is sent; the read's is taken back, and why said, where the server refuses it. A title the row already shows (given,
-    /// or the words it is said by) names nothing and sends nothing.
+    /// or the words it is said by) names nothing and sends nothing: `shown`, where the list says it by other words than its
+    /// ``Row/title`` (the Mac numbers no two alike).
     @discardableResult
-    public func rename(_ id: String, to typed: String) -> Task<Void, Never>? {
+    public func rename(_ id: String, to typed: String, shown: String? = nil) -> Task<Void, Never>? {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let title: String? = trimmed.isEmpty ? nil : trimmed
-        guard let row = row(id), title != row.given, trimmed != row.title, let client = reach() else { return nil }
+        guard let row = row(id), title != row.given, trimmed != shown ?? row.title, let client = reach() else { return nil }
         refused = nil
         sent[id] = .some(title)
         draw()

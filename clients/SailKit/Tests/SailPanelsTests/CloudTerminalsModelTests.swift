@@ -230,6 +230,16 @@ import Testing
         #expect(await server.renamed.isEmpty)
     }
 
+    @Test func aTitleIsComparedWithTheWordsTheListShowedItBy() async throws {
+        let answer = Server(try Self.plain())
+        let model = await Self.model(answer)
+        let id = CloudTerminalsModel.id(thread: "00000000-0000-7000-8000-000000000046", session: "app-shell")
+        #expect(model.row(id)?.title == "Shell 2" && model.rename(id, to: "Shell", shown: "Shell") == nil)
+        await model.rename(id, to: "Shell 2", shown: "Shell")?.value
+        #expect(model.row(id)?.given == "Shell 2" && model.refused == nil)
+        #expect(await answer.renamed == [#"{"title":"Shell 2"}"#])
+    }
+
     @Test func aSessionTheClientEndedLeavesTheListAtOnce() async throws {
         let server = Server(try Self.plain())
         let model = await Self.model(server)
