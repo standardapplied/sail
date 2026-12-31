@@ -256,6 +256,27 @@ import Testing
         await bench.until { bench.store.channelSetups[channelID]?.setup.failure?.isNotFound == true }
     }
 
+    @Test func aChannelAddedAgainReadsItsSetupThatWasGone() async throws {
+        let bench = Bench(), line = "GET /v1/channels/\(channelID)/setup"
+        let stream = try await bench.launch()
+        bench.store.showChannelSetup(channelID)
+        try await bench.asked(line).answer(try Wire.answer("channel-setup", in: "wire-next", seq: 0))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 0))
+        await bench.until { bench.store.running == 1 }
+        stream.write(try Wire.frame("channel-added", id: 4) { $0["channel_id"] = channelID })
+        stream.write(try Wire.frame("channel-removed", id: 5) { $0["channel_id"] = channelID })
+        await bench.until { bench.store.channelSetups[channelID]?.setup.failure?.isNotFound == true }
+        #expect(bench.store.running == 1, "one told again of a channel it holds reads nothing")
+        stream.write(try Wire.frame("channel-added", id: 6) { $0["channel_id"] = channelID })
+        await bench.until { bench.store.cursor == Cursor(6) }
+        try #require(bench.store.channelSetups[channelID]?.setup == .reading)
+        await pastFloor(bench)
+        try await bench.asked(line).answer(try Wire.answer("channel-setup", in: "wire-next", seq: 6))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 6))
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.store.channelSetups[channelID]?.setup.value != nil)
+    }
+
     @Test func aPullEndsOnceTheSetupAndTheTemplatesAreRead() async throws {
         let (bench, _, _) = try await shown()
         bench.clock.advance(by: SessionStore.agentsFloor)

@@ -147,10 +147,13 @@ extension SessionStore {
     }
 
     /// The stream told `change`, which touched `changed`: a setup shown is read again where its own channel's Environment changed, or
-    /// where an agent, a skill, a connector or a template did, which does not say whose.
+    /// where an agent, a skill, a connector or a template did, which does not say whose; and one that was gone, once its channel is the
+    /// person's again.
     func channelSetupsTold(_ change: Change, _ changed: Changed) {
         if change.type == "environment.changed" {
             if let channel = change.channelID { readChannelSetup(channel) }
+        } else if change.type == "channel.added" {
+            if let channel = change.channelID, channelSetups[channel]?.setup.failure?.isNotFound == true { readChannelSetupAgain(channel) }
         } else if !changed.isDisjoint(with: [.routines, .skills, .connectors, .templates]) {
             for channel in channelSetups.keys.sorted() { readChannelSetup(channel) }
         }
