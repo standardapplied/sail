@@ -16,20 +16,29 @@ import SwiftUI
 /// the page is the workspace's terminal: its loader while the sandbox starts, then the session in the page's place, so Back goes to the
 /// list.
 struct NewWorkspaceScreen: View {
+    let session: PhoneSession
+    let hub: TerminalsHub
+    var launch = NewWorkspaceLaunch()
+
+    var body: some View {
+        NewWorkspacePage(feed: hub.workspaces.feed(for: session, hub: hub), hub: hub, launch: launch).id(hub.workspaces.opening)
+    }
+}
+
+/// One opening of the page, on the feed the hub holds for it (``NewWorkspaceOpenings``). It keeps the feed it was drawn with, so a page
+/// on its way out stays as it was once the hub let the feed go.
+private struct NewWorkspacePage: View {
     let hub: TerminalsHub
     let launch: NewWorkspaceLaunch
     @State private var feed: NewWorkspaceFeed
     @State private var picking: NewWorkspacePick?
-    @State private var asksLeave = false
-    @State private var launched = false
-    @State private var watcher = EditWatcher()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    init(session: PhoneSession, hub: TerminalsHub, launch: NewWorkspaceLaunch = NewWorkspaceLaunch()) {
+    init(feed: NewWorkspaceFeed, hub: TerminalsHub, launch: NewWorkspaceLaunch) {
         self.hub = hub
         self.launch = launch
-        _feed = State(initialValue: NewWorkspaceFeed(session: session, hub: hub))
+        _feed = State(initialValue: feed)
     }
 
     private var model: NewWorkspaceModel {
@@ -37,44 +46,28 @@ struct NewWorkspaceScreen: View {
     }
 
     var body: some View {
-        Group {
+        @Bindable var feed = feed
+        return Group {
             if let terminal = feed.terminal { opening(terminal) } else { form }
         }
-        .alert(FormWords.leave, isPresented: $asksLeave, presenting: model.leaving) { leaving in
-            Button(leaving.leave, role: .destructive) { discard() }
-            Button(leaving.stay, role: .cancel) { watcher.stay() }
+        .alert(FormWords.leave, isPresented: $feed.asksLeave, presenting: model.leaving) { leaving in
+            Button(leaving.leave, role: .destructive) { feed.discard() }
+            Button(leaving.stay, role: .cancel) { feed.keepEditing() }
         } message: { leaving in
             Text(leaving.said)
         }
         .haptic(.done, trigger: model.created) { _, made in made != nil }
         .haptic(.refused, trigger: writes, when: WritesStanding.refused)
-        .onAppear {
-            feed.onTerminal = { [weak shell] id in shell?.replace(.newWorkspace, with: .terminal(id)) }
-            guardTyped()
-            feed.appear()
-        }
-        .onDisappear {
-            guard shell?.holds(.newWorkspace) != true else { return }
-            feed.close()
-            shell?.releaseUnsaved(watcher)
-        }
+        .onAppear { feed.appear(in: shell) }
         .onChange(of: hub.list.standing()) { _, _ in model.heard() }
-        .onChange(of: model.created) { _, _ in
-            (asksLeave, picking) = (false, nil)
-            watcher.stay()
-        }
+        .onChange(of: model.created) { _, _ in picking = nil }
         .onChange(of: model.templates.isEmpty || model.hosts.isEmpty, initial: true) { _, reading in if !reading { launchOnce() } }
         .accessibilityIdentifier("new-workspace")
     }
 
     /// The workspace's terminal while it cannot be shown yet: the terminal's own loader, or why, with Try again.
     private func opening(_ terminal: WorkspaceTerminal) -> some View {
-        TerminalScreen(title: model.title, place: model.title, link: nil, phase: Self.life(terminal.stage), retry: { terminal.again() })
-            .onChange(of: hub.creating == nil) { _, free in if free { terminal.hubIsFree() } }
-    }
-
-    static func life(_ stage: WorkspaceTerminal.Stage) -> TerminalLife {
-        if case let .failed(why) = stage { .failed(why) } else { .connecting }
+        TerminalScreen(title: model.title, place: model.title, link: nil, phase: TerminalLife(terminal.stage), retry: { terminal.again() })
     }
 
     private var form: some View {
@@ -112,7 +105,7 @@ struct NewWorkspaceScreen: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: leave) { BarSymbol.back.image }
+                Button(action: feed.leave) { BarSymbol.back.image }
                     .tip("Back")
                     .accessibilityLabel("Back")
                     .accessibilityIdentifier("new-workspace-back")
@@ -127,34 +120,21 @@ struct NewWorkspaceScreen: View {
         return WritesStanding(busy: model.busy ? ["create"] : [], refused: Set(fields + (model.refusal == nil ? [] : ["form"])))
     }
 
-    private func guardTyped() {
-        watcher.page = .newWorkspace
-        watcher.holds = { [model] in model.leaving != nil }
-        watcher.ask = { [asks = $asksLeave] in
-            asks.wrappedValue = true
-            return true
-        }
-        shell?.guardUnsaved(watcher)
-    }
-
-    /// Back: off the path, which the shell asks of the form first where it holds what was typed.
-    private func leave() {
-        shell?.pop(.newWorkspace)
-    }
-
-    private func discard() {
-        shell?.releaseUnsaved(watcher)
-        watcher.goOn()
-    }
-
     /// What the launch asks once there is something to choose from, for a frame of each state.
     private func launchOnce() {
-        guard !launched, launch != NewWorkspaceLaunch() else { return }
-        launched = true
+        guard !feed.launched, launch != NewWorkspaceLaunch() else { return }
+        feed.launched = true
         (model.title, model.template, model.host) = (launch.title, launch.template, launch.host)
         picking = launch.picks
         if launch.creates { model.create() }
-        if launch.leaves { leave() }
+        if launch.leaves { feed.leave() }
+    }
+}
+
+extension TerminalLife {
+    /// How the page of a workspace just created stands: its terminal on its way, or why it is not.
+    init(_ stage: WorkspaceTerminal.Stage) {
+        self = if case let .failed(why) = stage { .failed(why) } else { .connecting }
     }
 }
 

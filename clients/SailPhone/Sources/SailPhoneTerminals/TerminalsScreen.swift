@@ -55,8 +55,9 @@ struct TerminalsScreen: View {
         hub.startSession(in: thread) { id in shell?.show(.terminal(id), on: .terminals) }
     }
 
-    /// A new workspace's form, over the list.
+    /// A new workspace's form, over the list; beside it, a fresh one where the page of the last one made still waits.
     private func newWorkspace() {
+        hub.workspaces.choose()
         shell?.show(.newWorkspace, on: .terminals)
     }
 

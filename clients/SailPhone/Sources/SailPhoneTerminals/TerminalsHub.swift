@@ -58,6 +58,8 @@ public final class TerminalsHub {
     /// Shows terminal `id` where the person's terminals are: the shell's, set by whoever composes the app.
     @ObservationIgnored public var showsTerminal: @MainActor (String) -> Void = { _ in }
 
+    /// The New workspace page open now, if any.
+    @ObservationIgnored let workspaces = NewWorkspaceOpenings()
     @ObservationIgnored let links: any TerminalLinks
     @ObservationIgnored let reach: @MainActor () -> Reach?
     @ObservationIgnored let holds: any BackgroundHolds
@@ -100,7 +102,10 @@ public final class TerminalsHub {
         guard session !== bound else { return }
         subscription?.cancel()
         subscription = nil
-        if bound != nil { endAll() }
+        if let bound {
+            endAll()
+            workspaces.letGo(of: bound)
+        }
         bound = session
         guard let session else {
             list.refresh()
