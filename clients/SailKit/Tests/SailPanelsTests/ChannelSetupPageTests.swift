@@ -141,7 +141,7 @@ import Testing
         #expect(lapsed.connectors.content?.first?.state == "Needs you" && lapsed.connectors.content?.first?.needsYou == true)
     }
 
-    private static func bare() throws -> ChannelSetup {
+    private static func bare(_ change: (inout [String: Any]) -> Void = { _ in }) throws -> ChannelSetup {
         try setup { body in
             for list in ["agents", "skills", "auto_attached_skills", "connectors"] { body[list] = [Any]() }
             body["template"] = nil
@@ -150,6 +150,7 @@ import Testing
                 environment["may"] = ["change": false, "set_up": true, "template": false]
                 for part in ["template", "computer"] { environment[part] = nil }
                 environment["repositories"] = [Any]()
+                change(&environment)
             }
         }
     }
@@ -161,6 +162,23 @@ import Testing
         let viewer = ChannelSetupPage(try Self.facts(try Self.bare(), standing: Self.viewer))
         #expect(viewer.template == .absent && viewer.agents == .absent && viewer.skills == .absent && viewer.connectors == .absent && viewer.isEmpty)
         #expect(!ChannelSetupPage(ChannelSetupFacts()).isEmpty, "a page being read is not an empty one")
+    }
+
+    /// The server asks who assigns a template that they may configure it and the one the channel has, if any (`assignChannel`); whether
+    /// the channel could be set up by its own name is no part of it.
+    @Test func aTemplateIsOfferedExactlyWhereTheServerTakesIt() throws {
+        let offer = { (setUp: Bool, may: [String: Bool]?) in
+            let made = setUp ? try Self.setup { body in Self.environment(&body) { $0["may"] = may } } : try Self.bare { $0["may"] = may }
+            return ChannelSetupPage(try Self.facts(made, standing: Self.member)).template.offer
+        }
+        for may in [["change": false, "set_up": false, "template": false], ["change": false, "set_up": true, "template": false], nil] {
+            #expect(try offer(false, may) == "Choose a template", "a channel with no template asks for the target's alone")
+            #expect(try offer(true, may) == nil, "one with a template asks for its own too")
+        }
+        #expect(try offer(true, ["change": true, "set_up": false, "template": false]) == "Change template")
+        var locked = try Self.facts(try Self.bare(), standing: Self.member)
+        locked.templates = .read([SandboxTemplate(slug: "locked", name: "Locked", may: .init(change: false))])
+        #expect(ChannelSetupPage(locked).template.offer == nil)
     }
 
     @Test func onlyWhatThePersonMayDoIsOffered() throws {

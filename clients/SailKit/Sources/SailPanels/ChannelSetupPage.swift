@@ -140,8 +140,7 @@ public struct ChannelSetupPage: Equatable, Sendable {
             (templateChoices, skillChoices, unread) = ([], [], [])
             return
         }
-        let may = setup.environment.may
-        let assigns = facts.writes && (may?.change == true || may?.setUp == true)
+        let assigns = facts.writes && (!setup.environment.setUp || setup.environment.may?.change == true)
         let attaches = SkillMay(.company, standing: facts.standing).attaches
         templateChoices = assigns ? Self.templates(facts.templates?.value ?? [], assigned: setup.template) : []
         skillChoices = attaches ? Self.attachable(facts, to: setup) : []
@@ -174,7 +173,8 @@ public struct ChannelSetupPage: Equatable, Sendable {
         return Template(name: name, state: head.title, stateSaid: head.detail, repositories: page.repositories, size: page.size, sizeNotes: page.sizeNotes)
     }
 
-    /// The templates the server lets the person assign, which are those they may change, and the channel's own.
+    /// The templates the server lets the person assign, which are those they may change, and the channel's own. A channel with a
+    /// template gives it up only to one who may change that one too; one with none asks no more.
     private static func templates(_ templates: [SandboxTemplate], assigned: String?) -> [Choice] {
         byTitle(templates.filter { $0.may.change || $0.slug == assigned }.map { template in
             Choice(id: template.slug, title: template.name, detail: FoundationPage.oneLine(template.description), chosen: template.slug == assigned)
