@@ -205,7 +205,7 @@ private struct TemplateRows: View {
     var body: some View {
         let state = template.name == nil ? Kit.RowAccessory.none : .word(template.state)
         Kit.ListRow(template.name ?? template.state, detail: template.stateSaid, glyph: .icon(.symbol(.environment)), accessory: state, main: true, press: nil)
-        ForEach(template.repositories, id: \.title) { repository in
+        ForEach(Array(template.repositories.enumerated()), id: \.offset) { _, repository in
             Kit.ListRow(repository.title, detail: repository.detail, glyph: .icon(.symbol(.folder)), main: true, press: nil)
         }
         if let size = template.size { Kit.ListRow(size.title, detail: size.detail, glyph: .icon(.symbol(.computer)), main: true, press: nil) }
