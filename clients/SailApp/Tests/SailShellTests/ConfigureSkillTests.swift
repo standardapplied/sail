@@ -481,6 +481,23 @@ import Testing
         #expect(member.asked.isEmpty && member.store.skillWrites.isEmpty)
     }
 
+    /// A roll back refused for someone else's write says who on the version's page, rolls nothing back, and may be asked again.
+    @Test func aRollBackSomeoneElseGotAheadOfSaysWhoAndRollsNothingBack() async throws {
+        let rig = try await Rig { $0.merging(["version": 2, "updated_at": "2026-11-11T12:00:00.657Z"]) { $1 } }, skills = rig.skills, id = Self.company
+        rig.configure.open(.row(id))
+        try await rig.bench.answer("GET /v1/skills/\(id)/versions", "skill-versions")
+        await rig.bench.until { skills.acts?.history.state == .listed }
+        skills.open(version: 1)
+        let text = rig.bench.pages.skill?.content
+        skills.askRollBack()
+        let sent = try await rig.bench.asked("POST /v1/skills/\(id)/versions/1:rollback")
+        #expect(try Rig.body(sent) == ["expected_version": 2, "expected_updated_at": "2026-11-11T12:00:00.657Z"])
+        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        await rig.bench.until { skills.version?.rolling == false }
+        #expect(skills.version?.refusal == "Ada Lovelace changed this skill." && skills.version?.number == 1 && rig.store.skillWrites.isEmpty)
+        #expect(rig.bench.pages.skill?.content == text && skills.version?.waits == false)
+    }
+
     /// A company skill not every channel takes lists the person's channels it is attached to and offers the others; attached, the
     /// channel is listed at once and no longer offered; taken off, it is offered again; refused, the server's words stand on the
     /// page. One every channel takes, and a person's own, draw no channels; a member may attach though they may not edit; a viewer

@@ -352,6 +352,28 @@ import Testing
         #expect(connectors.connector?.tools.last?.policy == .auto && connectors.connector?.tools.last?.busy == false && desk.asked.count == 1)
     }
 
+    /// A pick refused for someone else's write, which the server names by handle alone, says who under its row, which says what the
+    /// tool still holds; their change read, it is picked again over theirs.
+    @Test func aPickSomeoneElseGotAheadOfSaysWhoUnderItsRow() async throws {
+        let desk = try await Desk(), connectors = desk.connectors, line = "PUT /v1/connectors/\(Self.stripe)"
+        try await desk.list()
+        desk.configure.open(.row(Self.stripe))
+        connectors.picks()
+        connectors.pick(Connector.httpWrite, to: .auto)
+        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2) { $0["updated_by_name"] = nil })
+        await connectors.picking?.value
+        let row = connectors.connector?.tools.last
+        #expect(row?.refusal == "ada changed this connector." && row?.policy == .askInbox && row?.busy == false)
+        try await desk.rereadAfterRefusal { list in
+            Self.change(&list, Self.stripe) { row in row.merge(["tool_policies": [Connector.httpRead: "deny"], "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 } }
+        }
+        await desk.bench.until { connectors.connector?.tools.first?.policy == .deny }
+        connectors.pick(Connector.httpWrite, to: .auto)
+        let sent = try Self.body(try await desk.bench.asked(line))
+        #expect(sent["tool_policies"] as? [String: String] == [Connector.httpRead: "deny", Connector.httpWrite: "auto"])
+        #expect(sent["expected_updated_at"] as? String == "2026-11-12T10:00:00.001Z" && desk.asked.isEmpty)
+    }
+
     /// A new connector's form shows exactly its provider's fields; untouched it is left with nothing asked, with something typed
     /// only once the person says so; its save is sent once, whose it is and its key with it, the form busy and not left meanwhile;
     /// made, its page shows and the form holds nothing. The key typed is in nothing the form says of itself.
