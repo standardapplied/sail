@@ -32,6 +32,8 @@ import Testing
         let window: NSWindow
         /// A view of the window outside the channel's place that takes the keys: where a test holds them elsewhere.
         let elsewhere: NSView
+        /// The store's stream, once it is open.
+        private(set) var stream: StreamDesk.Opened?
         private let changes = WaitQueue<Int>()
 
         /// `view`, else one made, in a window `width` wide.
@@ -87,6 +89,7 @@ import Testing
             store.start()
             try await asked("GET /v1/me").answer(try Wire.answer("me", seq: cursor) { $0["channels"] = channels })
             let opened = try #require(await desk.opened.next())
+            stream = opened
             opened.write(Wire.hello(), Wire.live(cursor: cursor))
             await until { store.connection == .live }
             return opened

@@ -202,9 +202,11 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// The pane opened as a new shell, listed again once it attaches so the menu holds it.
     private weak var unlisted: TerminalPane?
     private var ended = false
-    /// The person asked for it while its sandbox did not run and it had no session view: it asks once the store tells the sandbox
-    /// running.
-    private var opensOnceRunning = false
+    /// What it asks once the store tells its sandbox running, the person having asked while it did not run and there was no session
+    /// view; nil, nothing.
+    private(set) var awaited: Want?
+    /// Whether its sandbox was told starting since a new shell began waiting for it: told none before then, it is not told yet.
+    private var rose = false
     /// The sandbox as the store last told it.
     private var toldComputer: ChannelThread.Computer?
     /// The thread's sandbox as the store told it, which its reconnects wait on: the thread's one watch (``ThreadWatches``).
@@ -268,7 +270,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// said meanwhile.
     private func go(_ want: Want) {
         guard !ended else { return }
-        resumes = nil
+        (resumes, awaited) = (nil, nil)
         guard let reached = machine.signedIn() else { return say(ShellError.host("Sign in to open a terminal in a sandbox.").description) }
         hidePane()
         (person, choosing) = (reached.handle, false)
@@ -291,7 +293,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         guard !ended, ask == asks else { return }
         asking = nil
         guard machine.signedIn()?.handle == reached.handle else {
-            return say("Sail can’t open this thread’s terminal", body: "Someone else signed in while it was asked.", again: true)
+            return say(Self.unopened, body: "Someone else signed in while it was asked.", again: true)
         }
         switch outcome {
         case let .success(.ticket(ticket, row)): open(ticket, row: row, new: want == .new, as: reached.handle)
@@ -309,7 +311,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
             case .session, .listed: true
             case .opening, .new: false
             }
-            say(named ? ThreadWords.sessionRefused : "Sail can’t open this thread’s terminal", body: ChatWords.refusal(error) ?? error.description, again: true)
+            say(named ? ThreadWords.sessionRefused : Self.unopened, body: ChatWords.refusal(error) ?? error.description, again: true)
         }
     }
 
@@ -579,7 +581,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         asks += 1
         asking?.cancel()
         asking = nil
-        (choosing, resumes) = (false, nil)
+        (choosing, resumes, awaited) = (false, nil, nil)
         if pane !== kept { pane?.isHidden = true }
         unsay()
         kept.isHidden = false
@@ -608,13 +610,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
 
     /// `title` and `body` in the pane's place, with New terminal.
     private func offerNew(_ title: String, body: String) {
-        unsay()
-        let new = Kit.EmptyAction(ThreadWords.newTerminal) { [weak self] in self?.newTerminal() }
-        let made = EmptyState(title: title, body: body, action: new, look: look, titleFont: titleFont)
-        made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        addSubview(made)
-        (said, saidTitle) = (made, title)
-        needsLayout = true
+        place(EmptyState(title: title, body: body, action: Kit.EmptyAction(ThreadWords.newTerminal) { [weak self] in self?.newTerminal() }, look: look, titleFont: titleFont))
     }
 
     /// New terminal in the pane's place, a person's press, which keeps the keys for the terminal.
@@ -628,20 +624,130 @@ final class ThreadTerminal: NSView, PaneBorrower {
         pressed(.new, takingKeys: takingKeys)
     }
 
+    /// A new shell opened once the thread's sandbox runs, which was just asked to start: no ticket is asked before then, as the
+    /// server refuses one of a sandbox starting. One that does not come to run says so in the pane's place, in the server's words
+    /// (``heed()``).
+    func openNewOnceRunning() {
+        guard !ended else { return }
+        guard !watch.running else { return openNew() }
+        hidePane()
+        focus()
+        asks += 1
+        asking?.cancel()
+        (asking, choosing, resumes) = (nil, false, nil)
+        hold(for: .new)
+        heed()
+    }
+
+    /// `want` held until the sandbox runs, said meanwhile.
+    private func hold(for want: Want) {
+        (awaited, rose) = (want, false)
+        wait(attaching: false)
+    }
+
+    /// The sandbox a new shell waits for, as it was last told: starting, waited on; failed, stopped, or none any more, the server
+    /// asked how it stands and why, as what the store tells never says why and may be from before its start.
+    private func heed() {
+        guard awaited == .new, asking == nil, let told = watch.told else { return }
+        switch told.state {
+        case .known(.starting):
+            rose = true
+            if said != nil { wait(attaching: false) }
+        case .known(.failed), .known(.stopped): readSandbox()
+        case .known(.none): if rose { readSandbox() }
+        case .known(.running), .unknown: break
+        }
+    }
+
+    /// The sandbox read, for a new shell that waits on one told down: up after all, waited on; else said in the pane's place.
+    private func readSandbox() {
+        askSandbox({ [thread] client async throws(SailError) in
+            let read = try await client.send(.threadComputer(thread))
+            return (ChannelThread.Computer(read), read.reason)
+        }, refused: { [weak self] error in
+            if case let .refused(refusal) = error, refusal.code == .known(.conflict) { self?.say(.none(start: nil)) } else { self?.unread(error) }
+        })
+    }
+
+    /// Start sandbox or Try again in the pane's place, a person's press for the terminal: its sandbox started again, and a new shell
+    /// opened once it runs. Refused, the server's words stand in the pane's place.
+    private func startSandbox() {
+        guard asking == nil else { return }
+        focus()
+        hold(for: .new)
+        askSandbox({ [thread] client async throws(SailError) in (try await client.send(try .startComputer(thread)).computer, nil) }, refused: { [weak self] error in
+            self?.say(.failed(reason: nil, start: .refused(ChatWords.refusal(error) ?? error.description)))
+        })
+    }
+
+    /// `asked` of the sandbox for a new shell that waits on it; its answer, while still wanted (``still(_:_:)``), taken as
+    /// told, unless the store told a newer word meanwhile.
+    private func askSandbox(
+        _ asked: @escaping @MainActor (SailClient) async throws(SailError) -> (computer: ChannelThread.Computer, why: String?), refused: @escaping @MainActor (SailError) -> Void
+    ) {
+        guard let reached = machine.signedIn() else { return }
+        asks += 1
+        let ask = asks
+        asking = Task { [weak self] in
+            let answer: Result<(computer: ChannelThread.Computer, why: String?), SailError>
+            do throws(SailError) {
+                answer = .success(try await asked(reached.client))
+            } catch {
+                answer = .failure(error)
+            }
+            guard let self, still(ask, reached.handle) else { return }
+            asking = nil
+            switch answer {
+            case let .success((computer, why)):
+                if Self.older(computer, than: watch.told) { return told(watch.told) }
+                switch computer.state {
+                case .known(.failed): say(.failed(reason: why, start: nil))
+                case .known(.stopped): say(.stopped(start: nil))
+                case .known(.none): say(.none(start: nil))
+                case .known(.starting), .known(.running), .unknown: told(computer)
+                }
+            case let .failure(error): refused(error)
+            }
+        }
+    }
+
+    /// How the sandbox stands could not be read while a new shell waits for it: said, with Try again; told running after all, the
+    /// shell opens still.
+    func unread(_ error: SailError) {
+        guard awaited == .new, asking == nil else { return }
+        say(Self.unopened, body: ChatWords.refusal(error) ?? error.description) { [weak self] in self?.startSandbox() }
+    }
+
+    /// The sandbox a new shell waited for is down: how it stands, in the pane's place, with what starts it.
+    private func say(_ sandbox: SandboxSaid) {
+        awaited = nil
+        place(sandbox.state(in: .terminal, look: look, titleFont: titleFont) { [weak self] in self?.startSandbox() })
+    }
+
     /// Why there is no terminal, in its place.
     private func say(_ why: String) {
         say("Sail can’t open this terminal", body: why, again: false)
     }
 
+    private static let unopened = "Sail can’t open this thread’s terminal"
+
     /// `title` and `body` in the pane's place, with Try Again when `again`.
     private func say(_ title: String, body: String, again: Bool) {
+        let press: @MainActor @Sendable () -> Void = { [weak self] in self?.tryAgain() }
+        say(title, body: body, again: again ? press : nil)
+    }
+
+    /// `title` and `body` in the pane's place, with Try Again where `again` says what it does.
+    private func say(_ title: String, body: String, again: (@MainActor @Sendable () -> Void)?) {
+        place(EmptyState(title: title, body: body, action: again.map { Kit.EmptyAction(Said.tryAgain, press: $0) }, look: look, titleFont: titleFont))
+    }
+
+    /// `made` in the pane's place.
+    private func place(_ made: EmptyState) {
         unsay()
-        let action = again ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain() } : nil
-        let made = EmptyState(title: title, body: body, action: action, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
-        said = made
-        saidTitle = title
+        (said, saidTitle) = (made, made.title)
         needsLayout = true
     }
 
@@ -778,23 +884,21 @@ final class ThreadTerminal: NSView, PaneBorrower {
     func openOnceRunning() {
         guard !ended, pane == nil, asking == nil else { return }
         guard !watch.running else { return go(.opening) }
-        opensOnceRunning = true
-        wait(attaching: false)
+        hold(for: .opening)
     }
 
     /// The store tells the thread's sandbox as it holds it now: a reconnect waiting for it to run asks once it does, at once, once,
     /// whichever terminal of the thread began it; a session of the thread in its wait between tries is rung to try now, wherever it
     /// is, hidden or parked too; a sandbox newly running has the sessions listed again; and a terminal the person asked for with no
-    /// session view asks for one. A store that holds no such thread tells the thread's watch nothing: another place may hold it.
+    /// session view asks for one, or, where a new shell waits, says what became of the sandbox (``heed()``). A store that holds no
+    /// such thread tells the thread's watch nothing: another place may hold it.
     func told(_ computer: ChannelThread.Computer?) {
         let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
         toldComputer = computer
         if let computer, !Self.older(computer, than: watch.told), watch.tell(computer) { machine.panes.reconnect(thread: thread) }
         if newly { relist() }
-        guard opensOnceRunning, watch.running else { return }
-        opensOnceRunning = false
-        guard !ended, asking == nil, pane == nil else { return }
-        go(.opening)
+        guard !ended, asking == nil, pane == nil, let awaited else { return }
+        if watch.running { go(awaited) } else { heed() }
     }
 
     /// Whether `computer` is older word than `held`, as a read answered late after the store told a newer one: the thread's one
@@ -867,5 +971,12 @@ final class ThreadTerminal: NSView, PaneBorrower {
         }
         if let waiting, waiting.frame != bounds { waiting.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
+    }
+}
+
+extension ChannelThread.Computer {
+    /// The sandbox as its owner reads it alone.
+    init(_ read: ThreadComputer) {
+        self.init(kind: read.kind, state: read.state, templateVersion: read.templateVersion, templateCurrent: read.templateCurrent, since: read.since)
     }
 }

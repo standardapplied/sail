@@ -72,6 +72,8 @@ public final class NewWorkspaceModel {
     public private(set) var refusal: FieldProblem?
     /// The thread created: the form is done.
     public private(set) var created: String?
+    /// The thread created as the server made it, with its channel and title: set before ``onCreated`` is told.
+    public private(set) var createdThread: ChannelThread?
 
     /// The workspace was created, by its thread's id: the screen opens its terminal. Never said once the form is gone.
     @ObservationIgnored public var onCreated: @MainActor (String) -> Void = { _ in }
@@ -185,7 +187,7 @@ public final class NewWorkspaceModel {
         busy = false
         switch answer {
         case let .success(thread)?:
-            created = thread.id
+            (created, createdThread) = (thread.id, thread)
             if shows { onCreated(thread.id) }
         case let .failure(error)?: refused(error)
         case nil: break

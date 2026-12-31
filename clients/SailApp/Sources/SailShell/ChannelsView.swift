@@ -547,6 +547,7 @@ public final class ChannelsView: NSView {
             if let store, store.asks, store.board == nil { showThePart() } else { drawTasks() }
         }
         if terminalsChosen { terminalsPanel.told(changed) }
+        tellAwaiting(changed)
         onTold(changed)
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
@@ -1041,27 +1042,29 @@ public final class ChannelsView: NSView {
     }
 
     /// New workspace asked over the section's window, once at a time, while the store asks the server, in the channel chosen last.
-    /// Created, its new sandbox's terminal opens in Terminals as a new session on a sandbox's head opens.
+    /// Created, its new sandbox's terminal opens in Terminals as a new session on a sandbox's head opens, once the sandbox runs.
     private func askNewWorkspace() {
         guard newWorkspace == nil, let store, store.asks, let window, window.attachedSheet == nil else { return }
         let form = NewWorkspaceModel(store: store, home: chosen, standing: { [weak self] in self?.terminalsPanel.standing ?? AgentsStanding(nil) })
         let asking = NewWorkspaceSheet(form: form, look: look, titleFont: titleFont, mono: mono)
         asking.onEnd = { [weak self] in self?.newWorkspace = nil }
-        asking.onMade = { [weak self] thread, channel, title in
+        asking.onMade = { [weak self] thread in
             guard let self else { return }
             terminalsPanel.refresh()
-            openNewSession(in: thread, of: channel, said: (terminalsPanel.cloud.channelName(channel).map { "# \($0)" }, title))
+            let said = (terminalsPanel.cloud.channelName(thread.channelID).map { "# \($0)" }, ThreadWords.title(thread.title))
+            openNewSession(in: thread.id, of: thread.channelID, said: said, starts: true)
         }
         newWorkspace = asking
         asking.ask(on: window)
     }
 
     /// A new session opened in Cloud thread `thread` of channel `channel` and shown in Terminals, `said` in its header until it is
-    /// listed, once the Files of another thread's session shown there may be left.
-    private func openNewSession(in thread: String, of channel: String, said: (channel: String?, thread: String)) {
+    /// listed, once the Files of another thread's session shown there may be left; in a sandbox just asked to
+    /// start (`starts`), once it runs.
+    private func openNewSession(in thread: String, of channel: String, said: (channel: String?, thread: String), starts: Bool = false) {
         let open: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
-            terminals.newCloudSession(thread: thread, channel: channel, said: said, computer: cloudComputer(thread))
+            terminals.newCloudSession(thread: thread, channel: channel, said: said, computer: cloudComputer(thread), starts: starts)
             showTerminals(givingKeys: true)
         }
         guard let shown = terminals.cloud, shown.thread != thread else { return open() }
@@ -1245,6 +1248,14 @@ public final class ChannelsView: NSView {
         terminals.tellCloud(cloudComputer(cloud.thread))
         terminals.relabel()
         onWords()
+    }
+
+    /// The terminal that waits for a new workspace's sandbox told it as the store holds it, whether the Cloud's list is read or not:
+    /// read where the store holds no such thread, on what the list itself is read again on.
+    private func tellAwaiting(_ changed: SessionStore.Changed) {
+        guard let thread = terminals.awaiting else { return }
+        let computer = cloudComputer(thread)
+        if computer != nil || !changed.isDisjoint(with: CloudTerminalsModel.kinds) { terminals.tellCloud(computer) }
     }
 
     /// Signed out, the welcome shown in place of Terminals: the user menu's Sign In.

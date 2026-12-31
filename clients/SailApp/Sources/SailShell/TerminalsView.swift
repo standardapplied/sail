@@ -761,17 +761,23 @@ package final class TerminalsView: NSView {
     }
 
     /// New terminal in Cloud thread `thread` of channel `channel`, from its sub-head in the side panel: a new session opened on the
-    /// thread's terminal and shown in place, as a chosen Cloud session shows; the place names the session once it attaches.
-    package func newCloudSession(thread: String, channel: String, said: (channel: String?, thread: String), computer: ChannelThread.Computer?) {
+    /// thread's terminal and shown in place, as a chosen Cloud session shows; the place names the session once it attaches. In a sandbox
+    /// just asked to start (`starts`), it opens once that runs.
+    package func newCloudSession(thread: String, channel: String, said: (channel: String?, thread: String), computer: ChannelThread.Computer?, starts: Bool = false) {
         guard let machine else { return }
         let before = latest
         let terminal = cloudTerminals[thread] ?? makeCloud(thread, machine: machine)
         (latest, cloud, opening) = (thread, CloudSession(thread: thread, channel: channel, session: ""), said)
         if let before, before != thread { prune(before) }
         tellCloud(computer)
-        terminal.openNew()
+        if starts { terminal.openNewOnceRunning() } else { terminal.openNew() }
         showFiles()
         changed()
+    }
+
+    /// The thread last shown whose terminal waits for its sandbox to run, to open a new session in it; nil, none does.
+    package var awaiting: String? {
+        latest.flatMap { cloudTerminals[$0]?.awaited == .new ? $0 : nil }
     }
 
     /// The Cloud session shown named once its new session attaches.
@@ -825,12 +831,11 @@ package final class TerminalsView: NSView {
             do throws(SailError) {
                 answer = try await client.send(.threadComputer(thread))
             } catch {
+                if let self, read == computerReads, latest == thread { cloudTerminals[thread]?.unread(error) }
                 return
             }
             guard let self, read == computerReads, latest == thread else { return }
-            tell(ChannelThread.Computer(
-                kind: answer.kind, state: answer.state, templateVersion: answer.templateVersion, templateCurrent: answer.templateCurrent, since: answer.since
-            ), of: thread)
+            tell(ChannelThread.Computer(answer), of: thread)
         }
     }
 

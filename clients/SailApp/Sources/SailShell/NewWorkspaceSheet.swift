@@ -15,8 +15,8 @@ package final class NewWorkspaceSheet {
     package let panel: HostedSheet
     /// The question leaving it asks, while it does.
     package private(set) var question: Sheet?
-    /// The workspace created: its thread, its channel and its title.
-    var onMade: @MainActor (_ thread: String, _ channel: String, _ title: String) -> Void = { _, _, _ in }
+    /// The workspace created, by its thread as the server made it.
+    var onMade: @MainActor (ChannelThread) -> Void = { _ in }
     /// Told when it ends, made, left or withdrawn.
     var onEnd: @MainActor () -> Void = {}
     private let titleFont: TitleFont
@@ -39,7 +39,7 @@ package final class NewWorkspaceSheet {
         panel = HostedSheet(root: AnyView(EmptyView()), title: NewWorkspaceWords.newWorkspace)
         panel.host.rootView = root()
         panel.cancels = { [weak self] in self?.leave() }
-        form.onCreated = { [weak self] thread in self?.made(thread) }
+        form.onCreated = { [weak self] _ in self?.made() }
     }
 
     func ask(on window: NSWindow) {
@@ -70,11 +70,9 @@ package final class NewWorkspaceSheet {
         onEnd()
     }
 
-    private func made(_ thread: String) {
-        guard let channel = form.channel else { return withdraw() }
-        let title = form.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func made() {
         withdraw()
-        onMade(thread, channel, title)
+        form.createdThread.map(onMade)
     }
 
     private func root() -> AnyView {

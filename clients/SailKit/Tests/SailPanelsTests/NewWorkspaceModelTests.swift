@@ -175,6 +175,7 @@ import Testing
         ])
         asked.answer(try Self.made())
         await creating?.value
+        #expect(rig.form.createdThread?.id == Wire.thread && rig.form.createdThread?.channelID == Self.ops)
         #expect(rig.opened == [Wire.thread] && rig.form.created == Wire.thread && !rig.form.busy && rig.form.leaving == nil)
         #expect(rig.sent(Self.create) == 1 && rig.sent(Self.start) == 0, "the server starts the sandbox of the thread it makes")
         #expect(rig.form.create() == nil)

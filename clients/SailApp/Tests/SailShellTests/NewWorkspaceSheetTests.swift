@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import SailAPI
+@testable import SailControls
+import SailDesign
 import SailKitTestSupport
 import SailPanels
 import SailRenderer
@@ -72,20 +74,137 @@ import Testing
         #expect(bench.view.newWorkspace == nil)
     }
 
-    /// Created: while it is on its way it is not left; then the sheet goes and its sandbox's terminal opens in Terminals, a new session
-    /// asked of its thread, its header saying where it is before it is listed.
-    @Test func createdItsTerminalOpensInTerminals() async throws {
-        let bench = try await Self.launched(), view = bench.view
-        let sheet = try await Self.asked(bench)
+    static let ticket = "POST /v1/threads/\(Wire.thread)/terminal:ticket", computer = "GET /v1/threads/\(Wire.thread)/computer"
+    static let start = "POST /v1/threads/\(Wire.thread)/computer:start"
+
+    /// A workspace created from the form, its sandbox told starting as the stream says it: the thread's terminal, waiting.
+    static func created(_ bench: ChannelsViewTests.Bench, _ opened: StreamDesk.Opened) async throws -> ThreadTerminal {
+        let sheet = try await asked(bench)
         sheet.form.title = "  Billing "
         sheet.form.create()
         #expect(sheet.form.busy)
         sheet.leave()
-        #expect(view.newWorkspace === sheet && sheet.question == nil)
-        try await bench.asked(Self.create).answer(try Wire.answer("thread-created", seq: 6))
-        let ticket = try await bench.asked("POST /v1/threads/\(Wire.thread)/terminal:ticket")
-        #expect(view.newWorkspace == nil && view.terminalsChosen && view.terminals.cloud?.thread == Wire.thread)
-        #expect(String(decoding: ticket.request.body ?? Data(), as: UTF8.self) == #"{"open":true}"#)
+        #expect(bench.view.newWorkspace === sheet && sheet.question == nil)
+        try await bench.asked(create).answer(try Wire.answer("thread-created", seq: 6))
+        await bench.until { bench.view.newWorkspace == nil }
+        #expect(bench.view.terminalsChosen && bench.view.terminals.cloud?.thread == Wire.thread)
+        let terminal = try #require(bench.view.terminals.cloudTerminal)
+        opened.write(try told("starting", id: 7, at: "09:00"))
+        await bench.until { terminal.watch.told?.state == .known(.starting) }
+        #expect(terminal.waiting != nil && terminal.said == nil && terminal.saidTitle == ThreadWords.startingSandbox)
+        return terminal
+    }
+
+    /// The stream's word that the workspace's sandbox is `state` since `clock`.
+    static func told(_ state: String, id: Int, at clock: String) throws -> [UInt8] {
+        try Wire.frame("computer-changed-running", id: id) { data in
+            (data["thread_id"], data["channel_id"]) = (Wire.thread, Wire.channel)
+            var object = data["object"] as? [String: Any] ?? [:]
+            (object["state"], object["since"]) = (state, "2026-11-27T\(clock):00.000Z")
+            data["object"] = object
+        }
+    }
+
+    static func tickets(_ bench: ChannelsViewTests.Bench) -> Int {
+        bench.desk.requests.withLock { $0.filter { $0 == ticket }.count }
+    }
+
+    /// Created: while it is on its way it is not left; then the sheet goes and its thread's terminal waits in Terminals. No ticket is
+    /// asked while its sandbox starts, as the server refuses one, and one, for a new session, once it is told running, told twice or not.
+    @Test func createdItsTerminalOpensOnceItsSandboxRuns() async throws {
+        let bench = try await Self.launched(), opened = try #require(bench.stream)
+        let terminal = try await Self.created(bench, opened)
+        #expect(Self.tickets(bench) == 0)
+        opened.write(try Self.told("running", id: 8, at: "09:01"), try Self.told("running", id: 9, at: "09:01"))
+        let asked = try await bench.asked(Self.ticket)
+        #expect(String(decoding: asked.request.body ?? Data(), as: UTF8.self) == #"{"open":true}"#)
+        opened.write(try Self.told("running", id: 10, at: "09:02"))
+        let last = ISO8601DateFormatter().date(from: "2026-11-27T09:02:00Z")
+        await bench.until { bench.store.threads[Wire.channel]?.first { $0.id == Wire.thread }?.computer.since == last }
+        #expect(terminal.asking != nil && Self.tickets(bench) == 1)
+    }
+
+    /// Its sandbox does not start: the server's reason stands in the terminal's place, with Try again, which starts it again; it opens
+    /// once it runs.
+    @Test func aSandboxThatDoesNotStartSaysWhyAndIsStartedAgain() async throws {
+        let bench = try await Self.launched(), opened = try #require(bench.stream)
+        let terminal = try await Self.created(bench, opened)
+        opened.write(try Self.told("failed", id: 8, at: "09:01"))
+        try await bench.asked(Self.computer).answer(try Wire.answer("thread-computer-failed", seq: 8) { $0["since"] = "2026-11-27T09:01:00.000Z" })
+        await terminal.asking?.value
+        #expect(terminal.saidTitle == ThreadWords.couldNotStart && terminal.said?.body == "Incus could not clone the channel's template: the storage pool is full.")
+        #expect(Self.tickets(bench) == 0 && terminal.awaited == nil)
+        let again = try #require(terminal.said?.action)
+        #expect(again.title == Said.tryAgain)
+        again.press()
+        try await bench.asked(Self.start).answer(try Wire.answer("thread-computer-start", seq: 9) { body in
+            body["computer"] = ["kind": "workspace", "state": "starting", "since": "2026-11-27T09:02:00.000Z"]
+        })
+        await terminal.asking?.value
+        #expect(terminal.said == nil && terminal.waiting != nil && Self.tickets(bench) == 0)
+        opened.write(try Self.told("running", id: 10, at: "09:03"))
+        _ = try await bench.asked(Self.ticket)
+    }
+
+    /// Its sandbox goes while it starts (deleted from another device), or its start again is refused: said, never waited on for good.
+    @Test func aSandboxThatGoesOrIsNotStartedAgainIsSaid() async throws {
+        let bench = try await Self.launched(), opened = try #require(bench.stream)
+        let terminal = try await Self.created(bench, opened)
+        opened.write(try Wire.frame("computer-changed-none", id: 8) { ($0["thread_id"], $0["channel_id"]) = (Wire.thread, Wire.channel) })
+        try await bench.asked(Self.computer).answer(try Self.refused("This thread has no computer yet: Start computer creates one."))
+        await terminal.asking?.value
+        #expect(terminal.saidTitle == ThreadWords.noSandbox && terminal.awaited == nil)
+        try #require(terminal.said?.action).press()
+        try await bench.asked(Self.start).answer(try Self.refused("You have 4 sandboxes running."))
+        await terminal.asking?.value
+        #expect(terminal.saidTitle == ThreadWords.couldNotStart && terminal.said?.body == "You have 4 sandboxes running.")
+        #expect(Self.tickets(bench) == 0)
+    }
+
+    /// The sandbox of a thread the store does not hold is read; a read that fails is said, with Try again, and does not end the wait.
+    @Test func aSandboxThatCannotBeReadIsSaidAndStillWaitedOn() async throws {
+        let bench = try await Self.launched(), opened = try #require(bench.stream)
+        let terminal = try await Self.created(bench, opened)
+        terminal.unread(.unreachable("cut"))
+        #expect(terminal.said?.action?.title == Said.tryAgain && terminal.awaited == .new)
+        opened.write(try Self.told("running", id: 8, at: "09:01"))
+        _ = try await bench.asked(Self.ticket)
+        #expect(terminal.said == nil)
+    }
+
+    /// The channel it opens in is the one it was created in, though the person's channels changed while it was on its way.
+    @Test func itOpensInTheChannelItWasCreatedIn() async throws {
+        let bench = try await Self.launched(), opened = try #require(bench.stream), sheet = try await Self.asked(bench)
+        sheet.form.title = "Billing"
+        sheet.form.create()
+        let creating = try await bench.asked(Self.create)
+        opened.write(try Wire.frame("channel-removed", id: 5) { $0["channel_id"] = Wire.channel })
+        await bench.until { bench.store.me?.channels.contains { $0.id == Wire.channel } == false }
+        #expect(sheet.form.channel == nil)
+        creating.answer(try Wire.answer("thread-created", seq: 6))
+        await bench.until { bench.view.newWorkspace == nil }
+        #expect(bench.view.terminals.cloud == CloudSession(thread: Wire.thread, channel: Wire.channel, session: ""))
+    }
+
+    /// The machines' menu says which is offline.
+    @Test func aMachineThatIsOfflineSaysSoInTheMenu() async throws {
+        let bench = try await Self.launched()
+        bench.view.terminalsPanel.onNewWorkspace()
+        let reads = try await bench.asked(together: Self.reads), form = try #require(bench.view.newWorkspace).form
+        reads["GET /v1/runners"]?.answer(try Wire.answer("runners-with-local", seq: 6) { body in
+            let away: [String: Any] = [
+                "id": "run_2", "name": "hetzner-2", "kind": "cloud_incus", "status": "offline", "active_computers": 0, "max_computers": 8, "os": "linux", "arch": "amd64",
+            ]
+            body["runners"] = (body["runners"] as? [[String: Any]] ?? []) + [away]
+        })
+        await bench.until { !form.hosts.isEmpty }
+        let select = NewWorkspaceView(form: form) {}.hosts
+        #expect(Kit.Select.items(select.values, chosen: nil, detail: select.detail).map { $0.choice?.detail } == [nil, nil, "Offline"])
+    }
+
+    static func refused(_ message: String) throws -> HTTPResponse {
+        let error: [String: Any] = ["code": "conflict", "message": message, "field_errors": [] as [Any]]
+        return HTTPResponse(status: 409, body: try JSONSerialization.data(withJSONObject: ["schema_version": 1, "error": error]))
     }
 
     /// Refused, the sheet stays with why, and what was typed.
@@ -93,8 +212,7 @@ import Testing
         let bench = try await Self.launched(), sheet = try await Self.asked(bench)
         sheet.form.title = "Billing"
         let creating = sheet.form.create()
-        let error: [String: Any] = ["code": "conflict", "message": "You have 4 sandboxes running.", "field_errors": [] as [Any]]
-        try await bench.asked(Self.create).answer(HTTPResponse(status: 409, body: try JSONSerialization.data(withJSONObject: ["schema_version": 1, "error": error])))
+        try await bench.asked(Self.create).answer(try Self.refused("You have 4 sandboxes running."))
         await creating?.value
         #expect(bench.view.newWorkspace === sheet && sheet.form.refusal == FieldProblem("You have 4 sandboxes running.") && sheet.form.title == "Billing")
     }
