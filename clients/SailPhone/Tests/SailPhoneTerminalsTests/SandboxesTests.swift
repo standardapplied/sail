@@ -59,10 +59,15 @@ import Testing
         for standing in [AgentsStanding(admin: false, writes: false), .unread("Not reachable.")] {
             let hub = Self.hub(server, standing: standing)
             await hub.list.refresh()?.value
-            #expect(hub.list.sandboxes.count == 5 && !hub.createsWorkspaces)
+            #expect(hub.list.sandboxes.count == 5 && !hub.createsWorkspaces && !hub.startsTerminals, "two run, and neither is offered a terminal")
             #expect(try hub.list.sandboxes.allSatisfy { try Self.facts(hub, $0.id).acts.isEmpty })
         }
-        #expect(Self.hub(server).createsWorkspaces)
+        let writer = Self.hub(server)
+        #expect(writer.createsWorkspaces && !writer.startsTerminals, "no sandbox is read yet")
+        await writer.list.refresh()?.value
+        #expect(writer.startsTerminals)
+        #expect(Self.hub(server, standing: .unread("Not reachable.")).standingUnread == "Sail can’t check what you may change. Not reachable.")
+        #expect(Self.hub(server, standing: AgentsStanding(admin: false, writes: false)).standingUnread == nil && writer.standingUnread == nil)
     }
 
     /// What the head's long press and its VoiceOver actions are both drawn from, and whose sandbox Start says it starts.

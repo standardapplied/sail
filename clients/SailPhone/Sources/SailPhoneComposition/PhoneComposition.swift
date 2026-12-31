@@ -145,9 +145,11 @@ extension PhoneComposition {
     }
 
     /// What the person may do on the agents' pages, as their sign-in's `whoami` says it, read each time a page draws (so a sign-in read
-    /// again is followed); where it could not be read, nothing is offered and the refusal's words say why.
+    /// again is followed); where it could not be read, nothing is offered and the refusal's words say why. The flow is no model a view
+    /// observes: its revision is, so a page is drawn again as a check answers.
     @MainActor
     static func standing(_ app: PhoneApp?) -> AgentsStanding {
+        _ = app?.flowRevision
         guard let app, let standing = app.flow.standing else { return AgentsStanding(nil) }
         switch standing.whoami {
         case let .success(whoami): return AgentsStanding(whoami)

@@ -131,6 +131,16 @@ public final class TerminalsHub {
         return standing.writes && standing.unread == nil
     }
 
+    /// Whether they may start a terminal: the same, where a sandbox runs to have it in.
+    var startsTerminals: Bool {
+        createsWorkspaces && !list.computers.isEmpty
+    }
+
+    /// Why what they may do could not be read, said where it is withheld for that.
+    var standingUnread: String? {
+        list.standing().unreadSaid
+    }
+
     // MARK: Opening
 
     /// Row `id` chosen: its terminal shown, the session attached where this app does not hold it, and what it asked of the person

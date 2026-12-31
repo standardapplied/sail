@@ -140,6 +140,10 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: []).app.terminals.workspace == NewWorkspaceLaunch())
     }
 
+    @Test func theLaunchLeavesWhatThePersonMayDoUnread() {
+        #expect(DemoLaunch(arguments: ["-fake", "-fake-whoami", "unread"]).standingUnread && !DemoLaunch(arguments: ["-fake"]).standingUnread)
+    }
+
     @Test func theLaunchNamesTheInboxsTabAndWhetherToOpen() {
         let launch = DemoLaunch(arguments: ["-fake", "-inbox-tab", "done", "-inbox-open", "-fake-inbox", "empty"])
         #expect(launch.app.inbox == InboxLaunch(tab: .done, opensFirst: true) && launch.inbox == .empty)

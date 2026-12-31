@@ -175,6 +175,7 @@ import SailTouchChat
 ///                                 version's page asks Roll back; -skill-replaces presses the check once Ada's change is told;
 ///                                 -skill-attach-to CHANNEL attaches it as it opens; -skill-deletes deletes it as it opens;
 ///                                 -skill-describes opens the line's sheet
+///     -fake-whoami unread         the server cannot say what the person may do: nothing is offered, and each page says why
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-asks start|keep|stop-keeping   what is asked, as the list shows, of the first sandbox it is offered of
 ///     -terminals-write ok|hangs|refused|starting|fails   how the demo server answers a start, a keep and a new workspace (``TerminalsScript/Write``)
@@ -301,6 +302,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var terminals = TerminalsScript.Mode.every
     /// `-terminals-write`: how what is asked of a sandbox, and a new workspace, answers.
     public var terminalsWrite = TerminalsScript.Write.ok
+    /// What the person may do cannot be read.
+    public var standingUnread = false
     /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
     public var artifacts = DemoArtifacts.Mode.kinds
     public var artifactBytes = DemoArtifacts.Bytes.arrive
@@ -493,6 +496,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-connector-test": connectorTest = arguments.next().flatMap(DemoConnectors.Test.init(rawValue:)) ?? .ok
             case "-fake-oauth-apps": oauthApps = arguments.next() != "none"
             case "-fake-sign-in-end": signInEnd = arguments.next().flatMap(DemoSignInPresenter.End.init(rawValue:)) ?? .code
+            case "-fake-whoami": standingUnread = arguments.next() == "unread"
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-asks": app.terminals.asks = Self.sandboxActs[arguments.next() ?? ""]
             case "-terminals-write": terminalsWrite = arguments.next().flatMap(TerminalsScript.Write.init(rawValue:)) ?? .ok
@@ -844,6 +848,7 @@ public struct DemoLaunch: Equatable, Sendable {
         if refusesThreads { scripts.append(ThreadStartRefusals()) }
         if refusesRenames { scripts.append(ThreadRenameRefusals()) }
         if let passkeys { scripts.append(DemoPasskeysRead(passkeys)) }
+        if standingUnread { scripts.insert(UnreadStanding(), at: 0) }
         return scripts
     }
 

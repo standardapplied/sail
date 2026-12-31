@@ -18,9 +18,11 @@ struct TerminalsLoading: View {
     }
 }
 
-/// No sandbox at all: what a Cloud terminal is, in a line, and a workspace of the person's own to have one in, where they may.
+/// No sandbox at all: what a Cloud terminal is, in a line, and a workspace of the person's own to have one in, where they may; where
+/// what they may do could not be read, that.
 struct EmptyList: View {
     let creates: Bool
+    let unread: String?
     let create: () -> Void
     @Environment(\.look) private var look
 
@@ -45,7 +47,7 @@ struct EmptyList: View {
                     .padding(.top, Look.Space.s)
                     .accessibilityIdentifier("terminals-empty-new")
             } else {
-                Text("A sandbox runs while its thread uses it.")
+                Text(unread ?? "A sandbox runs while its thread uses it.")
                     .sailText(.small)
                     .foregroundStyle(Color(look.textTertiary))
                     .multilineTextAlignment(.center)

@@ -91,6 +91,7 @@ private struct NewWorkspacePage: View {
                 .disabled(model.busy)
                 PageNote(words: NewWorkspaceWords.said)
                 if let refusal = model.refusal { PageNote(refusal).padding(.top, Look.Space.s).accessibilityIdentifier("new-workspace-refused") }
+                if let unread = hub.standingUnread { PageNote(words: unread).padding(.top, Look.Space.s).accessibilityIdentifier("new-workspace-standing") }
                 PagePrimary(
                     words: NewWorkspaceWords.create, busy: model.busy, busyWords: NewWorkspaceWords.creating, enabled: model.creates, id: "new-workspace-create"
                 ) { model.create() }

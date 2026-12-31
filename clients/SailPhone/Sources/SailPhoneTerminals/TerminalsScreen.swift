@@ -8,7 +8,7 @@ import SailTouchTerminal
 import SwiftUI
 
 /// The Terminals destination: every sandbox of the person's and the Cloud terminals on it. The plus starts a terminal in a sandbox that
-/// runs, or a workspace. A row opens its terminal as a page of the
+/// runs, or a workspace, for who may write. A row opens its terminal as a page of the
 /// Terminals tab's path on the shell, which draws it beside the list where the page is wide and over it where it is narrow; the
 /// list says which row is open and chooses another.
 struct TerminalsScreen: View {
@@ -21,7 +21,7 @@ struct TerminalsScreen: View {
 
     var body: some View {
         TerminalList(hub: hub, open: show, create: newWorkspace)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { newButton } }
+            .toolbar { if hub.createsWorkspaces { ToolbarItem(placement: .topBarTrailing) { newButton } } }
             .background(Color(look.ground).ignoresSafeArea())
             .task(id: hub.list.rows.count + 100 * hub.list.computers.count) {
                 guard !launched, !hub.list.computers.isEmpty else { return }
@@ -61,19 +61,18 @@ struct TerminalsScreen: View {
         shell?.show(.newWorkspace, on: .terminals)
     }
 
+    /// The plus, drawn for who may write: a terminal, where a sandbox runs, or a workspace.
     private var newButton: some View {
         Menu {
-            if !hub.list.computers.isEmpty {
+            if hub.startsTerminals {
                 Button("New terminal") { newTerminal() }.accessibilityIdentifier("terminals-new-terminal")
             }
-            if hub.createsWorkspaces {
-                Button(NewWorkspaceWords.newWorkspace) { newWorkspace() }.accessibilityIdentifier("terminals-new-workspace")
-            }
+            Button(NewWorkspaceWords.newWorkspace) { newWorkspace() }.accessibilityIdentifier("terminals-new-workspace")
         } label: {
             if hub.creating != nil { TouchBusyMark(instead: .plus, side: TouchIcon.barLine) } else { LineIconView(icon: .plus, size: TouchIcon.barLine) }
         }
         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-        .disabled(hub.creating != nil || hub.list.computers.isEmpty && !hub.createsWorkspaces)
+        .disabled(hub.creating != nil)
         .tip("New")
         .accessibilityIdentifier("terminals-new")
     }
@@ -132,7 +131,7 @@ struct TerminalList: View {
             case let .failed(why): FailedList(why: why) { model.refresh() }.transition(TouchLoader.arrival(arrived))
             case .listed:
                 if model.sandboxes.isEmpty {
-                    EmptyList(creates: hub.createsWorkspaces, create: create).transition(TouchLoader.arrival(arrived))
+                    EmptyList(creates: hub.createsWorkspaces, unread: hub.standingUnread, create: create).transition(TouchLoader.arrival(arrived))
                 } else {
                     rows(model).transition(TouchLoader.arrival(arrived))
                 }
@@ -171,6 +170,12 @@ struct TerminalList: View {
 
     private func rows(_ model: CloudTerminalsModel) -> some View {
         List {
+            if let unread = hub.standingUnread {
+                StandingUnread(words: unread)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color(look.ground))
+                    .listRowSeparator(.hidden)
+            }
             ForEach(model.sandboxes) { group in
                 SandboxHead(group: group, facts: SandboxFacts(group, acts: model.acts(of: group.id)), ask: { hub.ask($0, of: group.id) }) {
                     shell?.show(.thread(group.id), on: .terminals)
@@ -234,6 +239,23 @@ struct TerminalList: View {
         Task {
             if case let .unconfirmed(why) = await hub.close(row.id) { unclosed = why }
         }
+    }
+}
+
+/// Why nothing is offered of the sandboxes, over them: what the person may do could not be read.
+struct StandingUnread: View {
+    let words: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Text(words)
+            .sailText(.small)
+            .foregroundStyle(Color(look.textSecondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, ThreadRowMeasure.inset)
+            .padding(.vertical, Look.Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("terminals-standing")
     }
 }
 
