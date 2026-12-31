@@ -416,8 +416,8 @@ import Testing
         #expect(member.configure.opened == .row(Self.own))
     }
 
-    /// An edit says a key is set and never shows it, and sends only what changed. Someone else's change heard while the form is open is taken in where the person did not change the same thing,
-    /// and said where they did: a save then asks before it replaces theirs, and kept, nothing is sent.
+    /// An edit says a key is set and never shows it, and sends only what changed. Someone else's change heard while the form holds one
+    /// is taken in where the person typed nothing, and said: a save then asks before it goes over theirs, and kept, nothing is sent.
     @Test func anEditSendsOnlyWhatChangedAndHearsSomeoneElsesChange() async throws {
         let desk = try await Desk(), form = desk.connectors.form
         try await desk.list()
@@ -446,7 +446,7 @@ import Testing
             }
         }
         await desk.bench.until { form.draft?.name == "Stripe (EU)" }
-        #expect(form.draft?.notice == nil && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
+        #expect(form.draft?.notice == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com", "their name is taken in; the hosts typed stand")
         try await desk.reread { list in
             Self.change(&list, Self.stripe) { row in
                 row["name"] = "Stripe (EU)"
@@ -455,7 +455,7 @@ import Testing
                 row["updated_by"] = "bob"
             }
         }
-        await desk.bench.until { form.draft?.notice != nil }
+        await desk.bench.until { form.draft?.editing?.config.allowedHosts?.count == 2 }
         #expect(form.draft?.notice == "bob changed this connector." && form.draft?.hosts == "api.stripe.com, files.stripe.com")
         desk.confirms = false
         form.submit()

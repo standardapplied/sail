@@ -84,8 +84,8 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
     public private(set) var refusals: [Field: FieldProblem] = [:]
     /// The server's words for a save that did not take, where no field is named.
     public private(set) var refusal: FieldProblem?
-    /// Someone else changed what the person changed too, since the form was read, or a save was refused for their write: said, and
-    /// a save asks before it replaces theirs.
+    /// Someone else wrote the connector while the person holds something not saved, or a save was refused for their write: said, and
+    /// a save asks before it goes over theirs.
     public private(set) var notice: String?
     /// Who the last refused save says wrote the connector.
     private var movedBy: RowMoved?
@@ -281,22 +281,23 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         sentKey = nil
     }
 
-    /// The connector as the store holds it now. Read anew since the form was (its `updated_at` moved): what the person did not change
-    /// takes the new values; where they changed what someone else changed too, the notice says who, and a save asks before it
-    /// replaces it. A `PUT` sends `config` whole, over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone
-    /// unseen. The tools a test found are the server's, never the person's change or anyone's. A copy written before the one held (an
+    /// The connector as the store holds it now. What the person did not change takes the new values. Where someone wrote it since the
+    /// form was read (its `updated_at` moved) and the person holds anything not saved, a key typed too, the notice says who, and a
+    /// save asks before it goes over their write: what changed may be a key, which no read says, or where the typed key would be sent.
+    /// A save goes over the `updated_at` read (WIRE.md 4zze AG10), so nobody's change is undone unseen. The tools a test found are the server's, never the person's change or anyone's. A copy written before the one held (an
     /// earlier read landing late) is ignored.
     public mutating func arrived(_ fresh: Connector) {
         guard let held = editing, fresh.id == held.id, fresh != held, !fresh.written(before: held) else { return }
         let mineName = trimmedName != held.name, mineConfig = config.settings != held.config.settings
-        let theirName = fresh.name != held.name, theirConfig = fresh.config.settings != held.config.settings
-        if (mineName && theirName) || (mineConfig && theirConfig) {
-            notice = ConnectorWords.changedBy(movedBy.flatMap { $0.updatedBy == fresh.updatedBy ? $0.updatedByName : nil } ?? fresh.updatedBy)
-        }
         editing = fresh
         base = fresh.config
         if !mineName { name = fresh.name }
         if !mineConfig { fill(from: fresh.config) }
+        if !changed {
+            notice = nil
+        } else if fresh.updatedAt != held.updatedAt {
+            notice = ConnectorWords.changedBy(movedBy.flatMap { $0.updatedBy == fresh.updatedBy ? $0.updatedByName : nil } ?? fresh.updatedBy)
+        }
     }
 
     /// The person let their changes go for the connector as last read; one read newer after this is taken whole.

@@ -138,8 +138,8 @@ private func mcpConnector() throws -> Connector {
         #expect(sent == .change(held.id, ConnectorChange(credentials: ["api_key": "k"], expectedUpdatedAt: held.updatedAt), personal: false))
     }
 
-    /// Someone else's change read while the form is open: what the person did not touch takes it; what they both changed is said, and
-    /// a save asks before replacing it.
+    /// Someone else's change read while the form holds one: what the person did not touch takes it, who wrote it is said, and a save
+    /// asks before going over it.
     @Test func someoneElsesChangeIsTakenOrSaidBeforeItIsReplaced() throws {
         let held = try mcpConnector()
         func changed(name: String, url: String) -> Connector {
@@ -152,8 +152,8 @@ private func mcpConnector() throws -> Connector {
         var draft = ConnectorDraft(editing: held, standing: admin)
         draft.name = "Mine"
         draft.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
-        #expect(draft.notice == nil && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
-        let sent = draft.save()
+        #expect(draft.notice == "bob changed this connector." && draft.address == "https://theirs.example/sse" && draft.name == "Mine", "their address taken, my name kept")
+        let sent = draft.save(replacing: true)
         #expect(sent == .change(held.id, ConnectorChange(name: "Mine", expectedUpdatedAt: Date(timeIntervalSince1970: 2_000_000_000)), personal: false), "their address is not sent back")
         draft.saved()
         var clash = ConnectorDraft(editing: held, standing: admin)
@@ -165,6 +165,10 @@ private func mcpConnector() throws -> Connector {
         let replaced = clash.save(replacing: true)
         guard case let .change(_, change, _)? = replaced else { Issue.record("not sent"); return }
         #expect(change.config?.url == "https://mine.example/sse" && clash.notice == nil)
+        var agreed = ConnectorDraft(editing: held, standing: admin)
+        agreed.address = "https://theirs.example/sse"
+        agreed.arrived(changed(name: held.name, url: "https://theirs.example/sse"))
+        #expect(agreed.notice == nil && !agreed.changed, "the same change on both sides leaves nothing to save")
         var same = ConnectorDraft(editing: held, standing: admin)
         same.arrived(held)
         #expect(same.notice == nil && !same.changed, "the same read changes nothing")
@@ -209,6 +213,23 @@ private func mcpConnector() throws -> Connector {
             id: held.id, slug: held.slug, name: held.name, provider: held.provider, scope: held.scope, status: held.status, config: config,
             credentialKeys: held.credentialKeys, updatedAt: held.updatedAt?.addingTimeInterval(later), updatedBy: by
         )
+    }
+
+    /// A key typed is a change too: their write told while one is typed is said, though nothing read says what they changed, and a
+    /// key is never sent to an address the person was not told of.
+    @Test func theirWriteWhileAKeyIsTypedIsSaidBeforeTheKeyGoes() throws {
+        let held = try mcpConnector()
+        var rotated = ConnectorDraft(editing: held, standing: admin)
+        rotated.key = "typed"
+        rotated.arrived(theirs(held))
+        #expect(rotated.notice != nil && rotated.key == "typed" && rotated.save() == nil, "their key is not replaced unsaid")
+        var moved = ConnectorDraft(editing: held, standing: admin)
+        moved.key = "typed"
+        moved.arrived(theirs(held, url: "https://theirs.example/sse"))
+        #expect(moved.notice != nil && moved.address == "https://theirs.example/sse" && moved.save() == nil, "not sent to their address unsaid")
+        var clean = ConnectorDraft(editing: held, standing: admin)
+        clean.arrived(theirs(held, url: "https://theirs.example/sse"))
+        #expect(clean.notice == nil && !clean.changed && clean.address == "https://theirs.example/sse", "a form with nothing typed takes theirs")
     }
 
     /// A read from before the person's own write, landing after it, is no one's change.
