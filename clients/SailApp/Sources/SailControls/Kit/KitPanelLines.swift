@@ -6,6 +6,8 @@ extension Kit {
     /// title column of a row of its `level`: `small` `ink-3`, in the danger's ink where something failed. One that acts is pressed
     /// on its words where it names no action of its own, else on its action after them (`Try again`), in `ink` with the link's
     /// underline. Its words are never cut: where they and the action do not fit on one line the words wrap, the action under them.
+    /// One that stands until it is let go (``init(refused:remedy:level:identifier:dismiss:)``) has Dismiss, a quiet button of a row's
+    /// size, at the end of its last line, which is what to do about it in `ink-2` where that is said.
     public struct RowNote: View {
         let words: String
         let level: Int
@@ -13,6 +15,9 @@ extension Kit {
         let action: String?
         let identifier: String
         let press: (() -> Void)?
+        /// What to do about it, on a refusal.
+        let mends: String?
+        let dismiss: (() -> Void)?
         @State private var hovering = false
         @Environment(\.look) private var look
 
@@ -23,11 +28,25 @@ extension Kit {
             self.action = action
             self.identifier = identifier
             self.press = press
+            (mends, dismiss) = (nil, nil)
+        }
+
+        /// Why something asked of the row over it did not take, and what to do about it where that is said, until it is dismissed.
+        public init(refused words: String, remedy: String? = nil, level: Int, identifier: String, dismiss: @escaping () -> Void) {
+            self.words = words
+            self.level = min(level, ListRowMeasure.levels)
+            failed = true
+            (action, press) = (nil, nil)
+            self.identifier = identifier
+            mends = remedy
+            self.dismiss = dismiss
         }
 
         public var body: some View {
             HStack(spacing: ButtonSize.markGap) {
-                if let press, action == nil {
+                if let dismiss {
+                    refusal(dismiss)
+                } else if let press, action == nil {
                     link(words, ink: hovering ? look.text : look.textTertiary, underline: false, press: press)
                 } else {
                     ViewThatFits(in: .horizontal) {
@@ -42,12 +61,34 @@ extension Kit {
                         .padding(.vertical, ListRowMeasure.twoLineTop)
                     }
                 }
-                Spacer(minLength: 0)
+                if dismiss == nil { Spacer(minLength: 0) }
             }
             .font(.interface(.small))
             .padding(.leading, titleColumn)
             .padding(.trailing, ListRowMeasure.tileInset + ListRowMeasure.contentInset)
             .frame(minHeight: ListRowMeasure.oneLine)
+        }
+
+        private func refusal(_ dismiss: @escaping () -> Void) -> some View {
+            let button = Kit.Button(KitWords.dismiss, kind: .quiet, size: .row, action: dismiss).fixedSize().accessibilityIdentifier("\(identifier).dismiss")
+            return ViewThatFits(in: .horizontal) {
+                if mends == nil {
+                    HStack(spacing: ButtonSize.markGap) {
+                        said.fixedSize()
+                        Spacer(minLength: 0)
+                        button
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    said.fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .lastTextBaseline, spacing: ButtonSize.markGap) {
+                        if let mends { Text(mends).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
+                        Spacer(minLength: 0)
+                        button
+                    }
+                }
+                .padding(.vertical, ListRowMeasure.twoLineTop)
+            }
         }
 
         /// Its words, found by its identifier where nothing of it is pressed (a press's link carries it then).

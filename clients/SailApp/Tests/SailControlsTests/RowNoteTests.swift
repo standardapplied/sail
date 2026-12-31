@@ -23,4 +23,15 @@ import Testing
         let short = Kit.RowNote("Not sent.", level: 0, failed: true, action: "Try again", identifier: "short") {}
         #expect(Self.height(short, width: 200) == ListRowMeasure.oneLine)
     }
+
+    /// Why something did not take stands on one line with its Dismiss where both fit, and wraps over it where they do not; what to do
+    /// about it takes a line of its own, Dismiss at its end.
+    @Test func aRefusalKeepsItsWordsWholeOverItsDismiss() {
+        let short = Kit.RowNote(refused: "Not started.", level: 0, identifier: "short") {}
+        #expect(Self.height(short, width: 220) == ListRowMeasure.oneLine)
+        let long = Kit.RowNote(refused: "You have 4 sandboxes running, in ZFS pool and Docs for the release.", level: 0, identifier: "long") {}
+        #expect(Self.height(long, width: 220) > ListRowMeasure.twoLine)
+        let mended = Kit.RowNote(refused: "Not started.", remedy: "Stop one first.", level: 0, identifier: "mended") {}
+        #expect(Self.height(mended, width: 900) > ListRowMeasure.oneLine)
+    }
 }

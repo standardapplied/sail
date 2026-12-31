@@ -156,13 +156,21 @@ extension Kit {
     /// own flare (section 3.2), as a channel row's paused mark. Its words `ink` under the pointer with no fill, and its action shown,
     /// taking its room only then: what fits is decided at rest, so the action cuts the title and never takes the channel away.
     /// 4 over every sub-head but its section's first (``SectionMeasure/subHeadAbove``), which the list it stands in puts there.
+    /// How the group stands (`word`: `Stopped`) is said at its end in `small` `ink-3`, never cut, `# channel ›` giving way to it, then
+    /// the title; its action takes the word's place under the pointer, one in words (`button`: `Start`) a quiet button of a row's
+    /// size. Its right-click menu is `context`. `more`: what else it is (what it was made from), its tooltip alone while its words
+    /// stand whole, else after them.
     public struct SubHead: View {
         let mark: (glyph: SailDesign.StatusGlyph, said: String)?
         let lead: String?
         let title: String
+        let word: String?
+        let more: String?
         let action: RowAction?
+        let button: RowButton?
+        let context: (items: [MenuItem], choose: (String) -> Void)?
         @State private var over = false
-        @State private var leadFits = true
+        @State private var whole = true
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
 
@@ -171,18 +179,29 @@ extension Kit {
         }
 
         /// `lead` nil: no `# channel` and no `›`, the title alone. `mark`: the group's state, nil for none.
-        public init(mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, lead: String?, title: String, action: RowAction? = nil) {
+        public init(
+            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, lead: String?, title: String, word: String? = nil, more: String? = nil, action: RowAction? = nil,
+            button: RowButton? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil
+        ) {
             self.mark = mark
             self.lead = lead
             self.title = title
+            self.word = word
+            self.more = more
             self.action = action
+            self.button = button
+            self.context = context
+        }
+
+        private var words: String {
+            lead.map { "\($0) \(ShellWords.between) \(title)" } ?? title
         }
 
         public var body: some View {
             HStack(spacing: ListRowMeasure.glyphGap) {
                 HStack(spacing: ButtonSize.markGap) {
                     HStack(spacing: 0) {
-                        if let lead, leadFits {
+                        if let lead, whole {
                             Text("\(lead) \(ShellWords.between) ").foregroundStyle(Color(hovering ? look.text : look.textTertiary)).fixedSize()
                         }
                         Text(title).foregroundStyle(Color(hovering ? look.text : look.textSecondary)).truncationMode(.tail)
@@ -194,34 +213,52 @@ extension Kit {
                     }
                 }
                 Spacer(minLength: 0)
-                if let action, hovering {
-                    action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
-                }
+                if let word, !hovering || action == nil && button == nil { said(word) }
+                if hovering { offered.environment(\.kitShows, KitShows()).environment(\.kitInRow, true) }
             }
-            .background {
-                // Whether `# channel ›` and the title fit whole at rest: decided on the line's whole width, so the action shown
-                // under the pointer cuts the title and never takes the channel away.
-                if let lead {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: ButtonSize.markGap) {
-                            Text("\(lead) \(ShellWords.between) \(title)").font(.interface(.body)).fixedSize()
-                            if mark != nil { Color.clear.frame(width: SailDesign.StatusGlyph.side) }
-                        }
-                        .hidden()
-                        .onAppear { leadFits = true }
-                        Color.clear.onAppear { leadFits = false }
-                    }
-                    .accessibilityHidden(true)
-                }
-            }
+            .background { fit.accessibilityHidden(true) }
             .padding(.horizontal, ListRowMeasure.contentInset)
             .frame(height: ListRowMeasure.oneLine)
             .padding(.horizontal, ListRowMeasure.tileInset)
             .contentShape(Rectangle())
             .onHover { over = $0 }
-            .tip(lead.map { "\($0) \(ShellWords.between) \(title)" } ?? title)
+            .tip(whole ? more ?? words : [words, more].compactMap(\.self).joined(separator: "\n"))
+            .kitContextMenu(context?.items ?? []) { context?.choose($0) }
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(words)
+            .accessibilityValue([mark?.said, word].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
+        }
+
+        private func said(_ word: String) -> some View {
+            Text(word).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1).fixedSize()
+        }
+
+        @ViewBuilder private var offered: some View {
+            if let button {
+                Kit.Button(button.title, kind: .quiet, size: .row, busy: button.busy) { button.press() }.disabled(button.off).fixedSize()
+                    .accessibilityIdentifier(button.identifier)
+            } else if let action {
+                action.button { action.press("") }
+            }
+        }
+
+        /// Whether `# channel ›` and the title fit whole at rest, beside its state's glyph and its word: decided on the line's whole
+        /// width, so the action shown under the pointer cuts the title and never takes the channel away.
+        private var fit: some View {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ListRowMeasure.glyphGap) {
+                    HStack(spacing: ButtonSize.markGap) {
+                        Text(words).font(.interface(.body)).fixedSize()
+                        if mark != nil { Color.clear.frame(width: SailDesign.StatusGlyph.side) }
+                    }
+                    Spacer(minLength: 0)
+                    if let word { said(word) }
+                }
+                .hidden()
+                .onAppear { whole = true }
+                Color.clear.onAppear { whole = false }
+            }
         }
     }
 

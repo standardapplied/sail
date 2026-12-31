@@ -92,6 +92,13 @@ struct HeadPage: View {
                 line("Sub-head · short of room · # channel › dropped whole, then the thread cut") {
                     Kit.SubHead(lead: "# infra", title: "Postgres failover drill in every region", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
                 }
+                line("Sub-head · how its group stands, small ink-3 at its end, never cut; # channel › gives way to it first") {
+                    Kit.SubHead(mark: (.working, "Working"), lead: "# sail", title: "Billing service", word: "Kept")
+                    Kit.SubHead(lead: "# infra", title: "Postgres failover drill", word: "Kept · Stopped")
+                }
+                line("Sub-head hover · an action in words in its word's place, a quiet row button", shows: KitShows(hovered: true)) {
+                    Kit.SubHead(lead: "# sail", title: "Bump the SDK", word: "Stopped", button: Kit.RowButton("Start", identifier: "") {})
+                }
                 line("Sub-heads in a section · at the rows' edge, their rows one level in, 4 over each but the first") {
                     Kit.Section("This Mac", folded: .constant(false)) {
                         Kit.ListRow("sail", glyph: .mark(.line(.codex), said: "Codex"), accessory: .path("~/sail"))
