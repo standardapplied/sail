@@ -169,7 +169,7 @@ enum SettingsShots {
         print(url.path)
     }
 
-    private static func drawn(_ view: NSView) throws -> NSBitmapImageRep {
+    static func drawn(_ view: NSView) throws -> NSBitmapImageRep {
         let scale = 2.0, size = view.bounds.size
         guard let image = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(Double(size.width) * scale), pixelsHigh: Int(Double(size.height) * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

@@ -12,7 +12,7 @@ import SwiftUI
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
 /// Terminals with its Cloud computers, Terminals signed out, and Settings' Company, with its people, as an admin and as anyone else, its Agents and an
-/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); and Settings' own window (``SettingsShots``). The AppKit
+/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); Settings' own window (``SettingsShots``); and a channel's setup (``ChannelSetupShots``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -293,13 +293,31 @@ enum Shots {
 
     static func window(_ scene: Scene, look: Look, direction: LayoutDirection) async -> some View {
         let (shell, channels, terminals, _, _) = await models(scene, look: look)
-        let actions = NoActions()
         let pane = switch (scene.signedIn || scene.destination == .terminals, scene.destination) {
         case (false, _): "The welcome: the AppKit pane, hosted"
         case (true, .inbox): scene.empty ? "Nothing needs you: the AppKit empty state, hosted" : "The thread of the item open: the AppKit pane, hosted"
         case (true, .tasks): scene.empty ? "No tasks yet: the AppKit empty state, hosted" : ""
         case (true, _): "\(scene.destination.title): the AppKit pane, hosted"
         }
+        return framed(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), look: look, direction: direction) {
+            if scene.destination == .tasks {
+                ZStack {
+                    TasksBoard(model: tasks(scene))
+                    Pane(words: pane)
+                }
+            } else {
+                Pane(words: pane)
+            }
+        }
+        .frame(width: size.width, height: scene.tall ?? size.height)
+    }
+
+    /// The main window's shell with `main` on its card, under the band's controls.
+    static func framed(
+        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, inbox: InboxPanelModel, look: Look, direction: LayoutDirection,
+        @ViewBuilder main: () -> some View
+    ) -> some View {
+        let actions = NoActions()
         return VStack(spacing: 0) {
             HStack(spacing: Look.Space.m) {
                 Color.clear.frame(width: Look.Space.x3l * 2)
@@ -309,22 +327,12 @@ enum Shots {
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)
-            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox(scene), actions: actions, mono: mono) {
-                if scene.destination == .tasks {
-                    ZStack {
-                        TasksBoard(model: tasks(scene))
-                        Pane(words: pane)
-                    }
-                } else {
-                    Pane(words: pane)
-                }
-            }
+            ShellView(shell: shell, channels: channels, terminals: terminals, inbox: inbox, actions: actions, mono: mono, main: main)
         }
         .background(Color(look.chrome))
         .environment(\.look, look)
         .environment(\.layoutDirection, direction)
         .environment(\.drawsOffscreen, true)
-        .frame(width: size.width, height: scene.tall ?? size.height)
     }
 
     static func rail(look: Look) async -> some View {
@@ -364,6 +372,7 @@ enum Shots {
         try SkillShots.asks(into: folder)
         try await SkillShots.windowed(into: folder)
         try await SettingsShots.run(into: folder)
+        try await ChannelSetupShots.run(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 let url = folder.appending(path: "\(scene.name)-\(lookName).png")
