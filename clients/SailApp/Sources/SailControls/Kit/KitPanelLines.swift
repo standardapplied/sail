@@ -6,8 +6,9 @@ extension Kit {
     /// title column of a row of its `level`: `small` `ink-3`, in the danger's ink where something failed. One that acts is pressed
     /// on its words where it names no action of its own, else on its action after them (`Try again`), in `ink` with the link's
     /// underline. Its words are never cut: where they and the action do not fit on one line the words wrap, the action under them.
-    /// One that stands until it is let go (``init(refused:remedy:level:identifier:dismiss:)``) has Dismiss, a quiet button of a row's
-    /// size, at the end of its last line, which is what to do about it in `ink-2` where that is said.
+    /// One that stands until it is let go (``init(refused:remedy:level:identifier:dismiss:)``) says what to do about it under its words
+    /// in `ink-2` where that is said, each the note's whole width; Dismiss, a quiet button of a row's size, ends its one line, or
+    /// stands at the end of a line of its own under them.
     public struct RowNote: View {
         let words: String
         let level: Int
@@ -81,11 +82,8 @@ extension Kit {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     said.fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .lastTextBaseline, spacing: ButtonSize.markGap) {
-                        if let mends { Text(mends).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
-                        Spacer(minLength: 0)
-                        button
-                    }
+                    if let mends { Text(mends).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true) }
+                    button.frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.vertical, ListRowMeasure.twoLineTop)
             }

@@ -25,7 +25,7 @@ import Testing
     }
 
     /// Why something did not take stands on one line with its Dismiss where both fit, and wraps over it where they do not; what to do
-    /// about it takes a line of its own, Dismiss at its end.
+    /// about it takes the whole width under them, Dismiss on a line of its own.
     @Test func aRefusalKeepsItsWordsWholeOverItsDismiss() {
         let short = Kit.RowNote(refused: "Not started.", level: 0, identifier: "short") {}
         #expect(Self.height(short, width: 220) == ListRowMeasure.oneLine)
@@ -33,5 +33,7 @@ import Testing
         #expect(Self.height(long, width: 220) > ListRowMeasure.twoLine)
         let mended = Kit.RowNote(refused: "Not started.", remedy: "Stop one first.", level: 0, identifier: "mended") {}
         #expect(Self.height(mended, width: 900) > ListRowMeasure.oneLine)
+        let longer = Kit.RowNote(refused: "Not started.", remedy: "Stop one in its thread first.", level: 0, identifier: "longer") {}
+        #expect(Self.height(longer, width: 220) == Self.height(mended, width: 220), "what to do about it wrapped beside Dismiss")
     }
 }
