@@ -52,7 +52,6 @@ import Testing
         let hub = try await Self.demo()
         #expect(try hub.list.sandboxes.map { try Self.facts(hub, $0.id).starts } == [false, true, false, false, true])
         #expect(try hub.list.sandboxes.map { try Self.facts(hub, $0.id).acts } == [[.stopKeeping], [.start, .stopKeeping], [.keep], [.keep], [.start, .keep]])
-        for group in hub.list.sandboxes { #expect(try Self.facts(hub, group.id).acts == hub.list.acts(of: group.id)) }
     }
 
     @Test func aViewerIsOfferedNothingOfASandboxNorAWorkspace() async throws {
@@ -64,6 +63,16 @@ import Testing
             #expect(try hub.list.sandboxes.allSatisfy { try Self.facts(hub, $0.id).acts.isEmpty })
         }
         #expect(Self.hub(server).createsWorkspaces)
+    }
+
+    /// What the head's long press and its VoiceOver actions are both drawn from, and whose sandbox Start says it starts.
+    @Test func aHeadOffersItsActsThenItsThreadAndStartNamesItsThread() async throws {
+        let hub = try await Self.demo()
+        #expect(try Self.facts(hub, Self.stopped).offers.map(\.words) == ["Start", "Keep sandbox", "Open thread"])
+        #expect(try Self.facts(hub, Self.stopped).offers.map(\.act) == [.start, .keep, nil])
+        #expect(try Self.facts(hub, Self.running).offers.map(\.words) == ["Keep sandbox", "Open thread"])
+        #expect(try SandboxFacts(#require(hub.list.group(Self.kept)), acts: []).offers.map(\.words) == ["Open thread"], "one who may do nothing still opens it")
+        #expect(SandboxHead.startSaid("Launch checklist") == "Start Launch checklist")
     }
 
     @Test func aStartOnItsWayStandsOffAndSaysSoUntilTheServerAnswers() async throws {

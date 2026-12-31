@@ -133,9 +133,24 @@ struct SandboxFacts: Equatable {
         self.init(line: said.isEmpty ? nil : said.joined(separator: FoundationWords.between), acts: acts, busy: group.busy != nil)
     }
 
+    /// What the head's long press and its actions to VoiceOver offer: each act, then the thread.
+    var offers: [SandboxOffer] {
+        acts.map { SandboxOffer(words: CloudTerminalsWords.said($0), act: $0) } + [SandboxOffer(words: "Open thread", act: nil)]
+    }
+
     /// Start stands at the head's end, apart from its menu.
     var starts: Bool {
         acts.contains(.start)
+    }
+}
+
+/// One thing a sandbox's head offers: an act asked of it, or its thread opened.
+struct SandboxOffer: Equatable, Identifiable {
+    let words: String
+    let act: CloudTerminalsModel.Act?
+
+    var id: String {
+        words
     }
 }
 
@@ -160,6 +175,7 @@ struct SandboxHead: View {
             if facts.starts {
                 RowButton(CloudTerminalsWords.start) { ask(.start) }
                     .disabled(facts.busy)
+                    .accessibilityLabel(Self.startSaid(group.title))
                     .accessibilityIdentifier("sandbox-start-" + group.id)
             }
         }
@@ -170,15 +186,20 @@ struct SandboxHead: View {
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .background(Color(look.ground))
         .contentShape(Rectangle())
-        .contextMenu {
-            ForEach(facts.acts, id: \.self) { act in
-                Button(CloudTerminalsWords.said(act)) { ask(act) }.disabled(facts.busy)
-            }
-            Button(Self.openThread, action: openThread)
+        .contextMenu { offers }
+    }
+
+    /// What the long press offers, and VoiceOver as the head's actions.
+    @ViewBuilder private var offers: some View {
+        ForEach(facts.offers) { offer in
+            Button(offer.words) { if let act = offer.act { ask(act) } else { openThread() } }.disabled(facts.busy && offer.act != nil)
         }
     }
 
-    static let openThread = "Open thread"
+    /// What Start is to VoiceOver, apart from every other's: whose sandbox it starts.
+    static func startSaid(_ title: String) -> String {
+        CloudTerminalsWords.start + " " + title
+    }
 
     private var large: Bool {
         dynamicType.isAccessibilitySize
@@ -212,6 +233,7 @@ struct SandboxHead: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([group.said, facts.line].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
+        .accessibilityActions { offers }
         .accessibilityIdentifier("sandbox-" + group.id)
     }
 }
