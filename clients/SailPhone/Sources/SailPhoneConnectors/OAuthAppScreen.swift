@@ -5,6 +5,7 @@ import SailPhoneConfigure
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 

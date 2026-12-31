@@ -1,3 +1,4 @@
+import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneShell
@@ -6,7 +7,8 @@ import SailTouchLook
 import SailTouchTerminal
 import SwiftUI
 
-/// The Terminals destination: the person's Cloud terminals by the sandbox they run on. A row opens its terminal as a page of the
+/// The Terminals destination: every sandbox of the person's and the Cloud terminals on it. The plus starts a terminal in a sandbox that
+/// runs, or a workspace, for who may write. A row opens its terminal as a page of the
 /// Terminals tab's path on the shell, which draws it beside the list where the page is wide and over it where it is narrow; the
 /// list says which row is open and chooses another.
 struct TerminalsScreen: View {
@@ -18,13 +20,14 @@ struct TerminalsScreen: View {
     @State private var launched = false
 
     var body: some View {
-        TerminalList(hub: hub, picking: $picking, open: show)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { newButton } }
+        TerminalList(hub: hub, open: show, create: newWorkspace)
+            .toolbar { if hub.createsWorkspaces { ToolbarItem(placement: .topBarTrailing) { newButton } } }
             .background(Color(look.ground).ignoresSafeArea())
             .task(id: hub.list.rows.count + 100 * hub.list.computers.count) {
                 guard !launched, !hub.list.computers.isEmpty else { return }
                 launched = true
                 if launch.picker { picking = true }
+                if let act = launch.asks, let group = hub.list.sandboxes.first(where: { hub.list.acts(of: $0.id).contains(act) }) { hub.ask(act, of: group.id) }
                 if let wanted = launch.opened, let row = hub.list.rows.first(where: { $0.id == wanted || $0.session == wanted }) {
                     show(row.id)
                 }
@@ -52,13 +55,25 @@ struct TerminalsScreen: View {
         hub.startSession(in: thread) { id in shell?.show(.terminal(id), on: .terminals) }
     }
 
+    /// A new workspace's form, over the list; beside it, a fresh one where the page of the last one made still waits.
+    private func newWorkspace() {
+        hub.workspaces.choose()
+        shell?.show(.newWorkspace, on: .terminals)
+    }
+
+    /// The plus, drawn for who may write: a terminal, where a sandbox runs, or a workspace.
     private var newButton: some View {
-        Button { newTerminal() } label: {
+        Menu {
+            if hub.startsTerminals {
+                Button("New terminal") { newTerminal() }.accessibilityIdentifier("terminals-new-terminal")
+            }
+            Button(NewWorkspaceWords.newWorkspace) { newWorkspace() }.accessibilityIdentifier("terminals-new-workspace")
+        } label: {
             if hub.creating != nil { TouchBusyMark(instead: .plus, side: TouchIcon.barLine) } else { LineIconView(icon: .plus, size: TouchIcon.barLine) }
         }
         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
-        .disabled(hub.list.computers.isEmpty || hub.creating != nil)
-        .tip("New terminal")
+        .disabled(hub.creating != nil)
+        .tip("New")
         .accessibilityIdentifier("terminals-new")
     }
 
@@ -81,6 +96,10 @@ public struct TerminalsLaunch: Equatable, Sendable {
     public var opened: String?
     /// A terminal's screen opens with the keyboard up.
     public var keyboard: Bool
+    /// What is asked, as the list shows, of the first sandbox it is offered of.
+    public var asks: CloudTerminalsModel.Act?
+    /// What the New workspace form opens with.
+    public var workspace = NewWorkspaceLaunch()
 
     public init(picker: Bool = false, opened: String? = nil, keyboard: Bool = false) {
         self.picker = picker
@@ -89,11 +108,11 @@ public struct TerminalsLaunch: Equatable, Sendable {
     }
 }
 
-/// The list: its states, the rows by sandbox, a row's swipe, menu and rename.
+/// The list: its states, every sandbox with its rows under it, what a sandbox's ask was refused, a row's swipe, menu and rename.
 struct TerminalList: View {
     let hub: TerminalsHub
-    @Binding var picking: Bool
     let open: (String) -> Void
+    let create: () -> Void
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.listHasPageBeside) private var beside
@@ -111,8 +130,8 @@ struct TerminalList: View {
             case .signedOut, .loading: TerminalsLoading { arrived = true }
             case let .failed(why): FailedList(why: why) { model.refresh() }.transition(TouchLoader.arrival(arrived))
             case .listed:
-                if model.groups.isEmpty {
-                    EmptyList(canStart: !model.computers.isEmpty) { picking = true }.transition(TouchLoader.arrival(arrived))
+                if model.sandboxes.isEmpty {
+                    EmptyList(creates: hub.createsWorkspaces, unread: hub.standingUnread, create: create).transition(TouchLoader.arrival(arrived))
                 } else {
                     rows(model).transition(TouchLoader.arrival(arrived))
                 }
@@ -151,11 +170,26 @@ struct TerminalList: View {
 
     private func rows(_ model: CloudTerminalsModel) -> some View {
         List {
-            ForEach(model.groups) { group in
-                SandboxHead(group: group)
+            if let unread = hub.standingUnread {
+                StandingUnread(words: unread)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color(look.ground))
                     .listRowSeparator(.hidden)
+            }
+            ForEach(model.sandboxes) { group in
+                SandboxHead(group: group, facts: SandboxFacts(group, acts: model.acts(of: group.id)), ask: { hub.ask($0, of: group.id) }) {
+                    shell?.show(.thread(group.id), on: .terminals)
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color(look.ground))
+                .listRowSeparator(.hidden)
+                if let refusal = group.refusal {
+                    SandboxRefused(problem: refusal.problem) { model.dismissRefusal(thread: group.id) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color(look.ground))
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("sandbox-refused-" + group.id)
+                }
                 ForEach(group.rows) { row in
                     Button { open(row.id) } label: { TerminalRow(row: row) }
                         .buttonStyle(.row(rest: chosen(row) ? .chosen : .bare, id: "terminal-row-" + row.session))
@@ -178,7 +212,17 @@ struct TerminalList: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await model.refresh()?.value }
+        .haptic(.done, trigger: asks(model), when: WritesStanding.took)
+        .haptic(.refused, trigger: asks(model), when: WritesStanding.refused)
         .accessibilityIdentifier("terminals-list")
+    }
+
+    /// How what was asked of the sandboxes stands, by thread.
+    private func asks(_ model: CloudTerminalsModel) -> WritesStanding {
+        let groups = model.sandboxes
+        return WritesStanding(
+            busy: Set(groups.filter { $0.busy != nil }.map(\.id)), refused: Set(groups.filter { $0.refusal != nil }.map(\.id)), present: Set(groups.map(\.id))
+        )
     }
 
     /// Whether `row` is the terminal shown beside the list.
@@ -195,6 +239,38 @@ struct TerminalList: View {
         Task {
             if case let .unconfirmed(why) = await hub.close(row.id) { unclosed = why }
         }
+    }
+}
+
+/// Why nothing is offered of the sandboxes, over them: what the person may do could not be read.
+struct StandingUnread: View {
+    let words: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Text(words)
+            .sailText(.small)
+            .foregroundStyle(Color(look.textSecondary))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, ThreadRowMeasure.inset)
+            .padding(.vertical, Look.Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("terminals-standing")
+    }
+}
+
+/// Why what was asked of a sandbox did not take, under its head: the server's words with what to do, on the notices' well, and Dismiss.
+struct SandboxRefused: View {
+    let problem: FieldProblem
+    let dismiss: () -> Void
+
+    var body: some View {
+        TouchNotice(problem.said, tone: .refused, remedy: problem.remedy) {
+            Spacer(minLength: 0)
+            NoticeAction(AgentWords.dismiss, quiet: true, action: dismiss)
+        }
+        .padding(.horizontal, TouchCard.side)
+        .padding(.vertical, Look.Space.xs)
     }
 }
 

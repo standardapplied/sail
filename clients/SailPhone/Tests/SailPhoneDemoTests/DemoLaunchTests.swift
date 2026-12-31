@@ -125,6 +125,23 @@ struct DemoLaunchTests {
         #expect(launch.app.terminals == TerminalsLaunch(opened: "app-shell", keyboard: true))
         #expect(DemoLaunch(arguments: ["-fake", "-terminals-new", "-terminals-one"]).app.terminals == TerminalsLaunch(picker: true))
         #expect(DemoLaunch(arguments: ["-fake", "-terminals-one"]).terminals == .one)
+        let refused = DemoLaunch(arguments: ["-fake", "-terminals-asks", "stop-keeping", "-terminals-write", "refused"])
+        #expect(refused.app.terminals.asks == .stopKeeping && refused.terminalsWrite == .refused)
+    }
+
+    @Test func aNewWorkspacesFormIsLaunchedFilledPickingAndPressed() {
+        let launch = DemoLaunch(arguments: [
+            "-place", "workspace", "-workspace-title", "Billing", "-workspace-template", "data", "-workspace-host", "run_demo_1", "-workspace-pick", "host",
+            "-workspace-creates", "-workspace-leaves",
+        ])
+        #expect(launch.app.phone.place == .over(.terminals, .newWorkspace))
+        let form = launch.app.terminals.workspace
+        #expect(form.title == "Billing" && form.template == "data" && form.host == "run_demo_1" && form.picks == .host && form.creates && form.leaves)
+        #expect(DemoLaunch(arguments: []).app.terminals.workspace == NewWorkspaceLaunch())
+    }
+
+    @Test func theLaunchLeavesWhatThePersonMayDoUnread() {
+        #expect(DemoLaunch(arguments: ["-fake", "-fake-whoami", "unread"]).standingUnread && !DemoLaunch(arguments: ["-fake"]).standingUnread)
     }
 
     @Test func theLaunchNamesTheInboxsTabAndWhetherToOpen() {

@@ -212,7 +212,7 @@ public final class PhoneShellModel {
     // MARK: Going somewhere
 
     /// Goes to `destination`, which puts the drawer away: a place chosen is a place to look at. A tab's root shows that tab at its
-    /// root; a thread, a channel, a new thread or a terminal is the only page over its tab (a page pushed over another one is
+    /// root; a thread, a channel, a new thread, a new workspace or a terminal is the only page over its tab (a page pushed over another one is
     /// ``push(_:)``'s); Settings is presented. Nothing happens for a place that is not there (a channel the person is not in) or
     /// while signed out.
     public func select(_ destination: PhoneDestination) {
@@ -235,7 +235,7 @@ public final class PhoneShellModel {
         case .agentEdit, .newAgent: show(.home, over: [destination])
         case .knowledge: show(.home, over: [destination])
         case .unread, .recent: show(.home, over: [destination])
-        case .terminal: show(.terminals, over: [destination])
+        case .terminal, .newWorkspace: show(.terminals, over: [destination])
         case .settings, .account: break
         }
     }
@@ -459,7 +459,7 @@ extension PhoneDestination {
     var tab: PhoneTab {
         switch self {
         case .inbox: .inbox
-        case .terminals, .terminal: .terminals
+        case .terminals, .terminal, .newWorkspace: .terminals
         case .search(channel: nil): .search
         default: .home
         }

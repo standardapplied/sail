@@ -14,6 +14,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case subthread(String)
     /// One terminal session, by its row's id.
     case terminal(String)
+    /// A new workspace's form, pushed over Terminals: once made, it becomes the workspace's terminal in place
+    /// (``PhoneShellModel/replace(_:with:)``).
+    case newWorkspace
     /// Settings, presented over the app: its cards, from the person at the foot of the drawer and of the side column.
     case settings
     /// The Account page: Settings presented over the app with Account pushed in it.
@@ -96,6 +99,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         case .account: "Account"
         case .thread, .subthread: "Thread"
         case .terminal: "Terminal"
+        case .newWorkspace: "New workspace"
         case .newThread: "New thread"
         case .search: "Search"
         case .working: "Working"
@@ -125,7 +129,7 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         switch self {
         case .home: .home
         case .inbox: .inbox
-        case .terminals, .terminal: .terminals
+        case .terminals, .terminal, .newWorkspace: .terminals
         case .channel, .thread, .subthread: .hash
         case .settings, .account: .person
         case .newThread: .compose

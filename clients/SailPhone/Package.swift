@@ -285,6 +285,7 @@ let package = Package(
                 "SailPhoneChannels",
                 kit("SailPanels"),
                 "SailPhoneConfigure",
+                "SailPhoneTerminalsDemo",
                 "SailPhoneKnowledge", kit("SailAPI"), "SailPhoneSessionDemo",
                 "SailPhoneConnectors",
                 "SailPhoneAgents",

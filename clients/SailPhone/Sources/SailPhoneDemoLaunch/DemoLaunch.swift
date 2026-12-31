@@ -175,7 +175,13 @@ import SailTouchChat
 ///                                 version's page asks Roll back; -skill-replaces presses the check once Ada's change is told;
 ///                                 -skill-attach-to CHANNEL attaches it as it opens; -skill-deletes deletes it as it opens;
 ///                                 -skill-describes opens the line's sheet
+///     -fake-whoami unread         the server cannot say what the person may do: nothing is offered, and each page says why
 ///     -terminals-new              the picker for a new terminal is up
+///     -terminals-asks start|keep|stop-keeping   what is asked, as the list shows, of the first sandbox it is offered of
+///     -terminals-write ok|hangs|refused|starting|fails   how the demo server answers a start, a keep and a new workspace (``TerminalsScript/Write``)
+///     -place workspace            New workspace over Terminals; -workspace-title TEXT, -workspace-template SLUG (data) and
+///                                 -workspace-host ID (run_demo_1) fill it; -workspace-pick channel|template|host opens a pick;
+///                                 -workspace-creates presses Create, -workspace-leaves Back
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///     -terminals-reconnecting     every terminal's connection is lost and being made again
 ///     -place sandbox:THREAD       a thread's sandbox over it; files:THREAD its files over that; folder:THREAD/PATH a folder of them
@@ -293,7 +299,11 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-fake-agent-writes`: how the demo answers an agent's edit page.
     public var agentWrites = DemoAgentWrites.Mode.ok
     /// The state of the demo's Terminals list.
-    public var terminals = TerminalsScript.Mode.two
+    public var terminals = TerminalsScript.Mode.every
+    /// `-terminals-write`: how what is asked of a sandbox, and a new workspace, answers.
+    public var terminalsWrite = TerminalsScript.Write.ok
+    /// What the person may do cannot be read.
+    public var standingUnread = false
     /// `-artifacts`, `-artifact-bytes`: the demo's artifacts and how their bytes arrive.
     public var artifacts = DemoArtifacts.Mode.kinds
     public var artifactBytes = DemoArtifacts.Bytes.arrive
@@ -486,7 +496,16 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-connector-test": connectorTest = arguments.next().flatMap(DemoConnectors.Test.init(rawValue:)) ?? .ok
             case "-fake-oauth-apps": oauthApps = arguments.next() != "none"
             case "-fake-sign-in-end": signInEnd = arguments.next().flatMap(DemoSignInPresenter.End.init(rawValue:)) ?? .code
+            case "-fake-whoami": standingUnread = arguments.next() == "unread"
             case "-terminals-new": app.terminals.picker = true
+            case "-terminals-asks": app.terminals.asks = Self.sandboxActs[arguments.next() ?? ""]
+            case "-terminals-write": terminalsWrite = arguments.next().flatMap(TerminalsScript.Write.init(rawValue:)) ?? .ok
+            case "-workspace-title": app.terminals.workspace.title = arguments.next() ?? ""
+            case "-workspace-template": app.terminals.workspace.template = arguments.next()
+            case "-workspace-host": app.terminals.workspace.host = arguments.next()
+            case "-workspace-pick": app.terminals.workspace.picks = arguments.next().flatMap(NewWorkspacePick.init(rawValue:))
+            case "-workspace-creates": app.terminals.workspace.creates = true
+            case "-workspace-leaves": app.terminals.workspace.leaves = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             case "-terminals-reconnecting": terminalsLost = true
             case "-sandbox": sandbox = arguments.next().flatMap(DemoComputer.Mode.init(rawValue:)) ?? .running
@@ -608,6 +627,9 @@ public struct DemoLaunch: Equatable, Sendable {
     /// What `-refs-files` names, as the demo sandbox's state: running, stopped, starting, or someone else's.
     static let referenceFiles: [String: DemoComputer.Mode] = ["found": .running, "stopped": .stopped, "starting": .starting, "none": .other]
 
+    /// What `-terminals-asks` names.
+    static let sandboxActs: [String: CloudTerminalsModel.Act] = ["start": .start, "keep": .keep, "stop-keeping": .stopKeeping]
+
     static let searches = ["northwind renewal", "release notes", "Ada", "disk alerts", "pricing page"]
 
     /// The words `-rename-refused` saves.
@@ -625,6 +647,7 @@ public struct DemoLaunch: Equatable, Sendable {
         case "home": .destination(.home)
         case "inbox": .destination(.inbox)
         case "terminals": .destination(.terminals)
+        case "workspace": .over(.terminals, .newWorkspace)
         case "account": .destination(.account)
         case "settings": .destination(.settings)
         case "newthread": .newThread(inChannelNamed: nil)
@@ -806,7 +829,7 @@ public struct DemoLaunch: Equatable, Sendable {
     /// What the demo's server is scripted to say, each named by the launch arguments.
     @MainActor private var scripts: [any DemoScript] {
         var scripts: [any DemoScript] = [
-            HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns),
+            HomeScript(mode: home), DemoAgents(mode: agents), TerminalsScript(mode: terminals, write: terminalsWrite), SignInTickets(refuses: refusesSignIns),
             guided ?? GuidedSignInScript(), DemoArtifacts(mode: artifacts, bytes: artifactBytes), DemoSearch(mode: search),
         ]
         scripts.append(DemoSkills(save: skillSave, theirs: skillTheirs, deletes: skillDeleted, attached: skillAlready, deleteFails: skillDeleteFails))
@@ -825,6 +848,7 @@ public struct DemoLaunch: Equatable, Sendable {
         if refusesThreads { scripts.append(ThreadStartRefusals()) }
         if refusesRenames { scripts.append(ThreadRenameRefusals()) }
         if let passkeys { scripts.append(DemoPasskeysRead(passkeys)) }
+        if standingUnread { scripts.insert(UnreadStanding(), at: 0) }
         return scripts
     }
 
