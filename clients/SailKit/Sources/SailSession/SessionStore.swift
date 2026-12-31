@@ -146,6 +146,8 @@ public final class SessionStore {
         public static let knowledge = Self(rawValue: 16_777_216)
         /// What a channel a page shows is set up with, and the person's assignments of a template (``channelSetups``).
         public static let channelSetup = Self(rawValue: 33_554_432)
+        /// The company's sandbox templates, one of them made, changed, deleted or assigned (`foundations.changed` of kind `template`).
+        public static let templates = Self(rawValue: 67_108_864)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children, .running, .artifacts]
     }
 

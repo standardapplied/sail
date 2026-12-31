@@ -480,12 +480,12 @@ public struct Skill: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// What a `foundations.changed` tells (WIRE.md 4p, 4zr): that a routine, a skill, an agent's offer or a connector was made, changed or
-/// deleted, and which one, so a list of that kind is read again. Any other kind (a legacy integration's among them) is unknown, and
-/// reads nothing.
+/// What a `foundations.changed` tells (WIRE.md 4p, 4zr): that a routine, a skill, an agent's offer, a connector or a sandbox template was
+/// made, changed or deleted, and which one, so a list of that kind is read again. Any other kind (a legacy integration's among them)
+/// is unknown, and reads nothing.
 public struct FoundationChange: Codable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case routine, skill, agent, connector
+        case routine, skill, agent, connector, template
     }
 
     public let kind: Open<Kind>

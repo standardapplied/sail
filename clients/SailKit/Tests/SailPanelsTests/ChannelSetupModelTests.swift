@@ -250,6 +250,20 @@ import Testing
         #expect(rig.page.refusal == nil && rig.page.busy == nil)
     }
 
+    @Test func aPickNoLongerOfferedSaysSo() async throws {
+        let rig = Rig()
+        try await rig.shown()
+        rig.page.assign(template: "deleted")
+        #expect(rig.page.refusal?.ask == .assign("deleted") && rig.page.refusal?.problem.said == "That template can no longer be chosen.")
+        rig.page.attach(skill: "deleted")
+        #expect(rig.page.refusal?.ask == .attach("deleted") && rig.page.refusal?.problem.said == "That skill can no longer be attached.")
+        #expect(rig.page.busy == nil && rig.store.skillWrites.isEmpty && rig.store.templateAssigns.isEmpty, "nothing is sent")
+        rig.page.dismissRefusal()
+        rig.page.assign(template: "ops-box")
+        rig.page.attach(skill: Self.runbook)
+        #expect(rig.page.refusal == nil, "what the channel has already is no refusal")
+    }
+
     @Test func whatIsOfferedFollowsWhatThePersonMayDo() async throws {
         let rig = Rig()
         try await rig.shown()

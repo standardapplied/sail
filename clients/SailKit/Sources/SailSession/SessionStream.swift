@@ -368,6 +368,7 @@ extension SessionStore {
             case .known(.skill): .skills
             case .known(.agent): .agents
             case .known(.connector): .connectors
+            case .known(.template): .templates
             case .unknown: []
             }
         // The person's own sign-in of a harness came or went (WIRE.md 4u, K2b): the agents' list a screen shows says it per caller,

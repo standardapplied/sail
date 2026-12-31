@@ -48,8 +48,8 @@ public struct TemplateAssign: Equatable, Sendable {
 
 extension SessionStore {
     /// A page shows what `channel` is set up with: it is read with the company's templates, and again while one shows as the stream
-    /// says its Environment or the company's agents, skills or connectors changed, no closer than ``agentsFloor``; each page holds it
-    /// until it gives back the token this returns (``hideChannelSetup(_:token:)``). Nothing, and no token, unless the store ``asks``;
+    /// says its Environment or the company's agents, skills, connectors or templates changed, no closer than ``agentsFloor``; each page
+    /// holds it until it gives back the token this returns (``hideChannelSetup(_:token:)``). Nothing, and no token, unless the store ``asks``;
     /// a second page reads nothing twice.
     @discardableResult
     public func showChannelSetup(_ channel: String) -> Int? {
@@ -82,8 +82,8 @@ extension SessionStore {
         readChannelSetup(channel)
     }
 
-    /// Pull to refresh, or a list of templates opened, whose changes the stream does not tell: `channel`'s setup and the templates
-    /// are read again, and this returns once none of them is being read, or the page went. The floor bounds how often a pull reads.
+    /// Pull to refresh, or a list of templates opened, which offers what the server has now: `channel`'s setup and the templates are
+    /// read again, and this returns once none of them is being read, or the page went. The floor bounds how often a pull reads.
     public func refreshChannelSetup(_ channel: String) async {
         guard asks else { return }
         await pulled(until: { [self] in channelSetups[channel]?.reads.reading != true }) { _ in readChannelSetupAgain(channel) }
@@ -146,12 +146,12 @@ extension SessionStore {
         }
     }
 
-    /// The stream told `change`, which touched `changed`: a setup shown is read again where its own channel's Environment changed
-    /// (an assignment of a template tells no more), or where an agent, a skill or a connector did, which does not say whose.
+    /// The stream told `change`, which touched `changed`: a setup shown is read again where its own channel's Environment changed, or
+    /// where an agent, a skill, a connector or a template did, which does not say whose.
     func channelSetupsTold(_ change: Change, _ changed: Changed) {
         if change.type == "environment.changed" {
             if let channel = change.channelID { readChannelSetup(channel) }
-        } else if !changed.isDisjoint(with: [.routines, .skills, .connectors]) {
+        } else if !changed.isDisjoint(with: [.routines, .skills, .connectors, .templates]) {
             for channel in channelSetups.keys.sorted() { readChannelSetup(channel) }
         }
     }

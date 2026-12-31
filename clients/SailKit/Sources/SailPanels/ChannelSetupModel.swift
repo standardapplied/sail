@@ -10,7 +10,7 @@ public enum ChannelSetupAsk: Equatable, Sendable {
     case assign(String)
 }
 
-/// A write of a channel's Setup that did not take: which, and the server's words with what to do where it says.
+/// A write of a channel's Setup that did not take: which, and why, in the server's words with what to do where it says.
 public struct ChannelSetupRefusal: Equatable, Sendable {
     public let ask: ChannelSetupAsk
     public let problem: FieldProblem
@@ -94,8 +94,8 @@ public final class ChannelSetupModel {
         store.readChannelSetupAgain(channel)
     }
 
-    /// A pull to refresh, or a list of choices opened: the setup, the templates and the company's skills are read again, whose changes
-    /// the stream may not tell.
+    /// A pull to refresh, or a list of choices opened: the setup, the templates and the company's skills are read again as the
+    /// server has them now.
     public func refresh() async {
         async let setup: Void = store.refreshChannelSetup(channel)
         async let skills: Void = store.refreshFoundations()
@@ -104,9 +104,9 @@ public final class ChannelSetupModel {
 
     // MARK: Writes
 
-    /// Attaches company skill `id`, one of ``ChannelSetupPage/skillChoices``.
+    /// Attaches company skill `id`, one of ``ChannelSetupPage/skillChoices``; one picked from a list opened before it went says so.
     public func attach(skill id: String) {
-        guard page.skillChoices.contains(where: { $0.id == id }) else { return }
+        guard page.skillChoices.contains(where: { $0.id == id }) else { return notOffered(.attach(id)) }
         ask(.attach(id))
     }
 
@@ -116,15 +116,22 @@ public final class ChannelSetupModel {
         ask(.detach(id))
     }
 
-    /// Assigns template `slug`, one of ``ChannelSetupPage/templateChoices`` that is not chosen already.
+    /// Assigns template `slug`, one of ``ChannelSetupPage/templateChoices`` that is not chosen already; one picked from a
+    /// list opened before it went says so.
     public func assign(template slug: String) {
-        guard page.templateChoices.contains(where: { $0.id == slug && !$0.chosen }) else { return }
+        guard page.templateChoices.contains(where: { $0.id == slug && !$0.chosen }) else { return notOffered(.assign(slug)) }
         ask(.assign(slug))
     }
 
     /// Lets go of what is said of a write that did not take.
     public func dismissRefusal() {
         refusal = nil
+    }
+
+    /// `ask` picked, which the page offers no longer: said, unless the channel holds it already or another write is on its way.
+    private func notOffered(_ ask: ChannelSetupAsk) {
+        guard underWay == nil, asked == nil, !isDone(ask) else { return }
+        refusal = ChannelSetupRefusal(ask: ask, problem: ChannelSetupWords.notOffered(ask))
     }
 
     private func ask(_ ask: ChannelSetupAsk) {

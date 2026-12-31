@@ -102,6 +102,7 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         let recorded = try #require(try Goldens.object("wire/stream-foundations-changed.json")["data"] as? [String: Any])
         let object = try JSONSerialization.data(withJSONObject: try #require(recorded["object"]))
         #expect(try SailJSON.decode(FoundationChange.self, from: object, route: "foundations.changed") == FoundationChange(kind: .known(.skill), id: "00000000-0000-7000-8000-000000000057"))
+        #expect(try decode(#"{"kind":"template","id":"backend"}"#) == FoundationChange(kind: .known(.template), id: "backend"))
         #expect(try decode(#"{"kind":"agent","id":"claude-code"}"#) == FoundationChange(kind: .known(.agent), id: "claude-code"))
         #expect(try decode(#"{"kind":"portal","id":"p1"}"#).kind == .unknown("portal"))
     }

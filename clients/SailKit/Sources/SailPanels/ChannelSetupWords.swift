@@ -30,6 +30,14 @@ public enum ChannelSetupWords {
         }
     }
 
+    /// A pick of what is offered no longer, deleted or taken from the person since its list opened.
+    static func notOffered(_ ask: ChannelSetupAsk) -> FieldProblem {
+        switch ask {
+        case .assign: FieldProblem("That template can no longer be chosen.", remedy: "Choose another one.")
+        case .attach, .detach: FieldProblem("That skill can no longer be attached.", remedy: "Choose another one.")
+        }
+    }
+
     /// The server's refusal of a write, in its words, with what to do where it says.
     static func refusal(_ error: SailError) -> FieldProblem {
         FieldProblem(ChatWords.refusal(error) ?? error.description, of: error)
