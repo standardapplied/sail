@@ -6,9 +6,10 @@ import SwiftUI
 /// A field of a card: its label over what is typed, a secret one's typing hidden (a key, a client secret: write-only, so one already
 /// set shows only that it is, as its prompt), and the server's refusal of it under it in the error ink.
 public struct FormField: View {
-    /// What is typed: an identifier or an address as it stands; a name a person reads, one line with a sentence's capital.
+    /// What is typed: an identifier or an address as it stands; a name a person reads, one line with a sentence's capital; or
+    /// sentences, which wrap.
     public enum Typing: Sendable {
-        case exact, name
+        case exact, name, prose
     }
 
     let label: String
@@ -52,7 +53,7 @@ public struct FormField: View {
             }
             .foregroundStyle(Color(look.text))
             .autocorrectionDisabled()
-            .textInputAutocapitalization(typing == .name ? .sentences : .never)
+            .textInputAutocapitalization(typing == .exact ? .never : .sentences)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
             if let refusal { TouchProblem(refusal.said, remedy: refusal.remedy) }

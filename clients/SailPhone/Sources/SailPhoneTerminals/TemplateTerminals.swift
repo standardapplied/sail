@@ -95,6 +95,13 @@ extension TerminalsHub {
         }
     }
 
+    /// The sessions on their way were let go: whoever waits on a template's is told, so its button is offered again.
+    func letGoTemplateWaits() {
+        let waits = templateWaits.values
+        (templateWaits, templatePresses) = ([:], [])
+        for wait in waits { wait.refused(Self.letGoWhileAway) }
+    }
+
     private func templateRefused(_ id: String, _ why: String) {
         entries[id] = .failed(why)
         templatePresses.remove(id)
@@ -107,6 +114,7 @@ extension TerminalsHub {
     }
 
     static let signedOut = "Sign in again to open this terminal."
+    static let letGoWhileAway = "The terminal was not opened while Sail was away. Try again."
 }
 
 /// Who waits on a template's terminal asked for.

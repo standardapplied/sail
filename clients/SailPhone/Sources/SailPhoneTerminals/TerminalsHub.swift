@@ -445,6 +445,7 @@ public final class TerminalsHub {
         for opening in openings.values { opening.task.cancel() }
         openings = [:]
         for (id, state) in entries where state == .connecting { entries[id] = nil }
+        letGoTemplateWaits()
         list.heldChanged()
     }
 

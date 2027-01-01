@@ -111,6 +111,19 @@ import Testing
         #expect(other.links.templates == ["ios"], "the second was never asked")
     }
 
+    @Test func letGoWhileOnItsWayTheAskerIsToldSoItsButtonComesBack() async throws {
+        let rig = Rig()
+        rig.links.gated = true
+        rig.open()
+        try #require(await Wait.until { rig.links.waits == 1 })
+        rig.hub.memoryIsShort()
+        #expect(rig.refused.isEmpty, "a warning lets go of no session on its way")
+        rig.hub.endAll()
+        #expect(rig.refused.count == 1 && rig.shown.isEmpty)
+        rig.links.answer(0, nil)
+        #expect(await Wait.until { rig.link?.calls == ["detach"] })
+    }
+
     @Test func signingOutEndsItAndForgetsItsName() async throws {
         let rig = try await Self.opened()
         rig.hub.endAll()

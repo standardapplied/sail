@@ -148,14 +148,14 @@ private struct TemplateFormPage: View {
         }
         TouchCardGroup(ruleInset: TouchCard.lead) {
             FormField(
-                label: NamedTemplateWords.name, text: text(\.name), prompt: NamedTemplateWords.template, typing: .name, refusal: typed.problems[.name],
+                label: NamedTemplateWords.name, text: text(\.name), prompt: NamedTemplateWords.namePrompt, typing: .name, refusal: typed.problems[.name],
                 id: "template-form-name"
             )
             if typed.isNew {
-                FormField(label: NamedTemplateWords.slug, text: text(\.slug), prompt: "backend", mono: true, refusal: typed.problems[.slug], id: "template-form-slug")
+                FormField(label: NamedTemplateWords.slug, text: text(\.slug), prompt: NamedTemplateWords.slugPrompt, mono: true, refusal: typed.problems[.slug], id: "template-form-slug")
             }
             FormField(
-                label: NamedTemplateWords.description, text: text(\.description), prompt: "", typing: .name, refusal: typed.problems[.description],
+                label: NamedTemplateWords.description, text: text(\.description), prompt: "", typing: .prose, refusal: typed.problems[.description],
                 id: "template-form-description"
             )
         }
@@ -175,7 +175,7 @@ private struct TemplateFormPage: View {
 
     @ViewBuilder private func repositories(_ typed: TemplateForm) -> some View {
         TouchCardHead(EnvironmentWords.repositories).padding(.horizontal, TouchCard.side)
-        ForEach(Array(typed.fields.repos.enumerated()), id: \.offset) { row, repo in
+        ForEach(Array(typed.fields.repos.indices), id: \.self) { row in
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 FormField(
                     label: NamedTemplateWords.repository,
@@ -189,7 +189,7 @@ private struct TemplateFormPage: View {
                 )
             }
             .onPage(top: row == 0 ? 0 : Look.Space.s)
-            if typed.fields.repos.count > 1 || !repo.url.isEmpty {
+            if typed.fields.repos.count > 1 {
                 RowButton(NamedTemplateWords.removeRepository) { form?.fields.removeRepo(row) }
                     .padding(.horizontal, TouchCard.side)
                     .padding(.top, Look.Space.s)

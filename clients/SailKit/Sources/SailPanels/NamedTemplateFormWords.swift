@@ -9,6 +9,7 @@ public extension NamedTemplateWords {
     static let theTemplate = "the template"
     static let opening = "Opening"
 
+    static let namePrompt = "Backend Services", slugPrompt = "backend"
     static let repository = "Repository", repositoryPrompt = "github.com/acme/app", folder = "Folder"
     static let addRepository = "Add repository", removeRepository = "Remove repository"
     static let size = "Size", cores = "Cores", memory = "Memory (GB)", disk = "Disk (GB)"

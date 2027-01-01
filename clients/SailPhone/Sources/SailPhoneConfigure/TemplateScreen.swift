@@ -179,7 +179,8 @@ struct TemplateScreen: View {
     @ViewBuilder private func button(_ offer: TemplateOffer, page: TemplatePage) -> some View {
         let said = TemplateOffers.words(offer, buildsAgain: page.buildsAgain)
         let busy = offer == .continueEditing ? held.opening : model.busy.map { TemplateOffers.asks(offer, $0) } == true
-        let saying = offer == .continueEditing ? NamedTemplateWords.opening : model.busy.map(NamedTemplateWords.underWay)
+        // Only the button that asked keeps room for its busy words.
+        let saying = busy ? offer == .continueEditing ? NamedTemplateWords.opening : model.busy.map(NamedTemplateWords.underWay) : nil
         RowButton(said, busy: busy, saying: saying) { press(offer) }
             .disabled(model.busy != nil || held.opening)
             .accessibilityIdentifier("template-" + "\(offer)")
