@@ -5,6 +5,7 @@ import SailPhoneAgents
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -20,11 +21,21 @@ struct EnvironmentScreen: View {
     let name: String?
     /// The skeleton of the first read showed, so what takes its place fades in.
     @State private var arrived = false
+    /// This page's hold of the company's templates, which the way to the channel's is read from.
+    @State private var templates: ConfigureHolds
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+
+    init(session: PhoneSession, channel: String, name: String?) {
+        self.session = session
+        self.channel = channel
+        self.name = name
+        _templates = State(initialValue: ConfigureHolds(store: session.store, kinds: [], templates: true))
+    }
 
     var body: some View {
-        Watching(session, [.environment, .connection, .threads]) { store in
-            content(EnvironmentPageModel(Self.facts(store, channel: channel)))
+        Watching(session, [.environment, .connection, .threads, .templates]) { store in
+            content(EnvironmentPageModel(Self.facts(store, channel: channel)), template: Self.template(store, channel: channel))
         }
         .background(Color(look.ground).ignoresSafeArea())
         .navigationTitle(FoundationWords.environment)
@@ -41,8 +52,12 @@ struct EnvironmentScreen: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .refreshable { await session.store.refresh(environment: channel) }
-        .onAppear { session.store.open(environment: channel) }
+        .onAppear {
+            session.store.open(environment: channel)
+            templates.appear(following: session)
+        }
         .onDisappear {
+            templates.disappear()
             if session.store.environment?.channel == channel { session.store.closeEnvironment() }
         }
         .accessibilityIdentifier("environment-page")
@@ -65,7 +80,12 @@ struct EnvironmentScreen: View {
         return facts
     }
 
-    private func content(_ page: EnvironmentPageModel) -> some View {
+    /// The slug of the template the channel uses, as the templates held say it; nil while none says.
+    static func template(_ store: SessionStore, channel: String) -> String? {
+        store.namedTemplates.list.value?.first { $0.channels.contains(channel) }?.slug
+    }
+
+    private func content(_ page: EnvironmentPageModel, template: String?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 switch page.state {
@@ -77,6 +97,12 @@ struct EnvironmentScreen: View {
                     ConfigureLack(title: EnvironmentWords.notSetUp, words: EnvironmentWords.notSetUpBody).transition(TouchLoader.arrival(arrived))
                 case .shown:
                     Group { shown(page) }.transition(TouchLoader.arrival(arrived))
+                }
+                if page.state != .reading, let template {
+                    RowButton(NamedTemplateWords.openTemplate) { shell?.push(.configure(.template(template))) }
+                        .padding(.horizontal, ConfigureMeasure.inset)
+                        .padding(.top, Look.Space.l)
+                        .accessibilityIdentifier("environment-template")
                 }
                 if page.state != .reading {
                     Text(FoundationWords.changeOnMac)

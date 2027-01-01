@@ -31,6 +31,13 @@ public final class DemoTerminalLinks: TerminalLinks {
         return (answer.session, try shell(fullScreen: false))
     }
 
+    public func template(
+        _ slug: String, me _: String, reach: Reach, pressed _: @escaping @MainActor @Sendable () -> Bool
+    ) async throws(SailError) -> (session: String, link: any SessionLink) {
+        let answer = try await reach.client.send(try .namedTemplateTerminalTicket(slug))
+        return (answer.session, try shell(fullScreen: false))
+    }
+
     public func computers(running _: Set<String>) -> Set<String> {
         []
     }

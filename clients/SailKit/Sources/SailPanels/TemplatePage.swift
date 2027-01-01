@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 import SailSession
 
 /// What a named template's page is drawn from, all of it held: the template, whether it is gone or could not be read, the people
@@ -69,6 +70,8 @@ public struct TemplatePage: Equatable, Sendable {
     /// Where it stands, "Current", "Building", "Being edited", and what is said of that, a line each.
     public let standing: String?
     public let lines: [String]
+    /// The glyph a channel's Environment says the same standing with.
+    public let glyph: StatusGlyph?
     /// Why the last verb of an edit did not finish.
     public let failure: [String]
     /// The groups of a build running or failed.
@@ -90,7 +93,7 @@ public struct TemplatePage: Equatable, Sendable {
         standingUnread = facts.standing.unreadSaid
         guard let template = facts.template else {
             state = facts.gone ? .gone : facts.failed.map { .failed($0.description, mayTryAgain: $0.mayTryAgain) } ?? .reading
-            (name, description, isDefault, usedBy, standing, version, note, refreshNote, size) = (nil, nil, false, nil, nil, nil, nil, nil, nil)
+            (name, description, isDefault, usedBy, standing, version, note, refreshNote, size, glyph) = (nil, nil, false, nil, nil, nil, nil, nil, nil, nil)
             (lines, failure, build, repositories, sizeNotes, offers, buildsAgain) = ([], [], [], [], [], [], false)
             return
         }
@@ -109,6 +112,7 @@ public struct TemplatePage: Equatable, Sendable {
             + (template.computer.map { $0.keptCount > 0 ? [EnvironmentWords.kept(count: $0.keptCount, others: false)] : [] } ?? [])
         var facing = EnvironmentFacts()
         (facing.me, facing.names, facing.now, facing.timeZone) = (facts.me, facts.names, facts.now, facts.timeZone)
+        glyph = stands.map { EnvironmentPageModel.head($0, built: nil, facts: facing).glyph }
         version = EnvironmentPageModel.version(stands, facts: facing)
         note = stands?.note.flatMap { $0.isEmpty ? nil : $0 }
         offers = TemplateOffer.of(template, facts: facts)

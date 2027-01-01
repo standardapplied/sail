@@ -27,6 +27,12 @@ public protocol TerminalLinks: AnyObject {
     /// A new session signing the person in to `harness` (WIRE.md 4u), in thread `thread`'s sandbox where it names one, else in one
     /// the server finds or makes for it; opened (not yet started), and the name the server gave it.
     func signIn(to harness: String, thread: String?, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink)
+    /// The terminal into named template `slug`'s edit, `me`'s (WIRE.md 4zzb): the editor's own shell there that no client holds, else
+    /// a new one, as the server chooses; not yet started. `pressed` answers, at each later ticket, whether the person pressed for one
+    /// since it was last asked.
+    func template(
+        _ slug: String, me: String, reach: Reach, pressed: @escaping @MainActor @Sendable () -> Bool
+    ) async throws(SailError) -> (session: String, link: any SessionLink)
     /// Which threads' sandboxes run now, as the list read them: a connection waiting for a stopped one asks again when it runs. Answers
     /// the threads whose sandbox newly runs while no connection waited for it, whose sessions then connect at once.
     func computers(running: Set<String>) -> Set<String>
@@ -70,6 +76,17 @@ public final class LiveTerminalLinks: TerminalLinks {
         }
     }
 
+    public func template(
+        _ slug: String, me: String, reach: Reach, pressed: @escaping @MainActor @Sendable () -> Bool
+    ) async throws(SailError) -> (session: String, link: any SessionLink) {
+        let answer = try await reach.client.send(try .namedTemplateTerminalTicket(slug))
+        let tickets = NamedTemplateTickets(
+            slug: slug, handle: reach.handle, me: me, first: answer.terminal, pressed: pressed,
+            current: { [current] in current().map { (handle: $0.handle, client: $0.client) } }
+        )
+        return (answer.session, try Self.session(answer, door: .runner(tickets)))
+    }
+
     public func computers(running: Set<String>) -> Set<String> {
         var woken: Set<String> = []
         for (thread, watch) in watches {
@@ -88,14 +105,19 @@ public final class LiveTerminalLinks: TerminalLinks {
             thread: thread, handle: reach.handle, first: answer.terminal, files: false, watch: watch,
             current: { [current] in current().map { (handle: $0.handle, client: $0.client) } }
         )
-        let screen = try Self.screen()
+        return try Self.session(answer, door: .runner(tickets))
+    }
+
+    /// The session `answer` is a ticket to, attached or opened as it says, reached through `door`.
+    private static func session(_ answer: ThreadTerminalTicket, door: Door) throws(SailError) -> any SessionLink {
+        let screen = try screen()
         switch answer.start {
         case .attach:
-            return TerminalSession(attach: answer.session, write: true, door: .runner(tickets), screen: screen)
+            return TerminalSession(attach: answer.session, write: true, door: door, screen: screen)
         case .open:
-            let size = TerminalSize(columns: Int32(Self.firstSize.columns), rows: Int32(Self.firstSize.rows))
+            let size = TerminalSize(columns: Int32(firstSize.columns), rows: Int32(firstSize.rows))
             let create = Place.workspace(project: answer.place.project, name: answer.place.workspace).sessionCreate(session: answer.session, size: size)
-            return TerminalSession(open: create, door: .runner(tickets), screen: screen)
+            return TerminalSession(open: create, door: door, screen: screen)
         }
     }
 

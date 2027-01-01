@@ -1,6 +1,7 @@
 import SailPanels
 import SailPhoneAgents
 import SailPhoneSession
+import Foundation
 import SailPhoneShell
 import SwiftUI
 
@@ -14,6 +15,8 @@ public struct ConfigureLaunch: Equatable, Sendable {
     public var skill = SkillLaunch()
     /// What a channel's Setup opens with.
     public var setup = ChannelSetupLaunch()
+    /// What the templates' pages open with.
+    public var templates = TemplatesLaunch()
 
     public init(finding: String? = nil, pausesAll: Bool = false) {
         self.finding = finding
@@ -26,15 +29,21 @@ public struct ConfigureLaunch: Equatable, Sendable {
 public enum ConfigurePhone {
     @MainActor
     public static func install(
-        into destinations: inout LiveScreens.Destinations, standing: @escaping @MainActor () -> AgentsStanding, launch: ConfigureLaunch = ConfigureLaunch()
+        into destinations: inout LiveScreens.Destinations, standing: @escaping @MainActor () -> AgentsStanding,
+        server: @escaping @MainActor () -> URL? = { nil }, terminals: TemplateTerminals = .none, launch: ConfigureLaunch = ConfigureLaunch()
     ) {
         let drafts = SkillDrafts()
+        let templates = TemplatePages(standing: standing, address: { server()?.host() ?? "" }, terminals: terminals)
         destinations.configure = { place, context in
             switch place {
             case .home: AnyView(ConfigureScreen(session: context.session, standing: standing, pausesAll: launch.pausesAll))
             case .compute: AnyView(FoundationScreen(session: context.session, page: .compute, standing: standing))
             case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? "", adds: SkillWriting.makes(standing())))
             case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors, standing: standing))
+            case .templates: AnyView(TemplatesScreen(session: context.session, pages: templates, launch: launch.templates))
+            case let .template(slug): AnyView(TemplateScreen(session: context.session, slug: slug, pages: templates, launch: launch.templates))
+            case .newTemplate: AnyView(NewTemplateScreen(session: context.session, pages: templates, launch: launch.templates))
+            case let .templateChange(slug): AnyView(TemplateChangeScreen(session: context.session, slug: slug, pages: templates, launch: launch.templates))
             case let .skill(id): AnyView(SkillScreen(session: context.session, page: .open(id), standing: standing, drafts: drafts, launch: launch.skill))
             case let .newSkill(scope): AnyView(SkillScreen(session: context.session, page: .new(scope), standing: standing, drafts: drafts, launch: launch.skill))
             case let .skillText(key): SkillAdds.text(key, drafts: drafts, context: context, standing: standing)

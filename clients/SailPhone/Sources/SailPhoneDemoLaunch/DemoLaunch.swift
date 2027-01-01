@@ -129,6 +129,18 @@ import SailTouchChat
 ///                                 over its page
 ///     -fake-foundations full|empty|failed|loading   the demo's machines, skills and connectors: a company's worth, none, refused,
 ///                                 never answered (default full)
+///     -place configure:templates   Templates over Configure; configure:template:SLUG a template's page over it (backend, data, web,
+///                                 ml, ios, legacy, ``DemoTemplates``); configure:template-new the new template's form;
+///                                 configure:template-change:SLUG its change
+///     -fake-templates full|empty|failed|loading|member   the company's templates: one of each state, none, refused, never answered,
+///                                 or one of each to a person who may change none
+///     -templates-write ok|hangs|refused|stale   how a write of a template answers; stale, the first change of one finds it changed
+///     -template-fill, -template-submit   the form shown is filled, and sent; -template-repos N with N repositories;
+///                                 -template-custom with Custom's size; -template-leave Back once filled;
+///                                 -template-delete SLUG the list deletes it as it shows;
+///                                 -template-press build|build-leave|edit|continue|save|discard|delete|takeover   its page
+///                                 presses that as it shows;
+///                                 -template-scrolled the page or form starts at its end
 ///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
 ///     -place setup                the first channel's Channel setup over its page
@@ -317,6 +329,9 @@ public struct DemoLaunch: Equatable, Sendable {
     /// `-fake-setup`, `-setup-write`: what a channel is set up with, and how its writes answer.
     public var setup = DemoChannelSetup.Mode.full
     public var setupWrite = DemoChannelSetup.Write.ok
+    /// `-fake-templates`, `-templates-write`: the company's templates, and how their writes answer.
+    public var templates = DemoTemplates.Mode.full
+    public var templatesWrite = DemoTemplates.Write.ok
     /// `-fake-personal-skills none`: the person has no skills of their own.
     public var personalSkills = true
     /// `-skill-save`, `-skill-theirs`: how a skill's save answers, and whether Ada changes one while its page is open.
@@ -461,6 +476,16 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-personal-skills": personalSkills = arguments.next() != "none"
             case "-fake-setup": setup = arguments.next().flatMap(DemoChannelSetup.Mode.init(rawValue:)) ?? .full
             case "-setup-write": setupWrite = arguments.next().flatMap(DemoChannelSetup.Write.init(rawValue:)) ?? .ok
+            case "-fake-templates": templates = arguments.next().flatMap(DemoTemplates.Mode.init(rawValue:)) ?? .full
+            case "-templates-write": templatesWrite = arguments.next().flatMap(DemoTemplates.Write.init(rawValue:)) ?? .ok
+            case "-template-fill": app.configure.templates.fills = true
+            case "-template-submit": app.configure.templates.submits = true
+            case "-template-repos": app.configure.templates.repositories = arguments.next().flatMap(Int.init) ?? 1
+            case "-template-custom": app.configure.templates.custom = true
+            case "-template-leave": app.configure.templates.leaves = true
+            case "-template-delete": app.configure.templates.deletes = arguments.next()
+            case "-template-press": app.configure.templates.presses = arguments.next()
+            case "-template-scrolled": app.configure.templates.scrolled = true
             case "-setup-pick": app.configure.setup.picks = arguments.next()
             case "-setup-assign": app.configure.setup.assigns = arguments.next()
             case "-setup-scrolled": app.configure.setup.scrolled = true
@@ -765,9 +790,24 @@ public struct DemoLaunch: Equatable, Sendable {
         let skill = ":skill:"
         if page.hasPrefix(skill) { return .over(.configure(.skills), .configure(.skill(String(page.dropFirst(skill.count))))) }
         if let place = connectorPlace(page) { return place }
+        if let place = templatePlace(page) { return place }
         let pages: [String: ConfigurePlace] = ["": .home, ":compute": .compute, ":skills": .skills, ":connectors": .connectors]
         guard let place = pages[page] else { return nil }
         return place == .home ? .destination(.configure(.home)) : .over(.configure(.home), .configure(place))
+    }
+
+    /// `configure:templates`, `configure:template:SLUG`, `configure:template-new`, `configure:template-change:SLUG`: each over
+    /// Configure, and over Templates where it is a page of it.
+    private static func templatePlace(_ page: String) -> PhoneLaunch.Place? {
+        let parts = page.split(separator: ":").map(String.init)
+        let home = PhoneDestination.configure(.home), list = PhoneDestination.configure(.templates)
+        switch (parts.first, parts.count) {
+        case ("templates", 1): return .over(home, list)
+        case ("template-new", 1): return .pages(home, [list, .configure(.newTemplate)])
+        case ("template", 2): return .pages(home, [list, .configure(.template(parts[1]))])
+        case ("template-change", 2): return .pages(home, [list, .configure(.template(parts[1])), .configure(.templateChange(parts[1]))])
+        default: return nil
+        }
     }
 
     /// `configure:new-skill[:personal]`, `configure:skill-text:ID`, `configure:skill-history:ID`, `configure:skill-version:ID:N`.
@@ -839,6 +879,7 @@ public struct DemoLaunch: Equatable, Sendable {
         scripts.append(DemoKnowledge(mode: knowledge, save: knowledgeSave, history: knowledgeHistory, reading: knowledgeReading, moreFails: knowledgeMoreFails))
         scripts.insert(DemoAgentWrites(mode: agentWrites), at: 0)
         scripts.insert(DemoChannelSetup(mode: setup, write: setupWrite), at: 0)
+        scripts.insert(DemoTemplates(mode: templates, write: templatesWrite), at: 0)
         if refuses { scripts.append(InboxRefusals()) }
         if hangsInbox { scripts.append(InboxHangs()) }
         if let newChannel { scripts.append(NewChannelScript(newChannel)) }

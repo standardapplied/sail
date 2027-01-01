@@ -92,7 +92,10 @@ public struct PhoneComposition {
             into: &destinations, standing: { [weak app] in Self.standing(app) }, refreshStanding: { [weak app] in await app?.flow.refresh() },
             server: { [weak app] in app?.flow.standing?.controlPlane.url }, launch: launch.agents
         )
-        ConfigurePhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, launch: launch.configure)
+        ConfigurePhone.install(
+            into: &destinations, standing: { [weak app] in Self.standing(app) }, server: { [weak app] in app?.flow.standing?.controlPlane.url },
+            terminals: Self.templateTerminals(terminals), launch: launch.configure
+        )
         ConnectorsPhone.install(into: &destinations, standing: { [weak app] in Self.standing(app) }, presenter: signInPresenter, launch: launch.connectors)
         let kept = KeptHub(reach: { [weak app] () -> SailClient? in app?.flow.client() }, shell: app.shell)
         SandboxPhone.install(into: &destinations, terminals: Self.terminals(terminals, shell: app.shell), files: files, kept: kept, launch: launch.sandbox)
@@ -122,6 +125,18 @@ extension PhoneComposition {
         ThreadFilesReach { (thread: String, words: String, limit: Int) async throws(SailError) -> ThreadDocuments in
             try await hub.documents(thread: thread, matching: words, limit: limit)
         }
+    }
+
+    /// What a template's page asks of the person's terminals: the terminal into its edit, which the hub holds.
+    static func templateTerminals(_ hub: TerminalsHub) -> TemplateTerminals {
+        TemplateTerminals(
+            open: { [weak hub] slug, name, me, shown, refused in
+                guard let hub else { return refused(nil) }
+                hub.openTemplate(slug, named: name, me: me, shown: shown, refused: refused)
+            },
+            row: { TerminalsHub.templateRow($0) },
+            close: { [weak hub] slug in hub?.closeTemplate(slug) }
+        )
     }
 
     /// What a thread's sandbox's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one

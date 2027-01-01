@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailPanels
 
 /// The words of a channel's template where it is built and edited: its card's actions and banners, its edit session and its sheets,
 /// each once.
@@ -99,7 +100,7 @@ package enum TemplateWords {
     }
 
     package static func theirsNow(_ name: String, since clock: String) -> String {
-        "\(name) is editing the template since \(clock). What you changed stays in it, for \(name) to save or discard."
+        EnvironmentWords.editing(name, you: false, since: clock) + " What you changed stays in it, for \(name) to save or discard."
     }
 
     /// What became of an edit that ended while its session stood, by no verb of this person's: saved from elsewhere as a new
@@ -114,7 +115,7 @@ package enum TemplateWords {
     package static let saveTitle = "Save template", note = "Note", notePlaceholder = "What changed"
     package static let noteRule = "1 to 200 characters, with at least one letter or digit."
     package static let discardTitle = "Discard your changes?", discardChanges = "Discard changes"
-    package static let takeOverTitle = "Take over the template?"
+    package static let takeOverTitle = NamedTemplateWords.takeOverAsk
 
     package static func saves(keeping version: String?) -> String {
         "Saves your changes as a new version. New threads start from it; threads that have a sandbox keep " + (version ?? "the version they started from") + "."
@@ -136,7 +137,7 @@ package enum TemplateWords {
     }
 
     package static func takesOver(_ name: String, since clock: String) -> String {
-        "\(name) is editing it since \(clock). Taking over ends their session; what they changed stays in the template, for you to save or discard."
+        NamedTemplateWords.takesOver(name, since: clock)
     }
 
     /// A refused or unanswered ask as it is said: the server's sentence, then what to do where it says.

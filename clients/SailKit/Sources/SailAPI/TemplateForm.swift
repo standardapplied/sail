@@ -127,9 +127,10 @@ public struct TemplateForm: Equatable, Sendable {
         fields.refused = [words]
     }
 
-    /// Start Over: theirs, as read again, in place of the edits.
+    /// Start Over: theirs, as read again, in place of the edits. Nothing while a send is on its way, whose outcome the form is
+    /// there to take.
     public mutating func startOver() {
-        guard let theirs else { return }
+        guard let theirs, !underWay else { return }
         self = Self(theirs)
     }
 

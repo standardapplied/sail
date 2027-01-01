@@ -229,6 +229,11 @@ public enum KnowledgePlace: Hashable, Sendable {
 /// A page of Configure: its first, or one it opens.
 public enum ConfigurePlace: Hashable, Sendable {
     case home, compute, skills, connectors
+    /// The company's templates; one template's page, by its slug; a new template's form, over the list; its change, over its page.
+    case templates
+    case template(String)
+    case newTemplate
+    case templateChange(String)
     /// One skill's page, by its id.
     case skill(String)
     /// A new skill's page: the company's, or the person's own.
@@ -257,6 +262,10 @@ public enum ConfigurePlace: Hashable, Sendable {
         case .compute: "Compute"
         case .skills: "Skills"
         case .connectors: "Connectors"
+        case .templates: "Templates"
+        case .template: "Template"
+        case .newTemplate: "New template"
+        case .templateChange: "Change"
         case .skill: "Skill"
         case .newSkill: "New skill"
         case .skillText: "Skill"
@@ -276,6 +285,7 @@ public enum ConfigurePlace: Hashable, Sendable {
         switch self {
         case .home: .configure
         case .compute: .computer
+        case .templates, .template, .newTemplate, .templateChange: .environment
         case .skills, .skill: .skill
         case .newSkill, .skillText, .skillHistory, .skillVersion: .skill
         case .connectors: .connector

@@ -63,9 +63,9 @@ import Testing
     @Test func anEditSaysWhoEditsItAndSince() throws {
         let ada = "fde_00000000000000000000000000000003"
         let page = EnvironmentPageModel(try facts(try told("stream-environment-changed-editing"), names: [ada: "Ada"]))
-        #expect(page.head == EnvironmentPageModel.Head(title: "Being edited", detail: "Ada is editing the template since 09:00.", glyph: .waiting))
+        #expect(page.head == EnvironmentPageModel.Head(title: "Being edited", detail: "Ada has been editing this template since 09:00.", glyph: .waiting))
         let mine = EnvironmentPageModel(try facts(try told("stream-environment-changed-editing"), me: ada))
-        #expect(mine.head?.detail == "You are editing the template since 09:00.")
+        #expect(mine.head?.detail == "You have been editing this template since 09:00.")
     }
 
     @Test func aChannelWithNoEnvironmentSaysSoAndAReadSaysWhereItStands() throws {

@@ -130,7 +130,7 @@ public struct BusyLabel: View {
     let busyWords: String
 
     /// The gap between the spinner and its words.
-    public static let spinnerGap = Look.Space.xs
+    public static let spinnerGap = TouchBusyLine.gap
 
     public init(_ words: String, busy: Bool, saying busyWords: String? = nil) {
         self.words = words

@@ -66,7 +66,7 @@ public enum ConnectorsPhone {
                 return AnyView(RunnerScreen(session: session, id: id, standing: standing, launch: launch))
             case .enroll:
                 return AnyView(RunnerEnrollScreen(session: session, standing: standing, launch: launch))
-            case .home, .compute, .skills, .connectors, .skill, .newSkill, .skillText, .skillHistory, .skillVersion:
+            case .home, .compute, .skills, .connectors, .templates, .template, .newTemplate, .templateChange, .skill, .newSkill, .skillText, .skillHistory, .skillVersion:
                 return configure(place, context)
             }
         }

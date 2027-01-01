@@ -6,9 +6,10 @@ import SwiftUI
 /// A field of a card: its label over what is typed, a secret one's typing hidden (a key, a client secret: write-only, so one already
 /// set shows only that it is, as its prompt), and the server's refusal of it under it in the error ink.
 public struct FormField: View {
-    /// What is typed: an identifier or an address as it stands; a name a person reads, one line with a sentence's capital.
+    /// What is typed: an identifier or an address as it stands; a name a person reads, one line with a sentence's capital; or
+    /// sentences, which wrap.
     public enum Typing: Sendable {
-        case exact, name
+        case exact, name, prose
     }
 
     let label: String
@@ -19,12 +20,16 @@ public struct FormField: View {
     let mono: Bool
     let refusal: FieldProblem?
     let id: String
+    /// What the field takes, said under it.
+    let help: String?
     @Environment(\.look) private var look
+    @Environment(\.isEnabled) private var isEnabled
     /// A name's line, as tall empty (its prompt's line stands taller than what is typed) as filled, so the card keeps its height.
     @ScaledMetric(relativeTo: .body) private var line = Look.Size.touchGlyphBox
 
     public init(
-        label: String, text: Binding<String>, prompt: String, typing: Typing = .exact, secret: Bool = false, mono: Bool = false, refusal: FieldProblem? = nil, id: String
+        label: String, text: Binding<String>, prompt: String, typing: Typing = .exact, secret: Bool = false, mono: Bool = false, refusal: FieldProblem? = nil, id: String,
+        help: String? = nil
     ) {
         self.label = label
         _text = text
@@ -34,6 +39,7 @@ public struct FormField: View {
         self.mono = mono
         self.refusal = refusal
         self.id = id
+        self.help = help
     }
 
     public var body: some View {
@@ -51,14 +57,16 @@ public struct FormField: View {
                 }
             }
             .foregroundStyle(Color(look.text))
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(typing == .name ? .sentences : .never)
+            .autocorrectionDisabled(typing != .prose)
+            .textInputAutocapitalization(typing == .exact ? .never : .sentences)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
+            if let help { Text(help).sailText(.small).foregroundStyle(Color(look.textTertiary)).fixedSize(horizontal: false, vertical: true) }
             if let refusal { TouchProblem(refusal.said, remedy: refusal.remedy) }
         }
         .padding(.horizontal, TouchCard.lead)
         .padding(.vertical, Look.Space.m)
+        .opacity(isEnabled ? 1 : Look.dim)
         .frame(maxWidth: .infinity, minHeight: TouchCard.row, alignment: .leading)
     }
 }
