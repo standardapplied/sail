@@ -803,6 +803,8 @@ struct Step: Decodable {
         /// Values of the answer given anew, any JSON, by their path as `texts`' (`may.template`): a key is added where its
         /// object holds none.
         var values: [String: JSONValue]?
+        /// The whole body, in place of the example's: for an answer no example of the wire records, as the server shapes it.
+        var body: JSONValue?
         /// Lists of the answer, by their path, that hold their first item so many times over, before `fields`, `texts` and
         /// `values` give each its own: a page of two threads from a recorded page of one.
         var repeats: [String: Int]?

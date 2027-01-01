@@ -6,6 +6,7 @@ import SailLook
 import SailPanels
 import SailSession
 import SailShell
+import Synchronization
 
 /// Settings ▸ Templates in Settings' window, never ordered in, over the shots' control plane, drawn by AppKit at 2x in both looks
 /// through what the person would do: the list, none at all and unread; the new form as it opens, filled, refused and with its create
@@ -19,6 +20,8 @@ enum TemplateShots {
         case rowRefused = "row-refused"
         case ready = "page-ready", notBuilt = "page-not-built", building = "page-building", mine = "page-editing-mine", theirs = "page-editing-theirs", stale = "page-stale"
         case refused = "page-refused", change, member = "page-member", gone = "page-gone"
+        case terminal = "page-terminal", ended = "page-ended"
+        case saveSheet = "sheet-save", deleteSheet = "sheet-delete", discardSheet = "sheet-discard", takeOverSheet = "sheet-take-over"
 
         var admin: Bool {
             self != .member
@@ -29,10 +32,10 @@ enum TemplateShots {
             case .list, .empty, .unread, .rowRefused: nil
             case .new, .newFilled, .newRefused, .newBusy: .new
             case .ready, .refused, .change, .member: .row("backend")
-            case .notBuilt: .row("mobile")
+            case .notBuilt, .deleteSheet: .row("mobile")
             case .building: .row("data")
-            case .mine: .row("web")
-            case .theirs: .row("infra")
+            case .mine, .terminal, .ended, .saveSheet, .discardSheet: .row("web")
+            case .theirs, .takeOverSheet: .row("infra")
             case .stale: .row("docs")
             case .gone: .row("retired")
             }
@@ -73,11 +76,11 @@ enum TemplateShots {
         ]
     }
 
-    static func templates(admin: Bool) -> [[String: Any]] {
+    static func templates(admin: Bool, webEditor: String? = nil) -> [[String: Any]] {
         [
             template("company", "Standard", admin: admin, standing: standing("ready"), isDefault: true, description: "What a sandbox is made from where nothing else is chosen."),
             template("backend", "Backend Services", admin: admin, standing: standing("ready"), channels: ["c1", "c2"], description: "Shared Java and Postgres engineering environment."),
-            template("web", "Web", admin: admin, standing: standing("ready", editing: me), channels: ["c1"]),
+            template("web", "Web", admin: admin, standing: standing("ready", editing: webEditor ?? me), channels: ["c1"]),
             template("infra", "Infrastructure", admin: admin, standing: standing("ready", editing: "p2")),
             template("data", "Data pipelines", admin: admin, standing: standing("building", version: nil, extra: ["build": build])),
             template("docs", "Docs", admin: admin, standing: standing("ready", stale: true)),
@@ -85,9 +88,20 @@ enum TemplateShots {
         ]
     }
 
+    /// Who has taken web's edit over, once the stand that shows it has them do so.
+    final class TakenOver: Sendable {
+        private let by = Mutex<String?>(nil)
+
+        var editor: String? {
+            get { by.withLock { $0 } }
+            set { by.withLock { $0 = newValue } }
+        }
+    }
+
     /// Answers the Templates reads and what each stand asks; everything else as Configure's control plane does.
     struct Desk: Transport {
         let stand: Stand
+        let taken = TakenOver()
         private let rest = ConfigureDesk()
 
         init(_ stand: Stand) {
@@ -98,7 +112,8 @@ enum TemplateShots {
             let route = String(request.route.prefix { $0 != "?" })
             if route.hasPrefix("GET /v1/templates") {
                 let (listed, admin) = await MainActor.run { (stand == .empty, stand.admin) }
-                let all = await MainActor.run { listed ? [] : TemplateShots.templates(admin: admin).map { Box($0) } }.map(\.object)
+                let editor = taken.editor
+                let all = await MainActor.run { listed ? [] : TemplateShots.templates(admin: admin, webEditor: editor).map { Box($0) } }.map(\.object)
                 if stand == .unread { return try answer(503, ["error": ["code": "unavailable", "message": "The server is restarting. Try again in a minute.", "field_errors": [] as [Any]]]) }
                 if route == "GET /v1/templates" { return try answer(200, ["templates": all]) }
                 let slug = String(route.dropFirst("GET /v1/templates/".count))
@@ -108,6 +123,12 @@ enum TemplateShots {
                 return try answer(200, one)
             }
             switch route {
+            case "POST /v1/templates/web/terminal:ticket":
+                await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
+                return try await rest.send(request)
+            case "PUT /v1/templates/web":
+                taken.editor = "p2"
+                return try answer(200, await MainActor.run { Box(TemplateShots.templates(admin: true, webEditor: "p2")[2]) }.object)
             case "POST /v1/templates":
                 if stand == .newBusy { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }
                 return try answer(409, ["error": [
@@ -182,10 +203,24 @@ enum TemplateShots {
         }
         // The custom size's fields stand under the form's foot at the standard height.
         if stand == .newFilled { window.setContentSize(NSSize(width: SettingsWindow.standard.width, height: 900)) }
+        try templates.drawsTerminals(reaching: SailClient(transport: desk, token: "shots"), fonts: fonts)
         try await act(stand, templates, settings)
-        try await SettingsShots.write(window, under: nil, look: look, to: url)
+        let sheet = try asked(templates, settings, look: look)
+        try await SettingsShots.write(window, under: sheet, look: look, to: url)
+        templates.saveSheet?.withdraw()
+        settings.question?.withdraw()
         templates.list?.form = nil
         store.stop()
+    }
+
+    /// The sheet a stand has up, as it draws it.
+    private static func asked(_ templates: ConfigureTemplates, _ settings: SettingsWindow, look: Look) throws -> NSImage? {
+        guard let sheet = templates.saveSheet ?? settings.question, let content = sheet.window.contentView else { return nil }
+        sheet.window.appearance = NSAppearance(named: look.isDark ? .darkAqua : .aqua)
+        content.layoutSubtreeIfNeeded()
+        let image = NSImage(size: content.bounds.size)
+        image.addRepresentation(try SettingsShots.drawn(content))
+        return image
     }
 
     private static func act(_ stand: Stand, _ templates: ConfigureTemplates, _ settings: SettingsWindow) async throws {
@@ -213,6 +248,18 @@ enum TemplateShots {
         case .change:
             settings.model.go(to: ConfigurePlace(.templates, open: .edit("backend")))
             await ConfigureShots.until { templates.page?.form != nil }
+        case .terminal:
+            templates.perform(.continueEditing)
+            // The terminal's loader stands once its wait is long enough to say.
+            try await Task.sleep(for: .seconds(Look.Timing.skeletonDelay + Look.Timing.panel))
+        case .ended:
+            templates.perform(.continueEditing)
+            templates.page?.makeDefault()
+            await ConfigureShots.until { templates.visit == nil }
+        case .saveSheet: templates.perform(.save)
+        case .deleteSheet: templates.perform(.delete)
+        case .discardSheet: templates.perform(.discard)
+        case .takeOverSheet: templates.perform(.takeOver)
         case .list, .empty, .unread, .new, .ready, .notBuilt, .building, .mine, .theirs, .stale, .member, .gone:
             return
         }

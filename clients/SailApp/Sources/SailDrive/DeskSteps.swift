@@ -91,7 +91,8 @@ actor GoldenDesk: Transport {
             exchange = try exchange.altered(at: path.split(separator: ".").map { Int($0).map { $0 as any JSONPathStep } ?? String($0) }, to: value.plain)
         }
         let headers = answer.seq.map { exchange.headers.merging(["seq": String($0)]) { $1 } } ?? exchange.headers
-        answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: exchange.body)
+        let body = try answer.body.map { try JSONSerialization.data(withJSONObject: $0.plain) } ?? exchange.body
+        answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: body)
     }
 
     /// What `object` holds at `path`, its keys and its lists' places joined by dots; nil where it holds nothing there.
