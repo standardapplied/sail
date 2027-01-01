@@ -52,7 +52,7 @@ public enum EnvironmentWords {
 
     /// Who is editing the template, `you` or by name, and since when.
     public static func editing(_ name: String, you: Bool, since clock: String) -> String {
-        you ? "You are editing the template since \(clock)." : "\(name) is editing the template since \(clock)."
+        you ? "You have been editing this template since \(clock)." : "\(name) has been editing this template since \(clock)."
     }
 
     public static func onlyEditor(_ name: String) -> String {

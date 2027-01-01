@@ -294,6 +294,18 @@ public final class PhoneShellModel {
         setPath(pages, of: holder)
     }
 
+    /// Takes `destination` off whichever tab holds it on top, the tab shown first: a page done with goes back though the person
+    /// moved to another tab meanwhile. Whether it went.
+    @discardableResult
+    public func removeFromTop(_ destination: PhoneDestination) -> Bool {
+        let tabs = [tab] + PhoneTab.allCases.filter { $0 != tab }
+        guard let holder = tabs.first(where: { path(of: $0).last == destination }) else { return false }
+        var pages = path(of: holder)
+        pages.removeLast()
+        setPath(pages, of: holder)
+        return path(of: holder) == pages
+    }
+
     /// Whether any tab's path holds `destination`: a page drawn again (the width changed) is still in it; one gone back from is not.
     public func holds(_ destination: PhoneDestination) -> Bool {
         PhoneTab.allCases.contains { path(of: $0).contains(destination) }

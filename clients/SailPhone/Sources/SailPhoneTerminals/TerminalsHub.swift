@@ -62,6 +62,8 @@ public final class TerminalsHub {
     @ObservationIgnored var templates: [String: TemplateTerminal] = [:]
     @ObservationIgnored var templateWaits: [String: TemplateWait] = [:]
     @ObservationIgnored var templatePresses: Set<String> = []
+    /// The rows whose session on its way the person pressed for.
+    @ObservationIgnored var pressedOpenings: Set<String> = []
     /// The New workspace page open now, if any.
     @ObservationIgnored let workspaces = NewWorkspaceOpenings()
     @ObservationIgnored let links: any TerminalLinks
@@ -331,7 +333,7 @@ public final class TerminalsHub {
 
     /// What a terminal's header says: a sign-in's name, its row's title, else a shell.
     public func title(of id: String) -> String {
-        templates[id]?.name ?? signInRows[id].map { SignInWords.terminal($0.named) } ?? list.row(id)?.title ?? "Shell"
+        templateTitle(id) ?? signInRows[id].map { SignInWords.terminal($0.named) } ?? list.row(id)?.title ?? "Shell"
     }
 
     /// `link` read for its events as long as it is held: each is `heard`, so the phase is kept for the screen to read.
@@ -445,11 +447,13 @@ public final class TerminalsHub {
         for opening in openings.values { opening.task.cancel() }
         openings = [:]
         for (id, state) in entries where state == .connecting { entries[id] = nil }
-        letGoTemplateWaits()
+        letGoTemplateWaits(saying: Self.letGoWhileAway)
         list.heldChanged()
     }
 
     func endAll() {
+        // Signed out, there is nothing to say to whoever waited.
+        letGoTemplateWaits(saying: nil)
         releaseAll()
         selected = nil
         creating = nil
@@ -463,8 +467,7 @@ public final class TerminalsHub {
         signInAsks = [:]
         signInGeneration += 1
         templates = [:]
-        templateWaits = [:]
-        templatePresses = []
+        pressedOpenings = []
         letGoOfHold()
     }
 

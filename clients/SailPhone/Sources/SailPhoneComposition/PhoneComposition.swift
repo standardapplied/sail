@@ -129,7 +129,14 @@ extension PhoneComposition {
 
     /// What a template's page asks of the person's terminals: the terminal into its edit, which the hub holds.
     static func templateTerminals(_ hub: TerminalsHub) -> TemplateTerminals {
-        TemplateTerminals { [weak hub] slug, name, me, shown, refused in hub?.openTemplate(slug, named: name, me: me, shown: shown, refused: refused) }
+        TemplateTerminals(
+            open: { [weak hub] slug, name, me, shown, refused in
+                guard let hub else { return refused(nil) }
+                hub.openTemplate(slug, named: name, me: me, shown: shown, refused: refused)
+            },
+            row: { TerminalsHub.templateRow($0) },
+            close: { [weak hub] slug in hub?.closeTemplate(slug) }
+        )
     }
 
     /// What a thread's sandbox's page asks of the person's terminals: the hub's list of the thread's, its newest opened (a new one

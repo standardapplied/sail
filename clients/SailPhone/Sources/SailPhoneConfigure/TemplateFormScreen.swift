@@ -10,25 +10,31 @@ import SwiftUI
 /// New template, pushed over the list from its plus: the form ``TemplatesListModel`` holds. Made, the page becomes the template's.
 struct NewTemplateScreen: View {
     let session: PhoneSession
+    let pages: TemplatePages
     let launch: TemplatesLaunch
-    private let standing: @MainActor () -> AgentsStanding
-    @State private var held: TemplatesListHold
+    @State private var held: TemplatesListHold?
+    @Environment(\.look) private var look
 
     init(session: PhoneSession, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
         self.session = session
+        self.pages = pages
         self.launch = launch
-        standing = pages.standing
-        _held = State(initialValue: pages.list(for: session))
     }
 
     var body: some View {
-        let model = held.model
-        TemplateFormPage(
-            hold: held.hold, title: NamedTemplateWords.newTemplate, detail: nil, launch: launch,
-            form: Binding(get: { model.form }, set: { model.form = $0 }), submit: { model.create() }, startOver: {}, ready: model.mayCreate,
-            begin: { model.beginCreating() }
-        )
-        .onChange(of: standing()) { _, _ in model.heard() }
+        ZStack {
+            Color(look.ground).ignoresSafeArea()
+            if let held {
+                let model = held.model
+                TemplateFormPage(
+                    hold: held.hold, title: NamedTemplateWords.newTemplate, detail: nil, launch: launch,
+                    form: Binding(get: { model.form }, set: { model.form = $0 }), submit: held.create, startOver: {}, ready: model.mayCreate,
+                    begin: { model.beginCreating() }
+                )
+                .onChange(of: pages.standing()) { _, _ in model.heard() }
+            }
+        }
+        .onAppear { if held?.hold.closed != false { held = pages.list(for: session) } }
     }
 }
 
@@ -36,26 +42,32 @@ struct NewTemplateScreen: View {
 struct TemplateChangeScreen: View {
     let session: PhoneSession
     let slug: String
+    let pages: TemplatePages
     let launch: TemplatesLaunch
-    private let standing: @MainActor () -> AgentsStanding
-    @State private var held: TemplatePageHold
+    @State private var held: TemplatePageHold?
+    @Environment(\.look) private var look
 
     init(session: PhoneSession, slug: String, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
         self.session = session
         self.slug = slug
+        self.pages = pages
         self.launch = launch
-        standing = pages.standing
-        _held = State(initialValue: pages.page(slug, for: session))
     }
 
     var body: some View {
-        let model = held.model
-        TemplateFormPage(
-            hold: held.hold, title: NamedTemplateWords.change, detail: model.page.name, launch: launch,
-            form: Binding(get: { model.form }, set: { model.form = $0 }), submit: { model.submit() }, startOver: { model.startOver() },
-            ready: model.page.offers.contains(.change), begin: { model.beginChanging() }
-        )
-        .onChange(of: standing()) { _, _ in model.heard() }
+        ZStack {
+            Color(look.ground).ignoresSafeArea()
+            if let held {
+                let model = held.model
+                TemplateFormPage(
+                    hold: held.hold, title: NamedTemplateWords.change, detail: model.page.name, launch: launch,
+                    form: Binding(get: { model.form }, set: { model.form = $0 }), submit: { model.submit() }, startOver: { model.startOver() },
+                    ready: model.page.offers.contains(.change), begin: { model.beginChanging() }
+                )
+                .onChange(of: pages.standing()) { _, _ in model.heard() }
+            }
+        }
+        .onAppear { if held?.hold.closed != false { held = pages.page(slug, for: session) } }
     }
 }
 
@@ -73,7 +85,6 @@ private struct TemplateFormPage: View {
     /// The form may be begun: what it needs is read.
     let ready: Bool
     let begin: () -> Void
-    @State private var picksSize = false
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
@@ -112,7 +123,7 @@ private struct TemplateFormPage: View {
         } message: { leaving in
             Text(leaving.said)
         }
-        .sheet(isPresented: $picksSize) { sizes }
+        .sheet(isPresented: $hold.picksSize) { sizes }
         .haptic(.refused, trigger: refused) { old, new in !old && new }
         .onAppear {
             hold.appear(in: shell)
@@ -142,7 +153,10 @@ private struct TemplateFormPage: View {
     @ViewBuilder private func fields(_ typed: TemplateForm) -> some View {
         if typed.theirs != nil {
             TouchNotice(NamedTemplateWords.changedSince) {
-                NoticeAction(NamedTemplateWords.startOver) { startOver() }.accessibilityIdentifier("template-form-start-over")
+                NoticeAction(NamedTemplateWords.startOver) { startOver() }
+                    .disabled(typed.underWay)
+                    .opacity(typed.underWay ? Look.dim : 1)
+                    .accessibilityIdentifier("template-form-start-over")
             }
             .onPage()
         }
@@ -152,7 +166,10 @@ private struct TemplateFormPage: View {
                 id: "template-form-name"
             )
             if typed.isNew {
-                FormField(label: NamedTemplateWords.slug, text: text(\.slug), prompt: NamedTemplateWords.slugPrompt, mono: true, refusal: typed.problems[.slug], id: "template-form-slug")
+                FormField(
+                    label: NamedTemplateWords.slug, text: text(\.slug), prompt: NamedTemplateWords.slugPrompt, mono: true, refusal: typed.problems[.slug], id: "template-form-slug",
+                    help: NamedTemplateWords.slugHelp
+                )
             }
             FormField(
                 label: NamedTemplateWords.description, text: text(\.description), prompt: "", typing: .prose, refusal: typed.problems[.description],
@@ -161,7 +178,6 @@ private struct TemplateFormPage: View {
         }
         .onPage()
         .disabled(typed.underWay)
-        if typed.isNew { PageNote(words: NamedTemplateWords.slugHelp) }
         repositories(typed).disabled(typed.underWay)
         size(typed).disabled(typed.underWay)
         ForEach(typed.fields.refused, id: \.self) { words in PageNote(words: words, error: true).accessibilityIdentifier("template-form-refused") }
@@ -174,37 +190,40 @@ private struct TemplateFormPage: View {
     }
 
     @ViewBuilder private func repositories(_ typed: TemplateForm) -> some View {
-        TouchCardHead(EnvironmentWords.repositories).padding(.horizontal, TouchCard.side)
+        TouchCardHead(NamedTemplateWords.repositories).padding(.horizontal, TouchCard.side)
         ForEach(Array(typed.fields.repos.indices), id: \.self) { row in
             TouchCardGroup(ruleInset: TouchCard.lead) {
                 FormField(
-                    label: NamedTemplateWords.repository,
+                    label: NamedTemplateWords.repositoryAddress,
                     text: Binding(get: { form?.fields.repos[safe: row]?.url ?? "" }, set: { form?.fields.typeURL($0, row: row) }),
                     prompt: NamedTemplateWords.repositoryPrompt, mono: true, refusal: typed.fields.urlsRefused[row], id: "template-form-url-\(row)"
                 )
                 FormField(
                     label: NamedTemplateWords.folder,
                     text: Binding(get: { form?.fields.repos[safe: row]?.path ?? "" }, set: { form?.fields.typePath($0, row: row) }),
-                    prompt: RepositoriesAndSize.folder, mono: true, refusal: typed.fields.pathsRefused[row], id: "template-form-folder-\(row)"
+                    prompt: NamedTemplateWords.folderPrompt, mono: true, refusal: typed.fields.pathsRefused[row], id: "template-form-folder-\(row)"
                 )
             }
             .onPage(top: row == 0 ? 0 : Look.Space.s)
             if typed.fields.repos.count > 1 {
+                let repository = typed.fields.repos[row].url
                 RowButton(NamedTemplateWords.removeRepository) { form?.fields.removeRepo(row) }
-                    .padding(.horizontal, TouchCard.side)
+                    .accessibilityLabel(NamedTemplateWords.removes(repository.isEmpty ? "\(row + 1)" : repository))
+                    .disabled(typed.underWay)
+                    .padding(.horizontal, TouchCard.side + TouchCard.lead)
                     .padding(.top, Look.Space.s)
                     .accessibilityIdentifier("template-form-remove-\(row)")
             }
         }
         RowButton(NamedTemplateWords.addRepository) { form?.fields.addRepo() }
-            .padding(.horizontal, TouchCard.side)
+            .padding(.horizontal, TouchCard.side + TouchCard.lead)
             .padding(.top, Look.Space.s)
             .accessibilityIdentifier("template-form-add")
     }
 
     @ViewBuilder private func size(_ typed: TemplateForm) -> some View {
         TouchCardGroup(ruleInset: TouchCard.lead) {
-            Button { picksSize = true } label: { TouchCardRow(NamedTemplateWords.size, value: typed.fields.size.rawValue, opens: true) }
+            Button { hold.picksSize = true } label: { TouchCardRow(NamedTemplateWords.size, value: typed.fields.size.rawValue, opens: true) }
                 .buttonStyle(.row(.card))
                 .accessibilityIdentifier("template-form-size")
             if typed.fields.size == .custom {
@@ -242,8 +261,14 @@ private struct TemplateFormPage: View {
         if typed.isNew { (typed.slug, typed.name, typed.description) = ("web-app", "Web app", "Node, pnpm and a browser for the front end.") }
         if !typed.isNew { typed.name += " (Java 25)" }
         typed.fields.typeURL("github.com/acme/web", row: 0)
+        for row in 1 ..< max(launch.repositories, 1) {
+            typed.fields.addRepo()
+            typed.fields.typeURL("github.com/acme/design-system", row: row)
+        }
+        if launch.custom { typed.fields.choose(.custom) }
         form = typed
         if launch.submits { submit() }
+        if launch.leaves { shell?.pop(.configure(hold.formPlace)) }
     }
 }
 

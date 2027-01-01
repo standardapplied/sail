@@ -20,12 +20,12 @@ import Testing
         let links = FakeLinks()
         let hub: TerminalsHub
         var shown: [String] = []
-        var refused: [String] = []
+        var refused: [String?] = []
 
         init(_ mode: DemoTemplates.Mode = .full) {
             let server = DemoServer(goldens: DemoTests.goldens, scripts: [DemoTemplates(mode: mode)])
             let client = SailClient(transport: server, token: "demo")
-            hub = TerminalsHub(links: links, reach: { Reach(handle: "sam", client: client) }, holds: Holds())
+            hub = TerminalsHub(links: links, reach: { Reach(handle: "sam", client: client) }, awayFor: .milliseconds(1), holds: Holds())
         }
 
         func open(_ slug: String = "ml") {
@@ -45,7 +45,7 @@ import Testing
     @Test func itIsHeldStartedAndCalledByItsTemplate() async throws {
         let rig = try await Self.opened()
         #expect(rig.links.templates == ["ml"] && rig.hub.entries[Self.id] == .held && rig.link?.calls == ["shown:false", "start"])
-        #expect(rig.hub.title(of: Self.id) == "Model training" && rig.hub.computer(of: Self.id) == "the template")
+        #expect(rig.hub.title(of: Self.id) == "Model training · Editing" && rig.hub.computer(of: Self.id) == "the template")
         #expect(await rig.links.pressed?() == true, "the press that asked it is the first ticket's")
         #expect(await rig.links.pressed?() == false, "and is spent by it")
     }
@@ -74,7 +74,7 @@ import Testing
         rig.open()
         #expect(await Wait.until { !rig.refused.isEmpty })
         #expect(rig.refused == ["This runner offers no terminal over the network."] && rig.shown.isEmpty)
-        #expect(rig.hub.entries[Self.id] == .failed(rig.refused[0]))
+        #expect(rig.hub.entries[Self.id] == .failed("This runner offers no terminal over the network."))
         rig.links.refuse = nil
         rig.hub.retry(Self.id)
         #expect(await Wait.until { rig.hub.entries[Self.id] == .held })
@@ -111,17 +111,62 @@ import Testing
         #expect(other.links.templates == ["ios"], "the second was never asked")
     }
 
-    @Test func letGoWhileOnItsWayTheAskerIsToldSoItsButtonComesBack() async throws {
+    @Test func letGoWhileAwayTheAskerIsToldSoAndSigningOutSaysNothing() async throws {
+        let away = Rig()
+        away.links.gated = true
+        away.open()
+        try #require(await Wait.until { away.links.waits == 1 })
+        away.hub.memoryIsShort()
+        #expect(away.refused.isEmpty, "a warning lets go of no session on its way")
+        away.hub.appLeftTheFront()
+        #expect(await Wait.until { away.refused == [TerminalsHub.letGoWhileAway] })
+        away.links.answer(0, nil)
+        #expect(await Wait.until { away.link?.calls == ["detach"] })
+
+        let out = Rig()
+        out.links.gated = true
+        out.open()
+        try #require(await Wait.until { out.links.waits == 1 })
+        out.hub.endAll()
+        #expect(out.refused == [nil] && out.shown.isEmpty)
+        out.links.answer(0, nil)
+    }
+
+    @Test func closedTheSessionHeldIsLetGoAndTheNextPressAsksAnew() async throws {
+        let rig = try await Self.opened()
+        let first = rig.link
+        rig.hub.closeTemplate("ml")
+        #expect(first?.calls.last == "detach" && rig.hub.entries[Self.id] == nil && rig.hub.link(of: Self.id) == nil)
+        rig.hub.closeTemplate("ml")
+        rig.open()
+        #expect(await Wait.until { rig.shown.count == 2 })
+        #expect(rig.links.templates == ["ml", "ml"])
+    }
+
+    @Test func closedWhileOnItsWayNothingIsAttachedAndTheAskerIsToldNothing() async throws {
         let rig = Rig()
         rig.links.gated = true
         rig.open()
         try #require(await Wait.until { rig.links.waits == 1 })
-        rig.hub.memoryIsShort()
-        #expect(rig.refused.isEmpty, "a warning lets go of no session on its way")
-        rig.hub.endAll()
-        #expect(rig.refused.count == 1 && rig.shown.isEmpty)
+        rig.hub.closeTemplate("ml")
+        #expect(rig.refused == [nil] && rig.hub.entries[Self.id] == nil)
         rig.links.answer(0, nil)
         #expect(await Wait.until { rig.link?.calls == ["detach"] })
+        #expect(rig.shown.isEmpty && rig.hub.entries[Self.id] == nil)
+    }
+
+    @Test func aPressWhileItIsOpenedAgainByItselfIsHonoured() async throws {
+        let rig = try await Self.opened()
+        rig.hub.memoryIsShort()
+        rig.links.gated = true
+        rig.hub.show(Self.id, to: UUID())
+        try #require(await Wait.until { rig.links.waits == 1 })
+        rig.open()
+        try #require(await Wait.until { rig.links.waits == 2 }, "the press asks in the place of the one without it")
+        rig.links.answer(1, nil)
+        #expect(await Wait.until { rig.shown.count == 2 })
+        #expect(await rig.links.pressed?() == true)
+        rig.links.answer(0, nil)
     }
 
     @Test func signingOutEndsItAndForgetsItsName() async throws {

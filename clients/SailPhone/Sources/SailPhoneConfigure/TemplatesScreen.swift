@@ -13,26 +13,42 @@ import SwiftUI
 /// Delete asked first; the bar's plus for a new one. A refusal is said under its row in the server's words. A pull reads them again.
 struct TemplatesScreen: View {
     let session: PhoneSession
+    let pages: TemplatePages
     let launch: TemplatesLaunch
-    private let standing: @MainActor () -> AgentsStanding
-    @State private var held: TemplatesListHold
-    @State private var deleting: TemplatesListModel.Row?
+    /// Taken as the page appears, so a view made and never shown holds nothing.
+    @State private var held: TemplatesListHold?
     @Environment(\.look) private var look
-    @Environment(\.phoneShell) private var shell
 
     init(session: PhoneSession, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
         self.session = session
+        self.pages = pages
         self.launch = launch
-        standing = pages.standing
-        _held = State(initialValue: pages.list(for: session))
     }
+
+    var body: some View {
+        ZStack {
+            Color(look.ground).ignoresSafeArea()
+            if let held { TemplatesPage(held: held, standing: pages.standing, launch: launch) }
+        }
+        .onAppear { if held?.hold.closed != false { held = pages.list(for: session) } }
+    }
+}
+
+private struct TemplatesPage: View {
+    let held: TemplatesListHold
+    let standing: @MainActor () -> AgentsStanding
+    let launch: TemplatesLaunch
+    @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+    @Environment(\.scenePhase) private var scene
 
     private var model: TemplatesListModel {
         held.model
     }
 
     var body: some View {
-        List {
+        @Bindable var held = held
+        return List {
             Group { content }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color(look.ground))
@@ -56,16 +72,17 @@ struct TemplatesScreen: View {
         }
         .refreshable { await model.refresh() }
         .feels(ConfigureWrite(underWay: rows.contains { $0.busy != nil }, refused: rows.contains { $0.refusal != nil }))
-        .alert(NamedTemplateWords.deleteAsk, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
-            Button(NamedTemplateWords.delete, role: .destructive) { model.delete(row.id) }
+        .alert(
+            held.deleting.map { NamedTemplateWords.deleteAsk($0.name) } ?? "",
+            isPresented: Binding(get: { held.deleting != nil }, set: { if !$0 { held.deleting = nil } }), presenting: held.deleting
+        ) { row in
+            Button(NamedTemplateWords.delete, role: .destructive) { held.delete(row.id) }
             Button(FormWords.cancel, role: .cancel) {}
-        } message: { row in
-            Text(row.name + ". " + NamedTemplateWords.deleteSaid)
+        } message: { _ in
+            Text(NamedTemplateWords.deleteSaid)
         }
-        .onAppear {
-            held.hold.appear(in: shell)
-            model.heard()
-        }
+        .onAppear { held.appear(in: shell) }
+        .onChange(of: scene) { _, scene in if scene == .active { Task { await model.refresh() } } }
         .onChange(of: standing()) { _, _ in model.heard() }
         .onChange(of: rows.map(\.id), initial: true) { _, ids in launchOnce(ids) }
         .accessibilityIdentifier("templates-page")
@@ -77,6 +94,10 @@ struct TemplatesScreen: View {
 
     @ViewBuilder private var content: some View {
         if let words = model.standingUnread, model.state != .reading { ConfigureQuiet(words: words) }
+        // Of a template that has no row: one whose create was refused after its form had gone.
+        ForEach(held.unsaid.bySlug.values.filter { refused in !rows.contains { $0.id == refused.slug } }.sorted { $0.slug < $1.slug }, id: \.slug) { refused in
+            notice(NamedTemplateWords.notDone(refused.name, refused.problem.said), refused.problem.remedy, slug: refused.slug)
+        }
         switch model.state {
         case .reading: EmptyView()
         case let .failed(words, again):
@@ -89,17 +110,19 @@ struct TemplatesScreen: View {
         case let .listed(rows):
             ForEach(rows) { row in
                 TemplateRow(
-                    row: row, open: { shell?.push(.configure(.template(row.id))) }, makeDefault: { model.makeDefault(row.id) }, delete: { deleting = row }
+                    row: row, open: { shell?.push(.configure(.template(row.id))) }, makeDefault: { held.makeDefault(row.id) }, delete: { held.deleting = row }
                 )
-                if let refusal = row.refusal {
-                    TouchNotice(refusal.problem.said, tone: .refused, remedy: refusal.problem.remedy, close: { model.dismissRefusal(row.id) })
-                        .padding(.horizontal, TouchCard.side)
-                        .padding(.vertical, Look.Space.xs)
-                        .accessibilityIdentifier("templates-refused-" + row.id)
-                }
+                if let problem = held.problem(of: row) { notice(problem.said, problem.remedy, slug: row.id) }
             }
         }
         Color.clear.frame(height: Look.Space.xxl).accessibilityHidden(true)
+    }
+
+    private func notice(_ said: String, _ remedy: String?, slug: String) -> some View {
+        TouchNotice(said, tone: .refused, remedy: remedy, close: { held.dismiss(slug) })
+            .padding(.horizontal, TouchCard.side)
+            .padding(.vertical, Look.Space.xs)
+            .accessibilityIdentifier("templates-refused-" + slug)
     }
 
     /// The form, its own where one is held already.
@@ -111,7 +134,7 @@ struct TemplatesScreen: View {
     private func launchOnce(_ ids: [String]) {
         guard !held.hold.launched, let slug = launch.deletes, ids.contains(slug) else { return }
         held.hold.launched = true
-        model.delete(slug)
+        held.delete(slug)
     }
 }
 

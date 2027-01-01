@@ -128,11 +128,11 @@ import Testing
         #expect(try Self.template(bench).offer == .init(.edit) && bench.view.environment.page.templateAction?.title == "Edit")
         stream.write(try Self.frame(id: 6) { $0["editing"] = Self.editing(Self.ada) })
         await bench.until { (try? Self.template(bench))?.offer == .init(.takeOver) }
-        #expect(try Self.template(bench).notices == [.init(.info, "Ada Lovelace is editing the template since 09:00.")])
+        #expect(try Self.template(bench).notices == [.init(.info, "Ada Lovelace has been editing this template since 09:00.")])
         stream.write(try Self.frame(id: 7) { $0["editing"] = Self.editing(Self.ada, "stopped", left: Self.eleven) })
         await bench.until { (try? Self.template(bench))?.notices.first?.line != nil }
         #expect(try Self.template(bench).notices == [.init(
-            .info, "Ada Lovelace is editing the template since 09:00. It stopped after 2 hours with no terminal open.", line: "Ada Lovelace’s changes are kept until they are saved or discarded."
+            .info, "Ada Lovelace has been editing this template since 09:00. It stopped after 2 hours with no terminal open.", line: "Ada Lovelace’s changes are kept until they are saved or discarded."
         )])
         stream.write(try Self.frame(id: 8) { $0["editing"] = Self.editing(Self.ada, "saving") })
         await bench.until { (try? Self.template(bench))?.offer == nil }
@@ -144,7 +144,7 @@ import Testing
         let (member, _, _) = try await Self.opened(admin: false) { $0["editing"] = Self.editing(Self.ada) }
         let seen = try Self.template(member)
         #expect(seen.offer == nil && member.view.environment.page.templateAction == nil)
-        #expect(seen.notices == [.init(.info, "Ada Lovelace is editing the template since 09:00.", line: "Only Ada Lovelace can save or discard it.")])
+        #expect(seen.notices == [.init(.info, "Ada Lovelace has been editing this template since 09:00.", line: "Only Ada Lovelace can save or discard it.")])
     }
 
     /// The card's words for each phase of the person's own edit, a verb of it that failed, and a build: the offer the kit gives,
@@ -163,9 +163,9 @@ import Testing
             Template(state: .known(.ready), version: "v5", editing: .init(by: Self.bob, since: since, phase: .known(phase), leftAt: left ? since : nil, from: phase == .takingOver ? Self.ada : nil), failed: failed)
         }
         #expect(facts(mine(.opening)).offer == .init(.edit, flying: true) && facts(mine(.opening)).notices == [.init(.info, "Opening the template for you to edit.")])
-        #expect(facts(mine(.open)).offer == .init(.continueEditing) && facts(mine(.open)).notices == [.init(.info, "You are editing the template since 09:00.")])
-        #expect(facts(mine(.stopped, left: true)).notices == [.init(.info, "You are editing the template since 09:00. It stopped after 2 hours with no terminal open.", line: "Your changes are kept.")])
-        #expect(facts(mine(.stopped)).notices == [.init(.info, "You are editing the template since 09:00. It is not running.", line: "Your changes are kept.")])
+        #expect(facts(mine(.open)).offer == .init(.continueEditing) && facts(mine(.open)).notices == [.init(.info, "You have been editing this template since 09:00.")])
+        #expect(facts(mine(.stopped, left: true)).notices == [.init(.info, "You have been editing this template since 09:00. It stopped after 2 hours with no terminal open.", line: "Your changes are kept.")])
+        #expect(facts(mine(.stopped)).notices == [.init(.info, "You have been editing this template since 09:00. It is not running.", line: "Your changes are kept.")])
         #expect(facts(mine(.stopped)).offer == .init(.continueEditing))
         #expect(facts(mine(.saving)).offer == nil && facts(mine(.saving)).notices == [.init(.info, "Saving your changes.", line: "New threads start from v5 until the save ends.")])
         #expect(facts(mine(.discarding)).offer == nil && facts(mine(.discarding)).notices == [.init(.info, "Discarding your changes.", line: "The template stays at v5.")])
@@ -458,7 +458,7 @@ import Testing
         await bench.until { edit.terminal == nil }
         let shows = try Self.session(bench)
         #expect(shows.said == .init(
-            "Ada Lovelace took over this edit", body: "Ada Lovelace is editing the template since 11:00. What you changed stays in it, for Ada Lovelace to save or discard.",
+            "Ada Lovelace took over this edit", body: "Ada Lovelace has been editing this template since 11:00. What you changed stays in it, for Ada Lovelace to save or discard.",
             action: "Show Environment"
         ))
         #expect(shows.save == .off && shows.discard == .off && Self.requests(bench) == before)
@@ -668,7 +668,7 @@ import Testing
         let edit = bench.view.environment.edit
         try Self.press(bench, "Take over")
         let asking = try #require(edit.takeOverSheet)
-        #expect(asking.body.stringValue == "Ada Lovelace is editing it since 09:00. Taking over ends their session; what they changed stays in the template, for you to save or discard.")
+        #expect(asking.body.stringValue == "Ada Lovelace has been editing it since 09:00. Taking over ends their session; what they changed stays in the template, for you to save or discard.")
         #expect(Self.requests(bench).filter { $0.contains("template:") }.isEmpty)
         Support.press(asking.confirm)
         let asked = try await bench.asked(Self.verb("take-over"))

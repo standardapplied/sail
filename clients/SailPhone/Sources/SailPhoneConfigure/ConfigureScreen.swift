@@ -52,7 +52,7 @@ struct ConfigureScreen: View {
             Text(AgentWords.pauseAllSaid)
         }
         .onAppear {
-            holds.appear()
+            holds.appear(following: session)
             if pausesAll {
                 pausesAll = false
                 hold(true)
@@ -71,7 +71,7 @@ struct ConfigureScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 AgentsHead(title: FoundationWords.company, count: nil)
-                ConfigureRow(title: NamedTemplateWords.templates, note: templates?.formatted(), opens: true, open: { shell?.push(.configure(.templates)) }) {
+                ConfigureRow(title: NamedTemplateWords.templates, note: templates.flatMap { $0 > 0 ? $0.formatted() : nil }, opens: true, open: { shell?.push(.configure(.templates)) }) {
                     ConfigureSymbol(symbol: .environment)
                 }
                 .accessibilityIdentifier("configure-templates")

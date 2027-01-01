@@ -134,9 +134,12 @@ import SailTouchChat
 ///                                 configure:template-change:SLUG its change
 ///     -fake-templates full|empty|failed|loading|member   the company's templates: one of each state, none, refused, never answered,
 ///                                 or one of each to a person who may change none
-///     -templates-write ok|hangs|refused   how a write of a template answers
-///     -template-fill, -template-submit   the form shown is filled, and sent; -template-delete SLUG the list deletes it as it shows;
-///                                 -template-press build|edit|continue|save|discard|delete   its page presses that as it shows;
+///     -templates-write ok|hangs|refused|stale   how a write of a template answers; stale, the first change of one finds it changed
+///     -template-fill, -template-submit   the form shown is filled, and sent; -template-repos N with N repositories;
+///                                 -template-custom with Custom's size; -template-leave Back once filled;
+///                                 -template-delete SLUG the list deletes it as it shows;
+///                                 -template-press build|build-leave|edit|continue|save|discard|delete|takeover   its page
+///                                 presses that as it shows;
 ///                                 -template-scrolled the page or form starts at its end
 ///     -fake-personal-skills none  the person has no skills of their own (Skills draws no Yours)
 ///     -fake-environment current|building|editing|failed|not-set-up|refused|loading   where every channel's Environment stands
@@ -477,6 +480,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-templates-write": templatesWrite = arguments.next().flatMap(DemoTemplates.Write.init(rawValue:)) ?? .ok
             case "-template-fill": app.configure.templates.fills = true
             case "-template-submit": app.configure.templates.submits = true
+            case "-template-repos": app.configure.templates.repositories = arguments.next().flatMap(Int.init) ?? 1
+            case "-template-custom": app.configure.templates.custom = true
+            case "-template-leave": app.configure.templates.leaves = true
             case "-template-delete": app.configure.templates.deletes = arguments.next()
             case "-template-press": app.configure.templates.presses = arguments.next()
             case "-template-scrolled": app.configure.templates.scrolled = true

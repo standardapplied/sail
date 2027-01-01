@@ -257,7 +257,7 @@ import Testing
         let mine = try TemplateWire.object("backend", standing: Self.ready(TemplateWire.bob), channels: [Self.app], isDefault: true)
         try await rig.asked("POST /v1/templates/backend:edit").answer(try TemplateWire.answer(mine, seq: 6, status: 202))
         try await rig.until { rig.page.page.offers.contains(.save) }
-        #expect(rig.page.page.standing == "Being edited" && rig.page.page.lines.first?.hasPrefix("You are editing the template since") == true)
+        #expect(rig.page.page.standing == "Being edited" && rig.page.page.lines.first?.hasPrefix("You have been editing this template since") == true)
         #expect(Array(rig.page.page.offers.prefix(3)) == [.continueEditing, .save, .discard] && rig.sent("POST /v1/templates/backend:save") == 0)
         rig.page.save(note: "  ")
         #expect(rig.page.refusal?.problem.said == "Say what changed." && rig.page.busy == nil)
@@ -273,7 +273,7 @@ import Testing
     @Test func someoneElsesEditIsNamedAndTakenFromThem() async throws {
         let rig = Rig(page: "web")
         try await rig.shown([try TemplateWire.object("web", standing: Self.ready(TemplateWire.ada))])
-        #expect(rig.page.page.lines.first?.hasPrefix("Ada Lovelace is editing the template since") == true)
+        #expect(rig.page.page.lines.first?.hasPrefix("Ada Lovelace has been editing this template since") == true)
         #expect(rig.page.page.offers.first == .takeOver && !rig.page.page.offers.contains(.save))
         rig.page.discard()
         rig.page.takeOver()
@@ -310,6 +310,10 @@ import Testing
             try TemplateWire.answer(try TemplateWire.object("web") { ($0["tag"], $0["name"]) = ("newer", "Theirs") }, seq: 6)
         )
         try await rig.until { rig.page.form?.theirs != nil }
+        var resent = try #require(rig.page.form)
+        _ = resent.send()
+        resent.startOver()
+        #expect(resent.underWay && resent.name != "Theirs", "nothing is started over while a send is on its way")
         rig.page.startOver()
         #expect(rig.page.form?.name == "Theirs" && rig.page.leaving == nil)
         rig.page.form?.name = "Web"

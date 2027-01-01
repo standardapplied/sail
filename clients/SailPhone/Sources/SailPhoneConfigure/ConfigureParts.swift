@@ -226,6 +226,7 @@ public final class ConfigureHolds {
     private var token: Int?
     private var watch: Int?
     private var named: Int?
+    private var following: Subscription?
 
     public init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false, templates: Bool = false) {
         self.store = store
@@ -235,12 +236,21 @@ public final class ConfigureHolds {
     }
 
     public func appear() {
-        if token == nil { token = store.showFoundations(kinds) }
+        if token == nil, !kinds.isEmpty { token = store.showFoundations(kinds) }
         if agents, watch == nil, store.asks { watch = store.watchCompanyAgents() }
         if templates, named == nil { named = store.showTemplates() }
     }
 
+    /// ``appear()``, asked again as `session`'s connection changes: a hold the store would not give as the page showed is taken
+    /// once it asks.
+    public func appear(following session: PhoneSession) {
+        appear()
+        if following == nil { following = session.subscribe(to: [.connection]) { [weak self] _ in self?.appear() } }
+    }
+
     public func disappear() {
+        following?.cancel()
+        following = nil
         store.hideFoundations(token)
         token = nil
         if let watch { store.unwatchCompanyAgents(watch) }

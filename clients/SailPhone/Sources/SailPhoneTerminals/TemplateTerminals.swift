@@ -17,14 +17,15 @@ struct TemplateTerminal: Equatable {
 /// person's press may: Continue editing and Try again are presses, while a session opened again by itself (the app back after it was
 /// let go) reads the template first and asks no ticket of one that stopped.
 extension TerminalsHub {
-    static func templateRow(_ slug: String) -> String {
+    public nonisolated static func templateRow(_ slug: String) -> String {
         CloudTerminalsModel.id(thread: "template", session: slug)
     }
 
     /// Continue editing: the terminal into template `slug`, edited by `me`. `shown` is told its row's id once it is held, `refused`
-    /// why it is not; asked again while one is on its way, only the later asker is told.
+    /// why it is not, or nothing where it was let go with nothing to say; asked again while one is on its way, only the later asker
+    /// is told.
     public func openTemplate(
-        _ slug: String, named: String, me: String, shown: @escaping @MainActor (String) -> Void, refused: @escaping @MainActor (String) -> Void
+        _ slug: String, named: String, me: String, shown: @escaping @MainActor (String) -> Void, refused: @escaping @MainActor (String?) -> Void
     ) {
         let id = Self.templateRow(slug)
         templates[id] = TemplateTerminal(slug: slug, name: named, me: me)
@@ -43,15 +44,42 @@ extension TerminalsHub {
         attachTemplate(id, pressed: true)
     }
 
+    /// The edit of template `slug` is nobody's here to type in any more: its session is let go, one on its way too, and its asker
+    /// told nothing.
+    public func closeTemplate(_ slug: String) {
+        let id = Self.templateRow(slug)
+        guard templates[id] != nil else { return }
+        openings.removeValue(forKey: id)?.task.cancel()
+        if let held = kept.forget(id) { held.link.detach() }
+        (phases[id], entries[id], templates[id]) = (nil, nil, nil)
+        templatePresses.remove(id)
+        pressedOpenings.remove(id)
+        if selected == id { selected = nil }
+        list.heldChanged()
+        templateWaits.removeValue(forKey: id)?.refused(nil)
+    }
+
+    /// The header of template row `id`'s terminal; nil for any other row.
+    func templateTitle(_ id: String) -> String? {
+        templates[id].map { NamedTemplateWords.terminalTitle($0.name) }
+    }
+
     /// Asks for the session of template row `id`, unless one is on its way. `pressed` says the person asked for it.
     func attachTemplate(_ id: String, pressed: Bool) {
+        // One on its way by itself reads first and asks no ticket of a stopped template: the person's press takes its place.
+        if pressed, !pressedOpenings.contains(id) { openings.removeValue(forKey: id)?.task.cancel() }
         guard openings[id] == nil, let template = templates[id], let signed = reach() else {
             if openings[id] == nil { templateRefused(id, Self.signedOut) }
             return
         }
         entries[id] = .connecting
         // One opened by itself carries no press over from the session let go.
-        if !pressed { templatePresses.remove(id) }
+        if pressed {
+            pressedOpenings.insert(id)
+        } else {
+            templatePresses.remove(id)
+            pressedOpenings.remove(id)
+        }
         issued += 1
         let token = issued
         openings[id] = (token, Task { [weak self, links] in
@@ -95,11 +123,11 @@ extension TerminalsHub {
         }
     }
 
-    /// The sessions on their way were let go: whoever waits on a template's is told, so its button is offered again.
-    func letGoTemplateWaits() {
+    /// The sessions on their way were let go: whoever waits on a template's is told `why`, so its button is offered again.
+    func letGoTemplateWaits(saying why: String?) {
         let waits = templateWaits.values
         (templateWaits, templatePresses) = ([:], [])
-        for wait in waits { wait.refused(Self.letGoWhileAway) }
+        for wait in waits { wait.refused(why) }
     }
 
     private func templateRefused(_ id: String, _ why: String) {
@@ -120,5 +148,5 @@ extension TerminalsHub {
 /// Who waits on a template's terminal asked for.
 struct TemplateWait {
     let shown: @MainActor (String) -> Void
-    let refused: @MainActor (String) -> Void
+    let refused: @MainActor (String?) -> Void
 }

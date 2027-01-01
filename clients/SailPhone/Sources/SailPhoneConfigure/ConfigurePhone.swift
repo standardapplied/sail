@@ -33,7 +33,7 @@ public enum ConfigurePhone {
         server: @escaping @MainActor () -> URL? = { nil }, terminals: TemplateTerminals = .none, launch: ConfigureLaunch = ConfigureLaunch()
     ) {
         let drafts = SkillDrafts()
-        let templates = TemplatePages(standing: standing, address: { server()?.host() ?? "" })
+        let templates = TemplatePages(standing: standing, address: { server()?.host() ?? "" }, terminals: terminals)
         destinations.configure = { place, context in
             switch place {
             case .home: AnyView(ConfigureScreen(session: context.session, standing: standing, pausesAll: launch.pausesAll))
@@ -41,7 +41,7 @@ public enum ConfigurePhone {
             case .skills: AnyView(FoundationScreen(session: context.session, page: .skills, finding: launch.finding ?? "", adds: SkillWriting.makes(standing())))
             case .connectors: AnyView(FoundationScreen(session: context.session, page: .connectors, standing: standing))
             case .templates: AnyView(TemplatesScreen(session: context.session, pages: templates, launch: launch.templates))
-            case let .template(slug): AnyView(TemplateScreen(session: context.session, slug: slug, pages: templates, terminals: terminals, launch: launch.templates))
+            case let .template(slug): AnyView(TemplateScreen(session: context.session, slug: slug, pages: templates, launch: launch.templates))
             case .newTemplate: AnyView(NewTemplateScreen(session: context.session, pages: templates, launch: launch.templates))
             case let .templateChange(slug): AnyView(TemplateChangeScreen(session: context.session, slug: slug, pages: templates, launch: launch.templates))
             case let .skill(id): AnyView(SkillScreen(session: context.session, page: .open(id), standing: standing, drafts: drafts, launch: launch.skill))

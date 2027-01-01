@@ -17,29 +17,44 @@ import SwiftUI
 struct TemplateScreen: View {
     let session: PhoneSession
     let slug: String
-    let terminals: TemplateTerminals
+    let pages: TemplatePages
     let launch: TemplatesLaunch
-    private let standing: @MainActor () -> AgentsStanding
-    @State private var held: TemplatePageHold
-    @State private var asksDiscard = false
-    @State private var asksDelete = false
+    /// Taken as the page appears, so a view made and never shown holds nothing.
+    @State private var held: TemplatePageHold?
+    @Environment(\.look) private var look
+
+    init(session: PhoneSession, slug: String, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
+        self.session = session
+        self.slug = slug
+        self.pages = pages
+        self.launch = launch
+    }
+
+    var body: some View {
+        ZStack {
+            Color(look.ground).ignoresSafeArea()
+            if let held { TemplateDetail(held: held, standing: pages.standing, launch: launch) }
+        }
+        .onAppear { if held?.hold.closed != false { held = pages.page(slug, for: session) } }
+    }
+}
+
+private struct TemplateDetail: View {
+    let held: TemplatePageHold
+    let standing: @MainActor () -> AgentsStanding
+    let launch: TemplatesLaunch
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.scenePhase) private var scene
-
-    init(session: PhoneSession, slug: String, pages: TemplatePages, terminals: TemplateTerminals = .none, launch: TemplatesLaunch = TemplatesLaunch()) {
-        self.session = session
-        self.slug = slug
-        self.terminals = terminals
-        self.launch = launch
-        standing = pages.standing
-        _held = State(initialValue: pages.page(slug, for: session))
-    }
 
     private static let end = "end"
 
     private var model: TemplatePageModel {
         held.model
+    }
+
+    private var slug: String {
+        model.slug
     }
 
     var body: some View {
@@ -52,12 +67,12 @@ struct TemplateScreen: View {
                     Color.clear.frame(height: Look.Space.xxl).accessibilityHidden(true).id(Self.end)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .configureLoader(reading: page.state == .reading, rows: 4, said: NamedTemplateWords.reading)
+                .configureLoader(reading: page.state == .reading, rows: 4, said: NamedTemplateWords.readingTemplate)
             }
-            .onChange(of: page.state == .shown, initial: true) { _, shown in
-                guard shown else { return }
+            .onChange(of: page.state, initial: true) { _, state in
+                guard state != .reading else { return }
                 if launch.scrolled { Task { reader.scrollTo(Self.end, anchor: .bottom) } }
-                launchOnce()
+                if state == .shown { launchOnce() }
             }
         }
         .background(Color(look.ground).ignoresSafeArea())
@@ -65,13 +80,22 @@ struct TemplateScreen: View {
         .refreshable { await model.refresh() }
         .feels(ConfigureWrite(underWay: model.busy != nil, refused: model.refusal != nil || held.terminalRefusal != nil))
         .sheet(isPresented: $held.asksNote, onDismiss: held.noteDismissed) { TemplateNoteSheet(held: held) }
-        .alert(NamedTemplateWords.discardAsk, isPresented: $asksDiscard) {
+        .alert(NamedTemplateWords.discardAsk, isPresented: $held.asksDiscard) {
             Button(NamedTemplateWords.discard, role: .destructive) { model.discard() }
             Button(FormWords.cancel, role: .cancel) {}
         } message: {
             Text(NamedTemplateWords.discardSaid)
         }
-        .alert(NamedTemplateWords.deleteAsk, isPresented: $asksDelete) {
+        .alert(
+            NamedTemplateWords.takeOverAsk,
+            isPresented: Binding(get: { held.takingOver != nil }, set: { if !$0 { held.takingOver = nil } }), presenting: held.takingOver
+        ) { ask in
+            Button(NamedTemplateWords.takeOver) { held.takeOver(ask) }
+            Button(FormWords.cancel, role: .cancel) {}
+        } message: { ask in
+            Text(ask.said)
+        }
+        .alert(NamedTemplateWords.deleteAsk(page.name ?? slug), isPresented: $held.asksDelete) {
             Button(NamedTemplateWords.delete, role: .destructive) { held.delete() }
             Button(FormWords.cancel, role: .cancel) {}
         } message: {
@@ -80,16 +104,19 @@ struct TemplateScreen: View {
         .onAppear {
             held.hold.appear(in: shell)
             model.heard()
+            held.settle()
             Task { await model.refresh() }
         }
         .onChange(of: scene) { _, scene in if scene == .active { Task { await model.refresh() } } }
         .onChange(of: standing()) { _, _ in model.heard() }
         .onChange(of: page) { _, _ in held.settle() }
-        .onChange(of: model.refusal) { _, _ in held.settle() }
         .accessibilityIdentifier("template-page")
     }
 
     @ViewBuilder private func content(_ page: TemplatePage) -> some View {
+        if let refused = held.unsaid.bySlug[slug] {
+            notice(refused.problem.said, refused.problem.remedy, id: "template-unsaid") { held.unsaid.letGo(slug) }
+        }
         switch page.state {
         case .reading: EmptyView()
         case let .failed(words, again):
@@ -109,18 +136,8 @@ struct TemplateScreen: View {
                 .padding(.horizontal, ConfigureMeasure.inset)
                 .padding(.vertical, Look.Space.xs)
         }
-        if let standing = page.standing { TemplateStanding(title: standing, lines: page.lines) }
+        if let standing = page.standing { TemplateStanding(glyph: page.glyph, title: standing, lines: page.lines, build: page.build) }
         if !page.failure.isEmpty { TouchCardLines(page.failure).padding(.horizontal, TouchCard.side).accessibilityIdentifier("template-failure") }
-        if !page.build.isEmpty {
-            TouchCardGroup(ruleInset: TouchCard.lead) {
-                ForEach(Array(page.build.enumerated()), id: \.offset) { _, group in
-                    TouchCardRow(group.name, value: NamedTemplateWords.built(group.mark), height: TouchCard.line)
-                        .accessibilityElement(children: .combine)
-                }
-            }
-            .onPage()
-            .accessibilityIdentifier("template-build")
-        }
         if let note = page.refreshNote {
             ConfigureQuiet(words: note)
             buttons { RowButton(NamedTemplateWords.refresh) { Task { await model.refresh() } }.accessibilityIdentifier("template-refresh") }
@@ -131,9 +148,7 @@ struct TemplateScreen: View {
         }
         refused { act in if case .ask = act { true } else { false } }
         if let why = held.terminalRefusal {
-            TouchNotice(why, tone: .refused, close: { held.terminalRefusal = nil })
-                .padding(.horizontal, TouchCard.side)
-                .accessibilityIdentifier("template-terminal-refused")
+            notice(why, nil, id: "template-terminal-refused") { held.terminalRefusal = nil }
         }
         facts(page)
         let rest = page.offers.filter { !TemplateOffers.isLifecycle($0) }
@@ -156,7 +171,7 @@ struct TemplateScreen: View {
             ForEach(page.sizeNotes, id: \.self) { ConfigureQuiet(words: $0) }
         }
         if let version = page.version {
-            AgentsHead(title: FoundationWords.template, count: nil)
+            AgentsHead(title: EnvironmentWords.version, count: nil)
             ConfigureRow(title: version.title, detail: version.detail, opens: false) { ConfigureSymbol(symbol: .environment) }
             if let note = page.note {
                 Text(note)
@@ -176,53 +191,64 @@ struct TemplateScreen: View {
             .padding(.top, Look.Space.s)
     }
 
-    @ViewBuilder private func button(_ offer: TemplateOffer, page: TemplatePage) -> some View {
+    /// An offer's button: busy, its spinner stands in its words' place, so no button changes width or moves another.
+    private func button(_ offer: TemplateOffer, page: TemplatePage) -> some View {
         let said = TemplateOffers.words(offer, buildsAgain: page.buildsAgain)
         let busy = offer == .continueEditing ? held.opening : model.busy.map { TemplateOffers.asks(offer, $0) } == true
-        // Only the button that asked keeps room for its busy words.
-        let saying = busy ? offer == .continueEditing ? NamedTemplateWords.opening : model.busy.map(NamedTemplateWords.underWay) : nil
-        RowButton(said, busy: busy, saying: saying) { press(offer) }
+        let saying = offer == .continueEditing ? NamedTemplateWords.opening : model.busy.map(NamedTemplateWords.underWay)
+        return Button { press(offer) } label: { Text(said).lineLimit(1).fixedSize().busy(busy, tinted: true) }
+            .buttonStyle(RowButtonStyle(look: look))
             .disabled(model.busy != nil || held.opening)
+            .accessibilityLabel(busy ? saying ?? said : said)
             .accessibilityIdentifier("template-" + "\(offer)")
     }
 
     private func press(_ offer: TemplateOffer) {
+        held.pressed()
         switch offer {
         case .build: model.build()
         case .edit: model.edit()
-        case .continueEditing: held.openTerminal(terminals)
+        case .continueEditing: held.openTerminal()
         case .save:
             model.dismissRefusal()
             held.asksNote = true
-        case .discard: asksDiscard = true
-        case .takeOver: model.takeOver()
+        case .discard: held.asksDiscard = true
+        case .takeOver: held.askTakeOver()
         case .change:
             if model.form == nil { model.beginChanging() }
-            shell?.push(.configure(.templateChange(slug)))
+            if model.form != nil { shell?.push(.configure(.templateChange(slug))) }
         case .makeDefault: model.makeDefault()
-        case .delete: asksDelete = true
+        case .delete: held.asksDelete = true
         }
     }
 
     @ViewBuilder private func refused(_ asked: (TemplateAct) -> Bool) -> some View {
         if let refusal = model.refusal, asked(refusal.act), !held.asksNote {
-            TouchNotice(refusal.problem.said, tone: .refused, remedy: refusal.problem.remedy, close: { model.dismissRefusal() })
-                .padding(.horizontal, TouchCard.side)
-                .padding(.vertical, Look.Space.xs)
-                .accessibilityIdentifier("template-refused")
+            notice(refusal.problem.said, refusal.problem.remedy, id: "template-refused") { model.dismissRefusal() }
         }
+    }
+
+    private func notice(_ said: String, _ remedy: String?, id: String, close: @escaping () -> Void) -> some View {
+        TouchNotice(said, tone: .refused, remedy: remedy, close: close)
+            .padding(.horizontal, TouchCard.side)
+            .padding(.vertical, Look.Space.xs)
+            .accessibilityIdentifier(id)
     }
 
     private func launchOnce() {
         guard !held.hold.launched, let presses = launch.presses else { return }
         held.hold.launched = true
         switch presses {
-        case "build": model.build()
-        case "edit": model.edit()
-        case "continue": held.openTerminal(terminals)
-        case "save": held.asksNote = true
-        case "discard": asksDiscard = true
-        case "delete": asksDelete = true
+        case "build": press(.build)
+        case "build-leave":
+            press(.build)
+            shell?.pop(.configure(.template(slug)))
+        case "edit": press(.edit)
+        case "continue": press(.continueEditing)
+        case "save": press(.save)
+        case "discard": press(.discard)
+        case "delete": press(.delete)
+        case "takeover": press(.takeOver)
         default: break
         }
     }
@@ -263,18 +289,38 @@ enum TemplateOffers {
     }
 }
 
-/// Where the template stands, the page's one strong line: its words in the title's serif over what is said of it, on the well; a header
-/// to VoiceOver.
+/// Where the template stands, as a channel's Environment says it: its glyph and words in the title's serif over what is said of it
+/// and, under them, each group of a build with where it stands, all on the one well; its words a header to VoiceOver.
 private struct TemplateStanding: View {
+    let glyph: StatusGlyph?
     let title: String
     let lines: [String]
+    let build: [TemplateBuild.Group]
     @Environment(\.look) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.xs) {
-            Text(title).sailTitle(.heading).foregroundStyle(Color(look.text))
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                HStack(spacing: Look.Space.s) {
+                    if let glyph { StatusGlyphView(glyph: glyph) }
+                    Text(title).sailTitle(.heading).foregroundStyle(Color(look.text)).lineLimit(2)
+                }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ForEach(Array(build.enumerated()), id: \.offset) { place, group in
+                HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
+                    Text(group.name).sailText(.small).foregroundStyle(Color(group.mark == .coming ? look.textTertiary : look.text))
+                    Spacer(minLength: 0)
+                    Text(NamedTemplateWords.mark(group.mark))
+                        .sailText(.small.weighted(group.mark == .running || group.mark == .failed ? .semibold : .regular))
+                        .foregroundStyle(Color(group.mark == .coming ? look.textTertiary : look.textSecondary))
+                }
+                .padding(.top, place == 0 ? Look.Space.s : 0)
+                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,14 +328,13 @@ private struct TemplateStanding: View {
         .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box))
         .padding(.horizontal, Look.Space.l)
         .padding(.top, Look.Space.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("template-standing")
     }
 }
 
-/// Save's note, on a fitted sheet: what changed, and Save, which sends it. A note the server would refuse is said here and not sent;
-/// what the server says of one sent is said on the page.
+/// Save's note, on a fitted sheet: what changed, what saving does, and Save, which sends it. A note the server would refuse is said
+/// here and not sent, as is why nothing can be sent; what the server says of one sent is said on the page.
 struct TemplateNoteSheet: View {
     let held: TemplatePageHold
     @FocusState private var focused: Bool
@@ -298,8 +343,11 @@ struct TemplateNoteSheet: View {
     var body: some View {
         @Bindable var held = held
         VStack(alignment: .leading, spacing: Look.Space.m) {
-            Text(NamedTemplateWords.whatChanged).sailTitle(.heading).foregroundStyle(Color(look.text)).accessibilityAddTraits(.isHeader)
-            TextField(NamedTemplateWords.saveSaid, text: $held.note, axis: .vertical)
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                Text(NamedTemplateWords.whatChanged).sailTitle(.heading).foregroundStyle(Color(look.text)).accessibilityAddTraits(.isHeader)
+                Text(NamedTemplateWords.saveSaid).sailText(.small).foregroundStyle(Color(look.textSecondary))
+            }
+            TextField("", text: $held.note, axis: .vertical)
                 .sailText(.body)
                 .foregroundStyle(Color(look.text))
                 .lineLimit(3, reservesSpace: true)
@@ -310,16 +358,20 @@ struct TemplateNoteSheet: View {
                 .background(Color(look.fillWell), in: RoundedRectangle(cornerRadius: Look.Corner.box, style: .continuous))
                 .accessibilityLabel(NamedTemplateWords.whatChanged)
                 .accessibilityIdentifier("template-note")
-            if let refusal = held.model.refusal, case .ask(.save) = refusal.act { TouchProblem(refusal.problem.said, remedy: refusal.problem.remedy) }
+            if let why = held.unsendable {
+                TouchProblem(why, remedy: nil)
+            } else if let refusal = held.model.refusal, case .ask(.save) = refusal.act {
+                TouchProblem(refusal.problem.said, remedy: refusal.problem.remedy)
+            }
             Button(action: held.save) { Text(NamedTemplateWords.saveVersion).frame(maxWidth: .infinity) }
                 .buttonStyle(CardButtonStyle(kind: .primary, look: look))
+                .disabled(held.unsendable != nil)
                 .accessibilityIdentifier("template-note-save")
         }
         .padding(.horizontal, Look.Space.xl)
         .padding(.top, Look.Space.xl)
         .padding(.bottom, Look.Space.l)
-        .sailSheet(.fitted(first: 240))
+        .sailSheet(.fitted(first: 260))
         .onAppear { focused = true }
     }
-
 }

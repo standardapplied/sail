@@ -12,15 +12,17 @@ public actor DemoTemplates: DemoScript {
         case full, empty, failed, loading, member
     }
 
-    /// How a write of a template answers: taken, never, or refused in the server's words.
+    /// How a write of a template answers: taken, never, refused in the server's words, or, the first change only, found made over by
+    /// another's.
     public enum Write: String, Sendable {
-        case ok, hangs, refused
+        case ok, hangs, refused, stale
     }
 
     private let mode: Mode
     private let write: Write
     private var held: [[String: Any]]?
     private var seq = 5_000
+    private var changed = false
 
     private static let me = "fde_00000000000000000000000000000002", ada = "fde_00000000000000000000000000000001"
     private static let at = "2026-11-11T09:00:00.656Z"
@@ -41,13 +43,15 @@ public actor DemoTemplates: DemoScript {
         }
         // The route's last part: a slug, or a slug and its verb.
         let named = parts.count > 2 ? parts[2].split(separator: ":").map(String.init) : []
-        if parts.count > 3 { return try? goldens.exchange("environment-template-terminal-ticket").response }
+        if parts.count > 3 { return try? goldens.exchange(write == .refused ? "refusal-template-not-admin" : "environment-template-terminal-ticket").response }
         switch write {
         case .hangs:
             await never()
             return nil
         case .refused: return refusal(request, verb: named.count > 1 ? named[1] : nil, goldens: goldens)
         case .ok: break
+        case .stale:
+            if request.method == .put, !changed { return changedByAnother(named.first ?? "", goldens: goldens) }
         }
         seq += 1
         let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -78,6 +82,15 @@ public actor DemoTemplates: DemoScript {
         all[index] = object
         held = all
         return answer(object)
+    }
+
+    /// Ada changed it first: the change is refused over its tag, and the next read is theirs.
+    private func changedByAnother(_ slug: String, goldens: DemoGoldens) -> HTTPResponse {
+        changed = true
+        var all = templates(goldens)
+        if let index = all.firstIndex(where: { $0["slug"] as? String == slug }) { (all[index]["name"], all[index]["tag"]) = ("Backend Platform", "theirs") }
+        held = all
+        return DemoFoundations.refused(412, code: "precondition_failed", "The template changed since you read it.")
     }
 
     private func never() async {

@@ -1,5 +1,7 @@
 import Foundation
 import SailAPI
+import SailDesign
+import SailKitTestSupport
 import SailPanels
 @testable import SailPhoneConfigure
 import SailPhoneSession
@@ -9,37 +11,75 @@ import SailSession
 import Testing
 
 /// The templates' pages over the demo's server: their models held while a path holds them and not by a page, what was typed kept and
-/// asked about, each act and its refusal, going back once what a page is of is done with, and the terminal asked for.
+/// asked about, each act and its refusal, said even where its page went, going back once what a page is of is done with, and the
+/// terminal asked for and let go.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct TemplatesTests {
     private final class Standing {
         var now = AgentsStanding(admin: true, writes: true)
     }
 
+    /// The demo's templates, whose writes wait for the test where it gates them.
+    private struct Gate: DemoScript {
+        let templates: DemoTemplates
+        let gated: Bool
+        let answers = WaitQueue<Bool>()
+
+        func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
+            if gated, request.method != .get, request.path.hasPrefix("/v1/templates") { _ = await answers.next() }
+            return await templates.answer(request, goldens: goldens)
+        }
+    }
+
+    /// The person's Terminals as a test plays them: what was asked of them, answered as the test says.
+    @MainActor
+    private final class Terminals {
+        var asked: [(slug: String, shown: @MainActor (String) -> Void, refused: @MainActor (String?) -> Void)] = []
+        var closed: [String] = []
+
+        var door: TemplateTerminals {
+            TemplateTerminals(
+                open: { [unowned self] slug, _, _, shown, refused in asked.append((slug, shown, refused)) }, row: { "row/" + $0 },
+                close: { [unowned self] in closed.append($0) }
+            )
+        }
+    }
+
     @MainActor
     private final class Rig {
+        let server: DemoServer
         let session: PhoneSession
         let standing = Standing()
+        let terminals = Terminals()
+        let gate: Gate
         let pages: TemplatePages
         let shell: PhoneShellModel
 
-        init(_ mode: DemoTemplates.Mode, write: DemoTemplates.Write) async {
-            session = PhoneSession(client: SailClient(transport: DemoServer(goldens: Goldens.root, scripts: [DemoTemplates(mode: mode, write: write)]), token: "demo"))
+        init(_ mode: DemoTemplates.Mode, write: DemoTemplates.Write, gated: Bool, start: Bool) async {
+            gate = Gate(templates: DemoTemplates(mode: mode, write: write), gated: gated)
+            server = DemoServer(goldens: Goldens.root, scripts: [gate])
+            session = PhoneSession(client: SailClient(transport: server, token: "demo"))
             let standing = standing
-            pages = TemplatePages(standing: { standing.now })
+            pages = TemplatePages(standing: { standing.now }, terminals: terminals.door)
             shell = PhoneShellModel(phase: .signedIn(Me(person: .init(id: "p", name: "P"), server: .init(id: "s"), channels: [], inboxOpen: 0)))
+            guard start else { return }
             session.start()
-            await ConfigureTests.until(session) { [session] in session.store.me != nil }
+            await until { [session] in session.store.me != nil }
         }
 
         var path: [PhoneDestination] { shell.path(of: .home) }
+        var toast: String? { shell.toasts.shown?.words }
 
         func push(_ place: ConfigurePlace) {
             shell.push(.configure(place))
         }
 
-        func until(_ condition: @escaping @MainActor () -> Bool) async {
-            await ConfigureTests.until(session, condition)
+        func until(_ condition: @escaping @MainActor () -> Bool, _ what: Comment = "never came true", at: SourceLocation = #_sourceLocation) async {
+            #expect(await Turns.until(10) { condition() }, what, sourceLocation: at)
+        }
+
+        func release() {
+            gate.answers.put(true)
         }
 
         /// The list's page shown on the path, its templates read.
@@ -80,18 +120,16 @@ import Testing
         }
     }
 
-    private static func rig(_ mode: DemoTemplates.Mode = .full, write: DemoTemplates.Write = .ok) async -> Rig {
-        await Rig(mode, write: write)
+    private static func rig(_ mode: DemoTemplates.Mode = .full, write: DemoTemplates.Write = .ok, gated: Bool = false, start: Bool = true) async -> Rig {
+        await Rig(mode, write: write, gated: gated, start: start)
     }
 
     private static func rows(_ held: TemplatesListHold) -> [TemplatesListModel.Row] {
         if case let .listed(rows) = held.model.state { rows } else { [] }
     }
 
-    /// The path's changes reach the holds a turn later.
-    private static func settle(_ condition: () -> Bool) async {
-        while !condition() { await Task.yield() }
-    }
+    private static let notAdmin = "Only an admin who is a member of this channel builds and edits its template."
+    private static let held = "Template 'data' is referenced by 1 thread; cannot delete a template still selected on threads."
 
     // MARK: The list
 
@@ -148,7 +186,7 @@ import Testing
         #expect(rig.pages.list(for: rig.session).model.form?.slug == "web-app")
         held.model.form = nil
         rig.shell.selectTab(.home)
-        await Self.settle { !held.hold.shows }
+        await rig.until { !held.hold.shows }
         #expect(rig.pages.list(for: rig.session) !== held && rig.session.store.namedTemplates == HeldTemplates())
     }
 
@@ -163,7 +201,7 @@ import Testing
         rig.shell.pop(.configure(.newTemplate))
         held.hold.discard()
         #expect(rig.path.last == .configure(.templates))
-        await Self.settle { held.model.form == nil }
+        await rig.until { held.model.form == nil }
         #expect(held.hold.shows, "the list stays held")
     }
 
@@ -173,11 +211,11 @@ import Testing
         #expect(held.model.form != nil)
         rig.shell.pop(.configure(.newTemplate))
         #expect(!held.hold.asksLeave && rig.path.last == .configure(.templates))
-        await Self.settle { held.model.form == nil }
+        await rig.until { held.model.form == nil }
     }
 
-    @Test func aWriteOnItsWayOutlivesThePageAndLeavingItAsksNothing() async {
-        let rig = await Self.rig(write: .hangs)
+    @Test func aCreateLeftOnItsWayAsksNothingAndItsRefusalIsSaid() async {
+        let rig = await Self.rig(write: .refused, gated: true)
         let held = await rig.form()
         held.model.form?.slug = "web-app"
         held.model.create()
@@ -188,8 +226,86 @@ import Testing
         #expect(again === held && again.model.form?.slug == "web-app" && again.model.form?.underWay == true)
         rig.shell.selectTab(.home)
         #expect(!held.hold.asksLeave && rig.path.isEmpty)
-        await Self.settle { !held.hold.shows }
-        #expect(rig.session.store.namedTemplateWrites["web-app"]?.underWay == true, "the write goes on with no one to say it")
+        rig.release()
+        await rig.until { rig.pages.unsaid.bySlug["web-app"] != nil }
+        #expect(rig.toast == "web-app: Template 'web-app' already exists.")
+        await rig.until { !held.hold.shows }
+        #expect(rig.session.store.namedTemplateWrites.isEmpty)
+    }
+
+    // MARK: What is said once the page went
+
+    @Test func aBuildRefusedAfterBackIsSaidOnItsRowAndKeptForItsPage() async {
+        let rig = await Self.rig(write: .refused, gated: true)
+        let list = await rig.list()
+        let held = await rig.page("data")
+        held.model.build()
+        rig.shell.pop(.configure(.template("data")))
+        #expect(held.hold.shows, "held until its write settles")
+        rig.release()
+        await rig.until { rig.pages.unsaid.bySlug["data"] != nil }
+        #expect(rig.toast == nil, "the list is on screen, which says it on the row")
+        #expect(list.problem(of: Self.rows(list)[1])?.said == Self.notAdmin)
+        await rig.until { !held.hold.shows }
+        list.dismiss("data")
+        #expect(rig.pages.unsaid.bySlug.isEmpty)
+    }
+
+    @Test func refusedWithNeitherItsRowNorItsPageOnScreenItIsToastedToo() async {
+        let rig = await Self.rig(write: .refused, gated: true)
+        let held = await rig.page("data")
+        held.model.build()
+        rig.shell.selectTab(.home)
+        rig.release()
+        await rig.until { rig.toast != nil }
+        #expect(rig.toast == "Data analysis: " + Self.notAdmin && rig.pages.unsaid.bySlug["data"]?.problem.said == Self.notAdmin)
+        await rig.until { !held.hold.shows }
+    }
+
+    @Test func aRowsDeleteRefusedAfterTheListWasLeftIsSaidWhenItIsShownAgain() async {
+        let rig = await Self.rig(write: .refused, gated: true)
+        let held = await rig.list()
+        held.delete("data")
+        rig.shell.selectTab(.home)
+        rig.release()
+        await rig.until { !held.hold.shows }
+        #expect(rig.toast == "Data analysis: " + Self.held)
+        let again = await rig.list()
+        #expect(again !== held && again.problem(of: Self.rows(again)[1])?.said == Self.held)
+    }
+
+    @Test func aChangeLeftOnItsWayHasItsRefusalSaid() async {
+        let rig = await Self.rig(write: .refused, gated: true)
+        let held = await rig.page("data")
+        rig.change(held)
+        held.model.form?.fields.typeURL("nope", row: 0)
+        held.model.submit()
+        rig.shell.selectTab(.home)
+        rig.release()
+        await rig.until { rig.pages.unsaid.bySlug["data"] != nil }
+        #expect(rig.pages.unsaid.bySlug["data"]?.problem.said == "Sail clones over HTTPS or SSH from a host it can reach.")
+        await rig.until { !held.hold.shows }
+    }
+
+    @Test func aWriteTakenAfterItsPageWentSaysNothing() async {
+        let rig = await Self.rig(gated: true)
+        let held = await rig.page("data")
+        held.model.build()
+        rig.shell.selectTab(.home)
+        rig.release()
+        await rig.until { !held.hold.shows }
+        #expect(rig.pages.unsaid.bySlug.isEmpty && rig.toast == nil)
+    }
+
+    @Test func shownAgainBeforeTheAnswerThePageSaysItItself() async {
+        let rig = await Self.rig(write: .refused, gated: true)
+        let held = await rig.page("data")
+        held.model.build()
+        rig.shell.pop(.configure(.template("data")))
+        let again = await rig.page("data")
+        rig.release()
+        await rig.until { again.model.refusal != nil }
+        #expect(again === held && rig.pages.unsaid.bySlug.isEmpty)
     }
 
     // MARK: A new template
@@ -199,7 +315,7 @@ import Testing
         let held = await rig.form()
         held.model.form?.slug = "web-app"
         held.model.create()
-        await Self.settle { rig.path.last == .configure(.template("web-app")) }
+        await rig.until { rig.path.last == .configure(.template("web-app")) }
         held.hold.syncForm(ready: true) { held.model.beginCreating() }
         #expect(held.model.form == nil && rig.path.suffix(2) == [.configure(.templates), .configure(.template("web-app"))])
     }
@@ -237,6 +353,33 @@ import Testing
         #expect(held.model.form?.fields.urlsRefused[0]?.said == "Sail clones over HTTPS or SSH from a host it can reach.")
     }
 
+    @Test func aChangeAnsweredOnAnotherTabStillGoesBack() async {
+        let rig = await Self.rig(gated: true)
+        let held = await rig.page("data")
+        rig.change(held)
+        held.model.form?.name = "Data"
+        held.model.submit()
+        rig.shell.selectTab(.inbox)
+        rig.release()
+        await rig.until { rig.path.last == .configure(.template("data")) }
+        #expect(held.model.form == nil && rig.shell.tab == .inbox)
+    }
+
+    @Test func aStaleChangeIsStartedOverAndSaved() async {
+        let rig = await Self.rig(write: .stale)
+        let held = await rig.page("data")
+        rig.change(held)
+        held.model.form?.fields.typeURL("github.com/acme/other", row: 0)
+        held.model.submit()
+        await rig.until { held.model.form?.theirs != nil }
+        held.model.startOver()
+        #expect(held.model.form?.name == "Backend Platform" && held.model.form?.underWay == false)
+        held.model.form?.fields.typeURL("github.com/acme/other", row: 0)
+        held.model.submit()
+        await rig.until { held.model.form == nil }
+        #expect(rig.path.last == .configure(.template("data")) && held.model.page.name == "Backend Platform")
+    }
+
     // MARK: The page's acts
 
     @Test func eachStateOffersItsActs() async {
@@ -249,7 +392,7 @@ import Testing
             let held = await rig.page(slug)
             #expect(held.model.page.offers == offers, "\(slug)")
             rig.shell.selectTab(.home)
-            await Self.settle { !held.hold.shows }
+            await rig.until { !held.hold.shows }
         }
         let gone = await rig.page("nope")
         #expect(gone.model.page.state == .gone)
@@ -310,31 +453,103 @@ import Testing
         #expect(again === held && again.model.busy == .ask(.build))
         #expect(TemplateOffers.asks(.build, .ask(.build)) && !TemplateOffers.asks(.delete, .ask(.build)))
         rig.shell.selectTab(.home)
-        await Self.settle { !held.hold.shows }
-        #expect(rig.session.store.namedTemplateWrites["data"]?.underWay == true)
+        #expect(held.hold.shows && rig.session.store.namedTemplateWrites["data"]?.underWay == true, "kept until its write settles")
     }
 
-    @Test func deletedFromItsPageItGoesBackAndRefusedItStays() async {
+    @Test func deletedFromItsPageItGoesBack() async {
         let rig = await Self.rig()
         let held = await rig.page("data")
         held.delete()
-        await rig.until { held.model.page.state == .gone }
-        held.settle()
-        #expect(rig.path.last == .configure(.templates))
-
-        let refused = await Self.rig(write: .refused)
-        let stays = await refused.page("data")
-        stays.delete()
-        await refused.until { stays.model.refusal != nil }
-        stays.settle()
-        #expect(!stays.deleted && refused.path.last == .configure(.template("data")))
+        await rig.until { rig.path.last == .configure(.templates) }
     }
 
-    @Test func oneWhoMayChangeNothingIsOfferedNothing() async {
-        let rig = await Self.rig(.member)
-        rig.standing.now = AgentsStanding(admin: false, writes: true)
+    @Test func aDeleteRefusedStaysOnThePage() async {
+        let rig = await Self.rig(write: .refused)
+        let stays = await rig.page("data")
+        stays.delete()
+        await rig.until { stays.model.refusal != nil }
+        stays.settle()
+        #expect(!stays.deleted && rig.path.last == .configure(.template("data")))
+    }
+
+    @Test func deletedFromItsPageOnAnotherTabItStillGoesBack() async {
+        let rig = await Self.rig(gated: true)
         let held = await rig.page("data")
-        #expect(held.model.page.offers.isEmpty)
+        held.delete()
+        rig.shell.selectTab(.inbox)
+        rig.release()
+        await rig.until { rig.path.last == .configure(.templates) }
+    }
+
+    @Test func goneBySomeoneElsesDeleteThePageStaysAndSaysSo() async {
+        let rig = await Self.rig()
+        let list = await rig.list()
+        let held = await rig.page("data")
+        list.delete("data")
+        await rig.until { held.model.page.state == .gone }
+        held.settle()
+        #expect(rig.path.last == .configure(.template("data")))
+    }
+
+    @Test func takeOverAsksFirstNamingWhoAndIsDroppedOnceTheyAreNotEditing() async {
+        let rig = await Self.rig()
+        let held = await rig.page("ios")
+        // The names are read beside the templates, and may land after them.
+        await rig.until { [session = rig.session] in !session.store.namedTemplates.names.isEmpty }
+        held.askTakeOver()
+        #expect(held.takingOver?.name == "Ada Lovelace" && held.model.busy == nil && rig.session.store.namedTemplateWrites.isEmpty)
+        #expect(held.takingOver?.said.hasPrefix("Ada Lovelace has been editing it since ") == true)
+        held.model.takeOver()
+        await rig.until { held.model.page.offers.contains(.discard) }
+        held.settle()
+        #expect(held.takingOver == nil)
+    }
+
+    @Test func confirmedTakeOverIsSent() async throws {
+        let rig = await Self.rig()
+        let held = await rig.page("ios")
+        held.askTakeOver()
+        held.takeOver(try #require(held.takingOver))
+        await rig.until { held.model.page.offers.contains(.discard) }
+    }
+
+    @Test func aSaveThatCannotBeSentSaysWhy() async {
+        let rig = await Self.rig()
+        let held = await rig.page("ml")
+        held.note = "Linters."
+        held.asksNote = true
+        rig.session.store.stop()
+        held.save()
+        #expect(held.asksNote && held.unsendable == ChannelConnection.signedOut.said)
+    }
+
+    @Test func aPageAskedForAnotherSessionIsItsOwnAndTheFirstIsLetGo() async {
+        let rig = await Self.rig()
+        let first = await rig.page("data")
+        first.asksDelete = true
+        #expect(rig.pages.page("data", for: rig.session).asksDelete, "a page drawn again finds what is asked")
+        let other = await Self.rig()
+        let second = rig.pages.page("data", for: other.session)
+        #expect(second !== first && first.hold.closed && !second.asksDelete)
+    }
+
+    // MARK: Reading again
+
+    @Test func theListIsReadAgainAsItShows() async {
+        let rig = await Self.rig()
+        let held = await rig.list()
+        let reads = await rig.server.asked.filter { $0.method == .get && $0.path == "/v1/templates" }.count
+        await held.appear(in: rig.shell).value
+        #expect(await rig.server.asked.filter { $0.method == .get && $0.path == "/v1/templates" }.count == reads + 1)
+    }
+
+    @Test func aHoldTheStoreWouldNotGiveIsTakenOnceItAsks() async {
+        let rig = await Self.rig(start: false)
+        let holds = ConfigureHolds(store: rig.session.store, kinds: [], templates: true)
+        holds.appear(following: rig.session)
+        rig.session.start()
+        await rig.until { rig.session.store.namedTemplates.list.value != nil }
+        holds.disappear()
     }
 
     // MARK: The terminal and the way in
@@ -342,26 +557,62 @@ import Testing
     @Test func continueEditingShowsTheTerminalOverThePageOrSaysWhyNot() async {
         let rig = await Self.rig()
         let held = await rig.page("ml")
-        var asked: [(slug: String, shown: @MainActor (String) -> Void, refused: @MainActor (String) -> Void)] = []
-        let terminals = TemplateTerminals { slug, _, _, shown, refused in asked.append((slug, shown, refused)) }
-        held.openTerminal(terminals)
-        held.openTerminal(terminals)
-        #expect(asked.map(\.slug) == ["ml"] && held.opening)
-        asked[0].refused("This runner offers no terminal.")
+        held.openTerminal()
+        held.openTerminal()
+        #expect(rig.terminals.asked.map(\.slug) == ["ml"] && held.opening)
+        rig.terminals.asked[0].refused("This runner offers no terminal.")
         #expect(!held.opening && held.terminalRefusal == "This runner offers no terminal." && rig.path.last == .configure(.template("ml")))
-        held.openTerminal(terminals)
+        held.openTerminal()
         #expect(held.terminalRefusal == nil)
-        asked[1].shown("row")
-        #expect(rig.path.last == .terminal("row") && !held.opening && held.hold.shows)
+        rig.terminals.asked[1].refused(nil)
+        #expect(!held.opening && held.terminalRefusal == nil)
+        held.openTerminal()
+        rig.terminals.asked[2].shown("row/ml")
+        #expect(rig.path.last == .terminal("row/ml") && !held.opening && held.hold.shows)
     }
 
-    @Test func aTerminalAnsweredOnceThePageWasLeftIsNotShownOverAnother() async {
+    @Test func withNoTerminalsTheButtonComesBack() async {
+        let rig = await Self.rig()
+        let pages = TemplatePages(standing: { AgentsStanding(admin: true, writes: true) })
+        let held = pages.page("ml", for: rig.session)
+        held.openTerminal()
+        #expect(!held.opening)
+    }
+
+    @Test func theEditEndedTheTerminalIsLetGoOnceNothingShowsIt() async {
         let rig = await Self.rig()
         let held = await rig.page("ml")
-        var shown: (@MainActor (String) -> Void)?
-        held.openTerminal(TemplateTerminals { _, _, _, then, _ in shown = then })
+        held.openTerminal()
+        rig.terminals.asked[0].shown("row/ml")
+        held.model.discard()
+        await rig.until { !held.model.page.offers.contains(.continueEditing) && held.model.busy == nil }
+        held.settle()
+        #expect(rig.terminals.closed.isEmpty, "the terminal's page is on the path")
+        rig.shell.pop(.terminal("row/ml"))
+        await rig.until { rig.terminals.closed.contains("ml") }
+    }
+
+    @Test func thePageLeftItsTerminalIsLetGo() async {
+        let rig = await Self.rig()
+        let held = await rig.page("ml")
+        held.openTerminal()
+        held.settle()
+        #expect(rig.terminals.closed.isEmpty)
         rig.shell.pop(.configure(.template("ml")))
-        shown?("row")
+        await rig.until { rig.terminals.closed.contains("ml") }
+    }
+
+    @Test func aTerminalAnsweredOnceThePageAndItsHoldWentIsNotShown() async {
+        let rig = await Self.rig()
+        weak var gone: TemplatePageHold?
+        do {
+            let held = await rig.page("ml")
+            held.openTerminal()
+            gone = held
+        }
+        rig.shell.pop(.configure(.template("ml")))
+        await rig.until { gone == nil }
+        rig.terminals.asked.first?.shown("row/ml")
         #expect(rig.path.last == .configure(.templates))
     }
 
@@ -370,5 +621,12 @@ import Testing
         _ = await rig.list()
         #expect(EnvironmentScreen.template(rig.session.store, channel: DemoCompany.recordedChannel) == "backend")
         #expect(EnvironmentScreen.template(rig.session.store, channel: "another") == nil)
+    }
+
+    @Test func oneWhoMayChangeNothingIsOfferedNothing() async {
+        let rig = await Self.rig(.member)
+        rig.standing.now = AgentsStanding(admin: false, writes: true)
+        let held = await rig.page("data")
+        #expect(held.model.page.offers.isEmpty)
     }
 }

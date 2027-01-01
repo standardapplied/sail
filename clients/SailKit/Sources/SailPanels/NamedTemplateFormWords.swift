@@ -1,30 +1,37 @@
 import SailAPI
 
-/// The words of a template's form, of its acts that are asked twice and of the way to its page, beside the rest of
+/// The words of a template's page and form, of its acts that are asked first and of the way to it, beside the rest of
 /// ``NamedTemplateWords``.
 public extension NamedTemplateWords {
     static let openTemplate = "Open template"
-    static let unreadTemplate = FoundationWords.unread("template")
     /// A template as its terminal names where it is.
     static let theTemplate = "the template"
     static let opening = "Opening"
 
     static let namePrompt = "Backend Services", slugPrompt = "backend"
-    static let repository = "Repository", repositoryPrompt = "github.com/acme/app", folder = "Folder"
-    static let addRepository = "Add repository", removeRepository = "Remove repository"
-    static let size = "Size", cores = "Cores", memory = "Memory (GB)", disk = "Disk (GB)"
+    static let repositoryPrompt = "github.com/acme/app", folderPrompt = "app"
 
     static let whatChanged = "What changed", saveSaid = "Saves the edit as a new version."
     static let discardAsk = "Discard the changes?", discardSaid = "The template stays as it was last saved."
-    static let deleteAsk = "Delete this template?", deleteSaid = "It cannot be brought back."
+    static let takeOverAsk = "Take over the template?"
 
-    /// Where a group of a build stands; nil for one still to come.
-    static func built(_ mark: TemplateBuild.Mark) -> String? {
-        switch mark {
-        case .done: "Done"
-        case .running: "Running"
-        case .failed: "Failed"
-        case .coming: nil
-        }
+    /// What Take over does, said before it: who edits, and since when.
+    static func takesOver(_ name: String, since clock: String) -> String {
+        "\(name) has been editing it since \(clock). Taking over ends their session; what they changed stays in the template, for you to save or discard."
+    }
+
+    /// The header of the terminal into a template's edit.
+    static func terminalTitle(_ name: String) -> String {
+        "\(name) · Editing"
+    }
+
+    /// What was refused once the page that asked had gone, naming the template.
+    static func notDone(_ name: String, _ said: String) -> String {
+        "\(name): \(said)"
+    }
+
+    /// Remove repository as VoiceOver hears it, naming which.
+    static func removes(_ repository: String) -> String {
+        removeRepository + " " + repository
     }
 }

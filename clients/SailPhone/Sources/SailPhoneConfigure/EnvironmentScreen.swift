@@ -22,9 +22,16 @@ struct EnvironmentScreen: View {
     /// The skeleton of the first read showed, so what takes its place fades in.
     @State private var arrived = false
     /// This page's hold of the company's templates, which the way to the channel's is read from.
-    @State private var templates: Int?
+    @State private var templates: ConfigureHolds
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
+
+    init(session: PhoneSession, channel: String, name: String?) {
+        self.session = session
+        self.channel = channel
+        self.name = name
+        _templates = State(initialValue: ConfigureHolds(store: session.store, kinds: [], templates: true))
+    }
 
     var body: some View {
         Watching(session, [.environment, .connection, .threads, .templates]) { store in
@@ -47,11 +54,10 @@ struct EnvironmentScreen: View {
         .refreshable { await session.store.refresh(environment: channel) }
         .onAppear {
             session.store.open(environment: channel)
-            if templates == nil { templates = session.store.showTemplates() }
+            templates.appear(following: session)
         }
         .onDisappear {
-            session.store.hideTemplates(templates)
-            templates = nil
+            templates.disappear()
             if session.store.environment?.channel == channel { session.store.closeEnvironment() }
         }
         .accessibilityIdentifier("environment-page")
