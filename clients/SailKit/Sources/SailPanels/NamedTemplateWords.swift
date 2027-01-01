@@ -91,3 +91,25 @@ public enum NamedTemplateWords {
         }
     }
 }
+
+extension NamedTemplateWords {
+    public static let repositories = "Repositories", repositoryAddress = "Repository address", addRepository = "Add repository"
+    public static let removeRepository = "Remove repository", folder = "Folder in " + RepositoriesAndSize.folder
+    public static let size = "Size", cores = "Cores", memory = "Memory (GB)", disk = "Disk (GB)"
+    public static let readingTemplate = "Reading the template", unreadTemplate = FoundationWords.unread("template")
+    public static let deleteSaid = "It cannot be brought back."
+
+    public static func deleteAsk(_ name: String) -> String {
+        "Delete \(name)?"
+    }
+
+    /// Where a group of a build's steps stands, in words.
+    public static func mark(_ mark: TemplateBuild.Mark) -> String {
+        switch mark {
+        case .done: "Done"
+        case .running: "Running"
+        case .failed: "Failed"
+        case .coming: "To come"
+        }
+    }
+}
