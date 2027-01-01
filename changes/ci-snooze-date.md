@@ -1,0 +1,1 @@
+- **A backend test no longer fails once its snooze date has passed.** The inbox snooze test asked for 31 Dec 2026 and was refused from that day on; it now asks for a date far ahead.
