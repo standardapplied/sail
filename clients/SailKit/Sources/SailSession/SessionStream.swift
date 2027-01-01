@@ -69,6 +69,7 @@ extension SessionStore {
         readArtifactsAgain()
         readFoundationsAfterBreak()
         readChannelSetupsAgain()
+        readTemplatesAfterBreak()
         readUnreadAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
@@ -261,6 +262,7 @@ extension SessionStore {
                 if changed.contains(.routines), let told = try? change.object(FoundationChange.self) { agentEditTold(told.id) }
                 foundationsChanged(changed)
                 channelSetupsTold(change, changed)
+                templatesTold(change, changed)
                 if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break
