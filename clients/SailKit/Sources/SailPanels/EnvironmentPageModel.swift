@@ -119,7 +119,7 @@ public struct EnvironmentPageModel: Equatable, Sendable {
             return Head(title: EnvironmentWords.buildFailed, detail: reason ?? EnvironmentWords.missing, glyph: .failed)
         case .known(.missing): return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: nil)
         case .known(.unavailable): return Head(title: FoundationWords.noTemplates, detail: EnvironmentWords.unavailable, glyph: .stopped)
-        case let .unknown(word): return Head(title: word.prefix(1).uppercased() + word.dropFirst(), detail: nil, glyph: .ready)
+        case let .unknown(word): return Head(title: word.prefix(1).uppercased() + word.dropFirst(), detail: nil, glyph: nil)
         }
     }
 

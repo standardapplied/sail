@@ -78,6 +78,12 @@ import Testing
         }
     }
 
+    @Test func aStateTheAppDoesNotKnowIsSaidInItsWordWithNoGlyph() throws {
+        let later = try environment { body in body["template"] = (body["template"] as? [String: Any])?.merging(["state": "archiving"]) { $1 } }
+        let page = EnvironmentPageModel(try facts(later))
+        #expect(page.head?.title == "Archiving" && page.head?.glyph == nil)
+    }
+
     @Test func aChannelWithNoEnvironmentSaysSoAndAReadSaysWhereItStands() throws {
         let none = EnvironmentPageModel(try facts(try environment("environment-not-set-up")))
         #expect(none.state == .notSetUp && none.head == nil && none.repositories.isEmpty && none.size == nil && none.template == nil)
