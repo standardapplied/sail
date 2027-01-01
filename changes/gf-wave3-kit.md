@@ -1,1 +1,0 @@
-- **The shared kit can read and write named templates.** It lists the company's templates, creates, changes and deletes them, builds them and runs their edits by name, for the Mac and iPhone screens that follow. No screen changes yet.
