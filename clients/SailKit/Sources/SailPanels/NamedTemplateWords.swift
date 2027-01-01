@@ -98,6 +98,7 @@ extension NamedTemplateWords {
     public static let size = "Size", cores = "Cores", memory = "Memory (GB)", disk = "Disk (GB)"
     public static let readingTemplate = "Reading the template", unreadTemplate = FoundationWords.unread("template")
     public static let deleteSaid = "It cannot be brought back."
+    public static let actions = "Template actions"
 
     public static func deleteAsk(_ name: String) -> String {
         "Delete \(name)?"
