@@ -257,4 +257,89 @@ import Testing
         bench.store.reconnectNow()
     }
 
+
+    /// Theirs could not be read after a stale save: the next save reads it before it sends, and sends nothing over a tag that
+    /// moved.
+    @Test func aStaleChangeWhoseReadFailedReadsBeforeItIsSentAgain() async throws {
+        let shown = try await shown(), store = shown.bench.store, change = TemplateChange(repositories: [])
+        store.write(template: "backend", .change(change, tag: "old"), asker: .page)
+        try await shown.bench.asked("PUT /v1/templates/backend").answer(try TemplateWire.refused(412, "precondition_failed", "Moved."))
+        try await shown.bench.asked(Self.one("backend")).reply(.failure(.unreachable("cut")))
+        await shown.bench.until { store.namedTemplateWrites["backend"]?.underWay == false }
+        try await shown.bench.asked(Self.one("backend")).reply(.failure(.unreachable("cut")))
+        store.write(template: "backend", .change(change, tag: "old"), asker: .page)
+        try await shown.bench.asked(Self.one("backend")).reply(.failure(.unreachable("still")))
+        await shown.bench.until { store.namedTemplateWrites["backend"]?.underWay == false }
+        #expect(store.namedTemplateWrites["backend"]?.outcome == .refused(.unreachable("still")), "nothing was sent")
+        await pastFloor(shown.bench)
+        try await shown.bench.asked(Self.one("backend")).reply(.failure(.unreachable("cut")))
+        store.write(template: "backend", .change(change, tag: "old"), asker: .page)
+        try await shown.bench.asked(Self.one("backend")).answer(try TemplateWire.answer(try TemplateWire.object("backend") { $0["tag"] = "new" }, seq: 11))
+        await shown.bench.until { store.namedTemplateWrites["backend"]?.underWay == false }
+        guard case let .stale(theirs)? = store.namedTemplateWrites["backend"]?.outcome else { return #expect(Bool(false), "stale") }
+        #expect(theirs.tag == "new" && !shown.bench.desk.requests.withLock { $0.dropFirst(1).filter { $0.hasPrefix("PUT") }.count > 1 })
+    }
+
+    @Test func aReadAskedBeforeMakingADefaultDoesNotMakeTheOldOneDefaultAgain() async throws {
+        let shown = try await shown([try TemplateWire.object("backend", isDefault: true), try TemplateWire.object("web")]), store = shown.bench.store
+        store.readTemplate("backend")
+        let early = try await shown.bench.asked(Self.one("backend"))
+        store.write(template: "web", .makeDefault, asker: .list)
+        try await shown.bench.asked("PUT /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web", isDefault: true), seq: 10))
+        await shown.bench.until { store.namedTemplateWrites["web"]?.outcome == .taken }
+        early.answer(try TemplateWire.answer(try TemplateWire.object("backend", isDefault: true), seq: 10))
+        await shown.bench.until { store.running == 2 }
+        #expect(shown.held.template("backend")?.isDefault == false && shown.held.template("web")?.isDefault == true)
+        await pastFloor(shown.bench)
+        _ = try await shown.bench.asked(Self.list)
+    }
+
+    /// A write answered after the stream broke and came back is taken, and what it answered is not placed by its old cursor: the
+    /// read after it says what stands.
+    @Test func aWriteThatStraddlesAReconnectIsTakenAndReadAgain() async throws {
+        let shown = try await shown(), store = shown.bench.store
+        store.write(template: "backend", .ask(.build), asker: .page)
+        let build = try await shown.bench.asked("POST /v1/templates/backend:build")
+        shown.bench.clock.advance(by: SessionStore.agentsFloor)
+        shown.stream.writer.finish()
+        await pastReconnect(shown.bench)
+        try await shown.bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 1))
+        try await next(Self.list, shown.bench).answer(try TemplateWire.list([try TemplateWire.object("backend", standing: Self.missing)], seq: 1))
+        await shown.bench.until { shown.held.template("backend")?.template?.state == .known(.missing) }
+        build.answer(try TemplateWire.answer(try TemplateWire.object("backend", standing: Self.building), seq: 90, status: 202))
+        await shown.bench.until { store.namedTemplateWrites["backend"]?.outcome == .taken }
+        #expect(shown.held.template("backend")?.template?.state == .known(.missing), "a cursor from before the break places nothing")
+        try await next(Self.one("backend"), shown.bench).answer(
+            try TemplateWire.answer(try TemplateWire.object("backend", standing: Self.building), seq: 2)
+        )
+        await shown.bench.until { shown.held.template("backend")?.template?.state == .known(.building) }
+    }
+
+    /// Someone else's change of role moves no template; the person's own, and a channel joined, change what the list says.
+    @Test func thePersonsOwnRoleAndAChannelJoinedReadTheListAgainAndAnotherPersonsReadsOnlyNames() async throws {
+        let shown = try await shown(), me = try #require(shown.bench.store.me?.person.id)
+        shown.bench.clock.advance(by: SessionStore.agentsFloor)
+        shown.stream.write(try Wire.frame("person-changed", id: 20))
+        try await next(Self.people, shown.bench).answer(try Wire.answer("people", seq: 20))
+        await shown.bench.until { shown.bench.store.running == 1 }
+        #expect(shown.bench.gets.filter { $0 == Self.list }.count == 1)
+        shown.bench.clock.advance(by: SessionStore.agentsFloor)
+        shown.stream.write(try Wire.frame("person-changed", id: 21) { $0["object"] = ["person": ["id": me, "name": "Bob", "handle": "bob", "role": "member", "active": true]] })
+        try await next(Self.list, shown.bench).answer(try TemplateWire.list([try TemplateWire.object("web")], seq: 21))
+        await shown.bench.until { shown.held.list.value?.map(\.slug) == ["web"] }
+        shown.bench.clock.advance(by: SessionStore.agentsFloor)
+        shown.stream.write(try Wire.frame("channel-added", id: 22))
+        try await next(Self.list, shown.bench).answer(try TemplateWire.list([try TemplateWire.object("ops")], seq: 22))
+        await shown.bench.until { shown.held.list.value?.map(\.slug) == ["ops"] }
+        #expect(shown.bench.gets.filter { $0 == Self.list }.count == 3)
+    }
+
+    /// The next request for `line`, whatever else is asked before it failed as not this test's.
+    private func next(_ line: String, _ bench: Bench) async throws -> StreamDesk.Asked {
+        while true {
+            let asked = try #require(await bench.desk.asked.next(), "never asked: \(line)")
+            if asked.line == line { return asked }
+            asked.reply(.failure(.unreachable("not this test's")))
+        }
+    }
 }

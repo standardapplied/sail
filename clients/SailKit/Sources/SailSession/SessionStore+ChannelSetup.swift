@@ -160,7 +160,7 @@ extension SessionStore {
     }
 
     /// Whether `change` tells of the person themselves among the company's people.
-    private func isMine(_ change: Change) -> Bool {
+    func isMine(_ change: Change) -> Bool {
         guard change.type == "person.changed", let told = try? change.object(PersonChange.self) else { return false }
         return told.person.id == me?.person.id
     }

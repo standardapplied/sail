@@ -93,11 +93,12 @@ public struct TemplateForm: Equatable, Sendable {
         self.theirs = theirs
     }
 
-    /// Refused: a field error stands under the field it names in the server's words, and any other refusal over the foot.
-    public mutating func refuse(_ error: SailError) {
+    /// Refused: a field error stands under the field it names in the server's words, and any other refusal over the foot, a
+    /// failure to reach the server said at `address`.
+    public mutating func refuse(_ error: SailError, at address: String = "") {
         underWay = false
         guard case let .refused(refusal) = error else {
-            fields.refused = [error.description]
+            fields.refused = [error.said(at: address)]
             return
         }
         var named = false
@@ -118,6 +119,12 @@ public struct TemplateForm: Equatable, Sendable {
     /// The send was let go with no answer to say: the button is offered again.
     public mutating func rest() {
         underWay = false
+    }
+
+    /// What became of the send is not yet known: `words` over the foot, and the button offered again.
+    public mutating func doubt(_ words: String) {
+        underWay = false
+        fields.refused = [words]
     }
 
     /// Start Over: theirs, as read again, in place of the edits.

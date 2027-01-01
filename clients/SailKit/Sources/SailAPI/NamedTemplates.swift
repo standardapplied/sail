@@ -136,24 +136,22 @@ public struct NewTemplate: Encodable, Equatable, Sendable {
     }
 }
 
-/// What `PUT /v1/templates/{slug}` sends: only what changes. An empty description clears it. `makesDefault` makes it the company's
-/// default, which only an admin may; there is no unmaking one, only making another.
+/// What `PUT /v1/templates/{slug}` sends to change one: only what changes. An empty description clears it. Making it the default is
+/// its own call (``Endpoint/makeDefaultTemplate(_:)``).
 public struct TemplateChange: Encodable, Equatable, Sendable {
     public let name: String?
     public let description: String?
     public let repositories: [ChannelEnvironment.Repository]?
     public let computer: EnvironmentChange.Size?
-    public let makesDefault: Bool
 
     public init(
         name: String? = nil, description: String? = nil, repositories: [ChannelEnvironment.Repository]? = nil,
-        computer: EnvironmentChange.Size? = nil, makesDefault: Bool = false
+        computer: EnvironmentChange.Size? = nil
     ) {
         self.name = name
         self.description = description
         self.repositories = repositories
         self.computer = computer
-        self.makesDefault = makesDefault
     }
 
     /// It changes what a template is built from, which the server takes only over the tag read.
@@ -162,20 +160,14 @@ public struct TemplateChange: Encodable, Equatable, Sendable {
     }
 
     public var isEmpty: Bool {
-        name == nil && description == nil && !changesDefinition && !makesDefault
+        name == nil && description == nil && !changesDefinition
     }
+}
 
-    public func encode(to encoder: any Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encodeIfPresent(name, forKey: .name)
-        try fields.encodeIfPresent(description, forKey: .description)
-        try fields.encodeIfPresent(repositories, forKey: .repositories)
-        try fields.encodeIfPresent(computer, forKey: .computer)
-        if makesDefault { try fields.encode(true, forKey: .isDefault) }
-    }
+private struct TemplateDefaulted: Encodable {
+    let isDefault = true
 
     private enum CodingKeys: String, CodingKey {
-        case name, description, repositories, computer
         case isDefault = "is_default"
     }
 }
@@ -205,6 +197,11 @@ extension Endpoint where Response == SandboxTemplate {
     /// `precondition_failed` when they changed since; any other change is sent over none, as the tag does not cover it.
     public static func changeTemplate(_ slug: String, _ change: TemplateChange, tag: String) throws(SailError) -> Self {
         Self(.put, Route.templates + [slug], headers: change.changesDefinition ? ["If-Match": tag] : [:], body: try SailJSON.encode(change))
+    }
+
+    /// Makes template `slug` the company's default, which only an admin may; there is no unmaking one, only making another.
+    public static func makeDefaultTemplate(_ slug: String) throws(SailError) -> Self {
+        Self(.put, Route.templates + [slug], body: try SailJSON.encode(TemplateDefaulted()))
     }
 
     /// `ask` of template `slug`'s build or edit: answers the template as the ask leaves it, when it began something and when there

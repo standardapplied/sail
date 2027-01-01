@@ -39,7 +39,7 @@ import Testing
     @Test func aChangeSendsOnlyWhatChangesAndItsTagOnlyWithTheDefinition() throws {
         let named = Self.sent(try Endpoint.changeTemplate("web", TemplateChange(name: "Web", description: ""), tag: "abc"))
         #expect(named == ("PUT /v1/templates/web", #"{"description":"","name":"Web"}"#, nil))
-        #expect(Self.sent(try Endpoint.changeTemplate("web", TemplateChange(makesDefault: true), tag: "abc")).body == #"{"is_default":true}"#)
+        #expect(Self.sent(try Endpoint.makeDefaultTemplate("web")) == ("PUT /v1/templates/web", #"{"is_default":true}"#, nil))
         let sized = Self.sent(try Endpoint.changeTemplate("web", TemplateChange(computer: Self.size), tag: "abc"))
         #expect(sized == ("PUT /v1/templates/web", #"{"computer":{"cpu":4,"disk":"50GB","memory":"8GB"}}"#, "abc"))
         #expect(TemplateChange().isEmpty && !TemplateChange(name: "x").changesDefinition && TemplateChange(repositories: []).changesDefinition)

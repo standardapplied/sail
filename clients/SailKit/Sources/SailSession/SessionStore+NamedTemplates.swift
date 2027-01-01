@@ -34,6 +34,8 @@ public struct HeldTemplates: Equatable, Sendable {
     var reads = Floored()
     var single: [String: Floored] = [:]
     var people = Floored()
+    /// The slugs whose change was refused as made over by another's and whose read again failed: the next change reads first.
+    var unread: Set<String> = []
     /// Which holding of them it is: a read asked for one let go is never taken for the next's.
     var made = 0
 
@@ -47,6 +49,11 @@ public struct HeldTemplates: Equatable, Sendable {
 
     public func template(_ slug: String) -> SandboxTemplate? {
         items[slug]
+    }
+
+    /// Whether a read of `slug` alone is waiting or on its way.
+    public func reading(_ slug: String) -> Bool {
+        single[slug]?.reading == true
     }
 
     /// Whether a screen holds them.
@@ -65,7 +72,11 @@ public struct HeldTemplates: Equatable, Sendable {
         missing.remove(template.slug)
         failed[template.slug] = nil
         guard template.isDefault else { return }
-        for slug in items.keys where slug != template.slug && (marks[slug]?.at ?? mark.at) <= mark.at { items[slug]?.isDefault = false }
+        // One unmade is true as of this answer, so a read of it asked before does not make it the default again.
+        for (slug, other) in items where slug != template.slug && other.isDefault && (marks[slug]?.at ?? mark.at) <= mark.at {
+            items[slug]?.isDefault = false
+            marks[slug] = mark
+        }
     }
 
     /// `slug` deleted or not found as of `mark`, unless what is held of it is newer.
@@ -218,12 +229,6 @@ extension SessionStore {
         await pulled(until: { [self] in namedTemplates.single[slug]?.reading != true }) { _ in readTemplate(slug) }
     }
 
-    /// The template channel `id` starts its sandboxes from, by its slug, as far as what is held says: its setup's, else the held
-    /// template that lists it.
-    public func templateSlug(of channel: String) -> String? {
-        channelSetups[channel]?.setup.value?.template ?? namedTemplates.items.values.first { $0.channels.contains(channel) }?.slug
-    }
-
     // MARK: Writes
 
     /// Writes `act` of template `slug` (a new one's, for ``TemplateAct/create(_:)``). Nothing is sent while a write of that template
@@ -237,8 +242,7 @@ extension SessionStore {
             let era = generation
             let outcome: NamedTemplateWrite.Outcome
             do throws(SailError) {
-                try await send(act, of: slug, era: era)
-                outcome = .taken
+                outcome = try await send(act, of: slug, era: era)
             } catch {
                 guard !Task.isCancelled, !ends(error) else { return }
                 outcome = await self.outcome(of: error, act, slug: slug)
@@ -258,7 +262,10 @@ extension SessionStore {
 
     /// The screen that asked `slug`'s write went: it is let go, once it lands where it is on its way.
     public func leave(templateWrite slug: String) {
-        if namedTemplateWrites[slug]?.underWay == true { namedTemplateWrites[slug]?.left = true } else { letGo(templateWrite: slug) }
+        guard namedTemplateWrites[slug]?.underWay == true else { return letGo(templateWrite: slug) }
+        namedTemplateWrites[slug]?.left = true
+        // Another screen of the template may take it over.
+        onChange(.templates)
     }
 
     /// The screen that left `slug`'s write on its way shows again: whether it was left, and is that screen's to say again.
@@ -270,7 +277,7 @@ extension SessionStore {
 
     /// Sends `act` and places what it answers, unless everything was read again since it was asked (`era`), where its cursor says
     /// nothing any more and the read again after the write says what stands.
-    private func send(_ act: TemplateAct, of slug: String, era: Int) async throws(SailError) {
+    private func send(_ act: TemplateAct, of slug: String, era: Int) async throws(SailError) -> NamedTemplateWrite.Outcome {
         switch act {
         case .delete:
             let (_, at) = try await answered(.deleteTemplate(slug))
@@ -278,12 +285,26 @@ extension SessionStore {
         case let .create(new):
             place(try await answered(try .createTemplate(new)), era: era)
         case let .change(change, tag):
+            if change.changesDefinition, namedTemplates.unread.contains(slug) {
+                // Nothing is sent until theirs is read: a read that fails refuses it, as nothing was asked.
+                let theirs: (SandboxTemplate, Cursor)
+                do throws(SailError) {
+                    theirs = try await answered(.namedTemplate(slug))
+                } catch {
+                    _ = ends(error)
+                    return .refused(error)
+                }
+                place(theirs, era: era)
+                namedTemplates.unread.remove(slug)
+                if theirs.0.tag != tag { return .stale(theirs: theirs.0) }
+            }
             place(try await answered(try .changeTemplate(slug, change, tag: tag)), era: era)
         case .makeDefault:
-            place(try await answered(try .changeTemplate(slug, TemplateChange(makesDefault: true), tag: "")), era: era)
+            place(try await answered(try .makeDefaultTemplate(slug)), era: era)
         case let .ask(ask):
             place(try await answered(try .namedTemplate(ask, slug: slug)), era: era)
         }
+        return .taken
     }
 
     private func place(_ answer: (SandboxTemplate, Cursor), era: Int) {
@@ -304,6 +325,7 @@ extension SessionStore {
             return .stale(theirs: theirs.0)
         } catch {
             _ = ends(error)
+            namedTemplates.unread.insert(slug)
             return .refused(.refused(refusal))
         }
     }
@@ -342,7 +364,7 @@ extension SessionStore {
             for slug in namedTemplates.items.values.filter({ $0.channels.contains(channel) }).map(\.slug).sorted() { readTemplate(slug) }
         case "channel.added", "channel.removed": readTemplateList()
         case "person.changed":
-            readTemplateList()
+            if isMine(change) { readTemplateList() }
             readPeople()
         default:
             if changed.contains(.templates) { readTemplateList() }
