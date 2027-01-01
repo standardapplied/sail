@@ -113,6 +113,7 @@ extension ShellApp {
             terminalsSignIn = flow.signIns
             channels.pane.signedInAgain()
             channels.environment.edit.signedInAgain()
+            settings.pages.templates.signedInAgain()
             terminals.signedInAgain()
         }
         if signedIn == nil {

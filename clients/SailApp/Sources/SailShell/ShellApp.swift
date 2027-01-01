@@ -238,6 +238,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         alerts.title = { [weak self] terminal in self?.title(ofTerminal: terminal) }
         channels.environment.machine = channels.pane.machine
+        settings.pages.templates.machine = channels.pane.machine
         terminals.machine = channels.pane.machine
         channels.pane.machine.map { $0.panes.hearPressure(alsoRelieving: $0.keptFiles) }
     }
@@ -287,6 +288,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminals.reached()
         channels.pane.reached()
         channels.environment.edit.reached()
+        settings.pages.templates.reached()
         sessions?.reconnectNow()
     }
 
@@ -571,6 +573,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settings.pages.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
         settings.pages.agents.refreshStanding = { [weak self] in await self?.flow.refresh() }
         settings.pages.agents.editing.server = { [weak self] in self?.flow.standing?.controlPlane.url }
+        settings.pages.templates.address = { [weak self] in self?.flow.standing?.controlPlane.url.absoluteString ?? "" }
         settings.pages.onEnvironment = { [weak self] id in self?.show(fromSettings: .channel(id, part: .environment, thread: nil)) }
         settings.pages.agents.onThread = { [weak self] channel, thread in self?.show(fromSettings: .channel(channel, part: .threads, thread: thread)) }
         channels.setup.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }

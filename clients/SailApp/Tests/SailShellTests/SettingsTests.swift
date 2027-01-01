@@ -40,7 +40,7 @@ import Testing
     /// and lets what was typed go; Escape lets it go, then gives the list the keys.
     @Test func theSidebarIsTheCompanysPagesThenYoursAndFindsAPageByItsName() async throws {
         let rig = try await Rig(at: nil), settings = rig.settings
-        let company: [ConfigurePage] = [.company, .agents, .skills, .connectors, .environments, .compute]
+        let company: [ConfigurePage] = [.company, .agents, .skills, .connectors, .templates, .environments, .compute]
         #expect(settings.groups(company: "Acme") == [SettingsGroup(title: "Acme", pages: company), SettingsGroup(title: "You", pages: [.account])])
         settings.query = "  c"
         #expect(settings.groups(company: "Acme").map(\.pages) == [[.company, .agents, .skills, .connectors, .compute].filter { Jump.match($0.title, "c") != nil }, [.account]])

@@ -59,6 +59,7 @@ enum ConfigureShots {
     static func drawn(_ page: ConfigurePage, open: ConfigureOpened?, _ pages: ConfigurePages) -> Bool {
         switch page {
         case .company, .environments, .account: true
+        case .templates: pages.templates.list.map { $0.state != .reading } == true
         case .agents where open.map(ConfigureAgentEdit.isForm) == true: pages.agents.editing.editor?.state == .shown
         case .agents:
             pages.store?.routines?.value != nil && (open == nil ? pages.agents.panel.state == .listed : pages.agents.agent?.state == .shown && pages.agents.agent?.runs != .reading)

@@ -86,6 +86,15 @@ package final class SettingsModel {
         pages.compute.enrollment.onDone = { [weak configure] in configure?.finish() }
         pages.agents.editing.onDone = { [weak self] agent in self?.agentDone(agent) }
         pages.skills.onDeleted = { [weak self] id in self?.wentAway(id, on: .skills) }
+        pages.templates.onDeleted = { [weak self] slug in self?.wentAway(slug, on: .templates) }
+        pages.templates.onCreated = { [weak configure, weak pages] slug in
+            guard let configure, let pages, configure.chosen == .templates, configure.formShown === pages.templates.newForm else { return }
+            configure.finish(showing: .row(slug))
+        }
+        pages.templates.onSaved = { [weak configure, weak pages] slug in
+            guard let configure, let pages, configure.chosen == .templates, configure.formShown === pages.templates.changeForm else { return }
+            configure.finish(showing: .row(slug))
+        }
         pages.skills.editor.onSaved = { [weak configure, weak pages] id in
             guard let configure, let pages, configure.chosen == .skills, configure.formShown === pages.skills.editor else { return }
             configure.finish(showing: .row(id))
@@ -260,7 +269,7 @@ package final class SettingsModel {
     package func told(_ changed: SessionStore.Changed) {
         if changed.contains(.me) { pages.told(pages.store?.me) }
         pages.told(changed)
-        if changed.isDisjoint(with: [.runners, .skills, .connectors, .agents]) { onPlace() } else { tell() }
+        if changed.isDisjoint(with: [.runners, .skills, .connectors, .agents, .templates]) { onPlace() } else { tell() }
     }
 }
 

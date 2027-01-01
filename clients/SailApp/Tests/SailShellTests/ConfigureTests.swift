@@ -94,10 +94,10 @@ import Testing
         let model = ConfigureModel(defaults: defaults)
         var told: [ConfigurePage] = []
         model.onChoose = { told.append($0) }
-        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .environments, .compute, .account])
-        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Environments", "Compute", "Account"])
-        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.environment), .symbol(.computer), .symbol(.person)])
-        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, .compute, nil])
+        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .templates, .environments, .compute, .account])
+        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Templates", "Environments", "Compute", "Account"])
+        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.slides), .symbol(.environment), .symbol(.computer), .symbol(.person)])
+        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, nil, .compute, nil])
         model.choose(.skills)
         model.show(.compute)
         #expect(model.chosen == .compute && told == [.skills] && ConfigureModel(defaults: defaults).chosen == .compute)

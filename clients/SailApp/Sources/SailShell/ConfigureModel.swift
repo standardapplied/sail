@@ -11,7 +11,7 @@ import SailSession
 /// Environment and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same; then
 /// what is the person's own, their Account.
 package enum ConfigurePage: String, CaseIterable, Sendable {
-    case company, agents, skills, connectors, environments, compute
+    case company, agents, skills, connectors, templates, environments, compute
     case account
 
     /// It is the person's own, listed under You, apart from the company's.
@@ -26,6 +26,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .agents: .symbol(.agent)
         case .skills: .symbol(.skill)
         case .connectors: .symbol(.connector)
+        case .templates: .symbol(.slides)
         case .environments: .symbol(.environment)
         case .compute: .symbol(.computer)
         case .account: .symbol(.person)
@@ -39,6 +40,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .agents: FoundationWords.agents
         case .skills: FoundationWords.skills
         case .connectors: FoundationWords.connectors
+        case .templates: NamedTemplateWords.templates
         case .environments: FoundationWords.environments
         case .compute: FoundationWords.compute
         case .account: AccountWords.account
@@ -51,7 +53,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .skills: .skills
         case .connectors: .connectors
         case .compute: .compute
-        case .company, .agents, .environments, .account: nil
+        case .company, .agents, .templates, .environments, .account: nil
         }
     }
 
@@ -64,6 +66,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case (.agents, .new), (.agents, .edit): true
         case (.skills, .new), (.skills, .edit): true
         case (.connectors, _): true
+        case (.templates, .row), (.templates, .new), (.templates, .edit): true
         default: false
         }
     }
@@ -404,6 +407,7 @@ package final class ConfigurePages {
     package let compute: ConfigureCompute
     package let skills: ConfigureSkills
     package let connectors: ConfigureConnectors
+    package let templates: ConfigureTemplates
     /// How every page and form of Configure asks the person something first.
     @ObservationIgnored package let asks: ConfigureAsker
     /// The person's channels, in their order.
@@ -424,6 +428,7 @@ package final class ConfigurePages {
         didSet {
             compute.now = now
             skills.now = now
+            templates.now = now
         }
     }
 
@@ -434,6 +439,7 @@ package final class ConfigurePages {
             compute.standing = standing
             skills.standing = standing
             connectors.standing = standing
+            templates.standing = standing
         }
     }
     /// The store's hold of the foundations the page shown lists.
@@ -447,6 +453,7 @@ package final class ConfigurePages {
         compute = ConfigureCompute(asks: asks)
         skills = ConfigureSkills(asks: asks)
         connectors = ConfigureConnectors(asks: asks)
+        templates = ConfigureTemplates(asks: asks)
         connectors.channels = { [weak self] in self?.channels ?? [] }
         connectors.now = { [weak self] in self?.now() ?? Date() }
     }
@@ -467,6 +474,7 @@ package final class ConfigurePages {
         compute.store = store
         skills.store = store
         connectors.store = store
+        templates.store = store
         told(store?.me)
     }
 
@@ -489,6 +497,7 @@ package final class ConfigurePages {
         agents.editing.show(opened(on: .agents))
         skills.show(opened(on: .skills))
         connectors.show(opened(on: .connectors))
+        templates.show(shown?.page == .templates, opened: opened(on: .templates))
         if shown?.page == .company, before?.page != .company { people.read() }
         draw()
     }
@@ -506,6 +515,8 @@ package final class ConfigurePages {
     /// What the store told while Configure shows: the page shown drawn again where it is drawn from what changed; the people read
     /// again on Company when they changed, or when the stream came back after a break, which may have missed a change.
     package func told(_ changed: SessionStore.Changed) {
+        // Away too: a create or a change on its way is answered whether or not its page shows.
+        if !changed.isDisjoint(with: TemplatesListModel.kinds) { templates.heard() }
         guard let shown else { return }
         if shown.page == .company, !changed.isDisjoint(with: [.people, .connection]) { people.changed() }
         if let page = shown.page.foundation, !changed.isDisjoint(with: page.changed.union(.me)) { draw() }
@@ -537,6 +548,7 @@ package final class ConfigurePages {
         compute.redraw()
         skills.standingChanged()
         connectors.redraw()
+        templates.heard()
     }
 
     /// What `page`'s list offers to add, in the kit's words, where the person may add one: its head's one button, which opens the
@@ -547,6 +559,7 @@ package final class ConfigurePages {
         case .agents: agents.adds
         case .skills: skills.makes ? SkillFormWords.newSkill : nil
         case .connectors: connectors.adds ? ConnectorWords.addConnector : nil
+        case .templates: templates.list?.mayCreate == true ? NamedTemplateWords.newTemplate : nil
         case .company, .environments, .account: nil
         }
     }
@@ -556,7 +569,7 @@ package final class ConfigurePages {
         switch page {
         case .agents: agents.editing.begin(in: channel)
         case .connectors: connectors.begin(in: channel)
-        case .company, .skills, .environments, .compute, .account: break
+        case .company, .skills, .templates, .environments, .compute, .account: break
         }
     }
 
@@ -567,6 +580,8 @@ package final class ConfigurePages {
         case (.agents, .new), (.agents, .edit): agents.editing
         case (.skills, .new), (.skills, .edit): skills.editor
         case let (.connectors, opened): connectors.form(opened)
+        case (.templates, .new): templates.newForm
+        case (.templates, .edit): templates.changeForm
         default: nil
         }
     }
@@ -595,6 +610,7 @@ package final class ConfigurePages {
         case .skills: [foundations?.skills?.value?.map(\.id), foundations?.personalSkills?.value?.map(\.id)]
         case .connectors: [foundations?.connectors?.value?.map(\.id), foundations?.personalConnectors?.value?.map(\.id)]
         case .compute: [foundations?.runners?.value?.map(\.id)]
+        case .templates: [store?.namedTemplates.list.value?.map(\.slug)]
         case .company, .environments, .account: [nil]
         }
         return lists.allSatisfy { $0?.contains(id) == false }
@@ -620,6 +636,12 @@ package final class ConfigurePages {
             return (store?.companyAgents?.list?.companyAgents?.first { $0.id == id }?.name).map(AgentFormWords.editing)
         case (.skills, .new):
             return SkillFormWords.newSkill
+        case let (.templates, .row(slug)):
+            return store?.namedTemplates.template(slug)?.name
+        case (.templates, .new):
+            return NamedTemplateWords.newTemplate
+        case let (.templates, .edit(slug)):
+            return title(of: .templates, open: .row(slug)).map { "\(NamedTemplateWords.change) \($0)" }
         case let (.skills, .edit(id)):
             return title(of: .skills, open: .row(id)).map(SkillFormWords.editing)
         case let (.connectors, open):

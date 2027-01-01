@@ -47,6 +47,7 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
             paint()
             question?.look = look
             accountSheets.look = look
+            pages.templates.look = look
         }
     }
 
@@ -61,6 +62,9 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
         let asks = ConfigureAsker(), mono = MonoFaces(labels)
         let pages = ConfigurePages(company: CompanyPageModel(server: company), asks: asks)
         pages.labels = labels
+        pages.templates.labels = labels
+        pages.templates.titleFont = titleFont
+        pages.templates.look = look
         model = SettingsModel(configure: ConfigureModel(defaults: defaults, asks: asks), pages: pages)
         let surface = ConfigureSurface(
             shell: shell, configure: model.configure, pages: pages, mono: mono,
@@ -80,6 +84,7 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
         asks.shows = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
         pages.connectors.presenter = MacWebSignIn { [weak window] in window }
         configure.onLeave = { [weak self] in self?.givePageKeys() }
+        pages.templates.window = { [weak window] in window }
         model.onAccount = { [weak account] shows in
             account?.shows(shows)
             if shows { account?.shown() }
@@ -193,6 +198,11 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
             if model.isOpen { close() }
         }
         model.use(store, of: whose)
+    }
+
+    /// Forward again: a template shown is read again, as nothing may have told of how it moved.
+    package func windowDidBecomeKey(_: Notification) {
+        if model.isSeen { pages.templates.refresh() }
     }
 
     package func windowDidMiniaturize(_: Notification) {

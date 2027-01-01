@@ -436,10 +436,10 @@ import Testing
         await bench.until { bench.store.connection == .reconnecting }
         let before = Self.requests(bench)
         #expect(!bench.store.liveWithoutGap && pane.press("Reconnect now"))
-        #expect(await Support.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
+        #expect(await Support.until { terminal.watch?.waits == true }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
         #expect(!Self.requests(bench).dropFirst(before.count).contains(Self.ticket))
         terminal.end()
-        #expect(await Support.until { !terminal.watch.waits }, "the wait outlived the terminal")
+        #expect(await Support.until { terminal.watch?.waits != true }, "the wait outlived the terminal")
     }
 
     /// A take-over arriving while the person types ends the terminal, asks nothing, and says who took it and since when in its
