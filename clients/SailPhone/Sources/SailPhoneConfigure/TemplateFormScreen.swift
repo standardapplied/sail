@@ -17,7 +17,7 @@ struct NewTemplateScreen: View {
     init(session: PhoneSession, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
         self.session = session
         self.launch = launch
-        standing = pages.standingNow
+        standing = pages.standing
         _held = State(initialValue: pages.list(for: session))
     }
 
@@ -44,7 +44,7 @@ struct TemplateChangeScreen: View {
         self.session = session
         self.slug = slug
         self.launch = launch
-        standing = pages.standingNow
+        standing = pages.standing
         _held = State(initialValue: pages.page(slug, for: session))
     }
 

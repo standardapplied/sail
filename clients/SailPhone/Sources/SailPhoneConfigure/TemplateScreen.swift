@@ -32,7 +32,7 @@ struct TemplateScreen: View {
         self.slug = slug
         self.terminals = terminals
         self.launch = launch
-        standing = pages.standingNow
+        standing = pages.standing
         _held = State(initialValue: pages.page(slug, for: session))
     }
 

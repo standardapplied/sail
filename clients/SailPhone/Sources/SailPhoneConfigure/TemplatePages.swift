@@ -261,15 +261,14 @@ final class TemplatePageHold {
 /// The templates' pages open now, each held once for the person signed in.
 @MainActor
 final class TemplatePages {
-    private let standing: @MainActor () -> AgentsStanding
+    /// What the person may do, which each page is drawn by and follows.
+    let standing: @MainActor () -> AgentsStanding
     private let address: @MainActor () -> String
     private var list: TemplatesListHold?
     private var pages: [String: TemplatePageHold] = [:]
-    let standingNow: @MainActor () -> AgentsStanding
 
     init(standing: @escaping @MainActor () -> AgentsStanding, address: @escaping @MainActor () -> String = { "" }) {
         self.standing = standing
-        standingNow = standing
         self.address = address
     }
 

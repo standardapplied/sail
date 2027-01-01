@@ -14,6 +14,7 @@ import SwiftUI
 struct TemplatesScreen: View {
     let session: PhoneSession
     let launch: TemplatesLaunch
+    private let standing: @MainActor () -> AgentsStanding
     @State private var held: TemplatesListHold
     @State private var deleting: TemplatesListModel.Row?
     @Environment(\.look) private var look
@@ -22,11 +23,9 @@ struct TemplatesScreen: View {
     init(session: PhoneSession, pages: TemplatePages, launch: TemplatesLaunch = TemplatesLaunch()) {
         self.session = session
         self.launch = launch
-        standing = pages.standingNow
+        standing = pages.standing
         _held = State(initialValue: pages.list(for: session))
     }
-
-    private let standing: @MainActor () -> AgentsStanding
 
     private var model: TemplatesListModel {
         held.model
