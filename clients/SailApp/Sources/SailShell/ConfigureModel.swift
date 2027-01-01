@@ -559,7 +559,7 @@ package final class ConfigurePages {
         case .agents: agents.adds
         case .skills: skills.makes ? SkillFormWords.newSkill : nil
         case .connectors: connectors.adds ? ConnectorWords.addConnector : nil
-        case .templates: templates.list?.mayCreate == true ? NamedTemplateWords.newTemplate : nil
+        case .templates: templates.adds ? NamedTemplateWords.newTemplate : nil
         case .company, .environments, .account: nil
         }
     }

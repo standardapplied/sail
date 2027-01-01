@@ -6,12 +6,19 @@ import SailControls
 import SailDesign
 import SailLook
 import SailPanels
+import SailRenderer
 import SailSession
+
+/// What a template's page says once its edit's terminal ended by no press of the crumb back: what became of the edit.
+package struct TemplateNotice: Equatable, Sendable {
+    package let title: String
+    package var line: String?
+}
 
 /// Settings ▸ Templates: the kit's list of the company's named templates (``TemplatesListModel``) while the page shows, the page of
 /// the one opened from it (``TemplatePageModel``) with the sheets its verbs ask on, the new and change forms Settings' guard on
 /// leaving sees, and the terminal into a template the person edits (``TemplateVisit``), which stands in the page's place. A form
-/// whose write is under way is kept while Settings is away, to say what came of it when it shows again.
+/// is kept while Settings is away, with what was typed in it and what came of its write.
 @Observable
 @MainActor
 package final class ConfigureTemplates {
@@ -21,6 +28,8 @@ package final class ConfigureTemplates {
     package private(set) var page: TemplatePageModel?
     /// The edit's terminal in the page's place; nil while the page shows.
     package private(set) var visit: TemplateVisit?
+    /// What became of the edit whose terminal ended, until the next ask or the page is left.
+    package private(set) var notice: TemplateNotice?
     /// The sheet Save asks its note on, while it is up.
     @ObservationIgnored package private(set) var saveSheet: Sheet?
 
@@ -52,6 +61,8 @@ package final class ConfigureTemplates {
     @ObservationIgnored var onSaved: @MainActor (String) -> Void = { _ in }
     /// The template opened was deleted from its own page.
     @ObservationIgnored var onDeleted: @MainActor (String) -> Void = { _ in }
+    /// The form asked for may not be had: back to where it was asked from.
+    @ObservationIgnored var onDenied: @MainActor () -> Void = {}
 
     @ObservationIgnored private let asks: ConfigureAsker
     @ObservationIgnored private var shows = false
@@ -59,8 +70,15 @@ package final class ConfigureTemplates {
     /// A form asked for that the models could not begin yet: what the person may do, or the template, is not read.
     @ObservationIgnored private var beginsNew = false
     @ObservationIgnored private var beginsChange = false
-    /// Delete was sent from the page of this slug.
+    /// Delete was sent from the page of this slug, and a change from the form of this one.
     @ObservationIgnored private var deleting: String?
+    @ObservationIgnored private var changing: String?
+    /// The save or discard sent while the terminal stood, and the save or discard under way as it ended, whose outcome the
+    /// page's notice says once the edit is gone.
+    @ObservationIgnored private var sent: TemplateVerb?
+    @ObservationIgnored private var ending: (phase: Open<EditPhase>, version: String?)?
+    /// The question asked on a sheet, and whether what it asks about still stands as it says.
+    @ObservationIgnored private var question: (ask: ConfigureAsk, holds: @MainActor () -> Bool)?
     /// Edit or Take over was pressed: the terminal stands once the edit is theirs to type in.
     @ObservationIgnored private var entering = false
     /// The slug the list made, told once the list has finished hearing the store.
@@ -73,30 +91,50 @@ package final class ConfigureTemplates {
         self.asks = asks
     }
 
-    /// The Templates page shows (`shows`) with `opened` over its list, or no longer does.
-    func show(_ shows: Bool, opened: ConfigureOpened?) {
-        let before = self.opened
-        self.shows = shows
-        self.opened = shows ? opened : nil
-        showList()
-        showPage()
-        if self.opened != before {
-            beginsNew = self.opened == .new
-            if case .edit? = self.opened { beginsChange = true } else { beginsChange = false }
-        }
-        begin()
+    /// Terminals for a page drawn with no app behind it, the shots': their tickets asked of `client`.
+    package func drawsTerminals(reaching client: SailClient, fonts directory: URL) throws {
+        machine = ThreadMachine(signedIn: { ("shots", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: directory))
     }
 
-    private func showList() {
-        if shows, list == nil, let store {
-            let made = TemplatesListModel(store: store, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, address: { [weak self] in self?.address() ?? "" })
-            made.onCreated = { [weak self] slug in self?.made = slug }
-            list = made
-            made.start()
-        } else if !shows, let list, list.form?.underWay != true {
-            list.stop()
-            self.list = nil
+    /// New template is offered: to who may write, over a list that could be read.
+    var adds: Bool {
+        guard let list, list.mayCreate else { return false }
+        if case .failed = list.state { return false }
+        return true
+    }
+
+    /// The Templates page shows (`shows`) with `opened` over its list, or no longer does: away, only what holds a form is kept.
+    func show(_ shows: Bool, opened: ConfigureOpened?) {
+        self.shows = shows
+        guard shows else {
+            entering = false
+            endVisit()
+            dropSaveSheet()
+            notice = nil
+            return release()
         }
+        let moved = opened != self.opened
+        self.opened = opened
+        let madeList = showList()
+        let madePage = showPage()
+        if opened != page.map({ .row($0.slug) }) { entering = false }
+        // A form is begun as its place is come to, or its model made: one kept while away is as it was left.
+        if moved || madeList { beginsNew = opened == .new }
+        if moved || madePage {
+            if case .edit? = opened { beginsChange = true } else { beginsChange = false }
+        }
+        begin()
+        withdrawMoot()
+    }
+
+    /// Whether the list was made now.
+    private func showList() -> Bool {
+        guard list == nil, let store else { return false }
+        let made = TemplatesListModel(store: store, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, address: { [weak self] in self?.address() ?? "" })
+        made.onCreated = { [weak self] slug in self?.made = slug }
+        list = made
+        made.start()
+        return true
     }
 
     private var openedSlug: String? {
@@ -106,41 +144,74 @@ package final class ConfigureTemplates {
         }
     }
 
-    private func showPage() {
+    /// Whether the page was made now.
+    private func showPage() -> Bool {
         let slug = openedSlug
-        if let page, page.slug != slug {
-            guard shows || page.form?.underWay != true else { return endVisit() }
-            endVisit()
-            saveSheet?.withdraw()
-            page.stop()
-            (self.page, deleting, entering) = (nil, nil, false)
-        }
-        if page == nil, let slug, let store {
-            let made = TemplatePageModel(
-                store: store, slug: slug, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, now: { [weak self] in self?.now() ?? Date() }, timeZone: timeZone,
-                address: { [weak self] in self?.address() ?? "" }
-            )
-            page = made
-            made.start()
-        }
+        if let page, page.slug != slug { letGoPage() }
+        guard page == nil, let slug, let store else { return false }
+        let made = TemplatePageModel(
+            store: store, slug: slug, standing: { [weak self] in self?.standing() ?? AgentsStanding(nil) }, now: { [weak self] in self?.now() ?? Date() }, timeZone: timeZone,
+            address: { [weak self] in self?.address() ?? "" }
+        )
+        page = made
+        made.start()
+        return true
     }
 
-    /// The forms asked for begun, where the models now may.
+    private func letGoPage() {
+        endVisit()
+        dropSaveSheet()
+        page?.stop()
+        (page, notice, deleting, changing, entering, sent, ending) = (nil, nil, nil, nil, false, nil, nil)
+    }
+
+    /// Away, what holds no form is let go, the store's hold with it.
+    fileprivate func releaseIfAway() {
+        if !shows { release() }
+    }
+
+    private func release() {
+        if let list, list.form == nil {
+            list.stop()
+            self.list = nil
+        }
+        if let page, page.form == nil { letGoPage() }
+        withdrawMoot()
+    }
+
+    /// The forms asked for begun, where the models now may; one the person may not have leads back.
     private func begin() {
         if beginsNew, let list {
             if list.form == nil { list.beginCreating() }
             beginsNew = list.form == nil
+            if beginsNew, list.state != .reading, !list.mayCreate, list.standingUnread == nil {
+                beginsNew = false
+                deny()
+            }
         }
         if beginsChange, let page {
             if page.form == nil { page.beginChanging() }
             beginsChange = page.form == nil
+            if beginsChange, page.page.state == .shown, !page.page.offers.contains(.change), page.page.standingUnread == nil {
+                beginsChange = false
+                deny()
+            }
+        }
+    }
+
+    /// Told once Settings has finished showing the form's place, unless it moved meanwhile.
+    private func deny() {
+        let asked = opened
+        Task { [weak self] in
+            guard let self, shows, opened == asked else { return }
+            onDenied()
         }
     }
 
     /// The store, or what the person may do, changed.
     func heard() {
         list?.heard()
-        let sending = page?.form?.underWay == true
+        if let page, page.form?.underWay == true { changing = page.slug }
         page?.heard()
         begin()
         if let slug = made {
@@ -148,13 +219,23 @@ package final class ConfigureTemplates {
             onCreated(slug)
         }
         if let page {
-            if sending, page.form == nil, page.page.state != .gone, opened == .edit(page.slug) { onSaved(page.slug) }
-            if deleting == page.slug, page.page.state == .gone {
-                deleting = nil
-                onDeleted(page.slug)
+            // A change sent is told taken whether or not its form's place shows.
+            if changing == page.slug, page.form?.underWay != true {
+                changing = nil
+                if page.form == nil, page.page.state != .gone { onSaved(page.slug) }
+            }
+            if deleting == page.slug {
+                if page.page.state == .gone {
+                    deleting = nil
+                    onDeleted(page.slug)
+                } else if page.busy == nil {
+                    deleting = nil
+                }
             }
         }
         follow()
+        withdrawMoot()
+        releaseIfAway()
     }
 
     /// Settings came forward, or Refresh was pressed on nothing in particular: what shows is read again, as nothing may have
@@ -168,12 +249,31 @@ package final class ConfigureTemplates {
 
     /// Another person signed in, or none: nothing of the last one's is held.
     private func forget() {
-        endVisit()
-        saveSheet?.withdraw()
+        letGoPage()
         list?.stop()
-        page?.stop()
-        (list, page, opened, deleting, made, shows) = (nil, nil, nil, nil, nil, false)
-        (beginsNew, beginsChange, entering) = (false, false, false)
+        (list, opened, made, shows) = (nil, nil, nil, false)
+        (beginsNew, beginsChange) = (false, false)
+        withdrawMoot()
+    }
+
+    // MARK: Questions
+
+    /// `ask`, about what `holds` while it stands as the question says: `confirmed`, once the person says so.
+    private func put(_ ask: ConfigureAsk, holds: @escaping @MainActor () -> Bool, confirmed: @escaping @MainActor () -> Void) {
+        guard question == nil else { return }
+        question = (ask, holds)
+        let shown = asks(ask) { [weak self] yes in
+            self?.question = nil
+            if yes { confirmed() }
+        }
+        if !shown { question = nil }
+    }
+
+    /// The question about what no longer stands is withdrawn.
+    private func withdrawMoot() {
+        guard let asked = question, !asked.holds() else { return }
+        question = nil
+        asks.withdraws(asked.ask)
     }
 
     // MARK: The list's rows
@@ -181,9 +281,10 @@ package final class ConfigureTemplates {
     /// Delete on a row: asked first, then the list's to send.
     func askDelete(_ slug: String, named name: String) {
         guard let list else { return }
-        _ = asks(Self.delete(name)) { [weak list] confirmed in
-            if confirmed { list?.delete(slug) }
-        }
+        put(Self.delete(name), holds: { [weak self, weak list] in
+            guard let list, self?.list === list, case let .listed(rows) = list.state else { return false }
+            return rows.contains { $0.id == slug && $0.offers.contains(.delete) }
+        }, confirmed: { [weak list] in list?.delete(slug) })
     }
 
     static func delete(_ name: String) -> ConfigureAsk {
@@ -195,6 +296,7 @@ package final class ConfigureTemplates {
     /// One of the page's offers pressed; Change opens its form, which is the window's place.
     package func perform(_ offer: TemplateOffer) {
         guard let page, page.busy == nil else { return }
+        notice = nil
         switch offer {
         case .build: page.build()
         case .edit:
@@ -206,11 +308,14 @@ package final class ConfigureTemplates {
         case .takeOver: askTakeOver()
         case .makeDefault: page.makeDefault()
         case .delete:
-            _ = asks(Self.delete(page.page.name ?? page.slug)) { [weak self, weak page] confirmed in
-                guard confirmed, let self, let page, self.page === page else { return }
+            put(Self.delete(page.page.name ?? page.slug), holds: { [weak self, weak page] in
+                guard let page, self?.page === page else { return false }
+                return page.page.offers.contains(.delete)
+            }, confirmed: { [weak self, weak page] in
+                guard let self, let page else { return }
                 deleting = page.slug
                 page.delete()
-            }
+            })
         case .change: break
         }
     }
@@ -235,23 +340,31 @@ package final class ConfigureTemplates {
 
     private func askDiscard() {
         guard let page, page.page.offers.contains(.discard), let editing else { return }
+        let was = version
         let ask = ConfigureAsk(
-            title: TemplateWords.discardTitle, body: TemplateWords.discards(since: clock(editing.since), version: version), confirm: TemplateWords.discardChanges, weight: .destroys
+            title: TemplateWords.discardTitle, body: TemplateWords.discards(since: clock(editing.since), version: was), confirm: TemplateWords.discardChanges, weight: .destroys
         )
-        _ = asks(ask) { [weak self, weak page] confirmed in
-            if confirmed, self?.page === page { page?.discard() }
-        }
+        put(ask, holds: { [weak self, weak page] in
+            guard let self, let page, self.page === page else { return false }
+            return page.page.offers.contains(.discard) && self.editing?.since == editing.since && version == was
+        }, confirmed: { [weak page] in page?.discard() })
     }
 
     private func askTakeOver() {
         guard let page, page.page.offers.contains(.takeOver), let editing else { return }
-        let name = store?.namedTemplates.names[editing.by] ?? "Someone"
-        let ask = ConfigureAsk(title: TemplateWords.takeOverTitle, body: TemplateWords.takesOver(name, since: clock(editing.since)), confirm: TemplateWords.takeOver)
-        _ = asks(ask) { [weak self, weak page] confirmed in
-            guard confirmed, let self, let page, self.page === page else { return }
+        let ask = ConfigureAsk(title: TemplateWords.takeOverTitle, body: TemplateWords.takesOver(named(editing.by), since: clock(editing.since)), confirm: TemplateWords.takeOver)
+        put(ask, holds: { [weak self, weak page] in
+            guard let self, let page, self.page === page else { return false }
+            return page.page.offers.contains(.takeOver) && self.editing?.by == editing.by && self.editing?.since == editing.since
+        }, confirmed: { [weak self, weak page] in
+            guard let self, let page else { return }
             page.takeOver()
             enter()
-        }
+        })
+    }
+
+    private func named(_ id: String) -> String {
+        store?.namedTemplates.names[id] ?? "Someone"
     }
 
     // MARK: Save
@@ -265,10 +378,19 @@ package final class ConfigureTemplates {
         note.confirmed = { [weak self] in self?.save() }
         sheet.field?.field.delegate = note
         saveSheet = sheet
-        sheet.hold(on: window, confirmed: { [weak self] in self?.save() }, ended: { [weak self] in
-            self?.saveSheet = nil
-            self?.page?.dismissRefusal()
+        sheet.hold(on: window, confirmed: { [weak self] in self?.save() }, ended: { [weak self, weak sheet] in
+            // The person's Cancel: what the sheet said goes with it.
+            guard let self, saveSheet === sheet else { return }
+            saveSheet = nil
+            self.page?.dismissRefusal()
         })
+    }
+
+    /// The sheet ended by no press of the person's: why a save did not take stays said on the page.
+    private func dropSaveSheet() {
+        let sheet = saveSheet
+        saveSheet = nil
+        sheet?.withdraw()
     }
 
     /// Save on the sheet: the note sent as typed.
@@ -282,7 +404,7 @@ package final class ConfigureTemplates {
     private func answered() {
         guard let sheet = saveSheet, sheet.confirm.busyWord != nil, let page, page.busy == nil else { return }
         TemplateEdit.fly(sheet, nil)
-        guard let refusal = page.refusal, case .ask(.save) = refusal.act else { return sheet.withdraw() }
+        guard let refusal = page.refusal, case .ask(.save) = refusal.act else { return dropSaveSheet() }
         sheet.say(error: refusal.problem.said, remedy: refusal.problem.remedy, help: nil)
         sheet.refit()
     }
@@ -292,30 +414,43 @@ package final class ConfigureTemplates {
     /// Continue editing: the terminal stands in the page's place, the person's press for it, which starts one that stopped.
     private func stand() {
         entering = false
-        guard visit == nil, let page, page.page.offers.contains(.continueEditing), let editing, let machine, let look, let labels, let titleFont,
+        guard visit == nil, shows, let page, opened == .row(page.slug), page.page.offers.contains(.continueEditing), let editing, let machine, let look, let labels, let titleFont,
               let me = store?.me?.person.id else { return }
         window()?.makeFirstResponder(nil)
         let visit = TemplateVisit(page: page, me: me, stoppedAt: editing.phase == .known(.stopped) ? editing : nil, machine: machine, look: look, labels: labels, titleFont: titleFont)
         visit.view.onSave = { [weak self] in self?.askSave() }
         visit.view.onDiscard = { [weak self] in self?.askDiscard() }
-        visit.view.onAction = { [weak self] in self?.endVisit() }
+        visit.view.onAction = { [weak self] in self?.leaveVisit() }
         self.visit = visit
-        visit.show(editing, clock: clock(editing.since), busy: page.busy, refusal: page.refusal)
+        (notice, sent, ending) = (nil, nil, nil)
+        visit.show(editing, version: version, clock: clock(editing.since), busy: page.busy, refusal: page.refusal)
         visit.open()
     }
 
-    /// The crumb back to the page: the terminal let go, the edit as the server holds it.
-    func endVisit() {
-        guard let visit else { return }
-        visit.end()
-        self.visit = nil
+    /// The crumb back to the page: the terminal let go, the edit as the server holds it, and the template read again.
+    package func leaveVisit() {
+        guard visit != nil else { return }
+        endVisit()
         if let page { Task { await page.refresh() } }
     }
 
-    /// The terminal stood once the edit asked for is theirs, drawn as the edit is now, and let go once it is not theirs to type in.
+    private func endVisit() {
+        visit?.end()
+        visit = nil
+    }
+
+    /// The terminal stood once the edit asked for is theirs, drawn as the edit is now, and let go once it is not theirs to type
+    /// in, the page saying why.
     private func follow() {
         answered()
         guard let page else { return }
+        if saveSheet != nil, page.busy == nil, page.page.state == .gone || !page.page.offers.contains(.save) { dropSaveSheet() }
+        // A store that asks no longer takes no save nor discard.
+        guard store?.asks == true else {
+            entering = false
+            visit?.disable()
+            return
+        }
         if entering, page.busy == nil {
             if page.page.offers.contains(.continueEditing) {
                 stand()
@@ -323,13 +458,67 @@ package final class ConfigureTemplates {
                 entering = false
             }
         }
-        // A template not held, and not gone, concludes nothing: its terminal stands until it is read.
-        guard let visit, store?.namedTemplates.template(page.slug) != nil || page.page.state == .gone else { return }
-        guard let editing, editing.by == store?.me?.person.id, visit.keeps(editing) else {
-            saveSheet?.withdraw()
-            return endVisit()
+        guard let visit else { return sayEnding() }
+        switch page.busy {
+        case .ask(.save)?: sent = .save
+        case .ask(.discard)?: sent = .discard
+        default: break
         }
-        visit.show(editing, clock: clock(editing.since), busy: page.busy, refusal: saveSheet == nil ? page.refusal : nil)
+        // One the server refused did nothing.
+        if let refusal = page.refusal, !refusal.unconfirmed, [.save, .discard].contains(TemplatePageView.asks(refusal.act)) { sent = nil }
+        // A template not held, and not gone, concludes nothing: its terminal stands until it is read.
+        guard store?.namedTemplates.template(page.slug) != nil || page.page.state == .gone else { return }
+        if let editing, editing.by == store?.me?.person.id, visit.keeps(editing) {
+            return visit.show(editing, version: version, clock: clock(editing.since), busy: page.busy, refusal: saveSheet == nil ? page.refusal : nil)
+        }
+        notice = became(of: visit)
+        dropSaveSheet()
+        endVisit()
+    }
+
+    /// What became of the edit `visit` stood for; nil where the page says it by itself.
+    private func became(of visit: TemplateVisit) -> TemplateNotice? {
+        guard let page, let template = store?.namedTemplates.template(page.slug) else { return nil }
+        guard template.may.template else { return TemplateNotice(title: TemplateWords.noLongerYours) }
+        guard let editing = template.template?.editing else { return outcome(visit.last) }
+        guard editing.by == store?.me?.person.id else { return takenOver(editing) }
+        switch editing.phase {
+        case .known(.stopped): return TemplateNotice(title: editing.leftAt != nil ? TemplateWords.stoppedLeftAlone : TemplateWords.stopped)
+        case .known(.saving), .known(.discarding):
+            ending = (editing.phase, visit.last.version)
+            return nil
+        case .known(.open), .known(.opening), .known(.takingOver), .unknown: return nil
+        }
+    }
+
+    /// A save or discard still under way as the terminal ended, said once the edit is gone.
+    private func sayEnding() {
+        guard let was = ending, let page, page.busy == nil, let template = store?.namedTemplates.template(page.slug) else { return }
+        let editing = template.template?.editing
+        if let editing, editing.by == store?.me?.person.id, !editing.rests { return }
+        ending = nil
+        if let editing {
+            if editing.by != store?.me?.person.id { notice = takenOver(editing) }
+        } else {
+            notice = outcome(was)
+        }
+    }
+
+    private func takenOver(_ editing: ChannelEnvironment.Template.Editing) -> TemplateNotice {
+        let name = named(editing.by)
+        return TemplateNotice(title: TemplateWords.tookOver(name), line: TemplateWords.theirsNow(name, since: clock(editing.since)))
+    }
+
+    /// An edit gone: the person's own save or discard, else someone's doing elsewhere.
+    private func outcome(_ was: (phase: Open<EditPhase>, version: String?)) -> TemplateNotice {
+        let now = version
+        if was.phase == .known(.saving) || sent == .save && now != was.version {
+            return TemplateNotice(title: TemplateWords.savedAs(now), line: now.map(NamedTemplateWords.newSandboxesStart))
+        }
+        if was.phase == .known(.discarding) || sent == .discard && now == was.version {
+            return TemplateNotice(title: TemplateWords.discarded, line: TemplateWords.staysAt(now))
+        }
+        return TemplateNotice(title: TemplateWords.endedElsewhere, line: TemplateWords.ended(was: was.version, now: now))
     }
 
     func reached() {
@@ -349,6 +538,8 @@ package final class TemplateVisit {
     package let view: TemplateSession
     package let terminal: TemplateTerminal
     private var stoppedAt: ChannelEnvironment.Template.Editing?
+    /// The edit as it was last shown: its phase and the template's version then.
+    private(set) var last: (phase: Open<EditPhase>, version: String?) = (.known(.open), nil)
 
     init(
         page: TemplatePageModel, me: String, stoppedAt: ChannelEnvironment.Template.Editing?, machine: ThreadMachine, look: Look, labels: LabelFont, titleFont: TitleFont
@@ -378,7 +569,15 @@ package final class TemplateVisit {
         }
     }
 
-    func show(_ editing: ChannelEnvironment.Template.Editing, clock: String, busy: TemplateAct?, refusal: TemplateRefusal?) {
+    /// Save and Discard off: nothing asked now would be sent.
+    func disable() {
+        guard var shows = view.shows else { return }
+        (shows.save, shows.discard) = (.off, .off)
+        view.show(shows)
+    }
+
+    func show(_ editing: ChannelEnvironment.Template.Editing, version: String?, clock: String, busy: TemplateAct?, refusal: TemplateRefusal?) {
+        last = (editing.phase, version)
         var shows = TemplateSessionShows(since: TemplateWords.since(clock))
         if busy != nil { (shows.save, shows.discard) = (.off, .off) }
         if case .ask(.save)? = busy { shows.save = .flying }
@@ -444,6 +643,7 @@ package final class NewTemplateForm: ConfigureForm {
 
     package func discard() {
         templates.list?.cancelCreating()
+        templates.releaseIfAway()
     }
 }
 
@@ -470,6 +670,7 @@ package final class ChangeTemplateForm: ConfigureForm {
 
     package func discard() {
         templates.page?.cancelChanging()
+        templates.releaseIfAway()
     }
 
     package var back: ConfigureOpened? {

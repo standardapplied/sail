@@ -8,7 +8,7 @@ import SwiftUI
 
 /// The accessibility identifiers the drive finds Templates by; its rows are the page's rows (``ShellIDs/configureRow(_:_:)``).
 package enum TemplateIDs {
-    package static let page = "template.page", refresh = "template.refresh", refusal = "template.refusal", session = "template.session", standing = "template.standing"
+    package static let page = "template.page", refresh = "template.refresh", refusal = "template.refusal", notice = "template.notice", listRefresh = "templates.refresh", session = "template.session", standing = "template.standing"
     package static let name = "templates.name", slug = "templates.slug", description = "templates.description", addRepository = "templates.addRepository"
     package static let size = "templates.size"
 
@@ -76,6 +76,12 @@ struct TemplatesPageView: View {
 
     var body: some View {
         PageFrame(NamedTemplateWords.templates) {
+            switch templates.list?.state {
+            case .listed?, .empty?:
+                Kit.Button(NamedTemplateWords.refresh, kind: .quiet, size: .small) { templates.refresh() }.accessibilityIdentifier(TemplateIDs.listRefresh)
+            case .reading?, .failed?, nil:
+                EmptyView()
+            }
             if let adds = pages.adds(.templates) {
                 Kit.Button(adds, size: .small) { configure.open(.new) }.accessibilityIdentifier(ShellIDs.configureAdd(.templates))
             }
@@ -123,17 +129,12 @@ private struct TemplateRowView: View {
             )
             .accessibilityIdentifier(ShellIDs.configureRow(.templates, row.id))
             if let refusal = row.refusal {
-                HStack(spacing: Look.Space.s) {
-                    Kit.InlineError(refusal.problem).accessibilityIdentifier(TemplateIDs.rowRefusal(row.id))
-                    Spacer(minLength: 0)
-                    Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small) { templates.list?.dismissRefusal(row.id) }
-                        .accessibilityIdentifier(TemplateIDs.rowDismiss(row.id))
+                TemplateRefusalNote(problem: refusal.problem, identifier: TemplateIDs.rowRefusal(row.id), dismissIdentifier: TemplateIDs.rowDismiss(row.id)) {
+                    templates.list?.dismissRefusal(row.id)
                 }
-                // Aligned to the row's title column.
+                // From the row's title column to its accessory's edge.
                 .padding(.leading, ListRowMeasure.mainInset + ListRowMeasure.glyph + ListRowMeasure.glyphGap)
                 .padding(.trailing, ListRowMeasure.mainInset)
-                .padding(.bottom, Look.Space.s)
-                .accessibilityElement(children: .contain)
             }
         }
     }
@@ -149,7 +150,7 @@ private struct TemplateRowView: View {
         let items = row.offers.map { offer in
             MenuItem.row(MenuChoice("\(offer)", offer.words(buildsAgain: false), destructive: offer == .delete))
         }
-        return [.more(items) { choice in
+        return [.more(items, tip: NamedTemplateWords.actions) { choice in
             if choice == "\(TemplateOffer.makeDefault)" { templates.list?.makeDefault(row.id) }
             if choice == "\(TemplateOffer.delete)" { templates.askDelete(row.id, named: row.name) }
         }]
@@ -174,7 +175,7 @@ struct TemplatePageView: View {
             VStack(alignment: .leading, spacing: 0) {
                 PageHead(
                     NamedTemplateWords.edit, crumb: configure.crumb,
-                    parent: Kit.PlaceLine.Crumb(model.page.name ?? model.slug, identifier: ShellIDs.configureEdited) { templates.endVisit() }
+                    parent: Kit.PlaceLine.Crumb(model.page.name ?? model.slug, identifier: ShellIDs.configureEdited) { templates.leaveVisit() }
                 ) { EmptyView() }
                 Hosted(view: visit.view).id(ObjectIdentifier(visit)).accessibilityIdentifier(TemplateIDs.session)
             }
@@ -241,6 +242,9 @@ struct TemplatePageView: View {
     @ViewBuilder private func shown(_ model: TemplatePageModel) -> some View {
         let page = model.page
         if let words = page.standingUnread { PageNote(words: words) }
+        if let notice = templates.notice {
+            Kit.Banner(title: notice.title, sentence: notice.line) {}.accessibilityIdentifier(TemplateIDs.notice)
+        }
         if let refusal = model.refusal, Self.asks(refusal.act).map({ Self.head(page.offers).contains($0) }) == true { refused(refusal, model) }
         if page.description != nil || page.usedBy != nil {
             VStack(alignment: .leading, spacing: Look.Space.xs) {
@@ -271,12 +275,12 @@ struct TemplatePageView: View {
             if page.standing != nil || page.version != nil || !page.build.isEmpty {
                 PageSection(NamedTemplateWords.template) {
                     if let standing = page.standing {
-                        TemplateSaid(title: standing, lines: page.lines)
+                        TemplateSaid(title: standing, lines: page.lines, identifier: TemplateIDs.standing)
                     }
                     ForEach(Array(page.build.enumerated()), id: \.offset) { _, group in
                         Kit.ListRow(group.name, accessory: .word(NamedTemplateWords.mark(group.mark)), main: true, press: nil)
                     }
-                    if let version = page.version { Kit.ListRow(version.title, detail: version.detail, more: page.note.map { [$0] } ?? [], main: true, press: nil) }
+                    if let version = page.version { TemplateSaid(title: version.title, lines: [version.detail, page.note].compactMap(\.self)) }
                 }
             }
             if !page.failure.isEmpty { Kit.InlineError(page.failure[0], remedy: page.failure.dropFirst().joined(separator: " ").nilIfEmpty) }
@@ -291,20 +295,36 @@ struct TemplatePageView: View {
     }
 
     private func refused(_ refusal: TemplateRefusal, _ model: TemplatePageModel) -> some View {
-        HStack(spacing: Look.Space.s) {
-            Kit.InlineError(refusal.problem)
-            Spacer(minLength: 0)
-            Kit.Button(AgentWords.dismiss, kind: .quiet, size: .small, action: model.dismissRefusal)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(TemplateIDs.refusal)
+        TemplateRefusalNote(problem: refusal.problem, identifier: TemplateIDs.refusal, dismissIdentifier: TemplateIDs.refusal + ".dismiss", dismiss: model.dismissRefusal)
     }
 }
 
-/// Where a template stands, in words, every line of it whole: who is editing, why it is out of date, what is under way.
+/// Why something asked did not take, in the server's words the width it has, and Dismiss on a line of its own at the end, its
+/// word level with the trailing edge.
+private struct TemplateRefusalNote: View {
+    let problem: FieldProblem
+    let identifier: String
+    let dismissIdentifier: String
+    let dismiss: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Kit.InlineError(problem).accessibilityIdentifier(identifier)
+            Kit.Button(AgentWords.dismiss, kind: .quiet, size: .row, action: dismiss)
+                .accessibilityIdentifier(dismissIdentifier)
+                .padding(.trailing, -(ButtonSize.row.padding + Look.hairline))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// What a template's card says of it, every line whole: where it stands (who is editing, why it is out of date, what is under
+/// way) and the version it is at.
 private struct TemplateSaid: View {
     let title: String
     let lines: [String]
+    var identifier: String?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -320,7 +340,7 @@ private struct TemplateSaid: View {
         .frame(maxWidth: .infinity, minHeight: ListRowMeasure.mainOneLine, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([title] + lines).joined(separator: ", "))
-        .accessibilityIdentifier(TemplateIDs.standing)
+        .accessibilityIdentifier(identifier ?? "")
     }
 }
 

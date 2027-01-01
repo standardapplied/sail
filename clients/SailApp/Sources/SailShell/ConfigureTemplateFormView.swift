@@ -25,9 +25,9 @@ struct TemplateFormView: View {
         } else {
             PageFrame(new ? NamedTemplateWords.newTemplate : NamedTemplateWords.change, crumb: configure.crumb) {
                 if let words = new ? templates.list?.standingUnread : templates.page?.page.standingUnread { PageNote(words: words) }
-                if !new {
+                if !new, templates.page?.page.state != .shown {
                     OpenedRead(
-                        state: templates.page?.page.state == .shown ? nil : templates.page?.page.state, loader: ShellIDs.configureLoader(.templates),
+                        state: templates.page?.page.state, loader: ShellIDs.configureLoader(.templates),
                         reading: NamedTemplateWords.readingTemplate, unread: NamedTemplateWords.unreadTemplate, gone: (NamedTemplateWords.gone, NamedTemplateWords.goneSaid),
                         again: { templates.page?.tryAgain() }
                     ) {}

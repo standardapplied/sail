@@ -87,6 +87,9 @@ package final class SettingsModel {
         pages.agents.editing.onDone = { [weak self] agent in self?.agentDone(agent) }
         pages.skills.onDeleted = { [weak self] id in self?.wentAway(id, on: .skills) }
         pages.templates.onDeleted = { [weak self] slug in self?.wentAway(slug, on: .templates) }
+        pages.templates.onDenied = { [weak configure] in
+            if configure?.chosen == .templates { configure?.back() }
+        }
         pages.templates.onCreated = { [weak configure, weak pages] slug in
             guard let configure, let pages, configure.chosen == .templates, configure.formShown === pages.templates.newForm else { return }
             configure.finish(showing: .row(slug))

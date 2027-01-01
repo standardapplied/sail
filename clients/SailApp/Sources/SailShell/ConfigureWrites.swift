@@ -10,6 +10,9 @@ package final class ConfigureAsker {
     /// Shows `ask`, telling `answer` whether the person confirmed it; false where it could not be asked (a sheet is up).
     package var shows: @MainActor (ConfigureAsk, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
 
+    /// Takes back `ask`, where it is still asked, as its Cancel does: what it asks about no longer stands.
+    package var withdraws: @MainActor (ConfigureAsk) -> Void = { _ in }
+
     package init() {}
 
     @discardableResult

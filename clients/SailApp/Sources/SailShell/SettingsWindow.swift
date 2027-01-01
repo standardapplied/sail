@@ -25,6 +25,7 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// What Configure asks first (``ConfigureAsk``), while it asks.
     package private(set) var question: Sheet?
+    private var questioned: ConfigureAsk?
     /// The page's AppKit host, which holds a form's keys.
     private let host: ConfigureHost
     private let accountSheets: AccountSheets
@@ -82,6 +83,9 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
         editorWatch.watch(window)
         paint()
         asks.shows = { [weak self] ask, answer in self?.ask(ask, answer) ?? false }
+        asks.withdraws = { [weak self] ask in
+            if self?.questioned == ask { self?.question?.withdraw() }
+        }
         pages.connectors.presenter = MacWebSignIn { [weak window] in window }
         configure.onLeave = { [weak self] in self?.givePageKeys() }
         pages.templates.window = { [weak window] in window }
@@ -244,9 +248,10 @@ package final class SettingsWindow: NSObject, NSWindowDelegate {
         case .destroys: .destructivePrimary
         }
         let sheet = Sheet(title: ask.title, body: ask.body, confirm: ask.confirm, cancel: ask.cancel, kind: kind, look: look, titleFont: titleFont)
-        question = sheet
+        (question, questioned) = (sheet, ask)
         sheet.ask(on: window) { [weak self] confirmed in
             self?.question = nil
+            self?.questioned = nil
             answer(confirmed)
         }
         return true
