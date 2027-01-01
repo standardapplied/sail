@@ -59,4 +59,45 @@ import Testing
         _ = try await started.value
         await #expect(throws: SailError.refused(TemplateTickets.noFiles)) { try await tickets.ticket(for: .files(project: "web", workspace: "-tmpl")) }
     }
+
+    /// A press is spent by the next ticket, whatever the template was doing, so one made while it ran starts no later stop.
+    @Test func aPressMadeWhileItRunsStartsNoLaterStop() async throws {
+        let desk = StreamDesk(), pressed = Pressed(), tickets = Self.tickets(desk, pressed)
+        _ = try await tickets.ticket(for: .attach(session: "s1"))
+        pressed.pressed = true
+        let running = Task { try await tickets.ticket(for: .attach(session: "s1")) }
+        try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob))
+        try #require(await desk.asked.next()).answer(try Wire.answer("environment-template-terminal-ticket", seq: 9))
+        _ = try await running.value
+        let later = Task { try await tickets.ticket(for: .attach(session: "s1")) }
+        try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
+        await #expect(throws: SailError.refused(TemplateTickets.stopped)) { try await later.value }
+    }
+
+    @Test func aReadThatFailsIsItsFailureAndKeepsThePress() async throws {
+        let desk = StreamDesk(), pressed = Pressed(), tickets = Self.tickets(desk, pressed)
+        _ = try await tickets.ticket(for: .attach(session: "s1"))
+        pressed.pressed = true
+        let lost = Task { try await tickets.ticket(for: .attach(session: "s1")) }
+        try #require(await desk.asked.next()).reply(.failure(.unreachable("cut")))
+        await #expect(throws: SailError.unreachable("cut")) { try await lost.value }
+        let again = Task { try await tickets.ticket(for: .attach(session: "s1")) }
+        try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
+        let asked = try #require(await desk.asked.next())
+        #expect(asked.line == Self.asks)
+        asked.answer(try Wire.answer("environment-template-terminal-ticket", seq: 9))
+        _ = try await again.value
+    }
+
+    @Test(arguments: [nil, "ada"] as [String?]) func nothingIsAskedSignedOutOrAsAnother(_ signedIn: String?) async throws {
+        let desk = StreamDesk(), client = SailClient(transport: desk, token: "tok")
+        let tickets = NamedTemplateTickets(
+            slug: "web", handle: "grace", me: TemplateWire.bob, first: Self.first, pressed: { true }, current: { signedIn.map { ($0, client) } }
+        )
+        _ = try await tickets.ticket(for: .attach(session: "s1"))
+        let expected = signedIn.map { SailError.signIn(.another(owner: "grace", signedIn: $0)) } ?? .signIn(.signedOut)
+        await #expect(throws: expected) { try await tickets.ticket(for: .attach(session: "s1")) }
+        #expect(desk.requests.withLock { $0 }.isEmpty)
+    }
+
 }
