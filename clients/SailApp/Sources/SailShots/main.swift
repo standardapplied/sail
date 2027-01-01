@@ -373,6 +373,7 @@ enum Shots {
         try await SkillShots.windowed(into: folder)
         try await SettingsShots.run(into: folder)
         try await ChannelSetupShots.run(into: folder)
+        try await TemplateShots.run(into: folder)
         try await CloudShots.run(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
@@ -390,4 +391,8 @@ enum Shots {
 }
 
 let folder = CommandLine.arguments.dropFirst().first.map { URL(filePath: $0) } ?? URL(filePath: "shots")
-try await Shots.run(into: folder)
+if CommandLine.arguments.dropFirst(2).first == "templates" {
+    try await TemplateShots.run(into: folder)
+} else {
+    try await Shots.run(into: folder)
+}

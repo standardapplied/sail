@@ -146,7 +146,7 @@ enum SettingsShots {
     }
 
     /// `window`'s frame, its title bar with its content, once SwiftUI has drawn what changed; under `sheet`, the look's scrim.
-    private static func write(_ window: NSWindow, under sheet: NSImage?, look: Look, to url: URL) async throws {
+    static func write(_ window: NSWindow, under sheet: NSImage?, look: Look, to url: URL) async throws {
         for _ in 0 ..< 3 {
             window.layoutIfNeeded()
             window.displayIfNeeded()
