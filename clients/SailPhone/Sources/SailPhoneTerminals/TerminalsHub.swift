@@ -58,6 +58,10 @@ public final class TerminalsHub {
     /// Shows terminal `id` where the person's terminals are: the shell's, set by whoever composes the app.
     @ObservationIgnored public var showsTerminal: @MainActor (String) -> Void = { _ in }
 
+    /// By row id, the terminals into templates being edited, what is waiting on one asked for, and the presses no ticket has spent.
+    @ObservationIgnored var templates: [String: TemplateTerminal] = [:]
+    @ObservationIgnored var templateWaits: [String: TemplateWait] = [:]
+    @ObservationIgnored var templatePresses: Set<String> = []
     /// The New workspace page open now, if any.
     @ObservationIgnored let workspaces = NewWorkspaceOpenings()
     @ObservationIgnored let links: any TerminalLinks
@@ -70,8 +74,8 @@ public final class TerminalsHub {
     @ObservationIgnored private var subscription: Subscription?
     /// By row id, the one attach under way: each open has its own token, and only the current one may write what it found, so a
     /// cancelled one that answers late cannot spoil the open that replaced it.
-    @ObservationIgnored private var openings: [String: (token: Int, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private var issued = 0
+    @ObservationIgnored var openings: [String: (token: Int, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored var issued = 0
     @ObservationIgnored private var away: Task<Void, Never>?
     @ObservationIgnored private var watches: [any NSObjectProtocol] = []
     @ObservationIgnored lazy var kept = RecentlyKept<String, KeptTerminal>(
@@ -156,6 +160,7 @@ public final class TerminalsHub {
             return
         }
         guard openings[id] == nil, signInRows[id] == nil, let signed = reach() else { return }
+        if templates[id] != nil { return attachTemplate(id, pressed: false) }
         // Until the list is read there is no knowing a session is over: it is asked for again once the list is here.
         guard let row = list.row(id) else {
             if isListed { entries[id] = .failed(Self.ended) }
@@ -274,6 +279,7 @@ public final class TerminalsHub {
     /// Try again on terminal `id`: a connection that gave up tries at once; one that ended or failed to open is opened anew, which asks
     /// the server for a ticket again.
     public func retry(_ id: String) {
+        if templates[id] != nil { templatePresses.insert(id) }
         if let held = kept[id], case .parked = held.link.phase {
             held.link.reconnectNow()
             return
@@ -283,6 +289,7 @@ public final class TerminalsHub {
         entries[id] = nil
         openings[id]?.task.cancel()
         openings[id] = nil
+        if templates[id] != nil { return attachTemplate(id, pressed: true) }
         // A session the list no longer has is over: there is nothing to try again, so the person is taken back to the list.
         guard list.row(id) != nil else {
             if selected == id { selected = nil }
@@ -318,12 +325,13 @@ public final class TerminalsHub {
 
     /// The sandbox terminal `id` runs on, as its row's group names it.
     public func computer(of id: String) -> String? {
-        list.groups.first { $0.rows.contains { $0.id == id } }?.title
+        if templates[id] != nil { return NamedTemplateWords.theTemplate }
+        return list.groups.first { $0.rows.contains { $0.id == id } }?.title
     }
 
     /// What a terminal's header says: a sign-in's name, its row's title, else a shell.
     public func title(of id: String) -> String {
-        signInRows[id].map { SignInWords.terminal($0.named) } ?? list.row(id)?.title ?? "Shell"
+        templates[id]?.name ?? signInRows[id].map { SignInWords.terminal($0.named) } ?? list.row(id)?.title ?? "Shell"
     }
 
     /// `link` read for its events as long as it is held: each is `heard`, so the phase is kept for the screen to read.
@@ -453,6 +461,9 @@ public final class TerminalsHub {
         signInRows = [:]
         signInAsks = [:]
         signInGeneration += 1
+        templates = [:]
+        templateWaits = [:]
+        templatePresses = []
         letGoOfHold()
     }
 

@@ -109,6 +109,23 @@ final class FakeLinks: TerminalLinks {
         return (nextSignIn, link)
     }
 
+    /// The template terminals asked, by slug, and what each one's tickets ask of the person's press.
+    var templates: [String] = []
+    var pressed: (@MainActor @Sendable () -> Bool)?
+    var nextTemplate = "tmpl-shell"
+
+    func template(
+        _ slug: String, me _: String, reach _: Reach, pressed: @escaping @MainActor @Sendable () -> Bool
+    ) async throws(SailError) -> (session: String, link: any SessionLink) {
+        templates.append(slug)
+        self.pressed = pressed
+        if gated, let error = await withCheckedContinuation({ (wait: CheckedContinuation<SailError?, Never>) in waiting.append(wait) }) { throw error }
+        if let refuse { throw refuse }
+        let link = try Self.session()
+        made[nextTemplate, default: []].append(link)
+        return (nextTemplate, link)
+    }
+
     func computers(running: Set<String>) -> Set<String> {
         self.running = running
         return woken

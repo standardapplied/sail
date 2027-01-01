@@ -222,18 +222,22 @@ public final class ConfigureHolds {
     private let store: SessionStore
     private let kinds: Set<Foundation>
     private let agents: Bool
+    private let templates: Bool
     private var token: Int?
     private var watch: Int?
+    private var named: Int?
 
-    public init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false) {
+    public init(store: SessionStore, kinds: Set<Foundation>, agents: Bool = false, templates: Bool = false) {
         self.store = store
         self.kinds = kinds
         self.agents = agents
+        self.templates = templates
     }
 
     public func appear() {
         if token == nil { token = store.showFoundations(kinds) }
         if agents, watch == nil, store.asks { watch = store.watchCompanyAgents() }
+        if templates, named == nil { named = store.showTemplates() }
     }
 
     public func disappear() {
@@ -241,6 +245,8 @@ public final class ConfigureHolds {
         token = nil
         if let watch { store.unwatchCompanyAgents(watch) }
         watch = nil
+        store.hideTemplates(named)
+        named = nil
     }
 
     isolated deinit {

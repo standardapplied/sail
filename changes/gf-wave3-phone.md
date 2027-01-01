@@ -1,0 +1,1 @@
+- **Named templates on the iPhone.** Configure has Templates: the company's templates with the default, who uses each and where it stands, a new one, and each one's page to build, edit, save, discard, take over, change, make default or delete it, with the terminal into an edit. A channel's Environment opens its template.

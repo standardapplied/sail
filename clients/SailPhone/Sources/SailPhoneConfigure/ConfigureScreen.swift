@@ -9,7 +9,7 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// Configure, pushed from the drawer (``ConfigurePanelModel``): **Company**, Compute, Skills and Connectors, each with how many at
+/// Configure, pushed from the drawer (``ConfigurePanelModel``): **Company**, Templates, Compute, Skills and Connectors, each with how many at
 /// its end once read and a chevron to its page; **Agents**, the day's spend against its cap over a thin line of how much of it, and
 /// whether the company's agents run, how many and how many work now, with Pause all agents (asked first) or Resume all for an admin,
 /// busy in place while it is on its way and, where it did not take, the server's words under it until let go. It holds the lists it
@@ -25,22 +25,26 @@ struct ConfigureScreen: View {
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
 
-    static let kinds: SessionStore.Changed = [.runners, .skills, .connectors, .me, .agents, .people]
+    static let kinds: SessionStore.Changed = [.runners, .skills, .connectors, .templates, .me, .agents, .people]
 
     init(session: PhoneSession, standing: @escaping @MainActor () -> AgentsStanding, pausesAll: Bool = false) {
         self.session = session
         self.standing = standing
-        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: Set(Foundation.allCases), agents: true))
+        _holds = State(initialValue: ConfigureHolds(store: session.store, kinds: Set(Foundation.allCases), agents: true, templates: true))
         _pausesAll = State(initialValue: pausesAll)
     }
 
     var body: some View {
         Watching(session, Self.kinds) { store in
-            content(ConfigurePanelModel(Self.facts(store, standing: standing())))
+            content(ConfigurePanelModel(Self.facts(store, standing: standing())), templates: store.namedTemplates.list.value?.count)
         }
         .background(Color(look.ground).ignoresSafeArea())
         .barTitle(FoundationWords.configure)
-        .refreshable { await session.store.refreshFoundations() }
+        .refreshable {
+            async let templates: Void = session.store.refreshTemplates()
+            await session.store.refreshFoundations()
+            await templates
+        }
         .alert(AgentWords.pauseAll + "?", isPresented: $asksPauseAll) {
             Button(AgentWords.pause, role: .destructive) { hold(true) }
             Button("Cancel", role: .cancel) {}
@@ -63,10 +67,14 @@ struct ConfigureScreen: View {
         ConfigureFacts(store: store, standing: standing)
     }
 
-    private func content(_ panel: ConfigurePanelModel) -> some View {
+    private func content(_ panel: ConfigurePanelModel, templates: Int?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 AgentsHead(title: FoundationWords.company, count: nil)
+                ConfigureRow(title: NamedTemplateWords.templates, note: templates?.formatted(), opens: true, open: { shell?.push(.configure(.templates)) }) {
+                    ConfigureSymbol(symbol: .environment)
+                }
+                .accessibilityIdentifier("configure-templates")
                 ForEach(panel.rows) { row in
                     ConfigureRow(title: row.page.title, note: row.count, opens: true, open: { shell?.push(.configure(row.page.place)) }) {
                         ConfigureSymbol(symbol: row.page.symbol)
