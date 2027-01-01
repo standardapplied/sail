@@ -1316,11 +1316,11 @@ class MessagingRouterTest {
 
     var snoozed =
         fixture.send(
-            "POST", path + ":snooze", bob.token(), Map.of("until", "2026-12-31T09:00:00Z"));
+            "POST", path + ":snooze", bob.token(), Map.of("until", "2099-12-31T09:00:00Z"));
     assertEquals(200, snoozed.statusCode(), snoozed.body());
     var told = YamlUtil.parseMap(snoozed.body());
     assertEquals("snoozed", told.get("state"));
-    assertEquals("2026-12-31T09:00:00.000Z", told.get("snoozed_until"));
+    assertEquals("2099-12-31T09:00:00.000Z", told.get("snoozed_until"));
     assertEquals(0, told.get("inbox_open"));
     assertEquals(
         0,
