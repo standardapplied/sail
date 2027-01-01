@@ -244,7 +244,7 @@ import Testing
         let pull = Task { await rig.page.refresh() }
         await rig.pastFloor()
         try await rig.asked("GET /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web", standing: Self.ready()), seq: 5))
-        await pull.value
+        await pull.awaited
         #expect(rig.page.page.standing == "Current" && rig.page.page.refreshNote == nil)
         #expect(rig.sent("POST /v1/templates/web:build") == 1 && rig.sent("DELETE /v1/templates/web") == 0)
     }

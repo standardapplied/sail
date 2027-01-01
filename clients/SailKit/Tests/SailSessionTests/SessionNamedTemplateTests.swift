@@ -140,7 +140,7 @@ import Testing
         let pull = Task { await store.refreshTemplate("backend") }
         await pastFloor(shown.bench)
         try await shown.bench.asked(Self.one("backend")).answer(try TemplateWire.answer(try TemplateWire.object("backend"), seq: 10))
-        await pull.value
+        await pull.awaited
         #expect(shown.held.template("backend")?.template?.state == .known(.unavailable))
     }
 

@@ -36,10 +36,10 @@ import Testing
         #expect(asked.line == Self.asks && String(decoding: asked.request.body ?? Data(), as: UTF8.self) == #"{"session":"s1"}"#)
         let answer = try Wire.answer("environment-template-terminal-ticket", seq: 9)
         asked.answer(answer)
-        #expect(try await asking.value == (try Endpoint.namedTemplateTerminalTicket("web").decode(answer).terminal))
+        #expect(try await asking.awaited == (try Endpoint.namedTemplateTerminalTicket("web").decode(answer).terminal))
         let refused = Task { try await tickets.ticket(for: .attach(session: "s1")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.ada))
-        await #expect(throws: SailError.refused(TemplateTickets.notEditing)) { try await refused.value }
+        await #expect(throws: SailError.refused(TemplateTickets.notEditing)) { try await refused.awaited }
         #expect(desk.requests.withLock { $0 } == [Self.read, Self.asks, Self.read])
     }
 
@@ -49,14 +49,14 @@ import Testing
         _ = try await tickets.ticket(for: .attach(session: "s1"))
         let waiting = Task { try await tickets.ticket(for: .open(project: "web", workspace: "-tmpl")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
-        await #expect(throws: SailError.refused(TemplateTickets.stopped)) { try await waiting.value }
+        await #expect(throws: SailError.refused(TemplateTickets.stopped)) { try await waiting.awaited }
         pressed.pressed = true
         let started = Task { try await tickets.ticket(for: .open(project: "web", workspace: "-tmpl")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
         let asked = try #require(await desk.asked.next())
         #expect(asked.line == Self.asks)
         asked.answer(try Wire.answer("environment-template-terminal-ticket", seq: 9))
-        _ = try await started.value
+        _ = try await started.awaited
         await #expect(throws: SailError.refused(TemplateTickets.noFiles)) { try await tickets.ticket(for: .files(project: "web", workspace: "-tmpl")) }
     }
 
@@ -68,10 +68,10 @@ import Testing
         let running = Task { try await tickets.ticket(for: .attach(session: "s1")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob))
         try #require(await desk.asked.next()).answer(try Wire.answer("environment-template-terminal-ticket", seq: 9))
-        _ = try await running.value
+        _ = try await running.awaited
         let later = Task { try await tickets.ticket(for: .attach(session: "s1")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
-        await #expect(throws: SailError.refused(TemplateTickets.stopped)) { try await later.value }
+        await #expect(throws: SailError.refused(TemplateTickets.stopped)) { try await later.awaited }
     }
 
     @Test func aReadThatFailsIsItsFailureAndKeepsThePress() async throws {
@@ -80,13 +80,13 @@ import Testing
         pressed.pressed = true
         let lost = Task { try await tickets.ticket(for: .attach(session: "s1")) }
         try #require(await desk.asked.next()).reply(.failure(.unreachable("cut")))
-        await #expect(throws: SailError.unreachable("cut")) { try await lost.value }
+        await #expect(throws: SailError.unreachable("cut")) { try await lost.awaited }
         let again = Task { try await tickets.ticket(for: .attach(session: "s1")) }
         try #require(await desk.asked.next()).answer(try Self.web(TemplateWire.bob, phase: "stopped"))
         let asked = try #require(await desk.asked.next())
         #expect(asked.line == Self.asks)
         asked.answer(try Wire.answer("environment-template-terminal-ticket", seq: 9))
-        _ = try await again.value
+        _ = try await again.awaited
     }
 
     @Test(arguments: [nil, "ada"] as [String?]) func nothingIsAskedSignedOutOrAsAnother(_ signedIn: String?) async throws {
