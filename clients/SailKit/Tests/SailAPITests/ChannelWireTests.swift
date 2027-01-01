@@ -370,6 +370,13 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "runner-enrolled-cloud": { try wrote(try await $0.send(try .enrollRunner(RunnerEnroll(name: "hetzner-eu-2", kind: .cloud, maxComputers: 16)))) },
     "runner-enrolled-mac": { try wrote(try await $0.send(try .enrollRunner(RunnerEnroll(name: "Bob MacBook Pro", kind: .mac, maxComputers: 4)))) },
     "runner-deleted": { try answeredNothing(try await $0.send(.revokeRunner("run_00000000000070008000000000000010"))) },
+    "template-created": {
+        try wrote(try await $0.send(try .createTemplate(NewTemplate(
+            slug: "backend", name: "Backend Services", description: "Shared Java + Postgres engineering environment.",
+            repositories: [.init(url: "https://github.com/acme/backend.git", path: "backend")], computer: .init(cpu: 4, memory: "8GB", disk: "50GB")
+        ))))
+    },
+    "template-detail": { try wrote(try await $0.send(.namedTemplate("backend"))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.

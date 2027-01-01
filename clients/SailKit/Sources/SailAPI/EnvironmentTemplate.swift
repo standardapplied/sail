@@ -46,6 +46,15 @@ public enum TemplateAsk: Equatable, Sendable {
     case discard
     case takeOver(from: String)
 
+    /// What it sends beside the route.
+    func body() throws(SailError) -> Data? {
+        switch self {
+        case .build, .edit, .discard: nil
+        case let .save(note): try SailJSON.encode(TemplateSaved(note: note))
+        case let .takeOver(from): try SailJSON.encode(TemplateTaken(from: from))
+        }
+    }
+
     var action: String {
         switch self {
         case .build: "build"
@@ -100,9 +109,17 @@ extension ChannelEnvironment {
     /// version; Continue Editing, with the terminal, Save and Discard, while the edit is theirs and nothing is under way on it;
     /// Take Over while it is someone else's and nothing is under way on it.
     public func templateOffers(me: String) -> TemplateOffers {
-        guard may?.template == true, setUp, let template, case let .known(state) = template.state, state != .unavailable else { return .none }
+        guard may?.template == true, setUp else { return .none }
+        return TemplateOffers.of(template, sized: computer != nil, me: me)
+    }
+}
+
+extension TemplateOffers {
+    /// What `me`, who builds and edits it, is offered of `template`, `sized` where its size is set.
+    static func of(_ template: ChannelEnvironment.Template?, sized: Bool, me: String) -> TemplateOffers {
+        guard let template, case let .known(state) = template.state, state != .unavailable else { return .none }
         guard let editing = template.editing else {
-            let builds = computer != nil && (state == .missing || state == .failed || state == .ready && template.stale)
+            let builds = sized && (state == .missing || state == .failed || state == .ready && template.stale)
             return TemplateOffers(build: builds, edit: state != .building && template.version != nil)
         }
         return TemplateOffers(continueEditing: editing.rests && editing.by == me, takeOver: editing.rests && editing.by != me)
@@ -184,12 +201,7 @@ extension Endpoint where Response == ChannelEnvironment {
     /// `ask` of channel `id`'s template: answers the Environment as the ask leaves it, when it began something and when there was
     /// nothing to begin (it is building already, or the caller's own edit is open already) alike.
     public static func template(_ ask: TemplateAsk, channel id: String) throws(SailError) -> Self {
-        let body: Data? = switch ask {
-        case .build, .edit, .discard: nil
-        case let .save(note): try SailJSON.encode(TemplateSaved(note: note))
-        case let .takeOver(from): try SailJSON.encode(TemplateTaken(from: from))
-        }
-        return Self(.post, Route.channel(id) + ["environment", "template"], action: ask.action, body: body)
+        Self(.post, Route.channel(id) + ["environment", "template"], action: ask.action, body: try ask.body())
     }
 }
 

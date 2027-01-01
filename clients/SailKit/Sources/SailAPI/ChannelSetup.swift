@@ -61,34 +61,6 @@ public struct SandboxTemplates: Codable, Equatable, Sendable {
     }
 }
 
-/// A named template as a channel chooses one: its slug, which an assignment names, its name, what it is for, and whether the caller
-/// may change it, without which the server refuses to assign it.
-public struct SandboxTemplate: Codable, Equatable, Sendable, Identifiable {
-    public struct May: Codable, Equatable, Sendable {
-        public let change: Bool
-
-        public init(change: Bool) {
-            self.change = change
-        }
-    }
-
-    public let slug: String
-    public let name: String
-    public let description: String?
-    public let may: May
-
-    public init(slug: String, name: String, description: String? = nil, may: May) {
-        self.slug = slug
-        self.name = name
-        self.description = description
-        self.may = may
-    }
-
-    public var id: String {
-        slug
-    }
-}
-
 /// What assigning a template to a channel answers: the template now assigned and the channel's Environment as it leaves it.
 public struct TemplateAssigned: Codable, Equatable, Sendable {
     public let channelID: String

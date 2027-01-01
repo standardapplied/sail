@@ -38,9 +38,10 @@ import Testing
         let (_, client) = try served("templates")
         let (read, cursor) = try await client.read(.templates)
         #expect(cursor == Cursor(2))
-        #expect(read.templates == [
-            SandboxTemplate(slug: "backend", name: "Backend Services", description: "Shared Java + Postgres engineering environment.", may: .init(change: true)),
-        ])
+        let listed = try #require(read.templates.first)
+        #expect(read.templates.count == 1 && listed.slug == "backend" && listed.name == "Backend Services" && !listed.isDefault)
+        #expect(listed.description == "Shared Java + Postgres engineering environment." && listed.channels.isEmpty && listed.tag == "6514c668f00d")
+        #expect(listed.may == SandboxTemplate.May(change: true, template: true) && listed.template?.state == .known(.unavailable))
     }
 
     @Test func aTemplateAssignedAnswersTheChannelsEnvironmentAsItLeavesIt() async throws {
