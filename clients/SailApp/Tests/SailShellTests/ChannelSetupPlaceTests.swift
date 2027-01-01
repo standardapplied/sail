@@ -36,7 +36,7 @@ import Testing
             body["skills"] = [skill]
         })
         asked[setup]?.answer(try Wire.answer("channel-setup", in: "wire-next", seq: cursor) { $0["channel_id"] = Wire.channel })
-        try await bench.asked(templates).answer(try Wire.answer("templates", in: "wire-next", seq: cursor))
+        try await bench.asked(templates).answer(try Wire.answer("templates", seq: cursor))
         await bench.until { bench.view.setup.model?.page.skills.offer != nil && bench.view.setup.model?.page.template.offer != nil }
     }
 

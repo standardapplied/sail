@@ -377,6 +377,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
         ))))
     },
     "template-detail": { try wrote(try await $0.send(.namedTemplate("backend"))) },
+    "templates": { try wrote(try await $0.send(.templates)) },
+    "channel-template-assigned": { try wrote(try await $0.send(try .assignTemplate("backend", channel: "00000000-0000-7000-8000-000000000196"))) },
 ]
 
 /// The keys of a request's body that hold an instant, by the golden's name: compared as the instants they name, not as their text.

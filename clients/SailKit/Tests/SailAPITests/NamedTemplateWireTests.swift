@@ -4,7 +4,7 @@ import SailKitTestSupport
 import Testing
 
 /// The named templates' calls and what the kit makes of their answers (WIRE.md 4zzb). `GET`, `POST` and the list are recorded
-/// (`ChannelWireTests`, `wire-next/templates`); every other answer here is the recorded template altered, as the server's
+/// (`ChannelWireTests`, `wire/templates`); every other answer here is the recorded template altered, as the server's
 /// `TemplatesRouter` shapes it (BACKEND-GAPS AQ4).
 @Suite struct NamedTemplateWireTests {
     private static let size = EnvironmentChange.Size(cpu: 4, memory: "8GB", disk: "50GB")

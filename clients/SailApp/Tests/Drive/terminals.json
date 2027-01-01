@@ -499,7 +499,7 @@
   {"name": "w-its-menu-put-away", "press": "escape"},
   {"name": "w-no-menu-after-escape", "menuOffers": []},
   {"name": "w-the-channels-setup", "wireAnswers": {"route": "GET /v1/channels/00000000-0000-7000-8000-000000000001/setup", "name": "channel-setup", "folder": "wire-next", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001"}, "values": {"template": "ops-box"}, "seq": 105}},
-  {"name": "w-the-templates", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "folder": "wire-next", "seq": 105}},
+  {"name": "w-the-templates", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "seq": 105}},
   {"name": "w-the-machines", "wireAnswers": {"route": "GET /v1/runners", "name": "runners-with-local", "repeats": {"runners": 2}, "texts": {"runners.1.id": "run_2", "runners.1.name": "hetzner-2", "runners.1.kind": "cloud_incus"}, "seq": 105}},
   {"name": "w-new-workspace-by-the-clouds-plus", "sectionAction": "panel.terminals.cloud"},
   {"name": "w-its-form-asks", "newWorkspaceIs": ["Create off", "title ", "channel app", "template The channel’s template", "host Sail chooses"]},

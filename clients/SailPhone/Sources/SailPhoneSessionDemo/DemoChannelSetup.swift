@@ -2,7 +2,7 @@ import Foundation
 import SailAPI
 
 /// The demo server's answers for a channel's Setup (`-fake-setup MODE`, `-setup-write MODE`): every channel's setup and the company's
-/// templates, from the server's goldens (`wire-next/channel-setup`, `wire-next/templates`) with a second template and a connector
+/// templates, from the server's goldens (`wire-next/channel-setup`, `wire/templates`) with a second template and a connector
 /// whose sign-in ended, and what a write of them answers.
 public struct DemoChannelSetup: DemoScript {
     /// What a channel is set up with: all four; its template alone; all but a template; nothing, to one who may only read; never
@@ -82,7 +82,7 @@ public struct DemoChannelSetup: DemoScript {
     }
 
     private func templates(_ goldens: DemoGoldens) throws -> HTTPResponse {
-        let exchange = try goldens.exchange("templates", in: "wire-next")
+        let exchange = try goldens.exchange("templates", in: "wire")
         var body = try exchange.object()
         var templates = body["templates"] as? [[String: Any]] ?? []
         if var second = templates.first {
@@ -94,7 +94,7 @@ public struct DemoChannelSetup: DemoScript {
     }
 
     private func assigned(to channel: String, goldens: DemoGoldens) throws -> HTTPResponse {
-        let exchange = try goldens.exchange("channel-template-assigned", in: "wire-next")
+        let exchange = try goldens.exchange("channel-template-assigned", in: "wire")
         var body = try exchange.object()
         body["channel_id"] = channel
         var environment = body["environment"] as? [String: Any] ?? [:]

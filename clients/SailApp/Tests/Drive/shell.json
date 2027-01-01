@@ -91,7 +91,7 @@
   {"name": "c-unpin-it", "menuChoose": "Unpin"},
   {"name": "c-the-unpin-asked", "channelsAsked": {"PUT /v1/channels/00000000-0000-7000-8000-000000000001/pin": 2}},
   {"name": "c-setup-the-setup-read", "wireAnswers": {"route": "GET /v1/channels/00000000-0000-7000-8000-000000000001/setup", "name": "channel-setup", "folder": "wire-next", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001"}, "seq": 9003}},
-  {"name": "c-setup-the-templates-read", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "folder": "wire-next", "seq": 9003}},
+  {"name": "c-setup-the-templates-read", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "seq": 9003}},
   {"name": "c-setup-the-skills-read", "wireAnswers": {"route": "GET /v1/skills", "name": "skills", "seq": 9003}},
   {"name": "c-setup-its-channels-menu", "axAction": ["panel.channel.00000000-0000-7000-8000-000000000001", "Channel actions"]},
   {"name": "c-setup-chosen", "menuChoose": "Channel setup"},

@@ -53,7 +53,7 @@ import Testing
             try await asked("GET /v1/channels/\(NewWorkspaceModelTests.ops)/setup").answer(
                 try Wire.answer("channel-setup", in: "wire-next", seq: 6) { $0["template"] = own }
             )
-            try await asked("GET /v1/templates").answer(try Wire.answer("templates", in: "wire-next", seq: 6))
+            try await asked("GET /v1/templates").answer(try Wire.answer("templates", seq: 6))
             try await until { self.store.channelSetups[NewWorkspaceModelTests.ops]?.templates.value != nil && self.store.foundations.runners?.value != nil }
         }
 
@@ -124,7 +124,7 @@ import Testing
         #expect(rig.form.unread.isEmpty, "being read is no failure")
         try await rig.asked("GET /v1/runners").answer(try Self.refused("conflict", "The machines are away."))
         try await rig.asked(setup).answer(try Self.refused("conflict", "The channel is away."))
-        try await rig.asked("GET /v1/templates").answer(try Wire.answer("templates", in: "wire-next", seq: 6))
+        try await rig.asked("GET /v1/templates").answer(try Wire.answer("templates", seq: 6))
         try await rig.until { rig.form.unread.count == 2 && rig.store.channelSetups[Self.ops]?.templates.value != nil }
         #expect(rig.form.unread[.host]?.words == "Sail can’t read the machines. The machines are away." && rig.form.unread[.host]?.again == true)
         #expect(rig.form.unread[.template]?.words == "Sail can’t read the templates. The channel is away.")

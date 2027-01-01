@@ -19,7 +19,7 @@ import Testing
 
     private func answerRead(_ bench: Bench, seq: Int, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
         try await bench.asked(setupLine).answer(try Wire.answer("channel-setup", in: "wire-next", seq: seq, change))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: seq))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: seq))
     }
 
     private func held(_ bench: Bench) -> ChannelSetup? {
@@ -121,7 +121,7 @@ import Testing
         await bench.until { bench.store.skillWrites[key]?.underWay == false }
         #expect(held(bench)?.skills.isEmpty == true, "the answer is placed at once")
         early.answer(try Wire.answer("channel-setup", in: "wire-next", seq: 13))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 13))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: 13))
         await pastFloor(bench)
         #expect(held(bench)?.skills.isEmpty == true, "a read from before the detach does not bring the skill back")
         try await answerRead(bench, seq: 14) { $0["skills"] = [Any]() }
@@ -139,7 +139,7 @@ import Testing
         await pastFloor(bench)
         try await answerRead(bench, seq: 30) { $0["template"] = "later" }
         await bench.until { held(bench)?.template == "later" }
-        asked.answer(try Wire.answer("channel-template-assigned", in: "wire-next", seq: 20))
+        asked.answer(try Wire.answer("channel-template-assigned", seq: 20))
         await bench.until { bench.store.templateAssigns.isEmpty }
         #expect(held(bench)?.template == "later")
     }
@@ -150,7 +150,7 @@ import Testing
         try await bench.asked("GET /v1/channels/\(ops)/environment").answer(try Wire.answer("environment", seq: 10) { $0["channel_id"] = ops })
         await bench.until { bench.store.environment?.isRead == true }
         bench.store.assign(template: "backend", to: ops)
-        try await bench.asked("PUT /v1/channels/\(ops)/template").answer(try Wire.answer("channel-template-assigned", in: "wire-next", seq: 12) { body in
+        try await bench.asked("PUT /v1/channels/\(ops)/template").answer(try Wire.answer("channel-template-assigned", seq: 12) { body in
             var environment = body["environment"] as? [String: Any] ?? [:]
             environment["channel_id"] = ops
             (body["channel_id"], body["environment"]) = (ops, environment)
@@ -249,7 +249,7 @@ import Testing
         bench.store.readChannelSetupAgain(ops)
         await pastFloor(bench)
         try await bench.asked(setupLine).answer(try Wire.answer("refusal-not-found", seq: 0))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 11))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: 11))
         await bench.until { bench.store.running == 1 }
         #expect(bench.store.channelSetups[ops]?.setup.failure?.isNotFound == true)
     }
@@ -259,7 +259,7 @@ import Testing
         let stream = try await bench.launch()
         bench.store.showChannelSetup(channelID)
         try await bench.asked("GET /v1/channels/\(channelID)/setup").answer(try Wire.answer("channel-setup", in: "wire-next", seq: 0))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 0))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: 0))
         await bench.until { bench.store.running == 1 }
         stream.write(try Wire.frame("channel-removed", id: 5) { $0["channel_id"] = channelID })
         await bench.until { bench.store.channelSetups[channelID]?.setup.failure?.isNotFound == true }
@@ -270,7 +270,7 @@ import Testing
         let stream = try await bench.launch()
         bench.store.showChannelSetup(channelID)
         try await bench.asked(line).answer(try Wire.answer("channel-setup", in: "wire-next", seq: 0))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 0))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: 0))
         await bench.until { bench.store.running == 1 }
         stream.write(try Wire.frame("channel-added", id: 4) { $0["channel_id"] = channelID })
         stream.write(try Wire.frame("channel-removed", id: 5) { $0["channel_id"] = channelID })
@@ -281,7 +281,7 @@ import Testing
         try #require(bench.store.channelSetups[channelID]?.setup == .reading)
         await pastFloor(bench)
         try await bench.asked(line).answer(try Wire.answer("channel-setup", in: "wire-next", seq: 6))
-        try await bench.asked(templatesLine).answer(try Wire.answer("templates", in: "wire-next", seq: 6))
+        try await bench.asked(templatesLine).answer(try Wire.answer("templates", seq: 6))
         await bench.until { bench.store.running == 1 }
         #expect(bench.store.channelSetups[channelID]?.setup.value != nil)
     }

@@ -64,7 +64,7 @@ import Testing
 
         func answerSetup(seq: Int, _ change: (inout [String: Any]) -> Void = { _ in }) async throws {
             try await asked(ChannelSetupModelTests.setupLine).answer(try Wire.answer("channel-setup", in: "wire-next", seq: seq, change))
-            try await asked("GET /v1/templates").answer(try Wire.answer("templates", in: "wire-next", seq: seq))
+            try await asked("GET /v1/templates").answer(try Wire.answer("templates", seq: seq))
         }
 
         /// Answers the look an attach takes first with a channel that holds none.
@@ -142,7 +142,7 @@ import Testing
         try await rig.until { rig.page.busy == nil }
         #expect(rig.skills == ["Company Style"])
         early.answer(try Wire.answer("channel-setup", in: "wire-next", seq: 13))
-        try await rig.asked("GET /v1/templates").answer(try Wire.answer("templates", in: "wire-next", seq: 13))
+        try await rig.asked("GET /v1/templates").answer(try Wire.answer("templates", seq: 13))
         await rig.pastFloor()
         #expect(rig.skills == ["Company Style"])
         try await rig.answerSetup(seq: 14) { $0["skills"] = [Any]() }
@@ -157,7 +157,7 @@ import Testing
         #expect(rig.page.busy == nil, "the channel's own is not assigned again")
         rig.page.assign(template: "backend")
         #expect(rig.page.busy == .assign("backend") && ChannelSetupWords.underWay(.assign("backend")) == "Changing template")
-        try await rig.asked(Self.assignLine).answer(try Wire.answer("channel-template-assigned", in: "wire-next", seq: 12))
+        try await rig.asked(Self.assignLine).answer(try Wire.answer("channel-template-assigned", seq: 12))
         try await rig.until { rig.page.busy == nil }
         let template = try #require(rig.page.page.template.content)
         #expect(template.name == "Backend Services" && template.repositories.map(\.title) == ["github.com/acme/backend"])

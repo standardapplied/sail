@@ -799,7 +799,7 @@
   {"name": "i-put-once", "channelsAsked": {"PUT /v1/threads/00000000-0000-7000-8000-000000000002/task": 1}},
   {"name": "e-not-set-up-read", "wireAnswers": {"route": "GET /v1/channels/00000000-0000-7000-8000-000000000001/environment", "name": "environment-not-set-up", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001"}, "seq": 120}},
   {"name": "e-the-setup-read", "wireAnswers": {"route": "GET /v1/channels/00000000-0000-7000-8000-000000000001/setup", "name": "channel-setup", "folder": "wire-next", "texts": {"channel_id": "00000000-0000-7000-8000-000000000001"}, "seq": 120}},
-  {"name": "e-the-templates-read", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "folder": "wire-next", "seq": 120}},
+  {"name": "e-the-templates-read", "wireAnswers": {"route": "GET /v1/templates", "name": "templates", "seq": 120}},
   {"name": "e-the-skills-read", "wireAnswers": {"route": "GET /v1/skills", "name": "skills", "seq": 120}},
   {"name": "e-show-the-setup-by-its-key", "press": "[", "modifiers": ["command", "shift"]},
   {"name": "e-the-setup-shown", "place": ["# app", "Channel setup"]},

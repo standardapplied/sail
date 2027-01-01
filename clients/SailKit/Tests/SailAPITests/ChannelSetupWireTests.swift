@@ -8,8 +8,8 @@ import Testing
 @Suite struct ChannelSetupWireTests {
     private let ops = "00000000-0000-7000-8000-000000000197"
 
-    private func served(_ name: String) throws -> (RecordedServer, SailClient) {
-        let server = RecordedServer([try Exchange(name, in: "wire-next")])
+    private func served(_ name: String, in folder: String = "wire-next") throws -> (RecordedServer, SailClient) {
+        let server = RecordedServer([try Exchange(name, in: folder)])
         return (server, SailClient(transport: server, token: "tok"))
     }
 
@@ -35,7 +35,7 @@ import Testing
     }
 
     @Test func theCompanysTemplatesAreReadWithWhetherTheCallerMayChangeEach() async throws {
-        let (_, client) = try served("templates")
+        let (_, client) = try served("templates", in: "wire")
         let (read, cursor) = try await client.read(.templates)
         #expect(cursor == Cursor(2))
         let listed = try #require(read.templates.first)
@@ -45,8 +45,8 @@ import Testing
     }
 
     @Test func aTemplateAssignedAnswersTheChannelsEnvironmentAsItLeavesIt() async throws {
-        let recorded = try Exchange("channel-template-assigned", in: "wire-next")
-        let (server, client) = try served("channel-template-assigned")
+        let recorded = try Exchange("channel-template-assigned", in: "wire")
+        let (server, client) = try served("channel-template-assigned", in: "wire")
         let channel = "00000000-0000-7000-8000-000000000196"
         let (assigned, cursor) = try await client.read(try .assignTemplate("backend", channel: channel))
         let request = try #require(await server.requests.first)
