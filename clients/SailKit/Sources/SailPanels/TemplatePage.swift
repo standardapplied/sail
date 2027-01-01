@@ -70,7 +70,7 @@ public struct TemplatePage: Equatable, Sendable {
     /// Where it stands, "Current", "Building", "Being edited", and what is said of that, a line each.
     public let standing: String?
     public let lines: [String]
-    /// The glyph a channel's Environment says the same standing with.
+    /// The glyph a channel's Environment says the same standing with; none where the words are Not built.
     public let glyph: StatusGlyph?
     /// Why the last verb of an edit did not finish.
     public let failure: [String]
@@ -112,7 +112,8 @@ public struct TemplatePage: Equatable, Sendable {
             + (template.computer.map { $0.keptCount > 0 ? [EnvironmentWords.kept(count: $0.keptCount, others: false)] : [] } ?? [])
         var facing = EnvironmentFacts()
         (facing.me, facing.names, facing.now, facing.timeZone) = (facts.me, facts.names, facts.now, facts.timeZone)
-        glyph = stands.map { EnvironmentPageModel.head($0, built: nil, facts: facing).glyph }
+        // A server that builds none is Not built here, where a channel's Environment says No templates with a glyph.
+        glyph = stands.flatMap { $0.editing == nil && $0.state == .known(.unavailable) ? nil : EnvironmentPageModel.head($0, built: nil, facts: facing).glyph }
         version = EnvironmentPageModel.version(stands, facts: facing)
         note = stands?.note.flatMap { $0.isEmpty ? nil : $0 }
         offers = TemplateOffer.of(template, facts: facts)

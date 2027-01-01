@@ -289,8 +289,8 @@ enum TemplateOffers {
     }
 }
 
-/// Where the template stands, as a channel's Environment says it: its glyph and words in the title's serif over what is said of it
-/// and, under them, each group of a build with where it stands, all on the one well; its words a header to VoiceOver.
+/// Where the template stands, as a channel's Environment says it: its words in the title's serif, after its glyph where it has one,
+/// over what is said of it and, under them, each group of a build with where it stands, all on the one well; its words a header to VoiceOver.
 private struct TemplateStanding: View {
     let glyph: StatusGlyph?
     let title: String

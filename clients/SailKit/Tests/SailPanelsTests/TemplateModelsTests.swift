@@ -458,6 +458,10 @@ import Testing
         let rig = Rig(page: "web")
         try await rig.shown([try TemplateWire.object("web", standing: TemplateWire.standing("unavailable"))])
         #expect(rig.rows.first?.standing == rig.page.page.standing && rig.page.page.standing == "Not built")
+        #expect(rig.page.page.glyph == nil, "Not built is said in its words alone")
+        let missing = Rig(page: "web")
+        try await missing.shown([try TemplateWire.object("web", standing: TemplateWire.standing("missing"))])
+        #expect(missing.page.page.standing == "Not built" && missing.page.page.glyph == nil)
     }
 
     // MARK: Screens that come and go

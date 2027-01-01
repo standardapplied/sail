@@ -139,6 +139,30 @@ import Testing
         #expect(EnvironmentPageModel(EnvironmentScreen.facts(none.store, channel: channel)).state == .notSetUp)
     }
 
+    /// The demo's Environment with its template not built.
+    private struct Unbuilt: DemoScript {
+        func answer(_ request: HTTPRequest, goldens: DemoGoldens) async -> HTTPResponse? {
+            guard let recorded = await DemoFoundations().answer(request, goldens: goldens), request.path.hasSuffix("/environment"),
+                var body = try? JSONSerialization.jsonObject(with: recorded.body) as? [String: Any],
+                var template = body["template"] as? [String: Any] else { return nil }
+            template["state"] = "missing"
+            body["template"] = template
+            return (try? JSONSerialization.data(withJSONObject: body)).map { HTTPResponse(status: recorded.status, headers: recorded.headers, body: $0) }
+        }
+    }
+
+    @Test func aChannelWhoseTemplateIsNotBuiltSaysSoWithNoGlyph() async {
+        let session = PhoneSession(client: SailClient(transport: DemoServer(goldens: Goldens.root, scripts: [Unbuilt()]), token: "demo"))
+        session.start()
+        await Self.until(session) { session.store.me != nil }
+        let channel = DemoCompany.recordedChannel
+        session.store.open(environment: channel)
+        await Self.until(session) { session.store.environment?.environment != nil }
+        let head = EnvironmentPageModel(EnvironmentScreen.facts(session.store, channel: channel)).head
+        #expect(head?.title == FoundationWords.noTemplate && head?.glyph == nil)
+        session.store.closeEnvironment()
+    }
+
     static func until(_ session: PhoneSession, _ holds: @escaping @MainActor () -> Bool) async {
         guard !holds() else { return }
         let waiting = Waiting()

@@ -149,8 +149,8 @@ struct EnvironmentScreen: View {
     }
 }
 
-/// Where the template stands, the page's one strong line: its glyph and words in the title's serif over the line under them, on the
-/// well; a header to VoiceOver.
+/// Where the template stands, the page's one strong line: its words in the title's serif, after its glyph where it has one, over the
+/// line under them, on the well; a header to VoiceOver.
 private struct EnvironmentHead: View {
     let head: EnvironmentPageModel.Head
     @Environment(\.look) private var look
@@ -158,7 +158,7 @@ private struct EnvironmentHead: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.xs) {
             HStack(spacing: Look.Space.s) {
-                StatusGlyphView(glyph: head.glyph)
+                if let glyph = head.glyph { StatusGlyphView(glyph: glyph) }
                 Text(head.title).sailTitle(.heading).foregroundStyle(Color(look.text)).lineLimit(2)
             }
             if let detail = head.detail {
