@@ -47,17 +47,24 @@ public final class TemplatesListModel {
 
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private let standing: @MainActor () -> AgentsStanding
+    @ObservationIgnored private let address: @MainActor () -> String
     @ObservationIgnored private var shows = false
     @ObservationIgnored private var hold: Int?
     /// This list's writes not settled yet, by slug.
     @ObservationIgnored private var asked: [String: TemplateAct] = [:]
     @ObservationIgnored private var refusals: [String: TemplateRefusal] = [:]
-    /// The slug of the create not settled, or not known to have happened.
-    @ObservationIgnored private var creating: (slug: String, name: String?)?
+    /// The create not settled, or not known to have happened: its slug, and the server's refusal of it as taken where an earlier
+    /// send of it had no answer, which the read of the slug judges.
+    @ObservationIgnored private var creating: (slug: String, taken: SailError?)?
+    /// By slug, the names this form's creates with no answer gave.
+    @ObservationIgnored private var lost: [String: Set<String>] = [:]
+    /// The name the create on its way gives.
+    @ObservationIgnored private var naming = ""
 
-    public init(store: SessionStore, standing: @escaping @MainActor () -> AgentsStanding) {
+    public init(store: SessionStore, standing: @escaping @MainActor () -> AgentsStanding, address: @escaping @MainActor () -> String = { "" }) {
         self.store = store
         self.standing = standing
+        self.address = address
     }
 
     public func start() {
@@ -67,7 +74,7 @@ public final class TemplatesListModel {
 
     public func stop() {
         let left = asked.keys.sorted()
-        (shows, asked, refusals, creating, form) = (false, [:], [:], nil, nil)
+        (shows, asked, refusals, creating, lost, form) = (false, [:], [:], nil, [:], nil)
         for slug in left { store.leave(templateWrite: slug) }
         store.hideTemplates(hold)
         hold = nil
@@ -100,12 +107,14 @@ public final class TemplatesListModel {
     // MARK: Writes
 
     public func beginCreating() {
-        guard mayCreate else { return }
-        (form, creating) = (TemplateForm(), nil)
+        guard mayCreate, form?.underWay != true else { return }
+        (form, creating, lost) = (TemplateForm(), nil, [:])
     }
 
+    /// Nothing while a create is on its way, whose outcome the form is there to say.
     public func cancelCreating() {
-        (form, creating) = (nil, nil)
+        guard form?.underWay != true else { return }
+        (form, creating, lost) = (nil, nil, [:])
     }
 
     /// Create pressed: nothing while a write of the template it names is on its way.
@@ -116,8 +125,9 @@ public final class TemplatesListModel {
         let sent = typed.send()
         form = typed
         guard case let .create(new)? = sent else { return }
-        // One already held is another's: seeing it later says nothing of this create.
-        creating = store.namedTemplates.template(new.slug) == nil ? (new.slug, new.name) : nil
+        // One already held is another's, unless an earlier send of this one had no answer: seeing it later says nothing otherwise.
+        creating = lost[new.slug] != nil || store.namedTemplates.template(new.slug) == nil ? (new.slug, nil) : nil
+        naming = new.name ?? new.slug
         ask(new.slug, .create(new))
     }
 
@@ -173,7 +183,7 @@ public final class TemplatesListModel {
             if case .create = act {
                 settleCreate(slug, write.outcome)
             } else {
-                refusals[slug] = NamedTemplateWords.refusal(write.outcome).map { TemplateRefusal(act: act, problem: $0) }
+                refusals[slug] = TemplateRefusal.of(act, write.outcome)
             }
             store.letGo(templateWrite: slug)
         }
@@ -183,31 +193,54 @@ public final class TemplatesListModel {
         switch outcome {
         case .taken: made(slug)
         case let .refused(error):
-            creating = nil
-            form?.refuse(error)
-        case let .unconfirmed(error): form?.refuse(error)
+            guard lost[slug] != nil, Self.takenSlug(error) else {
+                creating = nil
+                form?.refuse(error, at: address())
+                return
+            }
+            // It may be the one the lost send made: the read says whose.
+            creating = (slug, error)
+            form?.doubt(NamedTemplateWords.unconfirmed)
+            store.readTemplate(slug)
+        case let .unconfirmed(error):
+            lost[slug, default: []].insert(naming)
+            form?.refuse(error, at: address())
         case .stale, .underWay: break
         }
     }
 
     private func made(_ slug: String) {
-        (form, creating, created) = (nil, nil, slug)
+        (form, creating, lost, created) = (nil, nil, [:], slug)
         if shows { onCreated(slug) }
     }
 
     /// A create with no answer that the read since shows was made, and a write with no answer seen done after all.
     private func resolveLost() {
-        if let creating, asked[creating.slug] == nil, let template = store.namedTemplates.template(creating.slug), creating.name.map({ $0 == template.name }) ?? true {
-            made(creating.slug)
-        }
+        resolveCreate()
         refusals = refusals.filter { slug, refusal in
-            guard refusal.problem.said == NamedTemplateWords.unconfirmed else { return true }
+            guard refusal.unconfirmed else { return true }
             return switch refusal.act {
             case .makeDefault: store.namedTemplates.template(slug)?.isDefault != true
             case .delete: !store.namedTemplates.missing.contains(slug)
             default: true
             }
         }
+    }
+
+    /// Whether the create with no answer was made: the template read under its slug is one this person made, named as a send of
+    /// it named it. One that is another's, or not there to read, leaves the server's refusal of the slug standing.
+    private func resolveCreate() {
+        guard let creating, asked[creating.slug] == nil, let names = lost[creating.slug], !store.namedTemplates.reading(creating.slug) else { return }
+        let template = store.namedTemplates.template(creating.slug)
+        if let template, template.changed?.by == store.me?.person.id, names.contains(template.name) { return made(creating.slug) }
+        guard let taken = creating.taken, template != nil || store.namedTemplates.missing.contains(creating.slug) else { return }
+        (self.creating, lost[creating.slug]) = (nil, nil)
+        form?.refuse(taken, at: address())
+    }
+
+    private static func takenSlug(_ error: SailError) -> Bool {
+        guard case let .refused(refusal) = error else { return false }
+        return error.settlesARetry && refusal.fieldErrors.contains { $0.field == "slug" }
     }
 
     private var drawn: State {

@@ -1,5 +1,4 @@
 import SailAPI
-import SailChat
 import SailSession
 
 /// The words of the company's templates, their list and each one's page, the same on the Mac and the phone, each once. Where a
@@ -27,6 +26,8 @@ public enum NamedTemplateWords {
     public static let unconfirmed = "Sail didn’t hear back, so this may or may not have happened."
 
     static let needsNote = "Say what changed."
+    /// A change found made over by another's, where no form of it is left to show theirs.
+    public static let changedSince = "The template changed since you read it."
 
     /// The channels that use a template: "Used by # app, # ops".
     public static func usedBy(_ channels: [String]) -> String {
@@ -81,11 +82,12 @@ public enum NamedTemplateWords {
     static func refusal(_ outcome: NamedTemplateWrite.Outcome) -> FieldProblem? {
         switch outcome {
         case let .refused(error):
-            let field: FieldError? = if case let .refused(refusal) = error { refusal.fieldErrors.first } else { nil }
-            let fix: String? = if case let .refused(refusal) = error { Said.fix(refusal.remedy, otherwise: refusal.action) } else { nil }
-            return ChatWords.refusal(error).map { FieldProblem($0, remedy: field?.remedy ?? fix) }
+            guard case let .refused(refusal) = error else { return FieldProblem(error.description) }
+            let remedy = refusal.fieldErrors.lazy.compactMap(\.remedy).first ?? Said.fix(refusal.remedy, otherwise: refusal.action)
+            return FieldProblem(refusal.message, remedy: remedy)
         case .unconfirmed: return FieldProblem(unconfirmed)
-        case .underWay, .taken, .stale: return nil
+        case .stale: return FieldProblem(changedSince)
+        case .underWay, .taken: return nil
         }
     }
 }

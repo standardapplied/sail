@@ -7,12 +7,25 @@ import SailSession
 public struct TemplateRefusal: Equatable, Sendable {
     public let act: TemplateAct
     public let problem: FieldProblem
+    /// No answer came: it is unsaid once the template is seen to stand as `act` asked.
+    public let unconfirmed: Bool
+
+    init(act: TemplateAct, problem: FieldProblem, unconfirmed: Bool = false) {
+        (self.act, self.problem, self.unconfirmed) = (act, problem, unconfirmed)
+    }
+
+    /// What is said of `act` that ended in `outcome`; nil where there is nothing to say.
+    static func of(_ act: TemplateAct, _ outcome: NamedTemplateWrite.Outcome) -> Self? {
+        let unconfirmed = if case .unconfirmed = outcome { true } else { false }
+        return NamedTemplateWords.refusal(outcome).map { Self(act: act, problem: $0, unconfirmed: unconfirmed) }
+    }
 }
 
 /// One named template's page over the store, the same on the Mac and the phone: the ``TemplatePage`` it draws, and its writes, one
 /// at a time on this template wherever they were asked, each offered as the page offers it. Another template's writes never hold
 /// it back. A refusal is kept until the person asks another, lets it go, or a write with no answer is seen done after all. Its
-/// terminal is the screen's to open, offered with ``TemplateOffer/continueEditing``.
+/// terminal is the screen's to open, offered with ``TemplateOffer/continueEditing``. A template deleted, here or anywhere else, is
+/// ``OpenedPageState/gone``: the one thing a screen leaves on.
 @MainActor @Observable
 public final class TemplatePageModel {
     /// The kinds of change ``heard()`` is told of.
@@ -25,11 +38,10 @@ public final class TemplatePageModel {
     public private(set) var refusal: TemplateRefusal?
     /// The change being typed; nil while none is.
     public var form: TemplateForm?
-    /// It is deleted: the screen leaves.
-    public private(set) var deleted = false
 
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private let standing: @MainActor () -> AgentsStanding
+    @ObservationIgnored private let address: @MainActor () -> String
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let timeZone: TimeZone
     @ObservationIgnored private var shows = false
@@ -39,8 +51,9 @@ public final class TemplatePageModel {
 
     public init(
         store: SessionStore, slug: String, standing: @escaping @MainActor () -> AgentsStanding, now: @escaping @MainActor () -> Date = { Date() },
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current, address: @escaping @MainActor () -> String = { "" }
     ) {
+        self.address = address
         self.store = store
         self.slug = slug
         self.standing = standing
@@ -68,13 +81,15 @@ public final class TemplatePageModel {
     /// The store, or what the person may do, changed.
     public func heard() {
         take()
+        adopt()
         settle()
         let page = TemplatePage(facts)
         if page != self.page { self.page = page }
+        if page.state == .gone, form != nil || refusal != nil { (form, refusal) = (nil, nil) }
         let write = store.namedTemplateWrites[slug]
         let busy = write?.underWay == true ? write?.act : nil
         if busy != self.busy { self.busy = busy }
-        if let refusal, refusal.problem.said == NamedTemplateWords.unconfirmed, isDone(refusal.act) { self.refusal = nil }
+        if let refusal, refusal.unconfirmed, isDone(refusal.act) { self.refusal = nil }
     }
 
     /// The person asked (Refresh, a pull, coming back to the window): this template is read again.
@@ -132,11 +147,13 @@ public final class TemplatePageModel {
     }
 
     public func beginChanging() {
-        guard page.offers.contains(.change), let template = store.namedTemplates.template(slug) else { return }
+        guard form?.underWay != true, page.offers.contains(.change), let template = store.namedTemplates.template(slug) else { return }
         (form, refusal) = (TemplateForm(template), nil)
     }
 
+    /// Nothing while a save is on its way, whose outcome the form is there to say.
     public func cancelChanging() {
+        guard form?.underWay != true else { return }
         form = nil
     }
 
@@ -146,7 +163,7 @@ public final class TemplatePageModel {
         let sent = typed.send()
         form = typed
         guard case let .change(change, tag)? = sent else { return }
-        ask(.change(change, tag: tag), offered: .change)
+        if !ask(.change(change, tag: tag), offered: .change) { form?.rest() }
     }
 
     /// Start Over: theirs in place of the person's edits.
@@ -159,14 +176,15 @@ public final class TemplatePageModel {
         refusal = nil
     }
 
-    private func ask(_ act: TemplateAct, offered: TemplateOffer) {
-        guard asked == nil, page.offers.contains(offered), store.namedTemplateWrites[slug]?.underWay != true else { return }
+    /// Sends `act` where the page offers it and no write of the template is on its way: whether it went.
+    @discardableResult
+    private func ask(_ act: TemplateAct, offered: TemplateOffer) -> Bool {
+        guard asked == nil, page.offers.contains(offered), store.namedTemplateWrites[slug]?.underWay != true else { return false }
         (asked, refusal) = (act, nil)
-        if !store.write(template: slug, act, asker: .page) {
-            asked = nil
-            form?.rest()
-        }
+        let went = store.write(template: slug, act, asker: .page)
+        if !went { asked = nil }
         heard()
+        return went
     }
 
     // MARK: The store
@@ -174,11 +192,17 @@ public final class TemplatePageModel {
     private func take() {
         guard shows, hold == nil, store.asks, store.me != nil else { return }
         let held = store.namedTemplates.list.value != nil
-        if asked == nil, let write = store.namedTemplateWrites[slug], write.asker == .page, store.claim(templateWrite: slug) { asked = write.act }
         // Marked taken before the store tells its listeners, who come back here.
         hold = 0
         hold = store.showTemplates()
         if held { store.readTemplate(slug) }
+    }
+
+    /// A write a page of this template left on its way, its own before it was shown again or another's that went: this page's to
+    /// say.
+    private func adopt() {
+        guard shows, asked == nil, let write = store.namedTemplateWrites[slug], write.asker == .page, store.claim(templateWrite: slug) else { return }
+        asked = write.act
     }
 
     private func settle() {
@@ -190,11 +214,11 @@ public final class TemplatePageModel {
             form?.rest()
             return
         }
-        if case .change = asked {
+        // A change goes to the form that sent it; one adopted, or whose form is gone, is said over the page.
+        if case .change = asked, form?.underWay == true {
             settleForm(write.outcome)
         } else {
-            refusal = NamedTemplateWords.refusal(write.outcome).map { TemplateRefusal(act: asked, problem: $0) }
-            if asked == .delete, write.outcome == .taken { deleted = true }
+            refusal = TemplateRefusal.of(asked, write.outcome)
         }
         store.letGo(templateWrite: slug)
     }
@@ -202,7 +226,7 @@ public final class TemplatePageModel {
     private func settleForm(_ outcome: NamedTemplateWrite.Outcome) {
         switch outcome {
         case .taken: form = nil
-        case let .refused(error), let .unconfirmed(error): form?.refuse(error)
+        case let .refused(error), let .unconfirmed(error): form?.refuse(error, at: address())
         case let .stale(theirs): form?.outdated(by: theirs)
         case .underWay: break
         }
@@ -210,17 +234,14 @@ public final class TemplatePageModel {
 
     /// Whether the template stands as `act` asked, as last read: a write whose answer was lost may have been taken.
     private func isDone(_ act: TemplateAct) -> Bool {
-        if act == .delete {
-            let gone = store.namedTemplates.missing.contains(slug)
-            if gone { deleted = true }
-            return gone
-        }
+        if act == .delete { return store.namedTemplates.missing.contains(slug) }
         guard let template = store.namedTemplates.template(slug) else { return false }
         let stands = template.template
         return switch act {
         case .ask(.build): stands?.state == .known(.building) || stands?.state == .known(.ready) && stands?.stale == false
         case .ask(.edit), .ask(.takeOver): stands?.editing?.by == store.me?.person.id
-        case .ask(.save), .ask(.discard): stands != nil && stands?.editing == nil
+        case .ask(.save): stands != nil && (stands?.editing == nil || stands?.editing?.phase == .known(.saving))
+        case .ask(.discard): stands != nil && (stands?.editing == nil || stands?.editing?.phase == .known(.discarding))
         case .makeDefault: template.isDefault
         case .create, .change, .delete: false
         }

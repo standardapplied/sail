@@ -79,6 +79,11 @@ import Testing
         TemplateWire.standing("ready", version: "v3", stale: stale, editing: editing, phase: phase)
     }
 
+    /// A template this person (Bob) made, named `name`.
+    private static func mine(_ object: inout [String: Any], named name: String) {
+        (object["name"], object["changed"]) = (name, ["by": TemplateWire.bob, "at": "2026-11-11T09:00:00.656Z"])
+    }
+
     private static func templates() throws -> [[String: Any]] {
         [
             try TemplateWire.object("backend", standing: ready(), channels: [app], isDefault: true),
@@ -99,10 +104,10 @@ import Testing
         #expect(rig.rows.map(\.id) == ["backend", "web"] && rig.rows.map(\.isDefault) == [true, false])
         #expect(rig.rows.map(\.usedBy) == ["Used by # app", nil] && rig.rows.map(\.standing) == ["Current", "Not built"])
         #expect(rig.rows.map(\.description) == ["Shared Java + Postgres engineering environment.", nil])
-        #expect(rig.rows.map(\.offers) == [[.delete], [.makeDefault, .delete]] && rig.listModel.mayCreate)
+        #expect(rig.rows.map(\.offers) == [[], [.makeDefault, .delete]] && rig.listModel.mayCreate)
         rig.standing = AgentsStanding(admin: false, writes: true)
         rig.listModel.heard()
-        #expect(rig.rows.map(\.offers) == [[.delete], [.delete]])
+        #expect(rig.rows.map(\.offers) == [[], [.delete]])
         rig.standing = AgentsStanding(admin: true, writes: false)
         rig.listModel.heard()
         #expect(rig.rows.allSatisfy { $0.offers.isEmpty } && !rig.listModel.mayCreate)
@@ -121,23 +126,35 @@ import Testing
         #expect(empty.listModel.state == .empty)
     }
 
-    /// The server refuses the default and one still in use, in words only it knows; another row's write goes meanwhile.
-    @Test func aRefusedDeleteIsSaidOnItsRowAndHoldsNoOtherBack() async throws {
+    /// The default and one a channel uses are refused for certain, so neither offers Delete.
+    @Test func neitherTheDefaultNorATemplateInUseOffersDelete() async throws {
         let rig = Rig()
-        try await rig.shown(try Self.templates())
+        try await rig.shown([
+            try TemplateWire.object("backend", isDefault: true), try TemplateWire.object("ops", channels: [Self.app]), try TemplateWire.object("web"),
+        ])
+        #expect(rig.rows.map { $0.offers.contains(.delete) } == [false, false, true])
         rig.listModel.delete("backend")
-        rig.listModel.delete("backend")
+        rig.listModel.delete("ops")
+        #expect(rig.store.namedTemplateWrites.isEmpty)
+    }
+
+    /// What else holds a template only the server knows; another row's write goes meanwhile.
+    @Test func aRefusedDeleteIsSaidOnItsRowAndHoldsNoOtherBack() async throws {
+        let rig = Rig(), held = "Template 'data' is referenced by 1 thread; cannot delete a template still selected on threads."
+        try await rig.shown(try Self.templates() + [try TemplateWire.object("data")])
+        rig.listModel.delete("data")
+        rig.listModel.delete("data")
         rig.listModel.makeDefault("web")
-        #expect(rig.rows.map(\.busy) == [.delete, .makeDefault])
-        try await rig.asked("DELETE /v1/templates/backend").answer(try TemplateWire.refused(409, "conflict", "The default company template cannot be deleted."))
-        try await rig.until { rig.rows.first?.refusal != nil }
-        #expect(rig.rows.first?.refusal?.problem.said == "The default company template cannot be deleted.")
-        #expect(rig.rows.map(\.busy) == [nil, .makeDefault] && rig.sent("DELETE /v1/templates/backend") == 1)
-        rig.listModel.dismissRefusal("backend")
-        #expect(rig.rows.first?.refusal == nil)
+        #expect(rig.rows.map(\.busy) == [nil, .delete, .makeDefault])
+        try await rig.asked("DELETE /v1/templates/data").answer(try TemplateWire.refused(409, "conflict", held))
+        try await rig.until { rig.rows.contains { $0.refusal != nil } }
+        #expect(rig.rows.first { $0.id == "data" }?.refusal?.problem.said == held)
+        #expect(rig.rows.map(\.busy) == [nil, nil, .makeDefault] && rig.sent("DELETE /v1/templates/data") == 1)
+        rig.listModel.dismissRefusal("data")
+        #expect(rig.rows.allSatisfy { $0.refusal == nil })
         try await rig.asked("PUT /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web", isDefault: true), seq: 8))
         try await rig.until { rig.rows.first?.id == "web" }
-        #expect(rig.rows.map(\.isDefault) == [true, false] && rig.store.namedTemplateWrites.isEmpty)
+        #expect(rig.rows.map(\.isDefault) == [true, false, false] && rig.store.namedTemplateWrites.isEmpty)
     }
 
     @Test func aDeleteWhoseAnswerWasLostIsUnsaidOnceItIsSeenGone() async throws {
@@ -183,7 +200,7 @@ import Testing
         try await rig.asked("POST /v1/templates").reply(.failure(.unreachable("cut")))
         try await rig.until { rig.listModel.form?.underWay == false }
         #expect(rig.listModel.form?.fields.refused.isEmpty == false && rig.listModel.created == nil)
-        try await rig.asked("GET /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web") { $0["name"] = "web" }, seq: 7))
+        try await rig.asked("GET /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web") { Self.mine(&$0, named: "web") }, seq: 7))
         try await rig.until { rig.listModel.created == "web" }
         #expect(rig.listModel.form == nil && rig.created == ["web"])
     }
@@ -198,7 +215,7 @@ import Testing
         #expect(page.state == .shown && page.name == "Backend Services" && page.isDefault && page.usedBy == "Used by # app")
         #expect(page.standing == "Current" && page.lines == ["New sandboxes start from v3."] && page.version?.title == "v3")
         #expect(page.repositories.map(\.title) == ["github.com/acme/backend"] && page.size != nil && page.note == nil && page.refreshNote == nil)
-        #expect(page.offers == [.edit, .change, .delete])
+        #expect(page.offers == [.edit, .change])
         rig.standing = AgentsStanding(admin: true, writes: false)
         rig.page.heard()
         #expect(rig.page.page.offers.isEmpty)
@@ -309,8 +326,7 @@ import Testing
         try await rig.shown(try Self.templates())
         rig.page.delete()
         try await rig.asked("DELETE /v1/templates/web").answer(try TemplateWire.deleted("web", seq: 9))
-        try await rig.until { rig.page.deleted }
-        #expect(rig.page.page.state == .gone)
+        try await rig.until { rig.page.page.state == .gone }
         let left = Rig(page: "web")
         try await left.shown(try Self.templates())
         left.page.build()
@@ -319,5 +335,156 @@ import Testing
         try await left.asked("POST /v1/templates/web:build").answer(try TemplateWire.answer(try TemplateWire.object("web"), seq: 9))
         try await left.until { left.store.namedTemplateWrites.isEmpty }
         #expect(left.store.namedTemplates == HeldTemplates() && left.page.refusal == nil)
+    }
+
+    // MARK: A create with no answer, sent again
+
+    private static let taken = [["field": "slug", "message": "Template 'web' already exists."]]
+
+    /// A list whose create of `web` had no answer and was sent again, which the server refused as taken.
+    private func takenAfterALostCreate() async throws -> Rig {
+        let rig = Rig()
+        try await rig.shown([])
+        rig.listModel.beginCreating()
+        rig.listModel.form?.slug = "web"
+        rig.listModel.create()
+        try await rig.asked("POST /v1/templates").reply(.failure(.unreachable("cut")))
+        try await rig.until { rig.listModel.form?.underWay == false }
+        let early = try await rig.asked("GET /v1/templates/web")
+        rig.listModel.create()
+        try await rig.asked("POST /v1/templates").answer(
+            try TemplateWire.refused(409, "conflict", "Template 'web' already exists.", fields: Self.taken)
+        )
+        try await rig.until { rig.listModel.form?.underWay == false }
+        #expect(rig.listModel.form?.problems.isEmpty == true && rig.listModel.form?.fields.refused == [NamedTemplateWords.unconfirmed])
+        early.reply(.failure(.unreachable("cut")))
+        await rig.pastFloor()
+        return rig
+    }
+
+    @Test func aSlugTakenByTheLostCreateItselfIsTheTemplateMade() async throws {
+        let rig = try await takenAfterALostCreate()
+        try await rig.asked("GET /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web") { Self.mine(&$0, named: "web") }, seq: 8))
+        try await rig.until { rig.listModel.created == "web" }
+        #expect(rig.listModel.form == nil && rig.created == ["web"])
+    }
+
+    @Test func aSlugTakenBySomeoneElseIsSaidOnceTheReadShowsWhose() async throws {
+        let rig = try await takenAfterALostCreate()
+        try await rig.asked("GET /v1/templates/web").answer(try TemplateWire.answer(try TemplateWire.object("web"), seq: 8))
+        try await rig.until { rig.listModel.form?.problems[.slug] != nil }
+        #expect(rig.listModel.created == nil && rig.listModel.form?.problems[.slug]?.said == "Template 'web' already exists.")
+    }
+
+    // MARK: A template gone
+
+    /// Deleted from the list, another window or by another person, the page says it the one way.
+    @Test func aTemplateDeletedElsewhereLeavesItsPageGoneWithNoForm() async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown(try Self.templates())
+        rig.page.beginChanging()
+        rig.listModel.delete("web")
+        try await rig.asked("DELETE /v1/templates/web").answer(try TemplateWire.deleted("web", seq: 9))
+        try await rig.until { rig.page.page.state == .gone }
+        #expect(rig.page.form == nil && rig.page.refusal == nil && rig.page.leaving == nil)
+    }
+
+    // MARK: A form on its way
+
+    @Test func aFormOnItsWayIsNotCancelledAndSaysItsFailureAtTheServersAddress() async throws {
+        let rig = Rig()
+        try await rig.shown(try Self.templates())
+        let page = TemplatePageModel(store: rig.store, slug: "web", standing: { rig.standing }, address: { "main.acme.dev" })
+        rig.page = page
+        page.start()
+        try await rig.asked("GET /v1/templates/web").reply(.failure(.unreachable("cut")))
+        page.beginChanging()
+        page.form?.name = "Website"
+        page.submit()
+        page.cancelChanging()
+        page.beginChanging()
+        #expect(page.form?.underWay == true && page.form?.name == "Website")
+        try await rig.asked("PUT /v1/templates/web").reply(.failure(.unreachable("cut")))
+        try await rig.until { page.form?.underWay == false }
+        #expect(page.form?.fields.refused == ["Sail cannot reach the server at main.acme.dev."])
+        page.cancelChanging()
+        #expect(page.form == nil)
+        rig.listModel.beginCreating()
+        rig.listModel.form?.slug = "ops"
+        rig.listModel.create()
+        rig.listModel.cancelCreating()
+        rig.listModel.beginCreating()
+        #expect(rig.listModel.form?.slug == "ops" && rig.listModel.form?.underWay == true)
+    }
+
+    @Test func aSaveThePageCannotSendIsNotLeftUnderWay() async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown(try Self.templates())
+        rig.page.beginChanging()
+        rig.page.form?.name = "Website"
+        rig.store.onChange = { _ in }
+        rig.store.write(template: "web", .delete, asker: .list)
+        rig.page.submit()
+        #expect(rig.page.form?.underWay == false && rig.page.form?.saves == true)
+    }
+
+    // MARK: Seen done
+
+    @Test(arguments: ["saving", "discarding"]) func aSaveOrDiscardSeenUnderWayOnTheServerIsUnsaid(_ phase: String) async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown([try TemplateWire.object("web", standing: Self.ready(TemplateWire.bob))])
+        if phase == "saving" { rig.page.save(note: "Linters.") } else { rig.page.discard() }
+        try await rig.asked("POST /v1/templates/web:\(phase == "saving" ? "save" : "discard")").reply(.failure(.unreachable("cut")))
+        try await rig.until { rig.page.refusal?.unconfirmed == true }
+        try await rig.asked("GET /v1/templates/web").answer(
+            try TemplateWire.answer(try TemplateWire.object("web", standing: Self.ready(TemplateWire.bob, phase: phase)), seq: 6)
+        )
+        try await rig.until { rig.page.refusal == nil }
+    }
+
+    // MARK: Words
+
+    @Test func aRefusalSaysItsFixOnceAndASignInSaysSo() {
+        let refusal = Refusal(code: .known(.conflict), message: "Not now.", action: "Try later.")
+        #expect(NamedTemplateWords.refusal(.refused(.refused(refusal))) == FieldProblem("Not now.", remedy: "Try later."))
+        #expect(NamedTemplateWords.refusal(.refused(.signIn(.signedOut))) == FieldProblem("You are signed out of the server."))
+    }
+
+    @Test func aRowAndAPageAgreeWhereTheServerBuildsNone() async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown([try TemplateWire.object("web", standing: TemplateWire.standing("unavailable"))])
+        #expect(rig.rows.first?.standing == rig.page.page.standing && rig.page.page.standing == "Not built")
+    }
+
+    // MARK: Screens that come and go
+
+    /// A page that left a write and shows again before it lands says how it went.
+    @Test func aPageShownAgainClaimsTheWriteItLeft() async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown(try Self.templates())
+        rig.page.build()
+        rig.page.stop()
+        rig.page.start()
+        #expect(rig.page.busy == .ask(.build))
+        try await rig.asked("POST /v1/templates/web:build").answer(try TemplateWire.refused(409, "conflict", "Not now."))
+        try await rig.until { rig.page.refusal != nil }
+        #expect(rig.page.refusal?.problem.said == "Not now." && rig.store.namedTemplateWrites.isEmpty)
+    }
+
+    @Test func aWriteWhoseAskingPageLeftIsSaidByTheOtherPageOfTheTemplate() async throws {
+        let rig = Rig(page: "web")
+        try await rig.shown(try Self.templates())
+        let other = TemplatePageModel(store: rig.store, slug: "web", standing: { rig.standing })
+        let told = rig.store.onChange
+        rig.store.onChange = { told($0); other.heard() }
+        other.start()
+        other.beginChanging()
+        rig.page.beginChanging()
+        rig.page.form?.name = "Website"
+        rig.page.submit()
+        rig.page.stop()
+        try await rig.asked("PUT /v1/templates/web").answer(try TemplateWire.refused(409, "conflict", "Not now."))
+        try await rig.until { other.refusal != nil }
+        #expect(other.refusal?.problem.said == "Not now." && other.form?.underWay == false && rig.store.namedTemplateWrites.isEmpty)
     }
 }

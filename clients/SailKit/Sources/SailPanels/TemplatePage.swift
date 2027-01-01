@@ -36,8 +36,9 @@ public struct TemplateFacts: Equatable, Sendable {
 }
 
 /// What the person may be offered of a named template, as the server would take it from what is held: its build and edit verbs, a
-/// change of it, making it the default, and deleting it. A delete the server refuses (the default, one still in use) is refused in
-/// its words, which only it can know.
+/// change of it, making it the default, and deleting it. Delete is not offered of the default or of one a channel of the person's
+/// uses; what else holds one (a channel that is not theirs, a sandbox, a thread that chose it) only the server knows, and it
+/// refuses in its words.
 public enum TemplateOffer: Hashable, Sendable {
     case build, edit, continueEditing, save, discard, takeOver, change, makeDefault, delete
 
@@ -51,7 +52,7 @@ public enum TemplateOffer: Hashable, Sendable {
         if offers.takeOver { out.append(.takeOver) }
         if template.may.change { out.append(.change) }
         if facts.standing.admin, !template.isDefault { out.append(.makeDefault) }
-        if template.may.change { out.append(.delete) }
+        if template.may.change, !template.isDefault, template.channels.isEmpty { out.append(.delete) }
         return out
     }
 }
@@ -124,7 +125,7 @@ public struct TemplatePage: Equatable, Sendable {
         case .known(.ready): template.build?.reason != nil ? NamedTemplateWords.buildFailed : template.stale ? NamedTemplateWords.outOfDate : NamedTemplateWords.current
         case .known(.failed): NamedTemplateWords.buildFailed
         case .known(.missing): NamedTemplateWords.notBuilt
-        case .known(.unavailable): nil
+        case .known(.unavailable): NamedTemplateWords.notBuilt
         case let .unknown(word): FoundationWords.told(word)
         }
     }
