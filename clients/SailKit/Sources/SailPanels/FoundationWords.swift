@@ -5,7 +5,7 @@ import SailAPI
 /// there, each once; what the Mac's Configure says, said alike.
 public enum FoundationWords {
     public static let configure = "Configure", company = "Company", agents = "Agents"
-    public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment", environments = "Environments"
+    public static let compute = "Compute", skills = "Skills", connectors = "Connectors", environment = "Environment"
     public static let server = "Server", cloud = "Cloud", yourMacs = "Your Macs", online = "Online", offline = "Offline", draining = "Draining"
     public static let yours = "Yours", channels = "Channels"
     /// What a page lists, as its loader and its failure name them: "Reading the machines", "Sail can’t read the connectors."

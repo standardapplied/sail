@@ -1,1 +1,0 @@
-- **No ring beside Not built.** On iPhone, a template that is not built, and a channel with no template yet, now say so in words alone.
