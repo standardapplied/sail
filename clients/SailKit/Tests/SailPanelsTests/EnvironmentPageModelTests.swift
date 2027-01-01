@@ -68,6 +68,16 @@ import Testing
         #expect(mine.head?.detail == "You have been editing this template since 09:00.")
     }
 
+    @Test func whereNothingIsBuiltTheHeadHasItsWordsAndNoGlyph() throws {
+        for missing in [
+            try environment { body in body["template"] = (body["template"] as? [String: Any])?.merging(["state": "missing"]) { $1 } },
+            try environment { body in body["template"] = nil },
+        ] {
+            let page = EnvironmentPageModel(try facts(missing))
+            #expect(page.head?.title == FoundationWords.noTemplate && page.head?.glyph == nil)
+        }
+    }
+
     @Test func aChannelWithNoEnvironmentSaysSoAndAReadSaysWhereItStands() throws {
         let none = EnvironmentPageModel(try facts(try environment("environment-not-set-up")))
         #expect(none.state == .notSetUp && none.head == nil && none.repositories.isEmpty && none.size == nil && none.template == nil)

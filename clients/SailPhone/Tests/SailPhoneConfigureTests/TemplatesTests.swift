@@ -623,6 +623,12 @@ import Testing
         #expect(EnvironmentScreen.template(rig.session.store, channel: "another") == nil)
     }
 
+    @Test func aTemplateNotBuiltSaysSoWithNoGlyph() async {
+        let rig = await Self.rig()
+        let held = await rig.page("data")
+        #expect(held.model.page.standing == "Not built" && held.model.page.glyph == nil)
+    }
+
     @Test func oneWhoMayChangeNothingIsOfferedNothing() async {
         let rig = await Self.rig(.member)
         rig.standing.now = AgentsStanding(admin: false, writes: true)

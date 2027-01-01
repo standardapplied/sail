@@ -35,13 +35,13 @@ public struct EnvironmentPageModel: Equatable, Sendable {
         case shown
     }
 
-    /// Where the template stands: its words, the line under them, and its glyph.
+    /// Where the template stands: its words, the line under them, and its glyph, none where none is built.
     public struct Head: Equatable, Sendable {
         public let title: String
         public let detail: String?
-        public let glyph: StatusGlyph
+        public let glyph: StatusGlyph?
 
-        public init(title: String, detail: String?, glyph: StatusGlyph) {
+        public init(title: String, detail: String?, glyph: StatusGlyph?) {
             self.title = title
             self.detail = detail
             self.glyph = glyph
@@ -98,7 +98,7 @@ public struct EnvironmentPageModel: Equatable, Sendable {
 
     /// The head of a set-up channel's Environment, by where its template stands.
     static func head(_ template: ChannelEnvironment.Template?, built: ChannelEnvironment.Template.Build?, facts: EnvironmentFacts) -> Head {
-        guard let template else { return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: .ready) }
+        guard let template else { return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: nil) }
         if let editing = template.editing {
             let since = TemplateBuild.clock(editing.since, facts.timeZone)
             let said = EnvironmentWords.editing(facts.named(editing.by) ?? "Someone", you: editing.by == facts.me, since: since)
@@ -117,7 +117,7 @@ public struct EnvironmentPageModel: Equatable, Sendable {
         case .known(.failed):
             let reason = template.build?.reason ?? template.failed?.reason
             return Head(title: EnvironmentWords.buildFailed, detail: reason ?? EnvironmentWords.missing, glyph: .failed)
-        case .known(.missing): return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: .ready)
+        case .known(.missing): return Head(title: FoundationWords.noTemplate, detail: EnvironmentWords.missing, glyph: nil)
         case .known(.unavailable): return Head(title: FoundationWords.noTemplates, detail: EnvironmentWords.unavailable, glyph: .stopped)
         case let .unknown(word): return Head(title: word.prefix(1).uppercased() + word.dropFirst(), detail: nil, glyph: .ready)
         }
