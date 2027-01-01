@@ -40,7 +40,7 @@ import Testing
     /// and lets what was typed go; Escape lets it go, then gives the list the keys.
     @Test func theSidebarIsTheCompanysPagesThenYoursAndFindsAPageByItsName() async throws {
         let rig = try await Rig(at: nil), settings = rig.settings
-        let company: [ConfigurePage] = [.company, .agents, .skills, .connectors, .templates, .environments, .compute]
+        let company: [ConfigurePage] = [.company, .agents, .skills, .connectors, .templates, .compute]
         #expect(settings.groups(company: "Acme") == [SettingsGroup(title: "Acme", pages: company), SettingsGroup(title: "You", pages: [.account])])
         settings.query = "  c"
         #expect(settings.groups(company: "Acme").map(\.pages) == [[.company, .agents, .skills, .connectors, .compute].filter { Jump.match($0.title, "c") != nil }, [.account]])
@@ -132,7 +132,7 @@ import Testing
     @Test func aRowSomeoneElseRemovedIsPassed() async throws {
         let rig = try await Rig(), settings = rig.settings, bench = rig.bench
         rig.configure.open(.row("gone"))
-        rig.configure.choose(.environments)
+        rig.configure.choose(.account)
         #expect(settings.canGoBack)
         settings.goBack()
         #expect(settings.place == ConfigurePlace(.compute, open: .row("gone")), "its list is not read yet: it may be there")
@@ -140,21 +140,21 @@ import Testing
         await bench.until { bench.store.foundations.runners?.value != nil }
         settings.told(.runners)
         #expect(rig.pages.compute.machine?.state == .gone, "its page says so where it stands")
-        rig.configure.choose(.environments)
+        rig.configure.choose(.account)
         settings.goBack()
         #expect(settings.place == ConfigurePlace(.compute) && !settings.canGoBack, "\(settings.history.entries)")
         rig.configure.choose(.skills)
         rig.configure.open(.row("gone"))
         try await bench.answer("GET /v1/skills", "skills")
         await bench.until { bench.store.foundations.skills?.value != nil }
-        rig.configure.choose(.environments)
+        rig.configure.choose(.account)
         _ = try await bench.asked("GET /v1/me/skills")
         settings.goBack()
         #expect(settings.place == ConfigurePlace(.skills, open: .row("gone")), "the person's own are not read: it may be theirs")
         bench.clock.advance(by: SessionStore.agentsFloor)
         try await bench.answer("GET /v1/me/skills", "me-skills")
         await bench.until { bench.store.foundations.personalSkills?.value != nil }
-        rig.configure.choose(.environments)
+        rig.configure.choose(.account)
         settings.goBack()
         #expect(settings.place == ConfigurePlace(.skills), "\(settings.history.entries)")
     }
@@ -510,16 +510,13 @@ import Testing
         #expect(shell.currentPlace == place, "the band's Back is the main window's, whichever holds the keys")
     }
 
-    /// A channel's Environment and an agent's thread, pressed in Settings, open in the main window, brought forward.
+    /// An agent's thread, pressed in Settings, opens in the main window, brought forward.
     @Test func whatSettingsLeadsToOpensInTheMainWindow() async throws {
         let (shell, brought) = try await Self.shell(), pages = shell.settings.pages
-        shell.settings.show(ConfigurePlace(.environments))
+        shell.settings.show(ConfigurePlace(.agents))
         let channel = try #require(pages.channels.first?.id)
-        pages.onEnvironment(channel)
-        #expect(brought.windows == [true, false] && shell.currentPlace == .channel(channel, part: .environment, thread: nil) && shell.settings.model.isOpen)
-        shell.settings.show()
         pages.agents.onThread(channel, "t1")
-        #expect(brought.windows == [true, false, true, false] && shell.channels.destination == .home)
+        #expect(brought.windows == [true, false] && shell.channels.destination == .home && shell.settings.model.isOpen)
     }
 
     /// Sign in again, pressed in the main window while Settings holds a form, asks about the form first, as the new session starts

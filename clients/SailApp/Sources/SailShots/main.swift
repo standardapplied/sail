@@ -12,7 +12,7 @@ import SwiftUI
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
 /// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
 /// Terminals with its Cloud sandboxes, Terminals signed out, and Settings' Company, with its people, as an admin and as anyone else, its Agents and an
-/// agent's page, its Skills and a skill's page, its Connectors, Environments and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); Settings' own window (``SettingsShots``); a channel's setup (``ChannelSetupShots``); and the Cloud's sandboxes and New workspace (``CloudShots``). The AppKit
+/// agent's page, its Skills and a skill's page, its Connectors and Compute (as an admin and as a member, a machine's page, and the form that enrolls one: empty, filled, refused, its write under way, and the token shown once), in both looks; Home right to left; the rail close up; and the agent sign-in sheet in each state (``signIn(into:)``); Settings' own window (``SettingsShots``); a channel's setup (``ChannelSetupShots``); and the Cloud's sandboxes and New workspace (``CloudShots``). The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
@@ -108,7 +108,7 @@ enum Shots {
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
         Scene.configure(.company, "admin", admin: true), Scene.configure(.company, "member"), Scene.configure(.agents, admin: true),
         Scene.configure(.agents, "agent", admin: true, open: .row(ConfigureShots.chief)), Scene.configure(.skills),
-        Scene.configure(.skills, "skill-foundation", open: .row(ConfigureShots.skill)), Scene.configure(.connectors), Scene.configure(.environments),
+        Scene.configure(.skills, "skill-foundation", open: .row(ConfigureShots.skill)), Scene.configure(.connectors),
         Scene.configure(.compute, admin: true), Scene.configure(.compute, "member"),
         Scene.configure(.compute, "machine", admin: true, open: .row(ConfigureShots.machine)),
         Scene.configure(.compute, "machine-server", admin: true, open: .row("local")), Scene.configure(.compute, "enroll", admin: true, stand: .enroll(.empty)),

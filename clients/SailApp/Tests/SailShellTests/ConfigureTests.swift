@@ -86,6 +86,18 @@ import Testing
         }
     }
 
+    /// Environments, kept as the page shown last by a version that had it, is no page now: Settings opens on Company, lists no such
+    /// page, and keeps the next page chosen over it.
+    @Test func aKeptPageThatIsGoneOpensOnCompany() {
+        let defaults = Support.defaults()
+        defaults.set("environments", forKey: ConfigureModel.pageKey)
+        let model = ConfigureModel(defaults: defaults)
+        #expect(ConfigurePage(rawValue: "environments") == nil && model.chosen == .company && model.opened == nil)
+        #expect(!model.pages.map(\.rawValue).contains("environments"))
+        model.choose(.templates)
+        #expect(defaults.string(forKey: ConfigureModel.pageKey) == "templates" && ConfigureModel(defaults: defaults).chosen == .templates)
+    }
+
     /// Company at first, the pages in the phone's order; a page chosen is told and kept, a model made again opens on it, a page no
     /// longer listed is Company; a row of Agents, Skills or Compute opens over the list and goes back to it, as Compute's form for a
     /// new machine does; a page opens nothing it has no page for.
@@ -94,10 +106,10 @@ import Testing
         let model = ConfigureModel(defaults: defaults)
         var told: [ConfigurePage] = []
         model.onChoose = { told.append($0) }
-        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .templates, .environments, .compute, .account])
-        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Templates", "Environments", "Compute", "Account"])
-        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.slides), .symbol(.environment), .symbol(.computer), .symbol(.person)])
-        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, nil, .compute, nil])
+        #expect(model.chosen == .company && model.pages == [.company, .agents, .skills, .connectors, .templates, .compute, .account])
+        #expect(model.pages.map(\.title) == ["Company", "Agents", "Skills", "Connectors", "Templates", "Compute", "Account"])
+        #expect(model.pages.map(\.icon) == [.symbol(.company), .symbol(.agent), .symbol(.skill), .symbol(.connector), .symbol(.slides), .symbol(.computer), .symbol(.person)])
+        #expect(model.pages.map(\.foundation) == [nil, nil, .skills, .connectors, nil, .compute, nil])
         model.choose(.skills)
         model.show(.compute)
         #expect(model.chosen == .compute && told == [.skills] && ConfigureModel(defaults: defaults).chosen == .compute)
@@ -109,8 +121,8 @@ import Testing
         #expect(model.opened == .row("n1") && ConfigureOpened.row("n1").id == "n1" && ConfigureOpened.new.id == nil)
         model.show(.connectors, open: .new)
         #expect(model.chosen == .connectors && model.opened == .new, "Connectors' catalog opens over its list")
-        model.show(.environments, open: .new)
-        #expect(model.chosen == .environments && model.opened == nil, "Environments opens nothing")
+        model.show(.account, open: .new)
+        #expect(model.chosen == .account && model.opened == nil, "Account opens nothing")
         model.show(.compute)
         defaults.set("routines", forKey: ConfigureModel.pageKey)
         #expect(ConfigureModel(defaults: defaults).chosen == .company, "a page no longer listed is Company")
@@ -210,7 +222,7 @@ import Testing
         asked = try #require(await people.asked.next())
         asked.answer(try Wire.answer("people", seq: 2))
         await bench.pages.people.reading?.value
-        bench.pages.show(.environments)
+        bench.pages.show(.account)
         bench.pages.told(.people)
         #expect(bench.pages.people.reading == nil && people.requests.withLock { $0 }.count == 3, "a page that lists no people reads none")
         #expect(ConfigureWords.role("VIEWER") == "Viewer" && ConfigureWords.cannotRead("People") == "People could not be read")

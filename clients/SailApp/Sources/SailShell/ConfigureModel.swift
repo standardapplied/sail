@@ -7,11 +7,11 @@ import SailLook
 import SailPanels
 import SailSession
 
-/// A page of Configure (GREENFIELD-UNIFICATION section 2): the company, its agents, its skills, its connectors, each channel's
-/// Environment and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same; then
+/// A page of Configure (GREENFIELD-UNIFICATION section 2): the company, its agents, its skills, its connectors, its templates
+/// and the compute its sandboxes run on, in the phone's order and by the kit's words, so the two apps say the same; then
 /// what is the person's own, their Account.
 package enum ConfigurePage: String, CaseIterable, Sendable {
-    case company, agents, skills, connectors, templates, environments, compute
+    case company, agents, skills, connectors, templates, compute
     case account
 
     /// It is the person's own, listed under You, apart from the company's.
@@ -27,7 +27,6 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .skills: .symbol(.skill)
         case .connectors: .symbol(.connector)
         case .templates: .symbol(.slides)
-        case .environments: .symbol(.environment)
         case .compute: .symbol(.computer)
         case .account: .symbol(.person)
         }
@@ -41,7 +40,6 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .skills: FoundationWords.skills
         case .connectors: FoundationWords.connectors
         case .templates: NamedTemplateWords.templates
-        case .environments: FoundationWords.environments
         case .compute: FoundationWords.compute
         case .account: AccountWords.account
         }
@@ -53,7 +51,7 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
         case .skills: .skills
         case .connectors: .connectors
         case .compute: .compute
-        case .company, .agents, .templates, .environments, .account: nil
+        case .company, .agents, .templates, .account: nil
         }
     }
 
@@ -394,7 +392,7 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
 /// (``FoundationPage``, drawn from ``SessionStore/foundations``, held while it shows), the agents' pages and an agent's form
 /// (``ConfigureAgents``), a skill's page, its versions and its form (``SkillPageModel``, ``ConfigureSkills``), a connector's page,
 /// the catalog and the connectors' forms (``ConfigureConnectors``), a machine's page and the form that enrolls one
-/// (``ConfigureCompute``), and the person's channels, which Environments lists. Every one of them asks the person through the one
+/// (``ConfigureCompute``), and the person's channels, which a connector's form offers. Every one of them asks the person through the one
 /// asker it is made with (``asks``). Each page's hold is taken as it shows and given
 /// back as it goes or Configure is left (``show(_:open:)``); what the store tells it draws again, the kinds its page is drawn from
 /// alone. Another person signed in forgets everything.
@@ -419,8 +417,6 @@ package final class ConfigurePages {
     /// The page shown and what is opened over its list, as the hold stands; nil while Configure is not shown.
     package private(set) var shown: (page: ConfigurePage, open: ConfigureOpened?)?
 
-    /// A channel's Environment chosen on Environments: shown in its channel.
-    @ObservationIgnored var onEnvironment: @MainActor (String) -> Void = { _ in }
     /// The app's bundled mono face, which a skill's Markdown is drawn in; none where the fonts are not read.
     @ObservationIgnored package var labels: LabelFont?
     /// The time a skill's last change, and when a machine was last heard from, are said as of.
@@ -560,7 +556,7 @@ package final class ConfigurePages {
         case .skills: skills.makes ? SkillFormWords.newSkill : nil
         case .connectors: connectors.adds ? ConnectorWords.addConnector : nil
         case .templates: templates.adds ? NamedTemplateWords.newTemplate : nil
-        case .company, .environments, .account: nil
+        case .company, .account: nil
         }
     }
 
@@ -569,7 +565,7 @@ package final class ConfigurePages {
         switch page {
         case .agents: agents.editing.begin(in: channel)
         case .connectors: connectors.begin(in: channel)
-        case .company, .skills, .templates, .environments, .compute, .account: break
+        case .company, .skills, .templates, .compute, .account: break
         }
     }
 
@@ -611,7 +607,7 @@ package final class ConfigurePages {
         case .connectors: [foundations?.connectors?.value?.map(\.id), foundations?.personalConnectors?.value?.map(\.id)]
         case .compute: [foundations?.runners?.value?.map(\.id)]
         case .templates: [store?.namedTemplates.list.value?.map(\.slug)]
-        case .company, .environments, .account: [nil]
+        case .company, .account: [nil]
         }
         return lists.allSatisfy { $0?.contains(id) == false }
     }
@@ -652,11 +648,8 @@ package final class ConfigurePages {
     }
 }
 
-/// What Configure's pages the kit does not say say, each once: Environments and the company's people, which only the Mac's Configure
-/// lists.
+/// What Configure's pages the kit does not say say, each once: the company's people, which only the Mac's Configure lists.
 package enum ConfigureWords {
-    package static let environmentsNote = "Each channel’s sandboxes are set up in its Environment."
-    package static let noEnvironments = (title: "No channels yet", words: "Each channel has its own Environment. Create a channel in Home first.")
     package static let people = "People"
     package static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
 

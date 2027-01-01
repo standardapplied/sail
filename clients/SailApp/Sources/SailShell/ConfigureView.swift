@@ -94,7 +94,6 @@ package struct ConfigurePageView: View {
         case (.templates, _): TemplatesPageView(pages: pages, configure: configure)
         case let (.connectors, opened?): ConnectorOpenedView(opened: opened, pages: pages, configure: configure)
         case (.skills, _), (.connectors, _), (.compute, _): FoundationPageView(page: page, pages: pages, configure: configure)
-        case (.environments, _): EnvironmentsPage(pages: pages)
         case (.account, _): account
         }
     }
@@ -259,29 +258,6 @@ struct RestingKeys: ViewModifier {
         guard let next = ListKeys.next(after: keyed, by: by, in: ids) else { return .ignored }
         keyed = next
         return .handled
-    }
-}
-
-/// Environments: the person's channels, each opening its own Environment in its channel, where it is set up and edited.
-struct EnvironmentsPage: View {
-    let pages: ConfigurePages
-
-    var body: some View {
-        PageFrame(FoundationWords.environments) {
-            let rows = Self.rows(pages.channels)
-            if rows.isEmpty {
-                PageNotice(title: ConfigureWords.noEnvironments.title, words: ConfigureWords.noEnvironments.words)
-            } else {
-                PageSection(FoundationWords.environments, note: ConfigureWords.environmentsNote) {
-                    PageList(rows, id: { ShellIDs.configureRow(.environments, $0) }, press: { pages.onEnvironment($0) })
-                }
-            }
-        }
-    }
-
-    /// A channel's Environment, by its channel.
-    static func rows(_ channels: [Channel]) -> [PageRowFacts] {
-        channels.map { PageRowFacts(id: $0.id, title: FoundationWords.channel($0.name), detail: ChannelPart.environment.said) }
     }
 }
 

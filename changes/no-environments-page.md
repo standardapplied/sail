@@ -1,0 +1,1 @@
+- **Settings no longer lists Environments.** The Environments page is gone from the Mac app’s Settings: sandbox setups are managed in Settings ▸ Templates, and each channel still opens its own Environment from the channel. If Settings was last left on Environments, it opens on Company.

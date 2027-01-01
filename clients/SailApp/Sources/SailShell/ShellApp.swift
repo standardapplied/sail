@@ -574,7 +574,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settings.pages.agents.refreshStanding = { [weak self] in await self?.flow.refresh() }
         settings.pages.agents.editing.server = { [weak self] in self?.flow.standing?.controlPlane.url }
         settings.pages.templates.address = { [weak self] in self?.flow.standing?.controlPlane.url.absoluteString ?? "" }
-        settings.pages.onEnvironment = { [weak self] id in self?.show(fromSettings: .channel(id, part: .environment, thread: nil)) }
         settings.pages.agents.onThread = { [weak self] channel, thread in self?.show(fromSettings: .channel(channel, part: .threads, thread: thread)) }
         channels.setup.standing = { [weak self] in self?.agentsStanding() ?? AgentsStanding(nil) }
         channels.setup.onPlace = { [weak self] place in self?.settings.show(place) }

@@ -58,7 +58,7 @@ enum ConfigureShots {
     /// Whether what `page` draws is read whole.
     static func drawn(_ page: ConfigurePage, open: ConfigureOpened?, _ pages: ConfigurePages) -> Bool {
         switch page {
-        case .company, .environments, .account: true
+        case .company, .account: true
         case .templates: pages.templates.list.map { $0.state != .reading } == true
         case .agents where open.map(ConfigureAgentEdit.isForm) == true: pages.agents.editing.editor?.state == .shown
         case .agents:

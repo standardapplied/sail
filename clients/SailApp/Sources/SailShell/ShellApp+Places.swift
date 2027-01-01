@@ -399,7 +399,7 @@ extension ShellApp {
         settings.show(ConfigurePlace(page, open: .new), landed: { [weak self] in self?.settings.pages.begin(page, in: channel) })
     }
 
-    /// `place` of the main window shown for something pressed in Settings (a channel's Environment, an agent's thread): the window
+    /// `place` of the main window shown for something pressed in Settings (an agent's thread): the window
     /// brought forward to show it, Settings left as it stands behind it.
     func show(fromSettings place: WindowPlace) {
         bringForward(window)
