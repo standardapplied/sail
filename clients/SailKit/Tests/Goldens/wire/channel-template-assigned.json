@@ -44,7 +44,8 @@
         }
       },
       "schema_version": 1,
-      "template": "backend"
+      "template": "backend",
+      "template_name": "Backend Services"
     },
     "headers": {
       "seq": "7"

@@ -191,7 +191,8 @@
           "version": 1
         }
       ],
-      "template": "ops-box"
+      "template": "ops-box",
+      "template_name": "Ops Sandbox"
     },
     "headers": {
       "seq": "35"

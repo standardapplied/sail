@@ -99,8 +99,7 @@ final class ChannelSetupEndpoints implements RouteTable {
                         () -> {
                           var seq = StreamLog.position(stores.db());
                           var env = stores.environments().read(personId, channelId, facts).value();
-                          var templateSlug =
-                              TemplateViews.templateSlugForChannel(stores.db(), channelId);
+                          var template = TemplateViews.templateForChannel(stores.db(), channelId);
                           var agents =
                               RoutineSummaries.listForChannel(
                                       stores.db(), personId, channelId, stores.clock().instant())
@@ -115,7 +114,7 @@ final class ChannelSetupEndpoints implements RouteTable {
                               connectors.listChannelPositioned(personId, channelId).value();
                           var body = new LinkedHashMap<String, Object>();
                           body.put("channel_id", channelId);
-                          templateSlug.ifPresent(slug -> body.put("template", slug));
+                          TemplateViews.putChannelTemplate(body, template);
                           body.put("environment", env);
                           body.put(
                               "agents", agents.stream().map(RoutinesViews::summaryMap).toList());

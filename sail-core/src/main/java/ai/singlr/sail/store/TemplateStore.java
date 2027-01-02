@@ -53,7 +53,7 @@ public final class TemplateStore {
   private static final String SELECT_SQL =
       """
       SELECT p.name,
-             COALESCE(tp.name, p.name),
+             tp.name,
              COALESCE(tp.description, ''),
              COALESCE(tp.is_default, 0),
              COALESCE(tp.template_current,
@@ -186,6 +186,7 @@ public final class TemplateStore {
       String ifMatch,
       EnvironmentStore.Facts facts) {
     requireSlug(rawSlug);
+    TemplateViews.requireCanConfigureAny();
     if (makeDefault != null) {
       TemplateViews.requireAdmin();
     }
@@ -254,6 +255,7 @@ public final class TemplateStore {
    */
   public Positioned<Boolean> delete(String rawSlug) {
     requireSlug(rawSlug);
+    TemplateViews.requireCanConfigureAny();
     var slug = rawSlug.trim();
     return db.transaction(
         () -> {
@@ -313,17 +315,17 @@ public final class TemplateStore {
   public record ChannelAssignment(Optional<Record> template, boolean changed) {}
 
   /**
-   * Assigns channel {@code channelId} to named template {@code rawSlug} (or detaches it back to the
-   * company default template when {@code rawSlug} is null). Multiple channels may share one
-   * template.
+   * Assigns channel {@code channelId} to named template {@code slug} (or detaches it back to the
+   * company default template when {@code slug} is null). Multiple channels may share one template.
    */
   public Positioned<ChannelAssignment> assignChannel(
-      String personId, String channelId, String rawSlug) {
+      String personId, String channelId, String slug) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     return db.transaction(
         () -> {
           access.requireChannelMember(personId, channelId);
+          TemplateViews.requireCanConfigureAny();
           var beforeAgents = ChannelAgents.offered(db, channelId);
           var now = clock.instant();
           var currentProject =
@@ -332,7 +334,7 @@ public final class TemplateStore {
                       row -> row.text(0),
                       channelId)
                   .orElse(null);
-          if (rawSlug == null || rawSlug.isBlank()) {
+          if (slug == null) {
             if (currentProject == null) {
               return new Positioned<>(
                   new ChannelAssignment(Optional.empty(), false), streamLog.position());
@@ -351,7 +353,6 @@ public final class TemplateStore {
             return new Positioned<>(
                 new ChannelAssignment(Optional.empty(), true), streamLog.position());
           }
-          var slug = rawSlug.trim();
           var target = findInTx(slug).orElseThrow(() -> MessagingNotFoundException.template(slug));
           TemplateViews.requireConfigures(target.project());
           if (slug.equals(currentProject)) {
@@ -447,7 +448,7 @@ public final class TemplateStore {
             slug, row.text(5), row.text(6), row.instant(7), row.text(8), row.instant(9));
     return new Record(
         slug,
-        row.text(1),
+        TemplateViews.displayName(slug, row.text(1)),
         row.text(2),
         row.integer(3) != 0,
         row.text(4),
