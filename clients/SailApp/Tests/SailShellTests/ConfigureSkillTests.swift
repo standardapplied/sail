@@ -432,17 +432,25 @@ import Testing
     /// A skill's page lists its versions newest first, each with who made it and when, the current one marked; each opens what
     /// it said. A version that is not the current one is rolled back to, asked first in words that say which version it becomes:
     /// refused, the server's words stand on the version's page; rolled back, the skill's page shows again and its history is
+    /// Someone who is not the person signed in (the rig signs in as Ada, whom the recorded answers name), as a version names them.
+    static let grace: [String: Any] = ["created_by": "fde_00000000000000000000000000000003", "created_by_name": "Grace Hopper"]
+
     /// read again. Who may not write the skill is offered no roll back.
     @Test func aSkillsHistoryOpensEachVersionAndRollsBackAskedFirst() async throws {
         let current: ([String: Any]) -> [String: Any] = { $0.merging(["version": 2, "updated_at": "2026-11-11T12:00:00.657Z"]) { $1 } }
         let rig = try await Rig(skill: current), skills = rig.skills, id = Self.company
         rig.configure.open(.row(id))
         #expect(skills.acts?.history.state == .reading)
-        try await rig.bench.answer("GET /v1/skills/\(id)/versions", "skill-versions")
+        try await rig.bench.answer("GET /v1/skills/\(id)/versions", "skill-versions") { body in
+            guard var versions = body["versions"] as? [[String: Any]], versions.count == 2 else { return }
+            versions[1].merge(Self.grace) { $1 }
+            body["versions"] = versions
+        }
         await rig.bench.until { skills.acts?.history.state == .listed }
         let history = try #require(skills.acts?.history)
         #expect(history.rows.map(\.id) == [2, 1] && history.rows.map(\.current) == [true, false])
-        #expect(history.rows.allSatisfy { $0.detail.hasPrefix("Ada Lovelace") }, "who made each, by name")
+        #expect(history.rows.map { $0.detail.hasPrefix("You") } == [true, false], "the person's own is said as theirs")
+        #expect(history.rows.last?.detail.hasPrefix("Grace Hopper") == true, "who made another's, by name")
         skills.open(version: 7)
         #expect(skills.version == nil, "no such version")
         skills.open(version: 2)
@@ -492,9 +500,9 @@ import Testing
         skills.askRollBack()
         let sent = try await rig.bench.asked("POST /v1/skills/\(id)/versions/1:rollback")
         #expect(try Rig.body(sent) == ["expected_version": 2, "expected_updated_at": "2026-11-11T12:00:00.657Z"])
-        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4))
+        sent.answer(try Wire.answer("refusal-skill-conflict", in: "wire-next", seq: 4) { $0.merge(["updated_by": Self.grace["created_by"] ?? "", "updated_by_name": "Grace Hopper"]) { $1 } })
         await rig.bench.until { skills.version?.rolling == false }
-        #expect(skills.version?.refusal == "Ada Lovelace changed this skill." && skills.version?.number == 1 && rig.store.skillWrites.isEmpty)
+        #expect(skills.version?.refusal == "Grace Hopper changed this skill." && skills.version?.number == 1 && rig.store.skillWrites.isEmpty)
         #expect(rig.bench.pages.skill?.content == text && skills.version?.waits == false)
     }
 

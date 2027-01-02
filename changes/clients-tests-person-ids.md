@@ -1,0 +1,1 @@
+- **Three Mac app tests name someone other than the person signed in.** Writes now say who made them by person id, which made the tests' "someone else" the signed-in person; the tests now use another person, and hold that one's own write is said as "You".

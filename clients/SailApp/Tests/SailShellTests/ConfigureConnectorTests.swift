@@ -511,6 +511,9 @@ import Testing
         #expect(desk.configure.opened == .edit(Self.stripe), "not left while its save is under way")
     }
 
+    /// Someone who is not the person signed in (the desk signs in as Ada, whom the recorded refusal names), as a write names them.
+    static let grace: [String: Any] = ["updated_by": "fde_00000000000000000000000000000003", "updated_by_name": "Grace Hopper"]
+
     /// A save refused for someone else's write says who and keeps what was typed; Use theirs, asked first, takes theirs.
     @Test func aSaveRefusedForSomeoneElsesWriteSaysWhoAndOffersTheirs() async throws {
         let desk = try await Desk(), form = desk.connectors.form
@@ -520,16 +523,17 @@ import Testing
         form.submit()
         let sent = try await desk.bench.asked("PUT /v1/connectors/\(Self.stripe)")
         #expect(try Self.body(sent)["expected_updated_at"] != nil)
-        sent.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2))
+        sent.answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2) { $0.merge(Self.grace) { $1 } })
         await form.sending?.value
-        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
+        #expect(form.draft?.notice?.words == "Grace Hopper changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
         try await desk.rereadAfterRefusal { list in
             Self.change(&list, Self.stripe) { row in
-                row.merge(["name": "Theirs", "updated_by": "fde_00000000000000000000000000000001", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 }
+                row.merge(["name": "Theirs", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 }
+                row.merge(Self.grace) { $1 }
             }
         }
         await desk.bench.until { form.draft?.usesTheirs == true }
-        #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine")
+        #expect(form.draft?.notice?.words == "Grace Hopper changed this connector." && form.draft?.name == "Mine")
         desk.confirms = false
         form.askUseTheirs()
         #expect(desk.asked.map(\.body) == [ConnectorWords.useTheirsNote] && form.draft?.name == "Mine")
