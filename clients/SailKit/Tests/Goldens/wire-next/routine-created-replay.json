@@ -8,6 +8,7 @@
       "name": "Daily Triage",
       "prompt": "Summarize open items.",
       "slug": "daily-triage",
+      "thread_mode": "new_thread",
       "trigger_kind": "manual"
     },
     "method": "POST",

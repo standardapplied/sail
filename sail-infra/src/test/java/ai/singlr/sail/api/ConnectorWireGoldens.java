@@ -46,7 +46,6 @@ final class ConnectorWireGoldens {
                     new OAuthTokenClient(stores.clock()),
                     new PendingOAuthStore(stores.clock()),
                     "https://sail.example.com"))) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");

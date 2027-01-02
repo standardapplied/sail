@@ -208,7 +208,6 @@ class N1ToN5PhoneThreadRowsTest {
   @SuppressWarnings("unchecked")
   void n2AskCarriesByAndSummaryForPlainQuestionsAndStructuredApprovals() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var channelId =
           YamlUtil.parseMap(
@@ -270,7 +269,6 @@ class N1ToN5PhoneThreadRowsTest {
             new RateLimitGate(),
             new StreamHub(StreamHub.Limits.DEFAULT),
             new ManualClock(START, Duration.ofDays(7)))) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var channelId =
           YamlUtil.parseMap(
@@ -479,7 +477,6 @@ class N1ToN5PhoneThreadRowsTest {
   @SuppressWarnings("unchecked")
   void n4NarrowFilterNeedsYouWorkingExcludesUnreadOnlyThreadsAndValidatesTokens() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var channelId =
@@ -601,7 +598,6 @@ class N1ToN5PhoneThreadRowsTest {
   void n5ChildLatestArtifactAndComputerChangedFilesCacheAndBackendCountWorkCleanly()
       throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var channelId =
           YamlUtil.parseMap(

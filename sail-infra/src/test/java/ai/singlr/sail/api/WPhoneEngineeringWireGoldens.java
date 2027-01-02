@@ -67,7 +67,6 @@ final class WPhoneEngineeringWireGoldens {
                     new OAuthTokenClient(stores.clock()),
                     new PendingOAuthStore(stores.clock()),
                     "https://sail.example.com"))) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       try (var live = fixture.openStream("/v1/stream", ada.token())) {
@@ -109,7 +108,6 @@ final class WPhoneEngineeringWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");

@@ -277,7 +277,8 @@ public final class RoutineCreateValidation {
     var agent = Strings.requireNonBlank(spec.agent(), "agent").trim();
     var prompt =
         RoutineSupport.requireBoundedText(spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS);
-    var threadMode = Objects.requireNonNullElse(spec.threadMode(), ThreadMode.NEW_THREAD);
+    var threadMode =
+        Objects.requireNonNullElse(spec.threadMode(), ThreadMode.defaultFor(triggerKind));
     var policy = Objects.requireNonNullElse(spec.approvalPolicy(), ApprovalPolicy.ASK_OUTBOUND);
     RoutineSupport.requireNonNegative(spec.budgetCents(), "budget_cents");
     var precheckCommand =

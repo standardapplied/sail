@@ -46,8 +46,16 @@ final class ComputerRules {
   /** Rule 12: how long a computer runs with nothing in it before it is stopped. */
   static final Duration IDLE = Duration.ofHours(2);
 
-  /** Rule 10: how long after its task is done or dropped a thread's computer is deleted. */
+  /** Rule 10: how long after its task or thread is done or dropped a thread's computer is kept. */
   static final Duration DONE_KEPT = Duration.ofDays(7);
+
+  /**
+   * How long a non-{@code keep_alive}, non-enabled-desk stopped sandbox is kept before auto-retire.
+   */
+  static final Duration STOPPED_KEPT = Duration.ofDays(7);
+
+  /** How long a stopped one-off {@code new_thread} routine sandbox is kept before auto-retire. */
+  static final Duration ROUTINE_RUN_KEPT = Duration.ofDays(1);
 
   /** Rule 13: how many computers of their own a person has starting or running at most. */
   static final int RUNNING_CAP = 4;

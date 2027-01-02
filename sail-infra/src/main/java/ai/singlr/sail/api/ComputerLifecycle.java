@@ -14,6 +14,7 @@ import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -223,12 +224,14 @@ final class ComputerLifecycle {
       }
       memory.found(tended.threadId());
       var seenAs = running ? ComputerStore.State.RUNNING : ComputerStore.State.STOPPED;
+      var effectiveSince = computer.since();
       if (computer.state() != seenAs) {
         store.moved(tended.threadId(), computer.state(), seenAs);
         freedWhenStopped(tended, seenAs);
+        effectiveSince = now;
       }
       if (!computer.shared()) {
-        decide(tended, place, running, scoped, now);
+        decide(tended, place, running, effectiveSince, scoped, now);
       }
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
@@ -256,6 +259,7 @@ final class ComputerLifecycle {
       ComputerStore.Tended tended,
       ComputerMaker.Place place,
       boolean running,
+      Instant effectiveSince,
       ComputerMaker.Seen seen,
       Instant now)
       throws Exception {
@@ -264,13 +268,15 @@ final class ComputerLifecycle {
       memory.held(tended.threadId(), now);
     }
     var free = !busy && seen.unattended().isEmpty();
+    var retireDue =
+        free && !tended.computer().keepAlive()
+            ? retireMark(tended, running, effectiveSince, now)
+            : Optional.<Instant>empty();
     if (running && !tended.ownerActs()) {
       stop(tended, place);
-    } else if (free
-        && !tended.computer().keepAlive()
-        && done(tended, now)
+    } else if (retireDue.isPresent()
         && memory.mayRetire(tended.threadId(), seen.kept().contains(place), now)) {
-      retire(tended, place, running, now);
+      retire(tended, place, running, retireDue.get(), now);
     } else if (running
         && free
         && !tended.computer().keepAlive()
@@ -320,12 +326,16 @@ final class ComputerLifecycle {
 
   /**
    * Retires {@code tended}'s computer: deleted, or kept and stopped. The thread is told of a keep
-   * first, in the words for why ({@link ComputerRules#keptNote}), once for its task's stage as the
-   * store records it with the note ({@link ComputerStore#keptTold}): not again at each look, nor
-   * after a restart, which a mark on the workspace alone could not promise.
+   * first, in the words for why ({@link ComputerRules#keptNote}), once for its retirement mark as
+   * the store records it with the note ({@link ComputerStore#keptTold}): not again at each look,
+   * nor after a restart, which a mark on the workspace alone could not promise.
    */
   private void retire(
-      ComputerStore.Tended tended, ComputerMaker.Place place, boolean running, Instant now)
+      ComputerStore.Tended tended,
+      ComputerMaker.Place place,
+      boolean running,
+      Instant mark,
+      Instant now)
       throws Exception {
     memory.retiring(tended.threadId(), now);
     var kept = maker.retire(place, tended.threadId());
@@ -336,7 +346,7 @@ final class ComputerLifecycle {
       }
       return;
     }
-    store.keptTold(tended.threadId(), tended.stageAt(), ComputerRules.keptNote(kept.get().why()));
+    store.keptTold(tended.threadId(), mark, ComputerRules.keptNote(kept.get().why()));
     if (running
         && store.moved(
             tended.threadId(), ComputerStore.State.RUNNING, ComputerStore.State.STOPPED)) {
@@ -360,8 +370,35 @@ final class ComputerLifecycle {
         && tended.computer().state() == ComputerStore.State.RUNNING;
   }
 
-  private static boolean done(ComputerStore.Tended tended, Instant now) {
-    return (tended.stage() == Task.Stage.DONE || tended.stage() == Task.Stage.DROPPED)
-        && tended.stageAt().plus(ComputerRules.DONE_KEPT).compareTo(now) <= 0;
+  private static Optional<Instant> retireMark(
+      ComputerStore.Tended tended, boolean running, Instant effectiveSince, Instant now) {
+    if (tended.routineDesk() || tended.activeRoutineRun()) {
+      return Optional.empty();
+    }
+    if (tended.stage() == Task.Stage.DONE || tended.stage() == Task.Stage.DROPPED) {
+      return !tended.stageAt().plus(ComputerRules.DONE_KEPT).isAfter(now)
+          ? Optional.of(tended.stageAt())
+          : Optional.empty();
+    }
+    if (tended.ownerDoneAt() != null) {
+      var doneRef =
+          running
+              ? latest(latest(tended.ownerDoneAt(), effectiveSince), tended.lastTurn())
+              : latest(tended.ownerDoneAt(), tended.lastTurn());
+      return !doneRef.plus(ComputerRules.DONE_KEPT).isAfter(now)
+          ? Optional.of(tended.ownerDoneAt())
+          : Optional.empty();
+    }
+    if (running) {
+      return Optional.empty();
+    }
+    var stoppedAt = latest(effectiveSince, tended.lastTurn());
+    var ttl =
+        tended.routineNewThread() ? ComputerRules.ROUTINE_RUN_KEPT : ComputerRules.STOPPED_KEPT;
+    return !stoppedAt.plus(ttl).isAfter(now) ? Optional.of(stoppedAt) : Optional.empty();
+  }
+
+  private static Instant latest(Instant a, Instant b) {
+    return b != null && b.isAfter(a) ? b : a;
   }
 }

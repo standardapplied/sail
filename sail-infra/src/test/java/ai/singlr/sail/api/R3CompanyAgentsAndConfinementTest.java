@@ -34,7 +34,6 @@ final class R3CompanyAgentsAndConfinementTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var ch =
@@ -311,7 +310,6 @@ final class R3CompanyAgentsAndConfinementTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       fixture.addProject("app", List.of("claude-code"));

@@ -39,7 +39,6 @@ import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.mainloop.EventTriggerDispatcher;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.routine.RoutineRunner;
-import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.BoxDatabase;
 import ai.singlr.sail.store.EnrollmentTicketStore;
@@ -331,7 +330,6 @@ public final class ServerStartCommand implements Runnable {
     if (portalDoor != null) {
       shutdown.register(portalDoor);
     }
-    RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
     ThreadTitles.cleanStoredMarkdownTitlesOnce(db, messaging.clock().instant());
     var routineRunner =
         new RoutineRunner(

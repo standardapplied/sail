@@ -62,7 +62,6 @@ final class GreenfieldWave1WireGoldens {
     var clock = new ManualClock(AT, Duration.ofMinutes(1));
     var secrets = IntegrationSecrets.at(dir.resolve("secrets.key"));
     try (var fixture = startFullFixture(clock, secrets, new AtomicBoolean(false))) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
@@ -336,6 +335,8 @@ final class GreenfieldWave1WireGoldens {
                               "Bob Ops",
                               "trigger_kind",
                               "manual",
+                              "thread_mode",
+                              "new_thread",
                               "channel_id",
                               ops,
                               "agent",
@@ -476,7 +477,6 @@ final class GreenfieldWave1WireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
@@ -634,7 +634,6 @@ final class GreenfieldWave1WireGoldens {
     var secrets = IntegrationSecrets.at(dir.resolve("secrets.key"));
     var failOAuthExchange = new AtomicBoolean(false);
     try (var fixture = startFullFixture(clock, secrets, failOAuthExchange)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
@@ -969,7 +968,6 @@ final class GreenfieldWave1WireGoldens {
             Optional.of(messaging));
     server.start();
     try (var fixture = MessagingServerFixture.wrap(db, stores, server)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
@@ -1033,7 +1031,6 @@ final class GreenfieldWave1WireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       recorder.pinId(new DatabaseCatalog(fixture.db()).id(), "00000000000000000000000000000001");
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
 

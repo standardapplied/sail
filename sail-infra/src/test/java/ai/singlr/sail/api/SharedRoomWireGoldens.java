@@ -34,7 +34,6 @@ final class SharedRoomWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       Actor.run(
           Actor.system(),
           () -> new ProjectStore(fixture.db()).upsert(DefaultCompanyTemplate.definition()));

@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,7 +55,6 @@ final class P2ToP4WireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
 
@@ -213,30 +213,17 @@ final class P2ToP4WireGoldens {
                       "thread_mode",
                       "reuse_thread"))
               .statusCode());
-      assertEquals(
-          201,
-          http.send(
-                  "POST",
-                  "/v1/routines",
-                  tom,
-                  Map.of(
-                      "slug",
-                      "helios-scout",
-                      "name",
-                      "Helios Scout",
-                      "trigger_kind",
-                      "manual",
-                      "channel_id",
-                      bench.acmeChannel.id(),
-                      "agent",
-                      "claude-code",
-                      "runtime_kind",
-                      "helios",
-                      "model",
-                      "anthropic:claude-sonnet-4-6",
-                      "prompt",
-                      "Summarize metrics."))
-              .statusCode());
+      var heliosBody = new LinkedHashMap<String, Object>();
+      heliosBody.put("slug", "helios-scout");
+      heliosBody.put("name", "Helios Scout");
+      heliosBody.put("trigger_kind", "manual");
+      heliosBody.put("thread_mode", "new_thread");
+      heliosBody.put("channel_id", bench.acmeChannel.id());
+      heliosBody.put("agent", "claude-code");
+      heliosBody.put("runtime_kind", "helios");
+      heliosBody.put("model", "anthropic:claude-sonnet-4-6");
+      heliosBody.put("prompt", "Summarize metrics.");
+      assertEquals(201, http.send("POST", "/v1/routines", tom, heliosBody).statusCode());
 
       var soloChannelId =
           YamlUtil.parseMap(
@@ -248,6 +235,24 @@ final class P2ToP4WireGoldens {
                       .body())
               .get("id")
               .toString();
+      var cosBody = new LinkedHashMap<String, Object>();
+      cosBody.put("slug", "chief-of-staff");
+      cosBody.put("name", "Chief of Staff");
+      cosBody.put(
+          "description",
+          "Weekday morning operational briefing covering open tasks, pending approvals, and active"
+              + " threads.");
+      cosBody.put("trigger_kind", "schedule");
+      cosBody.put("schedule_cron", "0 8 * * 1-5");
+      cosBody.put("timezone", "UTC");
+      cosBody.put("channel_id", soloChannelId);
+      cosBody.put("agent", "claude-code");
+      cosBody.put(
+          "prompt",
+          "Review open tasks, pending approvals, and recent channel activity. Post a concise"
+              + " morning briefing highlighting blockers, priorities, and recommended next steps.");
+      cosBody.put("thread_mode", "new_thread");
+      assertEquals(201, http.send("POST", "/v1/routines", sam, cosBody).statusCode());
 
       recorder.record(
           http::send, "company-agents-harness-auth", "GET", "/v1/company/agents", sam, null);

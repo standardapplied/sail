@@ -48,7 +48,6 @@ class ThreadRenameApiTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var admin = fixture.addPerson("ada", "Ada Admin", "admin");
       var creator = fixture.addPerson("carl", "Carl Creator", "member");
       var owner = fixture.addPerson("owen", "Owen", "member");

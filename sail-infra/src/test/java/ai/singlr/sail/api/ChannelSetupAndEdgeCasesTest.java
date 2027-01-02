@@ -51,7 +51,6 @@ final class ChannelSetupAndEdgeCasesTest {
                     new OAuthTokenClient(stores.clock()),
                     new PendingOAuthStore(stores.clock()),
                     "https://sail.example.com"))) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var viewer = fixture.addPerson("vic", "Vic", "viewer");
@@ -294,7 +293,6 @@ final class ChannelSetupAndEdgeCasesTest {
                         stores.clock()),
                     new PendingOAuthStore(stores.clock()),
                     "https://sail.example.com"))) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       assertEquals(
           200,
@@ -364,7 +362,6 @@ final class ChannelSetupAndEdgeCasesTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       @SuppressWarnings("unchecked")
       var id =

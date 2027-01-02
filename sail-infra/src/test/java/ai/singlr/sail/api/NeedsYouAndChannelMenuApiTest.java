@@ -27,7 +27,6 @@ class NeedsYouAndChannelMenuApiTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var admin = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
 
@@ -225,7 +224,6 @@ class NeedsYouAndChannelMenuApiTest {
   @Test
   void channelMenuAndThreadDoneRejectInvalidPayloadsWith422() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var admin = fixture.addPerson("ada", "Ada", "admin");
       var chId =
           YamlUtil.parseMap(

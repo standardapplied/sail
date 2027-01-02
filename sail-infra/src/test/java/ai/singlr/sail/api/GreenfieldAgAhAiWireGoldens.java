@@ -52,7 +52,6 @@ final class GreenfieldAgAhAiWireGoldens {
     var clock = new ManualClock(START, Duration.ofHours(1));
     var secrets = IntegrationSecrets.at(dir.resolve("secrets.key"));
     try (var fixture = startConnectorFixture(clock, secrets)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaId, "ada", "Ada Lovelace", "admin");
       fixture.addPinnedPerson(bobId, "bob", "Bob", "member");
       var channelId = createChannel(fixture, ada.token(), "ch-ag", "ops");
@@ -298,7 +297,6 @@ final class GreenfieldAgAhAiWireGoldens {
   private static void recordSkills(WireGoldensTest.Recorder recorder, String adaId, String bobId)
       throws Exception {
     try (var fixture = startClocked()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaId, "ada", "Ada Lovelace", "admin");
       fixture.addPinnedPerson(bobId, "bob", "Bob", "member");
       var channelId = createChannel(fixture, ada.token(), "ch-ah", "ops");
@@ -365,7 +363,6 @@ final class GreenfieldAgAhAiWireGoldens {
   private static void recordRoutines(WireGoldensTest.Recorder recorder, String adaId, String bobId)
       throws Exception {
     try (var fixture = startClocked()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaId, "ada", "Ada Lovelace", "admin");
       fixture.addPinnedPerson(bobId, "bob", "Bob", "member");
       var channelId = createChannel(fixture, ada.token(), "ch-ai", "ops");
@@ -379,6 +376,7 @@ final class GreenfieldAgAhAiWireGoldens {
               "channel_id", channelId,
               "agent", "claude-code",
               "prompt", "Summarize open items.",
+              "thread_mode", "new_thread",
               "client_id", "routine-client-01");
       var firstCreate = fixture.send("POST", "/v1/routines", ada.token(), createBody);
       assertEquals(201, firstCreate.statusCode(), firstCreate.body());

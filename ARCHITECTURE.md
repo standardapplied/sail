@@ -6604,22 +6604,27 @@ admin's; whatever it ends in wakes the thread's turn. A restart makes again ever
 `starting` (`ThreadTurns.recover`). `ComputerLifecycle`, a pass each `ComputerRules.PASS`, reads every
 workspace once (`ComputerMaker.seen`) and tells a stop, start or delete made outside the server; stops
 an owner's computers once they no longer act in the thread (at once on a removal, through
-`ThreadTurns.settleNow`), one idle `ComputerRules.IDLE` (no open turn, no exec in it), and retires one
-`ComputerRules.DONE_KEPT` after its task was done or dropped: deleted when every repository under
-its dev user's home (the Environment's under `workspace/`, any cloned by hand, one inside another,
-the home itself; `WorkspaceGit.reposIn`, a find run as root within `WorkspaceGit.FIND_SECONDS`,
-`WorkspaceGit.REPO_DEPTH` levels deep, hidden folders and `node_modules` left out, NUL-ended so any
-name reads; each with its worktrees and submodules, `WorkspaceGit.LEFT`) has no uncommitted change,
-untracked file (ignored ones not counted), stash or commit no remote has. Every script runs in the
-workspace under `timeout -k`, ending its whole process group before the exec's own 3 minutes, so
-none outlives a read cut short. Work kept (`ComputerMaker.Why.UNSAVED`), a repository the
-Environment names missing (`MISSING`), or a look that cannot be made (`UNREAD`: the listing, git,
-Incus, or the start for the look failed) keeps it: marked `user.sail.kept` and stopped, and Sail says
-so once in the thread in the words for why (`ComputerRules.keptNote`, never naming a file,
-repository or address), posted in the transaction that records it told
-(`ComputerStore.keptTold`, `thread_computers.kept_told` holding the task's stage time it was told
-for), so neither a look again nor a restart says it twice, and a start (any write into `starting`
-or `running`) or the thread done again lets the next keep be said; its start clears the mark
+`ThreadTurns.settleNow`), one idle `ComputerRules.IDLE` (no open turn, no exec in it, unless
+`keep_alive = true`), and retires non-`keep_alive` computers outside enabled `reuse_thread` agent
+desks and active (`queued`/`running`/`waiting_approval`) routine runs: `ComputerRules.DONE_KEPT`
+after a board task was done or dropped or after the latest of owner-done and subsequent activity,
+`ComputerRules.ROUTINE_RUN_KEPT` (24 hours) after a one-off `new_thread` routine run sandbox stops,
+or `ComputerRules.STOPPED_KEPT` (7 days) after any other stopped sandbox stops: deleted when every
+repository under its dev user's home (the Environment's under `workspace/`, any cloned by hand, one
+inside another, the home itself; `WorkspaceGit.reposIn`, a find run as root within
+`WorkspaceGit.FIND_SECONDS`, `WorkspaceGit.REPO_DEPTH` levels deep, hidden folders and
+`node_modules` left out, NUL-ended so any name reads; each with its worktrees and submodules,
+`WorkspaceGit.LEFT`) has no uncommitted change, untracked file (ignored ones not counted), stash or
+commit no remote has. Every script runs in the workspace under `timeout -k`, ending its whole
+process group before the exec's own 3 minutes, so none outlives a read cut short. Work kept
+(`ComputerMaker.Why.UNSAVED`), a repository the Environment names missing (`MISSING`), or a look
+that cannot be made (`UNREAD`: the listing, git, Incus, or the start for the look failed) keeps it:
+marked `user.sail.kept` and stopped, and Sail says so once in the thread in the words for why
+(`ComputerRules.keptNote`, never naming a file, repository or address), posted in the transaction
+that records it told (`ComputerStore.keptTold`, `thread_computers.kept_told` holding the retirement
+mark it was told for — board stage time, owner-done reference time, or stopped reference time), so
+neither a look again nor a restart says it twice, and a start (any write into `starting` or
+`running`) or a new retirement episode lets the next keep be said; its start clears the mark
 (`IncusComputers.bringUp`). A kept computer is still stopped when idle. One something runs in is
 left for the next pass, neither deleted nor kept. A shared computer is only told. The pass lists the
 rows before it reads Incus and decides each under the thread's lock (`ComputerStarts.exclusive`),

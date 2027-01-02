@@ -17,7 +17,6 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.pty.PtyMessage;
-import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.runner.RemoteTerminalRelay;
 import ai.singlr.sail.runner.RunnerClient;
 import ai.singlr.sail.runner.RunnerRegistry;
@@ -77,7 +76,6 @@ class P2ToP4AgentsAndSignInApiTest {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
 
@@ -262,22 +260,6 @@ class P2ToP4AgentsAndSignInApiTest {
       assertEquals(201, bobInOps.statusCode(), bobInOps.body());
       assertNull(YamlUtil.parseMap(bobInOps.body()).get("agent"));
 
-      // RoutineSeeder must never store a Company Agent UUID as Chief of Staff's harness.
-      fixture.stores().db().execute("DELETE FROM company_seeds");
-      assertTrue(
-          RoutineSeeder.seedIfAbsent(fixture.stores().db(), opsId, ada.id(), routineId, START));
-      var seededAgent =
-          fixture
-              .stores()
-              .db()
-              .queryOne(
-                  "SELECT agent FROM routines WHERE slug = ?1",
-                  row -> row.text(0),
-                  RoutineSeeder.SLUG)
-              .orElseThrow();
-      assertEquals("claude-code", seededAgent);
-
-      // NoComputers refuses explicit { session } and { thread_id, session } with 409 (not 404).
       var noCompSession =
           fixture.send(
               "POST",

@@ -60,7 +60,6 @@ class AgAhAiPolishApiTest {
     var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     var storeRef = new AtomicReference<ConnectorStore>();
     try (var fixture = startConnectorFixture(clock, secrets, storeRef)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var opsCh = createChannel(fixture, ada.token(), "ch-ops", "ops");
@@ -243,7 +242,6 @@ class AgAhAiPolishApiTest {
   @Test
   void skillsChannelsCreatedByNameFieldErrorsPreconditionsAndAttachCreated() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var sharedCh = createChannel(fixture, ada.token(), "ch-s1", "ops");
@@ -405,7 +403,6 @@ class AgAhAiPolishApiTest {
   @Test
   void routinesUpdatedByChannelNameCasBudgetZeroTriggerClearsAndClientId() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var opsCh = createChannel(fixture, ada.token(), "ch-r1", "ops");
@@ -617,7 +614,6 @@ class AgAhAiPolishApiTest {
   @Test
   void preconditionsEdgeCasesValidationAndRemainingApiBranches() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var opsCh = createChannel(fixture, ada.token(), "ch-edge-1", "ops");
@@ -1002,7 +998,6 @@ class AgAhAiPolishApiTest {
   @Test
   void runnerEnrollEmitsShellQuotedConnectCommandWhenTunnelConfigured() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var noTunnel =
           fixture.send(
@@ -1047,7 +1042,6 @@ class AgAhAiPolishApiTest {
             Optional.of(messaging));
     server.start();
     try (var fixture = MessagingServerFixture.wrap(db, stores, server)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada Lovelace", "admin");
       var macResp =
           fixture.send(

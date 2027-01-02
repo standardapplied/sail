@@ -73,7 +73,6 @@ final class An1An2RefusalsAndRemediesApiTest {
             new RateLimitGate(),
             new StreamHub(StreamHub.Limits.DEFAULT),
             new ManualClock(T0, Duration.ofMinutes(1)))) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var chId = createChannel(fixture, ada.token(), "ch-an1", "ops");
@@ -305,7 +304,6 @@ final class An1An2RefusalsAndRemediesApiTest {
     var clock = new ManualClock(T0, Duration.ofMinutes(1));
     var secrets = IntegrationSecrets.at(tempDir.resolve("secrets.key"));
     try (var fixture = startConnectorFixture(clock, secrets)) {
-      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var bob = fixture.addPerson("bob", "Bob", "member");
 

@@ -95,10 +95,10 @@ final class DropLanding implements AutoCloseable {
         if (field.isEmpty()) {
           names.add(taking);
           taking = null;
-          said();
         } else {
           taking = field;
         }
+        said();
       }
     } catch (IOException broken) {
       var unused = broken;

@@ -64,6 +64,9 @@ final class DropBench {
   /** Where the stage's run says it is ready, for a test to put something before it. */
   static final String STAGED = "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"";
 
+  /** Where the landing says the name an item is about to take, before its rename. */
+  static final String TAKING = "printf '%s\\0' \"$final\"";
+
   /** Where the landing says an item is in place, once it took the name it said it would take. */
   static final String SAY = "printf '\\0'";
 
@@ -413,7 +416,13 @@ final class DropBench {
       }
       send(new PtyMessage.DropEnd());
       var said = readFifo(reached, "the landing to reach its hung step");
-      if (!heard.tryAcquire(tops.size() + (at.equals(SYNC) ? 1 : 0), 30, TimeUnit.SECONDS)) {
+      var atPos = FileScripts.DROP_LAND.indexOf(at);
+      var takingPos = FileScripts.DROP_LAND.indexOf(TAKING);
+      var sayPos = FileScripts.DROP_LAND.indexOf(SAY);
+      assertTrue(atPos >= 0 && takingPos >= 0 && sayPos >= 0, "expected steps in DROP_LAND");
+      var lastFields = (atPos > takingPos ? 1 : 0) + (atPos > sayPos ? 1 : 0);
+      var expected = 1 + 2 * (tops.size() - 1) + lastFields;
+      if (!heard.tryAcquire(expected, 30, TimeUnit.SECONDS)) {
         throw new AssertionError("waited 30 s for the host to hear the names said before the hang");
       }
       return Long.parseLong(said);

@@ -93,7 +93,10 @@ public final class ComputerStore {
   /**
    * A running or stopped computer as the lifecycle decides it: whether its thread's agent has a
    * turn open and when its last one ended, its task's stage and since when (both null off the
-   * board), and whether its owner still acts in the thread.
+   * board), whether its owner still acts in the thread, when its owner marked the thread done (null
+   * when open), whether it is the pinned desk of an enabled routine, whether it was created by a
+   * one-off {@code new_thread} routine run, and whether a routine run in the thread is active
+   * ({@code queued}, {@code running}, or {@code waiting_approval}).
    */
   public record Tended(
       String threadId,
@@ -103,7 +106,11 @@ public final class ComputerStore {
       Instant lastTurn,
       Task.Stage stage,
       Instant stageAt,
-      boolean ownerActs) {}
+      boolean ownerActs,
+      Instant ownerDoneAt,
+      boolean routineDesk,
+      boolean routineNewThread,
+      boolean activeRoutineRun) {}
 
   /** Refused: {@code running} of the owner's computers of their own are up, the cap or more. */
   public static final class OverCap extends MessagingConflictException {
@@ -326,11 +333,31 @@ public final class ComputerStore {
              k.stage, k.stage_at,
              %s,
              %s,
-             h.keep_alive
+             h.keep_alive,
+             r.done_at,
+             EXISTS (SELECT 1 FROM routines dr
+                     WHERE dr.thread_id = h.thread_id AND dr.enabled != 0),
+             CASE WHEN EXISTS (SELECT 1 FROM routines dr
+                               WHERE dr.thread_id = h.thread_id AND dr.enabled != 0)
+                  THEN 0
+                  ELSE EXISTS (SELECT 1 FROM routine_runs rr
+                               JOIN routines nr ON nr.id = rr.routine_id
+                               WHERE rr.thread_id = h.thread_id
+                                 AND COALESCE(nr.thread_id, '') <> h.thread_id
+                                 AND rr.trigger_source NOT LIKE 'mention:%%')
+             END,
+             CASE WHEN EXISTS (SELECT 1 FROM routines dr
+                               WHERE dr.thread_id = h.thread_id AND dr.enabled != 0)
+                  THEN 0
+                  ELSE EXISTS (SELECT 1 FROM routine_runs ar
+                               WHERE ar.thread_id = h.thread_id
+                                 AND ar.status IN ('queued', 'running', 'waiting_approval'))
+             END
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
       LEFT JOIN thread_tasks k ON k.thread_id = h.thread_id
+      LEFT JOIN thread_reads r ON r.thread_id = h.thread_id AND r.person_id = t.owner_id
       WHERE h.state IN ('running', 'stopped') AND (?1 IS NULL OR h.thread_id = ?1)
       ORDER BY h.thread_id"""
           .formatted(
@@ -629,18 +656,19 @@ public final class ComputerStore {
   }
 
   /**
-   * Sail says {@code note} in thread {@code threadId}, whose computer is kept, once for the task
-   * stage it reached at {@code stageAt}: recorded with the note in one transaction, so a look
-   * again, or a restart, never says it twice, while a start of the computer, or the thread done
-   * again after it reopened, lets the next keep be said. False, saying nothing, when it was said.
+   * Sail says {@code note} in thread {@code threadId}, whose computer is kept, once for the
+   * retirement mark {@code mark} (board task stage time, owner-done reference time, or stopped
+   * reference time): recorded with the note in one transaction, so a look again, or a restart,
+   * never says it twice, while a start of the computer, or a new retirement episode, lets the next
+   * keep be said. False, saying nothing, when it was already said for {@code mark}.
    */
-  public boolean keptTold(String threadId, Instant stageAt, String note) {
+  public boolean keptTold(String threadId, Instant mark, String note) {
     MessagingLimits.requireThreadId(threadId);
-    Objects.requireNonNull(stageAt, "stageAt");
+    Objects.requireNonNull(mark, "mark");
     Strings.requireNonBlank(note, "Note");
     return db.transaction(
         () -> {
-          db.execute(KEPT_TOLD_SQL, threadId, stageAt.toEpochMilli());
+          db.execute(KEPT_TOLD_SQL, threadId, mark.toEpochMilli());
           if (db.changes() == 0) {
             return false;
           }
@@ -903,6 +931,10 @@ public final class ComputerStore {
         row.isNull(10) ? null : row.instant(10),
         row.isNull(11) ? null : Task.Stage.of(row.text(11)).orElseThrow(),
         row.isNull(12) ? null : row.instant(12),
-        row.integer(13) != 0);
+        row.integer(13) != 0,
+        row.isNull(16) ? null : row.instant(16),
+        row.integer(17) != 0,
+        row.integer(18) != 0,
+        row.integer(19) != 0);
   }
 }

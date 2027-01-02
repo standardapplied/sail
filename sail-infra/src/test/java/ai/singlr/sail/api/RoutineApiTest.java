@@ -6,7 +6,6 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,7 +15,6 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineRunner;
-import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
@@ -133,10 +131,7 @@ class RoutineApiTest {
   }
 
   @Test
-  void crudValidationSeedingAndRunHistoryWorkOverHttp() throws Exception {
-    assertTrue(RoutineSeeder.seedForDefaultChannel(db, now.get()));
-    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
-
+  void crudValidationAndRunHistoryWorkOverHttp() throws Exception {
     var unauth = send("GET", "/v1/routines", null, null, Map.of());
     assertEquals(401, unauth.statusCode());
     assertEquals(
@@ -146,16 +141,7 @@ class RoutineApiTest {
 
     var listed = send("GET", "/v1/routines", adaToken, null, Map.of());
     assertEquals(200, listed.statusCode());
-    var items = listOfMaps(YamlUtil.parseMap(listed.body()).get("routines"));
-    assertEquals(1, items.size());
-    assertEquals("chief-of-staff", items.getFirst().get("slug"));
-    var cosId = items.getFirst().get("id").toString();
-
-    assertEquals(
-        204, send("DELETE", "/v1/routines/" + cosId, adaToken, null, Map.of()).statusCode());
-    assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
-    assertEquals(
-        404, send("DELETE", "/v1/routines/" + cosId, adaToken, null, Map.of()).statusCode());
+    assertEquals(List.of(), listOfMaps(YamlUtil.parseMap(listed.body()).get("routines")));
 
     var badCron =
         send(

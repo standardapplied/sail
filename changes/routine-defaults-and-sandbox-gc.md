@@ -1,0 +1,3 @@
+- **No unsolicited Chief of Staff cron.** Creating a channel or starting a server no longer auto-seeds an enabled daily `Chief of Staff` routine.
+- **Continuous agents reuse their thread and workspace by default.** Scheduled and manual company agents now default `thread_mode` to `reuse_thread` (pinning one ongoing thread and reusable sandbox), while webhook (and event-triggered proposal) agents continue defaulting to `new_thread`.
+- **Automatic cleanup for stopped sandboxes.** Non-`keep_alive` sandboxes outside enabled `reuse_thread` agent desks now auto-retire (with the existing uncommitted-work safety check) after 24 hours stopped for one-off `new_thread` routine runs, 7 days after the owner marks a thread done, or 7 days stopped idle.
