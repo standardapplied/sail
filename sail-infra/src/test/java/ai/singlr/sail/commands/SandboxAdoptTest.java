@@ -108,10 +108,9 @@ class SandboxAdoptTest {
     assertTrue(setCalls.getFirst().contains("user.sail.thread=" + first.threadId()));
     assertTrue(setCalls.getFirst().contains("user.sail.owner_id=" + udayId));
 
-    // Verify private keep_alive thread appears in terminalThreads!
-    var termThreads = ActiveChannelThreads.terminalThreads(threads, udayId).value();
+    var termThreads = ActiveChannelThreads.terminalSandboxes(threads, udayId).value();
     assertEquals(1, termThreads.size());
-    var t = termThreads.getFirst().thread();
+    var t = termThreads.getFirst().active().thread();
     assertEquals(first.threadId(), t.id());
     assertEquals(ThreadStore.Visibility.RESTRICTED, t.visibility());
     assertEquals("Sail Main Workspace", t.title());
@@ -122,7 +121,7 @@ class SandboxAdoptTest {
     var second = adopt.adopt("sail-dev", "engineering", null, null);
     assertTrue(second.alreadyAdopted());
     assertEquals(first.threadId(), second.threadId());
-    assertEquals(1, ActiveChannelThreads.terminalThreads(threads, udayId).value().size());
+    assertEquals(1, ActiveChannelThreads.terminalSandboxes(threads, udayId).value().size());
 
     // Conflicting --channel or --owner on an already-adopted container is rejected!
     var otherChannel = channels.createChannel(udayId, "ch-ops", "ops").value().id();

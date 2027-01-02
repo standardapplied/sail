@@ -212,9 +212,11 @@ class AgAhAiPolishApiTest {
               Map.of("name", "Stale", "expected_updated_at", initialUpdatedAt));
       assertEquals(409, conflict.statusCode(), conflict.body());
       var conflictBody = YamlUtil.parseMap(conflict.body());
-      assertEquals("ada", conflictBody.get("updated_by"));
+      assertEquals(ada.id(), conflictBody.get("updated_by"));
       assertEquals("Ada Lovelace", conflictBody.get("updated_by_name"));
       assertEquals(renamedBody.get("updated_at"), conflictBody.get("updated_at"));
+      assertEquals(ada.id(), renamedBody.get("updated_by"));
+      assertEquals("Ada Lovelace", renamedBody.get("updated_by_name"));
       assertTrue(conflict.headers().firstValue("Seq").isPresent());
 
       var disagree =

@@ -274,12 +274,9 @@ class SkillAndIntegrationTest {
   }
 
   @Test
-  void legacyIntegrationsRouteReturnsEmptyCompatibilityListAndRejectsWrites() throws Exception {
-    var listed = send("GET", "/v1/integrations", memberToken, null);
-    assertEquals(200, listed.statusCode());
-    assertTrue(listed.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
-    assertEquals(List.of(), listOfMaps(YamlUtil.parseMap(listed.body()).get("integrations")));
-    assertEquals(405, send("POST", "/v1/integrations", adminToken, Map.of()).statusCode());
+  void legacyIntegrationsRoutesAreRemoved() throws Exception {
+    assertEquals(404, send("GET", "/v1/integrations", memberToken, null).statusCode());
+    assertEquals(404, send("POST", "/v1/integrations", adminToken, Map.of()).statusCode());
     assertEquals(
         404,
         send("GET", "/v1/channels/" + channelId + "/integrations", memberToken, null).statusCode());

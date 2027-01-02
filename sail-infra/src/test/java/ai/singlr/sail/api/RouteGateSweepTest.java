@@ -297,7 +297,6 @@ class RouteGateSweepTest {
               "DELETE /v1/me/skills/{id} membership decides, of a credential that may write",
               "GET /v1/me/skills/{id}/versions the caller's own membership decides",
               "POST /v1/me/skills/{id}/versions/{version}:rollback membership decides, of a credential that may write",
-              "GET /v1/integrations the caller's own membership decides",
               "GET /v1/channels/{channel}/skills the caller's own membership decides",
               "PUT /v1/channels/{channel}/skills/{skill} membership decides, of a credential that may write",
               "DELETE /v1/channels/{channel}/skills/{skill} membership decides, of a credential that may write",

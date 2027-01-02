@@ -27,7 +27,7 @@ final class CustomMcpConfigValidator {
   private static final Set<String> RESERVED_MCP_HEADERS =
       Set.of("content-type", "accept", "mcp-session-id");
   private static final Set<String> ALLOWED_FIELDS =
-      Set.of("url", "auth_header", "auth_scheme", "default_headers", "cached_tools");
+      Set.of("url", "auth_header", "auth_scheme", "default_headers");
 
   private CustomMcpConfigValidator() {}
 
@@ -39,7 +39,8 @@ final class CustomMcpConfigValidator {
           URL_REMEDY);
     }
     for (var key : config.keySet()) {
-      if (!ALLOWED_FIELDS.contains(key)) {
+      if (!ALLOWED_FIELDS.contains(key)
+          && !CustomMcpToolGuard.SERVER_MANAGED_CONFIG_KEYS.contains(key)) {
         throw new IllegalArgumentException("Unknown custom_mcp config field: '" + key + "'.");
       }
     }
@@ -69,10 +70,6 @@ final class CustomMcpConfigValidator {
         }
       }
       normalized.put("default_headers", headers);
-    }
-    if (config.containsKey("cached_tools") && config.get("cached_tools") != null) {
-      normalized.put(
-          "cached_tools", CustomMcpToolCodec.sanitizeCachedTools(config.get("cached_tools")));
     }
     return Map.copyOf(normalized);
   }

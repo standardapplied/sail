@@ -578,6 +578,358 @@ class SliceAComputeSandboxesTerminalsTest {
     ShellExec.Result run(List<String> cmd) throws IOException;
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void ar1ToAr7AndAs2As3KeptSandboxesAtomicityAccessFailedAndDoneFilter() throws Exception {
+    try (var bench = new ThreadBench(tempDir);
+        var http = new ThreadHttp(bench)) {
+      bench.computers.readiness = new ComputerMaker.Ready("v4");
+      var sam = http.tokenFor("sam");
+      var channelId = bench.acmeChannel.id();
+
+      bench.computers.projects.add("secret-tpl");
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT INTO projects (name, definition, created_by, created_at, updated_by,"
+                  + " updated_at) VALUES ('secret-tpl', '{\"name\":\"secret-tpl\"}', 'ada', 1,"
+                  + " 'ada', 1)");
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT INTO templates (slug, name, description, is_default, created_at, updated_at)"
+                  + " VALUES ('secret-tpl', 'Secret', '', 0, 1, 1)");
+      bench.stores.fdes().restrict("tom");
+      bench.stores.fdes().grant("tom", "acme");
+      var tom = http.tokenFor("tom");
+      var deniedTpl =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              tom,
+              Map.of(
+                  "client_id",
+                  "ar1-denied",
+                  "title",
+                  "Restricted try",
+                  "text",
+                  "Sneak into secret-tpl",
+                  "template",
+                  "secret-tpl"));
+      assertEquals(404, deniedTpl.statusCode(), deniedTpl.body());
+      var deniedErr = (Map<String, Object>) YamlUtil.parseMap(deniedTpl.body()).get("error");
+      var deniedFields = (List<Map<String, Object>>) deniedErr.get("field_errors");
+      assertEquals("template", deniedFields.getFirst().get("field"));
+      assertTrue(deniedFields.getFirst().get("remedy").toString().contains("template"));
+
+      bench.stores.fdes().grant("tom", "secret-tpl");
+      var allowedOverride =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              tom,
+              Map.of(
+                  "client_id",
+                  "ar1-allowed-then-revoked",
+                  "title",
+                  "Later revoked",
+                  "text",
+                  "Start later",
+                  "template",
+                  "secret-tpl"));
+      assertEquals(201, allowedOverride.statusCode(), allowedOverride.body());
+      var revokedThreadId = YamlUtil.parseMap(allowedOverride.body()).get("id").toString();
+      bench.stores.fdes().revoke("tom", "secret-tpl");
+      var startAfterRevoke =
+          http.send("POST", "/v1/threads/" + revokedThreadId + "/computer:start", tom, null);
+      assertEquals(409, startAfterRevoke.statusCode(), startAfterRevoke.body());
+
+      var badRunner =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar4-runner",
+                  "title",
+                  "Bad runner",
+                  "visibility",
+                  "restricted",
+                  "runner_id",
+                  "run_nope",
+                  "keep_alive",
+                  true));
+      assertEquals(404, badRunner.statusCode(), badRunner.body());
+      var badRunnerErr = (Map<String, Object>) YamlUtil.parseMap(badRunner.body()).get("error");
+      var badRunnerFields = (List<Map<String, Object>>) badRunnerErr.get("field_errors");
+      assertEquals("runner_id", badRunnerFields.getFirst().get("field"));
+      assertTrue(badRunnerFields.getFirst().get("remedy") != null);
+
+      var threadCountBefore =
+          bench
+              .stores
+              .db()
+              .queryOne("SELECT COUNT(*) FROM threads", row -> row.integer(0))
+              .orElseThrow();
+      bench.computers.readiness = new ComputerMaker.NoTemplate();
+      var noTplCreate =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar2-no-tpl",
+                  "title",
+                  "Should not orphan",
+                  "visibility",
+                  "restricted",
+                  "keep_alive",
+                  true));
+      assertEquals(409, noTplCreate.statusCode(), noTplCreate.body());
+      var noTplErr = (Map<String, Object>) YamlUtil.parseMap(noTplCreate.body()).get("error");
+      var noTplFields = (List<Map<String, Object>>) noTplErr.get("field_errors");
+      assertEquals("template", noTplFields.getFirst().get("field"));
+      assertTrue(noTplFields.getFirst().get("remedy") != null);
+      assertEquals(
+          threadCountBefore,
+          bench
+              .stores
+              .db()
+              .queryOne("SELECT COUNT(*) FROM threads", row -> row.integer(0))
+              .orElseThrow(),
+          "AR2: refused start must leave zero orphan thread rows");
+      bench.computers.readiness = new ComputerMaker.Ready("v4");
+
+      assertEquals(
+          422,
+          http.send(
+                  "POST",
+                  "/v1/channels/" + channelId + "/threads",
+                  sam,
+                  Map.of("client_id", "ar5-no-text", "title", "No keep alive"))
+              .statusCode());
+      assertEquals(
+          422,
+          http.send(
+                  "POST",
+                  "/v1/channels/" + channelId + "/threads",
+                  sam,
+                  Map.of("client_id", "ar5-blank-title", "title", "   ", "keep_alive", true))
+              .statusCode());
+      assertEquals(
+          422,
+          http.send(
+                  "POST",
+                  "/v1/channels/" + channelId + "/threads",
+                  sam,
+                  Map.of(
+                      "client_id",
+                      "ar5-mentions",
+                      "title",
+                      "Has mentions",
+                      "keep_alive",
+                      true,
+                      "mentions",
+                      List.of(bench.tomId)))
+              .statusCode());
+
+      bench.executor.hold();
+      var keptNoMsg =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar5-ok",
+                  "title",
+                  "Billing terminal",
+                  "visibility",
+                  "restricted",
+                  "keep_alive",
+                  true));
+      assertEquals(201, keptNoMsg.statusCode(), keptNoMsg.body());
+      var keptMap = YamlUtil.parseMap(keptNoMsg.body());
+      var keptThreadId = keptMap.get("id").toString();
+      var keptComp = (Map<String, Object>) keptMap.get("computer");
+      assertEquals("starting", keptComp.get("state"));
+      assertEquals(true, keptComp.get("keep_alive"));
+      var lastMap = (Map<String, Object>) keptMap.get("last");
+      assertEquals(0, ((Number) lastMap.get("seq")).intValue());
+      assertNull(keptMap.get("agents"));
+
+      var replayKept =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar5-ok",
+                  "title",
+                  "Billing terminal",
+                  "visibility",
+                  "restricted",
+                  "keep_alive",
+                  true));
+      assertEquals(200, replayKept.statusCode(), replayKept.body());
+      assertEquals(keptThreadId, YamlUtil.parseMap(replayKept.body()).get("id"));
+      bench.executor.release();
+      bench.executor.quiesce();
+
+      var firstMsg =
+          http.send(
+              "POST",
+              "/v1/threads/" + keptThreadId + "/messages",
+              sam,
+              Map.of(
+                  "client_id",
+                  "msg-after-empty",
+                  "text",
+                  "First real message",
+                  "when",
+                  "now",
+                  "mentions",
+                  List.of("claude-code")));
+      assertEquals(201, firstMsg.statusCode(), firstMsg.body());
+      var replayAfterMsg =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar5-ok",
+                  "title",
+                  "Billing terminal",
+                  "visibility",
+                  "restricted",
+                  "keep_alive",
+                  true));
+      assertEquals(200, replayAfterMsg.statusCode(), replayAfterMsg.body());
+      assertEquals(keptThreadId, YamlUtil.parseMap(replayAfterMsg.body()).get("id"));
+
+      bench
+          .stores
+          .computers()
+          .moved(keptThreadId, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      bench.executor.hold();
+      var restarted =
+          http.send("POST", "/v1/threads/" + keptThreadId + "/computer:start", sam, Map.of());
+      assertEquals(202, restarted.statusCode(), restarted.body());
+      var restartedComp = (Map<String, Object>) YamlUtil.parseMap(restarted.body()).get("computer");
+      assertEquals("starting", restartedComp.get("state"));
+      assertEquals(true, restartedComp.get("keep_alive"));
+      bench.executor.release();
+      bench.executor.quiesce();
+
+      for (var i = 0; i < ComputerRules.RUNNING_CAP - 1; i++) {
+        var extra = createThread(http, channelId, sam, "ar2-fill-" + i, "Cap filler " + i, false);
+        assertEquals(
+            202,
+            http.send("POST", "/v1/threads/" + extra + "/computer:start", sam, null).statusCode());
+      }
+      bench.executor.quiesce();
+      var beforeCapCount =
+          bench
+              .stores
+              .db()
+              .queryOne("SELECT COUNT(*) FROM threads", row -> row.integer(0))
+              .orElseThrow();
+      var overCapCreate =
+          http.send(
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "ar2-over-cap",
+                  "title",
+                  "Must rollback on cap",
+                  "visibility",
+                  "restricted",
+                  "keep_alive",
+                  true));
+      assertEquals(409, overCapCreate.statusCode(), overCapCreate.body());
+      var overCapMsg =
+          ((Map<String, Object>) YamlUtil.parseMap(overCapCreate.body()).get("error"))
+              .get("message")
+              .toString();
+      assertTrue(overCapMsg.contains("4 sandboxes running"), overCapMsg);
+      assertEquals(
+          beforeCapCount,
+          bench
+              .stores
+              .db()
+              .queryOne("SELECT COUNT(*) FROM threads", row -> row.integer(0))
+              .orElseThrow(),
+          "AR2: OverCap refusal must roll back thread creation completely");
+
+      var fillers =
+          bench
+              .stores
+              .db()
+              .query(
+                  "SELECT id FROM threads WHERE client_id LIKE 'ar2-fill-%' ORDER BY client_id",
+                  row -> row.text(0));
+      for (var f : fillers) {
+        bench.stores.computers().moved(f, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      }
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT INTO thread_reads (thread_id, person_id, seq, done_at) VALUES (?1, ?2, 1, 99)"
+                  + " ON CONFLICT (thread_id, person_id) DO UPDATE SET done_at = 99",
+              fillers.get(0),
+              bench.samId);
+      var taskStore = new TaskStore(bench.stores.db(), bench.stores.streamLog(), bench.chat.clock);
+      taskStore.put(
+          bench.samId,
+          fillers.get(1),
+          new TaskStore.Change(Task.Stage.READY, null, null, null, null, null));
+      taskStore.put(
+          bench.samId,
+          fillers.get(1),
+          new TaskStore.Change(Task.Stage.DONE, null, null, null, null, null));
+      bench
+          .stores
+          .computers()
+          .moved(keptThreadId, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT INTO thread_reads (thread_id, person_id, seq, done_at) VALUES (?1, ?2, 0, 99)"
+                  + " ON CONFLICT (thread_id, person_id) DO UPDATE SET done_at = 99",
+              keptThreadId,
+              bench.samId);
+      var failedId = createThread(http, channelId, sam, "ar3-failed", "Failed box", false);
+      bench.computers.failure = new IllegalArgumentException("Storage pool is full.");
+      assertEquals(
+          202,
+          http.send("POST", "/v1/threads/" + failedId + "/computer:start", sam, null).statusCode());
+      bench.executor.quiesce();
+      bench.computers.failure = null;
+
+      var termsResp = http.send("GET", "/v1/terminals", sam, null);
+      assertEquals(200, termsResp.statusCode(), termsResp.body());
+      var listed = (List<Map<String, Object>>) YamlUtil.parseMap(termsResp.body()).get("terminals");
+      assertEquals(
+          List.of(keptThreadId, failedId, fillers.get(2)),
+          listed.stream().map(e -> e.get("thread_id").toString()).toList());
+      var failedEntry = listed.get(1);
+      var failedComp = (Map<String, Object>) failedEntry.get("computer");
+      assertEquals("failed", failedComp.get("state"));
+      assertEquals("Storage pool is full.", failedComp.get("reason"));
+      assertEquals(List.of(), failedEntry.get("sessions"));
+    }
+  }
+
   private static ShellExec stubShell(CommandHandler handler) {
     return new ShellExec() {
       @Override

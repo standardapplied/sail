@@ -249,7 +249,7 @@ import Testing
         let rig = try await Self.shown(.refused)
         rig.model.title = "Billing service"
         await rig.model.create()?.value
-        #expect(rig.model.refusal?.said.hasPrefix("You have 4 computers running") == true && rig.model.refusals.isEmpty)
+        #expect(rig.model.refusal?.said.hasPrefix("You have 4 sandboxes running") == true && rig.model.refusals.isEmpty)
         #expect(rig.feed.terminal == nil && rig.model.creates && rig.path == [.newWorkspace])
         rig.leaves()
     }

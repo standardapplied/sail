@@ -8,6 +8,7 @@ package ai.singlr.sail.connector;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,22 +21,32 @@ final class McpJsonRpcCodec {
 
   static List<Map<String, Object>> fromDiscoveredTools(List<?> rawTools) {
     var discovered = new ArrayList<Map<String, Object>>();
+    var seenNames = new HashSet<String>();
     for (var item : rawTools) {
-      if (discovered.size() >= CustomMcpToolCodec.MAX_CACHED_TOOLS) {
-        break;
-      }
       if (!(item instanceof Map<?, ?> map)
           || !(map.get("name") instanceof String name)
           || name.isBlank()) {
         continue;
       }
+      var cleanName = name.trim();
+      if (!seenNames.add(cleanName)) {
+        throw new IllegalArgumentException(
+            "MCP server returned duplicate tool descriptor '" + cleanName + "'.");
+      }
+      if (discovered.size() >= CustomMcpToolCodec.MAX_CACHED_TOOLS) {
+        continue;
+      }
+      var cleanDesc = map.get("description") instanceof String d ? d.trim() : "";
       var readOnly =
           map.get("annotations") instanceof Map<?, ?> ann
               && Boolean.TRUE.equals(ann.get("readOnlyHint"));
       var entry = new LinkedHashMap<String, Object>();
-      entry.put("name", name.trim());
-      entry.put("description", map.get("description") instanceof String d ? d.trim() : "");
+      entry.put("name", cleanName);
+      entry.put("description", cleanDesc);
       entry.put("read_only", readOnly);
+      entry.put(
+          CustomMcpToolGuard.SCHEMA_SHA256,
+          CustomMcpToolGuard.fingerprint(cleanName, cleanDesc, map.get("inputSchema")));
       var params = extractParameterHints(map.get("inputSchema"));
       if (!params.isEmpty()) {
         entry.put("parameters", params);

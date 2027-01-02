@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "name": "Duplicate Backend",
+      "slug": "backend"
+    },
+    "method": "POST",
+    "path": "/v1/templates"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [
+          {
+            "field": "slug",
+            "message": "Template 'backend' already exists.",
+            "remedy": "Try 'backend-2'."
+          }
+        ],
+        "message": "Template 'backend' already exists."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

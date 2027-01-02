@@ -197,7 +197,7 @@ final class TemplatesRouter implements HttpHandler, RouteTable {
   private ApiResponse delete(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var slug = params.get("template");
-    var deleted = templates.delete(slug);
+    var deleted = templates.delete(slug, personId);
     return MessagingViews.positioned(
         Map.of("deleted", deleted.value(), "slug", slug), deleted.seq());
   }

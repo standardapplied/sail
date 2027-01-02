@@ -94,7 +94,7 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         #expect(bench.desk.asked.count == 0, "nothing is sent while a start is on its way")
         refused.answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
         await bench.until { computer(bench)?.start != .underWay }
-        #expect(computer(bench) == ThreadComputerFacts(state: .none, start: .refused("You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first.")))
+        #expect(computer(bench) == ThreadComputerFacts(state: .none, start: .refused("You have 4 sandboxes running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first.")))
         bench.store.startComputer(thread: turnThread)
         try await bench.asked("POST /v1/threads/\(turnThread)/computer:start").reply(.failure(.unreachable("cut")))
         await bench.until { computer(bench)?.start != .underWay }

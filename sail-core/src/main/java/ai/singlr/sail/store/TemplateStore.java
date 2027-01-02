@@ -197,7 +197,7 @@ public final class TemplateStore {
               findInTx(slug).orElseThrow(() -> MessagingNotFoundException.template(slug));
           TemplateViews.requireConfigures(existing.project());
           if (ifMatch != null && !EnvironmentObjects.tagOf(existing.definition()).equals(ifMatch)) {
-            throw new EnvironmentStore.Stale();
+            throw new EnvironmentStore.Stale("Template '" + slug + "' changed since you read it.");
           }
           var nextName = rawName != null ? cleanName(rawName, slug) : existing.name();
           var nextDesc =
@@ -253,7 +253,7 @@ public final class TemplateStore {
    * Deletes a custom named template (refuses default template or templates still bound to
    * channels).
    */
-  public Positioned<Boolean> delete(String rawSlug) {
+  public Positioned<Boolean> delete(String rawSlug, String personId) {
     requireSlug(rawSlug);
     TemplateViews.requireCanConfigureAny();
     var slug = rawSlug.trim();
@@ -267,12 +267,7 @@ public final class TemplateStore {
           }
           if (!existing.channelIds().isEmpty()) {
             throw new MessagingConflictException(
-                "Template '"
-                    + slug
-                    + "' is assigned to "
-                    + existing.channelIds().size()
-                    + (existing.channelIds().size() == 1 ? " channel" : " channels")
-                    + "; reassign or detach those channels first.");
+                TemplateViews.assignedChannelsRefusal(db, slug, existing.channelIds(), personId));
           }
           var liveComputers =
               db.queryOne(
@@ -505,6 +500,11 @@ public final class TemplateStore {
       ChannelAgents.announceOfferChanged(
           db, StreamLog.Audience.company(), beforeAgents, afterAgents, now);
     }
+  }
+
+  /** Announces a standalone template progress transition to company subscribers (AQ1). */
+  public void announceProgress(String slug) {
+    db.transaction(() -> announceChanged(slug, clock.instant()));
   }
 
   private void announceChanged(String slug, Instant at) {

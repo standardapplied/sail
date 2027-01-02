@@ -281,7 +281,7 @@ class SchemaManagerTest {
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
             1044L, 1045L, 1046L, 1047L, 1048L, 1049L, 1050L, 1051L, 1052L, 1053L, 1054L, 1055L,
-            1056L, 1057L, 1058L),
+            1056L, 1057L, 1058L, 1059L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -439,7 +439,8 @@ class SchemaManagerTest {
             Map.entry(1055, "fdde9b6c286627c27a3ad06e9cf2a7a11b0926243ef014b7bf702ea8a24b2fb4"),
             Map.entry(1056, "e0eb407246a0f6b733ca62f8b9dc6d973527824caf7b88c2e6d34914f5f71340"),
             Map.entry(1057, "8ba0c9a268b6627de1b05f56e2fab17bb6bc82f0a4682fe1f8dc9defe9588e6a"),
-            Map.entry(1058, "3f64f5af89bda91c15e2063400a06c074b01c198e81e4562380c22fac25a648e")),
+            Map.entry(1058, "3f64f5af89bda91c15e2063400a06c074b01c198e81e4562380c22fac25a648e"),
+            Map.entry(1059, "0aaffbc5d56ef5f048c24501fee83c2b2f41c8cb334fa909d0a3234b0d1027d6")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -2248,6 +2249,99 @@ class SchemaManagerTest {
                     + " 'idx_channel_skills_skill'",
                 row -> row.integer(0))
             .isPresent());
+    assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
+  }
+
+  @Test
+  void aV1058DatabaseMigratesToV1059BackfillingPersonIdsAndPresentIndex() {
+    stageReleaseThrough(1058);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 'ada@example.com', 'admin', 'active', 1),"
+            + " ('fde_delia', 'fdelia', 'Fdelia', 'fdelia@example.com', 'admin', 'active', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'ops', 'c-1', 'fde_ada', 1)");
+    db.execute(
+        """
+        INSERT INTO connectors
+            (id, slug, name, scope, provider, status, created_by, updated_by, created_at,
+             updated_at)
+        VALUES
+            ('cn_1', 'gws', 'GWS', 'company', 'google_workspace', 'connected',
+             'ada', 'fdelia', 100, 200),
+            ('cn_2', 'custom-mcp', 'Custom MCP', 'company', 'custom_mcp', 'connected',
+             'fde_ada', 'unknown_handle', 100, 200)""");
+    db.execute(
+        """
+        INSERT INTO connector_oauth_apps
+            (provider, client_id, client_secret_enc, updated_by, updated_at)
+        VALUES ('google_workspace', 'cid', X'01', 'fdelia', 100)""");
+    db.execute(
+        """
+        INSERT INTO skills
+            (id, slug, name, description, content_md, content_sha256, auto_attach, created_by,
+             updated_by, created_at, updated_at)
+        VALUES ('sk_1', 'deploy', 'Deploy', '', 'body', 'sha1', 0, 'fdelia', 'ada', 100, 200)""");
+    db.execute(
+        """
+        INSERT INTO skill_versions
+            (skill_id, version, name, description, content_md, content_sha256, created_by,
+             created_at)
+        VALUES ('sk_1', 1, 'Deploy', '', 'body', 'sha1', 'fdelia', 100)""");
+    db.execute(
+        """
+        INSERT INTO channel_skills (channel_id, skill_id, attached_by, attached_at)
+        VALUES ('ch_1', 'sk_1', 'fdelia', 100)""");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        "fde_ada:fde_delia",
+        db.queryOne(
+                "SELECT created_by || ':' || updated_by FROM connectors WHERE id = 'cn_1'",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        "fde_ada:unknown_handle",
+        db.queryOne(
+                "SELECT created_by || ':' || updated_by FROM connectors WHERE id = 'cn_2'",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        "fde_delia",
+        db.queryOne(
+                "SELECT updated_by FROM connector_oauth_apps WHERE provider = 'google_workspace'",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        "fde_delia:fde_ada",
+        db.queryOne(
+                "SELECT created_by || ':' || updated_by FROM skills WHERE id = 'sk_1'",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        "fde_delia",
+        db.queryOne(
+                "SELECT created_by FROM skill_versions WHERE skill_id = 'sk_1' AND version = 1",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        "fde_delia",
+        db.queryOne(
+                "SELECT attached_by FROM channel_skills WHERE channel_id = 'ch_1'"
+                    + " AND skill_id = 'sk_1'",
+                row -> row.text(0))
+            .orElseThrow());
+    var idxSql =
+        db.queryOne(
+                "SELECT sql FROM sqlite_master WHERE type = 'index'"
+                    + " AND name = 'idx_thread_computers_present'",
+                row -> row.text(0))
+            .orElseThrow();
+    assertTrue(idxSql.contains("'failed'"), idxSql);
+    assertTrue(columns(db, "threads").contains("initial_agent"));
     assertEquals(List.of(), db.query("PRAGMA foreign_key_check", row -> row.text(0)));
   }
 

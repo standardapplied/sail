@@ -101,6 +101,18 @@ public final class EnvironmentObjects {
       boolean mayTemplate,
       List<EnvironmentStore.Unsized> mine,
       Function<Set<String>, Map<String, String>> ids) {
+    return namedTemplate(rec, facts, edit, mayChange, mayTemplate, mine, ids, 0);
+  }
+
+  static Map<String, Object> namedTemplate(
+      TemplateStore.Record rec,
+      EnvironmentStore.Facts facts,
+      Optional<TemplateEdits.Edit> edit,
+      boolean mayChange,
+      boolean mayTemplate,
+      List<EnvironmentStore.Unsized> mine,
+      Function<Set<String>, Map<String, String>> ids,
+      int hiddenChannelCount) {
     var base =
         environment(
             null, rec.slug(), rec.project(), rec.definition(), facts, edit, Optional.empty(), ids);
@@ -120,6 +132,9 @@ public final class EnvironmentObjects {
     }
     map.put("agents_found", personal.get("agents_found"));
     map.put("channels", rec.channelIds());
+    if (hiddenChannelCount > 0) {
+      map.put("other_channels_count", hiddenChannelCount);
+    }
     if (personal.containsKey("changed")) {
       map.put("changed", personal.get("changed"));
     }

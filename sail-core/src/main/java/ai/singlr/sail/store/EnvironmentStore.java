@@ -246,6 +246,10 @@ public final class EnvironmentStore {
     Stale() {
       super("The Environment changed since you read it.");
     }
+
+    Stale(String message) {
+      super(message);
+    }
   }
 
   record Seen(String channelId, String channelName, String project, ProjectStore.ProjectRow row) {
@@ -743,6 +747,9 @@ public final class EnvironmentStore {
       if (!siblingId.equals(primary.channelId())) {
         held(siblingId).ifPresent(other -> tellOnly(other.seen(), render(other.seen(), facts)));
       }
+    }
+    if (primary.channelId() == null && channels.isEmpty()) {
+      StreamLog.foundationChanged(db, StreamLog.Audience.company(), "template", project, at);
     }
     TemplateCurrent.store(db, streamLog, project, primaryEnv, at);
     return streamLog.position();

@@ -6,8 +6,12 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.TemplateViews;
+import ai.singlr.sail.store.ThreadStore;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A thread's computer's doors for its owner, {@code personId}, each refused to anyone else: its
@@ -51,20 +55,34 @@ public interface ComputerDoors {
   default void requireUsableRunner(String personId, String runnerId) {}
 
   /**
-   * Starts a newly created thread's computer when {@code runnerId} or {@code keepAlive} is
-   * requested and the thread was newly created.
+   * Pre-flights runner, template access, and host readiness before opening the write transaction
+   * for a thread creation that immediately starts a sandbox ({@code runnerId != null ||
+   * keepAlive}). Returns the preflighted project slug, or {@code null} when not resolved.
    */
-  default void startRequestedIfCreated(
-      String personId, String threadId, String runnerId, boolean created) {
-    startRequestedIfCreated(personId, threadId, runnerId, false, created);
+  default TemplateViews.ResolvedTemplate preflightThreadStart(
+      String personId, String channelId, String runnerId, String template) {
+    requireUsableRunner(personId, runnerId);
+    return null;
   }
 
-  default void startRequestedIfCreated(
-      String personId, String threadId, String runnerId, boolean keepAlive, boolean created) {
-    if (created && (runnerId != null || keepAlive)) {
-      start(personId, threadId, runnerId, keepAlive ? Boolean.TRUE : null);
-    }
+  /**
+   * Runs {@code creator} and, when a new thread was created with {@code runnerId != null ||
+   * keepAlive}, writes its {@code starting} sandbox row inside the caller's active SQLite write
+   * transaction so any refusal rolls back the thread atomically and {@code 201 Created} carries the
+   * starting sandbox and final {@code Seq}.
+   */
+  default Created<ThreadStore.Thread> createThreadAndStartInTx(
+      String personId,
+      String channelId,
+      String runnerId,
+      boolean keepAlive,
+      TemplateViews.ResolvedTemplate preflighted,
+      Supplier<Created<ThreadStore.Thread>> creator) {
+    return creator.get();
   }
+
+  /** Schedules background bring-up for a newly created thread whose sandbox began in-tx. */
+  default void scheduleThreadStart(String threadId) {}
 
   /** {@code POST /v1/threads/{t}/computer:stop}: begun, or as it is once stopped. */
   Positioned<ComputerStore.Begun> stop(String personId, String threadId);

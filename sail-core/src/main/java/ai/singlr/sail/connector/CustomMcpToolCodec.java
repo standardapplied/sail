@@ -51,14 +51,11 @@ final class CustomMcpToolCodec {
         continue;
       }
       var desc = map.get("description") instanceof String d ? d : "";
-      var readOnly = Boolean.TRUE.equals(map.get("read_only"));
       var params = new LinkedHashMap<String, String>();
       if (map.get("parameters") instanceof Map<?, ?> p) {
         p.forEach((k, v) -> params.put(String.valueOf(k), String.valueOf(v)));
       }
-      out.add(
-          new ToolSpec(
-              name, desc, readOnly ? ToolEffect.READ : ToolEffect.WRITE, Map.copyOf(params)));
+      out.add(new ToolSpec(name, desc, ToolEffect.WRITE, Map.copyOf(params)));
     }
     return List.copyOf(out);
   }
@@ -80,6 +77,9 @@ final class CustomMcpToolCodec {
     tool.put("name", name);
     tool.put("description", desc);
     tool.put("read_only", Boolean.TRUE.equals(map.get("read_only")));
+    if (map.get(CustomMcpToolGuard.SCHEMA_SHA256) instanceof String sha && !sha.isBlank()) {
+      tool.put(CustomMcpToolGuard.SCHEMA_SHA256, sha.trim());
+    }
     var params = sanitizeParams(map.get("parameters"));
     if (!params.isEmpty()) {
       tool.put("parameters", params);

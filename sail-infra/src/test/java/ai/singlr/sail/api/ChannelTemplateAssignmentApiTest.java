@@ -398,11 +398,14 @@ final class ChannelTemplateAssignmentApiTest {
                     .getMessage());
             assertEquals(
                 expectedStoreRefusal,
-                assertThrows(MessagingRefusedException.class, () -> store.delete("backend"))
+                assertThrows(
+                        MessagingRefusedException.class, () -> store.delete("backend", vic.id()))
                     .getMessage());
             assertEquals(
                 expectedStoreRefusal,
-                assertThrows(MessagingRefusedException.class, () -> store.delete("does-not-exist"))
+                assertThrows(
+                        MessagingRefusedException.class,
+                        () -> store.delete("does-not-exist", vic.id()))
                     .getMessage());
           });
 

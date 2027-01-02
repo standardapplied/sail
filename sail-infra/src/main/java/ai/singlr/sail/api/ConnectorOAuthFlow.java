@@ -12,7 +12,6 @@ import ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary;
 import ai.singlr.sail.connector.ConnectorValidator;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
-import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -76,6 +75,7 @@ final class ConnectorOAuthFlow {
             : ConnectorValidator.validateScopes(input.scopes());
     var verifier = OAuthTokenClient.generateCodeVerifier();
     var challenge = OAuthTokenClient.codeChallengeS256(verifier);
+    var actorPersonId = MessagingEndpoints.personId(fdes);
     var pending =
         pendingAuths.start(
             input.nativeCallback(),
@@ -83,7 +83,7 @@ final class ConnectorOAuthFlow {
             input.scope(),
             input.channelId(),
             input.personId(),
-            Actor.current().handle(),
+            actorPersonId,
             input.connectorId(),
             input.slug(),
             input.name(),
@@ -160,9 +160,10 @@ final class ConnectorOAuthFlow {
 
   ApiResponse completeNative(
       ConnectorsViews.OAuthCompleteInput input, boolean personal, String callerPersonId) {
+    var actorPersonId = MessagingEndpoints.personId(fdes);
     var pending =
         pendingAuths
-            .consumeForActor(input.state(), Actor.current().handle(), personal, callerPersonId)
+            .consumeForActor(input.state(), actorPersonId, personal, callerPersonId)
             .orElseThrow(
                 () ->
                     new ApiException(
@@ -243,7 +244,7 @@ final class ConnectorOAuthFlow {
   }
 
   private boolean isInitiatorStillAuthorized(PendingOAuthStore.PendingAuth pending) {
-    var found = fdes.byHandle(pending.actorId());
+    var found = fdes.byId(pending.actorId());
     if (found.isEmpty() || !found.get().active()) {
       return false;
     }

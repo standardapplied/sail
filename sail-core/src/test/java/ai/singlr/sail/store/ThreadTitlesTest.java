@@ -127,7 +127,33 @@ class ThreadTitlesTest {
         "Fix __init__.py startup and 2**10 overflow",
         ThreadTitles.fromFirstMessage("Fix __init__.py startup and 2**10 overflow"));
     assertEquals("__init__", ThreadTitles.fromFirstMessage("__init__"));
-    assertEquals("**foo** and **bar**", ThreadTitles.fromFirstMessage("**foo** and **bar**"));
+    assertEquals("foo and bar", ThreadTitles.fromFirstMessage("**foo** and **bar**"));
+    assertEquals(
+        "Morning briefing (Dec 30): Nothing has changed",
+        ThreadTitles.fromFirstMessage("**Morning briefing (Dec 30):** Nothing has changed"));
+    assertEquals(
+        "Urgent update with italic and old new",
+        ThreadTitles.fromFirstMessage("***Urgent*** update with _italic_ and ~~old~~ *new*"));
+    assertEquals(
+        "2*3 and 4*5 with snake_case_var",
+        ThreadTitles.fromFirstMessage("2*3 and 4*5 with snake_case_var"));
+    assertEquals(
+        "Check x*y*z and x**2 + y**2",
+        ThreadTitles.fromFirstMessage("Check x*y*z and x**2 + y**2"));
+    assertEquals(
+        "Fix a*b*c and __init__.py and foo_bar",
+        ThreadTitles.fromFirstMessage("Fix `a*b*c` and `__init__.py` and `foo_bar`"));
+    assertEquals(
+        "Keep [label](url) and <@id> verbatim",
+        ThreadTitles.fromFirstMessage("Keep `[label](url)` and `<@id>` verbatim"));
+    assertEquals("use foo", ThreadTitles.fromFirstMessage("[use `foo`](https://example.com)"));
+    assertEquals("foobar", ThreadTitles.fromFirstMessage("[**foo**](https://example.com)bar"));
+    assertEquals(
+        "Nested quote", ThreadTitles.fromFirstMessage("> ".repeat(4_000) + "Nested quote"));
+    assertEquals(
+        "Unmatched **bold and *italic",
+        ThreadTitles.fromFirstMessage("Unmatched **bold and *italic"));
+    assertEquals("10 * 20 = 200", ThreadTitles.fromFirstMessage("10 * 20 = 200"));
     assertEquals(
         "See [TODO] in PR 822",
         ThreadTitles.fromFirstMessage("See [TODO] in [PR 822](https://github.com/x/y)"));
@@ -139,13 +165,77 @@ class ThreadTitlesTest {
         ThreadTitles.fromFirstMessage(
             "![logo](https://x/a.png) in [wiki](https://en.wikipedia.org/wiki/Foo_(bar))"));
 
-    // Worst-case 16 KiB adversarial bracket/mention inputs must run strictly O(n).
     var startNanos = System.nanoTime();
     assertEquals("", ThreadTitles.fromFirstMessage("[".repeat(15_998) + "]("));
     assertEquals("[a](".repeat(15), ThreadTitles.fromFirstMessage("[a](".repeat(4_000)));
     assertEquals("", ThreadTitles.fromFirstMessage("\u3000".repeat(8_000) + "<@a>".repeat(2_000)));
+    assertEquals("", ThreadTitles.fromFirstMessage("*".repeat(8_000) + "a" + "`".repeat(8_000)));
+    assertFalse(ThreadTitles.fromFirstMessage("*a ".repeat(4_000) + "`b ".repeat(4_000)).isEmpty());
+    var distinctTicks = new StringBuilder();
+    for (var k = 1; k <= 150; k++) {
+      distinctTicks.append("`".repeat(k)).append('a');
+    }
+    assertFalse(ThreadTitles.fromFirstMessage(distinctTicks.toString()).isEmpty());
     var elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
     assertTrue(elapsedMs < 500L, "Expected linear parsing (<500ms), took " + elapsedMs + "ms");
+  }
+
+  @Test
+  void cleanStoredMarkdownTitlesOnceRewritesOnlyLegacyDerivedTitlesAndPreservesHumanTitles() {
+    var derived =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "c-as1-derived",
+                "**Morning briefing (Dec 30):** Nothing has changed",
+                "**Morning briefing (Dec 30):** Nothing has changed today.",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var humanTyped =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "c-as1-human",
+                "**Pinned** human title",
+                "Some completely different first message",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var mathTitle =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "c-as1-math",
+                null,
+                "2*3 and 4*5 math check",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+
+    var legacyDerived =
+        ThreadTitles.fromFirstMessageLegacy(
+            "**Morning briefing (Dec 30):** Nothing has changed today.");
+    db.execute("UPDATE threads SET title = ?2 WHERE id = ?1", derived.id(), legacyDerived);
+    assertTrue(threads.thread(ada, derived.id()).value().title().contains("**"));
+
+    assertEquals(1, ThreadTitles.cleanStoredMarkdownTitlesOnce(db, NOW));
+    assertEquals(
+        "Morning briefing (Dec 30): Nothing has changed today.",
+        threads.thread(ada, derived.id()).value().title());
+    assertEquals("**Pinned** human title", threads.thread(ada, humanTyped.id()).value().title());
+    assertEquals("2*3 and 4*5 math check", threads.thread(ada, mathTitle.id()).value().title());
+
+    var hits =
+        SearchStore.search(
+                db, streamLog, ada, "briefing", SearchStore.Scope.THREADS, channelId, 10, null)
+            .value();
+    assertEquals(List.of(derived.id()), hits.threads().stream().map(h -> h.id()).toList());
+
+    assertEquals(0, ThreadTitles.cleanStoredMarkdownTitlesOnce(db, NOW.plusSeconds(60)));
   }
 
   @Test

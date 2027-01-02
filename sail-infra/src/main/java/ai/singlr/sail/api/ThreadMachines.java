@@ -38,7 +38,7 @@ public record ThreadMachines(
     Objects.requireNonNull(defaultTemplateWarming, "defaultTemplateWarming");
     Objects.requireNonNull(preTurn, "preTurn");
     if (runningCap < 1) {
-      throw new IllegalArgumentException("A person has at least one computer running.");
+      throw new IllegalArgumentException("A person has at least one sandbox running.");
     }
   }
 

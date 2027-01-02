@@ -61,6 +61,12 @@ public interface ComputerMaker {
   record Unavailable(String words) implements Readiness {}
 
   /**
+   * The requested remote runner is offline or revoked (surfaced as {@code 409} on {@code
+   * runner_id}).
+   */
+  record RunnerUnavailable(String words) implements Readiness {}
+
+  /**
    * Every workspace on the box as one read of Incus says it: whether each runs, those someone is at
    * now ({@link Presence}: a terminal attached, a files connection, a shell or a process of its
    * own, never a session whose window was closed), those kept with what they hold, and the thread

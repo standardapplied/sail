@@ -53,7 +53,7 @@ import Testing
         let read = try await client("skill-versions").send(.skillVersions(skill, in: .company))
         #expect(read.versions.map(\.version) == [2, 1])
         let newest = try #require(read.versions.first)
-        #expect(newest.skillID == skill && newest.createdBy == "ada" && newest.createdByName == "Ada Lovelace" && newest.name == "Release Checklist v2")
+        #expect(newest.skillID == skill && newest.createdBy == "fde_00000000000000000000000000000001" && newest.createdByName == "Ada Lovelace" && newest.name == "Release Checklist v2")
         #expect(newest.createdAt == (try instant("2026-11-11T12:00:00.657Z")) && newest.id == 2)
         #expect(newest.contentSHA256 == "c354b01db2cf1bafcccbe6b8c9d8f28ee73f4166f1ee490821ed7318638d2725")
     }

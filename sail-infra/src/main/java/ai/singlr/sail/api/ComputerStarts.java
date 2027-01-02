@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.runner.RunnerRpc;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -273,19 +274,25 @@ final class ComputerStarts {
       return Optional.of(new ComputerRefusal.NameTooLong());
     }
     return ComputerRefusal.forReadiness(
-        maker.readiness(
-            place.project(),
-            ai.singlr.sail.runner.RunnerRpc.coalesce(requestedRunnerId, owned.runnerId())),
+        maker.readiness(place.project(), RunnerRpc.coalesce(requestedRunnerId, owned.runnerId())),
         place.project(),
         owned.templateCurrent(),
         defaultTemplateWarming.getAsBoolean());
+  }
+
+  boolean isDefaultTemplateWarming() {
+    return defaultTemplateWarming.getAsBoolean();
+  }
+
+  int getRunningCap() {
+    return runningCap;
   }
 
   /**
    * Runs thread {@code threadId}'s make or start, once it is begun: after a begin that found it up
    * already, it finds nothing starting to make ({@link #run}) and only wakes the turn.
    */
-  private void schedule(String threadId) {
+  void schedule(String threadId) {
     executor.execute(() -> run(threadId));
   }
 

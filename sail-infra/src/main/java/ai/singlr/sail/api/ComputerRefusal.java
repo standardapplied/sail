@@ -34,7 +34,7 @@ sealed interface ComputerRefusal {
     return switch (Access.decide(
         owner,
         Action.ENTER_WORKSPACE,
-        place.project().equals(owned.project()) && !shared
+        owned.fromChannel() && place.project().equals(owned.project()) && !shared
             ? Resources.throughChannel(workspace)
             : workspace)) {
       case Decision.Allowed allowed -> Optional.empty();
@@ -60,6 +60,8 @@ sealed interface ComputerRefusal {
                   : new NoTemplate());
       case ComputerMaker.Unavailable unavailable ->
           Optional.of(new Unavailable(unavailable.words()));
+      case ComputerMaker.RunnerUnavailable runnerUnavailable ->
+          Optional.of(new RunnerUnavailable(runnerUnavailable.words()));
     };
   }
 
@@ -135,13 +137,42 @@ sealed interface ComputerRefusal {
     }
   }
 
-  /** The channel's template has no version a computer is cloned from. */
-  record NoTemplate() implements ComputerRefusal {
+  /** The requested remote runner is offline or revoked. */
+  record RunnerUnavailable(String words) implements ComputerRefusal {
     @Override
     public RuntimeException toOwner() {
-      return new ApiException(
+      return ApiException.field(
           ErrorCode.CONFLICT,
-          "This channel's template has no version yet: an admin builds it in Environment.");
+          words,
+          "runner_id",
+          words,
+          "Choose another host or wait for it to come online.",
+          null);
+    }
+
+    @Override
+    public String inThread(String agent, String owner) {
+      return agent
+          + " cannot work in this thread: "
+          + words
+          + " The next message here tries again.";
+    }
+  }
+
+  /** The channel's template has no version a computer is cloned from. */
+  record NoTemplate() implements ComputerRefusal {
+    private static final String MESSAGE =
+        "This channel's template has no version yet: an admin builds it in Environment.";
+
+    @Override
+    public RuntimeException toOwner() {
+      return ApiException.field(
+          ErrorCode.CONFLICT,
+          MESSAGE,
+          "template",
+          MESSAGE,
+          "Build this template first in Templates, or choose a built template.",
+          null);
     }
 
     @Override
@@ -154,11 +185,18 @@ sealed interface ComputerRefusal {
 
   /** The default company template is still building, so computers wait for it. */
   record DefaultTemplateWarming() implements ComputerRefusal {
+    private static final String MESSAGE =
+        "The default environment template is still warming up: try again in a moment.";
+
     @Override
     public RuntimeException toOwner() {
-      return new ApiException(
+      return ApiException.field(
           ErrorCode.CONFLICT,
-          "The default environment template is still warming up: try again in a moment.");
+          MESSAGE,
+          "template",
+          MESSAGE,
+          "Wait a moment for the default template to finish building, or choose another template.",
+          null);
     }
 
     @Override

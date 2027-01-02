@@ -1,0 +1,61 @@
+{
+  "request": {
+    "body": {
+      "computer": {
+        "cpu": 8,
+        "disk": "100GB",
+        "memory": "16GB"
+      },
+      "description": "Updated Java + Postgres engineering environment.",
+      "is_default": true,
+      "name": "Core Backend"
+    },
+    "method": "PUT",
+    "path": "/v1/templates/backend"
+  },
+  "response": {
+    "body": {
+      "agents_found": [
+        "claude-code",
+        "codex",
+        "antigravity"
+      ],
+      "changed": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "by": "fde_00000000000000000000000000000001"
+      },
+      "channels": [],
+      "computer": {
+        "cpu": 8,
+        "disk": "100GB",
+        "memory": "16GB"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "description": "Updated Java + Postgres engineering environment.",
+      "is_default": true,
+      "may": {
+        "change": true,
+        "template": true
+      },
+      "name": "Core Backend",
+      "repositories": [
+        {
+          "path": "backend",
+          "url": "https://github.com/acme/backend.git"
+        }
+      ],
+      "schema_version": 1,
+      "slug": "backend",
+      "tag": "79fe715759b8",
+      "template": {
+        "stale": false,
+        "state": "unavailable"
+      },
+      "updated_at": "2026-11-11T09:00:00.656Z"
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

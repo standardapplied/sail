@@ -157,8 +157,15 @@ public final class ConnectorRouter {
         OAuthCallContext.endUploadValidation();
       }
     }
-    var policy = evaluatePolicy(record.summary().toolPolicies(), toolName, effect);
+    var policy =
+        evaluatePolicy(
+            record.summary().provider(), record.summary().toolPolicies(), toolName, effect);
     if (isAlwaysGated(provider, record.summary(), toolName) && policy != ToolPolicy.DENY) {
+      policy = ToolPolicy.ASK_INBOX;
+    }
+    if (policy == ToolPolicy.AUTO
+        && record.summary().provider() == ConnectorProviderKind.CUSTOM_MCP
+        && !CustomMcpToolGuard.verifyLive(store, provider, record, toolName)) {
       policy = ToolPolicy.ASK_INBOX;
     }
     if (askAll && policy == ToolPolicy.AUTO) {
@@ -293,8 +300,11 @@ public final class ConnectorRouter {
     return matches.getFirst();
   }
 
-  private static ToolPolicy evaluatePolicy(
-      Map<String, ToolPolicy> policies, String toolName, ToolEffect effect) {
+  static ToolPolicy evaluatePolicy(
+      ConnectorProviderKind provider,
+      Map<String, ToolPolicy> policies,
+      String toolName,
+      ToolEffect effect) {
     if (policies != null && !policies.isEmpty()) {
       var effectQualified = toolName + ":" + effect.wire();
       if (policies.containsKey(effectQualified)) {
@@ -303,6 +313,9 @@ public final class ConnectorRouter {
       if (hasMatchingPolicy(policies, toolName)) {
         return McpPolicyEvaluator.evaluate(policies, toolName);
       }
+    }
+    if (provider == ConnectorProviderKind.CUSTOM_MCP) {
+      return ToolPolicy.ASK_INBOX;
     }
     return effect == ToolEffect.READ ? ToolPolicy.AUTO : ToolPolicy.ASK_INBOX;
   }

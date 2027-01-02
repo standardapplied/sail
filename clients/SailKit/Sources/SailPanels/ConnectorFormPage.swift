@@ -152,7 +152,7 @@ public struct ConnectorPageModel: Equatable, Sendable {
         guard now != .known(policy) else { return nil }
         let change = ConnectorChange(toolPolicies: asked.picked(policy, in: latest.toolPolicies), expectedUpdatedAt: latest.updatedAt)
         guard now != shown.policy(on: drawn) else { return .send(change) }
-        return .asks(ConnectorWords.changedBy(latest.updatedBy, mine: me.wrote(latest.updatedBy)), change)
+        return .asks(ConnectorWords.changedBy(latest.updatedByName ?? latest.updatedBy, mine: me.wrote(latest.updatedBy)), change)
     }
 }
 

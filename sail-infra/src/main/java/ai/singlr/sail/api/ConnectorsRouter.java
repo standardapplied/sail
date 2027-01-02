@@ -233,7 +233,7 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
     var provider = ConnectorsViews.parseProviderParam(params.get("provider"));
     var saved =
         oauthApps.upsertPositioned(
-            Actor.current().handle(),
+            MessagingEndpoints.personId(fdes),
             provider,
             ConnectorsViews.parseUpsertOAuthApp(JsonBody.readMap(exchange)));
     return MessagingViews.at(ConnectorsViews.oauthAppResponse(200, saved.value()), saved.seq());
@@ -274,9 +274,11 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
   }
 
   private ApiResponse createConnector(HttpExchange exchange, boolean personal) throws IOException {
-    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
-    var spec = ConnectorsViews.parseCreate(JsonBody.readMap(exchange), personal, personId);
-    var created = connectors.createPositioned(Actor.current().handle(), spec);
+    var actorPersonId = MessagingEndpoints.personId(fdes);
+    var spec =
+        ConnectorsViews.parseCreate(
+            JsonBody.readMap(exchange), personal, personal ? actorPersonId : null);
+    var created = connectors.createPositioned(actorPersonId, spec);
     return MessagingViews.at(
         ConnectorsViews.connectorResponse(201, created.value()), created.seq());
   }
@@ -288,7 +290,7 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
     var expectedUpdatedAt = Preconditions.optionalExpectedUpdatedAt(body, exchange);
     var updated =
         connectors.updatePositioned(
-            Actor.current().handle(),
+            personId,
             params.get("id"),
             personal,
             personId,

@@ -13,7 +13,6 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.PreconditionConflictException;
 import ai.singlr.sail.store.Sqlite;
-import ai.singlr.sail.store.StreamLog;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -115,7 +114,6 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
                 "/v1/me/skills/{id}/versions/{version}:rollback",
                 Gate.MEMBERSHIP_WRITES,
                 (ex, p) -> skillEndpoints.rollback(ex, p, true)),
-            new Route<>("GET", "/v1/integrations", Gate.MEMBERSHIP, this::listIntegrations),
             new Route<>("GET", CHANNEL + "/skills", Gate.MEMBERSHIP, this::channelSkills),
             new Route<>(
                 "PUT",
@@ -181,12 +179,6 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
     } catch (MessagingConflictException e) {
       throw ApiException.conflict(e);
     }
-  }
-
-  private ApiResponse listIntegrations(HttpExchange exchange, Map<String, String> params) {
-    MessagingEndpoints.personId(fdes);
-    return MessagingViews.at(
-        CapabilitiesViews.emptyIntegrationsResponse(), db.read(() -> StreamLog.position(db)));
   }
 
   private ApiResponse channelSkills(HttpExchange exchange, Map<String, String> params) {

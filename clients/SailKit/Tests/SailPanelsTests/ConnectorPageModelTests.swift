@@ -86,13 +86,13 @@ private let member = AgentsStanding(admin: false, writes: true)
         let bare = page(try tested([:]))
         #expect(bare.tools.map(\.title) == ["list_issues", "create_issue"] && bare.othersSaid == ConnectorWords.othersAsk)
         #expect(bare.tools.map(\.detail) == ["Search issues in Linear", "Create a Linear issue"])
-        #expect(bare.tools.map(\.policy) == [.auto, .askInbox])
+        #expect(bare.tools.map(\.policy) == [.askInbox, .askInbox])
         let starred = page(try tested(["*": "deny", "create_*": "auto"]))
         #expect(starred.tools.map(\.id) == ["list_issues", "create_issue", "*", "create_*"] && starred.othersSaid == nil)
         #expect(starred.tools.prefix(2).map(\.policy) == [.deny, .auto], "the longest prefix takes a tool")
         let connector = try tested(["create_issue": "deny"])
-        let picked = page(connector).pick("list_issues", to: .askInbox, writing: false, fresh: nil)
-        let policies: [String: Open<ToolPolicy>] = ["create_issue": .known(.deny), "list_issues": .known(.askInbox)]
+        let picked = page(connector).pick("list_issues", to: .auto, writing: false, fresh: nil)
+        let policies: [String: Open<ToolPolicy>] = ["create_issue": .known(.deny), "list_issues": .known(.auto)]
         #expect(picked == .send(ConnectorChange(toolPolicies: policies, expectedUpdatedAt: connector.updatedAt)))
     }
 
@@ -147,10 +147,10 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(defaulted.tools.map(\.policy) == [.deny, .deny, .deny] && defaulted.tools.last?.title == ConnectorWords.everyOtherTool && defaulted.othersSaid == nil)
     }
 
-    /// A policy the server keeps for a tool's reads or writes alone goes before the tool's own name: the row says it, and a pick
-    /// takes its place, so what is picked is what the server does.
-    @Test func aPolicyOfAToolsReadsIsWhatItsRowSaysAndAPickTakesItsPlace() throws {
-        let connector = try tested(["list_issues:read": "deny", "list_issues": "auto"])
+    /// A policy the server keeps for a custom MCP tool's writes goes before the tool's own name: the row says it, and a pick takes
+    /// its place, so what is picked is what the server does.
+    @Test func aPolicyOfACustomMcpToolsWritesIsWhatItsRowSaysAndAPickTakesItsPlace() throws {
+        let connector = try tested(["list_issues:write": "deny", "list_issues": "auto"])
         let page = page(connector)
         #expect(page.tools.map(\.id) == ["list_issues", "create_issue"] && page.tools.first?.policy == .deny)
         let picked = page.pick("list_issues", to: .askInbox, writing: false, fresh: nil)
@@ -165,7 +165,7 @@ private let member = AgentsStanding(admin: false, writes: true)
         #expect(page.pick("gmail.search", to: .deny, writing: false, fresh: drawn) == .send(ConnectorChange(toolPolicies: ["gmail.*": .known(.auto), "gmail.search": .known(.deny)], expectedUpdatedAt: drawn.updatedAt)))
         let fresh = try google(["gmail.*": "deny"])
         let change = ConnectorChange(toolPolicies: ["gmail.*": .known(.deny), "gmail.search": .known(.auto)], expectedUpdatedAt: fresh.updatedAt)
-        #expect(page.pick("gmail.search", to: .auto, writing: false, fresh: fresh) == .asks("ada changed this connector.", change))
+        #expect(page.pick("gmail.search", to: .auto, writing: false, fresh: fresh) == .asks("Ada Lovelace changed this connector.", change))
         #expect(page.pick("gmail.search", to: .deny, writing: false, fresh: fresh) == nil, "theirs is what was picked")
     }
 
@@ -200,6 +200,7 @@ private let member = AgentsStanding(admin: false, writes: true)
             body["tool_policies"] = ["gmail.read": "deny", "gmail.send": "deny"]
             body["updated_at"] = "2026-11-11T13:00:00.000Z"
             body["updated_by"] = "bob"
+            body["updated_by_name"] = nil
         }
         let other = page.pick("gmail.draft", to: .deny, writing: false, fresh: fresh)
         #expect(other == .send(ConnectorChange(toolPolicies: ["gmail.read": .known(.deny), "gmail.send": .known(.deny), "gmail.draft": .known(.deny)], expectedUpdatedAt: fresh.updatedAt)), "their tightening is kept")

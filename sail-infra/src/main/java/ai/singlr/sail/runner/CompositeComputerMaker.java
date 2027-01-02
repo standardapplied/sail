@@ -75,11 +75,11 @@ public final class CompositeComputerMaker implements ComputerMaker {
       }
       var target = runners.findById(runnerId);
       if (target.isEmpty()) {
-        return new Unavailable("Assigned runner has been revoked.");
+        return new RunnerUnavailable("Assigned runner has been revoked.");
       }
       var runner = target.get();
       if (!registry.isOnline(runner.id())) {
-        return new Unavailable("Runner '" + runner.name() + "' is offline.");
+        return new RunnerUnavailable("Runner '" + runner.name() + "' is offline.");
       }
       return runner.isPersonalMac() ? new Ready("local") : new Ready("remote");
     }

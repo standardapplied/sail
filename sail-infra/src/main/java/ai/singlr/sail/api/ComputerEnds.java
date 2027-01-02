@@ -74,6 +74,19 @@ final class ComputerEnds {
   }
 
   /**
+   * {@code PUT /v1/threads/{t}/computer/keep-alive} by {@code personId}, the bound actor: flips
+   * whether idle eviction leaves this thread's sandbox running or stops it.
+   */
+  Positioned<Map<String, Object>> setKeepAlive(
+      String personId, String threadId, boolean keepAlive) {
+    var updated = store.setKeepAlive(personId, threadId, keepAlive);
+    return new Positioned<>(
+        MessagingObjects.ownComputerObject(
+            updated.value().computer(), updated.value().reason(), updated.value().ended()),
+        updated.seq());
+  }
+
+  /**
    * {@code POST /v1/threads/{t}/computer:stop} by {@code personId}, the bound actor: their thread's
    * running computer stopped off the request ({@code begun}), or as it is when stopped already.
    */

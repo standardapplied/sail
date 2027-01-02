@@ -55,7 +55,8 @@ private func served(_ name: String) throws -> SailClient {
         let apps = try await served("connector-oauth-apps").send(.oauthApps)
         #expect(apps.oauthApps == [OAuthApp(
             provider: .known(.googleWorkspace), clientID: "sail-google-client-id", hasClientSecret: true, redirectBaseURL: "https://sail.example.com",
-            updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z"), updatedBy: "ada"
+            updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z"),
+            updatedBy: "fde_00000000000000000000000000000001", updatedByName: "Ada Lovelace"
         )])
         #expect(try await served("connector-oauth-apps-empty").send(.oauthApps).oauthApps.isEmpty)
     }

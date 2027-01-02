@@ -844,6 +844,117 @@ class SliceBNamedTemplatesTest {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void aq1Aq3Aq6StandaloneProgressTemplateNamedRefusalsAndHiddenChannelsCount() throws Exception {
+    var clock = Clock.fixed(AT, ZoneOffset.UTC);
+    var box = new FakeTemplates(clock);
+    var envs = new AtomicReference<Environments>();
+    try (var fixture =
+        MessagingServerFixture.start(
+            clock,
+            TurnWireGoldens.door(),
+            stores -> {
+              envs.set(
+                  new Environments(
+                      stores,
+                      new EnvironmentTemplates(box.reader()),
+                      new EnvironmentSizes(def -> List.of()),
+                      box,
+                      Runnable::run,
+                      woken -> {}));
+              return envs.get();
+            })) {
+      var ada = fixture.addPerson("ada", "Ada", "admin");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var secretCh = createChannel(fixture, ada, "ch-secret", "secret-ops");
+
+      var created =
+          fixture.send(
+              "POST",
+              "/v1/templates",
+              ada.token(),
+              Map.of(
+                  "slug",
+                  "standalone-box",
+                  "name",
+                  "Standalone Box",
+                  "repositories",
+                  List.of(Map.of("url", "https://example.com/standalone.git", "path", "repo")),
+                  "computer",
+                  Map.of("cpu", 2, "memory", "4GB", "disk", "20GB")));
+      assertEquals(201, created.statusCode(), created.body());
+      var standaloneDef =
+          new ProjectStore(fixture.db()).findByName("standalone-box").orElseThrow().definition();
+      box.hold(standaloneDef, null);
+      envs.get().pass();
+
+      var seqBeforeBuild = fixture.stores().streamLog().position();
+      var buildRes = fixture.send("POST", "/v1/templates/standalone-box:build", ada.token(), null);
+      assertEquals(202, buildRes.statusCode(), buildRes.body());
+      envs.get().pass();
+      var progressEvents =
+          fixture
+              .db()
+              .query(
+                  "SELECT payload FROM stream_events WHERE seq > ?1"
+                      + " AND type = 'foundations.changed'",
+                  row -> row.text(0),
+                  seqBeforeBuild)
+              .stream()
+              .map(YamlUtil::parseMap)
+              .map(m -> (Map<String, Object>) m.get("object"))
+              .filter(o -> "template".equals(o.get("kind")) && "standalone-box".equals(o.get("id")))
+              .count();
+      assertTrue(progressEvents >= 1, "AQ1: standalone template build emits foundations.changed");
+
+      var stalePut =
+          fixture.send(
+              "PUT",
+              "/v1/templates/standalone-box",
+              ada.token(),
+              Map.of("computer", Map.of("cpu", 4, "memory", "8GB", "disk", "40GB")),
+              "\"stale-etag\"");
+      assertEquals(412, stalePut.statusCode(), stalePut.body());
+      var staleMsg =
+          ((Map<String, Object>) YamlUtil.parseMap(stalePut.body()).get("error"))
+              .get("message")
+              .toString();
+      assertTrue(staleMsg.contains("standalone-box"), staleMsg);
+      assertFalse(staleMsg.toLowerCase().contains("this channel"), staleMsg);
+
+      assertEquals(
+          200,
+          fixture
+              .send(
+                  "PUT",
+                  "/v1/channels/" + secretCh + "/template",
+                  ada.token(),
+                  Map.of("template", "standalone-box"))
+              .statusCode());
+      var bobDetail =
+          YamlUtil.parseMap(
+              fixture.send("GET", "/v1/templates/standalone-box", bob.token(), null).body());
+      assertEquals(List.of(), bobDetail.get("channels"));
+      assertEquals(1, ((Number) bobDetail.get("other_channels_count")).intValue());
+
+      var adaDetail =
+          YamlUtil.parseMap(
+              fixture.send("GET", "/v1/templates/standalone-box", ada.token(), null).body());
+      assertEquals(1, ((List<?>) adaDetail.get("channels")).size());
+      assertFalse(adaDetail.containsKey("other_channels_count"));
+
+      var bobDelete = fixture.send("DELETE", "/v1/templates/standalone-box", bob.token(), null);
+      assertEquals(409, bobDelete.statusCode(), bobDelete.body());
+      var bobDeleteMsg =
+          ((Map<String, Object>) YamlUtil.parseMap(bobDelete.body()).get("error"))
+              .get("message")
+              .toString();
+      assertTrue(bobDeleteMsg.contains("1 channel you are not a member of"), bobDeleteMsg);
+      assertFalse(bobDeleteMsg.contains("secret-ops"), bobDeleteMsg);
+    }
+  }
+
   private static String createChannel(
       MessagingServerFixture fixture,
       MessagingServerFixture.Caller caller,

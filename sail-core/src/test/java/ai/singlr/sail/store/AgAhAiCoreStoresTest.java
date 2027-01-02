@@ -284,16 +284,20 @@ class AgAhAiCoreStoresTest {
 
     connectors.markNeedsReauth(company.id());
     var needsReauth = connectors.findVisiblePositioned(company.id(), false, "fde_ada").value();
-    assertTrue(
-        needsReauth.updatedAt().isAfter(company.updatedAt()),
-        "same-ms markNeedsReauth must advance updated_at monotonically");
-    assertEquals(needsReauth.updatedAt(), needsReauth.reauthSince());
+    assertEquals(
+        company.updatedAt(),
+        needsReauth.updatedAt(),
+        "background markNeedsReauth must not bump updated_at or break open edit forms (AP3)");
+    assertEquals(company.updatedBy(), needsReauth.updatedBy());
+    assertEquals("Ada Lovelace", needsReauth.updatedByName());
+    assertEquals(T0, needsReauth.reauthSince());
 
     assertTrue(connectors.updateRefreshedCredentials(company.id(), Map.of("token", "recovered")));
     var recovered = connectors.findVisiblePositioned(company.id(), false, "fde_ada").value();
-    assertTrue(
-        recovered.updatedAt().isAfter(needsReauth.updatedAt()),
-        "same-ms needs_reauth recovery must advance updated_at monotonically");
+    assertEquals(
+        company.updatedAt(),
+        recovered.updatedAt(),
+        "background needs_reauth recovery must not bump updated_at (AP3)");
     assertNull(recovered.reauthSince());
 
     var disabled =

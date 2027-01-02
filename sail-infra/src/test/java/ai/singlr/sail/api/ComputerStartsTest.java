@@ -206,7 +206,7 @@ class ComputerStartsTest {
     }
     assertRefused(
         409,
-        "You have 4 computers running, in \u201cT th-cap-0\u201d, \u201cT th-cap-1\u201d, \u201cT"
+        "You have 4 sandboxes running, in \u201cT th-cap-0\u201d, \u201cT th-cap-1\u201d, \u201cT"
             + " th-cap-2\u201d and \u201cT th-cap-3\u201d. Stop one in its thread first.",
         start(thread, "sam"),
         "rule 13 as V8 rule 16 has it: their own threads named by title, and where to stop one");
@@ -898,7 +898,7 @@ class ComputerStartsTest {
         () -> none.computers().start(bench.samId, "00000000-0000-7000-8000-00000000dead"));
     var refused =
         assertThrows(ApiException.class, () -> none.computers().start(bench.samId, thread));
-    assertEquals("This server makes no computers.", refused.getMessage());
+    assertEquals("This server makes no sandboxes.", refused.getMessage());
   }
 
   /** Each refusal's words to the thread name the agent and never what only the owner is told. */
@@ -917,7 +917,7 @@ class ComputerStartsTest {
                 + " next message here tries again.",
             "Claude Code cannot work in this thread yet: this channel's template has no version,"
                 + " and an admin builds it in Environment. The next message here tries again.",
-            "Claude Code cannot work in this thread yet: Sam has 1 computer running. It starts once"
+            "Claude Code cannot work in this thread yet: Sam has 1 sandbox running. It starts once"
                 + " one of them stops.",
             "Claude Code cannot work in this thread: another thread's computer is named t-1."),
         refusals().stream().map(refusal -> refusal.inThread(agent, "Sam")).toList());

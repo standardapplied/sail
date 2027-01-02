@@ -184,6 +184,7 @@ public final class TemplateEdits {
    * (optionally originated from {@code channelId}), inside the caller's transaction.
    */
   boolean ask(String project, String channelId, String personId, Ask ask, Instant now) {
+    var namedTemplate = channelId == null;
     var held = find(project);
     return switch (ask) {
       case Ask.Open open -> {
@@ -198,12 +199,15 @@ public final class TemplateEdits {
           yield true;
         }
         if (!held.get().by(personId)) {
-          throw new MessagingConflictException(SOMEONE_ELSE);
+          throw new MessagingConflictException(
+              namedTemplate
+                  ? "Someone else is editing template '" + project + "': take it over to edit it."
+                  : SOMEONE_ELSE);
         }
         yield false;
       }
       case Ask.Save save -> {
-        requireOpenBy(held, personId);
+        requireOpenBy(held, personId, project, namedTemplate);
         db.execute(
             "UPDATE template_edits SET phase = 'saving', note = ?2 WHERE project = ?1",
             project,
@@ -211,19 +215,26 @@ public final class TemplateEdits {
         yield true;
       }
       case Ask.Discard discard -> {
-        requireOpenBy(held, personId);
+        requireOpenBy(held, personId, project, namedTemplate);
         db.execute("UPDATE template_edits SET phase = 'discarding' WHERE project = ?1", project);
         yield true;
       }
       case Ask.TakeOver takeOver -> {
-        var edit = held.orElseThrow(() -> new MessagingConflictException(NONE_OPEN));
+        var edit =
+            held.orElseThrow(
+                () -> new MessagingConflictException(noneOpenMessage(project, namedTemplate)));
         if (edit.by(personId)) {
           throw new MessagingConflictException(YOURS_ALREADY);
         }
         if (!takeOver
             .from()
             .equals(Objects.requireNonNullElse(edit.editor(), EnvironmentObjects.SAIL))) {
-          throw new MessagingConflictException(CHANGED_HANDS);
+          throw new MessagingConflictException(
+              namedTemplate
+                  ? "This edit changed hands since you read it: read template '"
+                      + project
+                      + "' again."
+                  : CHANGED_HANDS);
         }
         requireIdle(edit);
         db.execute(
@@ -246,7 +257,18 @@ public final class TemplateEdits {
    * idle. Refused in words otherwise, to another admin no differently.
    */
   public Edit typedBy(String project, String personId) {
-    var edit = find(project).orElseThrow(() -> new MessagingConflictException(NO_TERMINAL));
+    return typedBy(project, personId, false);
+  }
+
+  public Edit typedBy(String project, String personId, boolean namedTemplate) {
+    var edit =
+        find(project)
+            .orElseThrow(
+                () ->
+                    new MessagingConflictException(
+                        namedTemplate
+                            ? "Template '" + project + "' has no edit open: Edit opens one."
+                            : NO_TERMINAL));
     if (!edit.by(personId)) {
       throw new MessagingRefusedException(NOT_THE_TYPIST);
     }
@@ -458,8 +480,15 @@ public final class TemplateEdits {
         });
   }
 
-  private static void requireOpenBy(Optional<Edit> held, String personId) {
-    var edit = held.orElseThrow(() -> new MessagingConflictException(NONE_OPEN));
+  private static String noneOpenMessage(String project, boolean namedTemplate) {
+    return namedTemplate ? "Template '" + project + "' has no edit open." : NONE_OPEN;
+  }
+
+  private static void requireOpenBy(
+      Optional<Edit> held, String personId, String project, boolean namedTemplate) {
+    var edit =
+        held.orElseThrow(
+            () -> new MessagingConflictException(noneOpenMessage(project, namedTemplate)));
     if (!edit.by(personId)) {
       throw new MessagingRefusedException(NOT_THE_EDITOR);
     }

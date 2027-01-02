@@ -12,8 +12,30 @@ package ai.singlr.sail.store;
  */
 public final class MessagingNotFoundException extends RuntimeException {
 
+  private final String field;
+  private final String remedy;
+
   private MessagingNotFoundException(String message) {
+    this(message, null, null);
+  }
+
+  private MessagingNotFoundException(String message, String field, String remedy) {
     super(message);
+    this.field = field;
+    this.remedy = remedy;
+  }
+
+  public String getField() {
+    return field;
+  }
+
+  public String getRemedy() {
+    return remedy;
+  }
+
+  /** Returns a copy of this not-found refusal addressed to {@code field} with {@code remedy}. */
+  public MessagingNotFoundException withField(String field, String remedy) {
+    return new MessagingNotFoundException(getMessage(), field, remedy);
   }
 
   public static MessagingNotFoundException channel() {

@@ -18,7 +18,6 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
-import ai.singlr.sail.store.ThreadCreation;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
@@ -73,11 +72,11 @@ final class MessagingEndpoints {
     try {
       return endpoint.run(personId, exchange, params);
     } catch (MessagingNotFoundException e) {
-      throw new ApiException(ErrorCode.NOT_FOUND, e.getMessage());
+      throw ApiException.notFound(e);
     } catch (MessagingRefusedException e) {
       throw new ApiException(ErrorCode.FORBIDDEN, e.getMessage());
     } catch (MessagingConflictException e) {
-      throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
+      throw ApiException.conflict(e);
     } catch (MessagingMentionException e) {
       throw ApiException.field(
           ErrorCode.INVALID_REQUEST, e.getMessage(), "mentions", e.why().wire(), e);
@@ -199,34 +198,8 @@ final class MessagingEndpoints {
   ApiResponse createThread(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createThread(JsonBody.readMap(exchange));
-    turns.computers().requireUsableRunner(personId, body.runnerId());
-    var started =
-        channels.flagged(
-            personId,
-            () ->
-                ThreadCreation.createThread(
-                    threads,
-                    personId,
-                    params.get("channel"),
-                    body.clientId(),
-                    body.title(),
-                    body.text(),
-                    body.visibility(),
-                    body.mentions(),
-                    body.agent(),
-                    body.crossChannelScope(),
-                    body.refs(),
-                    body.template()),
-            made -> made.value().id());
-    var result = started.answer();
-    turns
-        .computers()
-        .startRequestedIfCreated(
-            personId, result.value().id(), body.runnerId(), body.keepAlive(), result.created());
-    if (!result.value().agents().isEmpty()) {
-      turns.posted(result.value().id(), personId, false);
-    }
-    return MessagingViews.thread(started);
+    return MessagingViews.thread(
+        ThreadSandboxStart.createThread(stores, turns, personId, params.get("channel"), body));
   }
 
   ApiResponse addParticipant(String personId, HttpExchange exchange, Map<String, String> params)

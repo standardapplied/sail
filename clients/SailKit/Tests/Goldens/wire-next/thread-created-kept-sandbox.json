@@ -1,0 +1,54 @@
+{
+  "request": {
+    "body": {
+      "agent": "none",
+      "client_id": "kept-box-1",
+      "keep_alive": true,
+      "runner_id": "local",
+      "template": "acme",
+      "text": "Pinned billing workspace",
+      "title": "Billing sandbox",
+      "visibility": "restricted"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000234/threads"
+  },
+  "response": {
+    "body": {
+      "activity": 8,
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000234",
+        "unread": false
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000234",
+      "client_id": "kept-box-1",
+      "computer": {
+        "keep_alive": true,
+        "kind": "workspace",
+        "since": "2026-11-27T09:00:00.000Z",
+        "state": "starting"
+      },
+      "created_at": "2026-11-27T09:00:00.000Z",
+      "direct": "owner",
+      "id": "00000000-0000-7000-8000-000000000235",
+      "last": {
+        "at": "2026-11-27T09:00:00.000Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 1,
+        "text": "Pinned billing workspace"
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "Billing sandbox",
+      "visibility": "restricted"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 201
+  }
+}

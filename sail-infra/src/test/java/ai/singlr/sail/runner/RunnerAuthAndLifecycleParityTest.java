@@ -229,7 +229,7 @@ class RunnerAuthAndLifecycleParityTest {
     var composite = new CompositeComputerMaker(local, runners, registry);
     var seen = composite.seen();
     assertTrue(seen.unreachableRunners().contains(runnerId));
-    assertInstanceOf(ComputerMaker.Unavailable.class, composite.readiness("acme", runnerId));
+    assertInstanceOf(ComputerMaker.RunnerUnavailable.class, composite.readiness("acme", runnerId));
 
     runners.revoke(runnerId);
     var place = new ComputerMaker.Place("acme", "ws-1");

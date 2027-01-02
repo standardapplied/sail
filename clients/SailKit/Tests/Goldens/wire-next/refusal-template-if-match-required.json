@@ -1,0 +1,24 @@
+{
+  "request": {
+    "body": {
+      "computer": {
+        "cpu": 8,
+        "disk": "100GB",
+        "memory": "16GB"
+      }
+    },
+    "method": "PUT",
+    "path": "/v1/templates/backend"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "If-Match is required when changing repositories or computer."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

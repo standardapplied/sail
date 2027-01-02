@@ -18,18 +18,20 @@
               "parameters": {
                 "query": "string — Search text"
               },
-              "read_only": true
+              "read_only": true,
+              "schema_sha256": "7aaf73e5419041be8437279af039dee280babc4b58965cd96ba7c648559aed9f"
             },
             {
               "description": "Create a Linear issue",
               "name": "create_issue",
-              "read_only": false
+              "read_only": false,
+              "schema_sha256": "3802e18355d57a96fabd44171a5cac00b94ef318cf2d08198b0b6e290dc4389d"
             }
           ],
           "url": "https://mcp.linear.app/mcp"
         },
         "created_at": "2026-11-12T10:00:00.000Z",
-        "created_by": "ada",
+        "created_by": "fde_00000000000000000000000000000001",
         "credential_keys": [
           "token"
         ],
@@ -43,7 +45,8 @@
         "status": "connected",
         "tool_policies": {},
         "updated_at": "2026-11-12T10:00:00.000Z",
-        "updated_by": "ada"
+        "updated_by": "fde_00000000000000000000000000000001",
+        "updated_by_name": "Ada Lovelace"
       },
       "ok": true,
       "schema_version": 1,

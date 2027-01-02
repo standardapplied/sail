@@ -46,7 +46,7 @@ class ThreadMachinesTest {
         assertEquals(Optional.empty(), machines.people().apply("fde_nobody"));
         assertEquals(ComputerRules.RUNNING_CAP, machines.runningCap(), "no computers block");
         assertEquals(
-            "A person has at least one computer running.",
+            "A person has at least one sandbox running.",
             assertThrows(
                     IllegalArgumentException.class,
                     () -> new ThreadMachines(machines.maker(), machines.people(), 0, () -> false))

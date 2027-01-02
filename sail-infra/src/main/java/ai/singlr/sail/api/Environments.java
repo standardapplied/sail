@@ -39,7 +39,8 @@ public final class Environments {
     this.store = stores.environments();
     this.verbs = new EnvironmentTemplate(store, stores.clock());
     var templateStore = new TemplateStore(stores.db(), stores.streamLog(), stores.clock());
-    this.engine = new EnvironmentEngine(store, templateStore, templates, sizes, executor, wake);
+    this.engine =
+        new EnvironmentEngine(stores.db(), store, templateStore, templates, sizes, executor, wake);
     this.engine.attach(
         new TemplateJobs(
             this,

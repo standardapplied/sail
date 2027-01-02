@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.DefaultCompanyTemplate;
 import ai.singlr.sail.store.EnvironmentStore;
+import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TemplateStore;
 import java.util.List;
 import java.util.Objects;
@@ -25,6 +26,7 @@ final class EnvironmentEngine {
 
   private final EnvironmentStore store;
   private final TemplateStore templateStore;
+  private final StandaloneTemplateProgress standalone;
   private final EnvironmentTemplates templates;
   private final EnvironmentSizes sizes;
   private final Executor executor;
@@ -35,6 +37,7 @@ final class EnvironmentEngine {
   private TemplateJobs jobs;
 
   EnvironmentEngine(
+      Sqlite db,
       EnvironmentStore store,
       TemplateStore templateStore,
       EnvironmentTemplates templates,
@@ -43,6 +46,7 @@ final class EnvironmentEngine {
       Consumer<String> wake) {
     this.store = Objects.requireNonNull(store, "store");
     this.templateStore = Objects.requireNonNull(templateStore, "templateStore");
+    this.standalone = new StandaloneTemplateProgress(db, templateStore);
     this.templates = Objects.requireNonNull(templates, "templates");
     this.sizes = Objects.requireNonNull(sizes, "sizes");
     this.executor = Objects.requireNonNull(executor, "executor");
@@ -179,10 +183,7 @@ final class EnvironmentEngine {
       var slug = definition.name();
       try {
         reconciled(slug);
-        var unread = templates.answeredUnread(slug);
-        for (var channelId : store.channelsOf(slug)) {
-          store.retell(channelId, facts(), unread, false);
-        }
+        tellChannelsOrStandalone(slug, templates.answeredUnread(slug));
         syncTemplateCurrent(slug, defaultSlug);
       } catch (RuntimeException failed) {
         ApiLog.unexpected("telling the Environment of " + slug, failed);
@@ -204,9 +205,7 @@ final class EnvironmentEngine {
           var failed = definition.map(sizes::apply).orElse(List.of());
           definition.ifPresent(read -> templates.read(List.of(read)));
           sizes.done(project, failed);
-          for (var channelId : store.channelsOf(project)) {
-            store.retell(channelId, facts(), false, false);
-          }
+          tellChannelsOrStandalone(project, false);
           syncTemplateCurrent(
               project,
               DefaultCompanyTemplate.currentProject(store).orElse(DefaultCompanyTemplate.PROJECT));
@@ -254,12 +253,21 @@ final class EnvironmentEngine {
 
   private void tellProject(String project) {
     reconciled(project);
-    var unread = templates.answeredUnread(project);
-    for (var channelId : store.channelsOf(project)) {
-      store.retell(channelId, facts(), unread, false);
-    }
+    tellChannelsOrStandalone(project, templates.answeredUnread(project));
     var defaultSlug =
         DefaultCompanyTemplate.currentProject(store).orElse(DefaultCompanyTemplate.PROJECT);
     syncTemplateCurrent(project, defaultSlug);
+  }
+
+  private void tellChannelsOrStandalone(String project, boolean unread) {
+    var channels = store.channelsOf(project);
+    if (channels.isEmpty()) {
+      standalone.tell(project, facts(), unread);
+    } else {
+      standalone.clear(project);
+      for (var channelId : channels) {
+        store.retell(channelId, facts(), unread, false);
+      }
+    }
   }
 }

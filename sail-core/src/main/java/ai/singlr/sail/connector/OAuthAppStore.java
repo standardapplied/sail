@@ -33,8 +33,13 @@ public final class OAuthAppStore {
 
   private static final String COLS =
       """
-      provider, client_id, client_secret_enc, tenant_id, redirect_base_url,
-      updated_by, updated_at""";
+      a.provider, a.client_id, a.client_secret_enc, a.tenant_id, a.redirect_base_url,
+      a.updated_by, a.updated_at,
+      COALESCE(
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.id = a.updated_by),
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.handle = a.updated_by))""";
 
   private final Sqlite db;
   private final IntegrationSecrets secrets;
@@ -53,7 +58,7 @@ public final class OAuthAppStore {
           var pos = StreamLog.position(db);
           var list =
               db.query(
-                  "SELECT " + COLS + " FROM connector_oauth_apps ORDER BY provider ASC",
+                  "SELECT " + COLS + " FROM connector_oauth_apps a ORDER BY a.provider ASC",
                   this::mapSummary);
           return new Positioned<>(list, pos);
         });
@@ -65,7 +70,7 @@ public final class OAuthAppStore {
     return db.read(
         () ->
             db.queryOne(
-                "SELECT " + COLS + " FROM connector_oauth_apps WHERE provider = ?1",
+                "SELECT " + COLS + " FROM connector_oauth_apps a WHERE a.provider = ?1",
                 this::mapConfig,
                 provider.wire()));
   }
@@ -133,7 +138,7 @@ public final class OAuthAppStore {
               db, StreamLog.Audience.company(), "connector_oauth_app", provider.wire(), now);
           var saved =
               db.queryOne(
-                      "SELECT " + COLS + " FROM connector_oauth_apps WHERE provider = ?1",
+                      "SELECT " + COLS + " FROM connector_oauth_apps a WHERE a.provider = ?1",
                       this::mapSummary,
                       provider.wire())
                   .orElseThrow();
@@ -179,6 +184,7 @@ public final class OAuthAppStore {
         row.text(3),
         row.text(4),
         row.text(5),
+        row.text(7),
         row.instant(6));
   }
 

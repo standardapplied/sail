@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1058;
+  public static final int CURRENT_VERSION = 1059;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2362,7 +2362,37 @@ public final class SchemaManager {
                   "ALTER TABLE routine_triggers ADD COLUMN client_id TEXT",
                   "CREATE UNIQUE INDEX IF NOT EXISTS idx_routine_triggers_client"
                       + " ON routine_triggers(routine_id, client_id)"
-                      + " WHERE client_id IS NOT NULL")));
+                      + " WHERE client_id IS NOT NULL")),
+          new Migration(
+              1059,
+              List.of(
+                  "ALTER TABLE threads ADD COLUMN initial_agent TEXT",
+                  "DROP INDEX IF EXISTS idx_thread_computers_present",
+                  "CREATE INDEX idx_thread_computers_present"
+                      + " ON thread_computers(state, thread_id)"
+                      + " WHERE state IN ('starting', 'running', 'stopped', 'failed')",
+                  "UPDATE connectors SET created_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = connectors.created_by),"
+                      + " created_by) WHERE substr(created_by, 1, 4) != 'fde_'",
+                  "UPDATE connectors SET updated_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = connectors.updated_by),"
+                      + " updated_by) WHERE substr(updated_by, 1, 4) != 'fde_'",
+                  "UPDATE connector_oauth_apps SET updated_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle ="
+                      + " connector_oauth_apps.updated_by), updated_by)"
+                      + " WHERE substr(updated_by, 1, 4) != 'fde_'",
+                  "UPDATE skills SET created_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = skills.created_by),"
+                      + " created_by) WHERE substr(created_by, 1, 4) != 'fde_'",
+                  "UPDATE skills SET updated_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = skills.updated_by),"
+                      + " updated_by) WHERE substr(updated_by, 1, 4) != 'fde_'",
+                  "UPDATE skill_versions SET created_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = skill_versions.created_by),"
+                      + " created_by) WHERE substr(created_by, 1, 4) != 'fde_'",
+                  "UPDATE channel_skills SET attached_by ="
+                      + " COALESCE((SELECT id FROM fdes WHERE handle = channel_skills.attached_by),"
+                      + " attached_by) WHERE substr(attached_by, 1, 4) != 'fde_'")));
 
   private final Sqlite db;
 

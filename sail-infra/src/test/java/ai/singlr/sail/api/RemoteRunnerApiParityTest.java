@@ -25,6 +25,7 @@ import ai.singlr.sail.runner.RunnerClient;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.runner.RunnerTunnelDoor;
 import ai.singlr.sail.runner.WebSocketHandshake;
+import ai.singlr.sail.store.ActiveChannelThreads;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -626,7 +627,9 @@ class RemoteRunnerApiParityTest {
       var listed = (List<?>) sessionsResp.get("sessions");
       assertEquals(1, listed.size());
 
-      var allTerminals = tc.terminals(ada, "cred", stores.threads().runningActive(ada)).value();
+      var allTerminals =
+          tc.terminals(ada, "cred", ActiveChannelThreads.terminalSandboxes(stores.threads(), ada))
+              .value();
       assertEquals(2, allTerminals.size());
       var pinnedEntry =
           allTerminals.stream()
@@ -685,9 +688,7 @@ class RemoteRunnerApiParityTest {
       var noComputers = ComputerDoors.none(benchStores);
       var samActor = new Actor("sam", Role.MEMBER, Actor.Lane.API);
       assertThrows(
-          ApiException.class,
-          () ->
-              Actor.run(samActor, () -> noComputers.startRequestedIfCreated(sam, t0, "r-1", true)));
+          ApiException.class, () -> Actor.run(samActor, () -> noComputers.start(sam, t0, "r-1")));
 
       var cloud =
           benchStores
@@ -855,7 +856,10 @@ class RemoteRunnerApiParityTest {
 
           benchStores.runners().revoke(runnerId);
           assertTrue(holder.holds(sam, "acme", "ws-1", t1));
-          var terms = tc.terminals(sam, "c", benchStores.threads().runningActive(sam)).value();
+          var terms =
+              tc.terminals(
+                      sam, "c", ActiveChannelThreads.terminalSandboxes(benchStores.threads(), sam))
+                  .value();
           assertEquals(1, terms.size());
           assertTrue(((List<?>) terms.getFirst().get("sessions")).isEmpty());
           var revokedSignIn =

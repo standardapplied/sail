@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/templates/worker"
+  },
+  "response": {
+    "body": {
+      "deleted": true,
+      "schema_version": 1,
+      "slug": "worker"
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}
