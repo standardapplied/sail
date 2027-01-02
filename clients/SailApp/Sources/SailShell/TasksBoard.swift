@@ -11,7 +11,8 @@ import SwiftUI
 /// While it is first read, the heads over a skeleton of their cards (DESIGN-SYSTEM.md section 3.6, "Every wait": Tasks), which
 /// VoiceOver hears as Reading tasks, the cards fading in where it showed; where a later read failed, why, with Try again, over the columns. Empty, or failed at
 /// first, the columns are not drawn: the main surface says so in their place (``ChannelsView``). The board holds the keys: ↑ and ↓
-/// walk a column, ← and → the columns, mirrored right to left, and Return opens the card they stand on.
+/// walk a column, ← and → the columns, mirrored right to left, and Return opens the card they stand on, which carries the focus
+/// ring once the keys are used and never after a click.
 package struct TasksBoard: View {
     let model: TasksModel
     /// Whether the first read's skeleton showed: its cards then fade in where it stood (``Kit/arrival(_:)``).
@@ -76,6 +77,7 @@ private struct BoardKeys: ViewModifier {
             .focusEffectDisabled()
             .focused($focused)
             .onChange(of: model.keysAsked) { focused = true }
+            .simultaneousGesture(TapGesture().onEnded { model.pointed() })
             .onKeyPress(.upArrow) { walked(.up) }
             .onKeyPress(.downArrow) { walked(.down) }
             .onKeyPress(.leftArrow) { walked(direction == .leftToRight ? .before : .after) }
@@ -86,7 +88,9 @@ private struct BoardKeys: ViewModifier {
             }
     }
 
+    /// A card Tab reached gives the keys back to the board, so one card alone carries the ring as they walk on.
     private func walked(_ walk: TasksModel.Walk) -> KeyPress.Result {
+        focused = true
         model.walk(walk)
         return .handled
     }
@@ -169,20 +173,36 @@ private struct ColumnView: View {
         .accessibilityLabel(column.title)
     }
 
+    /// The cards, scrolling, and scrolled to the one the keys walk to. A scroll view cuts off what is past its edges, so it is
+    /// wider and taller than the column by the focus ring's reach, and each row holds that much room above and below it, out of the
+    /// gap between cards: the cards stand where they would without either, the ring is whole on every side, and a row scrolled to
+    /// brings its ring with it.
     private var cards: some View {
+        ScrollViewReader { scroll in
+            scrolled
+                .onChange(of: model.ringed) { _, id in
+                    if let id, column.tiles.contains(where: { $0.id == id }) { scroll.scrollTo(id) }
+                }
+        }
+        .padding([.top, .horizontal], -Halo.reach)
+    }
+
+    private var scrolled: some View {
         Scrolls {
-            LazyVStack(alignment: .leading, spacing: BoardMeasure.cardGap) {
-                ForEach(column.tiles, id: \.id) { TaskCard(tile: $0, model: model) }
+            LazyVStack(alignment: .leading, spacing: BoardMeasure.cardGap - 2 * Halo.reach) {
+                ForEach(column.tiles, id: \.id) { TaskCard(tile: $0, model: model).padding(.vertical, Halo.reach) }
                 if column.asks {
                     Kit.RowNote(BoardWords.showMore, level: 0, identifier: ShellIDs.tasksMore, press: model.more)
+                        .padding(.vertical, Halo.reach)
                         .onScrollVisibilityChange { shown in
                             if shown { model.more() }
                         }
                 } else if column.more, column.tiles.isEmpty {
-                    Kit.RowNote(BoardWords.notLoadedYet, level: 0, identifier: "")
+                    Kit.RowNote(BoardWords.notLoadedYet, level: 0, identifier: "").padding(.vertical, Halo.reach)
                 }
             }
-            .padding(.bottom, BoardMeasure.inset)
+            .padding(.horizontal, Halo.reach)
+            .padding(.bottom, BoardMeasure.inset - Halo.reach)
         }
     }
 }
@@ -202,10 +222,11 @@ private struct TaskCard: View {
                 more: tile.offers.isEmpty ? nil : .more(TaskOffer.items(tile.offers), tip: BoardWords.taskActions) { id in
                     if let offer = tile.offers.first(where: { $0.id == id }) { model.act(offer, on: tile.id) }
                 },
-                keyed: tile.id == model.keyed, off: tile.pending, press: { model.choose(tile.id) }
+                keyed: tile.id == model.ringed, off: tile.pending, press: { model.choose(tile.id) },
+                tabbed: { model.stand(on: tile.id) }
             )
             .accessibilityLabel(tile.voice)
-            .accessibilityAddTraits(tile.id == model.keyed ? .isSelected : [])
+            .accessibilityAddTraits(tile.id == model.ringed ? .isSelected : [])
             .accessibilityActions {
                 if !tile.pending {
                     ForEach(tile.offers, id: \.self) { offer in SwiftUI.Button(offer.title) { model.act(offer, on: tile.id) } }

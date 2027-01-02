@@ -3,7 +3,7 @@ import SwiftUI
 
 extension Kit {
     /// A board's card (DESIGN-SYSTEM.md section 5, Card): on `main` under a 1 px `line` at a box's corner, padded 12, its column's
-    /// width; its state's glyph and its title (`label` 500, two lines at most, then cut), `# channel` and its claim under it
+    /// width; its state's glyph, where it has one, and its title (`label` 500, two lines at most, then cut), `# channel` and its claim under it
     /// (`small` `ink-3`), and its foot (the assignee's 16 avatar and its age) 8 under that. Under the pointer its edge is `line-3`
     /// and its ⋯ (an IconButton 20) shows at its top-trailing corner; pressed, the hover fill; with the keys, the focus ring at the
     /// box's corner and its reach; dragged, a lifted copy over its place left as a dashed `line-3` outline.
@@ -16,9 +16,10 @@ extension Kit {
         let age: String?
         let more: RowAction?
         let lifted: Bool
-        let keyed: Bool
+        let keyed: Bool?
         let off: Bool
         let press: () -> Void
+        let tabbed: () -> Void
         @State private var hovering = false
         @State private var pressed = false
         @State private var menuOpen = false
@@ -31,14 +32,15 @@ extension Kit {
         }
 
         private var focused: Bool {
-            focusedCard || shows.focused || keyed
+            shows.focused || keyed ?? focusedCard
         }
 
-        /// `assignee` and `age` nil: its foot says none. `keyed`: the board's keys stand on it, its focus ring drawn. `off`: a write of
-        /// it is under way, dimmed and offering nothing.
+        /// `assignee` and `age` nil: its foot says none. `keyed`: where a board walks its cards, whether this one's focus ring is drawn,
+        /// the board's word alone; nil: drawn while the card itself holds the keys. `off`: a write of
+        /// it is under way, dimmed and offering nothing. `tabbed`: Tab reached it.
         public init(
             glyph: SailDesign.StatusGlyph?, said: String, title: String, claim: String, assignee: String? = nil, age: String? = nil, more: RowAction? = nil,
-            lifted: Bool = false, keyed: Bool = false, off: Bool = false, press: @escaping () -> Void = {}
+            lifted: Bool = false, keyed: Bool? = nil, off: Bool = false, press: @escaping () -> Void = {}, tabbed: @escaping () -> Void = {}
         ) {
             self.glyph = glyph
             self.said = said
@@ -51,18 +53,21 @@ extension Kit {
             self.keyed = keyed
             self.off = off
             self.press = press
+            self.tabbed = tabbed
         }
 
         public var body: some View {
             let box = RoundedRectangle(cornerRadius: Look.Corner.box)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: ListRowMeasure.glyphGap) {
-                    Group {
-                        if let glyph { Kit.StatusGlyph(glyph, said: said) } else { Color.clear }
+                    if let glyph {
+                        Kit.StatusGlyph(glyph, said: said)
+                            .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
+                            .padding(.top, (TextStyle.label.lineHeight - ListRowMeasure.glyph) / 2)
                     }
-                    .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
-                    .padding(.top, (TextStyle.label.lineHeight - ListRowMeasure.glyph) / 2)
                     Text(title).font(.interface(.label)).foregroundStyle(Color(look.text)).lineLimit(2)
+                        // As tall as a glyph beside it would make the row, so a card without one keeps the others' rhythm.
+                        .frame(minHeight: (TextStyle.label.lineHeight + ListRowMeasure.glyph) / 2, alignment: .top)
                     Spacer(minLength: 0)
                 }
                 Group {
@@ -77,7 +82,7 @@ extension Kit {
                 }
                 .font(.interface(.small))
                 .foregroundStyle(Color(look.textTertiary))
-                .padding(.leading, ListRowMeasure.glyph + ListRowMeasure.glyphGap)
+                .padding(.leading, glyph == nil ? 0 : ListRowMeasure.glyph + ListRowMeasure.glyphGap)
             }
             .padding(Look.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,6 +108,7 @@ extension Kit {
             .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focusedCard)
+            .onChange(of: focusedCard) { if focusedCard { tabbed() } }
             .focusRing(focused, radius: Look.Corner.box)
             .kitContextMenu(off ? [] : more?.menu ?? []) { more?.press($0) }
             .accessibilityElement(children: .combine)

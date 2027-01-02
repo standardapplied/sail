@@ -24,6 +24,10 @@ package final class TasksModel {
     package private(set) var shows = BoardShows.reading(BoardColumns.order.map(Status.init))
     /// The card the keys stand on, by its thread's id: the one chosen.
     package private(set) var keyed: String?
+    /// Whether the keys have been used on the board since the person came to it or last clicked there: only then is ``keyed`` marked.
+    private var byKeys = false
+    /// The card that carries the focus ring: the one the keys stand on, once the person has used them.
+    package var ringed: String? { byKeys ? keyed : nil }
     /// How many times the board was given the keys (``takeKeys()``): each time it takes them.
     package private(set) var keysAsked = 0
 
@@ -62,15 +66,34 @@ package final class TasksModel {
         columns.lazy.flatMap(\.tiles).first { $0.id == id }
     }
 
-    /// A card clicked, or Return on the one the keys stand on: its thread opened in its channel, unless a write of it is under way.
+    /// A card clicked: chosen and its thread opened, and no ring drawn.
     package func choose(_ id: String) {
+        pointed()
+        open(id)
+    }
+
+    /// The board clicked: the ring goes until a key is pressed again. The keys still stand where they did.
+    package func pointed() {
+        byKeys = false
+    }
+
+    /// Tab reached card `id`: the keys stand on it.
+    package func stand(on id: String) {
+        keyed = id
+        byKeys = true
+    }
+
+    /// The card's thread opened in its channel, unless a write of it is under way.
+    private func open(_ id: String) {
         guard let tile = tile(id), !tile.pending, let channel = tile.channel else { return }
         keyed = id
         onOpen(channel.id, id)
     }
 
-    /// Tasks entered by the person (the rail, the jump field, Back and Forward): the board takes the keys.
+    /// Tasks entered by the person (the rail, the jump field, Back and Forward): the board takes the keys, with no ring until one
+    /// is pressed.
     package func takeKeys() {
+        pointed()
         keysAsked += 1
     }
 
@@ -78,6 +101,7 @@ package final class TasksModel {
     /// none (or on a card no longer shown). They stop at the board's edges; a column with no card is passed over, and the card
     /// reached in another column is the one at the same place in it, or its last.
     package func walk(_ walk: Walk) {
+        byKeys = true
         let held = columns.map { $0.tiles.map(\.id) }.filter { !$0.isEmpty }
         guard let column = held.firstIndex(where: { $0.contains { $0 == keyed } }), let row = held[column].firstIndex(where: { $0 == keyed }) else {
             keyed = held.first?.first
@@ -96,7 +120,7 @@ package final class TasksModel {
     /// Return: the card the keys stand on opened.
     package func openKeyed() {
         guard let keyed else { return }
-        choose(keyed)
+        open(keyed)
     }
 
     /// An item of thread `id`'s card's menu chosen: sent as the channel's board sends it.

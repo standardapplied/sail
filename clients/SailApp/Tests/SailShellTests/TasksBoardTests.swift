@@ -4,8 +4,10 @@ import SailAPI
 import SailControls
 import SailDesign
 import SailKitTestSupport
+import SailLook
 import SailSession
 @testable import SailShell
+import SwiftUI
 import Testing
 
 /// Tasks, the board across channels: the model alone, its columns given (where the keys walk and what Return and a click open); and
@@ -109,6 +111,71 @@ import Testing
         #expect(opens.asked == ["d/c"])
         model.choose("a")
         #expect(opens.asked == ["d/c", "c/a"] && model.keyed == "a")
+    }
+
+    /// The ring is for the keys: arriving and clicking draw none, a key marks the card walked to, a click takes the mark away and
+    /// leaves the keys where they stood, Tab reaching a card marks it, and coming back to the board draws none until a key does.
+    @Test func theRingIsDrawnForTheKeysAloneAndAClickTakesItAway() {
+        let model = TasksModel(), opens = Opens()
+        model.onOpen = { channel, thread in opens.asked.append("\(channel)/\(thread)") }
+        model.show(.columns([BoardColumnFacts(id: "ready", title: "", tiles: [Self.tile("a"), Self.tile("b"), Self.tile("c")])], failed: nil))
+        model.takeKeys()
+        #expect(model.ringed == nil)
+        model.choose("b")
+        model.takeKeys()
+        #expect(model.keyed == "b" && model.ringed == nil, "a card clicked carries no ring on the way back")
+        model.walk(.down)
+        #expect(model.ringed == "c", "the first key moves on from the card last chosen")
+        model.pointed()
+        #expect(model.keyed == "c" && model.ringed == nil)
+        model.walk(.up)
+        #expect(model.ringed == "b")
+        model.openKeyed()
+        #expect(opens.asked == ["c/b", "c/b"] && model.ringed == "b", "Return is a key: it opens and takes nothing away")
+        model.takeKeys()
+        #expect(model.ringed == nil)
+        model.stand(on: "a")
+        #expect(model.ringed == "a" && model.keyed == "a")
+        model.choose("a")
+        #expect(model.ringed == nil)
+    }
+
+    /// The ring stands outside its card, and a lane's scroll view cuts off nothing of it: whole on every side round the first card
+    /// of the first lane, round a card of the last, and round the last of a lane taller than the board, walked to.
+    @Test(arguments: [(0, 1), (3, 1), (0, 12)])
+    func theRingIsWholeWhereverItsCardStands(lane: Int, cards: Int) async throws {
+        let model = TasksModel()
+        let lanes = (0 ..< 4).map { index in
+            BoardColumnFacts(id: "\(index)", title: "", tiles: index == lane ? (1 ... cards).map { Self.tile("\($0)") } : [])
+        }
+        model.show(.columns(lanes, failed: nil))
+        let host = NSHostingView(rootView: TasksBoard(model: model).environment(\.look, .light))
+        host.frame = NSRect(x: 0, y: 0, width: 1100, height: 420)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        // Where the ring's sides and its middle stand across the board, in points: its card's lane, wider by the ring's reach.
+        let wide = BoardMeasure.columnWidth(1100, count: 4)
+        let left = Int(BoardMeasure.inset + Double(lane) * (wide + BoardMeasure.columnGap) - Halo.reach), right = left + Int(wide + 2 * Halo.reach) - 1
+        let middle = (left + right) / 2
+        /// The board as it draws itself now: the rows, of `x`'s column of pixels, that `ink` says are inked.
+        func rows(_ x: Int, _ ink: (NSColor) -> Bool) -> [Int] {
+            window.layoutIfNeeded()
+            window.displayIfNeeded()
+            guard let bitmap = try? Support.drawn(host, scale: 1) else { return [] }
+            return (0 ..< bitmap.pixelsHigh).filter { y in bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map(ink) ?? false }
+        }
+        let dark = { (color: NSColor) in color.redComponent < 0.3 && color.greenComponent < 0.3 }
+        // The cards first drawn: the board's head is over them, their boxes' edges under it.
+        #expect(await Support.until { rows(middle) { $0.redComponent < 0.99 }.contains { $0 > 100 } }, "the cards never drew")
+        for _ in 0 ..< cards { model.walk(.down) }
+        // A side of the ring is a long run of ink, its top and bottom two inked rows a card apart.
+        let whole = await Support.until {
+            // Below the board's head and the column's.
+            let across = rows(middle, dark).filter { $0 > 70 }
+            return rows(left, dark).count > 30 && rows(right, dark).count > 30 && (across.last ?? 0) - (across.first ?? 0) > 60
+        }
+        #expect(whole, "the ring is cut: left \(rows(left, dark).count), right \(rows(right, dark).count), middle \(rows(middle, dark))")
     }
 
     /// Tasks takes the whole card: no side panel, no channel header or thread; the board of every channel is held while it shows,

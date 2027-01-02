@@ -1,0 +1,1 @@
+- **Tidier cards on Tasks.** The outline round a card now shows only when you move around the board with the keyboard, is never cut off, and follows you as you scroll; cards without a status sign no longer leave a gap before their title.
