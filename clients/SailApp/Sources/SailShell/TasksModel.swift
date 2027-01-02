@@ -99,14 +99,17 @@ package final class TasksModel {
 
     /// The keys moved `walk` from the card they stand on; to the first card of the first column that holds one where they stand on
     /// none (or on a card no longer shown). They stop at the board's edges; a column with no card is passed over, and the card
-    /// reached in another column is the one at the same place in it, or its last.
+    /// reached in another column is the one at the same place in it, or its last. The first key after a click or on coming to the
+    /// board only marks the card they stand on, so the person sees where they are before they move.
     package func walk(_ walk: Walk) {
+        let marked = byKeys
         byKeys = true
         let held = columns.map { $0.tiles.map(\.id) }.filter { !$0.isEmpty }
         guard let column = held.firstIndex(where: { $0.contains { $0 == keyed } }), let row = held[column].firstIndex(where: { $0 == keyed }) else {
             keyed = held.first?.first
             return
         }
+        guard marked else { return }
         switch walk {
         case .up: keyed = held[column][max(row - 1, 0)]
         case .down: keyed = held[column][min(row + 1, held[column].count - 1)]
@@ -117,9 +120,9 @@ package final class TasksModel {
         }
     }
 
-    /// Return: the card the keys stand on opened.
+    /// Return: the card that carries the ring opened; nothing where none does, so a card the person cannot see marked is not opened.
     package func openKeyed() {
-        guard let keyed else { return }
+        guard let keyed = ringed else { return }
         open(keyed)
     }
 
