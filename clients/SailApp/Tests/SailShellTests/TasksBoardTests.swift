@@ -173,7 +173,7 @@ import Testing
         }
         let dark = { (color: NSColor) in color.redComponent < 0.3 && color.greenComponent < 0.3 }
         // The cards first drawn: the board's head is over them, their boxes' edges under it.
-        #expect(await Support.until { rows(middle) { $0.redComponent < 0.99 }.contains { $0 > 100 } }, "the cards never drew")
+        try #require(await Support.until { rows(middle) { $0.redComponent < 0.99 }.contains { $0 > 100 } }, "the cards never drew")
         for _ in 0 ..< cards { model.walk(.down) }
         // A side of the ring is a long run of ink, its top and bottom two inked rows a card apart.
         let whole = await Support.until {
