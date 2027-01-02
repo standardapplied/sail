@@ -1,6 +1,5 @@
 import Foundation
 import SailAPI
-import SailDesign
 import SailKitTestSupport
 @testable import SailSession
 import Testing
@@ -127,7 +126,7 @@ private func last(_ seq: Int, _ author: String, _ text: String) -> [String: Any]
         #expect(LastLine.firstLine("***") == "")
     }
 
-    /// The inline marks read away the same on every platform: Linux's reader (``SailDesign/InlineMarkdown/plain(_:)``) says what Foundation's
+    /// The inline marks read away the same on every platform: Linux's reader (``LastLine/plainInline(_:)``) says what Foundation's
     /// parser says on Apple's, case by case.
     @Test(arguments: [
         ("**Reading** the `Q3` actuals", "Reading the Q3 actuals"), ("2 * 3 = 6", "2 * 3 = 6"), ("_emphasis_ here", "emphasis here"),
@@ -136,7 +135,7 @@ private func last(_ seq: Int, _ author: String, _ text: String) -> [String: Any]
         ("x__y__z", "x__y__z"), ("**bold *nested* text**", "bold nested text"), ("`code *stays*`", "code *stays*"), ("C:\\path\\dir", "C:\\path\\dir"),
     ])
     func inlineMarksReadTheSameEverywhere(line: String, said: String) {
-        #expect(InlineMarkdown.plain(line) == said)
+        #expect(LastLine.plainInline(line) == said)
         #expect(LastLine.firstLine(line) == said)
     }
 
