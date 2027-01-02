@@ -74,7 +74,8 @@ final class ComputerEndpoints {
 
   /**
    * {@code GET /v1/terminals}: caller's own present thread sandboxes ({@code running}, {@code
-   * starting}, and {@code stopped}) with their thread state and live terminal sessions.
+   * starting}, {@code failed}, and {@code stopped}, excluding done non-kept stopped sandboxes) with
+   * their thread state and live terminal sessions.
    */
   ApiResponse terminals(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
@@ -82,7 +83,7 @@ final class ComputerEndpoints {
         computers.terminals(
             personId,
             ApiAuth.credentialOf(exchange),
-            ActiveChannelThreads.terminalThreads(threads, personId));
+            ActiveChannelThreads.terminalSandboxes(threads, personId));
     return MessagingViews.positioned(Map.of("terminals", listed.value()), listed.seq());
   }
 

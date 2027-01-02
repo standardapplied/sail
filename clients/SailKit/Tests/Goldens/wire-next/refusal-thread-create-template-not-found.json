@@ -1,0 +1,30 @@
+{
+  "request": {
+    "body": {
+      "client_id": "kept-bad-template",
+      "keep_alive": true,
+      "template": "unknown-tpl",
+      "title": "Bad template",
+      "visibility": "restricted"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000234/threads"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [
+          {
+            "field": "template",
+            "message": "Template 'unknown-tpl' was not found.",
+            "remedy": "Choose a template you can access from Templates."
+          }
+        ],
+        "message": "Template 'unknown-tpl' was not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

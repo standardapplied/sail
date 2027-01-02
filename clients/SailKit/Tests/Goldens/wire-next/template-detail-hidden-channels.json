@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/templates/worker"
+  },
+  "response": {
+    "body": {
+      "agents_found": [
+        "claude-code",
+        "codex",
+        "antigravity"
+      ],
+      "changed": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "by": "fde_00000000000000000000000000000001"
+      },
+      "channels": [],
+      "computer": {
+        "cpu": 2,
+        "disk": "25GB",
+        "memory": "4GB"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "description": "",
+      "is_default": false,
+      "may": {
+        "change": true,
+        "template": true
+      },
+      "name": "Worker Pool",
+      "other_channels_count": 1,
+      "repositories": [],
+      "schema_version": 1,
+      "slug": "worker",
+      "tag": "149d1f05e380",
+      "template": {
+        "stale": false,
+        "state": "unavailable"
+      },
+      "updated_at": "2026-11-11T09:00:00.656Z"
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 200
+  }
+}

@@ -338,7 +338,7 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         if !changed {
             notice = nil
         } else if fresh.updatedAt != held.updatedAt {
-            notice = notice(by: fresh.updatedBy, at: fresh.updatedAt)
+            notice = notice(by: fresh.updatedBy, name: fresh.updatedByName, at: fresh.updatedAt)
         }
     }
 
@@ -348,9 +348,9 @@ public struct ConnectorDraft: Equatable, Sendable, CustomStringConvertible, Cust
         arrived(fresh)
     }
 
-    /// A write by `by` at `at`, whoever made it named as the last refusal named them.
-    private func notice(by: String?, at: Date?) -> ConnectorNotice {
-        ConnectorNotice(who: movedBy.flatMap { $0.updatedBy == by ? $0.updatedByName : nil } ?? by, at: at, mine: me.wrote(by))
+    /// A write by `by` at `at`, whoever made it named by the row or the last refusal.
+    private func notice(by: String?, name: String? = nil, at: Date?) -> ConnectorNotice {
+        ConnectorNotice(who: name ?? movedBy.flatMap { $0.updatedBy == by ? $0.updatedByName : nil } ?? by, at: at, mine: me.wrote(by))
     }
 
     /// The person let their changes go for the connector as last read (``usesTheirs``); one read newer after this is taken whole.

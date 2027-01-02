@@ -70,7 +70,7 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(body.skills == [Skill(
             id: "00000000-0000-7000-8000-000000000057", slug: "release-notes", name: "Release Notes",
             description: "Draft user-facing release notes from merged commits.", autoAttach: true,
-            content: "# Release Notes\n\nSummarize user-visible changes concisely.", version: 1, updatedBy: "ada", updatedByName: "Ada Lovelace",
+            content: "# Release Notes\n\nSummarize user-visible changes concisely.", version: 1, updatedBy: "fde_00000000000000000000000000000001", updatedByName: "Ada Lovelace",
             updatedAt: try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:00.656Z"), channels: []
         )])
         #expect(try await served("skills-empty").send(.skills).skills.isEmpty)

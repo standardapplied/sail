@@ -188,7 +188,7 @@ private func mcpConnector() throws -> Connector {
         #expect(draft.name == "Mine" && draft.key == "typed" && draft.save() == nil, "kept, and not replaced without the person's word")
         let fresh = Connector(
             id: held.id, slug: held.slug, name: "Theirs", provider: held.provider, scope: held.scope, status: held.status, config: held.config,
-            credentialKeys: held.credentialKeys, updatedAt: Date(timeIntervalSince1970: 2_000_000_000), updatedBy: "ada"
+            credentialKeys: held.credentialKeys, updatedAt: Date(timeIntervalSince1970: 2_000_000_000), updatedBy: "fde_00000000000000000000000000000001"
         )
         draft.arrived(fresh)
         #expect(draft.notice?.words == "Ada Lovelace changed this connector." && draft.name == "Mine", "named as the refusal named them")

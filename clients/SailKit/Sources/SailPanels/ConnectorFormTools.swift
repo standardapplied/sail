@@ -86,10 +86,11 @@ public enum ConnectorTools {
     ]
 
     /// The tools `config`'s last test found; of two of one name the first, which is the one the server judges by.
+    /// Unnamed custom MCP tools always ask in the Inbox regardless of remote `read_only` hints (WIRE.md AP1).
     private static func discovered(_ config: ConnectorConfig) -> [ConnectorTool] {
         var seen: Set<String> = []
         return (config.cachedTools ?? []).filter { seen.insert($0.name).inserted }.map { (tool: CachedTool) -> ConnectorTool in
-            ConnectorTool(tool.name, tool.name, detail: tool.description.isEmpty ? nil : tool.description, call: ConnectorTool.Call(tool: tool.name, reads: tool.readOnly))
+            ConnectorTool(tool.name, tool.name, detail: tool.description.isEmpty ? nil : tool.description, call: ConnectorTool.Call(tool: tool.name, reads: false))
         }
     }
 

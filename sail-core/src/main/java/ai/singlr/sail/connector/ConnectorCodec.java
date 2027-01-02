@@ -45,6 +45,7 @@ final class ConnectorCodec {
             parsePolicies(row.text(12)),
             row.text(13),
             row.text(14),
+            row.text(21),
             row.instant(15),
             row.instant(16),
             row.isNull(17) ? null : row.instant(17),

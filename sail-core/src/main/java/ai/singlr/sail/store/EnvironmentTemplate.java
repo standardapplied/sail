@@ -93,18 +93,26 @@ public final class EnvironmentTemplate {
     return db.transaction(
         () -> {
           var seen = projectBuilder(slug);
-          var template = known(seen, facts);
+          var template = known(seen, facts, true);
           if (template.state() == EnvironmentStore.State.BUILDING) {
             return askedProject(seen, facts, false);
           }
           if (edits.find(seen.project()).isPresent()) {
-            throw new MessagingConflictException(EDITED);
+            throw new MessagingConflictException(
+                "Template '"
+                    + slug
+                    + "' is being edited: it is built once the edit is saved or discarded.");
           }
           if (seen.definition().resources() == null) {
-            throw new MessagingConflictException(NO_SIZE);
+            throw new MessagingConflictException(
+                "Template '"
+                    + slug
+                    + "' sets no size, and a template is built at one: set its CPU, memory and"
+                    + " disk first.");
           }
           if (template.state() == EnvironmentStore.State.READY && !template.stale()) {
-            throw new MessagingConflictException(NOTHING_TO_BUILD);
+            throw new MessagingConflictException(
+                "Template '" + slug + "' is already up to date: there is nothing to build.");
           }
           facts.asks(seen.project(), Actor.current().handle(), clock.instant());
           return askedProject(seen, facts, true);
@@ -147,13 +155,15 @@ public final class EnvironmentTemplate {
     return db.transaction(
         () -> {
           var seen = projectBuilder(slug);
-          var template = known(seen, facts);
+          var template = known(seen, facts, true);
           if (ask instanceof TemplateEdits.Ask.Open && edits.find(seen.project()).isEmpty()) {
             if (template.state() == EnvironmentStore.State.BUILDING) {
-              throw new MessagingConflictException(BEING_BUILT);
+              throw new MessagingConflictException(
+                  "Template '" + slug + "' is being built: edit it once the build ends.");
             }
             if (template.version() == null) {
-              throw new MessagingConflictException(NO_VERSION);
+              throw new MessagingConflictException(
+                  "Template '" + slug + "' has no version yet: build it first.");
             }
           }
           var began = edits.ask(seen.project(), null, personId, ask, clock.instant());
@@ -186,7 +196,7 @@ public final class EnvironmentTemplate {
     return db.read(
         () -> {
           var seen = projectBuilder(slug);
-          edits.typedBy(seen.project(), personId);
+          edits.typedBy(seen.project(), personId, true);
           return new Positioned<>(seen.project(), environments.streamLog.position());
         });
   }
@@ -221,7 +231,8 @@ public final class EnvironmentTemplate {
             .orElseThrow(() -> MessagingNotFoundException.template(slug));
     var seen = new EnvironmentStore.Seen(null, slug, slug, row);
     if (!builds(seen)) {
-      throw new MessagingRefusedException(NOT_AN_ADMINS);
+      throw new MessagingRefusedException(
+          "Only an admin builds and edits template '" + slug + "'.");
     }
     return seen;
   }
@@ -244,10 +255,22 @@ public final class EnvironmentTemplate {
   /** {@code seen}'s template as the box last read it: refused while it has none to say. */
   private static EnvironmentStore.Template known(
       EnvironmentStore.Seen seen, EnvironmentStore.Facts facts) {
+    return known(seen, facts, false);
+  }
+
+  private static EnvironmentStore.Template known(
+      EnvironmentStore.Seen seen, EnvironmentStore.Facts facts, boolean namedTemplate) {
     var template =
         facts
             .template(seen.project(), seen.definition())
-            .orElseThrow(() -> new MessagingConflictException(UNREAD));
+            .orElseThrow(
+                () ->
+                    new MessagingConflictException(
+                        namedTemplate
+                            ? "Sail has not read template '"
+                                + seen.project()
+                                + "' yet: ask again in a moment."
+                            : UNREAD));
     if (template.state() == EnvironmentStore.State.UNAVAILABLE) {
       throw new EnvironmentStore.NoEngine();
     }

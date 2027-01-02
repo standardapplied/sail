@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/templates/worker"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Template 'worker' is assigned to 1 channel you are not a member of; ask a member to reassign or detach it first."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

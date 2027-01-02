@@ -62,11 +62,6 @@ public final class CustomMcpConnectorProvider implements ConnectorProvider {
   public ToolEffect classifyEffect(
       ConnectorSummary summary, String toolName, Map<String, Object> args) {
     Strings.requireNonBlank(toolName, "tool");
-    for (var tool : tools(summary)) {
-      if (tool.name().equals(toolName)) {
-        return tool.defaultEffect();
-      }
-    }
     return ToolEffect.WRITE;
   }
 

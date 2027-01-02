@@ -160,6 +160,7 @@ public final class ConnectorTypes {
       Map<String, ToolPolicy> toolPolicies,
       String createdBy,
       String updatedBy,
+      String updatedByName,
       Instant createdAt,
       Instant updatedAt,
       Instant lastUsedAt,
@@ -172,94 +173,6 @@ public final class ConnectorTypes {
       credentialKeys = credentialKeys == null ? List.of() : List.copyOf(credentialKeys);
       scopes = scopes == null ? List.of() : List.copyOf(scopes);
       toolPolicies = toolPolicies == null ? Map.of() : Map.copyOf(toolPolicies);
-    }
-
-    /** Backwards-compatible constructor without {@code reauthSince}. */
-    public ConnectorSummary(
-        String id,
-        String slug,
-        String name,
-        ConnectorScope scope,
-        String channelId,
-        String personId,
-        ConnectorProviderKind provider,
-        String accountEmail,
-        ConnectorStatus status,
-        Map<String, Object> config,
-        List<String> credentialKeys,
-        List<String> scopes,
-        Map<String, ToolPolicy> toolPolicies,
-        String createdBy,
-        String updatedBy,
-        Instant createdAt,
-        Instant updatedAt,
-        Instant lastUsedAt,
-        Instant lastCheckedAt,
-        String lastError) {
-      this(
-          id,
-          slug,
-          name,
-          scope,
-          channelId,
-          personId,
-          provider,
-          accountEmail,
-          status,
-          config,
-          credentialKeys,
-          scopes,
-          toolPolicies,
-          createdBy,
-          updatedBy,
-          createdAt,
-          updatedAt,
-          lastUsedAt,
-          lastCheckedAt,
-          lastError,
-          null);
-    }
-
-    /** Backwards-compatible constructor without health/telemetry fields. */
-    public ConnectorSummary(
-        String id,
-        String slug,
-        String name,
-        ConnectorScope scope,
-        String channelId,
-        String personId,
-        ConnectorProviderKind provider,
-        String accountEmail,
-        ConnectorStatus status,
-        Map<String, Object> config,
-        List<String> credentialKeys,
-        List<String> scopes,
-        Map<String, ToolPolicy> toolPolicies,
-        String createdBy,
-        String updatedBy,
-        Instant createdAt,
-        Instant updatedAt) {
-      this(
-          id,
-          slug,
-          name,
-          scope,
-          channelId,
-          personId,
-          provider,
-          accountEmail,
-          status,
-          config,
-          credentialKeys,
-          scopes,
-          toolPolicies,
-          createdBy,
-          updatedBy,
-          createdAt,
-          updatedAt,
-          null,
-          null,
-          null);
     }
 
     /** Returns the unambiguous scope-qualified reference {@code <scope>:<slug>}. */
@@ -289,6 +202,7 @@ public final class ConnectorTypes {
       String tenantId,
       String redirectBaseUrl,
       String updatedBy,
+      String updatedByName,
       Instant updatedAt) {}
 
   /** Internal host-only OAuth application config including decrypted optional client secret. */

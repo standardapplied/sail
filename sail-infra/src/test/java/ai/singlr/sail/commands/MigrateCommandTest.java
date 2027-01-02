@@ -302,6 +302,7 @@ class MigrateCommandTest {
       before.execute("DROP INDEX idx_channels_active_name");
       before.execute("ALTER TABLE channels DROP COLUMN archived_at");
       before.execute("DROP TABLE terminal_session_titles");
+      before.execute("ALTER TABLE threads DROP COLUMN initial_agent");
       before.execute("ALTER TABLE catalog DROP COLUMN logo_etag");
       before.execute("ALTER TABLE catalog DROP COLUMN logo");
       before.execute("DROP TABLE thread_checkpoints");

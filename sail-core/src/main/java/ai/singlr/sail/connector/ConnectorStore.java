@@ -47,7 +47,12 @@ public final class ConnectorStore {
       c.id, c.slug, c.name, c.scope, c.channel_id, c.person_id, c.provider, c.account_email,
       c.status, c.config_json, c.credentials_enc, c.scopes_json, c.tool_policies_json,
       c.created_by, c.updated_by, c.created_at, c.updated_at, c.last_used_at, c.last_checked_at,
-      c.last_error, c.reauth_since""";
+      c.last_error, c.reauth_since,
+      COALESCE(
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.id = c.updated_by),
+          (SELECT COALESCE(NULLIF(TRIM(f.display_name), ''), f.handle)
+             FROM fdes f WHERE f.handle = c.updated_by))""";
 
   private final Sqlite db;
   private final IntegrationSecrets secrets;
@@ -57,6 +62,10 @@ public final class ConnectorStore {
     this.db = Objects.requireNonNull(db, "db");
     this.secrets = Objects.requireNonNull(secrets, "secrets");
     this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  InstantSource getClock() {
+    return clock;
   }
 
   /**
@@ -468,6 +477,16 @@ public final class ConnectorStore {
           }
           var nextPolicies =
               spec.toolPolicies() == null ? existing.toolPolicies() : spec.toolPolicies();
+          if (existing.provider() == ConnectorProviderKind.CUSTOM_MCP) {
+            nextConfig =
+                CustomMcpToolGuard.applyOnUpdate(
+                    existing.config(),
+                    nextConfig,
+                    spec.config(),
+                    existing.toolPolicies(),
+                    nextPolicies,
+                    spec.toolPolicies() != null);
+          }
           var writeAt = monotonicWriteAt(existing.updatedAt(), now);
           var nextReauthSince =
               nextStatus == ConnectorStatus.NEEDS_REAUTH
@@ -510,31 +529,25 @@ public final class ConnectorStore {
             return false;
           }
           var wasNeedsReauth = existing.summary().status() == ConnectorStatus.NEEDS_REAUTH;
+          db.execute(
+              """
+              UPDATE connectors
+              SET credentials_enc = ?1, status = 'connected', reauth_since = NULL
+              WHERE id = ?2 AND status != 'disabled'""",
+              encrypted,
+              id);
           if (wasNeedsReauth) {
-            var writeAt = monotonicWriteAt(existing.summary().updatedAt(), now);
-            db.execute(
-                """
-                UPDATE connectors
-                SET credentials_enc = ?1, status = 'connected', updated_at = ?2, reauth_since = NULL
-                WHERE id = ?3 AND status != 'disabled'""",
-                encrypted,
-                writeAt,
-                id);
-            emitChangedInTx(existing.summary(), writeAt);
-          } else {
-            db.execute(
-                """
-                UPDATE connectors
-                SET credentials_enc = ?1, status = 'connected', reauth_since = NULL
-                WHERE id = ?2 AND status != 'disabled'""",
-                encrypted,
-                id);
+            emitChangedInTx(existing.summary(), now);
           }
           return true;
         });
   }
 
-  /** Host-only status transition marking an OAuth connector as {@code needs_reauth}. */
+  /**
+   * Host-only status transition marking an OAuth connector as {@code needs_reauth}. Leaves {@code
+   * updated_at} and {@code updated_by} untouched so background auth transitions never trigger
+   * spurious edit conflicts or misattribute the change to the last human editor.
+   */
   public void markNeedsReauth(String id) {
     if (Strings.isBlank(id)) {
       return;
@@ -546,13 +559,11 @@ public final class ConnectorStore {
           if (existing == null || existing.summary().status() == ConnectorStatus.NEEDS_REAUTH) {
             return;
           }
-          var writeAt = monotonicWriteAt(existing.summary().updatedAt(), now);
           db.execute(
-              "UPDATE connectors SET status = 'needs_reauth', reauth_since = ?1, updated_at = ?1"
-                  + " WHERE id = ?2",
-              writeAt,
+              "UPDATE connectors SET status = 'needs_reauth', reauth_since = ?1 WHERE id = ?2",
+              now,
               id);
-          emitChangedInTx(existing.summary(), writeAt);
+          emitChangedInTx(existing.summary(), now);
         });
   }
 
@@ -686,22 +697,30 @@ public final class ConnectorStore {
       String error,
       Instant checkedAt,
       String expectedConfigUrl,
-      List<Map<String, Object>> discoveredTools) {
+      List<Map<String, Object>> discoveredTools,
+      boolean alwaysAnnounce) {
     Strings.requireNonBlank(id, "Connector id");
     var safeErr = ok ? null : truncateError(error);
     return db.transaction(
         () -> {
           var existing = findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
+          var shouldEmit =
+              alwaysAnnounce || !ok || !Objects.equals(existing.summary().lastError(), safeErr);
           if (discoveredTools != null
               && existing.summary().provider() == ConnectorProviderKind.CUSTOM_MCP
               && Objects.equals(expectedConfigUrl, existing.summary().config().get("url"))) {
-            var nextConfig = new LinkedHashMap<>(existing.summary().config());
-            nextConfig.put("cached_tools", discoveredTools);
+            var nextConfig =
+                CustomMcpToolFingerprint.reconcileDiscovery(
+                    existing.summary().config(), discoveredTools);
+            shouldEmit =
+                shouldEmit
+                    || CustomMcpToolFingerprint.discoveryChanged(
+                        existing.summary().config(), nextConfig);
             db.execute(
                 "UPDATE connectors SET config_json = ?2, last_checked_at = ?3, last_error = ?4"
                     + " WHERE id = ?1",
                 id,
-                YamlUtil.dumpJson(nextConfig),
+                YamlUtil.dumpJson(new LinkedHashMap<>(nextConfig)),
                 checkedAt,
                 safeErr);
           } else {
@@ -712,7 +731,9 @@ public final class ConnectorStore {
                 safeErr);
           }
           var updated = findRecordInTx(id).orElseThrow().summary();
-          emitChangedInTx(updated, checkedAt);
+          if (shouldEmit) {
+            emitChangedInTx(updated, checkedAt);
+          }
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }

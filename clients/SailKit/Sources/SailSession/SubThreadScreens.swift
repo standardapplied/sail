@@ -51,6 +51,7 @@ extension SessionStore {
     /// by its name; nil where nobody names them yet (a channel whose members are not read, as Home lists threads across channels), so
     /// the row says the words alone and never "Someone".
     private func author(of thread: ChannelThread) -> String? {
+        guard thread.last.seq > 0 else { return nil }
         let author = thread.last.author
         return name(of: author, in: thread.channelID) ?? (author == me?.person.id ? me?.person.name : nil) ?? Self.harness(author)
     }

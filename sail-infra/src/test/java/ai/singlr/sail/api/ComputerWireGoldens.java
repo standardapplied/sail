@@ -445,6 +445,125 @@ final class ComputerWireGoldens {
     }
   }
 
+  /**
+   * Records kept-sandbox creation (with and without first message), kept restart ({@code
+   * keep_alive: true}), failed sandbox in {@code GET /v1/terminals}, and field-addressed create
+   * refusals into {@code wire-next/} after all prior scenarios so canonical UUIDs stay stable.
+   */
+  static void recordKeptAndFailed(Path dir, WireGoldensTest.Recorder recorder, String ownerPin)
+      throws Exception {
+    Files.createDirectories(dir);
+    try (var localBench = new ThreadBench(dir);
+        var localHttp =
+            new ThreadHttp(localBench, null, LocalComputeHost.fixed(true, 16, "linux", "amd64"))) {
+      recorder.pinId(localBench.samId, ownerPin);
+      var sam = localHttp.tokenFor("sam");
+      localBench.computers.readiness = new ComputerMaker.Ready("v4");
+      var channelId = localBench.acmeChannel.id();
+      localBench.executor.hold();
+      var keptCreate =
+          recorder.record(
+              localHttp::send,
+              "thread-created-kept-sandbox",
+              "POST",
+              "/v1/channels/" + channelId + "/threads",
+              sam,
+              Map.of(
+                  "client_id",
+                  "kept-box-1",
+                  "title",
+                  "Billing sandbox",
+                  "text",
+                  "Pinned billing workspace",
+                  "visibility",
+                  "restricted",
+                  "agent",
+                  "none",
+                  "template",
+                  "acme",
+                  "runner_id",
+                  "local",
+                  "keep_alive",
+                  true));
+      var keptThreadId = keptCreate.get("id").toString();
+
+      recorder.record(
+          localHttp::send,
+          "thread-created-kept-no-message",
+          "POST",
+          "/v1/channels/" + channelId + "/threads",
+          sam,
+          Map.of(
+              "client_id",
+              "kept-box-2",
+              "title",
+              "Ops terminal",
+              "visibility",
+              "restricted",
+              "keep_alive",
+              true));
+      localBench.executor.release();
+      localBench.executor.quiesce();
+
+      localBench
+          .stores
+          .computers()
+          .moved(keptThreadId, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
+      localBench.executor.hold();
+      recorder.record(
+          localHttp::send,
+          "thread-computer-start-kept",
+          "POST",
+          start(keptThreadId),
+          sam,
+          Map.of());
+      localBench.executor.release();
+      localBench.executor.quiesce();
+
+      var failedThread = thread(localBench, "th-terminals-failed", "Broken migration sandbox");
+      localBench.computers.failure = new IllegalArgumentException(WHY);
+      localHttp.send("POST", start(failedThread), sam, null);
+      localBench.executor.quiesce();
+      localBench.computers.failure = null;
+      recorder.record(localHttp::send, "terminals-failed", "GET", "/v1/terminals", sam, null);
+
+      recorder.record(
+          localHttp::send,
+          "refusal-thread-create-runner-not-found",
+          "POST",
+          "/v1/channels/" + channelId + "/threads",
+          sam,
+          Map.of(
+              "client_id",
+              "kept-bad-runner",
+              "title",
+              "Bad host",
+              "visibility",
+              "restricted",
+              "runner_id",
+              "run_missing",
+              "keep_alive",
+              true));
+      recorder.record(
+          localHttp::send,
+          "refusal-thread-create-template-not-found",
+          "POST",
+          "/v1/channels/" + channelId + "/threads",
+          sam,
+          Map.of(
+              "client_id",
+              "kept-bad-template",
+              "title",
+              "Bad template",
+              "visibility",
+              "restricted",
+              "template",
+              "unknown-tpl",
+              "keep_alive",
+              true));
+    }
+  }
+
   private static MessagingServerFixture.SseFrame changed(MessagingServerFixture.SseStream live)
       throws Exception {
     var frame = live.nextFrame(WAIT);

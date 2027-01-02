@@ -448,9 +448,8 @@ private let unkeptOfARoutine = [
     "channel_name", "updated_by", "updated_by_name",
 ]
 
-/// What the server still records of a route this client no longer makes: the legacy `GET /v1/integrations`, which Connectors
-/// replaced in both apps (GREENFIELD-UNIFICATION, Wave 1) and which the server deletes in its Slice C, these goldens with it.
-private let retired: Set<String> = ["integrations", "integrations-empty"]
+/// What the server still records of a route this client no longer makes (empty once legacy `/v1/integrations` was removed).
+private let retired: Set<String> = []
 
 /// Every recorded answer carries a `Seq` header (S4 cleared `routine-runs-quiet`), but a native sign-in's start, which writes nothing
 /// and is told by no stream (WIRE.md AE5: its state lives ten minutes in the server's memory).
@@ -923,7 +922,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     /// The cap's refusal names the titles of the owner's threads whose computers run, and sends them to one to stop it there.
     @Test func theCapsRefusalNamesTheRunningThreadsByTitle() async throws {
         let (_, client) = served(try recorded("refusal-computer-start-over-cap"))
-        let words = "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”."
+        let words = "You have 4 sandboxes running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”."
             + " Stop one in its thread first."
         await #expect(throws: SailError.refused(Refusal(code: .known(.conflict), message: words))) { try await client.send(.startComputer(capped)) }
     }

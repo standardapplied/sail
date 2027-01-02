@@ -295,7 +295,7 @@ import Testing
         #expect(try Self.stated(bench) == ThreadWords.couldNotStart && Self.offered(bench).title == Said.tryAgain)
         try Self.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body == "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first." }
+        await bench.until { Self.said(bench)?.body == "You have 4 sandboxes running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first." }
         #expect(try Self.stated(bench) == ThreadWords.couldNotStart && Self.offered(bench).title == Said.tryAgain && Self.offered(bench).busy == nil)
         #expect(Self.requests(bench).filter { $0 == Self.turnComputer }.count == 1 && !Self.requests(bench).contains(Self.turnTicket))
     }
@@ -1019,7 +1019,7 @@ import Testing
         try Self.offered(bench).press()
         #expect(!(bench.window.firstResponder is NSView), "Start Computer left the keys with \(String(describing: bench.window.firstResponder))")
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 sandboxes running") == true }
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
 
@@ -1084,7 +1084,7 @@ import Testing
         try Self.press(bench, .files)
         try Self.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 sandboxes running") == true }
         try Self.tab(bench, .terminal)
         _ = try await bench.asked(Self.turnTicket)
         let terminal = try #require(bench.view.pane.computer?.terminal)
@@ -1102,7 +1102,7 @@ import Testing
         try #require(bench.window.firstResponder === terminal.pane?.terminal && !Self.inPlace(bench))
         let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
         try await bench.asked(start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 sandboxes running") == true }
         #expect(Self.stated(bench) == ThreadWords.sandboxStopped && terminal.isHidden)
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
@@ -1117,7 +1117,7 @@ import Testing
         let asked = try await bench.asked(Self.start)
         bench.view.isHidden = true
         asked.answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 sandboxes running") == true }
         #expect(!KeyHolder.isFirst(bench.view.pane.composer.field), "the hidden composer took the keys")
     }
 

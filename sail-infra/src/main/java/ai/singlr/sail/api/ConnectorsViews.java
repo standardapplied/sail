@@ -364,6 +364,9 @@ final class ConnectorsViews {
       m.put("redirect_base_url", app.redirectBaseUrl());
     }
     m.put("updated_by", app.updatedBy());
+    if (app.updatedByName() != null) {
+      m.put("updated_by_name", app.updatedByName());
+    }
     m.put("updated_at", DateTimeUtils.format(app.updatedAt()));
     return m;
   }
@@ -393,6 +396,9 @@ final class ConnectorsViews {
     m.put("tool_policies", policies);
     m.put("created_by", c.createdBy());
     m.put("updated_by", c.updatedBy());
+    if (c.updatedByName() != null) {
+      m.put("updated_by_name", c.updatedByName());
+    }
     m.put("created_at", DateTimeUtils.format(c.createdAt()));
     m.put("updated_at", DateTimeUtils.format(c.updatedAt()));
     if (c.lastUsedAt() != null) {

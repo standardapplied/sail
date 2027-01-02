@@ -205,18 +205,22 @@ final class MessagingRequest {
                         new IllegalArgumentException(
                             "visibility must be \"channel\" or \"restricted\"."));
     var crossChannel = JsonBody.optionalBoolean(body, "cross_channel_scope");
-    var keepAlive = JsonBody.optionalBoolean(body, "keep_alive");
+    var keepAlive = Boolean.TRUE.equals(JsonBody.optionalBoolean(body, "keep_alive"));
+    var text =
+        keepAlive && (!body.containsKey("text") || body.get("text") == null)
+            ? null
+            : requireString(body, "text");
     return new CreateThread(
         requireString(body, "client_id"),
         optionalString(body, "title"),
-        requireString(body, "text"),
+        text,
         visibility,
         optionalStringList(body, "mentions"),
         ReferenceXml.parseRequestRefs(body),
         optionalString(body, "agent"),
         optionalString(body, "runner_id"),
         Boolean.TRUE.equals(crossChannel),
-        Boolean.TRUE.equals(keepAlive),
+        keepAlive,
         optionalString(body, "template"));
   }
 

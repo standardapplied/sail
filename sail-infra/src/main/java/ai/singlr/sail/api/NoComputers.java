@@ -6,15 +6,35 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.TemplateViews;
+import ai.singlr.sail.store.ThreadStore;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** No computers: each door refuses all but the thread's owner, and them as a server makes none. */
 record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
 
   static final String SIGN_IN_UNAVAILABLE =
       "This server has no computer available for agent sign-in.";
+
+  @Override
+  public Created<ThreadStore.Thread> createThreadAndStartInTx(
+      String personId,
+      String channelId,
+      String runnerId,
+      boolean keepAlive,
+      TemplateViews.ResolvedTemplate preflighted,
+      Supplier<Created<ThreadStore.Thread>> creator) {
+    var created = creator.get();
+    if (created.created() && (runnerId != null || keepAlive)) {
+      throw new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no sandboxes.");
+    }
+    return created;
+  }
 
   @Override
   public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
@@ -26,7 +46,7 @@ record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
       String personId, String threadId, boolean keepAlive) {
     var updated = stores.computers().setKeepAlive(personId, threadId, keepAlive);
     return new Positioned<>(
-        ai.singlr.sail.store.MessagingObjects.ownComputerObject(
+        MessagingObjects.ownComputerObject(
             updated.value().computer(), updated.value().reason(), updated.value().ended()),
         updated.seq());
   }
@@ -57,6 +77,6 @@ record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
   /** Refused as {@code notOwner} to all but the thread's owner, and to them: none made here. */
   private ApiException none(String personId, String threadId, String notOwner) {
     stores.computers().owned(personId, threadId, notOwner);
-    return new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no computers.");
+    return new ApiException(ErrorCode.CONTAINER_ERROR, "This server makes no sandboxes.");
   }
 }

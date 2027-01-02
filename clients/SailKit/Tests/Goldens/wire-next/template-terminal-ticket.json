@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/templates/backend/terminal:ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-11T09:00:30.656Z",
+      "place": {
+        "project": "backend",
+        "workspace": "-tmpl"
+      },
+      "schema_version": 1,
+      "session": "backend-0a1b2c3d",
+      "start": "open",
+      "ticket": "tkt-golden"
+    },
+    "headers": {
+      "seq": "18"
+    },
+    "status": 201
+  }
+}

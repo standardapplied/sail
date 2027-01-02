@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/terminals"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "terminals": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000234",
+          "computer": {
+            "state": "running"
+          },
+          "keep_alive": true,
+          "runner_id": "local",
+          "runner_kind": "local_incus",
+          "runner_name": "This server",
+          "sessions": [],
+          "template_name": "acme",
+          "thread_id": "00000000-0000-7000-8000-000000000235",
+          "thread_state": "quiet",
+          "title": "Billing sandbox"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000234",
+          "computer": {
+            "state": "running"
+          },
+          "keep_alive": true,
+          "runner_id": "local",
+          "runner_kind": "local_incus",
+          "runner_name": "This server",
+          "sessions": [],
+          "template_name": "acme",
+          "thread_id": "00000000-0000-7000-8000-000000000236",
+          "thread_state": "quiet",
+          "title": "Ops terminal"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000234",
+          "computer": {
+            "reason": "Incus could not clone the channel's template: the storage pool is full.",
+            "state": "failed"
+          },
+          "runner_id": "local",
+          "runner_kind": "local_incus",
+          "runner_name": "This server",
+          "sessions": [],
+          "template_name": "acme",
+          "thread_id": "00000000-0000-7000-8000-000000000237",
+          "thread_state": "quiet",
+          "title": "Broken migration sandbox"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "28"
+    },
+    "status": 200
+  }
+}

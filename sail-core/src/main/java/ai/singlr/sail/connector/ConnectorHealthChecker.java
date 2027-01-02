@@ -76,7 +76,7 @@ public final class ConnectorHealthChecker {
     secrets.addAll(credentials.values());
     if (summary.status() == ConnectorStatus.DISABLED) {
       var msg = "Connector is disabled.";
-      var updated = store.recordCheckResult(summary.id(), false, msg, now, null, null);
+      var updated = store.recordCheckResult(summary.id(), false, msg, now, null, null, true);
       return new CheckOutcome(false, msg, 0, now, updated);
     }
     if (oauthApps != null && summary.provider().isOAuth()) {
@@ -101,7 +101,7 @@ public final class ConnectorHealthChecker {
       if (Strings.isBlank(safeError)) {
         safeError = "Connector health check failed.";
       }
-      var updated = store.recordCheckResult(summary.id(), false, safeError, now, null, null);
+      var updated = store.recordCheckResult(summary.id(), false, safeError, now, null, null, true);
       return new CheckOutcome(false, safeError, 0, now, updated);
     } finally {
       OAuthApiSupport.endCallContext();
@@ -116,7 +116,8 @@ public final class ConnectorHealthChecker {
     var expectedUrl = record.summary().config().get("url") instanceof String u ? u : null;
     var discovered = customMcp.discoverTools(record, credentials);
     var updated =
-        store.recordCheckResult(record.summary().id(), true, null, now, expectedUrl, discovered);
+        store.recordCheckResult(
+            record.summary().id(), true, null, now, expectedUrl, discovered, true);
     return new CheckOutcome(true, null, discovered.size(), now, updated);
   }
 
@@ -143,7 +144,7 @@ public final class ConnectorHealthChecker {
         HostAllowlist.validate(List.of(String.valueOf(hosts.getFirst())));
       }
     }
-    var updated = store.recordCheckResult(record.summary().id(), true, null, now, null, null);
+    var updated = store.recordCheckResult(record.summary().id(), true, null, now, null, null, true);
     return new CheckOutcome(true, null, 1, now, updated);
   }
 
@@ -163,7 +164,7 @@ public final class ConnectorHealthChecker {
     if (!Strings.isBlank(token)) {
       secrets.add(token);
     }
-    var updated = store.recordCheckResult(record.summary().id(), true, null, now, null, null);
+    var updated = store.recordCheckResult(record.summary().id(), true, null, now, null, null, true);
     return new CheckOutcome(true, null, 0, now, updated);
   }
 }

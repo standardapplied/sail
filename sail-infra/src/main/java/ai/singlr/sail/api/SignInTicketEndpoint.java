@@ -125,7 +125,7 @@ final class SignInTicketEndpoint {
     var owned = computerStore.owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
     var runnerId = owned.value().runnerId();
     if (runnerId != null) {
-      TurnComputers.requireSignInRunner(runnerStore, runnerId, harness);
+      SignInComputers.requireSignInRunner(runnerStore, runnerId, harness);
       var held = owned.value().computer();
       if (held == null || held.state() != ComputerStore.State.RUNNING) {
         throw MessagingNotFoundException.session(requestedSession, "agent sign-in");

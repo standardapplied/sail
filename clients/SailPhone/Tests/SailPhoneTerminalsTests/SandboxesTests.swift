@@ -132,7 +132,7 @@ import Testing
         hub.ask(.start, of: Self.keptStopped)
         #expect(await Wait.until { hub.list.group(Self.keptStopped)?.refusal != nil })
         let refusal = try #require(hub.list.group(Self.keptStopped)?.refusal)
-        #expect(refusal.act == .start && refusal.problem.said.hasPrefix("You have 4 computers running"))
+        #expect(refusal.act == .start && refusal.problem.said.hasPrefix("You have 4 sandboxes running"))
         #expect(try Self.facts(hub, Self.keptStopped) == .init(line: "Kept · Stopped · data · This server", acts: [.start, .stopKeeping], busy: false), "it may be asked again")
         hub.list.dismissRefusal(thread: Self.keptStopped)
         #expect(try #require(hub.list.group(Self.keptStopped)).refusal == nil)

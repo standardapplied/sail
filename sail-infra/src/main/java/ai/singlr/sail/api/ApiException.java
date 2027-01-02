@@ -9,6 +9,7 @@ import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingNotFoundException;
 import java.util.List;
 
 public final class ApiException extends RuntimeException implements Remedied {
@@ -119,6 +120,21 @@ public final class ApiException extends RuntimeException implements Remedied {
             conflict.remedy(),
             conflict)
         : new ApiException(ErrorCode.CONFLICT, conflict.getMessage(), conflict);
+  }
+
+  /**
+   * Translates a store not-found into a {@code 404} carrying its field error and remedy, if any.
+   */
+  public static ApiException notFound(MessagingNotFoundException notFound) {
+    return notFound.getField() != null
+        ? field(
+            ErrorCode.NOT_FOUND,
+            notFound.getMessage(),
+            notFound.getField(),
+            notFound.getMessage(),
+            notFound.getRemedy(),
+            notFound)
+        : new ApiException(ErrorCode.NOT_FOUND, notFound.getMessage(), notFound);
   }
 
   public Long retryAfterSeconds() {

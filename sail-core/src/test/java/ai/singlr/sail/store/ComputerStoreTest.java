@@ -244,7 +244,7 @@ class ComputerStoreTest {
             ComputerStore.OverCap.class,
             () -> computers.begin(ada, third, List.of("t-3"), 2, true));
     assertEquals(
-        "You have 2 computers running, in \u201cT t1\u201d and \u201cT t2\u201d. Stop one in its"
+        "You have 2 sandboxes running, in \u201cT t1\u201d and \u201cT t2\u201d. Stop one in its"
             + " thread first.",
         refused.getMessage(),
         "their own threads named to them by title, never bob's");
@@ -435,7 +435,7 @@ class ComputerStoreTest {
     var last = threads.getLast();
 
     assertEquals(
-        "You have 4 computers running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d and"
+        "You have 4 sandboxes running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d and"
             + " an untitled thread. Stop one in its thread first.",
         overCap(last, 4));
 
@@ -443,7 +443,7 @@ class ComputerStoreTest {
       computers.begin(ada, threads.get(i), List.of("t-c" + i), 10, true);
     }
     assertEquals(
-        "You have 9 computers running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d, an"
+        "You have 9 sandboxes running, in \u201cT c0\u201d, \u201cT c1\u201d, \u201cT c2\u201d, an"
             + " untitled thread, \u201cT c4\u201d, \u201cT c5\u201d, \u201cT c6\u201d, \u201cT c7\u201d"
             + " and 1 more. Stop one in its thread first.",
         overCap(last, 9));
@@ -452,7 +452,7 @@ class ComputerStoreTest {
       computers.moved(threads.get(i), ComputerStore.State.STARTING, ComputerStore.State.FAILED);
     }
     assertEquals(
-        "You have 1 computer running, in \u201cT c0\u201d. Stop it in its thread first.",
+        "You have 1 sandbox running, in \u201cT c0\u201d. Stop it in its thread first.",
         overCap(last, 1));
   }
 

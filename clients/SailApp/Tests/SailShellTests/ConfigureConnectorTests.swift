@@ -337,6 +337,7 @@ import Testing
             Self.change(&list, Self.stripe) { row in
                 row["tool_policies"] = [Connector.httpWrite: "deny"]
                 row["updated_by"] = "bob"
+                row["updated_by_name"] = nil
             }
         }
         await desk.bench.until { connectors.connector?.tools.last?.policy == .deny }
@@ -360,7 +361,10 @@ import Testing
         desk.configure.open(.row(Self.stripe))
         connectors.picks()
         connectors.pick(Connector.httpWrite, to: .auto)
-        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2) { $0["updated_by_name"] = nil })
+        try await desk.bench.asked(line).answer(try Wire.answer("refusal-connector-conflict", in: "wire-next", seq: 2) {
+            $0["updated_by"] = "ada"
+            $0["updated_by_name"] = nil
+        })
         await connectors.picking?.value
         let row = connectors.connector?.tools.last
         #expect(row?.refusal == "ada changed this connector." && row?.policy == .askInbox && row?.busy == false)
@@ -478,6 +482,7 @@ import Testing
                 row["name"] = "Stripe (EU)"
                 row["updated_at"] = "2026-11-13T09:00:00.656Z"
                 row["updated_by"] = "bob"
+                row["updated_by_name"] = nil
             }
         }
         await desk.bench.until { form.draft?.name == "Stripe (EU)" }
@@ -488,6 +493,7 @@ import Testing
                 row["config"] = ["allowed_hosts": ["api.stripe.com", "eu.stripe.com"], "auth_header": "Authorization", "auth_scheme": "Bearer"]
                 row["updated_at"] = "2026-11-14T09:00:00.656Z"
                 row["updated_by"] = "bob"
+                row["updated_by_name"] = nil
             }
         }
         await desk.bench.until { form.draft?.editing?.config.allowedHosts?.count == 2 }
@@ -518,7 +524,9 @@ import Testing
         await form.sending?.value
         #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine" && desk.configure.opened == .edit(Self.stripe))
         try await desk.rereadAfterRefusal { list in
-            Self.change(&list, Self.stripe) { row in row.merge(["name": "Theirs", "updated_by": "ada", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 } }
+            Self.change(&list, Self.stripe) { row in
+                row.merge(["name": "Theirs", "updated_by": "fde_00000000000000000000000000000001", "updated_at": "2026-11-12T10:00:00.001Z"]) { $1 }
+            }
         }
         await desk.bench.until { form.draft?.usesTheirs == true }
         #expect(form.draft?.notice?.words == "Ada Lovelace changed this connector." && form.draft?.name == "Mine")
@@ -552,7 +560,10 @@ import Testing
         let desk = try await Desk(), form = desk.connectors.form, line = "PUT /v1/connectors/\(Self.stripe)"
         func changed(by: String, at: String) async throws {
             try await desk.reread { list in
-                Self.change(&list, Self.stripe) { row in row.merge(["name": "By " + by, "updated_by": by, "updated_at": at]) { $1 } }
+                Self.change(&list, Self.stripe) { row in
+                    row.merge(["name": "By " + by, "updated_by": by, "updated_at": at]) { $1 }
+                    row["updated_by_name"] = nil
+                }
             }
         }
         try await desk.list()

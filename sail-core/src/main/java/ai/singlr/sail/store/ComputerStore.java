@@ -69,7 +69,8 @@ public final class ComputerStore {
       ThreadStore.Computer computer,
       String reason,
       ComputerEnd ended,
-      String runnerId) {}
+      String runnerId,
+      boolean fromChannel) {}
 
   /**
    * What {@link #begin} found or did: the thread's computer after it, and whether it began a make
@@ -130,9 +131,9 @@ public final class ComputerStore {
       this.running = running;
     }
 
-    /** {@code count} computers, in words: "1 computer", "4 computers". */
+    /** {@code count} sandboxes, in words: "1 sandbox", "4 sandboxes". */
     public static String computers(long count) {
-      return count + (count == 1 ? " computer" : " computers");
+      return count + (count == 1 ? " sandbox" : " sandboxes");
     }
 
     private static String named(List<String> titles, long running) {
@@ -181,7 +182,8 @@ public final class ComputerStore {
       String reason,
       String endedVerb,
       String endedReason,
-      String runnerId) {
+      String runnerId,
+      boolean fromChannel) {
     ComputerEnd ended() {
       return ComputerEnd.of(endedVerb, endedReason);
     }
@@ -194,7 +196,8 @@ public final class ComputerStore {
                  tp.template_current,
                  CASE WHEN t.template IS NULL THEN e.template_current END,
                  CASE WHEN t.template IS NULL AND e.channel_id IS NULL THEN dt.template_current END),
-             h.reason, h.ended_verb, h.ended_reason, h.runner_id
+             h.reason, h.ended_verb, h.ended_reason, h.runner_id,
+             CASE WHEN t.template IS NULL THEN 1 ELSE 0 END
       FROM threads t
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
@@ -434,7 +437,9 @@ public final class ComputerStore {
           if (held != null && held.state().up()) {
             if (requestedRunnerId != null && !Objects.equals(storedRunnerId, owned.runnerId())) {
               throw new MessagingConflictException(
-                  "This thread's computer is already assigned to another runner.");
+                  "This thread's computer is already assigned to another runner.",
+                  "runner_id",
+                  "Leave runner_id unset to keep the current host, or delete the sandbox first.");
             }
             if (keepAlive != null && held.keepAlive() != keepAlive) {
               db.execute(
@@ -458,7 +463,10 @@ public final class ComputerStore {
               && !Objects.equals(storedRunnerId, owned.runnerId())) {
             throw new MessagingConflictException(
                 "This thread's computer already lives on another runner; delete it first to move"
-                    + " it.");
+                    + " it.",
+                "runner_id",
+                "Leave runner_id unset to start it on its current host, or delete the sandbox"
+                    + " first.");
           }
           var project = again ? held.project() : owned.project();
           if (project == null) {
@@ -548,7 +556,8 @@ public final class ComputerStore {
                   updated,
                   owned.reason(),
                   owned.ended(),
-                  owned.runnerId()),
+                  owned.runnerId(),
+                  owned.fromChannel()),
               position());
         });
   }
@@ -754,7 +763,8 @@ public final class ComputerStore {
                         row.text(2),
                         row.text(3),
                         row.text(4),
-                        row.text(5)),
+                        row.text(5),
+                        row.integer(6) != 0),
                 threadId)
             .orElseThrow(MessagingNotFoundException::thread);
     var computer = thread.computer();
@@ -767,7 +777,8 @@ public final class ComputerStore {
         computer,
         withReason && failed ? found.reason() : null,
         withReason ? found.ended() : null,
-        found.runnerId());
+        found.runnerId(),
+        found.fromChannel());
   }
 
   private void requireUnder(String ownerId, String threadId, int cap) {

@@ -271,15 +271,11 @@ class WireGoldensTest {
       GreenfieldWave1WireGoldens.record(turnDir.resolve("greenfield-ae"), recorder, ADA_ID, BOB_ID);
       GreenfieldAgAhAiWireGoldens.record(
           turnDir.resolve("greenfield-ag-ah-ai"), recorder, ADA_ID, BOB_ID);
+      NamedTemplatesWireGoldens.recordLifecycleAndRefusals(recorder, ADA_ID);
+      ComputerWireGoldens.recordKeptAndFailed(turnDir.resolve("kept-and-failed"), recorder, ADA_ID);
 
       var wireHolds = GoldenFiles.read(WIRE);
       var folders = place(recorder.goldens, wireHolds, GoldenFiles.read(NEXT).keySet());
-      // Legacy integrations were deleted in Slice C (replaced by GET /v1/integrations empty shim,
-      // recorded in wire-next/integrations-shim.json). Keep wire/integrations.json pinned untouched
-      // until the Swift clients lane removes SailAPI.integrations in Wave 3.
-      if (wireHolds.containsKey("integrations.json")) {
-        folders.wire().putIfAbsent("integrations.json", wireHolds.get("integrations.json"));
-      }
       GoldenFiles.check(WIRE, folders.wire());
       GoldenFiles.check(NEXT, folders.next());
     }

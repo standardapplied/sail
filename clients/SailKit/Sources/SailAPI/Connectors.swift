@@ -82,12 +82,13 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
     public let createdBy: String?
     public let updatedAt: Date?
     public let updatedBy: String?
+    public let updatedByName: String?
 
     public init(
         id: String, slug: String, name: String, provider: Open<Provider>, scope: Open<Scope>, channelID: String? = nil, personID: String? = nil,
         status: Open<Status>, lastError: String? = nil, lastCheckedAt: Date? = nil, accountEmail: String? = nil, config: ConnectorConfig = ConnectorConfig(),
         credentialKeys: [String] = [], toolPolicies: [String: Open<ToolPolicy>] = [:], scopes: [String] = [], createdAt: Date? = nil, createdBy: String? = nil,
-        updatedAt: Date? = nil, updatedBy: String? = nil
+        updatedAt: Date? = nil, updatedBy: String? = nil, updatedByName: String? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -108,6 +109,7 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         self.createdBy = createdBy
         self.updatedAt = updatedAt
         self.updatedBy = updatedBy
+        self.updatedByName = updatedByName
     }
 
     public init(from decoder: any Decoder) throws {
@@ -131,6 +133,7 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         createdBy = try fields.decodeIfPresent(String.self, forKey: .createdBy)
         updatedAt = try fields.decodeIfPresent(Date.self, forKey: .updatedAt)
         updatedBy = try fields.decodeIfPresent(String.self, forKey: .updatedBy)
+        updatedByName = try fields.decodeIfPresent(String.self, forKey: .updatedByName)
     }
 
     /// Whether it is the person's own (`/v1/me/connectors*`), which they alone manage.
@@ -181,6 +184,7 @@ public struct Connector: Codable, Equatable, Sendable, Identifiable {
         case createdBy = "created_by"
         case updatedAt = "updated_at"
         case updatedBy = "updated_by"
+        case updatedByName = "updated_by_name"
     }
 }
 
@@ -321,9 +325,11 @@ public struct OAuthApp: Codable, Equatable, Sendable {
     public let redirectBaseURL: String?
     public let updatedAt: Date?
     public let updatedBy: String?
+    public let updatedByName: String?
 
     public init(
-        provider: Open<Connector.Provider>, clientID: String, hasClientSecret: Bool, redirectBaseURL: String? = nil, updatedAt: Date? = nil, updatedBy: String? = nil
+        provider: Open<Connector.Provider>, clientID: String, hasClientSecret: Bool, redirectBaseURL: String? = nil, updatedAt: Date? = nil, updatedBy: String? = nil,
+        updatedByName: String? = nil
     ) {
         self.provider = provider
         self.clientID = clientID
@@ -331,6 +337,7 @@ public struct OAuthApp: Codable, Equatable, Sendable {
         self.redirectBaseURL = redirectBaseURL
         self.updatedAt = updatedAt
         self.updatedBy = updatedBy
+        self.updatedByName = updatedByName
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -340,6 +347,7 @@ public struct OAuthApp: Codable, Equatable, Sendable {
         case redirectBaseURL = "redirect_base_url"
         case updatedAt = "updated_at"
         case updatedBy = "updated_by"
+        case updatedByName = "updated_by_name"
     }
 }
 

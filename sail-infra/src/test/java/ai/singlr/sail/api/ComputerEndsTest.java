@@ -828,7 +828,7 @@ class ComputerEndsTest {
             () -> none.computers().holdings(bench.samId, thread),
             () -> none.computers().delete(bench.samId, thread, null))) {
       assertEquals(
-          "This server makes no computers.",
+          "This server makes no sandboxes.",
           assertThrows(ApiException.class, asked::run).getMessage());
     }
   }

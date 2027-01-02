@@ -125,13 +125,6 @@ final class CapabilitiesViews {
     return ApiResponse.ok(body);
   }
 
-  static ApiResponse emptyIntegrationsResponse() {
-    var body = new LinkedHashMap<String, Object>();
-    body.put(WireSchema.FIELD, WireSchema.VERSION);
-    body.put("integrations", List.of());
-    return ApiResponse.ok(body);
-  }
-
   static Map<String, Object> skillMap(Skill s) {
     return skillMap(s, null);
   }

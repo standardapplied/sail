@@ -189,6 +189,148 @@ public final class TemplateViews {
     }
   }
 
+  /**
+   * Whether the bound actor may read template/project {@code slug}'s definition ({@link
+   * Action#READ_DEFINITION}), matching {@code GET /v1/templates/{slug}}.
+   */
+  public static boolean canReadProject(Sqlite db, String slug) {
+    Objects.requireNonNull(db, "db");
+    if (Strings.isBlank(slug)) {
+      return false;
+    }
+    return db.read(
+        () ->
+            db.queryOne(
+                    "SELECT name, created_by FROM projects WHERE name = ?1",
+                    row -> Resources.project(row.text(0), row.text(1)),
+                    slug)
+                .filter(
+                    res ->
+                        Access.decide(Actor.current(), Action.READ_DEFINITION, res)
+                            instanceof Decision.Allowed)
+                .isPresent());
+  }
+
+  /**
+   * Resolved effective template for a new thread in a channel (or explicit per-thread override):
+   * {@code fromChannel} is {@code true} strictly when no explicit per-thread override was given
+   * (AR1).
+   */
+  public record ResolvedTemplate(String project, String templateCurrent, boolean fromChannel) {}
+
+  private static final String RESOLVE_TEMPLATE_SQL =
+      """
+      SELECT COALESCE(?2, e.project, dt.project),
+             COALESCE(
+                 tp.template_current,
+                 CASE WHEN ?2 IS NULL THEN e.template_current END,
+                 CASE WHEN ?2 IS NULL AND e.channel_id IS NULL THEN dt.template_current END),
+             CASE WHEN ?2 IS NULL THEN 1 ELSE 0 END
+      FROM (SELECT 1) _
+      LEFT JOIN channel_environments e ON e.channel_id = ?1
+      LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
+      LEFT JOIN templates tp ON tp.slug = COALESCE(?2, e.project, dt.project)""";
+
+  /**
+   * Resolves the effective template for a new thread in {@code channelId} with optional explicit
+   * {@code explicitTemplate} override (empty when caller {@code personId} is not an active member
+   * of an active channel).
+   */
+  public static Optional<ResolvedTemplate> resolveChannelTemplate(
+      Sqlite db, String personId, String channelId, String explicitTemplate) {
+    return db.read(
+        () -> {
+          var member =
+              db.queryOne(
+                  "SELECT 1 FROM channels c"
+                      + " JOIN channel_members m ON m.channel_id = c.id"
+                      + "   AND m.member_id = ?2 AND m.left_at IS NULL"
+                      + " WHERE c.id = ?1 AND c.archived_at IS NULL",
+                  row -> row.integer(0),
+                  channelId,
+                  personId);
+          if (member.isEmpty()) {
+            return Optional.empty();
+          }
+          if (explicitTemplate != null && !canReadProject(db, explicitTemplate)) {
+            throw MessagingNotFoundException.template(explicitTemplate)
+                .withField("template", "Choose a template you can access from Templates.");
+          }
+          return Optional.of(
+              db.queryOne(
+                      RESOLVE_TEMPLATE_SQL,
+                      row -> new ResolvedTemplate(row.text(0), row.text(1), row.integer(2) != 0),
+                      channelId,
+                      explicitTemplate)
+                  .orElse(new ResolvedTemplate(null, null, explicitTemplate == null)));
+        });
+  }
+
+  /**
+   * Computes a deterministic fingerprint of a standalone template's rendered build/edit/resize
+   * state for deduplicated {@code foundations.changed} progress notifications (AQ1).
+   */
+  public static String standaloneFingerprint(
+      TemplateStore templates, Sqlite db, String slug, EnvironmentStore.Facts facts) {
+    return db.read(
+        () ->
+            templates
+                .findInTx(slug)
+                .map(
+                    rec -> {
+                      var edit = TemplateEdits.find(db, slug);
+                      var env =
+                          EnvironmentObjects.environment(
+                              null,
+                              slug,
+                              rec.project(),
+                              rec.definition(),
+                              facts,
+                              edit,
+                              Optional.empty(),
+                              handles -> Map.of());
+                      return EnvironmentObjects.fingerprint(env);
+                    })
+                .orElse(null));
+  }
+
+  static String assignedChannelsRefusal(
+      Sqlite db, String slug, List<String> channelIds, String personId) {
+    var total = channelIds.size();
+    var hidden = 0;
+    if (personId != null) {
+      var mine = memberChannelsInTx(db, personId);
+      for (var ch : channelIds) {
+        if (!mine.contains(ch)) {
+          hidden++;
+        }
+      }
+    }
+    if (hidden == 0) {
+      return "Template '"
+          + slug
+          + "' is assigned to "
+          + total
+          + (total == 1 ? " channel" : " channels")
+          + "; reassign or detach those channels first.";
+    }
+    if (hidden == total) {
+      return "Template '"
+          + slug
+          + "' is assigned to "
+          + hidden
+          + (hidden == 1 ? " channel" : " channels")
+          + " you are not a member of; ask a member to reassign or detach it first.";
+    }
+    return "Template '"
+        + slug
+        + "' is assigned to "
+        + total
+        + " channels ("
+        + hidden
+        + " you are not a member of); reassign or detach those channels first.";
+  }
+
   private static boolean canRead(TemplateStore.Record rec) {
     var resource = Resources.project(rec.project().name(), rec.project().createdBy());
     return Access.decide(Actor.current(), Action.READ_DEFINITION, resource)
@@ -196,6 +338,10 @@ public final class TemplateViews {
   }
 
   private Set<String> memberChannelsInTx(String personId) {
+    return memberChannelsInTx(db, personId);
+  }
+
+  private static Set<String> memberChannelsInTx(Sqlite db, String personId) {
     return Set.copyOf(
         db.query(
             "SELECT channel_id FROM channel_members WHERE member_id = ?1 AND left_at IS NULL",
@@ -215,6 +361,7 @@ public final class TemplateViews {
     var mayTemplate =
         Access.decide(Actor.current(), Action.BUILD_TEMPLATE, resource) instanceof Decision.Allowed;
     var visibleChannels = rec.channelIds().stream().filter(memberChannels::contains).toList();
+    var hiddenChannels = rec.channelIds().size() - visibleChannels.size();
     var scopedRec =
         new TemplateStore.Record(
             rec.slug(),
@@ -242,7 +389,7 @@ public final class TemplateViews {
                         .isPresent())
             .toList();
     return EnvironmentObjects.namedTemplate(
-        scopedRec, facts, edit, mayChange, mayTemplate, mine, this::ids);
+        scopedRec, facts, edit, mayChange, mayTemplate, mine, this::ids, hiddenChannels);
   }
 
   private Map<String, String> ids(Set<String> handles) {

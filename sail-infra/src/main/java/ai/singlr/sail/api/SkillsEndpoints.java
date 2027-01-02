@@ -12,7 +12,6 @@ import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.common.WireSchema;
-import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Sqlite;
@@ -80,24 +79,25 @@ final class SkillsEndpoints {
   }
 
   ApiResponse create(HttpExchange exchange, boolean personal) throws IOException {
+    var personId = MessagingEndpoints.personId(fdes);
     var spec = CapabilitiesViews.parseCreateSkill(JsonBody.readMap(exchange));
     var created =
         personal
-            ? skills.createPersonalPositioned(MessagingEndpoints.personId(fdes), spec)
-            : skills.createPositioned(Actor.current().handle(), spec);
+            ? skills.createPersonalPositioned(personId, spec)
+            : skills.createPositioned(personId, spec);
     return MessagingViews.at(CapabilitiesViews.skillResponse(201, created.value()), created.seq());
   }
 
   ApiResponse update(HttpExchange exchange, Map<String, String> params, boolean personal)
       throws IOException {
+    var personId = MessagingEndpoints.personId(fdes);
     var body = JsonBody.readMap(exchange);
     var precondition = Preconditions.optionalSkillPrecondition(body, exchange);
     var spec = CapabilitiesViews.parseUpdateSkill(body, precondition);
     var updated =
         personal
-            ? skills.updatePersonalPositioned(
-                MessagingEndpoints.personId(fdes), params.get("id"), spec)
-            : skills.updatePositioned(Actor.current().handle(), params.get("id"), spec);
+            ? skills.updatePersonalPositioned(personId, params.get("id"), spec)
+            : skills.updatePositioned(personId, params.get("id"), spec);
     return MessagingViews.at(CapabilitiesViews.skillResponse(200, updated.value()), updated.seq());
   }
 
@@ -125,13 +125,12 @@ final class SkillsEndpoints {
     var body = JsonBody.readMap(exchange);
     MessagingRequest.rejectUnknown(body, ROLLBACK_FIELDS);
     var precondition = Preconditions.optionalSkillPrecondition(body, exchange);
-    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
-    var actorId = personal ? personId : Actor.current().handle();
+    var actorPersonId = MessagingEndpoints.personId(fdes);
     var rolled =
         skills.rollbackPositioned(
-            actorId,
+            actorPersonId,
             personal ? SkillScope.PERSON : SkillScope.COMPANY,
-            personId,
+            personal ? actorPersonId : null,
             params.get("id"),
             version,
             precondition.expectedVersion(),

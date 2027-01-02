@@ -475,9 +475,15 @@ public final class RunnerStore {
   public Runner requireUsableBy(String personId, String runnerId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     Strings.requireNonBlank(runnerId, "runner_id");
-    var found = findById(runnerId).orElseThrow(MessagingNotFoundException::runner);
+    var found =
+        findById(runnerId)
+            .orElseThrow(
+                () ->
+                    MessagingNotFoundException.runner()
+                        .withField("runner_id", "Choose an online host from Compute."));
     if (found.isPersonalMac() && !personId.equals(found.ownerId())) {
-      throw MessagingNotFoundException.runner();
+      throw MessagingNotFoundException.runner()
+          .withField("runner_id", "Choose an online host from Compute.");
     }
     return found;
   }

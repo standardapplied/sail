@@ -6,12 +6,12 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.store.ActiveChannelThreads;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.TerminalSessionTitleStore;
-import ai.singlr.sail.store.ThreadStore;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,8 +19,8 @@ import java.util.Optional;
 
 /**
  * Assembles the sorted {@code GET /v1/terminals} response across all caller-owned present sandboxes
- * ({@code running}, {@code starting}, and {@code stopped}), pinning {@code keep_alive} sandboxes
- * first and attaching live sessions for running sandboxes only.
+ * ({@code running}, {@code starting}, {@code failed}, and {@code stopped}), pinning {@code
+ * keep_alive} sandboxes first and attaching live sessions for running sandboxes only.
  */
 final class TerminalListings {
 
@@ -30,7 +30,7 @@ final class TerminalListings {
       String personId,
       String handle,
       String credential,
-      Positioned<List<ThreadStore.ActiveThread>> active,
+      Positioned<List<ActiveChannelThreads.TerminalThread>> active,
       Optional<TerminalTickets> terminal,
       RemoteThreadTerminals remote,
       TerminalSessionTitleStore sessionTitles) {
@@ -38,12 +38,13 @@ final class TerminalListings {
         active.value().stream()
             .filter(
                 entry -> {
-                  var thread = entry.thread();
+                  var thread = entry.active().thread();
                   var computer = thread.computer();
                   return thread.ownerId().equals(personId)
                       && computer != null
                       && (computer.state() == ComputerStore.State.RUNNING
                           || computer.state() == ComputerStore.State.STARTING
+                          || computer.state() == ComputerStore.State.FAILED
                           || computer.state() == ComputerStore.State.STOPPED);
                 })
             .sorted(TerminalListings::compareEntry)
@@ -55,7 +56,7 @@ final class TerminalListings {
         owned.stream()
             .anyMatch(
                 entry -> {
-                  var c = entry.thread().computer();
+                  var c = entry.active().thread().computer();
                   return c.state() == ComputerStore.State.RUNNING && c.runnerId() == null;
                 });
     var allSessions =
@@ -63,19 +64,20 @@ final class TerminalListings {
             ? terminal.map(door -> door.allSessions(credential)).orElse(List.of())
             : List.<PtyMessage.SessionInfo>of();
     var titlesByThread =
-        sessionTitles.titlesForThreads(owned.stream().map(e -> e.thread().id()).toList());
+        sessionTitles.titlesForThreads(owned.stream().map(e -> e.active().thread().id()).toList());
     var items =
         owned.stream()
             .map(
-                activeThread ->
-                    entryOf(activeThread, personId, handle, allSessions, titlesByThread, remote))
+                terminalThread ->
+                    entryOf(terminalThread, personId, handle, allSessions, titlesByThread, remote))
             .toList();
     return new Positioned<>(items, active.seq());
   }
 
-  private static int compareEntry(ThreadStore.ActiveThread a, ThreadStore.ActiveThread b) {
-    var ca = a.thread().computer();
-    var cb = b.thread().computer();
+  private static int compareEntry(
+      ActiveChannelThreads.TerminalThread a, ActiveChannelThreads.TerminalThread b) {
+    var ca = a.active().thread().computer();
+    var cb = b.active().thread().computer();
     var byKeepAlive = Boolean.compare(cb.keepAlive(), ca.keepAlive());
     if (byKeepAlive != 0) {
       return byKeepAlive;
@@ -85,24 +87,26 @@ final class TerminalListings {
       return byState;
     }
     var bySince = cb.since().compareTo(ca.since());
-    return bySince != 0 ? bySince : a.thread().id().compareTo(b.thread().id());
+    return bySince != 0 ? bySince : a.active().thread().id().compareTo(b.active().thread().id());
   }
 
   private static int stateRank(ComputerStore.State state) {
     return switch (state) {
       case RUNNING -> 0;
       case STARTING -> 1;
-      default -> 2;
+      case FAILED -> 2;
+      default -> 3;
     };
   }
 
   private static Map<String, Object> entryOf(
-      ThreadStore.ActiveThread activeThread,
+      ActiveChannelThreads.TerminalThread terminalThread,
       String personId,
       String handle,
       List<PtyMessage.SessionInfo> allSessions,
       Map<String, Map<String, String>> titlesByThread,
       RemoteThreadTerminals remote) {
+    var activeThread = terminalThread.active();
     var thread = activeThread.thread();
     var computer = thread.computer();
     var entry = new LinkedHashMap<String, Object>();
@@ -112,7 +116,14 @@ final class TerminalListings {
     entry.put(
         "thread_state",
         MessagingObjects.threadState(thread, personId, activeThread.channelAgentsPaused()));
-    entry.put("computer", Map.of("state", computer.state().wire()));
+    var computerMap = new LinkedHashMap<String, Object>();
+    computerMap.put("state", computer.state().wire());
+    if (computer.state() == ComputerStore.State.FAILED
+        && terminalThread.computerReason() != null
+        && !terminalThread.computerReason().isBlank()) {
+      computerMap.put("reason", terminalThread.computerReason());
+    }
+    entry.put("computer", computerMap);
     if (computer.keepAlive()) {
       entry.put("keep_alive", true);
     }

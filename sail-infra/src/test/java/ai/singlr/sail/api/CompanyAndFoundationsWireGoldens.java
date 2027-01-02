@@ -229,10 +229,6 @@ final class CompanyAndFoundationsWireGoldens {
       var emptySkills =
           recorder.record(fixture::send, "skills-empty", "GET", "/v1/skills", ada.token(), null);
       assertEquals(List.of(), emptySkills.get("skills"));
-      var emptyIntegrations =
-          recorder.record(
-              fixture::send, "integrations-empty", "GET", "/v1/integrations", ada.token(), null);
-      assertEquals(List.of(), emptyIntegrations.get("integrations"));
       var emptyRunners =
           recorder.record(fixture::send, "runners-empty", "GET", "/v1/runners", ada.token(), null);
       assertEquals(List.of(), emptyRunners.get("runners"));
@@ -347,9 +343,6 @@ final class CompanyAndFoundationsWireGoldens {
       var skillId = YamlUtil.parseMap(createdSkill.body()).get("id").toString();
       recorder.record(fixture::send, "skills", "GET", "/v1/skills", ada.token(), null);
 
-      // Legacy integrations removed in Slice C; reserve UUID slot 0058 and advance stream seq by 1
-      // via a skill metadata update so promoted wire/ goldens (runners.json, stream-*) stay
-      // byte-identical while wire-next/integrations-shim.json records the empty-list shim.
       recorder.canonicalId("00000000-0000-7000-8000-removed-0058");
       assertEquals(
           200,
@@ -361,8 +354,6 @@ final class CompanyAndFoundationsWireGoldens {
                   Map.of(
                       "description", "Draft user-facing release notes from merged commits (v2)."))
               .statusCode());
-      recorder.record(
-          fixture::send, "integrations-shim", "GET", "/v1/integrations", ada.token(), null);
 
       // Populated runners (cloud + personal mac).
       var cloudRunner =

@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "is_default": false
+    },
+    "method": "PUT",
+    "path": "/v1/templates/backend"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Cannot unset the default template directly; set another template as default instead."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

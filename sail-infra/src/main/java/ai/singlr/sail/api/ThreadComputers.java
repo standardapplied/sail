@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ActiveChannelThreads;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -112,13 +113,16 @@ final class ThreadComputers {
   }
 
   /**
-   * Caller {@code personId}'s own present thread sandboxes ({@code running}, {@code starting}, and
-   * {@code stopped}, filtered from {@code active}) paired with their thread state and live terminal
-   * sessions on the terminal host ({@code []} for starting/stopped sandboxes, newest first; pinned
-   * {@code keep_alive} workspaces first, then live before stopped).
+   * Caller {@code personId}'s own present thread sandboxes ({@code running}, {@code starting},
+   * {@code failed}, and {@code stopped}, filtered from {@code active}) paired with their thread
+   * state and live terminal sessions on the terminal host ({@code []} for non-running sandboxes,
+   * newest first; pinned {@code keep_alive} workspaces first, then live before failed before
+   * stopped).
    */
   Positioned<List<Map<String, Object>>> terminals(
-      String personId, String credential, Positioned<List<ThreadStore.ActiveThread>> active) {
+      String personId,
+      String credential,
+      Positioned<List<ActiveChannelThreads.TerminalThread>> active) {
     return TerminalListings.list(
         personId, handleOf(personId), credential, active, terminal, remote, sessionTitles);
   }

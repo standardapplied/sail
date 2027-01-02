@@ -1,0 +1,30 @@
+{
+  "request": {
+    "body": {
+      "client_id": "kept-bad-runner",
+      "keep_alive": true,
+      "runner_id": "run_missing",
+      "title": "Bad host",
+      "visibility": "restricted"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000234/threads"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "field_errors": [
+          {
+            "field": "runner_id",
+            "message": "Runner not found.",
+            "remedy": "Choose an online host from Compute."
+          }
+        ],
+        "message": "Runner not found."
+      },
+      "schema_version": 1
+    },
+    "status": 404
+  }
+}

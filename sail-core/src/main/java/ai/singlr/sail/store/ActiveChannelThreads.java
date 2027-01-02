@@ -25,8 +25,15 @@ public final class ActiveChannelThreads {
   private static final int HYDRATE_BATCH_SIZE = 200;
 
   /**
-   * Caller's own threads with a present (starting, running, or stopped) sandbox, paired with each
-   * channel's {@code agents_paused} flag in column 50. Drives from {@code
+   * Caller's own present sandbox entry for {@code GET /v1/terminals}: the active thread plus the
+   * owner-private failure reason (non-null only when {@code computer.state == FAILED}).
+   */
+  public record TerminalThread(ThreadStore.ActiveThread active, String computerReason) {}
+
+  /**
+   * Caller's own threads with a present (starting, running, stopped, or failed) sandbox — excluding
+   * done/dropped non-kept stopped sandboxes (AS3) — paired with each channel's {@code
+   * agents_paused} flag in column 50 and {@code h.reason} in column 51. Drives from {@code
    * idx_thread_computers_present}.
    */
   static final String TERMINAL_THREADS_SQL =
@@ -35,7 +42,8 @@ public final class ActiveChannelThreads {
           FROM (SELECT h0.thread_id
                 FROM thread_computers h0
                 CROSS JOIN threads t0 ON t0.id = h0.thread_id
-                WHERE h0.state IN ('starting', 'running', 'stopped') AND t0.owner_id = ?2) owned
+                WHERE h0.state IN ('starting', 'running', 'stopped', 'failed')
+                  AND t0.owner_id = ?2) owned
           CROSS JOIN threads t ON t.id = owned.thread_id
           JOIN channels c
             ON c.id = t.channel_id AND c.archived_at IS NULL
@@ -51,23 +59,30 @@ public final class ActiveChannelThreads {
             ON r.thread_id = t.id AND r.person_id = ?2
           """
               + TemplateCurrent.OF_A_COMPUTER,
-          ", s.agents_paused",
-          ", (c.agents_paused != 0 OR (SELECT agents_paused FROM catalog) != 0) AS agents_paused",
-          "1 = 1",
+          ", s.agents_paused, s.computer_reason",
+          ", (c.agents_paused != 0 OR (SELECT agents_paused FROM catalog) != 0) AS agents_paused,"
+              + " h.reason AS computer_reason",
+          "NOT (h.state IN ('stopped', 'failed') AND h.keep_alive = 0"
+              + " AND (COALESCE(k.stage, '') IN ('done', 'dropped') OR r.done_at IS NOT NULL))",
           "");
 
   /**
    * Caller's own threads across active channels holding a present sandbox ({@code starting}, {@code
-   * running}, or {@code stopped}), paired with each thread's channel {@code agents_paused} flag.
+   * running}, {@code stopped}, or {@code failed}, excluding done non-kept stopped sandboxes),
+   * paired with each thread's channel {@code agents_paused} flag and owner-private failure reason.
    */
-  public static Positioned<List<ThreadStore.ActiveThread>> terminalThreads(
+  public static Positioned<List<TerminalThread>> terminalSandboxes(
       ThreadStore threads, String personId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     return threads.db.read(
         () -> {
           var position = threads.streamLog.position();
           var rows =
-              threads.db.query(TERMINAL_THREADS_SQL, ThreadStore::mapActiveThread, null, personId);
+              threads.db.query(
+                  TERMINAL_THREADS_SQL,
+                  row -> new TerminalThread(ThreadStore.mapActiveThread(row), row.text(51)),
+                  null,
+                  personId);
           return new Positioned<>(List.copyOf(rows), position);
         });
   }

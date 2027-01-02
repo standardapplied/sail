@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/templates/backend"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "The default company template cannot be deleted."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

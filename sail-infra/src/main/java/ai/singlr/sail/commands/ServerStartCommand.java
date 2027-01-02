@@ -49,6 +49,7 @@ import ai.singlr.sail.store.PendingChallengeStore;
 import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.ThreadTitles;
 import ai.singlr.sail.store.TokenStore;
 import ai.singlr.sail.store.WebauthnCredentialStore;
 import ai.singlr.sail.webauthn.RelyingParty;
@@ -331,6 +332,7 @@ public final class ServerStartCommand implements Runnable {
       shutdown.register(portalDoor);
     }
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
+    ThreadTitles.cleanStoredMarkdownTitlesOnce(db, messaging.clock().instant());
     var routineRunner =
         new RoutineRunner(
             apiAutomation.routines(),
