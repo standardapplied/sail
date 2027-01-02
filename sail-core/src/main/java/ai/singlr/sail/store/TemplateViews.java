@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Decision;
+import ai.singlr.sail.access.Resource;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.identity.Actor;
@@ -19,8 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Renders named sandbox templates ({@link TemplateStore.Record}) for wire responses, separated from
- * {@link TemplateStore} persistence to keep store coupling focused.
+ * Renders named sandbox templates ({@link TemplateStore.Record}) for wire responses and coordinates
+ * atomic channel-template assignment with {@link EnvironmentStore}.
  */
 public final class TemplateViews {
 
@@ -74,27 +75,95 @@ public final class TemplateViews {
         });
   }
 
+  /** Assigned template slug and display name for a channel. */
+  public record TemplateRef(String slug, String name) {}
+
   /**
-   * Named template slug assigned to {@code channelId}, if it points to a template in {@code
-   * templates}. Callers must verify active channel membership before invoking this lookup.
+   * Resolves a template's display name, falling back to {@code slug} whenever stored metadata is
+   * absent or whitespace-only (consistent across catalog listing, setup, and channel assignment).
    */
-  public static Optional<String> templateSlugForChannel(Sqlite db, String channelId) {
+  public static String displayName(String slug, String rawName) {
+    return rawName == null || rawName.isBlank() ? slug : rawName;
+  }
+
+  /**
+   * Named template slug and display name assigned to {@code channelId}, if linked to a project in
+   * {@code channel_environments}. Callers must verify active channel membership before invoking
+   * this lookup.
+   */
+  public static Optional<TemplateRef> templateForChannel(Sqlite db, String channelId) {
     Objects.requireNonNull(db, "db");
     Strings.requireNonBlank(channelId, "channelId");
     return db.read(
         () ->
             db.queryOne(
-                "SELECT t.slug FROM channel_environments ce"
-                    + " JOIN templates t ON t.slug = ce.project"
+                "SELECT p.name, t.name"
+                    + " FROM channel_environments ce"
+                    + " JOIN projects p ON p.name = ce.project"
+                    + " LEFT JOIN templates t ON t.slug = p.name"
                     + " WHERE ce.channel_id = ?1",
-                row -> row.text(0),
+                row -> {
+                  var slug = row.text(0);
+                  return new TemplateRef(slug, displayName(slug, row.text(1)));
+                },
                 channelId));
+  }
+
+  /**
+   * Writes {@code template} and {@code template_name} into {@code body} when a template is
+   * assigned, omitting both keys otherwise.
+   */
+  public static void putChannelTemplate(Map<String, Object> body, Optional<TemplateRef> template) {
+    template.ifPresent(
+        ref -> {
+          body.put("template", ref.slug());
+          body.put("template_name", ref.name());
+        });
+  }
+
+  /**
+   * Atomically assigns {@code slug} (or detaches when {@code slug} is null) as channel {@code
+   * channelId}'s named template, emits {@code environment.changed} when changed, and returns the
+   * resulting channel-template payload and cursor from the same SQLite write transaction.
+   */
+  public static Positioned<Map<String, Object>> assignChannelTemplate(
+      TemplateStore templates,
+      EnvironmentStore environments,
+      String personId,
+      String channelId,
+      String slug,
+      EnvironmentStore.Facts facts) {
+    Objects.requireNonNull(templates, "templates");
+    Objects.requireNonNull(environments, "environments");
+    Objects.requireNonNull(facts, "facts");
+    return templates.db.transaction(
+        () -> {
+          var assigned = templates.assignChannel(personId, channelId, slug);
+          if (assigned.value().changed() && !environments.retell(channelId, facts, true, true)) {
+            environments.tellUnlinked(channelId, facts);
+          }
+          var env = environments.read(personId, channelId, facts);
+          var template =
+              assigned.value().template().map(rec -> new TemplateRef(rec.slug(), rec.name()));
+          var body = new LinkedHashMap<String, Object>();
+          body.put("channel_id", channelId);
+          putChannelTemplate(body, template);
+          body.put("environment", env.value());
+          return new Positioned<>(body, env.seq());
+        });
   }
 
   static void requireAdmin() {
     if (!(Access.decide(Actor.current(), Action.MANAGE_PEOPLE, Resources.people())
         instanceof Decision.Allowed)) {
       throw new MessagingRefusedException("Only an admin can change the default company template.");
+    }
+  }
+
+  static void requireCanConfigureAny() {
+    if (Access.atAll(Actor.current(), Action.CONFIGURE, Resource.Kind.PROJECT).isPresent()) {
+      throw new MessagingRefusedException(
+          "Only an admin or someone who may configure templates can change them.");
     }
   }
 
@@ -111,6 +180,9 @@ public final class TemplateViews {
     var decision =
         Access.decide(
             Actor.current(), Action.CONFIGURE, Resources.project(row.name(), row.createdBy()));
+    if (decision instanceof Decision.NotFound) {
+      throw MessagingNotFoundException.template(row.name());
+    }
     if (!(decision instanceof Decision.Allowed)) {
       throw new MessagingRefusedException(
           "Only an admin or someone who may configure this template can change it.");

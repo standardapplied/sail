@@ -5,11 +5,10 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.FieldsRefused;
 import ai.singlr.sail.store.EnvironmentStore;
-import ai.singlr.sail.store.TemplateStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -22,13 +21,13 @@ import java.util.Set;
 final class EnvironmentEndpoints {
 
   private static final Set<String> ASSIGN_TEMPLATE_FIELDS = Set.of("template");
+  private static final String TEMPLATE_REMEDY =
+      "Pass a template slug to assign, or null to detach the channel's template.";
 
   private final Environments environments;
-  private final TemplateStore templates;
 
-  EnvironmentEndpoints(Environments environments, TemplateStore templates) {
+  EnvironmentEndpoints(Environments environments) {
     this.environments = Objects.requireNonNull(environments, "environments");
-    this.templates = Objects.requireNonNull(templates, "templates");
   }
 
   ApiResponse read(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -61,19 +60,20 @@ final class EnvironmentEndpoints {
     var body = JsonBody.readMap(exchange);
     MessagingRequest.rejectUnknown(body, ASSIGN_TEMPLATE_FIELDS);
     if (!body.containsKey("template")) {
-      throw new IllegalArgumentException("template is required (string slug or null).");
+      throw FieldsRefused.of(
+          "template", "template is required (string slug or null).", TEMPLATE_REMEDY);
     }
-    var slug = MessagingRequest.optionalString(body, "template");
-    var channelId = params.get("channel");
-    var assigned = templates.assignChannel(personId, channelId, slug);
-    if (assigned.value().changed()) {
-      environments.named().channelAssigned(channelId);
+    var raw = body.get("template");
+    String slug;
+    if (raw == null) {
+      slug = null;
+    } else if (raw instanceof String text && !text.isBlank()) {
+      slug = text.trim();
+    } else {
+      throw FieldsRefused.of(
+          "template", "template must be a non-blank template slug or null.", TEMPLATE_REMEDY);
     }
-    var env = environments.read(personId, channelId);
-    var payload = new LinkedHashMap<String, Object>();
-    payload.put("channel_id", channelId);
-    assigned.value().template().ifPresent(rec -> payload.put("template", rec.slug()));
-    payload.put("environment", env.value());
-    return MessagingViews.positioned(payload, env.seq());
+    var assigned = environments.assignTemplate(personId, params.get("channel"), slug);
+    return MessagingViews.positioned(assigned.value(), assigned.seq());
   }
 }

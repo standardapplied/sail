@@ -24,6 +24,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Live {@link SailApiServer} with {@link MessagingRouter}, {@link StreamHandler} and real {@link
@@ -102,6 +104,26 @@ final class MessagingServerFixture implements AutoCloseable {
         throw new AssertionError("Timed out waiting for SSE frame after " + timeout);
       }
       return frame;
+    }
+
+    SseFrame nextOfType(String type, Duration timeout) throws InterruptedException {
+      return nextMatching(frame -> type.equals(frame.json().get("type")), timeout, "type " + type);
+    }
+
+    SseFrame nextMatching(Predicate<SseFrame> predicate, Duration timeout, String description)
+        throws InterruptedException {
+      var deadline = Instant.now().plus(timeout);
+      for (var i = 0; i < 16; i++) {
+        var remaining = Duration.between(Instant.now(), deadline);
+        if (remaining.isNegative() || remaining.isZero()) {
+          break;
+        }
+        var frame = nextFrame(remaining);
+        if (predicate.test(frame)) {
+          return frame;
+        }
+      }
+      throw new AssertionError("Did not receive SSE frame matching " + description);
     }
 
     /** The {@code hello} of a stream that had nothing to replay, told at once that it is live. */

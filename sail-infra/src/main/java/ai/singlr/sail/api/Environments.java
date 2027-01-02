@@ -11,6 +11,7 @@ import ai.singlr.sail.store.EnvironmentTemplate;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.TemplateEdits;
 import ai.singlr.sail.store.TemplateStore;
+import ai.singlr.sail.store.TemplateViews;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
@@ -78,6 +79,13 @@ public final class Environments {
 
   NamedTemplateOps named() {
     return namedOps;
+  }
+
+  Positioned<Map<String, Object>> assignTemplate(String personId, String channelId, String slug) {
+    return engine.withFacts(
+        facts ->
+            TemplateViews.assignChannelTemplate(
+                engine.templateStore(), store, personId, channelId, slug, facts));
   }
 
   Positioned<Map<String, Object>> read(String personId, String channelId) {

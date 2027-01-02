@@ -74,10 +74,6 @@ final class NamedTemplateOps {
     return updated;
   }
 
-  void channelAssigned(String channelId) {
-    engine.retellChannel(channelId, true);
-  }
-
   EnvironmentStore.Asked build(String slug) {
     var builder = Actor.current().handle();
     var asked = engine.asked(facts -> verbs.buildProject(slug, facts));

@@ -1,0 +1,31 @@
+{
+  "request": {
+    "body": {
+      "template": null
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000196/template"
+  },
+  "response": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000196",
+      "environment": {
+        "agents_found": [],
+        "channel_id": "00000000-0000-7000-8000-000000000196",
+        "may": {
+          "change": false,
+          "set_up": true,
+          "template": false
+        },
+        "repositories": [],
+        "set_up": false,
+        "tag": "6cbf83e08093"
+      },
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "12"
+    },
+    "status": 200
+  }
+}
